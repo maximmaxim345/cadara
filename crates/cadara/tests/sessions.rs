@@ -5,7 +5,7 @@
 mod common;
 
 use cadara_lib::harness::ShellHarness;
-use common::{name, App, Here};
+use common::{App, Here};
 use project::{Access, BranchId, ProjectSource};
 use session::{Code, GuestSession, HostSession, NotJoined, Over, Refusal, Stage};
 use std::path::{Path, PathBuf};
@@ -214,6 +214,77 @@ fn what_a_guest_sent_just_before_the_end_stays() {
     }
 }
 
+/// Whether the host said that it stored all of the project of `alex`.
+fn is_all_stored(alex: &App, guest: &GuestSession) -> bool {
+    let (peer, link) = guest.peer();
+    link.is_some_and(|link| peer.waiting(link, alex.project()).is_empty())
+}
+
+#[test]
+fn a_second_window_hosts_only_after_the_first_one_closed() {
+    let mut both = Hosted::joined("shell-two-windows", "shared");
+    both.shell.msg("save");
+    let mut second = both.shell.another_window();
+    use_service(&mut second, &both.service);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+    second.poll();
+    assert_eq!(dumped(&second, "elsewhere=true"), 1);
+    for refused in ["endsession", "replacecode", "invite:Robin", "reconnect"] {
+        second.msg(refused);
+        if refused != "reconnect" {
+            let banner = second.file_banner().unwrap_or_default();
+            assert!(banner.contains("Another window"), "{refused}: {banner}");
+        }
+        second.dismiss_file_banner();
+        second.poll();
+        assert_eq!(dumped(&second, "hosting runs=true"), 1, "{refused}");
+        assert_eq!(dumped(&second, "elsewhere=true"), 1, "{refused}");
+    }
+
+    // What the user draws in the first window, which the second one has not read.
+    both.shell.msg("newdoc");
+    both.until("the part", |_, alex, _| alex.parts().len() == 2);
+    both.shell.quit();
+    // Kept, since dropping it removes the folder both windows show.
+    let _first = std::mem::replace(&mut both.shell, second);
+    both.until("the guest", |shell, _, _| {
+        dumped(shell, "connected=true") == 1
+    });
+    both.alex.draw("/Lid");
+    both.until("the lid", |shell, alex, guest| {
+        documents(shell) == 3 && is_all_stored(alex, guest)
+    });
+    let (peer, link) = both.guest.peer();
+    let refused = link.and_then(|link| peer.refused_by(link));
+    assert_eq!(refused.map_or(0, sync::Keys::count), 0);
+}
+
+#[test]
+fn a_copy_of_the_folder_does_not_take_the_session_over() {
+    let mut both = Hosted::joined("shell-copied-folder", "shared");
+    both.shell.msg("save");
+    both.shell.quit();
+    let root = both.shell.projects_dir().to_path_buf();
+    // Listed before the original.
+    let copy = root.join("A copy");
+    std::fs::create_dir_all(&copy).unwrap();
+    for file in ["project.log", "host.state"] {
+        std::fs::copy(root.join("Workshop").join(file), copy.join(file)).unwrap();
+    }
+    let kept = std::fs::read(copy.join("host.state")).unwrap();
+    both.shell.restart();
+    use_service(&mut both.shell, &both.service);
+    both.until("the guest", |_, _, guest| {
+        matches!(guest.stage(), Stage::In)
+    });
+    assert_eq!(std::fs::read(copy.join("host.state")).unwrap(), kept);
+    assert_ne!(
+        std::fs::read(root.join("Workshop/host.state")).unwrap(),
+        kept
+    );
+}
+
 #[test]
 fn a_guest_with_a_branch_of_their_own_gets_one_with_their_name() {
     let mut both = Hosted::joined("shell-own-branch", "own");
@@ -321,7 +392,7 @@ impl Joining {
         let folder = robin.folder.clone();
         let project = robin.project.as_ref().unwrap();
         let mut host =
-            HostSession::start(&mut robin.device, &folder, name("Robin"), project).unwrap();
+            HostSession::start(&mut robin.device, &folder, robin.me.clone(), project).unwrap();
         let mut shell = shell(&service);
         robin.until_found(&mut host);
         let code = host.code().unwrap().text().replace(' ', "_");

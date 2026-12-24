@@ -1421,13 +1421,23 @@ Two more files in the project folder keep the session a project is in
 folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
-    host.state  {"version":1,"session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
+    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
     join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended"}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
   each was admitted with. It stays after the session ended, so a guest who
   comes back later still hears so, and goes once nobody is left to hear it.
+  `user` is the user of the install that hosts, and no other one goes on
+  with it. `folder` tells the project from a copy of its folder. `written`
+  moves with every write.
+- One window hosts a project: it holds the lock of
+  `.library/hosting/<project>.lock` in the projects root, which the system
+  gives back however the app ends. The lock isn't in the project folder,
+  which Windows couldn't move then. Where there are no locks, as in a
+  browser, and in any case beside them, `host.state` is only written over
+  what the window last read or wrote (`Store::write_guarded`). A window that
+  finds another file there leaves the session to who wrote it.
 - `join.state` lies with a guest: the service the session was joined over
   (`null` on the local network), the pass that brings it back and, once it
   doesn't come back any more, why.

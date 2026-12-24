@@ -695,6 +695,13 @@ the file format.
   host's sessions go on when the app starts, a guest's when its project
   opens. Before a session ends or a guest is removed, `take_rest` reads and
   stores what they had already sent, so no change they saw as sent is lost.
+  One window hosts a project. It has the `Hold` of the project, and
+  `host.state` is written against the revision it last read or wrote, so it
+  also notices another window where nothing locks. A `HostSession` without
+  the session `is_elsewhere`: it closed every connection, and the app refuses
+  changes to it. Once the other window is gone the app reads the log that one
+  stored before it hosts, since a host refuses entries of its own user it
+  doesn't know when a guest sends them back.
 
 ### 3.2 Module system (`crates/module`)
 
@@ -1478,6 +1485,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
   and `poll_writes` and `busy` for writes that land later. Logs, the
   recovery file, thumbnails and `.library/state.json` are files to it.
+  `hold` lets one window at a time have something, until it ends in any
+  way. A browser has no such lock and lets everybody hold.
   `DiskStore` (`fs/disk.rs`) writes the file system, `BrowserStore`
   (`fs/browser.rs`) a mirror in memory that `load` fills from IndexedDB and
   writes back, and `MemoryStore` (`fs/memory.rs`) memory alone, for tests.

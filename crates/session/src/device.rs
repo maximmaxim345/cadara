@@ -1,6 +1,7 @@
 //! What all sessions of the app share.
 
 use connection::{Network, Relay, ServiceAddress, Wake};
+use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, Weak};
 
@@ -38,6 +39,8 @@ impl Settings {
 /// The network of the app and the settings for it.
 pub struct Device {
     pub(crate) network: Network,
+    /// The projects root, where the windows of this device agree on who hosts.
+    pub(crate) root: PathBuf,
     /// Sessions that start or connect from now on use these.
     pub settings: Settings,
     #[cfg(not(target_arch = "wasm32"))]
@@ -45,12 +48,13 @@ pub struct Device {
 }
 
 impl Device {
-    /// `wake` is called when there is something to pump, natively from another thread.
+    /// One for the projects root `root`. `wake` is called when there is something to pump,
+    /// natively from another thread.
     ///
     /// # Errors
     /// Returns the [`std::io::Error`] of a system that gives no thread.
-    pub fn new(wake: Wake, settings: Settings) -> std::io::Result<Self> {
-        Ok(Self::on(Network::new(wake)?, settings))
+    pub fn new(wake: Wake, root: PathBuf, settings: Settings) -> std::io::Result<Self> {
+        Ok(Self::on(Network::new(wake)?, root, settings))
     }
 
     /// One that reaches nothing but this device, for tests and debug sessions.
@@ -58,15 +62,20 @@ impl Device {
     /// # Errors
     /// Returns the [`std::io::Error`] of a system that gives no thread.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn within_this_device(wake: Wake, settings: Settings) -> std::io::Result<Self> {
-        Ok(Self::on(Network::within_this_device(wake)?, settings))
+    pub fn within_this_device(
+        wake: Wake,
+        root: PathBuf,
+        settings: Settings,
+    ) -> std::io::Result<Self> {
+        Ok(Self::on(Network::within_this_device(wake)?, root, settings))
     }
 
     /// One on `network`, such as one that stays within this device in a test.
     #[must_use]
-    pub const fn on(network: Network, settings: Settings) -> Self {
+    pub const fn on(network: Network, root: PathBuf, settings: Settings) -> Self {
         Self {
             network,
+            root,
             settings,
             #[cfg(not(target_arch = "wasm32"))]
             nearby: Weak::new(),

@@ -75,6 +75,20 @@ point, which is not decided yet.
   session listed under the code (section 3).
 - Hosting changes nothing about how the host's tabs, Undo and autosave
   work.
+- One window of CADara hosts a project. In another window `End session`,
+  `Replace code`, letting people in, roles and `Remove` do nothing and say
+  "Another window of CADara hosts the session of this project, or of a copy
+  of it. Change it there, or close that window to go on here." Once the
+  first window is closed, the other one reads what that one stored and
+  hosts by itself. In a browser the tab opened last hosts, and the one
+  before leaves its guests to it.
+- A session goes on by itself only for the install that started it. In a
+  project folder that was copied or synced to somebody else, `Invite…`
+  starts a new session. Of a project and copies of its folder on one device
+  only one is hosted, the one at the place the session was at last.
+- A backup of a project folder holds the session as it was then. Whoever
+  goes back to one from before a `Remove` or a lowered role gives that
+  person their old access back, and has to take it away again.
 
 ## 2. Joining with a code
 

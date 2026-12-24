@@ -91,9 +91,9 @@ impl App {
         std::fs::create_dir_all(&folder).unwrap();
         Self {
             me: person(who),
+            device: device(&root, service),
             root,
             folder,
-            device: device(service),
             reg: modules::registry(),
             project: None,
             saved: None,
@@ -199,6 +199,26 @@ impl App {
         news
     }
 
+    /// The session the project of the folder hosts, as another window finds it.
+    pub fn host_again(&mut self) -> HostSession {
+        let resumed = HostSession::resume(&mut self.device, &self.folder, self.me.clone());
+        resumed.unwrap().unwrap()
+    }
+
+    /// Another window on the same folder, which has not opened the project yet.
+    pub fn another_window(&self, service: Option<&Here>) -> Self {
+        Self {
+            me: self.me.clone(),
+            root: self.root.clone(),
+            folder: self.folder.clone(),
+            device: device(&self.root, service),
+            reg: modules::registry(),
+            project: None,
+            saved: None,
+            disk_works: true,
+        }
+    }
+
     /// Opens the project again as after a restart, without another save.
     pub fn restart(&mut self) {
         let log = std::fs::read(storage::layout::log_path(&self.folder)).unwrap();
@@ -217,13 +237,13 @@ impl App {
     }
 }
 
-pub fn device(service: Option<&Here>) -> Device {
+pub fn device(root: &Path, service: Option<&Here>) -> Device {
     let network = Network::within_this_device(Arc::new(|| ())).unwrap();
     let settings = Settings {
         service: service.map(Here::address),
         ..Settings::default()
     };
-    Device::on(network, settings)
+    Device::on(network, root.to_path_buf(), settings)
 }
 
 /// A host with one guest.
@@ -249,7 +269,7 @@ impl Table {
         let project = robin.project.as_ref().unwrap();
         let folder = robin.folder.clone();
         let mut host =
-            HostSession::start(&mut robin.device, &folder, name("Robin"), project).unwrap();
+            HostSession::start(&mut robin.device, &folder, person("Robin"), project).unwrap();
         robin.until_found(&mut host);
         let alex = App::new(test, "Alex", Some(&service));
         let code = host.code().unwrap().clone();
@@ -290,6 +310,16 @@ impl Table {
         let caller = first.or(self.asked).unwrap();
         self.robin
             .lend(|_, local| host.admit(caller, access, the_same, "Workshop", local.unwrap()))
+    }
+
+    /// Ends the window of the host. Nobody hosts until the test has another one do it.
+    pub fn close_host(&mut self) {
+        let test = self.robin.root.file_name().unwrap().to_string_lossy();
+        let mut other = App::new(&test, "nobody", None);
+        other.keep(Project::new());
+        let project = other.project.as_ref().unwrap();
+        let nobody = HostSession::start(&mut other.device, &other.folder, person("N"), project);
+        self.host = nobody.unwrap();
     }
 
     pub fn code(&self) -> Code {

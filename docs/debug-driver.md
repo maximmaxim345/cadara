@@ -1028,7 +1028,8 @@ and requests count from 0 as `dump` lists them.
 - `msg access:<n>:<view|own|shared>` changes what the n-th person may do and
   `msg removeguest:<n>` removes them.
 - `msg disconnect` ends the connection of a guest until `msg reconnect`,
-  which also takes a session back from another window that hosts it.
+  which also takes a session back that another browser tab or a window with
+  a lock of its own took. While another window holds it that does nothing.
 
 `dump` logs a line for each service, request and person, how far a guest is
 and what this copy may write:

@@ -3,10 +3,10 @@
 
 mod common;
 
-use common::{name, Table};
+use common::Table;
 use project::Access;
 use serde_json::Value;
-use session::{GuestSession, HostSession};
+use session::GuestSession;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -34,7 +34,10 @@ fn texts(value: &Value, found: &mut Vec<String>) {
         Value::Array(values) => values.iter().for_each(|value| texts(value, found)),
         Value::Object(fields) => {
             let secret = fields.iter().filter(|(key, _)| {
-                !["host", "name", "project", "service", "over"].contains(&key.as_str())
+                ![
+                    "host", "name", "project", "service", "over", "folder", "user",
+                ]
+                .contains(&key.as_str())
             });
             secret.for_each(|(_, value)| texts(value, found));
         }
@@ -57,8 +60,8 @@ fn no_secret_reaches_the_log() {
         storage::layout::join_state_path(&table.alex.folder),
     );
     // A restart of both, a lost connection and a file that does not read.
-    let resumed = HostSession::resume(&mut table.robin.device, &table.robin.folder, name("Robin"));
-    table.host = resumed.unwrap().unwrap();
+    table.close_host();
+    table.host = table.robin.host_again();
     let me = table.alex.me.clone();
     let resumed = GuestSession::resume(&table.alex.folder, me.clone(), &table.alex.reg);
     table.guest = resumed.unwrap().unwrap();

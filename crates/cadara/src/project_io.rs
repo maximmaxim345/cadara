@@ -330,7 +330,12 @@ impl App {
         }
         let changed = storage::fs::store().take_changed();
         for changed in &changed {
-            if let Some(folder) = changed.path.parent() {
+            let Some(folder) = changed.path.parent() else {
+                continue;
+            };
+            if changed.path == storage::layout::host_state_path(folder) {
+                self.note_host_state_replaced(folder);
+            } else {
                 self.take_in_stored(folder, &changed.stored);
             }
         }

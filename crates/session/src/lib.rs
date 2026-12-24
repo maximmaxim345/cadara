@@ -24,7 +24,9 @@ pub use connection::{BadAddress, NotJoined, Relay, ServiceAddress, ServiceState}
 pub use device::{Device, Settings};
 pub use files::DeviceFiles;
 pub use guest::{GuestNews, GuestSession, Over, Stage, Trouble};
-pub use host::{HostNews, HostSession, NotLetIn, Participant, Request, Service};
+pub use host::{
+    HostNews, HostSession, HostedElsewhere, NotLetIn, NotStarted, Participant, Request, Service,
+};
 pub use joining::{Caller, Code, Name, Person, Refusal};
 
 /// The code both screens show for one request, such as "HNC PG5".

@@ -3,11 +3,11 @@
 
 mod common;
 
-use common::{name, App, Table};
+use common::{person, App, Table};
 use connection::NotJoined;
 use joining::{Code, Refusal};
 use project::{Access, AdmitError, BranchId, ProjectSource};
-use session::{GuestNews, GuestSession, HostNews, HostSession, NotLetIn, Over, Stage};
+use session::{GuestNews, GuestSession, HostNews, HostSession, NotLetIn, NotStarted, Over, Stage};
 use std::time::Duration;
 
 fn is_away(table: &Table) -> bool {
@@ -143,9 +143,8 @@ fn both_go_on_after_a_restart() {
     let code = table.code();
     let participants = table.host.participants();
     // Both apps end, the host's first.
-    let folder = table.robin.folder.clone();
-    let started = HostSession::resume(&mut table.robin.device, &folder, name("Robin"));
-    table.host = started.unwrap().unwrap();
+    table.close_host();
+    table.host = table.robin.host_again();
     table.robin.restart();
     let folder = table.alex.folder.clone();
     let project = GuestSession::project_in(&folder);
@@ -251,15 +250,9 @@ fn a_known_user_comes_in_again_only_as_the_same() {
 #[test]
 fn a_guest_tries_again_until_the_host_is_back() {
     let mut table = Table::joined("tries", Access::Edit);
-    let folder = table.robin.folder.clone();
-    let device = common::device(Some(&table.service));
-    table.robin.device = device;
     // The app of the host is gone for a while.
-    let mut other = App::new("tries-other", "Robin", None);
-    other.keep(project::Project::new());
-    let project = other.project.as_ref().unwrap();
-    let nobody = HostSession::start(&mut other.device, &other.folder, name("Robin"), project);
-    table.host = nobody.unwrap();
+    table.close_host();
+    table.robin = table.robin.another_window(Some(&table.service));
     table.robin.restart();
     let end = std::time::Instant::now() + Duration::from_secs(20);
     while !is_away(&table) {
@@ -267,8 +260,7 @@ fn a_guest_tries_again_until_the_host_is_back() {
         table.alex.pump_guest(&mut table.guest);
         std::thread::sleep(Duration::from_millis(5));
     }
-    let resumed = HostSession::resume(&mut table.robin.device, &folder, name("Robin"));
-    table.host = resumed.unwrap().unwrap();
+    table.host = table.robin.host_again();
     table.robin.draw("/Box");
     table.until_alike();
 }
@@ -339,4 +331,143 @@ fn a_code_of_nobody_finds_no_session() {
     }
     // Nothing is left of it on the device.
     assert!(!storage::layout::join_state_path(&alex.folder).exists());
+}
+
+/// Pumps the table and the window `other` of its host until `done`.
+fn until_other(
+    table: &mut Table,
+    (robin, host): (&mut App, &mut HostSession),
+    done: impl Fn(&Table, &HostSession) -> bool,
+) {
+    let end = std::time::Instant::now() + Duration::from_secs(40);
+    while !done(table, host) {
+        assert!(std::time::Instant::now() < end, "{:?}", table.guest.stage());
+        table.pump();
+        robin.pump_host(host);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn only_one_window_hosts_and_the_other_takes_over_once_it_is_gone() {
+    let mut table = Table::new("two-hosts");
+    // This window reaches no service, so nobody tells the two of each other.
+    let mut robin = table.robin.another_window(None);
+    let mut second = robin.host_again();
+    assert!(second.is_elsewhere() && second.waits());
+    let id = table.admit(Access::Edit, false).unwrap();
+    table.until("the project", |table| table.guest.has_arrived());
+    let stored = std::fs::read(table.robin.folder.join("host.state")).unwrap();
+
+    // Whatever happens in the second one, it writes nothing.
+    second.replace_code();
+    second.move_to(robin.folder.clone());
+    robin.pump_host(&mut second);
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(!second.is_free());
+    robin.restart();
+    let project = robin.project.as_ref().unwrap();
+    let started = HostSession::start(&mut robin.device, &robin.folder, person("Robin"), project);
+    assert!(matches!(started, Err(NotStarted::Elsewhere(_))));
+    let now = std::fs::read(table.robin.folder.join("host.state")).unwrap();
+    assert_eq!(stored, now);
+
+    table.host.set_access(id, Access::View);
+    table.pump();
+    table.close_host();
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(second.is_free());
+    drop(second);
+    let mut robin = table.robin.another_window(Some(&table.service));
+    robin.restart();
+    table.robin = robin;
+    table.host = table.robin.host_again();
+    assert!(!table.host.is_elsewhere());
+    table.until("the guest", |table| {
+        let people = table.host.participants();
+        people.first().is_some_and(|alex| alex.is_connected)
+    });
+    let people = table.host.participants();
+    assert_eq!((people[0].id, people[0].access), (id, Access::View));
+}
+
+#[test]
+fn a_window_whose_file_another_one_wrote_leaves_the_session() {
+    let mut table = Table::joined("outdated-host", Access::Edit);
+    // As on a file system without locks, where both think that they host.
+    let path = table.robin.folder.join("host.state");
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["written"] = 1000.into();
+    std::fs::write(&path, file.to_string()).unwrap();
+    let stored = std::fs::read(&path).unwrap();
+    table.host.replace_code();
+    let host = &mut table.host;
+    table.robin.pump_host(host);
+    assert!(table.host.is_elsewhere());
+    assert!(
+        !table.host.is_free(),
+        "it had the session, so it waits for the user"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), stored);
+    assert!(!table.host.participants()[0].is_connected);
+    table.until("the guest to leave", is_away);
+}
+
+#[test]
+fn a_host_replaced_at_the_service_lets_its_guests_go() {
+    let mut table = Table::joined("host-replaced", Access::Edit);
+    // The same folder with another projects root, so with a lock of its own.
+    let mut robin = App::new("host-replaced-other", "Robin", Some(&table.service));
+    robin.folder.clone_from(&table.robin.folder);
+    robin.restart();
+    let mut newer = robin.host_again();
+    until_other(&mut table, (&mut robin, &mut newer), |table, _| {
+        table.host.is_elsewhere()
+    });
+    assert_eq!(table.host.services().count(), 0);
+    until_other(&mut table, (&mut robin, &mut newer), |table, newer| {
+        let people = newer.participants();
+        matches!(table.guest.stage(), Stage::In) && people.iter().any(|one| one.is_connected)
+    });
+    table.alex.draw("/Lid");
+    until_other(&mut table, (&mut robin, &mut newer), |table, _| {
+        table.guest.peer().1.is_some_and(|link| {
+            let (peer, _) = table.guest.peer();
+            peer.waiting(link, table.alex.project()).is_empty()
+        })
+    });
+    assert_eq!(robin.parts().len(), 2);
+}
+
+#[test]
+fn another_install_does_not_go_on_with_a_copied_session() {
+    let mut table = Table::joined("copied-session", Access::Edit);
+    table.close_host();
+    let folder = table.robin.folder.clone();
+    let device = &mut table.robin.device;
+    assert!(HostSession::was_in(&folder));
+    let resumed = HostSession::resume(device, &folder, person("Kim"));
+    assert!(resumed.unwrap().is_none());
+    // One it starts takes the place of the copied one.
+    let project = table.robin.project.as_ref().unwrap();
+    table.host = HostSession::start(device, &folder, person("Kim"), project).unwrap();
+    table.robin.pump_host(&mut table.host);
+    assert!(!table.host.is_elsewhere());
+    let robins = HostSession::resume(&mut table.robin.device, &folder, person("Robin"));
+    assert!(robins.unwrap().is_none());
+}
+
+#[test]
+#[cfg(unix)]
+fn only_this_account_reads_what_a_session_keeps() {
+    use std::os::unix::fs::PermissionsExt;
+    let table = Table::joined("private-files", Access::Edit);
+    for path in [
+        table.robin.folder.join("host.state"),
+        table.alex.folder.join("join.state"),
+    ] {
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{}", path.display());
+    }
 }

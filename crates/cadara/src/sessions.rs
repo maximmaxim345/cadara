@@ -8,10 +8,10 @@ use crate::branch_switch::parts;
 use crate::{App, Message};
 use project::{Access, BranchId, ParticipantId, Project};
 use session::{
-    Caller, Code, Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession, Name,
-    Person, Settings, Stage,
+    Caller, Code, Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession,
+    HostedElsewhere, Name, Person, Settings, Stage,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use sync::Local;
 
@@ -45,8 +45,28 @@ pub enum SessionMessage {
     Remove(PathBuf, ParticipantId),
     /// Ends the connection to the host of the project at this path until `Connect`.
     Disconnect(PathBuf),
-    /// Connects to the host, or takes the session back from another window.
+    /// Connects to the host, or takes the session back from another window that no longer has it.
     Connect(PathBuf),
+}
+
+impl SessionMessage {
+    /// The project whose session this changes as its host.
+    fn changes_hosted(&self) -> Option<&Path> {
+        match self {
+            Self::Start(path, _)
+            | Self::End(path)
+            | Self::ReplaceCode(path)
+            | Self::Admit(path, ..)
+            | Self::Decline(path, _)
+            | Self::SetRole(path, ..)
+            | Self::Remove(path, _) => Some(path),
+            Self::Settings(_)
+            | Self::Join(..)
+            | Self::CancelJoin
+            | Self::Disconnect(_)
+            | Self::Connect(_) => None,
+        }
+    }
 }
 
 /// The sessions of this device.
@@ -62,6 +82,8 @@ pub struct Sessions {
     joining: Option<GuestSession>,
     /// The project of a session just joined, which shows once all of it arrived.
     arriving: Option<PathBuf>,
+    /// Projects whose session another window had, hosted here once what it stored is read.
+    returning: BTreeSet<PathBuf>,
 }
 
 impl Sessions {
@@ -82,7 +104,16 @@ impl Sessions {
 
     /// Whether any session has something to do as time passes.
     pub fn any(&self) -> bool {
-        self.joining.is_some() || !self.hosts.is_empty() || !self.guests.is_empty()
+        self.joining.is_some()
+            || !self.returning.is_empty()
+            || !self.hosts.is_empty()
+            || !self.guests.is_empty()
+    }
+
+    /// Whether the project at `path` is a copy of one this window hosts already.
+    fn hosts_another(&self, path: &Path, project: uuid::Uuid) -> bool {
+        let mut hosts = self.hosts.iter();
+        hosts.any(|(hosted, host)| hosted != path && host.project() == project)
     }
 
     /// Whether the project at `path` stays open for its session.
@@ -100,6 +131,7 @@ impl Sessions {
     pub fn leave(&mut self, path: &Path) {
         self.hosts.remove(path);
         self.guests.remove(path);
+        self.returning.remove(path);
         self.arriving.take_if(|arriving| arriving == path);
     }
 
@@ -112,6 +144,9 @@ impl Sessions {
         if let Some(mut guest) = self.guests.remove(from) {
             guest.move_to(to.to_path_buf());
             self.guests.insert(to.to_path_buf(), guest);
+        }
+        if self.returning.remove(from) {
+            self.returning.insert(to.to_path_buf());
         }
         if self.arriving.as_deref() == Some(from) {
             self.arriving = Some(to.to_path_buf());
@@ -131,14 +166,15 @@ impl Sessions {
         if self.device.is_none() {
             let settings = self.settings();
             let wake = std::sync::Arc::new(workspace_kit::background::wake);
+            let root = storage::layout::projects_root();
             #[cfg(not(target_arch = "wasm32"))]
             let device = if stays_here() {
-                Device::within_this_device(wake, settings)
+                Device::within_this_device(wake, root, settings)
             } else {
-                Device::new(wake, settings)
+                Device::new(wake, root, settings)
             };
             #[cfg(target_arch = "wasm32")]
-            let device = Device::new(wake, settings);
+            let device = Device::new(wake, root, settings);
             self.device = Some(device?);
         }
         Ok(self.device.as_mut().expect("it was just made"))
@@ -196,6 +232,12 @@ fn free_branch_name(name: &str, taken: &[project::Branch]) -> String {
 
 impl App {
     pub(crate) fn update_sessions(&mut self, message: SessionMessage) {
+        let hosted = message.changes_hosted();
+        let hosted = hosted.and_then(|path| self.sessions.hosts.get(path));
+        if hosted.is_some_and(HostSession::is_elsewhere) {
+            self.refuse(HostedElsewhere.to_string());
+            return;
+        }
         let result = match message {
             SessionMessage::Settings(settings) => {
                 self.set_session_settings(settings);
@@ -241,18 +283,24 @@ impl App {
                 if let Some(guest) = self.sessions.guests.get_mut(&path) {
                     guest.connect();
                 }
-                // Back from the window that took it over.
                 let host = self.sessions.hosts.get(&path);
                 if host.is_some_and(HostSession::is_elsewhere) {
-                    self.sessions.hosts.remove(&path);
-                    self.host_again(&path);
+                    self.take_session_back(&path);
                 }
                 Ok(())
             }
         };
         if let Err(e) = result {
-            self.report_file_error(e);
+            self.refuse(e);
         }
+    }
+
+    /// Says why what the user just asked for did not happen, also when they dismissed the same
+    /// error before.
+    fn refuse(&mut self, why: String) {
+        self.file_error
+            .take_if(|(shown, dismissed, _)| *dismissed && *shown == why);
+        self.report_file_error(why);
     }
 
     fn set_session_settings(&mut self, settings: Settings) {
@@ -310,8 +358,16 @@ impl App {
         if let Some(refusal) = refusal {
             return Err(refusal.to_string());
         }
-        self.person(name.clone())?;
+        let me = self.person(name.clone())?;
+        // One another window started since this one did.
+        if !self.sessions.hosts.contains_key(path) {
+            self.host_again(path);
+        }
         if let Some(host) = self.sessions.hosts.get_mut(path) {
+            if host.is_elsewhere() {
+                return Err(HostedElsewhere.to_string());
+            }
+            host.rename(name);
             if !host.runs() {
                 host.replace_code();
             }
@@ -327,7 +383,7 @@ impl App {
                 .expect("it was opened above")
                 .project
         };
-        let host = HostSession::start(device, path, name, project).map_err(|e| e.to_string())?;
+        let host = HostSession::start(device, path, me, project).map_err(|e| e.to_string())?;
         self.sessions.hosts.insert(path.to_path_buf(), host);
         Ok(())
     }
@@ -336,10 +392,12 @@ impl App {
     pub(crate) fn resume_hosting(&mut self) {
         let store = storage::fs::store();
         let listed = self.home_listing.projects.iter();
-        let hosted: Vec<PathBuf> = listed
+        let mut hosted: Vec<PathBuf> = listed
             .map(|project| project.path.clone())
             .filter(|path| store.exists(&storage::layout::host_state_path(path)))
             .collect();
+        // Of a project and copies of its folder the first one goes on.
+        hosted.sort_by_cached_key(|path| (!HostSession::was_in(path), path.clone()));
         for path in hosted {
             self.host_again(&path);
         }
@@ -347,12 +405,18 @@ impl App {
 
     /// Goes on with the session the project at `path` hosts, if it does.
     fn host_again(&mut self, path: &Path) {
-        let name = self.known_person().name;
+        let me = self.known_person();
         let resumed = match self.sessions.device() {
-            Ok(device) => HostSession::resume(device, path, name).map_err(|e| e.to_string()),
+            Ok(device) => HostSession::resume(device, path, me).map_err(|e| e.to_string()),
             Err(e) => Err(e.to_string()),
         };
         match resumed {
+            Ok(Some(host)) if self.sessions.hosts_another(path, host.project()) => {
+                log::warn!("{} is a copy of a project hosted here", path.display());
+            }
+            Ok(Some(host)) if host.is_elsewhere() => {
+                self.sessions.hosts.insert(path.to_path_buf(), host);
+            }
             Ok(Some(host)) if !host.is_needed() => host.forget(),
             // Its people can only work with it once it opens.
             Ok(Some(host)) if host.runs() && !self.ensure_open(path) => drop(host),
@@ -362,6 +426,18 @@ impl App {
             Ok(None) => {}
             Err(e) => self.say_session_unreadable(path, &e),
         }
+    }
+
+    /// Hosts the project at `path` again after another window did, once this one read what that
+    /// one stored. Guests would else be refused what the user wrote there.
+    fn take_session_back(&mut self, path: &Path) {
+        self.sessions.hosts.remove(path);
+        if let Some((_, _, autosave)) = self.open_project_mut(path) {
+            autosave.check_stored();
+            // It tells of an error itself, and tries again.
+            let _ = self.flush_autosave();
+        }
+        self.sessions.returning.insert(path.to_path_buf());
     }
 
     /// Goes back to the session the open project at `path` is from, if it is from one.
@@ -417,8 +493,11 @@ impl App {
     /// Hands every session what the project changed and takes what arrived, without waiting for a
     /// network. The app calls it after every message.
     pub(crate) fn pump_sessions(&mut self) {
-        if !self.sessions.any() {
-            return;
+        // A browser reads what another tab stored in the background.
+        if !storage::fs::store().busy() {
+            for path in std::mem::take(&mut self.sessions.returning) {
+                self.host_again(&path);
+            }
         }
         let hosts: Vec<_> = self.sessions.hosts.keys().cloned().collect();
         for path in hosts {
@@ -436,6 +515,14 @@ impl App {
         let Some(mut host) = self.sessions.hosts.remove(path) else {
             return;
         };
+        if host.is_elsewhere() {
+            let free = host.is_free();
+            self.sessions.hosts.insert(path.to_path_buf(), host);
+            if free {
+                self.take_session_back(path);
+            }
+            return;
+        }
         let pumped = self.lend(path, |local| host.pump(Some(local)));
         let pumped = pumped.unwrap_or_else(|| {
             host.release();
@@ -452,7 +539,7 @@ impl App {
                 return;
             }
         }
-        if host.is_needed() {
+        if host.is_needed() || host.is_elsewhere() {
             self.sessions.hosts.insert(path.to_path_buf(), host);
         } else {
             host.forget();
@@ -699,6 +786,14 @@ impl App {
         if let Some(mut host) = self.sessions.hosts.remove(path) {
             self.lend(path, |local| host.end(local));
             self.sessions.hosts.insert(path.to_path_buf(), host);
+        }
+    }
+
+    /// Notes that another tab of the browser wrote what the project at `path` keeps of the session
+    /// it hosts.
+    pub(crate) fn note_host_state_replaced(&mut self, path: &Path) {
+        if let Some(host) = self.sessions.hosts.get_mut(path) {
+            host.note_replaced();
         }
     }
 
