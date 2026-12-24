@@ -1793,6 +1793,13 @@ three are verified in the source, the others one by one are not.
 3. `wasm-libc` stubs `longjmp`, `sscanf`, `vsscanf`, `vasprintf` and
    `strtold` with `panic!` (`crates/wasm-libc/src/lib.rs`). An OCCT path
    that calls one aborts the wasm instance.
+4. OCCT uses some allocations unchecked (`Standard::AllocateOptimal` in
+   `NCollection_IncAllocator`), and address 0 is ordinary memory in wasm,
+   so a kernel out of memory overwrites its own data and can loop forever.
+   In the build worker `wasm_libc::end_without_memory` ends the instance at
+   the first allocation that finds no memory instead. The page keeps null,
+   which `operator new` throws as `std::bad_alloc` and `Standard::Allocate`
+   as `Standard_OutOfMemory`, since ending there would end the app.
 
 `Shape`, `Mesh` and the geometry types are `unsafe impl Send + Sync`
 (`src/shape.rs`, `src/geom.rs`). `crates/occara/tests/thread_safety.rs`

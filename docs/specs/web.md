@@ -63,6 +63,18 @@ On WebGPU a separate worker builds the acceleration structures. The
 page transfers each new source's triangles once while that source
 remains in the scene. Modeling stays available while a build runs.
 
+## Out of memory
+
+- When the modeling kernel gets no memory in the build worker, the worker
+  ends at once and a new one with empty memory runs the build again. A step
+  that ends the worker twice gets the mark of a crashed step
+  (`pending-nodes.md`, "Stopping a build"), and the next edit builds as
+  usual.
+- On the page the kernel still writes exports, meshes sketch regions,
+  measures and draws thumbnails. There a request it gets no memory for
+  stays an error, so an export too large for the browser says "Export
+  failed." with the reason and the app goes on.
+
 ## One file build
 
 `cargo make bundle-web` writes the release web app as one HTML file,
