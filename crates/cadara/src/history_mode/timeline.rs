@@ -138,8 +138,10 @@ impl Scale {
 /// What the timeline sends.
 #[derive(Debug, Clone, Copy)]
 pub enum Event {
-    /// A press or drag selects the mark of this index, the one nearest to the pointer.
-    Pick(usize),
+    /// A press or a drag is at the mark of this index, the one nearest to the pointer.
+    Drag(usize),
+    /// The press or drag ended.
+    Rest,
     /// Scrolling or zooming the line left it at this scale.
     Scaled(Scale),
 }
@@ -174,6 +176,81 @@ struct Program<'a, F> {
     on: F,
 }
 
+impl<M, F: Fn(Event) -> M> Program<'_, F> {
+    fn publish(&self, event: Event) -> canvas::Action<M> {
+        canvas::Action::publish((self.on)(event)).and_capture()
+    }
+
+    fn drag(&self, scale: Scale, x: f32) -> canvas::Action<M> {
+        self.publish(Event::Drag(scale.nearest(x, self.line.dots.len())))
+    }
+
+    fn scroll(&self, scale: Scale, by: f32) -> canvas::Action<M> {
+        let scrolled = Scale {
+            offset: scale.offset + by,
+            ..scale
+        };
+        self.publish(Event::Scaled(scrolled.clamped(self.line.dots.len())))
+    }
+
+    fn zoom(&self, scale: Scale, factor: f32, x: f32) -> canvas::Action<M> {
+        self.publish(Event::Scaled(scale.zoom_at(
+            factor,
+            x,
+            self.line.dots.len(),
+        )))
+    }
+
+    /// One finger moves the selection, two scroll and zoom the line.
+    fn finger(
+        &self,
+        state: &mut State,
+        event: &touch::Event,
+        bounds: Rectangle,
+        scale: Scale,
+    ) -> Option<canvas::Action<M>> {
+        match event {
+            touch::Event::FingerPressed { id, position } => {
+                if !bounds.contains(*position) {
+                    return None;
+                }
+                state.fingers.retain(|(finger, _)| finger != id);
+                state.fingers.push((*id, *position));
+                if state.fingers.len() == 1 {
+                    return Some(self.drag(scale, position.x - bounds.x));
+                }
+                Some(canvas::Action::capture())
+            }
+            touch::Event::FingerMoved { id, position } => {
+                let before = midpoint_and_spread(&state.fingers);
+                let finger = state.fingers.iter_mut().find(|(finger, _)| finger == id)?;
+                finger.1 = *position;
+                if state.fingers.len() == 1 {
+                    return Some(self.drag(scale, position.x - bounds.x));
+                }
+                let (mid_before, spread_before) = before?;
+                let (mid, spread) = midpoint_and_spread(&state.fingers)?;
+                if spread_before > 1.0 && (spread / spread_before - 1.0).abs() > 0.01 {
+                    Some(self.zoom(scale, spread / spread_before, mid.x - bounds.x))
+                } else {
+                    Some(self.scroll(scale, mid_before.x - mid.x))
+                }
+            }
+            touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
+                let before = state.fingers.len();
+                state.fingers.retain(|(finger, _)| finger != id);
+                if state.fingers.len() == before {
+                    return None;
+                }
+                if state.fingers.is_empty() {
+                    return Some(self.publish(Event::Rest));
+                }
+                Some(canvas::Action::capture())
+            }
+        }
+    }
+}
+
 impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
     type State = State;
 
@@ -193,18 +270,6 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
             ..self.line.scale
         }
         .clamped(count);
-        let publish = |event| Some(canvas::Action::publish((self.on)(event)).and_capture());
-        let pick = |x: f32| publish(Event::Pick(scale.nearest(x, count)));
-        let scroll = |by: f32| {
-            publish(Event::Scaled(
-                Scale {
-                    offset: scale.offset + by,
-                    ..scale
-                }
-                .clamped(count),
-            ))
-        };
-        let zoom = |factor: f32, x: f32| publish(Event::Scaled(scale.zoom_at(factor, x, count)));
         match event {
             iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => {
                 state.modifiers = *modifiers;
@@ -213,17 +278,18 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let at = cursor.position_in(bounds)?;
                 state.pressed = true;
-                pick(at.x)
+                Some(self.drag(scale, at.x))
             }
             iced::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if state.pressed {
                     let at = cursor.position_from(bounds.position())?;
-                    return pick(at.x);
+                    return Some(self.drag(scale, at.x));
                 }
                 cursor.is_over(bounds).then(canvas::Action::request_redraw)
             }
             iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                std::mem::take(&mut state.pressed).then(|| canvas::Action::request_redraw())
+                std::mem::take(&mut state.pressed)
+                    .then(|| canvas::Action::publish((self.on)(Event::Rest)))
             }
             iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let at = cursor.position_in(bounds)?;
@@ -232,45 +298,13 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                     mouse::ScrollDelta::Pixels { x, y } => (x, y),
                 };
                 if workspace_kit::modifiers::primary_held(state.modifiers) {
-                    zoom((y / 200.0).exp(), at.x)
+                    Some(self.zoom(scale, (y / 200.0).exp(), at.x))
                 } else {
                     let along = if x.abs() > y.abs() { x } else { y };
-                    scroll(-along)
+                    Some(self.scroll(scale, -along))
                 }
             }
-            iced::Event::Touch(touch::Event::FingerPressed { id, position }) => {
-                if !bounds.contains(*position) {
-                    return None;
-                }
-                state.fingers.retain(|(finger, _)| finger != id);
-                state.fingers.push((*id, *position));
-                if state.fingers.len() == 1 {
-                    return pick(position.x - bounds.x);
-                }
-                Some(canvas::Action::capture())
-            }
-            iced::Event::Touch(touch::Event::FingerMoved { id, position }) => {
-                let before = midpoint_and_spread(&state.fingers);
-                let finger = state.fingers.iter_mut().find(|(finger, _)| finger == id)?;
-                finger.1 = *position;
-                if state.fingers.len() == 1 {
-                    return pick(position.x - bounds.x);
-                }
-                let (mid_before, spread_before) = before?;
-                let (mid, spread) = midpoint_and_spread(&state.fingers)?;
-                if spread_before > 1.0 && (spread / spread_before - 1.0).abs() > 0.01 {
-                    zoom(spread / spread_before, mid.x - bounds.x)
-                } else {
-                    scroll(mid_before.x - mid.x)
-                }
-            }
-            iced::Event::Touch(
-                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
-            ) => {
-                let before = state.fingers.len();
-                state.fingers.retain(|(finger, _)| finger != id);
-                (state.fingers.len() < before).then(canvas::Action::capture)
-            }
+            iced::Event::Touch(event) => self.finger(state, event, bounds, scale),
             _ => None,
         }
     }
@@ -432,12 +466,16 @@ fn draw_labels(frame: &mut Frame, dots: &[Dot], scale: Scale, width: f32) {
     }
 }
 
+/// The font [`icara::text_width`] measures, which a canvas doesn't take from the app.
+const FONT: iced::Font = icara::fonts::SANS;
+
 fn text(frame: &mut Frame, content: &str, at: Point, color: iced::Color, right: bool) {
     frame.fill_text(canvas::Text {
         content: content.to_owned(),
         position: at,
         color,
         size: TEXT_CAPTION.into(),
+        font: FONT,
         align_x: if right {
             iced::alignment::Horizontal::Right.into()
         } else {
@@ -449,11 +487,12 @@ fn text(frame: &mut Frame, content: &str, at: Point, color: iced::Color, right: 
 
 /// The tip of the mark at `x`, above the line and inside the timeline.
 fn draw_tip(frame: &mut Frame, tip: &str, x: f32, width: f32) {
-    let wide = icara::text_width(tip, TEXT_SMALL) + 12.0;
-    let left = (x - wide / 2.0).clamp(0.0, (width - wide).max(0.0));
+    let wide = (icara::text_width(tip, TEXT_SMALL) + 12.0).ceil();
+    let left = (x - wide / 2.0).clamp(0.0, (width - wide).max(0.0)).floor();
     let rect = Path::rounded_rectangle(
-        Point::new(left, 0.0),
-        Size::new(wide, 17.0),
+        // Half a pixel in, so the outline isn't cut at the edges of the timeline.
+        Point::new(left + 0.5, 0.5),
+        Size::new(wide - 1.0, 16.0),
         icara::theme::RADIUS_XS.into(),
     );
     frame.fill(&rect, PANEL);
@@ -463,6 +502,7 @@ fn draw_tip(frame: &mut Frame, tip: &str, x: f32, width: f32) {
         position: Point::new(left + 6.0, 2.0),
         color: INK,
         size: TEXT_SMALL.into(),
+        font: FONT,
         ..canvas::Text::default()
     });
 }
