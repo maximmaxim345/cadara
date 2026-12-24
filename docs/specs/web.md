@@ -30,6 +30,12 @@ page writes in `saved-format.md` section 10.
   programmatic focus of such a field, such as Rename or a dimension value).
 - Text typed while no field has the keyboard is dropped.
 
+## Tab and F6
+
+- The canvas keeps every key while it has the focus, so Tab goes around in the
+  app and never reaches the browser's own buttons (`ux-core.md` 6.5).
+- While a text field has the hidden `<input>`, F6 goes to the browser.
+
 ## Tools the web lacks
 
 The Interference tool of an Assembly is greyed with the tip "Interference
@@ -63,6 +69,18 @@ On WebGPU a separate worker builds the acceleration structures. The
 page transfers each new source's triangles once while that source
 remains in the scene. Modeling stays available while a build runs.
 
+## Out of memory
+
+- When the modeling kernel gets no memory in the build worker, the worker
+  ends at once and a new one with empty memory runs the build again. A step
+  that ends the worker twice gets the mark of a crashed step
+  (`pending-nodes.md`, "Stopping a build"), and the next edit builds as
+  usual.
+- On the page the kernel still writes exports, meshes sketch regions,
+  measures and draws thumbnails. There a request it gets no memory for
+  stays an error, so an export too large for the browser says "Export
+  failed." with the reason and the app goes on.
+
 ## One file build
 
 `cargo make bundle-web` writes the release web app as one HTML file,
@@ -81,8 +99,9 @@ the served app.
   not know lists it as "Can't be opened. The file is not a valid CADara
   project: unknown variant `Coil`, expected one of ..." and leaves it
   unchanged, so the newer bundle still opens it. A newer format or module
-  version reads as "saved by a newer CADara" instead
-  (`saved-format.md` section 2).
+  version or an unknown module reads as "This project was saved by a newer
+  CADara. Reload the page to open it." instead (`saved-format.md` section
+  2). Reloading updates the served app, a bundle is replaced by hand.
 - A tester who switches between builds serves each one from its own
   address or port, or exports the project as `.cadara` first and imports
   it in the other build.
