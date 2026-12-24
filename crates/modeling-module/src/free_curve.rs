@@ -21,7 +21,7 @@ const SAME_POINT: f64 = 1e-7;
 pub struct FitPoint {
     pub at: Point2D,
     pub arm: Option<Point2D>,
-    /// How far the other end of the arm lies from the point, toward the one before. Without it both sides bend alike.
+    /// How far the other end of the arm lies from the point, toward the one before. Without it both sides bend alike, and at a free end of the curve the arm has one length.
     pub back: Option<f64>,
 }
 
@@ -49,11 +49,10 @@ impl Arm {
         if reach <= SAME_POINT {
             return None;
         }
-        // Without a length of its own the other side has the one that keeps the speed.
-        let share = usable_length(p.back).map_or_else(
-            || before.zip(after).map_or(1.0, |(b, a)| b / a),
-            |back| back / reach,
-        );
+        // Without a length of its own the other side has the one that keeps the speed. At a free end both sides are one.
+        let share = before.zip(after).map_or(1.0, |(b, a)| {
+            usable_length(p.back).map_or(b / a, |back| back / reach)
+        });
         let speed = |gap: Option<f64>, share: f64| {
             gap.map_or_else(Point2D::default, |gap| {
                 let factor = 3.0 * share / gap;
@@ -717,7 +716,11 @@ impl Chain {
     }
 
     /// The lowest and highest corner of a box around the curve.
-    pub(crate) fn bounds(&self) -> [f64; 4] {
+    ///
+    /// # Panics
+    /// Never, a chain has a piece.
+    #[must_use]
+    pub fn bounds(&self) -> [f64; 4] {
         self.pieces
             .iter()
             .map(Cubic::bounds)

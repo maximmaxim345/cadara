@@ -38,6 +38,8 @@ Afterwards, with the Select tool:
 - Delete, construction, box select, Mirror, Linear and Circular take it like
   a circle. A region it bounds shades and extrudes like every other, and an
   elliptical arc works as path, guide and centerline of a Sweep.
+- `Move` takes it whole, also when only its center is picked, and a scale
+  scales both its radii (`sketch-transform.md`).
 
 Constraints and dimensions:
 
@@ -45,7 +47,8 @@ Constraints and dimensions:
   Vertical and the rest take them. A construction line from the center to the
   axis end takes Parallel, Perpendicular and Angle for it.
 - Coincident holds a point on it. Concentric takes it with a circle, an arc or
-  another ellipse. Tangent takes it with a line.
+  another ellipse. Tangent takes it with a line. Fix holds its points and its
+  size.
 - `Dimension` gives the size along the clicked axis, and once that has one the
   size across. An ellipse is measured the whole way across, an elliptical arc
   by its radii. Both take formulas and parameters.
@@ -59,6 +62,7 @@ What the other tools say:
 | Offset, or a chain with one | "Offset takes lines, arcs and circles. Ellipse 1 is left out." |
 | sketch Fillet or Chamfer at an arc's end | "A corner with an elliptical arc can't be rounded here. Round the edge of the solid with Fillet." |
 | Tangent with a circle, arc or spline | "Tangent on an ellipse needs a line" |
+| Rib along an elliptical arc | "A rib can't follow a spline or an ellipse yet. Draw its edge with lines and arcs." |
 | Equal | "Equal can't take an ellipse. Dimension its axes instead." |
 
 Project makes an ellipse of a circle seen at a slant, and an elliptical arc of
@@ -99,7 +103,7 @@ it at an end of an arc smoothly with `Constraint::PointOnEllipse`,
 - `crates/sketch-solver/tests/ellipses.rs`: the two constraints.
 - `crates/occara/tests/ellipse_edge.rs`: the kernel's edges.
 - `crates/modeling-module/tests/ellipses.rs`: areas, crossings, bodies with a
-  Fillet, copies, dimensions and what holds in the solver.
+  Fillet, copies, moves, dimensions and what holds in the solver.
 - `crates/modeling-workspace/tests/ellipse_tool.rs`: the tools, typed sizes,
   constraint picks and drags. `crates/cadara/tests/sketch_ellipses.rs`: all of
   it through the workspace.

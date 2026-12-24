@@ -5,6 +5,7 @@ use crate::design_panel::{has_eye, StepMessage};
 use crate::glyphs::element_name;
 use crate::params::{DatumType, DraftMessage};
 use crate::parts_panel::PanelMessage;
+use crate::row_selection::RowSelection;
 use crate::selection::{describe, pick_snapshot, PickField, PickSnapshot, Preselection};
 use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
@@ -23,11 +24,13 @@ use modeling_module::operation::sketch::{
     axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
     X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_commit::{add_constraints, solve_edit, Adding};
 use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::PolygonPart;
-use modeling_module::operation::sketch_solve::{self, solve_sketch};
+use modeling_module::operation::sketch_solve;
 use modeling_module::operation::sketch_spline::held_by_arms;
+use modeling_module::operation::sweep::RoundProfile;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::operation::Operation;
 use modeling_module::persistent_data::BuiltModel;
@@ -58,6 +61,8 @@ pub enum Preset {
     Circular,
     /// A mirror pattern, so a plane becomes its mirror plane.
     Mirror,
+    /// A sweep of a round profile, which needs only a path.
+    Round,
     /// A revolve of `sketch` about its `line`.
     RevolveAbout { sketch: Uuid, line: Uuid },
     /// An extrude of `regions` of `sketch`.
@@ -81,15 +86,15 @@ impl Preset {
                     plane: SketchPlane::World(Plane::YZ),
                 };
             }
+            (Self::Round, ModelingOperation::Sweep(sweep)) => {
+                sweep.round = Some(RoundProfile::default());
+            }
             (Self::RevolveAbout { sketch, line }, ModelingOperation::Revolve(revolve)) => {
                 revolve.sketch_id = *sketch;
-                revolve.axis = Some(Axis {
-                    reference: AxisRef::SketchLine {
-                        sketch: *sketch,
-                        entity: *line,
-                    },
-                    flip: false,
-                });
+                revolve.axis = Some(Axis::picked(AxisRef::SketchLine {
+                    sketch: *sketch,
+                    entity: *line,
+                }));
             }
             (Self::Regions { sketch, regions }, ModelingOperation::Extrude(extrude)) => {
                 extrude.sketch_id = *sketch;
@@ -154,34 +159,38 @@ pub struct SuggestionCache {
     model: Option<Weak<BuiltModel>>,
     key: Option<SuggestionKey>,
     bar: Option<SuggestionBar<Message>>,
+    /// The actions offered once nothing is selected, `None` until a lesson asks for them.
+    deselected: Option<Vec<String>>,
 }
 
 type SuggestionKey = (
     PickSnapshot,
     Vec<SketchPick>,
     Option<BodyId>,
-    Option<Uuid>,
+    RowSelection,
     Option<PlaneCandidate>,
     bool,
     bool,
+    Option<Uuid>,
 );
 
 impl PartWorkspace {
-    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
-    pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
-        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        if !self.bar_shown(cx) {
-            return None;
-        }
+    /// What is kept for the document and selection on screen.
+    fn cached(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> std::cell::RefMut<'_, SuggestionCache> {
         let model = Self::shown_model(cx).map(|m| Arc::downgrade(&m));
         let key = (
-            pick_snapshot(&state),
+            pick_snapshot(state),
             state.tools.sketch_selection.clone(),
             self.body_selected.clone(),
-            self.tree_selected,
+            self.rows.clone(),
             state.inbox.held_plane.clone(),
             state.tools.show_free,
             self.dimension_unreadable(cx),
+            state.outbox.closed_sketch,
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -196,10 +205,73 @@ impl PartWorkspace {
                 view: Arc::downgrade(cx.view),
                 model,
                 key: Some(key),
-                bar: Some(self.bar(cx, &state)),
+                bar: Some(self.bar(cx, state)),
+                deselected: None,
             };
         }
-        let mut bar = cache.bar.clone()?;
+        cache
+    }
+
+    /// The labels of the actions the bar offers once nothing is selected, empty while nothing is.
+    pub(crate) fn deselected_actions(&self, cx: &ViewCx<'_>) -> Vec<String> {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return Vec::new();
+        };
+        if !self.bar_shown(cx) || self.armed(cx, &state).is_some() {
+            return Vec::new();
+        }
+        let mut cache = self.cached(cx, &state);
+        cache
+            .deselected
+            .get_or_insert_with(|| self.unselected_labels(cx, &state))
+            .clone()
+    }
+
+    fn unselected_labels(&self, cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<String> {
+        let sketch = Self::active_sketch(cx);
+        let selected = if sketch.is_some() {
+            !state.tools.sketch_selection.is_empty()
+        } else {
+            pick_snapshot(state) != PickSnapshot::default()
+                || self.body_selected.is_some()
+                || !self.rows.ids(&Self::steps(cx)).is_empty()
+                || self.selected_plane(cx, state).is_some()
+        };
+        if !selected {
+            return Vec::new();
+        }
+        let candidates = sketch.map_or_else(
+            || vec![Candidate::Start(StepKind::Sketch, "Sketch")],
+            |(id, sketch)| {
+                let closed = state.outbox.closed_sketch == Some(id) && !Self::sketch_used(cx, id);
+                let definition = || self.definition(&sketch);
+                sketch_candidates(&sketch, definition, &[], closed, state.tools.show_free).1
+            },
+        );
+        let fits = self.tool_fits(cx);
+        let preselection = Preselection::of(state, self.body_selected.clone());
+        candidates
+            .into_iter()
+            .filter_map(|candidate| Self::suggestion(cx, candidate, &preselection, &fits))
+            .map(|suggestion| suggestion.label)
+            .collect()
+    }
+
+    /// Whether a step builds from the sketch `id`, or the sketch is suppressed.
+    fn sketch_used(cx: &ViewCx<'_>, id: Uuid) -> bool {
+        Self::steps(cx).iter().any(|s| {
+            (s.id == id && s.suppressed)
+                || (!s.suppressed && s.operation.referenced_steps().contains(&id))
+        })
+    }
+
+    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
+    pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        if !self.bar_shown(cx) {
+            return None;
+        }
+        let mut bar = self.cached(cx, &state).bar.clone()?;
         if let Some((label, detail, done, picks)) = self.armed(cx, &state) {
             bar.label = label;
             bar.detail = detail;
@@ -226,12 +298,13 @@ impl PartWorkspace {
             Self::pattern_draft(cx).is_some()
                 || Self::polygon_draft(cx).is_some()
                 || Self::fillet_draft(cx).is_some()
+                || Self::transform_draft(cx).is_some()
                 || Self::text_draft(cx).is_some()
         } else {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
         };
-        !dialog && !self.analysis.measuring() && !self.analysis.section_shown()
+        !dialog && !self.analysis.measuring() && !self.side_dialog_open()
     }
 
     /// The armed tool's name, its prompt, the message that ends it and its picks.
@@ -305,7 +378,10 @@ impl PartWorkspace {
         let (label, detail) = match sketch {
             Some(draft) => (draft.item.name.clone(), Some(label)),
             None if label == EMPTY_PART => (label, Some(tap("Click a plane, then Sketch"))),
-            None => (label, None),
+            None => {
+                let size = self.selected_hole_size(cx, &label);
+                (label, size)
+            }
         };
         let preselection = Preselection::of(state, self.body_selected.clone());
         let fits = self.tool_fits(cx);
@@ -331,6 +407,19 @@ impl PartWorkspace {
         }
     }
 
+    /// The thread or the screw size of the hole whose selected Design tree row the bar's `label` names.
+    fn selected_hole_size(&self, cx: &ViewCx<'_>, label: &str) -> Option<String> {
+        let step = Self::step(cx, self.selected_row(cx)?)?;
+        match &step.operation {
+            ModelingOperation::Hole(hole) if step.name == label => hole
+                .thread
+                .as_ref()
+                .map(|thread| format!("{thread} thread"))
+                .or_else(|| hole.size.as_ref().map(ToString::to_string)),
+            _ => None,
+        }
+    }
+
     /// The name and candidates while no face, edge or region is picked.
     fn unpicked_candidates(
         &self,
@@ -349,10 +438,14 @@ impl PartWorkspace {
             );
         }
         if let Some(row) = self
-            .tree_selected
+            .selected_row(cx)
             .and_then(|id| self.step_row_candidates(cx, state, id))
         {
             return row;
+        }
+        let rows = self.rows.ids(&Self::steps(cx)).len();
+        if rows > 1 {
+            return (format!("{rows} steps selected"), Vec::new());
         }
         if let Some(plane) = self.selected_plane(cx, state) {
             return (
@@ -389,14 +482,12 @@ impl PartWorkspace {
         state: &ModelingViewportState,
     ) -> Option<(String, Vec<Candidate>)> {
         if let Some((id, sketch)) = Self::active_sketch(cx) {
-            let used = Self::steps(cx).iter().any(|s| {
-                (s.id == id && s.suppressed)
-                    || (!s.suppressed && s.operation.referenced_steps().contains(&id))
-            });
+            let used = Self::sketch_used(cx, id);
             let (label, candidates) = sketch_candidates(
                 &sketch,
+                || self.definition(&sketch),
                 &state.tools.sketch_selection,
-                used,
+                state.outbox.closed_sketch == Some(id) && !used,
                 state.tools.show_free,
             );
             return Some((label, candidates));
@@ -427,30 +518,25 @@ impl PartWorkspace {
             .collect();
         let edges = state.view.selected.len() - faces.len();
         let measure = |n: usize| (n <= 2).then_some(Candidate::Measure);
+        let fillet = Self::has_sharp_edge(cx, &faces)
+            .then_some(Candidate::Tool(StepKind::Fillet, "Fillet edges"));
         let candidates: Vec<Option<Candidate>> = match (faces.len(), edges) {
             (1, 0) if faces[0].planar => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
                 Some(Candidate::Tool(StepKind::Shell, "Shell, face open")),
+                Some(Candidate::Tool(StepKind::DeleteFace, "Delete face")),
                 Some(Candidate::Measure),
+                fillet,
             ],
             (n, 0) if faces.iter().all(|f| f.planar) => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Shell, "Shell, faces open")),
+                Some(Candidate::Tool(StepKind::DeleteFace, "Delete faces")),
                 (n == 2).then_some(Candidate::Measure),
+                fillet,
             ],
-            (n, 0) => vec![
-                Some(Candidate::Tool(StepKind::Fillet, "Fillet edges")),
-                Some(Candidate::Tool(
-                    StepKind::Shell,
-                    if n == 1 {
-                        "Shell, face open"
-                    } else {
-                        "Shell, faces open"
-                    },
-                )),
-                measure(n),
-            ],
+            (n, 0) => round_face_candidates(n, fillet),
             (0, 1) if Self::circular_edge(cx, state) => vec![
                 Some(Candidate::Tool(StepKind::Fillet, "Fillet")),
                 Some(Candidate::Tool(StepKind::Chamfer, "Chamfer")),
@@ -605,7 +691,7 @@ impl PartWorkspace {
                     } else {
                         Icon::Close
                     },
-                    Message::Step(StepMessage::Suppress(id, !step.suppressed)),
+                    Message::Step(StepMessage::Suppress(vec![id], !step.suppressed)),
                 ),
                 if !cursor_below {
                     action(
@@ -667,6 +753,19 @@ impl PartWorkspace {
                 model.names.live_of(&Shape::from_edge(edge)) == Some((&pick.name, pick.fingerprint))
             })
             .is_some_and(|edge| edge.circle_radius().is_some())
+    }
+
+    /// Whether one of `faces` has an edge with a corner to round.
+    fn has_sharp_edge(cx: &ViewCx<'_>, faces: &[&SelectedPick]) -> bool {
+        let Some(model) = Self::shown_model(cx) else {
+            return false;
+        };
+        let faces: Vec<_> = faces.iter().map(|face| face.fingerprint).collect();
+        model
+            .face_boundary_edges(&faces)
+            .iter()
+            .filter_map(|edge| model.names.resolve_single(edge)?.as_edge())
+            .any(|edge| !model.shape.is_smooth_edge(&edge))
     }
 
     /// `Some` when `kind` on the sketch selection, with `extra` picked after it, takes freedom.
@@ -827,8 +926,12 @@ impl PartWorkspace {
                     return iced::Task::none();
                 };
                 let regions = closed_regions(sketch, &shown);
+                if regions.is_empty() {
+                    self.notify("The sketch encloses no region to extrude".into());
+                    return iced::Task::none();
+                }
                 let task = self.handle(cx, Message::Step(StepMessage::AcceptStep));
-                if Self::session(&cx.read()).active_sketch.is_none() && !regions.is_empty() {
+                if Self::session(&cx.read()).active_sketch.is_none() {
                     self.add_step(
                         cx,
                         StepKind::Extrude,
@@ -858,6 +961,63 @@ impl PartWorkspace {
     }
 }
 
+/// The angle between two lines, at most 90 degrees, 45 when one has no direction.
+fn degrees_between(sketch: &Sketch, a: (Uuid, Uuid), b: (Uuid, Uuid)) -> f64 {
+    let direction = |(start, end): (Uuid, Uuid)| {
+        let (p, q) = (sketch.point_position(start)?, sketch.point_position(end)?);
+        Some((q.x - p.x, q.y - p.y))
+    };
+    direction(a).zip(direction(b)).map_or(45.0, |(u, v)| {
+        let degrees =
+            u.0.mul_add(v.1, -u.1 * v.0)
+                .abs()
+                .atan2(u.0.mul_add(v.0, u.1 * v.1))
+                .to_degrees();
+        degrees.min(180.0 - degrees)
+    })
+}
+
+/// Whether the middles of two nearly parallel lines lie about along them, not beside each other.
+fn in_line(sketch: &Sketch, a: (Uuid, Uuid), b: (Uuid, Uuid)) -> bool {
+    let ends = |(start, end)| Some((sketch.point_position(start)?, sketch.point_position(end)?));
+    let Some(((a0, a1), (b0, b1))) = ends(a).zip(ends(b)) else {
+        return false;
+    };
+    let (along_x, along_y) = (a1.x - a0.x, a1.y - a0.y);
+    let across_x = f64::midpoint(b0.x, b1.x) - f64::midpoint(a0.x, a1.x);
+    let across_y = f64::midpoint(b0.y, b1.y) - f64::midpoint(a0.y, a1.y);
+    let beside = along_x.mul_add(across_y, -(along_y * across_x)).abs();
+    let ahead = along_x.mul_add(across_x, along_y * across_y).abs();
+    beside <= ahead * NEAR_DEGREES.to_radians().tan()
+}
+
+/// Whether Collinear fits the selected lines `a` and `b`: they lie about in line, and it takes freedom without collapsing what joins them.
+fn takes_collinear(
+    sketch: &Sketch,
+    selection: &[SketchPick],
+    a: (Uuid, Uuid),
+    b: (Uuid, Uuid),
+) -> bool {
+    let kind = ConstraintKind::Collinear;
+    let Fit::Complete(constraints) = constrain::evaluate(kind, sketch, selection) else {
+        return false;
+    };
+    if degrees_between(sketch, a, b) > NEAR_DEGREES
+        || !in_line(sketch, a, b)
+        || !constrains(sketch, constraints.clone())
+    {
+        return false;
+    }
+    let changes = constraints
+        .into_iter()
+        .map(|constraint| SketchChange::AddConstraint {
+            id: Uuid::nil(),
+            constraint,
+        })
+        .collect();
+    solve_edit(sketch, None, changes, true).is_ok()
+}
+
 /// Whether `kind` on `selection` takes freedom, or for a dimension can still take more picks.
 fn takes_freedom(kind: ConstraintKind, sketch: &Sketch, selection: &[SketchPick]) -> bool {
     match constrain::evaluate(kind, sketch, selection) {
@@ -865,6 +1025,25 @@ fn takes_freedom(kind: ConstraintKind, sketch: &Sketch, selection: &[SketchPick]
         Fit::Prefix => kind == ConstraintKind::Dimension,
         Fit::Invalid(_) => false,
     }
+}
+
+/// Fix for a selection with something to hold, Unfix once each of it has its own Fix.
+fn fix_candidate(sketch: &Sketch, selection: &[SketchPick]) -> Option<Candidate> {
+    let kind = ConstraintKind::Fix;
+    let Fit::Complete(fixes) = constrain::evaluate(kind, sketch, selection) else {
+        return None;
+    };
+    let label = match add_constraints(sketch, kind, fixes, None, false).ok()? {
+        Adding::Releases(_) => "Unfix",
+        Adding::Constrains { .. } | Adding::Keeps(_) => constrain::name(kind),
+    };
+    Some(Candidate::Action(
+        label.into(),
+        constraint_icon(kind),
+        Message::Constraint(crate::constraint_tool::ConstraintMessage::ConstraintButton(
+            kind,
+        )),
+    ))
 }
 
 /// Whether adding `constraints` takes freedom from `sketch` without contradicting it.
@@ -886,6 +1065,29 @@ fn constrains(sketch: &Sketch, constraints: Vec<SketchConstraint>) -> bool {
         Operation::apply_change(&mut armed, change);
     }
     sketch_solve::constrains(&armed, &changes)
+}
+
+/// What `n` picked faces that are not all flat offer.
+fn round_face_candidates(n: usize, fillet: Option<Candidate>) -> Vec<Option<Candidate>> {
+    let by_count = |one, many| if n == 1 { one } else { many };
+    let tool = |kind, label| Some(Candidate::Tool(kind, label));
+    vec![
+        fillet,
+        tool(
+            StepKind::OffsetFace,
+            by_count("Offset face", "Offset faces"),
+        ),
+        tool(StepKind::Thicken, "Thicken"),
+        tool(
+            StepKind::DeleteFace,
+            by_count("Delete face", "Delete faces"),
+        ),
+        tool(
+            StepKind::Shell,
+            by_count("Shell, face open", "Shell, faces open"),
+        ),
+        (n <= 2).then_some(Candidate::Measure),
+    ]
 }
 
 /// Extrude, Revolve about a line of the sketch and Edit sketch for picked sketch regions.
@@ -924,7 +1126,7 @@ fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
         .map(|(sketch, _)| Some(*sketch))
         .chain(state.view.picked_points.iter().map(|p| match p {
             PointPick::Sketch { sketch, .. } => Some(*sketch),
-            PointPick::Face { .. } => None,
+            PointPick::Face { .. } | PointPick::Model { .. } => None,
         }));
     let first = sketches.next().flatten();
     let mut candidates = vec![Candidate::Tool(StepKind::Hole, "Hole")];
@@ -1070,18 +1272,19 @@ const fn plane_name(plane: Plane) -> &'static str {
     }
 }
 
-/// The name of a sketch's selection and its candidates, Finish and extrude only while no step is `used` to build from it, Show free while the free geometry is not `shown`.
+/// The name of a sketch's selection and its candidates, with its `definition` while nothing is selected, Finish and extrude only for a `closed` one no step builds from, Show free while the free geometry is not `shown`.
 #[allow(clippy::too_many_lines)]
 fn sketch_candidates(
     sketch: &Sketch,
+    definition: impl FnOnce() -> (SolveStatus, Option<ConstraintState>),
     selection: &[SketchPick],
-    used: bool,
+    closed: bool,
     shown: bool,
 ) -> (String, Vec<Candidate>) {
     use ConstraintKind as K;
     if selection.is_empty() {
-        let solved = solve_sketch(sketch, None);
-        let label = match (solved.status, solved.state) {
+        let (status, state) = definition();
+        let label = match (status, state) {
             _ if sketch.points.is_empty() && sketch.entities.is_empty() => {
                 "Draw a shape with Line, Rect or Circle".into()
             }
@@ -1093,12 +1296,9 @@ fn sketch_candidates(
             }
             _ => "Over defined".into(),
         };
-        let closed = !used
-            && modeling_module::profile::shown_profile(Uuid::nil(), sketch)
-                .is_some_and(|profile| profile.all_regions().next().is_some());
         let free = !shown
-            && solved.status == SolveStatus::Converged
-            && matches!(solved.state, Some(ConstraintState::UnderConstrained { .. }));
+            && status == SolveStatus::Converged
+            && matches!(state, Some(ConstraintState::UnderConstrained { .. }));
         let candidates = [
             free.then(|| {
                 Candidate::Action(
@@ -1304,20 +1504,17 @@ fn sketch_candidates(
             ]
         }
         (2, 1, 0) => vec![constraint(K::Symmetric, "Symmetric"), construction, delete],
+        // Delete before Construction, so three tiles still hold it once Parallel takes no freedom.
+        (0, 2, 0) if takes_collinear(sketch, selection, lines[0], lines[1]) => vec![
+            constraint(K::Collinear, "Collinear"),
+            constraint(K::Equal, "Equal"),
+            constraint(K::Parallel, "Parallel"),
+            delete,
+            construction,
+        ],
         (0, 2, 0) => {
             let [a, b] = [lines[0], lines[1]];
-            let direction = |(start, end): (Uuid, Uuid)| {
-                let (p, q) = (sketch.point_position(start)?, sketch.point_position(end)?);
-                Some((q.x - p.x, q.y - p.y))
-            };
-            let angle = direction(a).zip(direction(b)).map_or(45.0, |(u, v)| {
-                let degrees =
-                    u.0.mul_add(v.1, -u.1 * v.0)
-                        .abs()
-                        .atan2(u.0.mul_add(v.0, u.1 * v.1))
-                        .to_degrees();
-                degrees.min(180.0 - degrees)
-            });
+            let angle = degrees_between(sketch, a, b);
             let (first, last) = if angle >= 90.0 - NEAR_DEGREES {
                 (
                     Candidate::Constraint(K::Perpendicular, "Perpendicular".into()),
@@ -1440,6 +1637,7 @@ fn sketch_candidates(
         .into_iter()
         .chain(edit_fillet)
         .chain(edit_pattern)
-        .chain(candidates.into_iter().flatten());
+        .chain(candidates.into_iter().flatten())
+        .chain(fix_candidate(sketch, selection));
     (label, candidates.collect())
 }

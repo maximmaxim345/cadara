@@ -241,6 +241,51 @@ fn a_clicked_arm_end_takes_a_horizontal() {
 }
 
 #[test]
+fn deleting_the_last_point_names_the_dimension_its_neighbor_loses() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    part.msg("tool:select");
+    click(&mut part, WAVE[2]);
+    let id = sketch(&part).entities[0].0;
+    let ahead = |part: &WorkspaceHarness| {
+        let (ahead, _) = sketch(part)
+            .arm_ends(id, 2)
+            .expect("every point has an arm");
+        ahead
+    };
+    let from = ahead(&part);
+    let from = part.sketch_on_screen(from.x, from.y);
+    pull(&mut part, from, from + iced::Vector::new(20.0, -30.0), 0);
+    click(&mut part, (2.0, 34.0));
+    part.msg("constraint:dimension");
+    let end = ahead(&part);
+    click(&mut part, (end.x, end.y));
+    click(&mut part, WAVE[2]);
+    let (x, y) = (WAVE[2].0 + end.x, WAVE[2].1 + end.y);
+    click(&mut part, (x / 2.0 - 1.0, y / 2.0 + 1.0));
+    part.msg("dimcommit");
+    part.msg("tool:select");
+    let held = sketch(&part);
+    assert_eq!(held.constraints.len(), 1);
+
+    click(&mut part, WAVE[3]);
+    press_tile(&mut part, "Remove point");
+    let after = sketch(&part);
+    assert_eq!(after.constraints, []);
+    let (_, before) = held.arm_ends(id, 2).expect("the arm is used");
+    let (_, now) = after.arm_ends(id, 2).expect("the arm is used");
+    assert!(now.distance(before) < 1e-9, "the curve jumps");
+    let notice = part.notice().expect("it says what went");
+    assert!(
+        notice.starts_with("Deleting Point 4 removed Distance "),
+        "{notice}"
+    );
+    part.msg("undo");
+    assert_eq!(sketch(&part), held);
+}
+
+#[test]
 fn tangent_joins_a_spline_smoothly_to_a_line() {
     let mut part = start();
     spline(&mut part, &WAVE);
