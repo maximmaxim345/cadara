@@ -285,7 +285,7 @@ impl WalkState<'_> {
     fn line_ends(&self, line: &AxisRef) -> Option<[Point3<f64>; 2]> {
         match line {
             AxisRef::Edge(reference) => {
-                let edge = self.names.resolve_single(reference)?.as_edge()?;
+                let edge = self.names.resolve_nearest(reference)?.as_edge()?;
                 let (a, b) = edge.is_line().then(|| edge.endpoints())??;
                 Some([point3(&a.point()), point3(&b.point())])
             }
@@ -295,7 +295,7 @@ impl WalkState<'_> {
                 Some([a, b].map(|p| point3(&output.frame.lift(*p))))
             }
             AxisRef::Face(reference) => {
-                let face = self.names.resolve_single(reference)?.as_face()?;
+                let face = self.names.resolve_nearest(reference)?.as_face()?;
                 let span = face.cylinder_span()?;
                 Some([span.start, span.end].map(Point3::from))
             }

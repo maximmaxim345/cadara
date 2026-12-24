@@ -6,7 +6,7 @@ use crate::built_model::BuiltModel;
 use crate::operation::fillet::ChainEnd;
 use crate::step_error::FilletError;
 use crate::topo::name::{Fingerprint, GeometryKey, TopoRef};
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{NameRegistry, Neighbors};
 use occara::shape::{Edge, Face, Shape};
 
 /// How many times nearer than the other one of two has to be to what is stored.
@@ -84,29 +84,30 @@ impl OpenChain {
         Some(apart(start, place(&entered)?) < apart(start, place(&left)?))
     }
 
-    /// The end at `at` as it is stored, found through `edge` of the chain.
-    pub(super) fn end(
+    /// The end at `at` as it is stored, found through `edge` of the chain, with its references made by `refer`.
+    pub(super) fn end<'n>(
         &self,
-        names: &NameRegistry,
+        names: &'n NameRegistry,
         body: &Shape,
         edge: &Shape,
         at: usize,
+        refer: impl Fn(&Neighbors<'n>, &Shape) -> Option<TopoRef>,
     ) -> Option<ChainEnd> {
         let neighbors = names.neighbors(body);
         let mut beside: Vec<(TopoRef, bool)> = faces_beside(body, edge)
             .filter_map(|face| {
                 let forward = self.runs_with(edge, &face)?;
-                let face = neighbors.reference(&Shape::from_face(&face))?;
+                let face = refer(&neighbors, &Shape::from_face(&face))?;
                 Some((face, forward == (at == 0)))
             })
             .collect();
         // A name without a number given by position tells the face best.
         beside.sort_by_key(|(face, _)| face.name.holds_order_index());
         let (face, along) = beside.into_iter().next()?;
-        let corner = neighbors.reference(&self.ends[at])?;
+        let corner = refer(&neighbors, &self.ends[at])?;
         let far = names.name_of(&self.ends[1 - at])?;
         Some(ChainEnd {
-            edge: neighbors.reference(edge)?,
+            edge: refer(&neighbors, edge)?,
             face,
             along,
             named: !far.alike_but_order(&corner.name),
@@ -256,7 +257,7 @@ impl BuiltModel {
     pub fn radius_ends(&self, picked: &[TopoRef]) -> Result<[ChainEnd; 2], FilletError> {
         let (edges, chain) = self.picked_chain(picked)?;
         let edge = Shape::from_edge(&edges[0]);
-        let end = |at| chain.end(&self.names, &self.shape, &edge, at);
+        let end = |at| chain.end(&self.names, &self.shape, &edge, at, Neighbors::reference);
         end(0)
             .zip(end(1))
             .map(<[ChainEnd; 2]>::from)

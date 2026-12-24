@@ -205,7 +205,7 @@ impl WalkState<'_> {
                 |pieces| {
                     pieces
                         .iter()
-                        .filter_map(|piece| neighbors.reference(piece))
+                        .filter_map(|piece| neighbors.placed_reference(piece))
                         .collect()
                 },
             );

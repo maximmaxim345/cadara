@@ -1469,6 +1469,11 @@ impl Neighbors<'_> {
         })
     }
 
+    /// A reference to `sub` for a step to store, holding its later repair to where `sub` lies.
+    pub(crate) fn placed_reference(&self, sub: &Shape) -> Option<TopoRef> {
+        Some(self.placed(self.reference(sub)?, sub))
+    }
+
     /// `reference` to `sub`, holding a later repair to the place of `sub`, see [`RefSelector::Near`].
     #[must_use]
     pub fn placed(&self, reference: TopoRef, sub: &Shape) -> TopoRef {

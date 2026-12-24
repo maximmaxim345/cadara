@@ -211,7 +211,7 @@ impl WalkState<'_> {
         };
         // One pick can't stand for several pieces, so then only another pick ends the warning.
         let now = match on.as_slice() {
-            [piece] => self.names.reference(piece, &self.body),
+            [piece] => self.names.neighbors(&self.body).placed_reference(piece),
             _ => None,
         };
         Some(StepWarning {

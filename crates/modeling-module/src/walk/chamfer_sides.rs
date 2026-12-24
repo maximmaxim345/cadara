@@ -347,7 +347,7 @@ impl WalkState<'_> {
             let neighbors = self.names.neighbors(&self.body);
             let mut sides = stored.sides.clone();
             for (pick, side) in picks {
-                let Some(face) = neighbors.reference(&Shape::from_face(&side.face)) else {
+                let Some(face) = neighbors.placed_reference(&Shape::from_face(&side.face)) else {
                     continue;
                 };
                 let edge = &refs[*pick];
