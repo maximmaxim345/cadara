@@ -716,10 +716,12 @@ switcher next to the panel button, on the Projects page too (5.6).
 - When they still don't fit, the first panel (Design, an Assembly's Parts)
   keeps at least the lower of its content and 40 % of the column, and the
   others give up height in proportion to their content down to 120 px
-  each (`icara::share_column`). When that doesn't fit either, the first
-  gives up its 40 % down to 120 px, no panel goes below the lower of its
-  content and 120 px, and a column still too short scrolls like the
-  drawer. A panel that gives up height scrolls inside itself.
+  each, at touch density 180 px, which show two and a half finger rows
+  (`icara::share_column`). When that doesn't fit either, the first gives up
+  its 40 % down to the same height, no panel goes below the lower of its
+  content and that height, and a column still too short scrolls like the
+  drawer, as on a phone turned sideways. A panel that gives up height
+  scrolls inside itself.
 
 ### 5.2 Sheets
 
