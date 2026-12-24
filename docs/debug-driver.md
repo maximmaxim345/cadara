@@ -122,6 +122,8 @@ those lines drawn):
   it took (`debug wait: settled after 0.29 s`) or what still runs
   (`debug: wait waited 2.00 s, still running: model builds of Untitled 1`).
   Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
+  On the Projects page it doesn't wait for the camera or the ray traced view
+  of the tab behind it, which move on only while the tab is on screen.
 - `tick [N]`: run the lines after it N ticks later (1 without N, at once
   with 0), so the
   lines of one file spread over frames like a gesture of a hand

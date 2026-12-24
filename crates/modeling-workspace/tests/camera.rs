@@ -957,6 +957,58 @@ fn a_zoom_out_request_keeps_a_zoom_the_scene_fits_at() {
     assert!(state.view.camera.screen_box(&points, bounds()).unwrap().y > moved.y + 1.0);
 }
 
+/// The box framed on its own, then a window so much narrower that a panel covers it.
+fn resized_over_box() -> (ModelingViewportState, Vec<Vec3>) {
+    let (mut state, points) = dialog_over_box();
+    if let Some(request) = &mut state.inbox.fit_if_covered {
+        request.zoom_out = true;
+        request.pan_first = true;
+        request.resized = true;
+    }
+    (state, points)
+}
+
+#[test]
+fn a_resized_window_frames_a_covered_view_again() {
+    let (mut state, points) = resized_over_box();
+
+    frame_for_dialog(&mut state, &points);
+
+    let free = state.free_screen_rect(bounds());
+    let screen = state.view.camera.screen_box(&points, bounds()).unwrap();
+    assert!(
+        screen.x >= free.x - 1.0 && screen.y >= free.y - 1.0,
+        "{screen:?} outside {free:?}"
+    );
+    assert!(state.view_is_framed(), "the next resize may move it again");
+}
+
+#[test]
+fn a_resized_window_keeps_a_view_the_user_placed() {
+    type Place = fn(&mut ModelingViewportState);
+    let moves: [(&str, Place); 3] = [
+        ("pan", |state| {
+            state.view.camera.pan(0.5, 0.0);
+        }),
+        ("zoom", |state| {
+            let target = state.view.camera.target;
+            state.view.camera.zoom_at(0.9, target);
+        }),
+        ("orbit", |state| state.orbit(0.2, 0.0)),
+    ];
+    for (name, place) in moves {
+        let (mut state, points) = resized_over_box();
+        place(&mut state);
+        assert!(!state.view_is_framed(), "{name}");
+        let placed = state.view.camera.clone();
+
+        frame_for_dialog(&mut state, &points);
+
+        assert_eq!(state.view.camera, placed, "{name}");
+        assert_eq!(state.inbox.fit_if_covered, None, "{name}");
+    }
+}
+
 #[test]
 fn a_typed_value_whose_change_stays_in_view_keeps_a_close_up() {
     let (mut state, points) = dialog_over_box();
