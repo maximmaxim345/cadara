@@ -40,6 +40,30 @@ pub trait FieldWrites: Module {
     /// The value `target` holds in `data`, `None` when `data` has no such field. `written` is a
     /// value some write of the field stores.
     fn field_value(data: &Self::PersistentData, target: &Value, written: &Value) -> Option<Value>;
+    /// The fields whose value `args` changes a part of, such as the type of a chamfer for its
+    /// second size. Such a change competes with a write that takes the part away, and the review
+    /// passes null as its value to [`FieldWrites::same_value`].
+    #[must_use]
+    fn touches(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value> {
+        Vec::new()
+    }
+    /// Whether `args`, written after `target` was set, changed what came with that value, such as
+    /// the angle typed after a switch to a circular pattern.
+    #[must_use]
+    fn goes_along(_target: &Value, _args: &<Self::PersistentData as DataSection>::Args) -> bool {
+        false
+    }
+    /// What applies after [`FieldWrites::write_field`] so that `target` of `data` holds all the
+    /// branch of `value` had. `along` holds what [`FieldWrites::goes_along`] told of that branch,
+    /// in the order it was written.
+    fn write_rest(
+        _data: &Self::PersistentData,
+        _target: &Value,
+        _value: &Value,
+        _along: &[<Self::PersistentData as DataSection>::Args],
+    ) -> Vec<<Self::PersistentData as DataSection>::Args> {
+        Vec::new()
+    }
     /// Whether two values of the field `target` of `data` are the same input, such as two that
     /// differ only in what another field holds.
     #[must_use]
@@ -323,9 +347,14 @@ pub struct FieldHooks {
     pub write: fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>,
     pub value: fn(&ErasedData, &Value, &Value) -> Option<Value>,
     pub same: fn(&ErasedData, &Value, &Value, &Value) -> bool,
+    pub touches: ObjectsFn,
+    pub goes_along: fn(&Value, &ErasedDataTransactionArgs) -> bool,
+    pub rest: RestFn,
 }
 
 pub type ObjectsFn = fn(&ErasedDataTransactionArgs) -> Vec<Value>;
+pub type RestFn =
+    fn(&ErasedData, &Value, &Value, &[ErasedDataTransactionArgs]) -> Vec<ErasedDataTransactionArgs>;
 pub type TakenFn = fn(&ErasedDataTransactionArgs) -> Vec<TakenHistory>;
 pub type PutBackFn = fn(
     &ErasedData,
@@ -452,6 +481,24 @@ impl ModuleRegistry {
             same: |data, target, a, b| {
                 data.downcast_ref::<M>()
                     .is_some_and(|data| M::same_value(&data.persistent, target, a, b))
+            },
+            touches: |args| {
+                args.downcast_ref::<M>()
+                    .map_or_else(Vec::new, |args| M::touches(&args.0))
+            },
+            goes_along: |target, args| {
+                args.downcast_ref::<M>()
+                    .is_some_and(|args| M::goes_along(target, &args.0))
+            },
+            rest: |data, target, value, along| {
+                let Some(data) = data.downcast_ref::<M>() else {
+                    return Vec::new();
+                };
+                let along = along.iter().filter_map(|args| args.downcast_ref::<M>());
+                let along: Vec<_> = along.map(|args| args.0.clone()).collect();
+                let rest = M::write_rest(&data.persistent, target, value, &along).into_iter();
+                rest.map(|args| DataTransactionArgs::<M>(args).into())
+                    .collect()
             },
         });
     }

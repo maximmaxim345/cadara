@@ -33,7 +33,23 @@ pub struct ReviewItem {
     pub put_back: Vec<LogKey>,
     /// The value the field holds now.
     pub current: Option<Value>,
+    /// What a choice of each of the alternatives writes with it, see
+    /// [`crate::FieldWrites::goes_along`].
+    along: Vec<Along>,
 }
+
+/// The transactions a choice writes with its value.
+#[derive(Clone, Debug)]
+struct Along(Vec<ErasedDataTransactionArgs>);
+
+impl PartialEq for Along {
+    fn eq(&self, other: &Self) -> bool {
+        let read = |along: &Self| serde_json::to_value(&along.0).ok();
+        read(self) == read(other)
+    }
+}
+
+impl Eq for Along {}
 
 impl ReviewItem {
     /// Whether `other` is this item, whatever value its field holds in either.
@@ -82,6 +98,11 @@ struct Write {
     /// Whether it came with others its writer may have left alone, see
     /// [`crate::FieldWrites::writes_whole`].
     whole: bool,
+    /// The place of its change in the entry.
+    place: usize,
+    /// It changed a part of the value, which it does not name, see
+    /// [`crate::FieldWrites::touches`].
+    part: bool,
 }
 
 /// Whether `held`, an expression, stays where a transaction writes `number` along with others.
@@ -89,39 +110,33 @@ fn stays(held: &Value, number: &Value) -> bool {
     number.is_number() && !held.is_number() && !held.is_null()
 }
 
-/// The writes of each field among the effective entries of `branch` at `history`, which shows
-/// `state`, leaving out entries of format version 1 and writes whose object is gone. Each names
-/// its field as it is named now. Within one entry the last write of a field counts.
-fn writes(
-    rules: &Rules,
-    reg: &ModuleRegistry,
-    branch: BranchId,
-    history: &Rc<History>,
+/// The transaction as `state` names what it writes, one for each name of it, none when that is
+/// gone.
+fn named(
+    by: &Repairs,
     state: &State,
-) -> BTreeMap<(DataId, String), (Value, Vec<Write>)> {
+    at: ChangeKey,
+    id: DataId,
+    args: &ErasedDataTransactionArgs,
+) -> Vec<ErasedDataTransactionArgs> {
+    let Some(hooks) = by.reg.hooks(args.module).objects else {
+        return vec![args.clone()];
+    };
+    match by.named(state, &hooks, at, None, id, args) {
+        Repaired::Applies(args) | Repaired::Around(args, ..) => vec![args.into_owned()],
+        Repaired::Several(all) => all,
+        Repaired::Nothing | Repaired::Gone(..) => Vec::new(),
+    }
+}
+
+/// The writes of each field among the entries `by` applies, which show `state`, leaving out entries
+/// of format version 1 and writes whose object is gone. Each names its field as it is named now.
+/// Within one entry the last write of a field counts.
+fn writes(by: &Repairs, state: &State) -> BTreeMap<(DataId, String), (Value, Vec<Write>)> {
     let mut out: BTreeMap<(DataId, String), (Value, Vec<Write>)> = BTreeMap::new();
-    let effective = rules.effective(branch, history);
-    let by = Repairs {
-        reg,
-        rules,
-        branch,
-        history,
-        effective: &effective,
-    };
-    // The transaction as the state names what it writes, one for each name of it, none when that
-    // is gone.
-    let named = |at: ChangeKey, id: DataId, args: &ErasedDataTransactionArgs| {
-        let Some(hooks) = reg.hooks(args.module).objects else {
-            return vec![args.clone()];
-        };
-        match by.named(state, &hooks, at, None, id, args) {
-            Repaired::Applies(args) | Repaired::Around(args, ..) => vec![args.into_owned()],
-            Repaired::Several(all) => all,
-            Repaired::Nothing | Repaired::Gone(..) => Vec::new(),
-        }
-    };
-    for key in effective.iter() {
-        let entry: &LogEntry = rules.entry(key);
+    let reg = by.reg;
+    for key in by.effective {
+        let entry: &LogEntry = by.rules.entry(key);
         let (Some(_), LogPayload::Changes(changes)) = (&entry.seen, &entry.payload) else {
             continue;
         };
@@ -134,7 +149,8 @@ fn writes(
                         continue;
                     };
                     let whole = (fields.whole)(args);
-                    for write in named(at, *id, args).iter().flat_map(fields.writes) {
+                    let args = named(by, state, at, *id, args);
+                    for write in args.iter().flat_map(fields.writes) {
                         let field = (*id, write.target.to_string());
                         let earlier = last.get_mut(&field).map(|(_, earlier)| earlier);
                         // Dropping its expression moves the number, so its writer set it.
@@ -154,8 +170,23 @@ fn writes(
                             value: write.value,
                             settles: None,
                             whole: whole && !dropped,
+                            place: i,
+                            part: false,
                         };
                         last.insert(field, (write.target, stored));
+                    }
+                    for target in args.iter().flat_map(fields.touches) {
+                        let field = (*id, target.to_string());
+                        let touched = Write {
+                            key: *key,
+                            value: Value::Null,
+                            settles: None,
+                            whole: false,
+                            place: i,
+                            part: true,
+                        };
+                        let (_, write) = last.entry(field).or_insert((target, touched));
+                        write.whole = false;
                     }
                 }
                 Change::Resolve {
@@ -174,7 +205,7 @@ fn writes(
                     let Some(chosen) = chosen else {
                         continue;
                     };
-                    for args in named(at, *id, args) {
+                    for args in named(by, state, at, *id, args) {
                         let write = (fields.writes)(&args).swap_remove(chosen);
                         let field = (*id, write.target.to_string());
                         let stored = Write {
@@ -182,6 +213,8 @@ fn writes(
                             value: write.value,
                             settles: Some(settles.clone()),
                             whole: false,
+                            place: i,
+                            part: false,
                         };
                         last.insert(field, (write.target, stored));
                     }
@@ -315,7 +348,8 @@ impl Field<'_> {
         for (i, write) in self.writes.iter().enumerate() {
             let had = (0..i)
                 .rev()
-                .find(|j| !without_effect.contains(j) && self.before(*j, i));
+                .filter(|j| !without_effect.contains(j) && !self.writes[*j].part)
+                .find(|j| self.before(*j, i));
             let had = || {
                 had.map_or_else(
                     || origin(&write.value),
@@ -361,8 +395,10 @@ impl Field<'_> {
             let concurrent: Vec<usize> = all.filter(|&j| self.apart(i, j)).collect();
             // The next write of a line stands right after, and one is only before higher keys.
             let newest = |(at, &j): (usize, &usize)| {
-                let later = &concurrent[at + 1..];
-                (!later.iter().any(|&k| self.before(j, k))).then_some(j)
+                // One that changed a part leaves the rest to the write before it.
+                let over =
+                    |&k: &usize| self.before(j, k) && (self.writes[j].part || !self.writes[k].part);
+                (!concurrent[at + 1..].iter().any(over)).then_some(j)
             };
             concurrent.iter().enumerate().filter_map(newest).collect()
         };
@@ -388,6 +424,67 @@ impl Field<'_> {
         }
         pairs
     }
+
+    /// The value a choice of the write `i` stores, and what goes along with it among `changes`,
+    /// all of one data in the order they apply. `origin` is the value the field had first.
+    fn alternative(
+        &self,
+        i: usize,
+        changes: &[(ChangeKey, ErasedDataTransactionArgs)],
+        used: impl Fn(&LogKey, &LogKey) -> bool,
+        origin: impl Fn(&Value) -> Option<Value>,
+    ) -> (Value, Vec<ErasedDataTransactionArgs>) {
+        let write = &self.writes[i];
+        let mut earlier = (0..=i).rev();
+        let set = earlier.find(|&j| !self.writes[j].part && (j == i || self.before(j, i)));
+        let value = set.map_or_else(
+            || origin(&write.value).unwrap_or(Value::Null),
+            |set| self.writes[set].value.clone(),
+        );
+        let after = |(key, place): &ChangeKey, set: &Write| {
+            (*key == set.key && *place > set.place) || (*key != set.key && used(&set.key, key))
+        };
+        let along = changes.iter().filter(|((key, place), _)| {
+            let at = &(*key, *place);
+            let of_line = *key == write.key || used(key, &write.key) || used(&write.key, key);
+            let mut sets = (0..self.writes.len()).filter(|j| !self.writes[*j].part);
+            let over = |j: usize| {
+                Some(j) != set
+                    && set.is_none_or(|set| self.before(set, j))
+                    && after(at, &self.writes[j])
+            };
+            of_line && set.is_none_or(|set| after(at, &self.writes[set])) && !sets.any(over)
+        });
+        (value, along.map(|(_, args)| args.clone()).collect())
+    }
+}
+
+/// The changes of `data` that go along with a write of its field `target`, as `state` names what
+/// they write.
+fn along(
+    by: &Repairs,
+    state: &State,
+    data: DataId,
+    target: &Value,
+) -> Vec<(ChangeKey, ErasedDataTransactionArgs)> {
+    let mut along = Vec::new();
+    for key in by.effective {
+        let LogPayload::Changes(changes) = &by.rules.entry(key).payload else {
+            continue;
+        };
+        for (i, change) in changes.iter().enumerate() {
+            let Change::Transaction { id, args } = change else {
+                continue;
+            };
+            let fields = by.reg.hooks(args.module).fields;
+            if *id == data && fields.is_some_and(|fields| (fields.goes_along)(target, args)) {
+                let at = (*key, i);
+                let args = named(by, state, at, data, args).into_iter();
+                along.extend(args.map(|args| (at, args)));
+            }
+        }
+    }
+    along
 }
 
 /// The open review items of `branch` at `history`, which shows `state` to `viewer`, sorted by
@@ -410,8 +507,16 @@ fn items(
         makers: OnceCell::new(),
         copies: OnceCell::new(),
     };
+    let effective = rules.effective(branch, history);
+    let by = Repairs {
+        reg,
+        rules,
+        branch,
+        history,
+        effective: &effective,
+    };
     let mut items = Vec::new();
-    for ((data, _), (target, writes)) in writes(rules, reg, branch, history, state) {
+    for ((data, _), (target, writes)) in writes(&by, state) {
         let Some(current_data) = state.data.get(&data) else {
             continue;
         };
@@ -447,13 +552,18 @@ fn items(
         }
         keys.sort();
         keys.dedup();
-        let alternatives = keys
-            .iter()
-            .filter_map(|k| {
-                let write = writes.iter().find(|w| w.key == *k)?;
-                Some((*k, write.value.clone()))
-            })
-            .collect();
+        let changes = along(&by, state, data, &target);
+        let used = |earlier: &LogKey, later: &LogKey| rules.used(earlier, later);
+        let (mut alternatives, mut along) = (Vec::new(), Vec::new());
+        for key in &keys {
+            let of_key = |write: &Write| write.key == *key;
+            let Some(i) = writes.iter().position(of_key) else {
+                continue;
+            };
+            let (value, with_it) = field.alternative(i, &changes, used, origin);
+            alternatives.push((*key, value));
+            along.push(Along(with_it));
+        }
         let put_back = competing.iter().filter(|(_, put_back)| *put_back);
         let mut put_back: Vec<LogKey> = put_back.map(|(i, _)| writes[*i].key).collect();
         put_back.retain(|key| keys.contains(key));
@@ -465,6 +575,7 @@ fn items(
             alternatives,
             put_back,
             current,
+            along,
         });
     }
     items
@@ -578,17 +689,25 @@ impl Project {
         // An earlier choice can take the field away.
         (fields.value)(held, &item.target, value).ok_or(ChooseError::Stale)?;
         let args = (fields.write)(held, &item.target, value).ok_or(ChooseError::Value)?;
-        (entry.apply_data_transaction)(Arc::make_mut(held), &args)
-            .map_err(|_| ChooseError::Value)?;
-        Ok(self.write_entry(
-            Some(item.data),
-            LogPayload::Changes(vec![Change::Resolve {
-                kind: FIELD.to_string(),
-                id: Some(item.data),
-                target: Some(item.target.clone()),
-                settles: item.keys.clone(),
-                args: Some(args),
-            }]),
-        ))
+        let of_value = |(_, alternative): &(LogKey, Value)| alternative == value;
+        let along = item.alternatives.iter().position(of_value);
+        let along = along.map_or(&[][..], |at| item.along[at].0.as_slice());
+        let rest = (fields.rest)(held, &item.target, value, along);
+        for args in std::iter::once(&args).chain(&rest) {
+            (entry.apply_data_transaction)(Arc::make_mut(held), args)
+                .map_err(|_| ChooseError::Value)?;
+        }
+        let mut changes = vec![Change::Resolve {
+            kind: FIELD.to_string(),
+            id: Some(item.data),
+            target: Some(item.target.clone()),
+            settles: item.keys.clone(),
+            args: Some(args),
+        }];
+        changes.extend(rest.into_iter().map(|args| Change::Transaction {
+            id: item.data,
+            args,
+        }));
+        Ok(self.write_entry(Some(item.data), LogPayload::Changes(changes)))
     }
 }
