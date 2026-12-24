@@ -187,6 +187,9 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 28 of the Part module: `Sketch::settles` with the change that sets it,
     `SketchChange::SettleCopies`, and `SketchPattern::mixed_ids` (both
     section 11). Older args and drafts read unchanged.
+  - 29 of the Part module: splines in sketches with their points and both
+    ends of their arms (`docs/specs/sketch-splines.md`). Older args and
+    drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

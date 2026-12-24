@@ -1761,6 +1761,24 @@ impl Edge {
         (!edge.is_null()).then(|| Self(edge))
     }
 
+    /// One edge along cubic Bezier `pieces` joined end to end, each its four control points and how much of the edge's parameter it takes.
+    ///
+    /// The edge is as smooth as the pieces run on into each other over that parameter.
+    ///
+    /// # Errors
+    /// Returns [`EdgeError`] when there are no pieces, a piece takes no parameter or the edge has no length.
+    pub fn spline(pieces: &[([geom::Point; 4], f64)]) -> Result<Self, EdgeError> {
+        let first = pieces.iter().take(1).map(|(control, _)| &control[0]);
+        let controls: Vec<f64> = first
+            .chain(pieces.iter().flat_map(|(control, _)| &control[1..]))
+            .flat_map(|p| [p.x(), p.y(), p.z()])
+            .collect();
+        let spans: Vec<f64> = pieces.iter().map(|(_, span)| *span).collect();
+        Ok(Self(
+            ffi::Edge_from_cubics(&controls, &spans).map_err(KernelError::from)?,
+        ))
+    }
+
     /// # Errors
     /// Returns [`EdgeError`] when the points coincide.
     pub fn line(p1: &geom::Point, p2: &geom::Point) -> Result<Self, EdgeError> {

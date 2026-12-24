@@ -70,6 +70,26 @@ const fn needs(kind: ConstraintKind) -> &'static str {
     }
 }
 
+const POINT_ON_SPLINE: &str =
+    "A point can't stay on a spline yet. Use one of the spline's own points.";
+const SPLINE_SIZE: &str = "A spline has no single size. Dimension its points.";
+const SPLINE_TANGENT: &str = "Tangent can't take a spline yet";
+
+/// Why an armed `kind` can't take the spline `pick`, `None` for other picks.
+#[must_use]
+pub fn refusal(kind: ConstraintKind, sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
+    let SketchPick::Entity(id) = pick else {
+        return None;
+    };
+    sketch.spline_points(id)?;
+    Some(match kind {
+        ConstraintKind::Coincident => POINT_ON_SPLINE,
+        ConstraintKind::Dimension => SPLINE_SIZE,
+        ConstraintKind::Tangent => SPLINE_TANGENT,
+        _ => needs(kind),
+    })
+}
+
 /// Picks sorted by role, each list in pick order.
 #[derive(Default)]
 struct Roles {
@@ -96,7 +116,7 @@ impl Roles {
                     SketchEntity::Circle { .. } | SketchEntity::Arc { .. } => {
                         roles.rounds.push(*id);
                     }
-                    SketchEntity::Projected { .. } => return None,
+                    SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => return None,
                 },
             }
         }
@@ -234,6 +254,9 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         .iter()
         .enumerate()
         .any(|(i, pick)| picks[..i].contains(pick));
+    if let Some(refusal) = picks.iter().find_map(|pick| refusal(kind, sketch, *pick)) {
+        return Fit::Invalid(refusal);
+    }
     let Some(roles) = Roles::of(sketch, picks).filter(|r| !repeated && r.fits_axes(kind)) else {
         return invalid;
     };
@@ -621,6 +644,7 @@ pub fn pick_noun(sketch: &Sketch, pick: SketchPick) -> &'static str {
             Some(SketchEntity::Line { .. }) => "Line",
             Some(SketchEntity::Circle { .. }) => "Circle",
             Some(SketchEntity::Arc { .. }) => "Arc",
+            Some(SketchEntity::Spline { .. }) => "Spline",
             _ => "Curve",
         },
     }

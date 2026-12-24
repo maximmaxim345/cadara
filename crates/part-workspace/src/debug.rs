@@ -1534,6 +1534,7 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "select" => SketchTool::Select,
         "line" => SketchTool::Line,
         "slot" => SketchTool::Slot,
+        "spline" => SketchTool::Spline,
         "point" => SketchTool::Point,
         "trim" => SketchTool::Trim,
         "project" => SketchTool::Project,

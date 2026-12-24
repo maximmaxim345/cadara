@@ -5,6 +5,7 @@ use super::sketch::{
 };
 use super::sketch_offset::{offset_plan, offset_sides, turned_source, OffsetPlan};
 use super::sketch_polygon::{polygon_part, PolygonPart};
+use super::sketch_spline::SplinePoint;
 use crate::number::Number;
 use crate::profile::{Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
@@ -477,9 +478,16 @@ impl SketchPattern {
     #[must_use]
     pub fn can_copy(&self, sketch: &Sketch, id: Uuid) -> bool {
         let entity = sketch.entities.iter().find(|(i, _)| *i == id);
-        entity.is_some_and(|(_, entity)| is_curve(entity))
+        entity.is_some_and(|(_, entity)| self.copies(entity))
             && sketch.pattern_copy(id).is_none()
             && !self.kind.references().contains(&id)
+    }
+
+    /// Whether the pattern copies curves like `entity`. An offset takes no spline.
+    const fn copies(&self, entity: &SketchEntity) -> bool {
+        is_curve(entity)
+            && !(matches!(entity, SketchEntity::Spline { .. })
+                && matches!(self.kind, PatternKind::Offset { .. }))
     }
 
     /// Every curve of `sketch` the pattern [may copy](Self::can_copy), found at once.
@@ -500,7 +508,7 @@ impl SketchPattern {
             .entities
             .iter()
             .filter(|(id, entity)| {
-                is_curve(entity) && !copies.contains(id) && !references.contains(id)
+                self.copies(entity) && !copies.contains(id) && !references.contains(id)
             })
             .map(|(id, _)| *id)
             .collect()
@@ -716,7 +724,10 @@ impl SketchPattern {
 const fn is_curve(entity: &SketchEntity) -> bool {
     matches!(
         entity,
-        SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
+        SketchEntity::Line { .. }
+            | SketchEntity::Circle { .. }
+            | SketchEntity::Arc { .. }
+            | SketchEntity::Spline { .. }
     )
 }
 
@@ -1325,7 +1336,7 @@ fn offset_entity(
             start: point(start),
             end: point(end),
         },
-        SketchEntity::Projected { .. } => source.clone(),
+        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => source.clone(),
     }
 }
 
@@ -1357,6 +1368,17 @@ fn copied_entity(
                 end: point(end),
             }
         }
+        SketchEntity::Spline { through, closed } => SketchEntity::Spline {
+            through: through
+                .iter()
+                .map(|p| SplinePoint {
+                    point: point(&p.point),
+                    handle: p.handle.as_ref().map(point),
+                    back: p.back,
+                })
+                .collect(),
+            closed: *closed,
+        },
         SketchEntity::Projected { .. } => source.clone(),
     }
 }

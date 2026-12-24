@@ -22,8 +22,8 @@ use super::{
     plane_pick,
     point_drag::PointDrag,
     sketch_mode::{
-        cursor_on_plane, curve_snap, drag_draws, edit_snap, pick_at, snap, tool_click, tool_hover,
-        Cursor, SketchPick, Snap,
+        cursor_on_plane, curve_snap, drag_draws, edit_refusal, edit_snap, pick_at, snap,
+        spline_point_changes, tool_click, tool_hover, Cursor, SketchPick, Snap,
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
@@ -780,6 +780,11 @@ pub(super) fn handle_left_release(
                         }
                         constrain::Click::Rejected => {
                             state.outbox.replace(ViewRequest::PickRejected);
+                            let refusal =
+                                pick.and_then(|pick| constrain::refusal(kind, sketch, pick));
+                            if let Some(refusal) = refusal {
+                                state.outbox.replace(ViewRequest::Refused(refusal));
+                            }
                         }
                         constrain::Click::Ignored | constrain::Click::Changed => {}
                     }
@@ -799,10 +804,19 @@ pub(super) fn handle_left_release(
                             state.outbox.replace(ViewRequest::RegionClicked(region));
                         }
                     }
+                    state.tools.spline_pick = match hit {
+                        Snap::OnEntity(id, at) if sketch.spline_points(id).is_some() => {
+                            Some((id, at))
+                        }
+                        _ => None,
+                    };
                     toggle_sketch_pick(state, pick);
                 } else if let Some((_, cursor)) =
                     plane_cursor(state, active_sketch, state.view.cursor_position, bounds)
                 {
+                    if let Some(refusal) = edit_refusal(session.active_tool, sketch, cursor) {
+                        state.outbox.replace(ViewRequest::Refused(refusal));
+                    }
                     state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);
                     let output = tool_click(
                         session.active_tool,
@@ -850,6 +864,31 @@ pub(super) fn handle_left_release(
     }
     state.tools.point_drag = None;
     state.tools.curve_drag = None;
+}
+
+/// Adds a point where a double click on a spline hit it. `false` when it hit none that takes one.
+pub(super) fn add_point_at(
+    state: &mut ModelingViewportState,
+    active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    at: iced::Point,
+    bounds: iced::Rectangle,
+) -> bool {
+    let (Some((step_id, Snap::OnEntity(id, on))), Some((_, sketch, _))) = (
+        sketch_snap_at(state, active_sketch, at, bounds, true),
+        active_sketch,
+    ) else {
+        return false;
+    };
+    let Some(changes) = spline_point_changes(sketch, id, Some(on)) else {
+        return false;
+    };
+    for change in changes {
+        state
+            .outbox
+            .push(ViewRequest::SketchChange(step_id, change));
+    }
+    state.tools.sketch_selection = vec![SketchPick::Entity(id)];
+    true
 }
 
 /// A Select-tool click toggles the snapped element, a miss clears.

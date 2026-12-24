@@ -366,7 +366,9 @@ impl PartWorkspace {
             picks.retain(|id| *id != axis);
             pattern.kind = PatternKind::Mirror { axis };
         }
-        let refused = picks.iter().find_map(|id| curve_refusal(&sketch, *id));
+        let refused = picks
+            .iter()
+            .find_map(|id| curve_refusal(&sketch, &pattern, *id));
         add_curves(&sketch, &mut pattern, picks);
         let field = if pattern.sources.is_empty() || axis.is_some() {
             PatternField::Curves
@@ -658,24 +660,37 @@ impl PartWorkspace {
                     .iter()
                     .any(|c| offsets_itself(&sketch, edit, *c));
                 toggled &= !follows;
+                added = toggled && pattern.sources.len() > edit.pattern.sources.len();
                 if toggled {
                     edit.pattern = pattern;
                 }
             });
+            let spline = boundary
+                .iter()
+                .map(|key| key.entity)
+                .find(|id| sketch.spline_points(*id).is_some());
+            let offsets = Self::pattern_draft(&cx.read())
+                .is_some_and(|edit| matches!(edit.pattern.kind, PatternKind::Offset { .. }));
+            if let Some(spline) = spline.filter(|_| added && offsets) {
+                self.notify(spline_left_out(&sketch, spline));
+            }
             if follows {
                 self.notify(follows_refusal(field));
                 self.blink_prompt();
             } else if !toggled {
-                let empty = Self::pattern_draft(&cx.read()).is_some_and(|edit| {
-                    edit.pattern
-                        .region_curves(&sketch, &profile, &boundary)
-                        .is_empty()
-                });
-                let refused = boundary
-                    .iter()
-                    .find_map(|key| curve_refusal(&sketch, key.entity));
-                if let Some(reason) = refused.filter(|_| empty) {
-                    self.notify(reason.into());
+                let refused = Self::pattern_draft(&cx.read())
+                    .filter(|edit| {
+                        edit.pattern
+                            .region_curves(&sketch, &profile, &boundary)
+                            .is_empty()
+                    })
+                    .and_then(|edit| {
+                        boundary
+                            .iter()
+                            .find_map(|key| curve_refusal(&sketch, &edit.pattern, key.entity))
+                    });
+                if let Some(reason) = refused {
+                    self.notify(reason);
                 }
                 self.blink_prompt();
             }
@@ -729,6 +744,19 @@ impl PartWorkspace {
                     continue;
                 }
             };
+            let spline = match (field, pick) {
+                (PatternField::Curves, SketchPick::Entity(id)) if !boxed => sketch
+                    .connected_chain(id)
+                    .into_iter()
+                    .find(|c| sketch.spline_points(*c).is_some()),
+                _ => None,
+            };
+            if let (Some(spline), Some(PatternKind::Offset { .. })) = (
+                spline,
+                Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern.kind),
+            ) {
+                self.notify(spline_left_out(&sketch, spline));
+            }
             let mut taken = true;
             Self::change_pattern(cx, |edit| match (field, pick) {
                 (PatternField::Curves, SketchPick::Entity(id))
@@ -801,7 +829,7 @@ impl PartWorkspace {
             })
             .unwrap_or_default();
         let refused = selected.iter().find_map(|pick| match pick {
-            SketchPick::Entity(id) => curve_refusal(&sketch, *id),
+            SketchPick::Entity(id) => curve_refusal(&sketch, &pattern, *id),
             SketchPick::Point(_) => None,
         });
         add_curves(&sketch, &mut pattern, entities(selected));
@@ -1550,6 +1578,14 @@ fn curve_ends(sketch: &Sketch, curves: &[Uuid]) -> Vec<Point2D> {
         .collect()
 }
 
+/// That an offset passed over spline `id`.
+fn spline_left_out(sketch: &Sketch, id: Uuid) -> String {
+    format!(
+        "Offset takes lines, arcs and circles. {} is left out.",
+        crate::glyphs::element_name(sketch, SketchPick::Entity(id))
+    )
+}
+
 /// Whether three or more of `ends` lie at `at`.
 fn crowded(ends: &[Point2D], at: Point2D) -> bool {
     ends.iter().filter(|b| at.distance(**b) <= 1e-6).count() > 2
@@ -1588,11 +1624,15 @@ pub fn source_names(sketch: &Sketch, pattern: &SketchPattern) -> Vec<String> {
     names
 }
 
-/// Why no pattern takes curve `id` as a curve to copy, `None` when it takes it or has no reason to give.
-fn curve_refusal(sketch: &Sketch, id: Uuid) -> Option<&'static str> {
-    sketch
-        .pattern_copy(id)
-        .map(|_| "A pattern's copies can't be copied again. Pick the curves they copy.")
+/// Why the pattern takes no curve `id` as a curve to copy, `None` when it takes it or has no reason to give.
+fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<String> {
+    if sketch.pattern_copy(id).is_some() {
+        return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
+    }
+    if sketch.spline_points(id).is_some() && matches!(pattern.kind, PatternKind::Offset { .. }) {
+        return Some(spline_left_out(sketch, id));
+    }
+    None
 }
 
 /// What a click fills `field` of the dialog `edit` with: curves to copy, or a line or point outside the pattern.
@@ -1610,8 +1650,8 @@ fn taken_pick(
     };
     let taken = match (field, pick) {
         (PatternField::Curves, SketchPick::Entity(target)) => {
-            if let Some(reason) = curve_refusal(sketch, target) {
-                return Err(Some(reason.into()));
+            if let Some(reason) = curve_refusal(sketch, pattern, target) {
+                return Err(Some(reason));
             }
             if offsets_itself(sketch, edit, target) {
                 return Err(Some(follows_refusal(field)));

@@ -108,7 +108,9 @@ fn trim_steps(
         SketchEntity::Arc { center, .. } | SketchEntity::Circle { center, .. } => {
             SketchEntity::Arc { center, start, end }
         }
-        SketchEntity::Projected { .. } => unreachable!("projected edges are refused above"),
+        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => {
+            unreachable!("splines and projected edges are refused above")
+        }
     };
     if matches!(
         definition,
@@ -269,7 +271,10 @@ fn trimmed(
     let definition = sketch.entity(entity)?;
     if sketch.pattern_copy(entity).is_some()
         || sketch.polygon_of(entity).is_some()
-        || matches!(definition, SketchEntity::Projected { .. })
+        || matches!(
+            definition,
+            SketchEntity::Spline { .. } | SketchEntity::Projected { .. }
+        )
     {
         return None;
     }
@@ -324,7 +329,11 @@ fn cut_end(
 ) -> Uuid {
     let point = point_at(sketch, entity, added, changes, pos, next_id);
     let held = cutters.iter().any(|cutter| holds(sketch, *cutter, point));
-    if let (false, Some(cutter)) = (held, cutters.first()) {
+    // Nothing holds a point on a spline yet, so an end cut by one alone stays free.
+    let mut can_hold = cutters
+        .iter()
+        .filter(|cutter| sketch.spline_points(**cutter).is_none());
+    if let (false, Some(cutter)) = (held, can_hold.next()) {
         changes.push(SketchChange::AddConstraint {
             id: next_id(),
             constraint: SketchConstraint::PointOnEntity {
@@ -338,12 +347,9 @@ fn cut_end(
 
 /// Whether `point` ends `entity` or a constraint puts it on `entity`.
 fn holds(sketch: &Sketch, entity: Uuid, point: Uuid) -> bool {
-    let ends = match sketch.entity(entity) {
-        Some(SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }) => {
-            start == point || end == point
-        }
-        _ => false,
-    };
+    let ends = sketch
+        .end_points(entity)
+        .is_some_and(|ends| ends.contains(&point));
     ends || sketch.constraints.iter().any(|(_, c)| match *c {
         SketchConstraint::PointOnEntity {
             point: p,
@@ -517,7 +523,9 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
                 math::mul_add(radius, math::sin(to), c.y),
             )
         }
-        SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => return None,
+        SketchEntity::Circle { .. }
+        | SketchEntity::Spline { .. }
+        | SketchEntity::Projected { .. } => return None,
     };
     Some(vec![SketchChange::MovePoint {
         id: endpoint,

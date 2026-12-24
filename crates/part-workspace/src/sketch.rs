@@ -48,6 +48,8 @@ pub enum SketchMessage {
     CommitRuler,
     /// Deletes the sketch selection while sketching.
     DeleteSelection,
+    /// Adds a point to the selected spline.
+    AddSplinePoint,
     ToggleConstruction,
     /// Offers the planes in the view again for the drafted sketch.
     ChangeSketchPlane,
@@ -403,6 +405,19 @@ impl PartWorkspace {
         let mut families = crate::draw_tools::buttons(cx.shared.draw_variants, active_tool, locked);
         let polygon = families.split_off(3);
         draw.extend(families);
+        draw.push(
+            Tool::new(
+                Icon::Spline,
+                "Spline",
+                active_tool == SketchTool::Spline,
+                Some(Message::Sketch(SketchMessage::ToolButton(
+                    SketchTool::Spline,
+                ))),
+            )
+            .locked(locked == Some(SketchTool::Spline))
+            .search_names(&["curve", "bezier", "fit point"])
+            .tip(Some("A smooth curve through the points you click")),
+        );
         let slot = Tool::new(
             Icon::Slot,
             "Slot",
@@ -470,11 +485,13 @@ impl PartWorkspace {
         let point = draw.pop();
         let polygon = draw.pop();
         let slot = draw.pop();
+        let spline = draw.pop();
         if let Some(select) = draw.first_mut() {
             select.variants.clear();
         }
         draw.into_iter()
             .chain(dimension)
+            .chain(spline)
             .chain(slot)
             .chain(polygon)
             .chain(point)
@@ -517,9 +534,9 @@ impl PartWorkspace {
         }
     }
 
-    /// Ends a running line chain, `false` when none runs.
+    /// Ends a running chain of lines or a spline being drawn, `false` when none runs.
     pub(crate) fn end_line_chain(cx: &ViewCx<'_>) -> bool {
-        Self::session(cx).active_tool == SketchTool::Line
+        modeling_workspace::viewport::sketch_mode::draws_chain(Self::session(cx).active_tool)
             && cx
                 .viewport
                 .state
@@ -527,6 +544,36 @@ impl PartWorkspace {
                     s.tools.tool_state.end_chain()
                 })
                 .unwrap_or(false)
+    }
+
+    /// Adds a point to the one selected spline, where it was picked.
+    fn add_spline_point(cx: &mut Cx<'_>) {
+        let Some((step_id, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
+        else {
+            return;
+        };
+        let picked = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| match s.tools.sketch_selection[..] {
+                [SketchPick::Entity(id)] => {
+                    let at = s.tools.spline_pick.filter(|(spline, _)| *spline == id);
+                    Some((id, at.map(|(_, at)| at)))
+                }
+                _ => None,
+            });
+        let changes = picked.and_then(|(id, at)| {
+            modeling_workspace::viewport::sketch_mode::spline_point_changes(&sketch, id, at)
+        });
+        // A second press goes on in the longest piece left.
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.tools.spline_pick = None);
+        if let Some(changes) = changes {
+            Self::edit_sketch(cx, step_id, changes);
+        }
     }
 
     /// The check dot on the last point of a running line chain, which a click or tap ends it on.
@@ -663,6 +710,7 @@ impl PartWorkspace {
                 }
             }
             SketchMessage::DeleteSelection => self.delete_selection(cx),
+            SketchMessage::AddSplinePoint => Self::add_spline_point(cx),
             SketchMessage::Done => {
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             }

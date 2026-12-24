@@ -771,7 +771,7 @@ fn sketch_items(
     frame: &ResolvedFrame,
     target: impl Fn(SketchPick) -> Option<Target>,
 ) {
-    for (id, point) in sketch.points.iter().filter(|(id, _)| *id != ORIGIN) {
+    for (id, point) in sketch.drawn_points().filter(|(id, _)| *id != ORIGIN) {
         let Some(target) = target(SketchPick::Point(*id)) else {
             continue;
         };
@@ -838,6 +838,9 @@ fn outline(
             continue;
         };
         let mut piece = match fragment.curve {
+            FragmentCurve::Spline { ref pieces } => {
+                modeling_module::free_curve::sampled(pieces, 64)
+            }
             FragmentCurve::Line { from, to } => vec![from, to],
             FragmentCurve::Arc {
                 center,

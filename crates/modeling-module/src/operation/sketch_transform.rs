@@ -11,7 +11,9 @@ use super::sketch_pattern::{copy_id, PatternKind};
 use super::sketch_polygon::{polygon_part, PolygonPart, SketchPolygon};
 use super::sketch_scale::scaled;
 use super::sketch_solve::{settle, unmet};
+use super::sketch_spline::SplinePoint;
 use super::Operation;
+use crate::free_curve::Chain;
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::collections::{HashMap, HashSet};
@@ -294,6 +296,13 @@ impl Sketch {
                         (angle(s), (angle(e) - angle(s)).rem_euclid(TAU)),
                     )
                 }
+                SketchEntity::Spline { .. } => {
+                    if let Some(chain) = Chain::of(self, entity) {
+                        let [left, low, right, high] = chain.bounds();
+                        bounds.extend([Point2D::new(left, low), Point2D::new(right, high)]);
+                    }
+                    continue;
+                }
                 SketchEntity::Projected { .. } => continue,
             };
             bounds.extend(
@@ -402,9 +411,11 @@ impl<'a> Group<'a> {
         self.curves.contains(&curve)
             || !self.alone
                 && match self.sketch.entity(curve) {
-                    Some(entity @ (SketchEntity::Line { .. } | SketchEntity::Arc { .. })) => {
-                        entity.points().into_iter().all(|p| self.goes(p))
-                    }
+                    Some(
+                        entity @ (SketchEntity::Line { .. }
+                        | SketchEntity::Arc { .. }
+                        | SketchEntity::Spline { .. }),
+                    ) => entity.points().into_iter().all(|p| self.goes(p)),
                     _ => false,
                 }
     }
@@ -570,6 +581,21 @@ fn scale_changes(
             _ => None,
         })
         .collect();
+    for (id, entity) in &sketch.entities {
+        let SketchEntity::Spline { through, .. } = entity else {
+            continue;
+        };
+        for p in through.iter().filter(|_| group.whole(*id)) {
+            if let Some(back) = p.back {
+                changes.push(SketchChange::SetSplineHandle {
+                    entity: *id,
+                    point: p.point,
+                    handle: p.handle,
+                    back: Some(back * transform.factor),
+                });
+            }
+        }
+    }
     for (id, constraint) in &sketch.constraints {
         let refs = constraint.refs();
         let inside = refs
@@ -614,6 +640,20 @@ fn with_points(entity: &SketchEntity, to: impl Fn(Uuid) -> Uuid) -> SketchEntity
             center: to(center),
             start: to(start),
             end: to(end),
+        },
+        SketchEntity::Spline {
+            ref through,
+            closed,
+        } => SketchEntity::Spline {
+            through: through
+                .iter()
+                .map(|p| SplinePoint {
+                    point: to(p.point),
+                    handle: p.handle.map(&to),
+                    back: p.back,
+                })
+                .collect(),
+            closed,
         },
         SketchEntity::Projected { .. } => entity.clone(),
     }
@@ -1314,6 +1354,15 @@ pub fn copy_changes(
                         center,
                         radius: radius * transform.factor,
                     },
+                    SketchEntity::Spline {
+                        mut through,
+                        closed,
+                    } => {
+                        for p in &mut through {
+                            p.back = p.back.map(|back| back * transform.factor);
+                        }
+                        SketchEntity::Spline { through, closed }
+                    }
                     entity => entity,
                 },
             });

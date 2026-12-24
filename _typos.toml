@@ -8,4 +8,7 @@ metalness = "metalness"
 smove = "smove"
 
 [files]
-extend-exclude = ["crates/cadara/tests/data/baselines/*-mesh.json"]
+extend-exclude = [
+    "crates/cadara/tests/data/baselines/*-mesh.json",
+    "crates/replay-check/tests/data/free-curves.json",
+]

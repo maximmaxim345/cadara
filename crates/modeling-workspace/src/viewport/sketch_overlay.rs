@@ -160,7 +160,7 @@ fn run(
                 None => {}
             }
         }
-        for (point_id, point) in &sk.points {
+        for (point_id, point) in sk.drawn_points() {
             idle_points.push((step_id, *point_id, lifted(frame, point.pos)));
         }
         idle_lone.extend(sk.lone_points().into_iter().map(|point| (step_id, point)));

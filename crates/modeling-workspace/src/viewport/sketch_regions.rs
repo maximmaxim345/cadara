@@ -1,6 +1,7 @@
 //! The regions of the shown sketches, found away from the drawing thread and kept until their curves change.
 
 use computegraph::{node, Background};
+use modeling_module::free_curve::{Chain, Cubic};
 use modeling_module::operation::sketch::{
     region_face, Point2D, ResolvedFrame, Sketch, SketchEntity,
 };
@@ -11,6 +12,7 @@ use modeling_module::profile::{
 use modeling_module::topo::name::CurveFragmentKey;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 use viewport::ProjectState;
@@ -254,7 +256,9 @@ fn stretches(pieces: &[(Uuid, [u64; 5], bool)]) -> Vec<Stretch> {
     let mut joined: Vec<Stretch> = Vec::new();
     for &(entity, numbers, forward) in pieces {
         let [x, y, third, fourth, end] = numbers.map(f64::from_bits);
-        let span = if end.is_infinite() {
+        let span = if end.is_nan() {
+            Span::Free(numbers[0])
+        } else if end.is_infinite() {
             Span::Line {
                 from: Point2D::new(x, y),
                 to: Point2D::new(third, fourth),
@@ -427,6 +431,19 @@ enum Span {
         start: f64,
         sweep: f64,
     },
+    /// A spline by the [`shape`] of its pieces, which no fill follows.
+    Free(u64),
+}
+
+/// What tells `pieces` from those of another curve.
+fn shape(pieces: &[Cubic]) -> u64 {
+    let mut state = std::hash::DefaultHasher::new();
+    for piece in pieces {
+        for p in piece.control {
+            (p.x.to_bits(), p.y.to_bits()).hash(&mut state);
+        }
+    }
+    state.finish()
 }
 
 impl Span {
@@ -445,6 +462,7 @@ impl Span {
                 let (sin, cos) = sweep.mul_add(t, start).sin_cos();
                 Point2D::new(radius.mul_add(cos, center.x), radius.mul_add(sin, center.y))
             }
+            Self::Free(_) => Point2D::new(f64::NAN, f64::NAN),
         }
     }
 
@@ -469,6 +487,7 @@ impl Span {
                     past / sweep.max(1e-24)
                 }
             }
+            Self::Free(_) => return (0.0, f64::INFINITY),
         }
         .clamp(0.0, 1.0);
         (t, self.at(t).distance(p))
@@ -479,6 +498,7 @@ impl Span {
         match *self {
             Self::Line { from, to } => (to.x - from.x, to.y - from.y),
             Self::Arc { center, .. } => (center.y - p.y, p.x - center.x),
+            Self::Free(_) => (0.0, 0.0),
         }
     }
 
@@ -532,6 +552,7 @@ impl Span {
                     sweep: sweep * part,
                 })
             }
+            Self::Free(_) => None,
         }
     }
 }
@@ -566,6 +587,7 @@ impl<'a> Curves<'a> {
                 let along = (other.x - from.x).mul_add(by, -((other.y - from.y) * bx)) / across;
                 vec![at_a.at(along)]
             }
+            (Span::Free(_), _) | (_, Span::Free(_)) => Vec::new(),
             (Span::Arc { center, radius, .. }, _) => entity(b).map_or_default(|(_, entity)| {
                 circle_crossings(self.sketch, *center, *radius, entity)
             }),
@@ -610,6 +632,9 @@ fn spans(sketch: &Sketch) -> HashMap<Uuid, Span> {
                         start: angle(start),
                         sweep: (angle(end) - angle(start)).rem_euclid(TAU),
                     }
+                }
+                SketchEntity::Spline { .. } => {
+                    Span::Free(shape(Chain::of(sketch, entity)?.pieces()))
                 }
                 SketchEntity::Projected { .. } => return None,
             };
@@ -677,6 +702,9 @@ fn outline(region: &ProfileRegion, curves: &HashMap<CurveFragmentKey, FragmentCu
                 .iter()
                 .filter_map(|(key, forward)| {
                     let numbers = match curves.get(key)? {
+                        FragmentCurve::Spline { pieces } => {
+                            [f64::from_bits(shape(pieces)), 0.0, 0.0, 0.0, f64::NAN]
+                        }
                         FragmentCurve::Line { from, to } => {
                             [from.x, from.y, to.x, to.y, f64::INFINITY]
                         }

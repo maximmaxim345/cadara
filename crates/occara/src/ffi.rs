@@ -722,6 +722,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_clone(edge: &Edge) -> UniquePtr<Edge>;
         #[namespace = "occara::shape"]
+        fn Edge_from_cubics(controls: &[f64], spans: &[f64]) -> Result<UniquePtr<Edge>>;
+        #[namespace = "occara::shape"]
         fn Edge_from_2d_curve(curve: &Curve2D, surface: &Surface) -> Result<UniquePtr<Edge>>;
         #[namespace = "occara::shape"]
         fn Edge_circle(center: &Point, normal: &Direction, radius: f64) -> Result<UniquePtr<Edge>>;

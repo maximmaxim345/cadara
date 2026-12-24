@@ -296,7 +296,7 @@ pub(super) fn point_hit_within(
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let mut best: Option<(f32, Uuid, Uuid, glam::Vec3)> = None;
     for visible in sketches {
-        for (id, point) in &visible.sketch.points {
+        for (id, point) in visible.sketch.drawn_points() {
             let at = world(&visible.frame, point.pos);
             let Some(screen) = to_screen(camera, bounds, at) else {
                 continue;

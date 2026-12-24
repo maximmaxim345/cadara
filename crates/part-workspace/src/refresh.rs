@@ -155,6 +155,21 @@ impl PartWorkspace {
             self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
         }
+        let refused = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::Refused(reason) => Some(*reason),
+                        _ => None,
+                    })
+                    .pop()
+            })
+            .flatten();
+        if let Some(reason) = refused {
+            self.notify(icara::pointer::tap_word(reason).into_owned());
+        }
         self.sync_draw_size(&cx.read(), placed);
         let constrained = self.apply_constraint_picks(cx);
         self.expire_notices();

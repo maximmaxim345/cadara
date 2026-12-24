@@ -190,6 +190,7 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchEntity::Line { .. } => "Line",
         SketchEntity::Circle { .. } => "Circle",
         SketchEntity::Arc { .. } => "Arc",
+        SketchEntity::Spline { .. } => "Spline",
         SketchEntity::Projected { .. } => "Projected edge",
     };
     match pick {
@@ -197,7 +198,7 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchPick::Entity(id) if id == X_AXIS => "X axis".into(),
         SketchPick::Entity(id) if id == Y_AXIS => "Y axis".into(),
         SketchPick::Point(id) => {
-            let number = sketch.points.iter().take_while(|(i, _)| *i != id).count() + 1;
+            let number = sketch.drawn_points().take_while(|(i, _)| *i != id).count() + 1;
             format!("Point {number}")
         }
         SketchPick::Entity(id) => {

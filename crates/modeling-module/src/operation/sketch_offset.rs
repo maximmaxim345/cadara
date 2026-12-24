@@ -150,7 +150,9 @@ impl Curve {
                     ],
                 })
             }
-            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+            SketchEntity::Circle { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Projected { .. } => None,
         }
     }
 

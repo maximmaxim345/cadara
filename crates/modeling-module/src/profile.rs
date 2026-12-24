@@ -3,11 +3,14 @@
 // Builds and the sketch tools read regions, replay never does, so they may use the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
+use crate::curve_crossings::{self, Track};
+use crate::free_curve::{distance_to, sampled, Chain, Cubic};
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Positions closer than this are the same profile vertex.
@@ -62,6 +65,10 @@ pub enum FragmentCurve {
         start: f64,
         end: f64,
     },
+    /// Cubic pieces joined end to end, a part of one spline.
+    Spline {
+        pieces: Vec<Cubic>,
+    },
 }
 
 impl CurveFragment {
@@ -82,6 +89,7 @@ impl FragmentCurve {
     #[must_use]
     pub fn points(&self, per_turn: usize) -> Vec<Point2D> {
         match *self {
+            Self::Spline { ref pieces } => sampled(pieces, per_turn),
             Self::Line { from, to } => vec![from, to],
             Self::Arc {
                 center,
@@ -117,6 +125,7 @@ impl FragmentCurve {
     /// Distance from `p` to the nearest point of the curve.
     pub(crate) fn distance(&self, p: Point2D) -> f64 {
         match *self {
+            Self::Spline { ref pieces } => distance_to(pieces, p),
             Self::Line { from, to } => segment_distance(p, from, to),
             Self::Arc {
                 center,
@@ -143,7 +152,7 @@ pub(crate) fn segment_crossings(
     b: Point2D,
     entity: &SketchEntity,
 ) -> Vec<Point2D> {
-    crossings(sketch, EntityGeom::Line { a, b }, entity)
+    crossings(sketch, &EntityGeom::Line { a, b }, entity)
 }
 
 /// Where `entity` meets the full circle around `center`.
@@ -160,14 +169,20 @@ pub fn circle_crossings(
         start: 0.0,
         sweep: TAU,
     };
-    crossings(sketch, circle, entity)
+    crossings(sketch, &circle, entity)
 }
 
-fn crossings(sketch: &Sketch, carrier: EntityGeom, entity: &SketchEntity) -> Vec<Point2D> {
+fn crossings(sketch: &Sketch, carrier: &EntityGeom, entity: &SketchEntity) -> Vec<Point2D> {
     let Some(geom) = entity_geom(sketch, entity) else {
         return Vec::new();
     };
-    intersections(&carrier, &geom)
+    if let EntityGeom::Spline(_) = &geom {
+        return meetings(carrier, &geom)
+            .into_iter()
+            .map(|(p, _, _)| p)
+            .collect();
+    }
+    intersections(carrier, &geom)
         .into_iter()
         .filter(|p| carrier.touch_param(*p).is_some() && geom.touch_param(*p).is_some())
         .collect()
@@ -219,7 +234,7 @@ impl std::hash::Hash for RegionRef {
 }
 
 /// Resolved geometry of one sketch entity, parametrized for splitting.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) enum EntityGeom {
     /// Parameter t in [0, 1].
     Line { a: Point2D, b: Point2D },
@@ -231,6 +246,8 @@ pub(crate) enum EntityGeom {
         start: f64,
         sweep: f64,
     },
+    /// Parameter counts the pieces, so it is whole at their joints.
+    Spline(Arc<Chain>),
 }
 
 /// An axis aligned box around a curve or a polygon.
@@ -294,6 +311,10 @@ impl EntityGeom {
                 Point2D::new(c.x - r, c.y - r),
                 Point2D::new(c.x + r, c.y + r),
             ]),
+            Self::Spline(ref chain) => {
+                let [left, low, right, high] = chain.bounds();
+                Bounds::of(&[Point2D::new(left, low), Point2D::new(right, high)])
+            }
         }
     }
 
@@ -304,6 +325,7 @@ impl EntityGeom {
 
     fn point_at(&self, param: f64) -> Point2D {
         match *self {
+            Self::Spline(ref chain) => chain.at(param),
             Self::Line { a, b } => Point2D::new(
                 (b.x - a.x).mul_add(param, a.x),
                 (b.y - a.y).mul_add(param, a.y),
@@ -315,9 +337,9 @@ impl EntityGeom {
         }
     }
 
-    /// The two ends with their parameters, none for a full circle.
+    /// The two ends with their parameters, none for a closed curve.
     fn ends(&self) -> Vec<(Point2D, f64)> {
-        if self.is_full_circle() {
+        if self.is_closed() {
             return Vec::new();
         }
         vec![
@@ -332,10 +354,42 @@ impl EntityGeom {
         (self.point_at(param).distance(p) <= POINT_TOLERANCE).then_some(param)
     }
 
-    const fn param_end(&self) -> f64 {
+    fn param_end(&self) -> f64 {
         match *self {
             Self::Line { .. } => 1.0,
             Self::Arc { sweep, .. } => sweep,
+            Self::Spline(ref chain) => chain.end(),
+        }
+    }
+
+    /// Whether the curve runs back into itself without an end.
+    fn is_closed(&self) -> bool {
+        match self {
+            Self::Spline(chain) => chain.is_closed(),
+            _ => self.is_full_circle(),
+        }
+    }
+
+    /// The direction the curve runs at `param`, of any length.
+    fn runs(&self, param: f64) -> (f64, f64) {
+        match *self {
+            Self::Line { a, b } => sub(b, a),
+            Self::Arc { start, .. } => {
+                let angle = start + param;
+                (-angle.sin(), angle.cos())
+            }
+            Self::Spline(ref chain) => {
+                let direction = chain.direction(param);
+                (direction.x, direction.y)
+            }
+        }
+    }
+
+    /// Whether a closed curve runs counterclockwise, `None` for one with ends.
+    fn runs_counterclockwise(&self) -> Option<bool> {
+        match self {
+            Self::Spline(chain) => chain.is_closed().then(|| chain.area() > 0.0),
+            _ => self.is_full_circle().then_some(true),
         }
     }
 
@@ -343,10 +397,42 @@ impl EntityGeom {
         matches!(*self, Self::Arc { sweep, .. } if sweep >= TAU)
     }
 
+    /// The lowest and highest corner of a box around the curve, around the whole circle for an arc.
+    fn corners(&self) -> [f64; 4] {
+        match *self {
+            Self::Line { a, b } => [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)],
+            Self::Arc { c, r, .. } => [c.x - r, c.y - r, c.x + r, c.y + r],
+            Self::Spline(ref chain) => chain.bounds(),
+        }
+    }
+
+    /// Whether two parameters mark one place of the curve, not two branches crossing there.
+    fn same_place(&self, p: f64, q: f64) -> bool {
+        if self.point_at(p).distance(self.point_at(q)) >= POINT_TOLERANCE {
+            return false;
+        }
+        let Self::Spline(chain) = self else {
+            return true;
+        };
+        let near = |middle: f64| chain.at(middle).distance(chain.at(p)) < 10.0 * POINT_TOLERANCE;
+        near(f64::midpoint(p, q))
+            || (chain.is_closed() && {
+                let middle = f64::midpoint(p, q) + chain.end() / 2.0;
+                near(middle % chain.end())
+            })
+    }
+
     /// Parameter of a point known to lie on the curve, `None` when outside
     /// the parameter range (arcs) or off the segment (lines).
     fn param_of(&self, p: Point2D, tolerance: f64) -> Option<f64> {
         match *self {
+            Self::Spline(ref chain) => {
+                if curve_crossings::apart(&chain.bounds(), &[p.x, p.y, p.x, p.y]) {
+                    return None;
+                }
+                let (param, distance) = chain.nearest(p);
+                (distance <= tolerance).then_some(param)
+            }
             Self::Line { a, b } => {
                 let len = a.distance(b);
                 if len < POINT_TOLERANCE {
@@ -404,6 +490,82 @@ fn intersections(a: &EntityGeom, b: &EntityGeom) -> Vec<Point2D> {
             }
             circle_circle(*c1, *r1, *c2, *r2)
         }
+        (EntityGeom::Spline(_), _) | (_, EntityGeom::Spline(_)) => {
+            meetings(a, b).into_iter().map(|(p, _, _)| p).collect()
+        }
+    }
+}
+
+/// Where two curves meet, with the parameter on each.
+fn meetings(a: &EntityGeom, b: &EntityGeom) -> Vec<(Point2D, f64, f64)> {
+    if !matches!(
+        (a, b),
+        (EntityGeom::Spline(_), _) | (_, EntityGeom::Spline(_))
+    ) {
+        return intersections(a, b)
+            .into_iter()
+            .filter_map(|p| {
+                Some((
+                    p,
+                    a.param_of(p, POINT_TOLERANCE)?,
+                    b.param_of(p, POINT_TOLERANCE)?,
+                ))
+            })
+            .collect();
+    }
+    if curve_crossings::apart(&a.corners(), &b.corners()) {
+        return Vec::new();
+    }
+    let mut found: Vec<(Point2D, f64, f64)> = Vec::new();
+    let (tracks_a, tracks_b) = (tracks(a), tracks(b));
+    for (track_a, box_a, start_a, scale_a) in &tracks_a {
+        for (track_b, box_b, start_b, scale_b) in &tracks_b {
+            if curve_crossings::apart(box_a, box_b) {
+                continue;
+            }
+            for m in curve_crossings::meetings(track_a, track_b) {
+                let on = (
+                    scale_a.mul_add(m.on[0], *start_a),
+                    scale_b.mul_add(m.on[1], *start_b),
+                );
+                // Pieces sharing a joint both meet the other curve there.
+                if !found
+                    .iter()
+                    .any(|(_, s, t)| a.same_place(*s, on.0) && b.same_place(*t, on.1))
+                {
+                    found.push((m.at, on.0, on.1));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The parts of a curve [`curve_crossings::meetings`] takes, each with a box around it, its first parameter and how many it covers.
+fn tracks(geom: &EntityGeom) -> Vec<(Track<'_>, [f64; 4], f64, f64)> {
+    match geom {
+        EntityGeom::Line { a, b } => vec![(Track::Line { a: *a, b: *b }, geom.corners(), 0.0, 1.0)],
+        EntityGeom::Arc { c, r, start, sweep } => vec![(
+            Track::Arc {
+                center: *c,
+                radius: *r,
+                start: *start,
+                sweep: *sweep,
+            },
+            geom.corners(),
+            0.0,
+            *sweep,
+        )],
+        EntityGeom::Spline(chain) => chain
+            .pieces()
+            .iter()
+            .enumerate()
+            .map(|(i, piece)| {
+                #[allow(clippy::cast_precision_loss)]
+                let start = i as f64;
+                (Track::Cubic(piece), piece.bounds(), start, 1.0)
+            })
+            .collect(),
     }
 }
 
@@ -592,6 +754,9 @@ pub(crate) fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<Enti
                 sweep,
             })
         }
+        SketchEntity::Spline { .. } => Chain::of(sketch, entity)
+            .map(Arc::new)
+            .map(EntityGeom::Spline),
         // The walk replaces projected edges with lines before profiles run.
         SketchEntity::Projected { .. } => None,
     }
@@ -605,8 +770,17 @@ pub(crate) fn runs_along(over: &EntityGeom, under: &EntityGeom) -> bool {
     })
 }
 
+/// How a cut is told from the other cuts by the same entity.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Order {
+    /// By its place among them.
+    Along(f64),
+    /// By a number of its own.
+    Named(u32),
+}
+
 /// A split point's parameter with every cut there and the order of that cut.
-type SplitPoint = (f64, Vec<(Option<Uuid>, f64)>);
+type SplitPoint = (f64, Vec<(Option<Uuid>, Order)>);
 
 /// Every start the fragment beginning at each split point takes when one
 /// entity cutting there (`None` for the entity's own end) names it, counting
@@ -629,10 +803,16 @@ fn fragment_starts(splits: &[SplitPoint]) -> Vec<Vec<FragmentStart>> {
                 .into_iter()
                 .map(|cutter| {
                     cutter.map_or(FragmentStart::Own, |by| {
-                        let mine = order_at(i, by).expect("the cutter cuts here");
+                        let mine = match order_at(i, by).expect("the cutter cuts here") {
+                            Order::Along(at) => at,
+                            Order::Named(nth) => return FragmentStart::Cut { by, nth },
+                        };
                         let earlier = (0..splits.len())
                             .filter(|&j| j != i)
-                            .filter_map(|j| order_at(j, by).map(|order| (order, j)))
+                            .filter_map(|j| match order_at(j, by)? {
+                                Order::Along(order) => Some((order, j)),
+                                Order::Named(_) => None,
+                            })
                             .filter(|&(order, j)| order.total_cmp(&mine).then(j.cmp(&i)).is_lt())
                             .count();
                         let nth =
@@ -645,16 +825,17 @@ fn fragment_starts(splits: &[SplitPoint]) -> Vec<Vec<FragmentStart>> {
         .collect()
 }
 
-/// Parameter intervals between consecutive split parameters. Full circles
-/// wrap around, an unsplit circle is one full-sweep span.
+/// Parameter intervals between consecutive split parameters. Closed curves
+/// wrap around, an unsplit one is one span all the way round.
 fn parameter_spans(geom: &EntityGeom, unique: &[f64]) -> Vec<(f64, f64)> {
-    if geom.is_full_circle() {
+    if geom.is_closed() {
+        let round = geom.param_end();
         match unique.len() {
-            0 => vec![(0.0, TAU)],
-            1 => vec![(unique[0], unique[0] + TAU)],
+            0 => vec![(0.0, round)],
+            1 => vec![(unique[0], unique[0] + round)],
             _ => {
                 let mut spans: Vec<(f64, f64)> = unique.windows(2).map(|w| (w[0], w[1])).collect();
-                spans.push((unique[unique.len() - 1], unique[0] + TAU));
+                spans.push((unique[unique.len() - 1], unique[0] + round));
                 spans
             }
         }
@@ -664,21 +845,131 @@ fn parameter_spans(geom: &EntityGeom, unique: &[f64]) -> Vec<(f64, f64)> {
 }
 
 /// A split parameter on a curve, the entity cutting there and the order of that cut among its cuts.
-type Cut = (f64, Option<Uuid>, f64);
+type Cut = (f64, Option<Uuid>, Order);
+
+/// Which way the curve `on` runs across the closed curve `around` at their parameters: `Some(true)` into it, `None` where it only touches.
+fn runs_into(on: (&EntityGeom, f64), around: (&EntityGeom, f64)) -> Option<bool> {
+    let (own, border) = (on.0.runs(on.1), around.0.runs(around.1));
+    let turn = cross(border, own);
+    let least = 1e-6 * own.0.hypot(own.1) * border.0.hypot(border.1);
+    let counterclockwise = around.0.runs_counterclockwise()?;
+    (turn.abs() > least).then_some((turn > 0.0) == counterclockwise)
+}
+
+/// Numbers for the cuts at `params` of the closed spline `entity`, counted from its first point.
+///
+/// That count shifts when its points change, so each number also holds between which points all of the cuts lie and, where `ways` tells it, whether the spline runs into the other curve there.
+/// Once a cut moves into another gap the numbers are new. Only where all of the cuts move on until that list reads the same again does a number go to another cut.
+fn cut_numbers(
+    sketch: &Sketch,
+    entity: Uuid,
+    chain: &Chain,
+    params: &[f64],
+    ways: &[Option<bool>],
+) -> Vec<Order> {
+    /// More cuts than two curves have in a sketch whose regions show.
+    const PLACES: u32 = 11;
+    // A cut on a point of the spline counts to the gap after it, whichever side of it the rounding puts it.
+    let params: Vec<f64> = params.iter().map(|p| (p + 1e-6) % chain.end()).collect();
+    let mut order: Vec<usize> = (0..params.len()).collect();
+    order.sort_by(|a, b| params[*a].total_cmp(&params[*b]));
+    let copies = sketch.pattern_copies();
+    let through = sketch.spline_points(entity).unwrap_or_default();
+    // FNV-1a, which gives the same number in every version.
+    let mut gaps: u64 = 0xcbf2_9ce4_8422_2325;
+    for at in &order {
+        let point = through[chain.passed(params[*at])].point;
+        // A copy counts by the points of its source, as their curves share their names in a picked pattern.
+        let source = copies.iter().find(|(id, _)| *id == point);
+        let point = source.map_or(point, |(_, copy)| copy.source).into_bytes();
+        let way = ways[*at].map_or(0, |into| 1 + u8::from(into));
+        for byte in point.into_iter().chain([way]) {
+            gaps = (gaps ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    #[allow(clippy::cast_possible_truncation, reason = "a part of a hash is one")]
+    let gaps = (gaps >> 32) as u32;
+    let mut numbers = vec![Order::Named(0); params.len()];
+    for (place, at) in (0..).zip(order) {
+        // The highest bit keeps them apart from counted cuts.
+        numbers[at] = Order::Named((1 << 31) | (gaps << PLACES) | (place % (1 << PLACES)));
+    }
+    numbers
+}
+
+/// The orders of the places `found` where the closed curves `i` and `j`, a spline among them, meet: of the cut on `i` and of that on `j`. `crossed` tells which of the two cross themselves.
+fn closed_orders(
+    sketch: &Sketch,
+    [i, j]: [&(Uuid, EntityGeom); 2],
+    crossed: [bool; 2],
+    found: &[(Point2D, f64, f64)],
+) -> Vec<(Order, Order)> {
+    /// Keeps the way in and out apart from counted cuts, so a curve that is opened or closed passes no name on.
+    const WAY: u32 = 1 << 30;
+    // A curve across itself has no side that stays its inside, so nothing runs into it.
+    let ways_of = |first: bool| -> Vec<Option<bool>> {
+        let (on, around, crossed) = if first {
+            (&i.1, &j.1, crossed[1])
+        } else {
+            (&j.1, &i.1, crossed[0])
+        };
+        let ways = found.iter().map(|(_, p, q)| {
+            let (own, other) = if first { (*p, *q) } else { (*q, *p) };
+            runs_into((on, own), (around, other)).filter(|_| !crossed)
+        });
+        ways.collect()
+    };
+    let ways = [ways_of(true), ways_of(false)];
+    // One of two cuts leads in and the other out, wherever either curve starts.
+    if let [[Some(a), Some(b)], [Some(c), Some(d)]] = [&ways[0][..], &ways[1][..]] {
+        if a != b && c != d {
+            let way = |into: &bool| Order::Named(WAY | u32::from(!into));
+            return vec![(way(a), way(c)), (way(b), way(d))];
+        }
+    }
+    // Both by the same spline, the one whose source has the smaller id, so copies agree with their sources.
+    let source = |id: Uuid| sketch.pattern_copy(id).map_or(id, |copy| copy.source);
+    let on = |first: bool| -> Vec<f64> {
+        let params = found.iter().map(|(_, p, q)| if first { *p } else { *q });
+        params.collect()
+    };
+    let numbers = match (&i.1, &j.1) {
+        (EntityGeom::Spline(_), EntityGeom::Spline(chain)) if source(j.0) < source(i.0) => {
+            cut_numbers(sketch, j.0, chain, &on(false), &ways[1])
+        }
+        (EntityGeom::Spline(chain), _) => cut_numbers(sketch, i.0, chain, &on(true), &ways[0]),
+        (_, EntityGeom::Spline(chain)) => cut_numbers(sketch, j.0, chain, &on(false), &ways[1]),
+        _ => unreachable!("one of the two is a spline"),
+    };
+    numbers.into_iter().map(|number| (number, number)).collect()
+}
 
 /// Where each curve splits, plus the split positions no sketch point holds.
-fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D>) {
+fn split_parameters(
+    sketch: &Sketch,
+    geoms: &[(Uuid, EntityGeom)],
+) -> (Vec<Vec<Cut>>, Vec<Point2D>) {
     // The order of a cut among the cuts by the same entity: its parameter along
-    // that entity, or along the cut one when the cutter is a full circle,
-    // whose parameter depends on where its angle 0 lies. Two full circles go by side.
+    // that entity, or along the cut one when the cutter is closed, whose
+    // parameter depends on where it starts. Two full circles go by side.
     let mut split_params: Vec<Vec<Cut>> = geoms
         .iter()
         .map(|(_, g)| {
-            if g.is_full_circle() {
+            if g.is_closed() {
                 vec![]
             } else {
-                vec![(0.0, None, 0.0), (g.param_end(), None, 0.0)]
+                vec![
+                    (0.0, None, Order::Along(0.0)),
+                    (g.param_end(), None, Order::Along(0.0)),
+                ]
             }
+        })
+        .collect();
+    let own_crossings: Vec<Vec<curve_crossings::Meeting>> = geoms
+        .iter()
+        .map(|(_, geom)| match geom {
+            EntityGeom::Spline(chain) => curve_crossings::self_meetings(chain),
+            _ => vec![],
         })
         .collect();
     let mut crossing_points: Vec<Point2D> = Vec::new();
@@ -698,27 +989,60 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
             if !meet(i, j) {
                 continue;
             }
-            for p in intersections(&geoms[i].1, &geoms[j].1) {
-                let (Some(pi), Some(pj)) = (
-                    geoms[i].1.param_of(p, POINT_TOLERANCE),
-                    geoms[j].1.param_of(p, POINT_TOLERANCE),
-                ) else {
-                    continue;
-                };
-                let (order_i, order_j) = match (&geoms[i].1, &geoms[j].1) {
-                    (a @ EntityGeom::Arc { c: ci, .. }, b @ EntityGeom::Arc { c: cj, .. })
-                        if a.is_full_circle() && b.is_full_circle() =>
-                    {
-                        (side_of(*ci, *cj, p), side_of(*cj, *ci, p))
-                    }
-                    (_, b) if b.is_full_circle() => (pi, pi),
-                    (a, _) if a.is_full_circle() => (pj, pj),
-                    _ => (pj, pi),
-                };
+            let found = meetings(&geoms[i].1, &geoms[j].1);
+            if found.is_empty() {
+                continue;
+            }
+            let orders: Vec<(Order, Order)> = match (&geoms[i].1, &geoms[j].1) {
+                (a @ EntityGeom::Arc { c: ci, .. }, b @ EntityGeom::Arc { c: cj, .. })
+                    if a.is_closed() && b.is_closed() =>
+                {
+                    let side = |p: Point2D| (side_of(*ci, *cj, p), side_of(*cj, *ci, p));
+                    found
+                        .iter()
+                        .map(|(p, _, _)| side(*p))
+                        .map(|(on_i, on_j)| (Order::Along(on_i), Order::Along(on_j)))
+                        .collect()
+                }
+                (a, b) if a.is_closed() && b.is_closed() => {
+                    let crossed = [i, j].map(|k| !own_crossings[k].is_empty());
+                    closed_orders(sketch, [&geoms[i], &geoms[j]], crossed, &found)
+                }
+                (a, b) => found
+                    .iter()
+                    .map(|(_, pi, pj)| match (a.is_closed(), b.is_closed()) {
+                        (_, true) => (*pi, *pi),
+                        (true, _) => (*pj, *pj),
+                        _ => (*pj, *pi),
+                    })
+                    .map(|(on_i, on_j)| (Order::Along(on_i), Order::Along(on_j)))
+                    .collect(),
+            };
+            for ((p, pi, pj), (order_i, order_j)) in found.into_iter().zip(orders) {
                 split_params[i].push((pi, Some(geoms[j].0), order_i));
                 split_params[j].push((pj, Some(geoms[i].0), order_j));
                 crossing_points.push(p);
             }
+        }
+    }
+    for (i, (id, geom)) in geoms.iter().enumerate() {
+        if let EntityGeom::Spline(chain) = geom {
+            let found = &own_crossings[i];
+            if found.is_empty() {
+                continue;
+            }
+            // Each cut goes by the other time the curve passes there, on a closed one by numbers that hold where it starts.
+            let passes: Vec<f64> = found.iter().flat_map(|m| m.on).collect();
+            let orders = if geom.is_closed() {
+                cut_numbers(sketch, *id, chain, &passes, &vec![None; passes.len()])
+            } else {
+                let others = found.iter().flat_map(|m| [m.on[1], m.on[0]]);
+                others.map(Order::Along).collect()
+            };
+            for (at, order) in passes.into_iter().zip(orders) {
+                split_params[i].push((at, Some(*id), order));
+            }
+            crossing_points.extend(found.iter().map(|m| m.at));
         }
     }
     // Endpoints lying on another curve split it, whether or not the
@@ -732,12 +1056,7 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
                 let Some(pi) = geoms[i].1.touch_param(end) else {
                     continue;
                 };
-                let order = if geoms[j].1.is_full_circle() {
-                    pi
-                } else {
-                    along_j
-                };
-                split_params[i].push((pi, Some(geoms[j].0), order));
+                split_params[i].push((pi, Some(geoms[j].0), Order::Along(along_j)));
                 crossing_points.push(end);
             }
         }
@@ -746,7 +1065,7 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
     // anchors need a virtual position, and so does an arc end its radius puts
     // off its end point.
     for (idx, (_, g)) in geoms.iter().enumerate() {
-        if g.is_full_circle() && split_params[idx].is_empty() {
+        if g.is_closed() && split_params[idx].is_empty() {
             crossing_points.push(g.point_at(0.0));
         }
         crossing_points.extend(g.ends().into_iter().map(|(end, _)| end));
@@ -754,7 +1073,7 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
     (split_params, crossing_points)
 }
 
-/// Whether a closed chain of drawn curves, joined end to end without a branch, crosses or touches itself.
+/// Whether a spline or a closed chain of drawn curves, joined end to end without a branch, crosses or touches itself.
 #[must_use]
 pub(crate) fn chain_crosses_itself(sketch: &Sketch) -> bool {
     let geoms: Vec<EntityGeom> = sketch
@@ -762,8 +1081,13 @@ pub(crate) fn chain_crosses_itself(sketch: &Sketch) -> bool {
         .iter()
         .filter(|(id, _)| !sketch.construction.contains(id))
         .filter_map(|(_, entity)| entity_geom(sketch, entity))
-        .filter(|geom| !geom.is_full_circle())
         .collect();
+    if geoms.iter().any(|geom| {
+        matches!(geom, EntityGeom::Spline(chain) if !curve_crossings::self_meetings(chain).is_empty())
+    }) {
+        return true;
+    }
+    let geoms: Vec<EntityGeom> = geoms.into_iter().filter(|geom| !geom.is_closed()).collect();
     let mut joints: Vec<Point2D> = Vec::new();
     let mut joint = |p: Point2D| {
         joints
@@ -853,9 +1177,7 @@ fn meet_apart(a: &EntityGeom, b: &EntityGeom) -> bool {
                 .any(|(end, _)| end.distance(p) < POINT_TOLERANCE)
         })
     };
-    let crossings = intersections(a, b).into_iter().filter(|p| {
-        a.param_of(*p, POINT_TOLERANCE).is_some() && b.param_of(*p, POINT_TOLERANCE).is_some()
-    });
+    let crossings = meetings(a, b).into_iter().map(|(p, _, _)| p);
     let touches = a
         .ends()
         .into_iter()
@@ -890,7 +1212,10 @@ pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
         .iter()
         .filter(|(id, _)| !sketch.construction.contains(id))
         .filter_map(|(_, e)| entity_geom(sketch, e))
-        .map(|g| (g, g.bounds()))
+        .map(|g| {
+            let bounds = g.bounds();
+            (g, bounds)
+        })
         .collect();
     let mut crossings = 0;
     for (i, (a, box_a)) in geoms.iter().enumerate() {
@@ -905,13 +1230,9 @@ pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
                         .any(|(end, _)| end.distance(p) < POINT_TOLERANCE)
                 })
             };
-            crossings += intersections(a, b)
+            crossings += meetings(a, b)
                 .into_iter()
-                .filter(|p| {
-                    a.param_of(*p, POINT_TOLERANCE).is_some()
-                        && b.param_of(*p, POINT_TOLERANCE).is_some()
-                        && !shared(*p)
-                })
+                .filter(|(p, _, _)| !shared(*p))
                 .count();
             if crossings > REGION_CROSSING_LIMIT {
                 return true;
@@ -938,7 +1259,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
         .collect();
 
     // Each split parameter with the entity cutting there, `None` for the entity's own ends.
-    let (mut split_params, crossing_points) = split_parameters(&geoms);
+    let (mut split_params, crossing_points) = split_parameters(sketch, &geoms);
     let interner = VertexInterner::new(sketch, crossing_points);
 
     let mut fragments = Vec::new();
@@ -951,7 +1272,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
         };
         // A full circle cut at one point is still the whole circle, so it also keeps its uncut start.
         if let [only] = starts.as_mut_slice() {
-            if geom.is_full_circle() && only[0] != FragmentStart::Own {
+            if geom.is_closed() && only[0] != FragmentStart::Own {
                 only.push(FragmentStart::Own);
             }
         }
@@ -962,8 +1283,8 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
                 continue;
             }
             let start_point = geom.point_at(*p0);
-            let end_point = geom.point_at(p1.rem_euclid(if geom.is_full_circle() {
-                TAU
+            let end_point = geom.point_at(p1.rem_euclid(if geom.is_closed() {
+                geom.param_end()
             } else {
                 f64::INFINITY
             }));
@@ -992,9 +1313,7 @@ fn group_splits(geom: &EntityGeom, params: &mut [Cut]) -> Vec<SplitPoint> {
     params.sort_by(|(a, _, _), (b, _, _)| a.total_cmp(b));
     let mut unique: Vec<SplitPoint> = Vec::new();
     for &(p, by, order) in params.iter() {
-        let same = unique
-            .iter_mut()
-            .find(|(q, _)| geom.point_at(p).distance(geom.point_at(*q)) < POINT_TOLERANCE);
+        let same = unique.iter_mut().find(|(q, _)| geom.same_place(p, *q));
         match same {
             Some((_, cutters)) => cutters.push((by, order)),
             None => unique.push((p, vec![(by, order)])),
@@ -1006,6 +1325,9 @@ fn group_splits(geom: &EntityGeom, params: &mut [Cut]) -> Vec<SplitPoint> {
 /// The part of a curve between two parameters.
 fn span_curve(geom: &EntityGeom, p0: f64, p1: f64) -> FragmentCurve {
     match *geom {
+        EntityGeom::Spline(ref chain) => FragmentCurve::Spline {
+            pieces: chain.part(p0, p1),
+        },
         EntityGeom::Line { .. } => FragmentCurve::Line {
             from: geom.point_at(p0),
             to: geom.point_at(p1),
@@ -1037,8 +1359,8 @@ pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
     let Some(index) = geoms.iter().position(|(id, _)| *id == entity) else {
         return Vec::new();
     };
-    let geom = geoms[index].1;
-    let (mut split_params, _) = split_parameters(&geoms);
+    let geom = geoms[index].1.clone();
+    let (mut split_params, _) = split_parameters(sketch, &geoms);
     let unique = group_splits(&geom, &mut split_params[index]);
     let cutters = |i: usize| -> Vec<Uuid> {
         unique
@@ -1098,6 +1420,23 @@ type CurveSamples = (Point2D, Point2D, Point2D);
 /// Start, end, and midpoint of a fragment curve, its geometric fingerprint.
 fn curve_samples(curve: &FragmentCurve) -> CurveSamples {
     match curve {
+        FragmentCurve::Spline { pieces } => {
+            let ends = |p: &Cubic| (p.control[0], p.control[3]);
+            let (first, last) = (ends(&pieces[0]), ends(&pieces[pieces.len() - 1]));
+            // The middle of the parameter is the same place whichever way the curve runs.
+            let mut left = pieces.iter().map(|p| p.span).sum::<f64>() / 2.0;
+            let middle = pieces
+                .iter()
+                .find_map(|p| {
+                    if left <= p.span {
+                        return Some(p.at(left / p.span));
+                    }
+                    left -= p.span;
+                    None
+                })
+                .unwrap_or(last.1);
+            (first.0, last.1, middle)
+        }
         FragmentCurve::Line { from, to } => (
             *from,
             *to,
@@ -1403,7 +1742,7 @@ impl Profile {
             .iter()
             .filter(|(id, _)| drawn(*id))
             .filter_map(|(_, entity)| entity_geom(sketch, entity))
-            .filter(|geom| !geom.is_full_circle())
+            .filter(|geom| !geom.is_closed())
             .flat_map(|geom| [geom.point_at(0.0), geom.point_at(geom.param_end())])
             .collect();
         let drawn_end = |p: Point2D| ends.iter().any(|end| end.distance(p) < POINT_TOLERANCE);
@@ -1541,6 +1880,16 @@ fn departure_angle(fragments: &[CurveFragment], h: HalfEdge) -> f64 {
             let (a, b) = if h.forward { (from, to) } else { (to, from) };
             (b.y - a.y).atan2(b.x - a.x)
         }
+        FragmentCurve::Spline { pieces } => {
+            let piece = if h.forward {
+                pieces[0]
+            } else {
+                pieces[pieces.len() - 1].reversed()
+            };
+            let speed = piece.first(0.0).distance(Point2D::default());
+            let (a, b) = (piece.at(0.0), piece.at((1e-4 / speed.max(1e-4)).min(0.5)));
+            (b.y - a.y).atan2(b.x - a.x)
+        }
         FragmentCurve::Arc {
             center,
             radius,
@@ -1569,6 +1918,7 @@ fn departure_angle(fragments: &[CurveFragment], h: HalfEdge) -> f64 {
 /// Signed area contribution of one directed fragment (Green's theorem).
 fn directed_area(fragment: &CurveFragment, forward: bool) -> f64 {
     let raw = match &fragment.curve {
+        FragmentCurve::Spline { pieces } => pieces.iter().map(Cubic::area).sum(),
         FragmentCurve::Line { from, to } => cross((from.x, from.y), (to.x, to.y)) / 2.0,
         FragmentCurve::Arc {
             center,
@@ -1597,6 +1947,14 @@ fn directed_area(fragment: &CurveFragment, forward: bool) -> f64 {
 /// Polyline approximation of one directed fragment, excluding the end point.
 fn polyline(fragment: &CurveFragment, forward: bool) -> Vec<Point2D> {
     match &fragment.curve {
+        FragmentCurve::Spline { pieces } => {
+            let mut points = sampled(pieces, 256);
+            if !forward {
+                points.reverse();
+            }
+            points.pop();
+            points
+        }
         FragmentCurve::Line { from, to } => {
             if forward {
                 vec![*from]
@@ -1745,7 +2103,7 @@ pub(crate) fn region_contains(profile: &Profile, region: &ProfileRegion, p: Poin
 /// Iteratively drops dangling fragments (an endpoint used only once) from the `alive` ones.
 fn prune_dangles(fragments: &[CurveFragment], mut alive: Vec<bool>) -> Vec<bool> {
     for (alive, f) in alive.iter_mut().zip(fragments) {
-        *alive &= f.start != f.end || matches!(f.curve, FragmentCurve::Arc { .. });
+        *alive &= f.start != f.end || !matches!(f.curve, FragmentCurve::Line { .. });
     }
     loop {
         let mut degree: std::collections::HashMap<ProfileVertex, usize> =
@@ -1993,7 +2351,7 @@ fn sample_outside(fragments: &[CurveFragment], hole: &LoopData) -> Option<Point2
     let (a, b) = match (&fragment.curve, h.forward) {
         (FragmentCurve::Line { from, to }, true) => (*from, *to),
         (FragmentCurve::Line { from, to }, false) => (*to, *from),
-        (FragmentCurve::Arc { .. }, _) => {
+        (FragmentCurve::Arc { .. } | FragmentCurve::Spline { .. }, _) => {
             let polygon = polyline(fragment, h.forward);
             if polygon.len() < 2 {
                 return None;

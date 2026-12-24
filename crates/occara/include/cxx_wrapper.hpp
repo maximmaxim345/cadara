@@ -1020,6 +1020,13 @@ inline std::unique_ptr<Edge> Edge_from_curve(const geom::TrimmedCurve& curve) {
     return std::make_unique<Edge>(Edge::from_curve(curve));
 }
 
+inline std::unique_ptr<Edge> Edge_from_cubics(rust::Slice<const double> controls, rust::Slice<const double> spans) {
+    if (spans.empty() || controls.size() != 9 * spans.size() + 3) {
+        throw std::invalid_argument("Edge_from_cubics takes three control points a piece and one more");
+    }
+    return std::make_unique<Edge>(Edge::from_cubics(controls.data(), spans.data(), spans.size()));
+}
+
 inline std::unique_ptr<Edge> Edge_clone(const Edge& e) {
     return std::make_unique<Edge>(e.clone());
 }

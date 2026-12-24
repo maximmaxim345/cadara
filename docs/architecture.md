@@ -956,8 +956,11 @@ the drag of the view holds, keeps the translated system and a `Plan`
 bits of `System::solve`, which `crates/sketch-solver/tests/plan.rs` checks,
 and saved changes replay through `System::solve` alone, whose bits
 `tests/recorded_bits.rs` holds for every constraint kind. Profiles and
-regions come from `src/profile.rs`. Specs: `docs/specs/sketch.md`,
-`drag-constrain.md`, `sketch-patterns.md`, `sketch-polygons.md`,
+regions come from `src/profile.rs`. A spline's pieces come from
+`src/free_curve.rs`, worked out from its points and arms whenever a profile
+is built, their crossings from `src/curve_crossings.rs`, and its edits from
+`src/operation/sketch_spline.rs`. Specs: `docs/specs/sketch.md`,
+`drag-constrain.md`, `sketch-splines.md`, `sketch-patterns.md`, `sketch-polygons.md`,
 `sketch-fillets.md`, `sketch-offset.md`, `sketch-transform.md`.
 
 **Transfer.** `src/transfer.rs` writes built models as one kernel compound

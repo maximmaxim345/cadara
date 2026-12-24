@@ -4,6 +4,7 @@
 //! the values, never from which other rows there are or show, so it can't jump as those change.
 
 use iced::{Point, Rectangle, Size, Vector};
+use modeling_module::free_curve::Chain;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity, X_AXIS, Y_AXIS};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use uuid::Uuid;
@@ -407,6 +408,17 @@ fn curve_spots(
             let degrees = [0.5, 0.25, 0.75].map(|t| sweep.mul_add(t, from));
             let spots = rim_spots(center, radius, &degrees, project)?;
             (spots, center, 2.0 * radius)
+        }
+        SketchEntity::Spline { .. } => {
+            let chain = Chain::of_spline(sketch, id)?;
+            let middle = chain.at(chain.end() / 2.0);
+            let run = chain.direction(chain.end() / 2.0);
+            let [left, low, right, high] = chain.bounds();
+            let size = (right - left).hypot(high - low);
+            let half = size / 4.0 / run.x.hypot(run.y).max(1e-9);
+            let a = Point2D::new(middle.x - run.x * half, middle.y - run.y * half);
+            let b = Point2D::new(middle.x + run.x * half, middle.y + run.y * half);
+            (line_spots(a, b, project)?, middle, size)
         }
         SketchEntity::Projected { .. } => return None,
     };

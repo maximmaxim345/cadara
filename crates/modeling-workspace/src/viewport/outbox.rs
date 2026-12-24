@@ -22,6 +22,8 @@ pub enum ViewRequest {
     Constraints(Vec<SketchConstraint>),
     /// The armed constraint rejected a pick.
     PickRejected,
+    /// Why the armed tool can't take the curve a click hit.
+    Refused(&'static str),
     /// A model edge or face clicked with the Project tool.
     Projection(SelectedPick),
     /// A click in the sketch, so the application can drop a glyph selection.

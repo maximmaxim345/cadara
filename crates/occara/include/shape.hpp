@@ -193,6 +193,9 @@ struct Edge {
   TopoDS_Edge edge;
 
   static Edge from_curve(const occara::geom::TrimmedCurve &curve);
+  // Cubic Bezier pieces joined end to end, 3 * `count` + 1 control points as x, y, z and the
+  // parameter length of each piece.
+  static Edge from_cubics(const double *controls, const double *spans, size_t count);
   Edge clone() const;
   static Edge from_2d_curve(const occara::geom::Curve2D &curve,
                             const occara::geom::Surface &surface);

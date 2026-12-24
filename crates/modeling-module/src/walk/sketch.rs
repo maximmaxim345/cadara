@@ -1,6 +1,8 @@
 use super::{SketchOutput, WalkState};
+use crate::free_curve::Chain;
 use crate::operation::sketch::{
-    compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
+    compute_regions, projected_point_ids, spline_edge, Point2D, ResolvedFrame, Sketch,
+    SketchEntity, SketchPoint,
 };
 use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
 use crate::operation::sketch_solve::{apply_solution_from, solve_typed};
@@ -494,6 +496,7 @@ fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) ->
             }
             Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius).ok()
         }
+        SketchEntity::Spline { .. } => spline_edge(Chain::of(sketch, entity)?.pieces(), frame).ok(),
         SketchEntity::Projected { .. } => None,
         SketchEntity::Arc { start, end, .. } => {
             let (s, e) = (pos(start)?, pos(end)?);

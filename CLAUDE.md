@@ -427,6 +427,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sketch-offset.md`: offset copies of sketch curves
 - `sketch-patterns.md`: mirror, linear and circular patterns inside a sketch
 - `sketch-polygons.md`: regular polygons that stay editable
+- `sketch-splines.md`: splines through points and what the other sketch tools make of them
 - `sketch-transform.md`: moving, turning, scaling and copying sketch curves
 - `sketch-trim.md`: the sketch Trim and Extend tools
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
@@ -468,7 +469,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 ### Before you open a pull request
 
 - `cargo make verify` passes on the tip, and every commit compiles
-- A change to sketching, dragging or the solver also passes the drag scenarios, 28 recorded drags that run in seconds: `cargo nextest run -p cadara --test drag_scenarios`
+- A change to sketching, dragging or the solver also passes the drag scenarios, 29 recorded drags that run in seconds: `cargo nextest run -p cadara --test drag_scenarios`
 - A change to code that is part of the web build also builds for the web (`cargo make build-wasm-dev`) and passes `cargo make check-web-clock`, and `cargo make test-wasm` passes when it touches what replays or saves a project. `cargo make bundle-web` builds the release web app as one HTML file in `target/web-bundle`, to try it in a browser or on a phone
 - A change to what the view draws is compared picture by picture with the base: shoot the states of `crates/shots/scripts` twice with a build of the base and once with the tip, then `cargo make shots compare TIP BASE1 BASE2` (`docs/debug-driver.md`, Picture comparison). Every shot matches a base run, or the description says which differ and why
 - A change that may cost frame time is measured with the driver's `timing start` and `timing stop PATH` on the base and on the tip (`docs/debug-driver.md`, Frame timing), and the description gives both numbers

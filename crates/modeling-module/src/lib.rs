@@ -6,9 +6,11 @@
 pub mod body;
 mod built_model;
 mod connected_faces;
+mod curve_crossings;
 mod dependencies;
 pub mod expression;
 pub mod fields;
+pub mod free_curve;
 pub mod inputs;
 pub mod number;
 pub mod occurrence;
@@ -56,6 +58,6 @@ impl module::Module for ModelingModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        28
+        29
     }
 }
