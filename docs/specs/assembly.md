@@ -147,7 +147,7 @@ Handles on a selected part:
 
 Flow (tool first):
 1. Assemble > `Joint` (J). The Joint dialog opens with two selection fields
-   `Moving part snap` (active) and `Fixed to snap`, and motion type `Rigid`
+   `Snap 1` (active) and `Snap 2`, and motion type `Rigid`
    preselected.
 2. Hover over any part: the face under the cursor is tinted and its snap
    points appear as small hollow circles (Fusion joint origins): on a planar
@@ -187,16 +187,23 @@ Which part moves:
 
 Rules:
 - Picks on the same part for both fields: the click is refused with the
-  notice "Both snaps would be on Leaf. Pick this one on another part." Two
-  instances of one document are different parts.
+  notice "Both snaps would be on Leaf. Pick this one on another part.", also
+  when the assembly shows only that part. Two instances of one document are
+  different parts.
 - An edge or vertex snap names the face it sits on, and `Use the other
   face` puts it on the other face along its edge. An edge picked from the
   front face of the usual view takes the front face.
-- Clicking a filled field clears it and makes it active. Esc clears the active
-  field, a second Esc cancels the draft unless it has changes.
+- Clicking a filled field makes it active and keeps its snap until a new
+  pick replaces it, its ✕ clears it. Esc ends the active field's picking
+  and keeps its snap, a second Esc cancels the draft unless it has
+  changes.
 - A joint that conflicts with existing joints (cannot be satisfied): the
-  preview shows the parts where they would go in `DANGER` tint, Accept disabled,
-  message names the conflicting joint.
+  parts stay where the other joints hold them and the part the joint moves
+  shows where the joint alone would put it, a translucent ghost in `DANGER`
+  tint, Accept disabled, message names the conflicting joint. While a field
+  picks, the ghost leaves with the preview, and the message, in place of
+  the field's prompt, and the disabled Accept stay until a pick changes the
+  joint, also while editing a stored joint that fails.
 - Editing a joint (double-click its row) reopens the dialog with both snaps
   filled, rolled back to that row.
 - A joint between parts other joints already hold closes a loop: the motion
@@ -206,7 +213,9 @@ Rules:
 - The rows under the snaps keep their place while the dialog shows the
   joint: a snap cleared or picked again with a shorter chip text, or an
   edge snap's "On" line that leaves, leaves its space empty until the
-  dialog closes or shows another joint.
+  dialog closes or shows another joint. A snap chip keeps to one line, a
+  text too long for it cuts the part's name and keeps its number and the
+  snap.
 - A new joint is named after its type ("Revolute 1"), and a joint the user
   never renamed takes the new type's name when its type changes, also
   while editing it.
@@ -231,6 +240,12 @@ Rules:
   typing to the next number (outlined in `ACCENT`), so letters are
   shortcuts again and a digit types into that number. Enter keeps a typed
   value with the dialog open, Enter with nothing typed accepts it.
+- Typing stays with the number the user last typed into, clicked or set
+  with its handle: after Enter in it, a digit typed outside fields replaces
+  its value, until Tab, a click into another number or a drag of another
+  handle moves typing. The fields of a part's parameters in the Insert and
+  Parameters dialogs take typing the same way, and Tab in one moves to the
+  next, after the last to the dialog's first number.
 - Text a number of the Insert, Move or Joint dialog refuses, typed into
   its field or the Offset box, moves the part back to the value the number
   held before the typing, and Esc in the field puts that value back. The
@@ -250,8 +265,8 @@ Rules:
 
 ```
 ┌ Joint ────────────────────────────┐
-│ Moving part snap [ Shaft: circle ✕]│
-│ Fixed to snap    [ Housing: hole ✕]│
+│ Snap 1 [ Shaft: circle, moves ✕]  │
+│ Snap 2 [ Housing: hole ✕]         │
 │ Motion   [ Rigid | Revolute | Slider ]
 │ Offset   [ 0 mm ]   Angle [ 0 ° ] │
 │ [ Flip ]                          │

@@ -422,6 +422,8 @@ pub struct Inbox {
     pub sections: Vec<modeling_module::section_view::SectionView>,
     /// What overlapping parts share, drawn in red, set by the application.
     pub interference: Option<std::sync::Arc<model_mesh::rich_mesh::GhostMesh>>,
+    /// Where a conflicting joint alone would place its part, drawn in red, set by the application.
+    pub conflict: Option<std::sync::Arc<model_mesh::rich_mesh::GhostMesh>>,
     /// While sketching, the sketch plane cuts away the model in front of it, set by the application.
     pub sketch_slice: bool,
     /// Drawing and point drags snap to nothing, set by the application from the sketch dialog.

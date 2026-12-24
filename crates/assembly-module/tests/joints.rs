@@ -246,6 +246,28 @@ fn a_joint_the_joined_parts_cannot_meet_fails() {
 }
 
 #[test]
+fn a_conflicting_joint_says_where_it_alone_would_place_its_part() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+    f.join(JOINT, stack(&f.source, B, A));
+    let sideways = Joint {
+        first: snap(B, face_at(&f.source, SIDE)),
+        second: snap(A, face_at(&f.source, SIDE)),
+        ..Joint::default()
+    };
+    f.join(SECOND_JOINT, sideways);
+    let built = f.build();
+    let [(joint, moved, placement)] = built.conflicts[..] else {
+        panic!("one conflict: {:?}", built.conflicts);
+    };
+    assert_eq!(
+        (joint, moved),
+        (Uuid::from_u128(SECOND_JOINT), Uuid::from_u128(B))
+    );
+    assert_near(placement * Point3::from(SIDE), SIDE);
+    assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
+}
+
+#[test]
 fn a_snap_on_a_removed_instance_fails() {
     let mut f = Fixture::cubes(&[(A, 0.0, true)]);
     f.join(JOINT, stack(&f.source, B, A));

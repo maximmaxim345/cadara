@@ -120,8 +120,10 @@ pub enum DraftMessage {
     OtherFace(SnapField),
     /// Text typed into the field of a part parameter, by its id.
     Override(Uuid, String),
-    /// A part parameter field took the focus.
-    OverrideFocused,
+    /// A part parameter field took the focus, by its parameter's id.
+    OverrideFocused(Uuid),
+    /// A part parameter field lost the focus, by its parameter's id.
+    OverrideBlurred(Uuid),
     /// Enter in the field of a part parameter: keeps a typed value, else accepts the dialog.
     SubmitOverride(Uuid),
     ResetOverride(Uuid),
@@ -430,6 +432,8 @@ impl AssemblyWorkspace {
                     self.params.typing = None;
                 }
                 self.focused_number = Some(number);
+                self.number_target = Some(number);
+                self.override_target = None;
                 self.typed_number = self.typed_number.filter(|n| *n == number);
             }
             DraftMessage::NumberBlurred(number) => {
@@ -489,7 +493,16 @@ impl AssemblyWorkspace {
             DraftMessage::Clear(field) => self.clear_snap(cx, field),
             DraftMessage::OtherFace(field) => self.use_other_face(cx, field),
             DraftMessage::Override(id, text) => self.type_override(cx, id, text),
-            DraftMessage::OverrideFocused => self.typed_override = None,
+            DraftMessage::OverrideFocused(id) => {
+                self.typed_override = None;
+                self.override_target = Some(id);
+                self.focused_override = Some(id);
+            }
+            DraftMessage::OverrideBlurred(id) => {
+                if self.focused_override == Some(id) {
+                    self.focused_override = None;
+                }
+            }
             DraftMessage::SubmitOverride(id) => {
                 if self.typed_override.take() == Some(id) {
                     return iced::advanced::widget::operate(
@@ -668,6 +681,7 @@ impl AssemblyWorkspace {
         }
         if moved.first {
             self.batch.end();
+            self.override_target = None;
         }
         self.numbers.clear();
         let placement = self.about_middle(&cx.read(), &moved);
@@ -1067,7 +1081,8 @@ impl AssemblyWorkspace {
         }
     }
 
-    fn catch_up(&mut self, cx: &mut Cx<'_>) {
+    /// Brings the workspace up to the latest view, giving the focus change a part drop asks for.
+    fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.cancelled.take_if(|c| !c.holds(cx.project));
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
@@ -1076,7 +1091,7 @@ impl AssemblyWorkspace {
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
         self.drop_stale_part_drag(cx);
-        self.apply_offset_drop(cx);
+        let typing = self.apply_offset_drop(cx);
         self.drop_typed_offset_under_drag(&cx.read());
         Self::apply_part_drag(cx);
         cx.viewport.update(cx.view.clone());
@@ -1147,6 +1162,7 @@ impl AssemblyWorkspace {
             self.renaming = None;
         }
         self.selected_joint = self.selected_joint(&cx.read());
+        typing
     }
 
     /// Once an undo or redo built, brings the parts it placed elsewhere into view when they lie under a panel, the suggestion bar or out of the view.
@@ -1337,8 +1353,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn refresh(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
-        self.catch_up(cx);
-        iced::Task::none()
+        self.catch_up(cx)
     }
 
     fn shortcut(
@@ -1368,7 +1383,7 @@ impl Workspace for AssemblyWorkspace {
                     && workspace_kit::ui::numbers::starts_number(c)
                     && self.menu.is_none()
                     && self.export.is_none()
-                    && self.typing_target(cx).is_some() =>
+                    && (self.typing_target(cx).is_some() || self.override_target(cx).is_some()) =>
             {
                 Some(Message::Draft(DraftMessage::TypeKey(c.to_string())))
             }
@@ -1457,6 +1472,7 @@ impl Workspace for AssemblyWorkspace {
         }
         // No blur reaches a focused field once the tab goes to the background.
         self.focused_number = None;
+        self.focused_override = None;
         self.typed_number = None;
         self.params.typing = None;
         self.apply_typed_numbers(cx);

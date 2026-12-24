@@ -18,7 +18,7 @@ pub fn ellipsized<'a, Message: 'a>(
         content: content.into(),
         size,
         max_width,
-        middle: false,
+        cut: Cut::End,
     })
 }
 
@@ -31,7 +31,30 @@ pub fn ellipsized_middle<'a, Message: 'a>(
         content: content.into(),
         size,
         max_width: f32::INFINITY,
-        middle: true,
+        cut: Cut::Middle,
+    })
+}
+
+/// `content` on one line at `size`, its last `kept` bytes whole and the text before them cut and
+/// replaced by an ellipsis where it doesn't fit, its middle once even those bytes don't or for
+/// `kept` 0.
+pub fn ellipsized_before<'a, Message: 'a>(
+    content: impl Into<String>,
+    size: f32,
+    kept: usize,
+) -> Element<'a, Message> {
+    let content = content.into();
+    let kept = kept.min(content.len());
+    let cut = if kept > 0 && content.is_char_boundary(content.len() - kept) {
+        Cut::Before(kept)
+    } else {
+        Cut::Middle
+    };
+    Element::new(Ellipsized {
+        content,
+        size,
+        max_width: f32::INFINITY,
+        cut,
     })
 }
 
@@ -59,7 +82,16 @@ struct Ellipsized {
     content: String,
     size: f32,
     max_width: f32,
-    middle: bool,
+    cut: Cut,
+}
+
+/// Where an [`Ellipsized`] cuts its content.
+#[derive(Clone, Copy)]
+enum Cut {
+    End,
+    Middle,
+    /// Before the last that many bytes, which stay whole.
+    Before(usize),
 }
 
 /// The shown paragraph and what it was shaped for, so a layout shapes again only after a change.
@@ -84,7 +116,8 @@ impl Ellipsized {
         })
     }
 
-    /// The most of the content that fits `max_width` with an ellipsis after its start, or in its middle.
+    /// The most of the content that fits `max_width` with an ellipsis after its start, in its
+    /// middle or before the bytes it keeps.
     fn fitted(&self, renderer: &iced::Renderer, max_width: f32) -> Paragraph {
         let whole = self.paragraph(renderer, &self.content);
         if whole.min_width() <= max_width {
@@ -92,17 +125,35 @@ impl Ellipsized {
         }
         let ends: Vec<usize> = self.content.char_indices().map(|(at, _)| at).collect();
         let at = |char: usize| ends.get(char).copied().unwrap_or(self.content.len());
+        // The characters the cut may drop, and the end it keeps whole after them.
+        let (droppable, kept) = match self.cut {
+            Cut::Before(kept) => {
+                let split = self.content.len() - kept;
+                (
+                    ends.iter().take_while(|at| **at < split).count(),
+                    Some(&self.content[split..]),
+                )
+            }
+            Cut::End | Cut::Middle => (ends.len(), None),
+        };
         let cut = |chars: usize| {
-            let (head, tail) = if self.middle {
-                (chars.div_ceil(2), chars / 2)
-            } else {
-                (chars, 0)
+            let (head, tail) = match self.cut {
+                Cut::Middle => (chars.div_ceil(2), chars / 2),
+                Cut::End | Cut::Before(_) => (chars, 0),
             };
             let start = self.content[..at(head)].trim_end();
-            let end = self.content[at(ends.len() - tail)..].trim_start();
+            let end = kept.unwrap_or_else(|| self.content[at(ends.len() - tail)..].trim_start());
             self.paragraph(renderer, &format!("{start}\u{2026}{end}"))
         };
-        let (mut fits, mut wide) = (0, ends.len());
+        if kept.is_some() && cut(0).min_width() > max_width {
+            let middle = Self {
+                content: self.content.clone(),
+                cut: Cut::Middle,
+                ..*self
+            };
+            return middle.fitted(renderer, max_width);
+        }
+        let (mut fits, mut wide) = (0, droppable);
         while wide - fits > 1 {
             let middle = usize::midpoint(fits, wide);
             if cut(middle).min_width() <= max_width {
@@ -146,6 +197,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
             Length::Shrink,
             state.paragraph.min_bounds(),
         ))
+    }
+
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &iced::Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        operation.text(None, layout.bounds(), &self.content);
     }
 
     fn draw(

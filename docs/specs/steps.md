@@ -76,6 +76,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   numbers above the footer too, the sketch dialog also its pick and tool
   prompts (a bottom sheet grows by that line), and its freedom line holds
   its place once it has a plane.
+- The chips of a dialog's selection fields start on one line whatever
+  their labels, and each keeps to one line of text, cut where it doesn't
+  fit.
 - A number reading an expression shows its value ("= 12 mm") left of its
   box where its label and the value fit beside it, else under the box on a
   line the field keeps while empty.

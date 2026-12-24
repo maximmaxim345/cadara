@@ -4,7 +4,7 @@ use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{Expressions, Numbered};
-use crate::session::{splice, AssemblySession, ShownSession};
+use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
@@ -83,6 +83,10 @@ pub struct BuiltAssembly {
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
     /// Joints whose cylinder end seats a boss in a hole, see [`Joint::seats_inside`].
     pub seated: Vec<Uuid>,
+    /// Per joint that conflicts with others, the instance it would move and where it would place it.
+    pub conflicts: Vec<(Uuid, Uuid, Isometry3<f64>)>,
+    /// The session's drafted joint as this build joined it, `None` without one.
+    pub drafted_joint: Option<Joint>,
     /// Instances joined into a group, each pointing towards its group's root.
     pub(crate) joined: HashMap<Uuid, Uuid>,
     /// The applied joints in the order of `joint_moves`.
@@ -111,6 +115,8 @@ pub struct WrittenAssembly {
     input_errors: Vec<(Uuid, InputError)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
+    conflicts: Vec<(Uuid, Uuid, Isometry3<f64>)>,
+    drafted_joint: Option<Joint>,
     joined: Vec<(Uuid, Uuid)>,
     applied: Vec<AppliedJoint>,
 }
@@ -128,6 +134,8 @@ impl BuiltAssembly {
             input_errors: self.input_errors.clone(),
             joint_moves: self.joint_moves.clone(),
             seated: self.seated.clone(),
+            conflicts: self.conflicts.clone(),
+            drafted_joint: self.drafted_joint.clone(),
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
             applied: self.applied.clone(),
         }
@@ -147,6 +155,8 @@ impl WrittenAssembly {
             input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,
+            conflicts: self.conflicts,
+            drafted_joint: self.drafted_joint,
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
         })
@@ -196,7 +206,13 @@ impl Assembly {
             state.input_errors.extend(error.map(|e| (joint.id, e)));
             state.join(&resolved);
         }
-        state.into_built(session.map(|s| s.hidden))
+        BuiltAssembly {
+            drafted_joint: match session.and_then(|s| s.draft) {
+                Some(DraftItem::Joint(joint)) => Some(joint.clone()),
+                Some(DraftItem::Instance(_)) | None => None,
+            },
+            ..state.into_built(session.map(|s| s.hidden))
+        }
     }
 }
 
@@ -305,6 +321,7 @@ struct BuildState {
     joints: Vec<(String, JointConstraint)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
+    conflicts: Vec<(Uuid, Uuid, Isometry3<f64>)>,
     instance_errors: Vec<(Uuid, SourceError)>,
     override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
@@ -449,22 +466,8 @@ impl BuildState {
             }
             let groups = [moving_group, fixed_group];
             if !self.solve_joints(&constraint, groups) {
-                let (holding, _) = self
-                    .joints
-                    .iter()
-                    .rev()
-                    .find(|(_, held)| {
-                        groups.contains(&self.group_of(held.parts[0]))
-                            && held
-                                .parts
-                                .iter()
-                                .any(|p| parts.contains(p) && !self.part_grounded(*p))
-                    })
-                    .expect(
-                        "a part of the pair that is not grounded was joined by an earlier joint",
-                    );
-                self.joint_errors
-                    .push((joint.id, JointError::Conflict(holding.clone())));
+                let delta = second_frame * rest * facing * first_frame.inverse();
+                self.conflict(joint.id, parts, groups, delta);
                 return;
             }
         }
@@ -473,6 +476,32 @@ impl BuildState {
         }
         self.joint_moves.push((joint.id, moved));
         self.joints.push((joint.name.clone(), constraint));
+    }
+
+    /// Fails joint `id` between `parts` of `groups` naming the earlier joint it conflicts with,
+    /// and notes where it alone would place the first part by `delta`, else the second when the
+    /// first is grounded.
+    fn conflict(&mut self, id: Uuid, parts: [Uuid; 2], groups: [Uuid; 2], delta: Isometry3<f64>) {
+        let (holding, _) = self
+            .joints
+            .iter()
+            .rev()
+            .find(|(_, held)| {
+                groups.contains(&self.group_of(held.parts[0]))
+                    && held
+                        .parts
+                        .iter()
+                        .any(|p| parts.contains(p) && !self.part_grounded(*p))
+            })
+            .expect("a part of the pair that is not grounded was joined by an earlier joint");
+        self.joint_errors
+            .push((id, JointError::Conflict(holding.clone())));
+        let (moved, delta) = if self.part_grounded(parts[0]) {
+            (parts[1], delta.inverse())
+        } else {
+            (parts[0], delta)
+        };
+        self.conflicts.push((id, moved, delta * self.pose(moved)));
     }
 
     fn part_grounded(&self, instance: Uuid) -> bool {
@@ -580,6 +609,8 @@ impl BuildState {
             input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,
+            conflicts: self.conflicts,
+            drafted_joint: None,
             joined: self.joined,
             applied,
         }

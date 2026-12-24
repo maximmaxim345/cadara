@@ -59,8 +59,12 @@ pub struct AssemblyWorkspace {
     joint_dialog: assembly_module::tool::joint::JointDialog,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
-    /// The number of the open dialog Tab moved typing to.
+    /// The number of the open dialog typing goes to, the one entered or Tabbed to last.
     number_target: Option<dialogs::Number>,
+    /// The part parameter field typing goes to in place of a number, the one entered last.
+    override_target: Option<Uuid>,
+    /// The part parameter field that has the focus, or takes it for a key typed into it.
+    focused_override: Option<Uuid>,
     /// The number whose dialog field has the focus, or takes it for a key typed into it.
     focused_number: Option<dialogs::Number>,
     /// The number typed into since its field took the focus, whose Enter keeps the value.
@@ -77,6 +81,15 @@ pub struct AssemblyWorkspace {
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
     limit_start: Option<(f64, [f64; 3])>,
+    /// The drafted joint as the last build with it stood, with that build's errors of it, which
+    /// hold while a snap field picks and the view builds without the joint.
+    checked_joint: Option<(
+        assembly_module::joint::Joint,
+        Vec<assembly_module::build::JointError>,
+    )>,
+    /// The red ghost of where the drafted joint alone would place its part, kept with the
+    /// part's built model and that placement while they hold.
+    conflict_ghost: Option<joints::ConflictGhost>,
     /// Joint row under the pointer, whose snaps and parts show.
     hovered_joint: Option<Uuid>,
     /// Joint row selected by a press, while the view selects nothing.
@@ -125,11 +138,15 @@ impl AssemblyWorkspace {
             typed_from: None,
             offset_box: None,
             number_target: None,
+            override_target: None,
+            focused_override: None,
             focused_number: None,
             typed_overrides: BTreeMap::new(),
             typed_override: None,
             batch: module::tool::Batches::default(),
             limit_start: None,
+            checked_joint: None,
+            conflict_ghost: None,
             hovered_joint: None,
             selected_joint: None,
             restore_pending: true,

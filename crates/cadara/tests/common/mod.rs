@@ -42,3 +42,31 @@ pub fn differences(at: &str, recorded: &Value, now: &Value, tolerance: f64, out:
         _ => {}
     }
 }
+
+/// A new Assembly whose Part, a 40 x 25 mm block 20 mm high, has the parameter `len` = 30 mm,
+/// the Insert dialog open on it.
+#[cfg(debug_driver)]
+pub fn inserting_a_part_with_a_parameter() -> cadara_lib::harness::WorkspaceHarness {
+    let mut assembly = cadara_lib::harness::WorkspaceHarness::assembly();
+    let shown = assembly.data();
+    let part = assembly
+        .view()
+        .documents()
+        .find(|d| d.name() == "Part")
+        .expect("the harness makes a Part")
+        .data()[0];
+    assembly.open_tab(part);
+    assembly.msg("addparam:len=30");
+    assembly.msg("add:sketch");
+    assembly.msg("plane:xy");
+    assembly.msg("tool:rect");
+    assembly.click_sketch(0.0, 0.0);
+    assembly.click_sketch(40.0, 25.0);
+    assembly.msg("finish");
+    assembly.msg("add:extrude");
+    assembly.msg("accept");
+    assembly.show_tab_of(shown);
+    // `insertsrc` counts the documents by name, so `Part` follows `Assembly`.
+    assembly.ui_msg("insertsrc:1");
+    assembly
+}

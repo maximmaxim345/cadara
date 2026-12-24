@@ -13,6 +13,7 @@ use modeling_module::expression::{Expression, ExpressionError, Parameter, Units}
 use modeling_module::number::Unit;
 use modeling_module::placement::Placement;
 use nalgebra::Vector3;
+use uuid::Uuid;
 
 /// A number field of the open dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -625,16 +626,51 @@ impl AssemblyWorkspace {
             })
     }
 
-    /// The number of the open dialog that typing goes to: the one Tab moved to, else the first.
+    /// The number of the open dialog that typing goes to: the one entered or Tabbed to last, else
+    /// the first, none while a part parameter field takes typing.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
+        if self.override_target(cx).is_some() {
+            return None;
+        }
         let numbers = self.live_numbers(cx);
         self.number_target
             .filter(|n| numbers.contains(n))
             .or_else(|| numbers.first().copied())
     }
 
-    /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to its first.
+    /// The part parameter field of the open Insert or Parameters dialog that typing goes to.
+    pub(crate) fn override_target(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
+        self.override_target
+            .filter(|id| Self::override_ids(cx).contains(id))
+    }
+
+    /// The parameters of the drafted instance's part, in the order its dialog shows their fields.
+    fn override_ids(cx: &ViewCx<'_>) -> Vec<Uuid> {
+        Self::draft_instance(cx)
+            .and_then(|instance| Self::placed_part(cx, instance.source))
+            .map_or_default(|part| part.parameters().iter().map(|p| p.id).collect())
+    }
+
+    /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to
+    /// its first, from a part parameter field to the next one, after the last to the first number.
     pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
+        if let Some(current) = self.override_target(cx) {
+            let ids = Self::override_ids(cx);
+            let next = ids
+                .iter()
+                .position(|id| *id == current)
+                .and_then(|i| ids.get(i + 1));
+            self.override_target = next.copied();
+            if next.is_none() {
+                self.number_target = None;
+            }
+            if self.focused_override.take().is_some() {
+                return iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::unfocus(),
+                );
+            }
+            return iced::Task::none();
+        }
         let numbers = self.live_numbers(cx);
         if numbers.is_empty() {
             return iced::Task::none();
@@ -655,6 +691,18 @@ impl AssemblyWorkspace {
 
     /// A digit, `.` or `-` typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
     pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: String) -> iced::Task<Message> {
+        if let Some(id) = self.override_target(&cx.read()) {
+            let text = match self.typed_overrides.get(&id) {
+                Some(typed) if self.focused_override == Some(id) => format!("{typed}{text}"),
+                _ => text,
+            };
+            self.focused_override = Some(id);
+            self.type_override(cx, id, text);
+            cx.request(workspace::Request::ShowDialogInputs);
+            let id = crate::overrides::override_field_id(id);
+            return icara::system_keyboard::focus(id.clone())
+                .chain(iced::widget::operation::move_cursor_to_end(id));
+        }
         let Some(number) = self.typing_target(&cx.read()) else {
             return iced::Task::none();
         };
@@ -712,9 +760,12 @@ impl AssemblyWorkspace {
         let blocker = self.accept_blocker(cx);
         // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
         let lines = self.status_lines(cx);
+        // The kept failure takes the prompt's place, so the footer stays where it was.
+        let kept_failure = !self.drafted_joint_errors(cx).is_empty();
         let prompt = matches!(draft.draft.item, DraftItem::Joint(_))
             .then_some(self.field)
             .flatten()
+            .filter(|_| !kept_failure)
             .map(|field| icara::prompt_line(icara::pointer::tap_word(field.prompt()), false));
         let reason = blocker.clone().filter(|r| !r.is_empty());
         let below = (!lines.is_empty() || prompt.is_some() || reason.is_some()).then(|| {
@@ -759,7 +810,7 @@ impl AssemblyWorkspace {
             }) {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
-            for error in status.joint_errors {
+            for error in self.drafted_joint_errors(cx) {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
             for error in status.input_errors {
@@ -842,15 +893,15 @@ impl AssemblyWorkspace {
         }
         let mut snaps = column![].spacing(6);
         for field in [SnapField::First, SnapField::Second] {
+            let (summary, kept) = self
+                .snap_summary(cx, joint, field)
+                .map_or((None, 0), |(summary, kept)| (Some(summary), kept));
             snaps = snaps.push(
-                icara::selection_field(
-                    field.label(),
-                    self.snap_summary(cx, joint, field),
-                    "Pick a face, edge or circle",
-                )
-                .active(self.field == Some(field))
-                .on_activate(Message::Draft(DraftMessage::Activate(field)))
-                .on_clear(Message::Draft(DraftMessage::Clear(field))),
+                icara::selection_field(field.label(), summary, "Pick a face, edge or circle")
+                    .kept_end(kept)
+                    .active(self.field == Some(field))
+                    .on_activate(Message::Draft(DraftMessage::Activate(field)))
+                    .on_clear(Message::Draft(DraftMessage::Clear(field))),
             );
             if let Some(face) = Self::snap_face_name(cx, joint, field) {
                 snaps = snaps.push(

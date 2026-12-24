@@ -5,9 +5,11 @@ use crate::dialogs::{edit_joint, Number, LIMITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
+use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
-use assembly_module::tool::joint::SnapRefusal;
+use assembly_module::tool::joint::{JointBlocker, SnapRefusal};
+use model_mesh::rich_mesh::GhostMesh;
 use model_mesh::snap::SnapKind;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
@@ -15,6 +17,7 @@ use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapPick};
 use occara::shape::Shape;
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub use assembly_module::tool::joint::SnapField;
@@ -213,16 +216,28 @@ impl AssemblyWorkspace {
                 }
             }
         } else {
-            // A click on the field's own marker picks its snap again, so a snap saved before
-            // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
-            let picked_again = field.snap(&joint).filter(|stored| {
+            let unpicked = |snap: &Snap| {
                 clicked.is_none()
-                    && !stored.oriented
                     && model
                         .as_deref()
-                        .and_then(|m| SnapPick::of(stored, m))
-                        .is_some_and(|own| !state.view.picked_snaps.contains(&own))
-            });
+                        .and_then(|m| SnapPick::of(snap, m))
+                        .is_some_and(|pick| !state.view.picked_snaps.contains(&pick))
+            };
+            // A click on the other field's marker picks a snap on that field's part.
+            if let Some(other) = field.other().snap(&joint).filter(|other| unpicked(other)) {
+                let refusal = SnapRefusal::SamePart {
+                    instance: other.instance,
+                };
+                let name = Self::instance_name(&cx.read(), other.instance);
+                cx.request(workspace::Request::Notice(refusal.message(&name)));
+                self.activate_field(&cx.read(), field);
+                return;
+            }
+            // A click on the field's own marker picks its snap again, so a snap saved before
+            // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
+            let picked_again = field
+                .snap(&joint)
+                .filter(|stored| !stored.oriented && unpicked(stored));
             let Some(stored) = picked_again else {
                 self.activate_field(&cx.read(), field);
                 return;
@@ -353,23 +368,26 @@ impl AssemblyWorkspace {
             .map_or_else(Vec::new, |occurrence| box_corners(occurrence, around))
     }
 
-    /// What a snap chip shows: the part, where on it, and "moves" for the part the joint moves.
+    /// What a snap chip shows: the part, where on it, and "moves" for the part the joint moves,
+    /// with the length of its end a cut keeps, the part's instance number and all after it.
     pub(crate) fn snap_summary(
         &self,
         cx: &ViewCx<'_>,
         joint: &Joint,
         field: SnapField,
-    ) -> Option<String> {
+    ) -> Option<(String, usize)> {
         let snap = field.snap(joint)?;
         let at = at_label(&snap.at);
         let name = Self::instance_name(cx, snap.instance);
         let moves = self.moved_by(cx, joint.id) == Some(snap.instance)
             && field.other().snap(joint).is_some();
-        Some(if moves {
+        let summary = if moves {
             format!("{name}: {at}, moves")
         } else {
             format!("{name}: {at}")
-        })
+        };
+        let kept = summary.len() - name.len() + number_suffix(&name).len();
+        Some((summary, kept))
     }
 
     /// The name of the face an edge or vertex snap of `field` sits on, by where it faces in its part.
@@ -423,12 +441,59 @@ impl AssemblyWorkspace {
 
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.
     pub(crate) fn joint_blocker(&self, cx: &ViewCx<'_>) -> Option<String> {
-        let blocker = Self::tool(cx).joint_blocker(self.built(cx).as_deref())?;
+        let blocker = Self::tool(cx).joint_blocker(None).or_else(|| {
+            (!self.drafted_joint_errors(cx).is_empty()).then_some(JointBlocker::Failed)
+        })?;
         Some(icara::pointer::tap_word(blocker.message()).into())
     }
 
+    /// The errors of the drafted joint in the last build that held it. While a field picks, the
+    /// view builds without the joint, so they hold only as long as the joint stands as it did then.
+    pub(crate) fn drafted_joint_errors(&self, cx: &ViewCx<'_>) -> Vec<JointError> {
+        let (Some(joint), Some(draft)) = (Self::draft_joint(cx), Self::draft(cx)) else {
+            return Vec::new();
+        };
+        self.checked_now(cx)
+            .or_else(|| self.checked_joint.clone())
+            .filter(|(checked, _)| {
+                checked.id == joint.id && (draft.draft.preview || checked == joint)
+            })
+            .map_or_default(|(_, errors)| errors)
+    }
+
+    /// Whether `built` holds the drafted joint. An edited joint keeps its id, so a build of the
+    /// stored joint, which stands in while a slow build of the draft runs, is not one of the draft.
+    fn holds_draft_joint(cx: &ViewCx<'_>, built: &BuiltAssembly) -> bool {
+        Self::draft_joint(cx)
+            .zip(built.drafted_joint.as_ref())
+            .is_some_and(|(joint, held)| joint.id == held.id)
+    }
+
+    /// The drafted joint as the shown build holds it, with its errors there.
+    fn checked_now(&self, cx: &ViewCx<'_>) -> Option<(Joint, Vec<JointError>)> {
+        let built = self.built(cx).filter(|b| Self::holds_draft_joint(cx, b))?;
+        let joint = built.drafted_joint.clone()?;
+        let errors = built
+            .joint_errors
+            .iter()
+            .filter(|(id, _)| *id == joint.id)
+            .map(|(_, e)| e.clone())
+            .collect();
+        Some((joint, errors))
+    }
+
+    /// Notes the drafted joint and its errors whenever a build with it shows.
+    fn note_checked_joint(&mut self, cx: &ViewCx<'_>) {
+        if Self::draft_joint(cx).is_none() {
+            self.checked_joint = None;
+        } else if let Some(checked) = self.checked_now(cx) {
+            self.checked_joint = Some(checked);
+        }
+    }
+
     /// Joint snaps, preview and markers follow the open draft after every message.
-    pub(crate) fn sync_joint_draft(&self, cx: &mut Cx<'_>) {
+    pub(crate) fn sync_joint_draft(&mut self, cx: &mut Cx<'_>) {
+        self.note_checked_joint(&cx.read());
         let picking = self.field.is_some();
         if let Some(draft) = Self::draft(&cx.read()) {
             let joint = matches!(draft.draft.item, DraftItem::Joint(_));
@@ -462,7 +527,70 @@ impl AssemblyWorkspace {
                     s.inbox.outlined_parts = outlined;
                 }
             });
+        self.sync_conflict_ghost(cx);
     }
+
+    /// Shows where the drafted joint alone would place its part while it conflicts.
+    fn sync_conflict_ghost(&mut self, cx: &Cx<'_>) {
+        let wanted = Self::draft_joint(&cx.read()).and_then(|joint| {
+            let built = self
+                .built(&cx.read())
+                .filter(|b| self.field.is_none() && Self::holds_draft_joint(&cx.read(), b))?;
+            let (_, part, placement) = built.conflicts.iter().find(|(id, ..)| *id == joint.id)?;
+            let occurrence = built.model.occurrences.iter().find(|o| o.id == *part)?;
+            Some((occurrence.source.clone(), *placement))
+        });
+        let kept = match (&self.conflict_ghost, &wanted) {
+            (Some(ghost), Some((source, placement))) => {
+                Arc::ptr_eq(&ghost.source, source) && ghost.placement == *placement
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if kept {
+            return;
+        }
+        self.conflict_ghost = wanted.map(|(source, placement)| ConflictGhost {
+            mesh: Arc::new(placed_ghost(&source.shape, &placement)),
+            source,
+            placement,
+        });
+        let mesh = self.conflict_ghost.as_ref().map(|g| g.mesh.clone());
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.conflict = mesh);
+    }
+}
+
+/// The ghost of a part where a conflicting joint would place it.
+#[derive(Debug)]
+pub struct ConflictGhost {
+    source: Arc<BuiltModel>,
+    placement: nalgebra::Isometry3<f64>,
+    mesh: Arc<GhostMesh>,
+}
+
+/// The ghost of `shape` placed by `placement`.
+fn placed_ghost(shape: &Shape, placement: &nalgebra::Isometry3<f64>) -> GhostMesh {
+    let mut ghost = GhostMesh::of(std::slice::from_ref(shape));
+    let matrix = glam::DMat4::from_cols_slice(placement.to_homogeneous().as_slice()).as_mat4();
+    let place = |v: &mut glam::Vec3| *v = matrix.transform_point3(*v);
+    ghost.mesh.vertices.iter_mut().for_each(place);
+    ghost.edges.iter_mut().flatten().for_each(place);
+    ghost
+}
+
+/// The instance number ending `name`, " (2)" or " 2" with its space, else nothing.
+fn number_suffix(name: &str) -> &str {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(open) = name.strip_suffix(')').and_then(|rest| rest.rfind(" (")) {
+        if digits(&name[open + 2..name.len() - 1]) {
+            return &name[open..];
+        }
+    }
+    name.rfind(' ')
+        .filter(|space| digits(&name[space + 1..]))
+        .map_or("", |space| &name[space..])
 }
 
 /// The view a face with outward normal `n` faces most, as the view cube names it.

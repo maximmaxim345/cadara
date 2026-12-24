@@ -133,6 +133,7 @@ pub(super) struct OverlayLayer {
     removed_ghost: Option<GhostBuffers>,
     /// What overlapping parts share, as the Interference tool found it.
     interference_ghost: Option<GhostBuffers>,
+    conflict_ghost: Option<GhostBuffers>,
     sketch: SketchMemo<SketchBuffers>,
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
@@ -341,6 +342,7 @@ impl OverlayLayer {
             added_ghost: None,
             removed_ghost: None,
             interference_ghost: None,
+            conflict_ghost: None,
             edges: None,
             kept_edges: Vec::new(),
             faces: None,
@@ -533,6 +535,10 @@ impl OverlayLayer {
             (
                 &mut self.interference_ghost,
                 content.state.inbox.interference.as_deref(),
+            ),
+            (
+                &mut self.conflict_ghost,
+                content.state.inbox.conflict.as_deref(),
             ),
         ] {
             if buffers.as_ref().map(|b| b.id) != ghost.map(|g| g.mesh.id) {
@@ -849,7 +855,8 @@ impl OverlayLayer {
         }
     }
 
-    /// Draws the previewed draft's material and the overlaps of parts translucent, with their edges.
+    /// Draws the previewed draft's material, the overlaps of parts and where a conflicting joint would
+    /// place its part translucent, with their edges.
     /// Removed material and overlaps also show faded where the model hides them.
     fn draw_ghosts(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
@@ -858,6 +865,12 @@ impl OverlayLayer {
         for (ghost, fill, edge, passes) in [
             (
                 &self.interference_ghost,
+                &self.colors.interference,
+                &self.colors.interference_edge,
+                &[hidden, shown][..],
+            ),
+            (
+                &self.conflict_ghost,
                 &self.colors.interference,
                 &self.colors.interference_edge,
                 &[hidden, shown][..],
