@@ -124,3 +124,45 @@ fn an_older_window_meeting_an_upgraded_log_keeps_its_edits_as_a_copy() {
     assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
     assert!(stored_body(&copies[0]).contains("Bracket older"));
 }
+
+#[test]
+fn every_join_tells_of_itself_also_after_the_notice_of_an_earlier_one_was_closed() {
+    let notice =
+        "This project was also saved from another window. Its changes and yours are both kept.";
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:Personal");
+    first.msg("newdoc");
+    first.msg("save");
+
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+
+    rename_document(&mut first, "Bracket_A");
+    first.msg("save");
+    rename_document(&mut second, "Bracket_B");
+    second.msg("save");
+    assert_eq!(
+        second.file_banner(),
+        Some(notice),
+        "the first join tells of itself"
+    );
+    second.close_banner();
+    assert_eq!(second.file_banner(), None);
+
+    rename_document(&mut first, "Bracket_C");
+    first.msg("save");
+    rename_document(&mut second, "Bracket_D");
+    second.msg("save");
+    assert!(
+        stored_body(&second.projects_dir().join("New project")).contains("Bracket C"),
+        "the second window joined the first one's later edit"
+    );
+    assert_eq!(
+        second.file_banner(),
+        Some(notice),
+        "the later join tells of itself too"
+    );
+}
