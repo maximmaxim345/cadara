@@ -145,7 +145,9 @@ impl PartWorkspace {
 
     /// The built datum whose Design tree row is selected while no dialog is open.
     pub(crate) fn selected_datum(&self, cx: &ViewCx<'_>) -> Option<uuid::Uuid> {
-        let id = self.tree_selected.filter(|_| Self::draft(cx).is_none())?;
+        let id = self
+            .selected_row(cx)
+            .filter(|_| Self::draft(cx).is_none())?;
         Self::model_in_view(cx)
             .datum_frames
             .iter()
@@ -155,7 +157,9 @@ impl PartWorkspace {
 
     /// The built datum axis whose Design tree row is selected while no dialog is open.
     pub(crate) fn selected_datum_axis(&self, cx: &ViewCx<'_>) -> Option<uuid::Uuid> {
-        let id = self.tree_selected.filter(|_| Self::draft(cx).is_none())?;
+        let id = self
+            .selected_row(cx)
+            .filter(|_| Self::draft(cx).is_none())?;
         let model = Self::model_in_view(cx);
         let found = model.datum_axes.iter().any(|(datum, _)| *datum == id);
         found.then_some(id)

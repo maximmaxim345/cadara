@@ -705,11 +705,16 @@ from 1, and `msg suggest:done` presses `Done`.
 
 `n` counts steps from 0 at the top. `msg row:<n>` selects a row (a selected
 sketch draws through the model), `msg hoverrow:<n>` rests the pointer on its
-row and `msg hoverrow:off` takes it away again, `msg eye:<n>` clicks its eye, `msg select:<n>`
+row and `msg hoverrow:off` takes it away again. `msg addrow:<n>` adds a row
+to the selection or takes it out like Ctrl/Cmd+click, `msg rowsto:<n>`
+selects the rows from the last clicked one like Shift+click,
+`msg selectmore:<n>` presses `Select more` in the menu of a row and
+`msg selectdone` presses `Done`. `dump` lists the selected rows and whether
+`Select more` is on (`debug dump selected rows:`). `msg eye:<n>` clicks its eye, `msg select:<n>`
 or `msg edit:<n>` opens its step like Edit in its menu (a sketch in sketch
 mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:<text>` and
-`msg renamecommit` rename it, and `msg treekey:<up|down|enter|f2|delete|h>`
-sends a tree key. `msg delete` deletes the selected row. `msg suppress:<n>`
+`msg renamecommit` rename it, and `msg treekey:<up|down|shiftup|shiftdown|enter|f2|delete|h>`
+sends a tree key. `msg delete` deletes the selected rows. `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
 and `dump` lists the suppressed steps. `msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and

@@ -673,7 +673,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   reach ("Undo Extrude 1 (Cmd+Z)", a rename of a step, part, parameter,
   joint or the document "Undo renaming to Bracket", a deleted step "Undo
   deleting Extrude 1", a step moved in the Design tree "Undo moving
-  Fillet 1", a suppressed step "Undo suppressing Extrude 1", a
+  Fillet 1", a suppressed step "Undo suppressing Extrude 1", several at
+  once "Undo deleting 3 steps" or "Undo suppressing 3 steps", a
   parameter of a Part or an Assembly added or set "Undo setting width to
   32 mm" with its value as its row shows it, in an
   Assembly "Undo inserting Leg 2", "Undo moving Leg 2", "Undo grounding

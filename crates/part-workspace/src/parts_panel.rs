@@ -156,22 +156,31 @@ impl PartWorkspace {
         Self::set_parts_hidden(cx, &parts);
     }
 
-    /// Shows or hides a step as `change` says, saving the choice for this
+    /// Closes the eyes of `steps`, or opens them for `!hide`, saving the choice for this
     /// user outside undo, like the camera.
-    pub(crate) fn change_visibility(cx: &mut Cx<'_>, change: SessionChange) {
-        let saved = match &change {
-            SessionChange::SetStepVisibility(id, choice) => {
-                UserChange::SetStepVisibility(*id, *choice)
-            }
-            _ => return,
-        };
+    pub(crate) fn hide_steps(cx: &mut Cx<'_>, steps: &[uuid::Uuid], hide: bool) {
+        let read = cx.read();
+        let session = Self::session(&read);
+        let design = Self::persistent(&read).steps();
+        let changes: Vec<SessionChange> = steps
+            .iter()
+            .filter(|id| session.step_hidden(design, **id) != hide)
+            .map(|id| session.set_step_hidden(design, *id, hide))
+            .collect();
+        if changes.is_empty() {
+            return;
+        }
         let data = cx
             .view
             .open_data_by_id::<ModelingModule>(cx.data)
             .expect("the part workspace edits part data");
         let mut cb = project::ChangeBuilder::from(&data);
-        data.apply_session(change, &mut cb);
-        data.apply_persistent_user(saved, &mut cb);
+        for change in changes {
+            if let SessionChange::SetStepVisibility(id, choice) = &change {
+                data.apply_persistent_user(UserChange::SetStepVisibility(*id, *choice), &mut cb);
+            }
+            data.apply_session(change, &mut cb);
+        }
         cx.commit_user_state(cb);
     }
 
@@ -514,9 +523,10 @@ impl PartWorkspace {
             }
             PanelMessage::ToggleStepVisibility(step_id) => {
                 self.menu = None;
-                let change = Self::session(&cx.read())
-                    .toggle_step_visibility(Self::persistent(&cx.read()).steps(), step_id);
-                Self::change_visibility(cx, change);
+                let read = cx.read();
+                let hidden =
+                    Self::session(&read).step_hidden(Self::persistent(&read).steps(), step_id);
+                Self::hide_steps(cx, &[step_id], !hidden);
             }
         }
     }

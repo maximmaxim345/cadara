@@ -6,6 +6,7 @@ use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::parts_panel::PanelMessage;
+use crate::row_selection::RowSelection;
 use crate::step_kind::StepKind;
 use crate::step_kind::{step_icon, step_kind};
 use icara::{menu_item, menu_separator, RailMark, RowState};
@@ -49,6 +50,9 @@ pub enum MenuTarget {
 pub enum TreeKey {
     Up,
     Down,
+    /// Shift+Up and Shift+Down grow or shrink the selection.
+    GrowUp,
+    GrowDown,
     Edit,
     Rename,
     Delete,
@@ -66,9 +70,19 @@ const DESIGN_SCROLL: iced::widget::Id = iced::widget::Id::new("design-scroll");
 #[derive(Debug, Clone)]
 pub enum StepMessage {
     SelectRow(Uuid),
+    /// Adds a row to the selection or takes it out.
+    ToggleRow(Uuid),
+    /// Selects the rows from the last one clicked to this one.
+    SelectRowsTo(Uuid),
+    /// Keeps the selection with this row while the next presses add rows or take them out.
+    SelectMore(Uuid),
+    /// Ends `SelectMore` with the rows selected.
+    DoneSelecting,
     ClearRowSelection,
     /// A press outside the timeline, at this window position.
     PressOutside(iced::Point),
+    /// A tap outside the Design panel while `SelectMore` is on.
+    TapOutside,
     EditStep(Uuid),
     /// The timeline cursor was dragged to the gap after this many steps.
     CursorDrag(usize),
@@ -76,8 +90,11 @@ pub enum StepMessage {
     CursorDropped,
     /// A timeline row dragged from one gap to another, counted in steps.
     ReorderStep(usize, usize),
-    /// Sets whether the walk skips a step.
-    Suppress(Uuid, bool),
+    /// Sets whether the walk skips these steps.
+    Suppress(Vec<Uuid>, bool),
+    /// Closes the eyes of these steps, or opens them for `false`.
+    HideSteps(Vec<Uuid>, bool),
+    /// Deletes the steps of the selected rows.
     DeleteStep,
     ConfirmDeleteStep,
     CancelDeleteStep,
@@ -117,20 +134,50 @@ impl PartWorkspace {
             if Self::draft(cx).is_some() {
                 return;
             }
-            self.tree_selected = Some(*id);
-            self.tree_focused = true;
-            self.clear_parameter_selection();
+            if self.rows.contains(*id) {
+                self.tree_focused = true;
+                self.clear_parameter_selection();
+            } else {
+                if self.rows.more() {
+                    self.rows.add(*id);
+                } else {
+                    self.rows = RowSelection::only(*id);
+                }
+                self.take_selection(cx);
+            }
         }
         self.menu = Some((target.clone(), position));
         self.menu_submenu = None;
     }
 
+    /// The step of the selected row, `None` while several or none are selected.
+    pub(crate) fn selected_row(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
+        self.rows.one(Self::persistent(cx).steps())
+    }
+
     /// A press outside the timeline takes the keys and selection from the Design panel.
     pub(crate) fn blur_tree(&mut self) {
         self.tree_focused = false;
-        self.tree_selected = None;
+        self.rows = RowSelection::default();
         self.params.typing = None;
         self.clear_parameter_selection();
+    }
+
+    /// Makes the rows just selected the only selection: the picks in the view, the Parts row and
+    /// the parameter end theirs.
+    fn take_selection(&mut self, cx: &ViewCx<'_>) {
+        self.tree_focused = true;
+        self.body_selected = None;
+        self.clear_parameter_selection();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                // Outside Normal the picks are Measure's or an armed tool's.
+                if s.inbox.pick_mode == PickMode::Normal {
+                    crate::selection::clear_picks(s);
+                }
+            });
+        self.select_row_sketch(cx);
     }
 
     #[allow(clippy::too_many_lines)]
@@ -146,15 +193,16 @@ impl PartWorkspace {
             );
         }
         let confirmed = match message {
-            StepMessage::ConfirmDeleteStep => self.confirm_delete_step.take(),
+            StepMessage::ConfirmDeleteStep => self.confirm_delete_steps.take(),
             StepMessage::CancelDeleteStep => {
-                self.confirm_delete_step = None;
+                self.confirm_delete_steps = None;
                 return iced::Task::none();
             }
             _ => None,
         };
-        let message = if let Some(id) = confirmed {
-            self.tree_selected = Some(id);
+        let ask = confirmed.is_none();
+        let message = if let Some(ids) = confirmed {
+            self.rows = RowSelection::of(ids);
             &StepMessage::DeleteStep
         } else {
             message
@@ -182,47 +230,79 @@ impl PartWorkspace {
                 || matches!(
                     message,
                     StepMessage::SelectRow(_)
+                        | StepMessage::ToggleRow(_)
+                        | StepMessage::SelectRowsTo(_)
+                        | StepMessage::SelectMore(_)
+                        | StepMessage::DoneSelecting
                         | StepMessage::ClearRowSelection
                         | StepMessage::EditStep(_)
                         | StepMessage::CursorDrag(_)
                         | StepMessage::CursorDropped
                         | StepMessage::SetRollback(_)
                         | StepMessage::Suppress(..)
+                        | StepMessage::HideSteps(..)
                         | StepMessage::StartRename(_)
                         | StepMessage::TreeKey(_)
                 ))
         {
             return iced::Task::none();
         }
-        if confirmed.is_none() && self.refuses_restructure(cx, message) {
-            if self.confirm_delete_step.is_some() {
+        if matches!(
+            message,
+            StepMessage::Suppress(..)
+                | StepMessage::HideSteps(..)
+                | StepMessage::DeleteStep
+                | StepMessage::StartRename(_)
+                | StepMessage::SetRollback(_)
+        ) {
+            self.rows.set_more(false);
+        }
+        if ask && self.refuses_restructure(cx, message) {
+            if self.confirm_delete_steps.is_some() {
                 cx.request(workspace::Request::ShowView);
             }
             return iced::Task::none();
         }
         match message {
-            StepMessage::SelectRow(id) => {
-                self.tree_selected = Some(*id);
-                self.tree_focused = true;
-                self.body_selected = None;
-                self.clear_parameter_selection();
-                self.select_row_sketch(&cx.read());
+            StepMessage::SelectRow(id)
+            | StepMessage::ToggleRow(id)
+            | StepMessage::SelectRowsTo(id)
+            | StepMessage::SelectMore(id) => {
+                match message {
+                    StepMessage::SelectRowsTo(_) => {
+                        self.rows.extend(&Self::steps(&cx.read()), *id);
+                    }
+                    StepMessage::SelectMore(_) => {
+                        self.menu = None;
+                        if !self.rows.contains(*id) {
+                            self.rows.add(*id);
+                        }
+                        self.rows.set_more(true);
+                    }
+                    StepMessage::SelectRow(_) if !self.rows.more() => {
+                        self.rows = RowSelection::only(*id);
+                    }
+                    _ => self.rows.toggle(*id),
+                }
+                self.take_selection(&cx.read());
             }
+            StepMessage::DoneSelecting => self.rows.set_more(false),
             StepMessage::ClearRowSelection => {
-                self.tree_selected = None;
+                self.rows = RowSelection::default();
                 self.tree_focused = true;
                 self.clear_parameter_selection();
                 self.select_row_sketch(&cx.read());
             }
             StepMessage::PressOutside(at) => {
-                // A press on the toolbar keeps the row selected for the tool it opens, one on the
+                // A press on the toolbar keeps the rows selected for the tool it opens, one on the
                 // dimmed view beside the drawer only closes the drawer.
-                let row = self
-                    .tree_selected
-                    .filter(|_| at.y < cx.layout.top || cx.layout.beside_drawer(*at));
+                let rows = std::mem::take(&mut self.rows);
                 self.blur_tree();
-                self.tree_selected = row;
+                if at.y < cx.layout.top || cx.layout.beside_drawer(*at) {
+                    self.rows = rows;
+                }
             }
+            StepMessage::TapOutside => self.blur_tree(),
             StepMessage::StartRename(target) => {
                 self.menu = None;
                 return self.start_rename(&cx.read(), target.clone());
@@ -238,15 +318,30 @@ impl PartWorkspace {
                 self.menu = None;
                 Self::commit_session(cx, SessionChange::SetRollback(*rollback));
             }
-            StepMessage::Suppress(id, suppressed) => {
+            StepMessage::Suppress(ids, suppressed) => {
                 self.menu = None;
-                Self::commit_tx(
-                    cx,
-                    ModelingTransaction::Suppress {
-                        step_id: *id,
-                        suppressed: *suppressed,
-                    },
-                );
+                let changed: Vec<Uuid> = Self::steps(&cx.read())
+                    .iter()
+                    .filter(|s| ids.contains(&s.id) && s.suppressed != *suppressed)
+                    .map(|s| s.id)
+                    .collect();
+                if !changed.is_empty() {
+                    Self::commit(cx, |data, cb| {
+                        for step_id in changed {
+                            data.apply_persistent(
+                                ModelingTransaction::Suppress {
+                                    step_id,
+                                    suppressed: *suppressed,
+                                },
+                                cb,
+                            );
+                        }
+                    });
+                }
+            }
+            StepMessage::HideSteps(ids, hide) => {
+                self.menu = None;
+                Self::hide_steps(cx, ids, *hide);
             }
             StepMessage::TreeKey(key) => return self.tree_key(cx, *key),
             StepMessage::EditStep(id) => self.edit_step_from_tree(cx, *id),
@@ -299,23 +394,26 @@ impl PartWorkspace {
             }
             StepMessage::DeleteStep => {
                 self.menu = None;
-                if let Some(id) = self.tree_selected.take() {
-                    // Deleting the sketch being edited also leaves sketch mode.
-                    if Self::session(&cx.read()).active_sketch == Some(id) {
-                        Self::commit(cx, |data, cb| {
-                            data.apply_session(SessionChange::LeaveSketch, cb);
-                        });
-                    }
-                    let before = Self::steps(&cx.read());
-                    let name = Self::step(&cx.read(), id).map_or_else(String::new, |s| s.name);
+                let before = Self::steps(&cx.read());
+                let rows = std::mem::take(&mut self.rows).ids(&before);
+                if !rows.is_empty() {
+                    let sketch = Self::session(&cx.read()).active_sketch;
                     Self::commit(cx, |data, cb| {
-                        data.apply_persistent(
-                            ModelingTransaction::Delete(modeling_module::persistent_data::Delete {
-                                id,
-                                name,
-                            }),
-                            cb,
-                        );
+                        // Deleting the sketch being edited also leaves sketch mode.
+                        if sketch.is_some_and(|id| rows.contains(&id)) {
+                            data.apply_session(SessionChange::LeaveSketch, cb);
+                        }
+                        for step in before.iter().filter(|s| rows.contains(&s.id)) {
+                            data.apply_persistent(
+                                ModelingTransaction::Delete(
+                                    modeling_module::persistent_data::Delete {
+                                        id: step.id,
+                                        name: step.name.clone(),
+                                    },
+                                ),
+                                cb,
+                            );
+                        }
                     });
                     Self::carry_rollback_over(cx, &before);
                 }
@@ -344,7 +442,7 @@ impl PartWorkspace {
             return;
         };
         self.menu = None;
-        self.tree_selected = Some(id);
+        self.rows = RowSelection::only(id);
         self.forget_hovered_rows();
         self.value_input.clear();
         self.finish_tip_held = self.timeline_hovered;
@@ -369,21 +467,14 @@ impl PartWorkspace {
             )));
             return true;
         }
-        let Some(index) = steps.iter().position(|s| Some(s.id) == self.tree_selected) else {
-            return false;
-        };
-        match message {
-            StepMessage::DeleteStep
-                if !Self::persistent(&cx.read())
-                    .dependents(steps[index].id)
-                    .is_empty() =>
-            {
-                self.menu = None;
-                self.confirm_delete_step = Some(steps[index].id);
-                true
-            }
-            _ => false,
+        let rows = self.rows.ids(&steps);
+        let asks = matches!(message, StepMessage::DeleteStep)
+            && !Self::persistent(&cx.read()).dependents(&rows).is_empty();
+        if asks {
+            self.menu = None;
+            self.confirm_delete_steps = Some(rows);
         }
+        asks
     }
 
     fn start_rename(&mut self, cx: &ViewCx<'_>, target: RenameTarget) -> iced::Task<Message> {
@@ -450,21 +541,28 @@ impl PartWorkspace {
 
     fn tree_key(&mut self, cx: &mut Cx<'_>, key: TreeKey) -> iced::Task<Message> {
         let steps = Self::steps(&cx.read());
-        let selected = self
-            .tree_selected
-            .filter(|id| steps.iter().any(|s| s.id == *id));
+        let selected = self.rows.one(&steps);
         match key {
-            TreeKey::Up | TreeKey::Down => {
-                let index = selected.and_then(|id| steps.iter().position(|s| s.id == id));
-                let next = match (index, key) {
-                    (None, TreeKey::Up) => steps.len().checked_sub(1),
-                    (None, _) => (!steps.is_empty()).then_some(0),
-                    (Some(i), TreeKey::Up) => Some(i.saturating_sub(1)),
-                    (Some(i), _) => Some((i + 1).min(steps.len() - 1)),
+            TreeKey::Up | TreeKey::Down | TreeKey::GrowUp | TreeKey::GrowDown => {
+                let up = matches!(key, TreeKey::Up | TreeKey::GrowUp);
+                let grow = matches!(key, TreeKey::GrowUp | TreeKey::GrowDown);
+                let index = self
+                    .rows
+                    .lead()
+                    .and_then(|id| steps.iter().position(|s| s.id == id));
+                let next = match (index, up) {
+                    (None, true) => steps.len().checked_sub(1),
+                    (None, false) => (!steps.is_empty()).then_some(0),
+                    (Some(i), true) => Some(i.saturating_sub(1)),
+                    (Some(i), false) => Some((i + 1).min(steps.len() - 1)),
                 };
-                self.tree_selected = next.map(|i| steps[i].id);
-                self.select_row_sketch(&cx.read());
-                if let Some(id) = self.tree_selected {
+                match next.map(|i| steps[i].id) {
+                    Some(id) if grow => self.rows.extend(&steps, id),
+                    Some(id) => self.rows = RowSelection::only(id),
+                    None => self.rows = RowSelection::default(),
+                }
+                self.take_selection(&cx.read());
+                if let Some(id) = self.rows.lead() {
                     return icara::show_row(DESIGN_SCROLL, row_id(id));
                 }
             }
@@ -482,22 +580,30 @@ impl PartWorkspace {
                         .update_views(cx, workspace_kit::views::ViewsMessage::RenameSelected);
                 }
             }
-            TreeKey::Delete => {
-                if selected.is_some() {
-                    return self.update_tree(cx, &StepMessage::DeleteStep);
-                }
-            }
+            TreeKey::Delete => return self.update_tree(cx, &StepMessage::DeleteStep),
             TreeKey::ToggleVisibility => {
-                if let Some(step) = steps.iter().find(|s| Some(s.id) == selected) {
-                    if has_eye(step_kind(&step.operation)) && !step.suppressed {
-                        let change =
-                            Self::session(&cx.read()).toggle_step_visibility(&steps, step.id);
-                        Self::change_visibility(cx, change);
-                    }
+                if let Some((ids, hide)) = self.eyes_to_set(&cx.read()) {
+                    return self.update_tree(cx, &StepMessage::HideSteps(ids, hide));
                 }
             }
         }
         iced::Task::none()
+    }
+
+    /// The selected steps whose eye can change and whether it closes, as it does while one of
+    /// them shows, `None` when no selected step has an eye.
+    fn eyes_to_set(&self, cx: &ViewCx<'_>) -> Option<(Vec<Uuid>, bool)> {
+        let steps = Self::persistent(cx).steps();
+        let eyes: Vec<Uuid> = steps
+            .iter()
+            .filter(|s| {
+                self.rows.contains(s.id) && has_eye(step_kind(&s.operation)) && !s.suppressed
+            })
+            .map(|s| s.id)
+            .collect();
+        let session = Self::session(cx);
+        let hide = eyes.iter().any(|id| !session.step_hidden(steps, *id));
+        (!eyes.is_empty()).then_some((eyes, hide))
     }
 
     /// Forgets the rows under the pointer once they leave the screen, which sends them no exit.
@@ -522,7 +628,7 @@ impl PartWorkspace {
         Some(at + usize::from(cursor <= at))
     }
 
-    /// Highlights in the view what the step of the hovered row made, else the selected row's,
+    /// Highlights in the view what the step of the hovered row made, else the selected rows',
     /// while no draft is open. An open draft forgets the hovered row, since opening it can take
     /// the rows away under the pointer (the drawer closes). So does a row whose step went away
     /// or moved under the pointer: its widget then sends no exit, or the exit of another step.
@@ -533,11 +639,18 @@ impl PartWorkspace {
         }
         self.hovered_row
             .take_if(|(id, at)| Self::row_place(cx, *id) != Some(*at));
-        let highlight = self
-            .hovered_row
-            .map(|(id, _)| id)
-            .or(self.tree_selected)
-            .filter(|_| !drafting);
+        if drafting {
+            self.rows.set_more(false);
+        }
+        let highlight: std::collections::BTreeSet<Uuid> = match self.hovered_row {
+            _ if drafting => std::collections::BTreeSet::new(),
+            Some((id, _)) => [id].into(),
+            None => self
+                .rows
+                .ids(Self::persistent(cx).steps())
+                .into_iter()
+                .collect(),
+        };
         if cx
             .viewport
             .state
@@ -574,10 +687,10 @@ impl PartWorkspace {
         })
     }
 
-    /// Selects the sketch of the selected row in the view, which draws it
+    /// Selects the sketch of the row selected alone in the view, which draws it
     /// through the model until the view's selection changes.
     fn select_row_sketch(&self, cx: &ViewCx<'_>) {
-        let sketch = self.tree_selected.filter(|id| {
+        let sketch = self.selected_row(cx).filter(|id| {
             Self::persistent(cx)
                 .steps()
                 .iter()
@@ -610,12 +723,19 @@ impl PartWorkspace {
             .persistent
     }
 
-    /// The question before deleting a step others use, whose users stay and show errors.
+    /// The question before deleting steps others use, whose users stay and show errors.
     pub(crate) fn delete_step_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        let step = Self::step(cx, self.confirm_delete_step?)?;
+        let ids = self.confirm_delete_steps.as_deref()?;
+        let steps = Self::persistent(cx).steps();
+        let deleted: Vec<&Step> = steps.iter().filter(|s| ids.contains(&s.id)).collect();
+        let (what, them) = match deleted[..] {
+            [] => return None,
+            [step] => (step.name.clone(), "it"),
+            _ => (format!("{} steps", deleted.len()), "them"),
+        };
         let names = |ids: Vec<Uuid>| -> Option<String> {
             let names: Vec<String> = ids
                 .into_iter()
@@ -627,10 +747,10 @@ impl PartWorkspace {
                 [rest @ .., last] => Some(format!("{} and {last} use", rest.join(", "))),
             }
         };
-        let mut question = vec![format!("Delete {}?", step.name)];
+        let mut question = vec![format!("Delete {what}?")];
         question.extend(
-            names(Self::persistent(cx).dependents(step.id))
-                .map(|users| format!("{users} it and will show errors.")),
+            names(Self::persistent(cx).dependents(ids))
+                .map(|users| format!("{users} {them} and will show errors.")),
         );
         let body = iced::widget::text(question.join(" ")).size(icara::theme::TEXT_BODY);
         let footer = icara::dialog_footer(
@@ -667,48 +787,60 @@ impl PartWorkspace {
             }
         };
         let steps = Self::steps(cx);
-        let step = steps.iter().find(|s| s.id == id)?;
+        steps.iter().find(|s| s.id == id)?;
         let rollback = Self::session(cx).rollback;
         let cursor_below = rollback == Rollback::After(id)
             || (rollback == Rollback::End && steps.last().is_some_and(|s| s.id == id));
-        let mut items = vec![
-            menu_item("Edit", Some(Message::Step(StepMessage::EditStep(id)))).shortcut("Enter"),
-            menu_item(
-                "Rename",
-                Some(Message::Step(StepMessage::StartRename(RenameTarget::Step(
-                    id,
-                )))),
-            )
-            .shortcut("F2"),
-        ];
-        if has_eye(step_kind(&step.operation)) && !step.suppressed {
-            let hidden = Self::session(cx).step_hidden(Self::persistent(cx).steps(), id);
+        let rows = self.rows.ids(&steps);
+        let one = rows.len() < 2;
+        let mut items = Vec::new();
+        if one {
+            items.extend([
+                menu_item("Edit", Some(Message::Step(StepMessage::EditStep(id)))).shortcut("Enter"),
+                menu_item(
+                    "Rename",
+                    Some(Message::Step(StepMessage::StartRename(RenameTarget::Step(
+                        id,
+                    )))),
+                )
+                .shortcut("F2"),
+            ]);
+        }
+        if let Some((eyes, hide)) = self.eyes_to_set(cx) {
             items.push(
                 menu_item(
-                    if hidden { "Show" } else { "Hide" },
-                    Some(Message::Panel(PanelMessage::ToggleStepVisibility(id))),
+                    if hide { "Hide" } else { "Show" },
+                    Some(Message::Step(StepMessage::HideSteps(eyes, hide))),
                 )
                 .shortcut("H"),
             );
         }
-        items.push(menu_item(
-            "Roll back to here",
-            (!cursor_below).then_some(Message::Step(StepMessage::SetRollback(Rollback::After(id)))),
-        ));
-        if rollback != Rollback::End {
+        if one {
             items.push(menu_item(
-                "Roll to end",
-                Some(Message::Step(StepMessage::SetRollback(Rollback::End))),
+                "Roll back to here",
+                (!cursor_below)
+                    .then_some(Message::Step(StepMessage::SetRollback(Rollback::After(id)))),
+            ));
+            if rollback != Rollback::End {
+                items.push(menu_item(
+                    "Roll to end",
+                    Some(Message::Step(StepMessage::SetRollback(Rollback::End))),
+                ));
+            }
+        }
+        if icara::density::touch() && !self.rows.more() {
+            items.push(menu_item(
+                "Select more",
+                Some(Message::Step(StepMessage::SelectMore(id))),
             ));
         }
-        items.push(menu_separator());
+        if !items.is_empty() {
+            items.push(menu_separator());
+        }
+        let suppress = steps.iter().any(|s| rows.contains(&s.id) && !s.suppressed);
         items.push(menu_item(
-            if step.suppressed {
-                "Unsuppress"
-            } else {
-                "Suppress"
-            },
-            Some(Message::Step(StepMessage::Suppress(id, !step.suppressed))),
+            if suppress { "Suppress" } else { "Unsuppress" },
+            Some(Message::Step(StepMessage::Suppress(rows, suppress))),
         ));
         items.push(
             menu_item("Delete", Some(Message::Step(StepMessage::DeleteStep))).shortcut("Del"),
@@ -748,16 +880,39 @@ impl PartWorkspace {
             .id(DESIGN_SCROLL)
             .width(iced::Length::Fill);
         let body = iced::widget::sensor(body).on_show(|_| Message::Step(StepMessage::TreeShown));
-        icara::collapsible_panel(
-            "Design",
-            cx.shared.design_collapsed,
-            Message::Panel(PanelMessage::ToggleDesignPanel),
-            None,
-            container(body).max_height(Self::design_max_height(cx)),
+        let body = container(body).max_height(Self::design_max_height(cx));
+        let panel = if self.rows.more() {
+            let rows = self.rows.ids(Self::persistent(cx).steps());
+            let actions = icara::menu_button("Actions", rows.first().map(|_| Message::CloseMenu));
+            let actions = match rows.first() {
+                Some(&id) => icara::anchored(actions, move |at| {
+                    Message::OpenMenu(MenuTarget::Step(id), at)
+                }),
+                None => actions.into(),
+            };
+            let done = icara::link_button("Done", Some(Message::Step(StepMessage::DoneSelecting)));
+            icara::controls_panel(
+                format!("{} selected", rows.len()),
+                iced::widget::row![actions, done],
+                body,
+            )
+        } else {
+            icara::collapsible_panel(
+                "Design",
+                cx.shared.design_collapsed,
+                Message::Panel(PanelMessage::ToggleDesignPanel),
+                None,
+                body,
+            )
+        };
+        icara::tap_outside(
+            panel
+                .style(icara::theme::panel_translucent_style)
+                .width(iced::Length::Fill),
+            self.rows
+                .more()
+                .then_some(Message::Step(StepMessage::TapOutside)),
         )
-        .style(icara::theme::panel_translucent_style)
-        .width(iced::Length::Fill)
-        .into()
     }
 
     /// Design grows with its content up to 55% of the left column.
@@ -902,8 +1057,10 @@ impl PartWorkspace {
         } else if draft_index.is_none() && cursor == steps.len() {
             rows.push(cursor_row());
         }
-        let mut timeline = icara::timeline(rows)
-            .on_press_outside(|at| Message::Step(StepMessage::PressOutside(at)));
+        let mut timeline = icara::timeline(rows);
+        if !self.rows.more() {
+            timeline = timeline.on_press_outside(|at| Message::Step(StepMessage::PressOutside(at)));
+        }
         if draft.is_none() && !steps.is_empty() {
             let design = Self::persistent(cx).clone();
             timeline = timeline
@@ -989,7 +1146,7 @@ impl PartWorkspace {
                 self.holds_datum_row(cx, step.id)
             } else {
                 !drafting
-                    && (self.tree_selected == Some(step.id)
+                    && (self.rows.contains(step.id)
                         || self.params.shown_uses.contains(&step.id)
                         || picked)
             });
@@ -999,8 +1156,18 @@ impl PartWorkspace {
             let id = step.id;
             row = row
                 .on_press(Message::Step(StepMessage::SelectRow(id)))
-                .on_double_click(Message::Step(StepMessage::EditStep(id)))
+                .on_held_press(move |modifiers| {
+                    if modifiers.shift() {
+                        Some(Message::Step(StepMessage::SelectRowsTo(id)))
+                    } else {
+                        workspace_kit::modifiers::primary_held(modifiers)
+                            .then_some(Message::Step(StepMessage::ToggleRow(id)))
+                    }
+                })
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
+            if !self.rows.more() {
+                row = row.on_double_click(Message::Step(StepMessage::EditStep(id)));
+            }
         }
         let row = iced::widget::mouse_area(iced::widget::container(row).id(row_id(step.id)))
             .on_enter(Message::Step(StepMessage::HoverRow(step.id, true)))
@@ -1059,8 +1226,15 @@ pub fn tree_key(
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<TreeKey> {
     use iced::keyboard::{key::Named, Key};
-    if workspace_kit::modifiers::primary_held(modifiers) || modifiers.alt() || modifiers.shift() {
+    if workspace_kit::modifiers::primary_held(modifiers) || modifiers.alt() {
         return None;
+    }
+    if modifiers.shift() {
+        return match key.as_ref() {
+            Key::Named(Named::ArrowUp) => Some(TreeKey::GrowUp),
+            Key::Named(Named::ArrowDown) => Some(TreeKey::GrowDown),
+            _ => None,
+        };
     }
     Some(match key.as_ref() {
         Key::Named(Named::ArrowUp) => TreeKey::Up,

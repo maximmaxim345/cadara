@@ -7,6 +7,7 @@ use crate::theme::{
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::keyboard::Modifiers;
 use iced::widget::{container, row, space, stack, text};
 use iced::{Background, Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector};
 
@@ -83,10 +84,14 @@ pub fn tree_row<'a, Message>(
         tip: None,
         selected: false,
         on_press: None,
+        on_held_press: None,
         on_double_click: None,
         on_right_press: None,
     }
 }
+
+/// The message of a press on a row with these modifiers held, `None` for those that change nothing.
+type OnHeldPress<'a, Message> = Box<dyn Fn(Modifiers) -> Option<Message> + 'a>;
 
 /// A square of `color` in an outline of `ink`, a crossed out one for none.
 fn swatch<'a, Message: 'a>(color: Option<Color>, ink: Color) -> Element<'a, Message> {
@@ -263,6 +268,7 @@ pub struct TreeRow<'a, Message> {
     tip: Option<String>,
     selected: bool,
     on_press: Option<Message>,
+    on_held_press: Option<OnHeldPress<'a, Message>>,
     on_double_click: Option<Message>,
     on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
 }
@@ -315,6 +321,14 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
+    /// Sends what `on_press` gives for the modifiers a mouse press holds in place of the message
+    /// of a plain press, whose second one then is no double click either.
+    #[must_use]
+    pub fn on_held_press(mut self, on_press: impl Fn(Modifiers) -> Option<Message> + 'a) -> Self {
+        self.on_held_press = Some(Box::new(on_press));
+        self
+    }
+
     #[must_use]
     pub fn on_double_click(mut self, message: Message) -> Self {
         self.on_double_click = Some(message);
@@ -333,6 +347,7 @@ struct Row<'a, Message> {
     content: Element<'a, Message>,
     selected: bool,
     on_press: Option<Message>,
+    on_held_press: Option<OnHeldPress<'a, Message>>,
     on_double_click: Option<Message>,
     on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
 }
@@ -347,6 +362,7 @@ impl<Message> Row<'_, Message> {
 struct State {
     previous_click: Option<mouse::Click>,
     window_cursor: Option<Point>,
+    modifiers: Modifiers,
     tracker: crate::pointer::Tracker,
 }
 
@@ -496,6 +512,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
             tree.state.downcast_mut::<State>().window_cursor = Some(*position);
             shell.request_redraw();
         }
+        if let Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = event {
+            tree.state.downcast_mut::<State>().modifiers = *modifiers;
+        }
         if !self.interactive() {
             return;
         }
@@ -534,6 +553,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let state = tree.state.downcast_mut::<State>();
+                let held = self.on_held_press.as_ref();
+                if let Some(message) = held.and_then(|on_press| on_press(state.modifiers)) {
+                    state.previous_click = None;
+                    shell.publish(message);
+                    shell.capture_event();
+                    return;
+                }
                 let click = mouse::Click::new(position, mouse::Button::Left, state.previous_click);
                 state.previous_click = Some(click);
                 if let Some(message) = &self.on_press {
@@ -613,6 +639,7 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             ),
             selected: row.selected,
             on_press: row.on_press,
+            on_held_press: row.on_held_press,
             on_double_click: row.on_double_click,
             on_right_press: row.on_right_press,
         });

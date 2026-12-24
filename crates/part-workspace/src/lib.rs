@@ -34,6 +34,7 @@ mod parts_panel;
 mod pattern_boxes;
 mod pick_list;
 mod reference_images;
+mod row_selection;
 mod selection;
 mod selection_handle;
 mod size_field;
@@ -111,8 +112,8 @@ pub struct PartWorkspace {
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
-    /// Row selected in the Design panel.
-    tree_selected: Option<Uuid>,
+    /// Rows selected in the Design panel.
+    rows: crate::row_selection::RowSelection,
     /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
     /// The view offers the origin planes of an empty part without a tool.
@@ -161,8 +162,8 @@ pub struct PartWorkspace {
     hovered_glyph: Option<Uuid>,
     /// The sketch element last under the cursor, while the cursor is on it or near the glyphs it shows.
     held_glyphs: Option<modeling_workspace::viewport::sketch_mode::SketchPick>,
-    /// Step waiting for the confirmation to delete it.
-    confirm_delete_step: Option<Uuid>,
+    /// Steps waiting for the confirmation to delete them.
+    confirm_delete_steps: Option<Vec<Uuid>>,
     params: crate::parameters::ParamsUi,
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     restore_pending: bool,
@@ -262,7 +263,7 @@ impl PartWorkspace {
             dialog: modeling_module::tool::StepDialog::default(),
             accept_on_land: None,
             calibration: None,
-            tree_selected: None,
+            rows: crate::row_selection::RowSelection::default(),
             body_selected: None,
             origin_planes: false,
             tree_focused: false,
@@ -284,7 +285,7 @@ impl PartWorkspace {
             fillet_target: None,
             hovered_glyph: None,
             held_glyphs: None,
-            confirm_delete_step: None,
+            confirm_delete_steps: None,
             params: crate::parameters::ParamsUi::default(),
             restore_pending: true,
             cancelled: None,

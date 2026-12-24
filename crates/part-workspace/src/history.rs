@@ -131,9 +131,10 @@ impl PartWorkspace {
                 .iter()
                 .any(|a| a.id == b.id && a.suppressed != b.suppressed)
         });
+        let several = before.len().abs_diff(after.len()) > 1;
         let notice = reached
             .clone()
-            .filter(|_| suppressed || of_material)
+            .filter(|_| suppressed || of_material || several)
             .map(|name| workspace_kit::history::reached_notice(undo, &name))
             .or_else(|| workspace_kit::history::change_notice(undo, &was, &now))
             .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
@@ -194,11 +195,21 @@ impl PartWorkspace {
             return Some(name);
         }
         let steps = Self::steps(cx);
-        changes
-            .iter()
-            .filter_map(|c| c.transaction::<modeling_module::ModelingModule>())
-            .find(|(data, _)| *data == cx.data)
-            .map(|(_, transaction)| {
+        let own = || {
+            changes
+                .iter()
+                .filter_map(|c| c.transaction::<modeling_module::ModelingModule>())
+                .filter(|(data, _)| *data == cx.data)
+                .map(|(_, transaction)| transaction)
+        };
+        // Several rows changed at once count their steps in place of one name.
+        let several = |same: fn(&T) -> bool| {
+            let count = own().filter(|t| same(t)).count();
+            (count > 1).then(|| format!("{count} steps"))
+        };
+        own()
+            .next()
+            .map(|transaction| {
                 let step = match transaction {
                     T::Create(create) => return create.name.clone(),
                     T::Rename(Rename { new_name, .. })
@@ -206,7 +217,13 @@ impl PartWorkspace {
                     | T::RenameParameter { to: new_name, .. } => {
                         return workspace_kit::history::renaming(new_name)
                     }
-                    T::Delete(Delete { name, .. }) | T::DeleteParameter { name, .. } => {
+                    T::Delete(Delete { name, .. }) => {
+                        let several = several(|t| matches!(t, T::Delete(_)));
+                        return workspace_kit::history::deleting(
+                            several.as_deref().unwrap_or(name),
+                        );
+                    }
+                    T::DeleteParameter { name, .. } => {
                         return workspace_kit::history::deleting(name)
                     }
                     T::SetParameter(parameter) => {
@@ -225,6 +242,9 @@ impl PartWorkspace {
                         step_id: id,
                         suppressed,
                     } => {
+                        if let Some(several) = several(|t| matches!(t, T::Suppress { .. })) {
+                            return workspace_kit::history::suppressing(&several, *suppressed);
+                        }
                         if let Some(step) = steps.iter().find(|s| s.id == *id) {
                             return workspace_kit::history::suppressing(&step.name, *suppressed);
                         }

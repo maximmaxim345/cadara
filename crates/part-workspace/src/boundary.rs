@@ -169,15 +169,27 @@ impl PartWorkspace {
             Message::Step(step) => matches!(
                 step,
                 Step::SelectRow(_)
+                    | Step::ToggleRow(_)
+                    | Step::SelectRowsTo(_)
+                    | Step::SelectMore(_)
+                    | Step::DoneSelecting
                     | Step::ClearRowSelection
+                    | Step::HideSteps(..)
                     | Step::PressOutside(_)
+                    | Step::TapOutside
                     | Step::HoverTimeline(_)
                     | Step::HoverRow(..)
                     | Step::EdgeScroll(_)
                     | Step::TreeShown
                     | Step::CancelDeleteStep
                     | Step::CancelStep
-                    | Step::TreeKey(TreeKey::Up | TreeKey::Down | TreeKey::ToggleVisibility)
+                    | Step::TreeKey(
+                        TreeKey::Up
+                            | TreeKey::Down
+                            | TreeKey::GrowUp
+                            | TreeKey::GrowDown
+                            | TreeKey::ToggleVisibility
+                    )
             ),
             Message::Params(param) => {
                 matches!(
@@ -514,7 +526,7 @@ impl Workspace for PartWorkspace {
             }
             self.update_sketch_fillet(cx, FilletMessage::Cancel);
             Some("Undid the sketch fillet".into())
-        } else if self.confirm_delete_step.is_none() {
+        } else if self.confirm_delete_steps.is_none() {
             self.undo_redo(cx, !redo)
         } else {
             None
@@ -542,6 +554,9 @@ impl Workspace for PartWorkspace {
 
     fn side_panels_hidden(&mut self) {
         self.forget_hovered_rows();
+        if self.rows.more() {
+            self.blur_tree();
+        }
     }
 
     fn enter(&mut self, cx: &mut Cx<'_>) {
@@ -565,8 +580,7 @@ impl Workspace for PartWorkspace {
         self.recheck_picks = true;
         let read = cx.read();
         let part = Self::persistent(&read);
-        self.tree_selected
-            .take_if(|id| part.steps().iter().all(|step| step.id != *id));
+        self.rows.keep(part.steps());
         self.params
             .selected
             .take_if(|name| part.parameters().iter().all(|row| row.name != *name));
