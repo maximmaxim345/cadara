@@ -79,6 +79,17 @@ pub fn and_list(names: &[String]) -> String {
     }
 }
 
+/// Like [`and_list`], past three names the first two and how many others follow.
+#[must_use]
+pub fn few_list(names: &[String]) -> String {
+    match names {
+        [first, second, rest @ ..] if rest.len() > 1 => {
+            format!("{first}, {second} and {} others", rest.len())
+        }
+        _ => and_list(names),
+    }
+}
+
 /// "Pattern 1 follows it and will place no copies.", `None` without patterns.
 #[must_use]
 pub fn emptied_sentence(patterns: &[String]) -> Option<String> {

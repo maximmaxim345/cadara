@@ -216,9 +216,13 @@ fn a_deleted_joint_fails_the_pattern_until_another_one_is_picked() {
         "{pattern}"
     );
 
+    // Without its joint the bolt stays in its hole, so it moves back to where it was inserted.
+    harness.msg("move:1");
+    harness.msg("value:x=0");
+    harness.msg("value:y=60");
+    harness.msg("accept");
     harness.msg("view:top");
     harness.msg("fit");
-    // Without its joint the bolt is back where it was inserted.
     join(&mut harness, 60.0, 2);
     harness.msg("editpattern:0");
     harness.msg("pjoint:0");

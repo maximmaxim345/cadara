@@ -1,0 +1,19 @@
+[package]
+name = "project-info"
+description = "CADara module for what a project says about itself: its description and tags."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+module.workspace = true
+project.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+uuid.workspace = true

@@ -115,7 +115,7 @@ fn deleting_a_folder_deletes_only_its_documents() {
 }
 
 #[test]
-fn deleting_a_folder_keeps_documents_another_session_moved_into_it() {
+fn deleting_a_folder_puts_documents_another_session_moved_into_it_in_its_parent() {
     let mut p = setup_project();
     let mut other = p.project.fork_replica(UserId::new());
     let (doc1, doc2) = (p.doc1, p.doc2);
@@ -145,6 +145,11 @@ fn deleting_a_folder_keeps_documents_another_session_moved_into_it() {
     assert!(view.open_document(doc1).is_none());
     assert_eq!(
         view.open_document(doc2).unwrap().path(),
-        Some(&path("/Old/doc2"))
+        Some(&path("/doc2"))
     );
+    assert_eq!(view.folders(), [path("/New")].into());
+    assert!(matches!(
+        view.reports(),
+        [ViewReport::FolderDeleted { document, .. }] if *document == doc2
+    ));
 }
