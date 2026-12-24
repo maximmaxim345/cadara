@@ -174,7 +174,9 @@ impl Ruler {
                 let (center, circle) = match curve {
                     SketchEntity::Circle { center, .. } => (*center, true),
                     SketchEntity::Arc { center, .. } => (*center, false),
-                    SketchEntity::Line { .. } | SketchEntity::Projected { .. } => return None,
+                    SketchEntity::Line { .. }
+                    | SketchEntity::Spline { .. }
+                    | SketchEntity::Projected { .. } => return None,
                 };
                 let center = sketch.point_position(center)?;
                 let rim = |sign: f64| {

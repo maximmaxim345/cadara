@@ -379,7 +379,7 @@ fn a_plane_of_an_imported_file_is_flat_with_its_corners_slightly_off() {
     init();
     let product = Product {
         name: "Block".into(),
-        content: Content::Part(block([0.0; 3], [60.0, 40.0, 8.0])),
+        content: Content::Part(block([0.0; 3], [60.0, 40.0, 8.0]), None),
     };
     let file = String::from_utf8(write(&product).unwrap()).unwrap();
     // The first corner of the file, moved off its three faces.

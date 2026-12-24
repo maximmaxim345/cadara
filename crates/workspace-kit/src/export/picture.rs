@@ -23,7 +23,7 @@ const DENSITY: f32 = 2.0;
 const PART: [f32; 3] = [168.0, 176.0, 214.0];
 /// Fill of a part the printer has no room for.
 const TOO_LARGE: [f32; 3] = [226.0, 140.0, 132.0];
-/// What a face under the pointer and a highlighted part mix in.
+/// What a face under the pointer mixes in.
 const ACCENT: [f32; 3] = [77.0, 140.0, 230.0];
 const PLATE: [f32; 3] = [222.0, 222.0, 216.0];
 const GRID: [f32; 3] = [196.0, 196.0, 190.0];
@@ -44,7 +44,6 @@ pub struct Standing {
     pub location: Location,
     /// The printer has no room for it.
     pub beyond: bool,
-    pub highlighted: bool,
 }
 
 /// The plate and what stands on it.
@@ -64,7 +63,6 @@ impl Picture {
         on_click: Option<impl Fn(usize, usize) -> M + 'a>,
     ) -> iced::Element<'a, M> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        let mut highlights = std::collections::hash_map::DefaultHasher::new();
         let Printer {
             width,
             depth,
@@ -80,11 +78,9 @@ impl Picture {
                 value.to_bits().hash(&mut hasher);
             }
             body.beyond.hash(&mut hasher);
-            body.highlighted.hash(&mut highlights);
         }
         canvas::Canvas::new(Program {
             key: hasher.finish(),
-            highlights: highlights.finish(),
             picture: self,
             on_click,
         })
@@ -295,8 +291,6 @@ impl Raster {
                     let fill = if standing.beyond { TOO_LARGE } else { PART };
                     let lit = if hovered == Some((*body, *face)) {
                         0.65
-                    } else if standing.highlighted {
-                        0.35
                     } else {
                         0.0
                     };
@@ -386,8 +380,8 @@ struct Drawn {
     image: Option<(Lit, Handle)>,
 }
 
-/// The face under the pointer and which parts are highlighted, which color the raster anew.
-type Lit = (Option<(u32, u32)>, u64);
+/// The face under the pointer, which colors the raster anew.
+type Lit = Option<(u32, u32)>;
 
 /// A finger that went down in the picture.
 #[derive(Debug)]
@@ -418,7 +412,6 @@ struct State {
 struct Program<F> {
     /// What the raster is made of.
     key: u64,
-    highlights: u64,
     picture: Picture,
     on_click: Option<F>,
 }
@@ -639,7 +632,7 @@ impl<M, F: Fn(usize, usize) -> M> canvas::Program<M> for Program<F> {
                 let Some((start, turned)) = state.pressed else {
                     let hovered = self.hovered(state, bounds, cursor);
                     let drawn = self.drawn(state, bounds);
-                    let shown = drawn.image.as_ref().and_then(|((hovered, _), _)| *hovered);
+                    let shown = drawn.image.as_ref().and_then(|(hovered, _)| *hovered);
                     return (hovered != shown).then(canvas::Action::request_redraw);
                 };
                 let at = cursor.position_from(bounds.position())?;
@@ -694,8 +687,7 @@ impl<M, F: Fn(usize, usize) -> M> canvas::Program<M> for Program<F> {
         }
         let hovered = self.hovered(state, bounds, cursor);
         let mut drawn = self.drawn(state, bounds);
-        let lit = (hovered, self.highlights);
-        let kept = drawn.image.take().filter(|(shown, _)| *shown == lit);
+        let kept = drawn.image.take().filter(|(shown, _)| *shown == hovered);
         let image = kept.map_or_else(
             || {
                 let Drawn {
@@ -716,7 +708,7 @@ impl<M, F: Fn(usize, usize) -> M> canvas::Program<M> for Program<F> {
             Rectangle::with_size(bounds.size()),
             Image::new(image.clone()),
         );
-        drawn.image = Some((lit, image));
+        drawn.image = Some((hovered, image));
         drop(drawn);
         vec![frame.into_geometry()]
     }

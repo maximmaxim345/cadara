@@ -262,35 +262,98 @@ fn object_names<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
+/// The material of 3MF objects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Base {
+    pub name: String,
+    /// sRGB codes of its color.
+    pub color: [u8; 3],
+}
+
+/// A body of a 3MF [`Object`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Body {
+    /// Only written for one of several.
+    pub name: String,
+    pub base: Option<Base>,
+    pub triangles: Triangles,
+}
+
 /// An object of a 3MF file: one body, or several a slicer keeps in place around each other.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Object {
     pub name: String,
-    /// Each with its name, which the file only has of several.
-    pub bodies: Vec<(String, Triangles)>,
+    pub bodies: Vec<Body>,
 }
 
-/// 3MF package of `objects`. One of several bodies has each body as a component.
+impl From<Body> for Object {
+    fn from(body: Body) -> Self {
+        Self {
+            name: body.name.clone(),
+            bodies: vec![body],
+        }
+    }
+}
+
+/// `text` as an XML attribute holds it, without the characters XML can't hold.
+fn escaped(text: &str) -> String {
+    text.replace(
+        |c: char| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'),
+        "",
+    )
+    .replace('&', "&amp;")
+    .replace('<', "&lt;")
+    .replace('>', "&gt;")
+    .replace('"', "&quot;")
+}
+
+/// 3MF package of `objects`, with a group of the materials they use. An object of several bodies
+/// has each body as a component.
 #[must_use]
 pub fn three_mf(objects: &[Object]) -> Vec<u8> {
     use std::fmt::Write as _;
+    let mut bases: Vec<&Base> = Vec::new();
+    for body in objects.iter().flat_map(|object| &object.bodies) {
+        if let Some(base) = body.base.as_ref().filter(|base| !bases.contains(base)) {
+            bases.push(base);
+        }
+    }
+    // An object of several bodies takes an id more than its bodies.
+    let ids = |object: &Object| object.bodies.len() + usize::from(object.bodies.len() != 1);
+    let group = objects.iter().map(ids).sum::<usize>() + 1;
     let mut model = String::from(concat!(
         r#"<?xml version="1.0" encoding="UTF-8"?>"#,
         "\n",
         r#"<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">"#,
         "\n<resources>\n",
     ));
+    if !bases.is_empty() {
+        let _ = writeln!(model, r#"<basematerials id="{group}">"#);
+        for Base { name, color } in &bases {
+            let name = escaped(name);
+            let [r, g, b] = color;
+            let _ = writeln!(
+                model,
+                r##"<base name="{name}" displaycolor="#{r:02X}{g:02X}{b:02X}"/>"##
+            );
+        }
+        model.push_str("</basematerials>\n");
+    }
+    let look = |body: &Body| {
+        let base = body.base.as_ref()?;
+        Some((group, bases.iter().position(|b| *b == base)?))
+    };
     let mut items = String::new();
     let mut id = 0;
     for object in objects {
-        if let [(_, body)] = object.bodies.as_slice() {
+        if let [body] = object.bodies.as_slice() {
             id += 1;
-            add_mesh(&mut model, id, &object.name, body);
+            add_mesh(&mut model, id, &object.name, body, look(body));
         } else {
             let first = id + 1;
-            for (name, body) in &object.bodies {
+            for body in &object.bodies {
                 id += 1;
-                add_mesh(&mut model, id, name, body);
+                add_mesh(&mut model, id, &body.name, body, look(body));
             }
             let bodies = first..=id;
             id += 1;
@@ -333,29 +396,30 @@ pub fn three_mf(objects: &[Object]) -> Vec<u8> {
     ])
 }
 
-/// Adds the object `id` of one body to the resources of `model`.
-fn add_mesh(model: &mut String, id: u32, name: &str, body: &Triangles) {
+/// Adds the object `id` of one `body` to the resources of `model`, with the group and the index
+/// of its material.
+fn add_mesh(
+    model: &mut String,
+    id: usize,
+    name: &str,
+    body: &Body,
+    material: Option<(usize, usize)>,
+) {
     use std::fmt::Write as _;
     let name = escaped(name);
-    let _ = writeln!(
-        model,
-        r#"<object id="{id}" name="{name}" type="model"><mesh><vertices>"#
-    );
-    for [x, y, z] in &body.vertices {
+    let _ = write!(model, r#"<object id="{id}" name="{name}" type="model""#);
+    if let Some((group, index)) = material {
+        let _ = write!(model, r#" pid="{group}" pindex="{index}""#);
+    }
+    model.push_str("><mesh><vertices>\n");
+    for [x, y, z] in &body.triangles.vertices {
         let _ = writeln!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#);
     }
     model.push_str("</vertices><triangles>\n");
-    for [a, b, c] in &body.triangles {
+    for [a, b, c] in &body.triangles.triangles {
         let _ = writeln!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#);
     }
     model.push_str("</triangles></mesh></object>\n");
-}
-
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// A zip archive of deflated `files`.

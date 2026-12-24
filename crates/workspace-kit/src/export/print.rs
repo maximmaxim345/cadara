@@ -459,7 +459,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         let mut before = (self.next.take()).unwrap_or_else(|| self.bodies.clone());
         let mut bodies = Vec::new();
         for (part, product) in parts {
-            for (nth, (location, name, shape)) in product.parts().into_iter().enumerate() {
+            for (nth, (location, name, shape, _)) in product.parts().into_iter().enumerate() {
                 let turned = rotation(&location);
                 let known = (before.iter()).position(|body| body.part == part && body.nth == nth);
                 let known = known.map(|at| before.swap_remove(at));
@@ -540,7 +540,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
                     .map(|((_, body, sides), place)| {
                         let product = Product {
                             name: body.name.clone(),
-                            content: Content::Part(body.shape.clone()),
+                            content: Content::Part(body.shape.clone(), None),
                         };
                         (sides.laid.location(place), product)
                     })
@@ -567,7 +567,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
             return Err(None);
         }
         if set.bodies.is_empty() {
-            return Err(Some("None of the checked parts can be printed."));
+            return Err(Some("None of the picked parts can be printed."));
         }
         Ok(())
     }
@@ -618,7 +618,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         }
         if set.plate.crowded {
             large.push(
-                "These parts need more room than one plate has. Check fewer, or move them in \
+                "These parts need more room than one plate has. Pick fewer, or move them in \
                  your slicer."
                     .into(),
             );
@@ -627,14 +627,14 @@ impl<Id: Clone + PartialEq> Print<Id> {
         large
     }
 
-    fn picture(&self, set: &Set<'_, Id>, hovered: Option<&Id>) -> Picture {
+    fn picture(&self, set: &Set<'_, Id>) -> Picture {
         let printer = self.printer();
         let bodies = set.bodies.iter().zip(&set.plate.places);
         Picture {
             revision: self.revision,
             printer,
             bodies: bodies
-                .map(|((_, body, sides), place)| {
+                .map(|((_, _, sides), place)| {
                     let [width, depth, _] = sides.laid.size;
                     let (width, depth) = if place.quarter {
                         (depth, width)
@@ -649,7 +649,6 @@ impl<Id: Clone + PartialEq> Print<Id> {
                         beyond: printer.too_large(sides.laid.size).is_some()
                             || past(place.at[0], width, printer.width)
                             || past(place.at[1], depth, printer.depth),
-                        highlighted: hovered == Some(&body.part),
                     }
                 })
                 .collect(),
@@ -660,7 +659,6 @@ impl<Id: Clone + PartialEq> Print<Id> {
     pub(super) fn plate_view<'a, M: Clone + 'a>(
         &self,
         prints: impl Fn(&Id) -> bool,
-        hovered: Option<&Id>,
         place: workspace::DialogPlace,
         send: Option<impl Fn(PrintMessage) -> M + Copy + 'a>,
     ) -> iced::Element<'a, M> {
@@ -671,7 +669,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         let send_side = send.filter(|_| self.next.is_none());
         let put_down = send_side
             .map(|send| move |body: usize, face| send(PrintMessage::Face(shown[body], face)));
-        let picture = self.picture(&set, hovered);
+        let picture = self.picture(&set);
         let picture = picture.view(picture_height(place), put_down);
         let lays = (set.waits && set.bodies.is_empty()).then(|| {
             let line = text("Laying the parts flat…").size(icara::theme::TEXT_SMALL);

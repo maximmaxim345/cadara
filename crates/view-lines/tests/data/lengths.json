@@ -1,0 +1,1822 @@
+{
+  "Drybox-1/0 Drybox Part A/Back": [
+    1172.247,
+    2669.286
+  ],
+  "Drybox-1/0 Drybox Part A/Bottom": [
+    1152.752,
+    2264.069
+  ],
+  "Drybox-1/0 Drybox Part A/Front": [
+    1075.931,
+    2765.278
+  ],
+  "Drybox-1/0 Drybox Part A/Iso": [
+    3448.589,
+    4837.758
+  ],
+  "Drybox-1/0 Drybox Part A/Left": [
+    1084.532,
+    1903.533
+  ],
+  "Drybox-1/0 Drybox Part A/Right": [
+    1033.532,
+    1954.533
+  ],
+  "Drybox-1/0 Drybox Part A/Top": [
+    2195.205,
+    1221.616
+  ],
+  "Drybox/0 Drybox Part A/Back": [
+    917.242,
+    1960.965
+  ],
+  "Drybox/0 Drybox Part A/Bottom": [
+    1056.745,
+    2225.173
+  ],
+  "Drybox/0 Drybox Part A/Front": [
+    917.242,
+    1960.965
+  ],
+  "Drybox/0 Drybox Part A/Iso": [
+    2992.86,
+    3610.299
+  ],
+  "Drybox/0 Drybox Part A/Left": [
+    917.242,
+    1557.103
+  ],
+  "Drybox/0 Drybox Part A/Right": [
+    917.242,
+    1557.103
+  ],
+  "Drybox/0 Drybox Part A/Top": [
+    2751.39,
+    530.528
+  ],
+  "coil/0 Untitled 1/Back": [
+    321.266,
+    500.112
+  ],
+  "coil/0 Untitled 1/Bottom": [
+    105.749,
+    53.871
+  ],
+  "coil/0 Untitled 1/Front": [
+    292.738,
+    528.491
+  ],
+  "coil/0 Untitled 1/Iso": [
+    347.912,
+    895.205
+  ],
+  "coil/0 Untitled 1/Left": [
+    306.294,
+    512.885
+  ],
+  "coil/0 Untitled 1/Right": [
+    309.75,
+    509.335
+  ],
+  "coil/0 Untitled 1/Top": [
+    94.815,
+    65.374
+  ],
+  "example-desk-lamp/0 Axle/Back": [
+    86.071,
+    15.58
+  ],
+  "example-desk-lamp/0 Axle/Bottom": [
+    162.746,
+    86.4
+  ],
+  "example-desk-lamp/0 Axle/Front": [
+    86.071,
+    15.58
+  ],
+  "example-desk-lamp/0 Axle/Iso": [
+    203.035,
+    213.024
+  ],
+  "example-desk-lamp/0 Axle/Left": [
+    162.772,
+    86.4
+  ],
+  "example-desk-lamp/0 Axle/Right": [
+    162.772,
+    86.4
+  ],
+  "example-desk-lamp/0 Axle/Top": [
+    162.746,
+    86.4
+  ],
+  "example-desk-lamp/1 Balance/Back": [
+    1442.027,
+    284.506
+  ],
+  "example-desk-lamp/1 Balance/Bottom": [
+    1442.738,
+    284.506
+  ],
+  "example-desk-lamp/1 Balance/Front": [
+    1442.027,
+    284.506
+  ],
+  "example-desk-lamp/1 Balance/Iso": [
+    1313.986,
+    1624.074
+  ],
+  "example-desk-lamp/1 Balance/Left": [
+    84.503,
+    -0.0
+  ],
+  "example-desk-lamp/1 Balance/Right": [
+    84.503,
+    -0.0
+  ],
+  "example-desk-lamp/1 Balance/Top": [
+    1442.738,
+    284.506
+  ],
+  "example-desk-lamp/10 Globe/Back": [
+    336.562,
+    146.0
+  ],
+  "example-desk-lamp/10 Globe/Bottom": [
+    366.896,
+    282.457
+  ],
+  "example-desk-lamp/10 Globe/Front": [
+    336.562,
+    146.0
+  ],
+  "example-desk-lamp/10 Globe/Iso": [
+    413.628,
+    260.34
+  ],
+  "example-desk-lamp/10 Globe/Left": [
+    336.567,
+    146.0
+  ],
+  "example-desk-lamp/10 Globe/Right": [
+    336.567,
+    146.0
+  ],
+  "example-desk-lamp/10 Globe/Top": [
+    385.744,
+    263.61
+  ],
+  "example-desk-lamp/11 Grommet/Back": [
+    55.192,
+    14.0
+  ],
+  "example-desk-lamp/11 Grommet/Bottom": [
+    55.197,
+    14.0
+  ],
+  "example-desk-lamp/11 Grommet/Front": [
+    55.192,
+    14.0
+  ],
+  "example-desk-lamp/11 Grommet/Iso": [
+    88.265,
+    84.121
+  ],
+  "example-desk-lamp/11 Grommet/Left": [
+    74.135,
+    -0.0
+  ],
+  "example-desk-lamp/11 Grommet/Right": [
+    73.688,
+    -0.0
+  ],
+  "example-desk-lamp/11 Grommet/Top": [
+    55.177,
+    14.0
+  ],
+  "example-desk-lamp/12 Kingpin/Back": [
+    213.737,
+    124.0
+  ],
+  "example-desk-lamp/12 Kingpin/Bottom": [
+    110.578,
+    75.394
+  ],
+  "example-desk-lamp/12 Kingpin/Front": [
+    213.737,
+    124.0
+  ],
+  "example-desk-lamp/12 Kingpin/Iso": [
+    237.509,
+    231.221
+  ],
+  "example-desk-lamp/12 Kingpin/Left": [
+    213.736,
+    124.0
+  ],
+  "example-desk-lamp/12 Kingpin/Right": [
+    213.736,
+    124.0
+  ],
+  "example-desk-lamp/12 Kingpin/Top": [
+    136.965,
+    49.007
+  ],
+  "example-desk-lamp/13 Lampholder/Back": [
+    604.068,
+    190.0
+  ],
+  "example-desk-lamp/13 Lampholder/Bottom": [
+    245.038,
+    657.833
+  ],
+  "example-desk-lamp/13 Lampholder/Front": [
+    604.068,
+    190.0
+  ],
+  "example-desk-lamp/13 Lampholder/Iso": [
+    812.114,
+    775.427
+  ],
+  "example-desk-lamp/13 Lampholder/Left": [
+    604.087,
+    190.0
+  ],
+  "example-desk-lamp/13 Lampholder/Right": [
+    604.087,
+    190.0
+  ],
+  "example-desk-lamp/13 Lampholder/Top": [
+    466.198,
+    436.673
+  ],
+  "example-desk-lamp/14 Lantern/Back": [
+    2085.69,
+    2099.758
+  ],
+  "example-desk-lamp/14 Lantern/Bottom": [
+    3412.944,
+    3421.334
+  ],
+  "example-desk-lamp/14 Lantern/Front": [
+    2085.695,
+    2099.682
+  ],
+  "example-desk-lamp/14 Lantern/Iso": [
+    2924.804,
+    7912.011
+  ],
+  "example-desk-lamp/14 Lantern/Left": [
+    1655.091,
+    2655.076
+  ],
+  "example-desk-lamp/14 Lantern/Right": [
+    2043.205,
+    2265.488
+  ],
+  "example-desk-lamp/14 Lantern/Top": [
+    3408.565,
+    3425.904
+  ],
+  "example-desk-lamp/15 Lead/Back": [
+    139.846,
+    -0.0
+  ],
+  "example-desk-lamp/15 Lead/Bottom": [
+    93.2,
+    -0.0
+  ],
+  "example-desk-lamp/15 Lead/Front": [
+    139.846,
+    -0.0
+  ],
+  "example-desk-lamp/15 Lead/Iso": [
+    197.887,
+    74.205
+  ],
+  "example-desk-lamp/15 Lead/Left": [
+    99.2,
+    -0.0
+  ],
+  "example-desk-lamp/15 Lead/Right": [
+    95.402,
+    3.8
+  ],
+  "example-desk-lamp/15 Lead/Top": [
+    89.4,
+    3.8
+  ],
+  "example-desk-lamp/16 Pedestal/Back": [
+    1884.227,
+    352.141
+  ],
+  "example-desk-lamp/16 Pedestal/Bottom": [
+    1200.082,
+    2345.62
+  ],
+  "example-desk-lamp/16 Pedestal/Front": [
+    1884.471,
+    352.193
+  ],
+  "example-desk-lamp/16 Pedestal/Iso": [
+    2784.161,
+    3201.861
+  ],
+  "example-desk-lamp/16 Pedestal/Left": [
+    1884.384,
+    352.17
+  ],
+  "example-desk-lamp/16 Pedestal/Right": [
+    1884.379,
+    352.188
+  ],
+  "example-desk-lamp/16 Pedestal/Top": [
+    2421.016,
+    1124.686
+  ],
+  "example-desk-lamp/17 Plinth/Back": [
+    1328.152,
+    121.649
+  ],
+  "example-desk-lamp/17 Plinth/Bottom": [
+    1200.082,
+    1853.531
+  ],
+  "example-desk-lamp/17 Plinth/Front": [
+    1328.127,
+    121.649
+  ],
+  "example-desk-lamp/17 Plinth/Iso": [
+    2051.817,
+    2329.323
+  ],
+  "example-desk-lamp/17 Plinth/Left": [
+    1328.174,
+    121.58
+  ],
+  "example-desk-lamp/17 Plinth/Right": [
+    1328.166,
+    121.58
+  ],
+  "example-desk-lamp/17 Plinth/Top": [
+    1928.927,
+    1124.686
+  ],
+  "example-desk-lamp/18 Reach/Back": [
+    3517.95,
+    845.097
+  ],
+  "example-desk-lamp/18 Reach/Bottom": [
+    4849.103,
+    3872.048
+  ],
+  "example-desk-lamp/18 Reach/Front": [
+    3518.01,
+    844.878
+  ],
+  "example-desk-lamp/18 Reach/Iso": [
+    5201.112,
+    7977.603
+  ],
+  "example-desk-lamp/18 Reach/Left": [
+    2951.435,
+    5312.812
+  ],
+  "example-desk-lamp/18 Reach/Right": [
+    2938.634,
+    5320.396
+  ],
+  "example-desk-lamp/18 Reach/Top": [
+    4810.992,
+    3910.028
+  ],
+  "example-desk-lamp/19 Reflector/Back": [
+    1653.65,
+    722.256
+  ],
+  "example-desk-lamp/19 Reflector/Bottom": [
+    3445.408,
+    1324.718
+  ],
+  "example-desk-lamp/19 Reflector/Front": [
+    1653.65,
+    722.256
+  ],
+  "example-desk-lamp/19 Reflector/Iso": [
+    2256.423,
+    4965.983
+  ],
+  "example-desk-lamp/19 Reflector/Left": [
+    1589.963,
+    838.709
+  ],
+  "example-desk-lamp/19 Reflector/Right": [
+    1589.963,
+    838.72
+  ],
+  "example-desk-lamp/19 Reflector/Top": [
+    2854.568,
+    1915.564
+  ],
+  "example-desk-lamp/2 Boom/Back": [
+    849.023,
+    -0.0
+  ],
+  "example-desk-lamp/2 Boom/Bottom": [
+    819.465,
+    48.0
+  ],
+  "example-desk-lamp/2 Boom/Front": [
+    849.023,
+    -0.0
+  ],
+  "example-desk-lamp/2 Boom/Iso": [
+    1044.148,
+    415.943
+  ],
+  "example-desk-lamp/2 Boom/Left": [
+    38.0,
+    32.0
+  ],
+  "example-desk-lamp/2 Boom/Right": [
+    38.0,
+    32.0
+  ],
+  "example-desk-lamp/2 Boom/Top": [
+    819.465,
+    48.0
+  ],
+  "example-desk-lamp/20 Riser/Back": [
+    3061.666,
+    1236.335
+  ],
+  "example-desk-lamp/20 Riser/Bottom": [
+    4189.032,
+    4228.016
+  ],
+  "example-desk-lamp/20 Riser/Front": [
+    3062.0,
+    1235.933
+  ],
+  "example-desk-lamp/20 Riser/Iso": [
+    3476.826,
+    9342.506
+  ],
+  "example-desk-lamp/20 Riser/Left": [
+    4597.122,
+    4951.543
+  ],
+  "example-desk-lamp/20 Riser/Right": [
+    4588.499,
+    4960.156
+  ],
+  "example-desk-lamp/20 Riser/Top": [
+    4191.139,
+    4228.081
+  ],
+  "example-desk-lamp/21 Rivet/Back": [
+    86.071,
+    15.58
+  ],
+  "example-desk-lamp/21 Rivet/Bottom": [
+    134.746,
+    58.4
+  ],
+  "example-desk-lamp/21 Rivet/Front": [
+    86.071,
+    15.58
+  ],
+  "example-desk-lamp/21 Rivet/Iso": [
+    180.288,
+    190.048
+  ],
+  "example-desk-lamp/21 Rivet/Left": [
+    134.771,
+    58.4
+  ],
+  "example-desk-lamp/21 Rivet/Right": [
+    134.771,
+    58.4
+  ],
+  "example-desk-lamp/21 Rivet/Top": [
+    134.746,
+    58.4
+  ],
+  "example-desk-lamp/22 Saddle/Back": [
+    53.657,
+    12.801
+  ],
+  "example-desk-lamp/22 Saddle/Bottom": [
+    86.968,
+    12.067
+  ],
+  "example-desk-lamp/22 Saddle/Front": [
+    53.657,
+    12.801
+  ],
+  "example-desk-lamp/22 Saddle/Iso": [
+    145.11,
+    77.959
+  ],
+  "example-desk-lamp/22 Saddle/Left": [
+    76.474,
+    57.703
+  ],
+  "example-desk-lamp/22 Saddle/Right": [
+    98.217,
+    35.95
+  ],
+  "example-desk-lamp/22 Saddle/Top": [
+    100.757,
+    -0.0
+  ],
+  "example-desk-lamp/23 Sleeve/Back": [
+    35.808,
+    -0.0
+  ],
+  "example-desk-lamp/23 Sleeve/Bottom": [
+    63.304,
+    44.0
+  ],
+  "example-desk-lamp/23 Sleeve/Front": [
+    35.808,
+    -0.0
+  ],
+  "example-desk-lamp/23 Sleeve/Iso": [
+    69.075,
+    57.309
+  ],
+  "example-desk-lamp/23 Sleeve/Left": [
+    63.294,
+    44.0
+  ],
+  "example-desk-lamp/23 Sleeve/Right": [
+    63.294,
+    44.0
+  ],
+  "example-desk-lamp/23 Sleeve/Top": [
+    63.304,
+    44.0
+  ],
+  "example-desk-lamp/24 Spine/Back": [
+    762.646,
+    -0.0
+  ],
+  "example-desk-lamp/24 Spine/Bottom": [
+    743.139,
+    28.0
+  ],
+  "example-desk-lamp/24 Spine/Front": [
+    762.646,
+    -0.0
+  ],
+  "example-desk-lamp/24 Spine/Iso": [
+    941.819,
+    357.035
+  ],
+  "example-desk-lamp/24 Spine/Left": [
+    40.0,
+    14.0
+  ],
+  "example-desk-lamp/24 Spine/Right": [
+    40.0,
+    14.0
+  ],
+  "example-desk-lamp/24 Spine/Top": [
+    743.139,
+    28.0
+  ],
+  "example-desk-lamp/25 Spring-pin/Back": [
+    86.071,
+    15.58
+  ],
+  "example-desk-lamp/25 Spring-pin/Bottom": [
+    168.746,
+    92.4
+  ],
+  "example-desk-lamp/25 Spring-pin/Front": [
+    86.071,
+    15.58
+  ],
+  "example-desk-lamp/25 Spring-pin/Iso": [
+    207.9,
+    217.958
+  ],
+  "example-desk-lamp/25 Spring-pin/Left": [
+    168.771,
+    92.4
+  ],
+  "example-desk-lamp/25 Spring-pin/Right": [
+    168.771,
+    92.4
+  ],
+  "example-desk-lamp/25 Spring-pin/Top": [
+    168.746,
+    92.4
+  ],
+  "example-desk-lamp/26 Stile/Back": [
+    775.839,
+    -0.0
+  ],
+  "example-desk-lamp/26 Stile/Bottom": [
+    729.139,
+    24.0
+  ],
+  "example-desk-lamp/26 Stile/Front": [
+    775.839,
+    -0.0
+  ],
+  "example-desk-lamp/26 Stile/Iso": [
+    941.369,
+    360.286
+  ],
+  "example-desk-lamp/26 Stile/Left": [
+    32.0,
+    8.0
+  ],
+  "example-desk-lamp/26 Stile/Right": [
+    32.0,
+    8.0
+  ],
+  "example-desk-lamp/26 Stile/Top": [
+    729.139,
+    24.0
+  ],
+  "example-desk-lamp/27 Strap/Back": [
+    144.77,
+    -0.0
+  ],
+  "example-desk-lamp/27 Strap/Bottom": [
+    109.604,
+    11.2
+  ],
+  "example-desk-lamp/27 Strap/Front": [
+    144.77,
+    -0.0
+  ],
+  "example-desk-lamp/27 Strap/Iso": [
+    178.379,
+    75.484
+  ],
+  "example-desk-lamp/27 Strap/Left": [
+    29.6,
+    5.6
+  ],
+  "example-desk-lamp/27 Strap/Right": [
+    29.6,
+    5.6
+  ],
+  "example-desk-lamp/27 Strap/Top": [
+    109.604,
+    11.2
+  ],
+  "example-desk-lamp/28 Stud/Back": [
+    86.071,
+    15.58
+  ],
+  "example-desk-lamp/28 Stud/Bottom": [
+    190.746,
+    114.4
+  ],
+  "example-desk-lamp/28 Stud/Front": [
+    86.071,
+    15.58
+  ],
+  "example-desk-lamp/28 Stud/Iso": [
+    226.012,
+    235.776
+  ],
+  "example-desk-lamp/28 Stud/Left": [
+    190.771,
+    114.4
+  ],
+  "example-desk-lamp/28 Stud/Right": [
+    190.771,
+    114.4
+  ],
+  "example-desk-lamp/28 Stud/Top": [
+    190.746,
+    114.4
+  ],
+  "example-desk-lamp/29 Tension/Back": [
+    1161.12,
+    228.915
+  ],
+  "example-desk-lamp/29 Tension/Bottom": [
+    1161.691,
+    228.915
+  ],
+  "example-desk-lamp/29 Tension/Front": [
+    1161.12,
+    228.915
+  ],
+  "example-desk-lamp/29 Tension/Iso": [
+    1065.644,
+    1308.153
+  ],
+  "example-desk-lamp/29 Tension/Left": [
+    84.503,
+    -0.0
+  ],
+  "example-desk-lamp/29 Tension/Right": [
+    84.503,
+    -0.0
+  ],
+  "example-desk-lamp/29 Tension/Top": [
+    1161.691,
+    228.915
+  ],
+  "example-desk-lamp/3 Bushing/Back": [
+    82.198,
+    40.711
+  ],
+  "example-desk-lamp/3 Bushing/Bottom": [
+    51.738,
+    19.7
+  ],
+  "example-desk-lamp/3 Bushing/Front": [
+    53.275,
+    69.634
+  ],
+  "example-desk-lamp/3 Bushing/Iso": [
+    76.078,
+    83.939
+  ],
+  "example-desk-lamp/3 Bushing/Left": [
+    51.742,
+    19.7
+  ],
+  "example-desk-lamp/3 Bushing/Right": [
+    51.742,
+    19.7
+  ],
+  "example-desk-lamp/3 Bushing/Top": [
+    51.738,
+    19.7
+  ],
+  "example-desk-lamp/30 Tie/Back": [
+    767.311,
+    -0.0
+  ],
+  "example-desk-lamp/30 Tie/Bottom": [
+    738.895,
+    48.0
+  ],
+  "example-desk-lamp/30 Tie/Front": [
+    767.311,
+    -0.0
+  ],
+  "example-desk-lamp/30 Tie/Iso": [
+    944.286,
+    383.002
+  ],
+  "example-desk-lamp/30 Tie/Left": [
+    36.0,
+    16.0
+  ],
+  "example-desk-lamp/30 Tie/Right": [
+    36.0,
+    16.0
+  ],
+  "example-desk-lamp/30 Tie/Top": [
+    738.895,
+    48.0
+  ],
+  "example-desk-lamp/31 Trunnion/Back": [
+    202.538,
+    67.048
+  ],
+  "example-desk-lamp/31 Trunnion/Bottom": [
+    190.797,
+    90.646
+  ],
+  "example-desk-lamp/31 Trunnion/Front": [
+    202.972,
+    66.99
+  ],
+  "example-desk-lamp/31 Trunnion/Iso": [
+    259.011,
+    299.53
+  ],
+  "example-desk-lamp/31 Trunnion/Left": [
+    107.872,
+    158.532
+  ],
+  "example-desk-lamp/31 Trunnion/Right": [
+    182.572,
+    83.553
+  ],
+  "example-desk-lamp/31 Trunnion/Top": [
+    190.796,
+    90.646
+  ],
+  "example-desk-lamp/32 Yoke/Back": [
+    183.009,
+    -0.0
+  ],
+  "example-desk-lamp/32 Yoke/Bottom": [
+    97.373,
+    30.0
+  ],
+  "example-desk-lamp/32 Yoke/Front": [
+    183.009,
+    -0.0
+  ],
+  "example-desk-lamp/32 Yoke/Iso": [
+    215.801,
+    112.048
+  ],
+  "example-desk-lamp/32 Yoke/Left": [
+    103.119,
+    24.0
+  ],
+  "example-desk-lamp/32 Yoke/Right": [
+    100.119,
+    27.0
+  ],
+  "example-desk-lamp/32 Yoke/Top": [
+    103.373,
+    24.0
+  ],
+  "example-desk-lamp/4 Collar/Back": [
+    609.511,
+    225.236
+  ],
+  "example-desk-lamp/4 Collar/Bottom": [
+    288.578,
+    241.713
+  ],
+  "example-desk-lamp/4 Collar/Front": [
+    609.781,
+    225.156
+  ],
+  "example-desk-lamp/4 Collar/Iso": [
+    822.637,
+    823.015
+  ],
+  "example-desk-lamp/4 Collar/Left": [
+    609.649,
+    225.21
+  ],
+  "example-desk-lamp/4 Collar/Right": [
+    609.649,
+    225.22
+  ],
+  "example-desk-lamp/4 Collar/Top": [
+    542.352,
+    -0.0
+  ],
+  "example-desk-lamp/5 Desk lamp/Back": [
+    10283.664,
+    4713.504
+  ],
+  "example-desk-lamp/5 Desk lamp/Bottom": [
+    8082.966,
+    23439.942
+  ],
+  "example-desk-lamp/5 Desk lamp/Front": [
+    10284.302,
+    4712.849
+  ],
+  "example-desk-lamp/5 Desk lamp/Iso": [
+    13780.854,
+    29411.507
+  ],
+  "example-desk-lamp/5 Desk lamp/Left": [
+    9082.855,
+    20282.433
+  ],
+  "example-desk-lamp/5 Desk lamp/Right": [
+    11361.554,
+    18011.078
+  ],
+  "example-desk-lamp/5 Desk lamp/Top": [
+    12378.959,
+    19147.334
+  ],
+  "example-desk-lamp/6 Elbow/Back": [
+    218.217,
+    -0.0
+  ],
+  "example-desk-lamp/6 Elbow/Bottom": [
+    119.292,
+    36.0
+  ],
+  "example-desk-lamp/6 Elbow/Front": [
+    218.217,
+    -0.0
+  ],
+  "example-desk-lamp/6 Elbow/Iso": [
+    252.781,
+    131.798
+  ],
+  "example-desk-lamp/6 Elbow/Left": [
+    107.95,
+    27.0
+  ],
+  "example-desk-lamp/6 Elbow/Right": [
+    104.95,
+    30.0
+  ],
+  "example-desk-lamp/6 Elbow/Top": [
+    110.291,
+    45.0
+  ],
+  "example-desk-lamp/7 Eye/Back": [
+    53.549,
+    -0.0
+  ],
+  "example-desk-lamp/7 Eye/Bottom": [
+    36.0,
+    4.0
+  ],
+  "example-desk-lamp/7 Eye/Front": [
+    53.549,
+    -0.0
+  ],
+  "example-desk-lamp/7 Eye/Iso": [
+    70.43,
+    29.979
+  ],
+  "example-desk-lamp/7 Eye/Left": [
+    20.0,
+    8.0
+  ],
+  "example-desk-lamp/7 Eye/Right": [
+    24.0,
+    4.0
+  ],
+  "example-desk-lamp/7 Eye/Top": [
+    36.0,
+    4.0
+  ],
+  "example-desk-lamp/8 Ferrule/Back": [
+    41.187,
+    10.0
+  ],
+  "example-desk-lamp/8 Ferrule/Bottom": [
+    41.181,
+    10.0
+  ],
+  "example-desk-lamp/8 Ferrule/Front": [
+    41.187,
+    10.0
+  ],
+  "example-desk-lamp/8 Ferrule/Iso": [
+    65.836,
+    54.351
+  ],
+  "example-desk-lamp/8 Ferrule/Left": [
+    53.715,
+    20.732
+  ],
+  "example-desk-lamp/8 Ferrule/Right": [
+    59.37,
+    15.078
+  ],
+  "example-desk-lamp/8 Ferrule/Top": [
+    41.181,
+    10.0
+  ],
+  "example-desk-lamp/9 Fork/Back": [
+    231.546,
+    -0.0
+  ],
+  "example-desk-lamp/9 Fork/Bottom": [
+    97.001,
+    18.04
+  ],
+  "example-desk-lamp/9 Fork/Front": [
+    231.546,
+    -0.0
+  ],
+  "example-desk-lamp/9 Fork/Iso": [
+    295.711,
+    134.785
+  ],
+  "example-desk-lamp/9 Fork/Left": [
+    140.559,
+    30.0
+  ],
+  "example-desk-lamp/9 Fork/Right": [
+    146.559,
+    24.0
+  ],
+  "example-desk-lamp/9 Fork/Top": [
+    94.042,
+    21.0
+  ],
+  "example/0 Mounting plate/Back": [
+    272.0,
+    48.0
+  ],
+  "example/0 Mounting plate/Bottom": [
+    560.005,
+    -0.0
+  ],
+  "example/0 Mounting plate/Front": [
+    272.0,
+    48.0
+  ],
+  "example/0 Mounting plate/Iso": [
+    679.017,
+    355.306
+  ],
+  "example/0 Mounting plate/Left": [
+    192.0,
+    48.0
+  ],
+  "example/0 Mounting plate/Right": [
+    192.0,
+    48.0
+  ],
+  "example/0 Mounting plate/Top": [
+    560.005,
+    -0.0
+  ],
+  "holes/0 Untitled 1/Back": [
+    156.054,
+    92.646
+  ],
+  "holes/0 Untitled 1/Bottom": [
+    285.732,
+    90.47
+  ],
+  "holes/0 Untitled 1/Front": [
+    156.054,
+    92.646
+  ],
+  "holes/0 Untitled 1/Iso": [
+    418.343,
+    260.573
+  ],
+  "holes/0 Untitled 1/Left": [
+    128.844,
+    112.65
+  ],
+  "holes/0 Untitled 1/Right": [
+    128.844,
+    112.65
+  ],
+  "holes/0 Untitled 1/Top": [
+    376.202,
+    -0.0
+  ],
+  "pin-in-hole/0 Bushing/Back": [
+    52.0,
+    20.0
+  ],
+  "pin-in-hole/0 Bushing/Bottom": [
+    81.677,
+    -0.0
+  ],
+  "pin-in-hole/0 Bushing/Front": [
+    52.0,
+    20.0
+  ],
+  "pin-in-hole/0 Bushing/Iso": [
+    101.54,
+    60.8
+  ],
+  "pin-in-hole/0 Bushing/Left": [
+    52.0,
+    20.0
+  ],
+  "pin-in-hole/0 Bushing/Right": [
+    52.0,
+    20.0
+  ],
+  "pin-in-hole/0 Bushing/Top": [
+    81.677,
+    -0.0
+  ],
+  "pin-in-hole/1 Pin/Back": [
+    80.0,
+    -0.0
+  ],
+  "pin-in-hole/1 Pin/Bottom": [
+    31.414,
+    -0.0
+  ],
+  "pin-in-hole/1 Pin/Front": [
+    80.0,
+    -0.0
+  ],
+  "pin-in-hole/1 Pin/Iso": [
+    86.507,
+    12.308
+  ],
+  "pin-in-hole/1 Pin/Left": [
+    80.0,
+    -0.0
+  ],
+  "pin-in-hole/1 Pin/Right": [
+    80.0,
+    -0.0
+  ],
+  "pin-in-hole/1 Pin/Top": [
+    31.414,
+    -0.0
+  ],
+  "pin-in-hole/2 Pinned/Back": [
+    172.0,
+    40.0
+  ],
+  "pin-in-hole/2 Pinned/Bottom": [
+    241.677,
+    -0.0
+  ],
+  "pin-in-hole/2 Pinned/Front": [
+    172.0,
+    40.0
+  ],
+  "pin-in-hole/2 Pinned/Iso": [
+    295.27,
+    242.802
+  ],
+  "pin-in-hole/2 Pinned/Left": [
+    172.0,
+    40.0
+  ],
+  "pin-in-hole/2 Pinned/Right": [
+    172.0,
+    40.0
+  ],
+  "pin-in-hole/2 Pinned/Top": [
+    191.414,
+    50.263
+  ],
+  "pin-in-hole/3 Plate/Back": [
+    100.0,
+    20.0
+  ],
+  "pin-in-hole/3 Plate/Bottom": [
+    191.414,
+    -0.0
+  ],
+  "pin-in-hole/3 Plate/Front": [
+    100.0,
+    20.0
+  ],
+  "pin-in-hole/3 Plate/Iso": [
+    245.676,
+    114.423
+  ],
+  "pin-in-hole/3 Plate/Left": [
+    100.0,
+    20.0
+  ],
+  "pin-in-hole/3 Plate/Right": [
+    100.0,
+    20.0
+  ],
+  "pin-in-hole/3 Plate/Top": [
+    191.414,
+    -0.0
+  ],
+  "polygons/0 Untitled 1/Back": [
+    237.112,
+    80.0
+  ],
+  "polygons/0 Untitled 1/Bottom": [
+    279.452,
+    -0.0
+  ],
+  "polygons/0 Untitled 1/Front": [
+    257.112,
+    60.0
+  ],
+  "polygons/0 Untitled 1/Iso": [
+    443.545,
+    165.264
+  ],
+  "polygons/0 Untitled 1/Left": [
+    254.04,
+    60.0
+  ],
+  "polygons/0 Untitled 1/Right": [
+    234.04,
+    80.0
+  ],
+  "polygons/0 Untitled 1/Top": [
+    279.452,
+    -0.0
+  ],
+  "settled-sketch/0 Untitled 1/Back": [
+    80.0,
+    -0.0
+  ],
+  "settled-sketch/0 Untitled 1/Bottom": [
+    90.0,
+    -0.0
+  ],
+  "settled-sketch/0 Untitled 1/Front": [
+    80.0,
+    -0.0
+  ],
+  "settled-sketch/0 Untitled 1/Iso": [
+    134.722,
+    44.907
+  ],
+  "settled-sketch/0 Untitled 1/Left": [
+    50.0,
+    -0.0
+  ],
+  "settled-sketch/0 Untitled 1/Right": [
+    50.0,
+    -0.0
+  ],
+  "settled-sketch/0 Untitled 1/Top": [
+    90.0,
+    -0.0
+  ],
+  "sketch-fillets/0 Untitled 1/Back": [
+    162.0,
+    10.0
+  ],
+  "sketch-fillets/0 Untitled 1/Bottom": [
+    213.911,
+    -0.0
+  ],
+  "sketch-fillets/0 Untitled 1/Front": [
+    152.0,
+    20.0
+  ],
+  "sketch-fillets/0 Untitled 1/Iso": [
+    304.141,
+    108.976
+  ],
+  "sketch-fillets/0 Untitled 1/Left": [
+    130.0,
+    10.0
+  ],
+  "sketch-fillets/0 Untitled 1/Right": [
+    140.0,
+    -0.0
+  ],
+  "sketch-fillets/0 Untitled 1/Top": [
+    213.911,
+    -0.0
+  ],
+  "sketch-offset/0 Untitled 1/Back": [
+    383.557,
+    112.841
+  ],
+  "sketch-offset/0 Untitled 1/Bottom": [
+    525.662,
+    40.0
+  ],
+  "sketch-offset/0 Untitled 1/Front": [
+    410.398,
+    86.0
+  ],
+  "sketch-offset/0 Untitled 1/Iso": [
+    758.195,
+    517.138
+  ],
+  "sketch-offset/0 Untitled 1/Left": [
+    224.353,
+    120.0
+  ],
+  "sketch-offset/0 Untitled 1/Right": [
+    184.348,
+    160.0
+  ],
+  "sketch-offset/0 Untitled 1/Top": [
+    525.662,
+    40.0
+  ],
+  "sweep-chain/0 Untitled 1/Back": [
+    81.644,
+    2.58
+  ],
+  "sweep-chain/0 Untitled 1/Bottom": [
+    169.874,
+    -0.0
+  ],
+  "sweep-chain/0 Untitled 1/Front": [
+    84.258,
+    -0.0
+  ],
+  "sweep-chain/0 Untitled 1/Iso": [
+    152.492,
+    4.49
+  ],
+  "sweep-chain/0 Untitled 1/Left": [
+    108.855,
+    2.58
+  ],
+  "sweep-chain/0 Untitled 1/Right": [
+    111.469,
+    -0.0
+  ],
+  "sweep-chain/0 Untitled 1/Top": [
+    169.874,
+    -0.0
+  ],
+  "tester-a/0 Elbow/Back": [
+    730.658,
+    315.91
+  ],
+  "tester-a/0 Elbow/Bottom": [
+    717.283,
+    673.023
+  ],
+  "tester-a/0 Elbow/Front": [
+    730.723,
+    315.91
+  ],
+  "tester-a/0 Elbow/Iso": [
+    1160.74,
+    1169.365
+  ],
+  "tester-a/0 Elbow/Left": [
+    722.58,
+    647.646
+  ],
+  "tester-a/0 Elbow/Right": [
+    987.115,
+    383.326
+  ],
+  "tester-a/0 Elbow/Top": [
+    951.715,
+    438.59
+  ],
+  "tester-a/1 Enclosure/Back": [
+    397.555,
+    535.014
+  ],
+  "tester-a/1 Enclosure/Bottom": [
+    561.559,
+    688.71
+  ],
+  "tester-a/1 Enclosure/Front": [
+    522.615,
+    408.418
+  ],
+  "tester-a/1 Enclosure/Iso": [
+    1699.887,
+    1291.858
+  ],
+  "tester-a/1 Enclosure/Left": [
+    295.555,
+    576.55
+  ],
+  "tester-a/1 Enclosure/Right": [
+    524.413,
+    347.671
+  ],
+  "tester-a/1 Enclosure/Top": [
+    1188.958,
+    61.439
+  ],
+  "tester-a/2 Jar/Back": [
+    1003.413,
+    778.973
+  ],
+  "tester-a/2 Jar/Bottom": [
+    364.42,
+    1605.382
+  ],
+  "tester-a/2 Jar/Front": [
+    1003.473,
+    778.945
+  ],
+  "tester-a/2 Jar/Iso": [
+    1145.208,
+    3129.86
+  ],
+  "tester-a/2 Jar/Left": [
+    1003.364,
+    778.903
+  ],
+  "tester-a/2 Jar/Right": [
+    1003.389,
+    778.898
+  ],
+  "tester-a/2 Jar/Top": [
+    780.228,
+    1188.651
+  ],
+  "tester-a/3 Untitled 1/Back": [
+    120.905,
+    -0.0
+  ],
+  "tester-a/3 Untitled 1/Bottom": [
+    150.905,
+    -0.0
+  ],
+  "tester-a/3 Untitled 1/Front": [
+    120.905,
+    -0.0
+  ],
+  "tester-a/3 Untitled 1/Iso": [
+    229.358,
+    82.389
+  ],
+  "tester-a/3 Untitled 1/Left": [
+    80.0,
+    20.0
+  ],
+  "tester-a/3 Untitled 1/Right": [
+    100.0,
+    -0.0
+  ],
+  "tester-a/3 Untitled 1/Top": [
+    150.905,
+    -0.0
+  ],
+  "tester-a/4 Untitled 2/Back": [
+    261.895,
+    -0.0
+  ],
+  "tester-a/4 Untitled 2/Bottom": [
+    144.492,
+    111.894
+  ],
+  "tester-a/4 Untitled 2/Front": [
+    261.895,
+    -0.0
+  ],
+  "tester-a/4 Untitled 2/Iso": [
+    323.479,
+    134.292
+  ],
+  "tester-a/4 Untitled 2/Left": [
+    251.077,
+    84.43
+  ],
+  "tester-a/4 Untitled 2/Right": [
+    307.615,
+    27.892
+  ],
+  "tester-a/4 Untitled 2/Top": [
+    183.833,
+    72.519
+  ],
+  "tester-a/5 Untitled 3/Back": [
+    48.4,
+    -0.0
+  ],
+  "tester-a/5 Untitled 3/Bottom": [
+    13.193,
+    -0.0
+  ],
+  "tester-a/5 Untitled 3/Front": [
+    48.4,
+    -0.0
+  ],
+  "tester-a/5 Untitled 3/Iso": [
+    48.272,
+    5.074
+  ],
+  "tester-a/5 Untitled 3/Left": [
+    48.4,
+    -0.0
+  ],
+  "tester-a/5 Untitled 3/Right": [
+    48.4,
+    -0.0
+  ],
+  "tester-a/5 Untitled 3/Top": [
+    13.193,
+    -0.0
+  ],
+  "tester-b-limits/0 Hinge/Back": [
+    186.412,
+    2.114
+  ],
+  "tester-b-limits/0 Hinge/Bottom": [
+    244.514,
+    203.6
+  ],
+  "tester-b-limits/0 Hinge/Front": [
+    189.821,
+    2.061
+  ],
+  "tester-b-limits/0 Hinge/Iso": [
+    404.861,
+    301.521
+  ],
+  "tester-b-limits/0 Hinge/Left": [
+    244.515,
+    203.6
+  ],
+  "tester-b-limits/0 Hinge/Right": [
+    284.514,
+    163.6
+  ],
+  "tester-b-limits/0 Hinge/Top": [
+    284.515,
+    163.6
+  ],
+  "tester-b-limits/1 Hinge/Back": [
+    11.308,
+    -0.0
+  ],
+  "tester-b-limits/1 Hinge/Bottom": [
+    107.2,
+    -0.0
+  ],
+  "tester-b-limits/1 Hinge/Front": [
+    11.308,
+    -0.0
+  ],
+  "tester-b-limits/1 Hinge/Iso": [
+    95.01,
+    4.338
+  ],
+  "tester-b-limits/1 Hinge/Left": [
+    107.2,
+    -0.0
+  ],
+  "tester-b-limits/1 Hinge/Right": [
+    107.2,
+    -0.0
+  ],
+  "tester-b-limits/1 Hinge/Top": [
+    107.2,
+    -0.0
+  ],
+  "tester-b-limits/2 Leaf/Back": [
+    107.056,
+    -0.0
+  ],
+  "tester-b-limits/2 Leaf/Bottom": [
+    144.914,
+    60.0
+  ],
+  "tester-b-limits/2 Leaf/Front": [
+    107.056,
+    -0.0
+  ],
+  "tester-b-limits/2 Leaf/Iso": [
+    190.532,
+    113.344
+  ],
+  "tester-b-limits/2 Leaf/Left": [
+    56.0,
+    80.0
+  ],
+  "tester-b-limits/2 Leaf/Right": [
+    96.0,
+    40.0
+  ],
+  "tester-b-limits/2 Leaf/Top": [
+    144.915,
+    60.0
+  ],
+  "tester-b-limits/3 Untitled 1/Back": [
+    384.466,
+    51.347
+  ],
+  "tester-b-limits/3 Untitled 1/Bottom": [
+    308.27,
+    470.781
+  ],
+  "tester-b-limits/3 Untitled 1/Front": [
+    346.072,
+    90.202
+  ],
+  "tester-b-limits/3 Untitled 1/Iso": [
+    678.241,
+    347.327
+  ],
+  "tester-b-limits/3 Untitled 1/Left": [
+    187.414,
+    75.845
+  ],
+  "tester-b-limits/3 Untitled 1/Right": [
+    187.575,
+    75.578
+  ],
+  "tester-b-limits/3 Untitled 1/Top": [
+    678.228,
+    100.863
+  ],
+  "tester-b-limits/4 Untitled 2/Back": [
+    146.054,
+    10.0
+  ],
+  "tester-b-limits/4 Untitled 2/Bottom": [
+    252.23,
+    -0.0
+  ],
+  "tester-b-limits/4 Untitled 2/Front": [
+    146.054,
+    10.0
+  ],
+  "tester-b-limits/4 Untitled 2/Iso": [
+    315.202,
+    120.427
+  ],
+  "tester-b-limits/4 Untitled 2/Left": [
+    112.041,
+    10.0
+  ],
+  "tester-b-limits/4 Untitled 2/Right": [
+    112.041,
+    10.0
+  ],
+  "tester-b-limits/4 Untitled 2/Top": [
+    252.23,
+    -0.0
+  ],
+  "tester-b-limits/5 Wheel/Back": [
+    301.411,
+    553.683
+  ],
+  "tester-b-limits/5 Wheel/Bottom": [
+    916.117,
+    419.409
+  ],
+  "tester-b-limits/5 Wheel/Front": [
+    316.432,
+    538.375
+  ],
+  "tester-b-limits/5 Wheel/Iso": [
+    1262.01,
+    1675.53
+  ],
+  "tester-b-limits/5 Wheel/Left": [
+    301.357,
+    613.165
+  ],
+  "tester-b-limits/5 Wheel/Right": [
+    301.337,
+    613.165
+  ],
+  "tester-b-limits/5 Wheel/Top": [
+    1305.084,
+    29.977
+  ],
+  "tester-b/0 Hinge/Back": [
+    186.43,
+    2.077
+  ],
+  "tester-b/0 Hinge/Bottom": [
+    325.136,
+    203.6
+  ],
+  "tester-b/0 Hinge/Front": [
+    189.821,
+    2.077
+  ],
+  "tester-b/0 Hinge/Iso": [
+    385.935,
+    293.071
+  ],
+  "tester-b/0 Hinge/Left": [
+    206.044,
+    243.6
+  ],
+  "tester-b/0 Hinge/Right": [
+    266.037,
+    183.6
+  ],
+  "tester-b/0 Hinge/Top": [
+    345.136,
+    183.6
+  ],
+  "tester-b/1 Hinge/Back": [
+    11.308,
+    -0.0
+  ],
+  "tester-b/1 Hinge/Bottom": [
+    107.2,
+    -0.0
+  ],
+  "tester-b/1 Hinge/Front": [
+    11.308,
+    -0.0
+  ],
+  "tester-b/1 Hinge/Iso": [
+    95.01,
+    4.338
+  ],
+  "tester-b/1 Hinge/Left": [
+    107.2,
+    -0.0
+  ],
+  "tester-b/1 Hinge/Right": [
+    107.2,
+    -0.0
+  ],
+  "tester-b/1 Hinge/Top": [
+    107.2,
+    -0.0
+  ],
+  "tester-b/2 Leaf/Back": [
+    107.056,
+    -0.0
+  ],
+  "tester-b/2 Leaf/Bottom": [
+    144.914,
+    60.0
+  ],
+  "tester-b/2 Leaf/Front": [
+    107.056,
+    -0.0
+  ],
+  "tester-b/2 Leaf/Iso": [
+    190.532,
+    113.344
+  ],
+  "tester-b/2 Leaf/Left": [
+    56.0,
+    80.0
+  ],
+  "tester-b/2 Leaf/Right": [
+    96.0,
+    40.0
+  ],
+  "tester-b/2 Leaf/Top": [
+    144.915,
+    60.0
+  ],
+  "tester-b/3 Untitled 1/Back": [
+    384.466,
+    51.347
+  ],
+  "tester-b/3 Untitled 1/Bottom": [
+    308.27,
+    470.781
+  ],
+  "tester-b/3 Untitled 1/Front": [
+    346.072,
+    90.202
+  ],
+  "tester-b/3 Untitled 1/Iso": [
+    678.241,
+    347.327
+  ],
+  "tester-b/3 Untitled 1/Left": [
+    187.414,
+    75.845
+  ],
+  "tester-b/3 Untitled 1/Right": [
+    187.575,
+    75.578
+  ],
+  "tester-b/3 Untitled 1/Top": [
+    678.228,
+    100.863
+  ],
+  "tester-b/4 Untitled 2/Back": [
+    146.054,
+    10.0
+  ],
+  "tester-b/4 Untitled 2/Bottom": [
+    252.23,
+    -0.0
+  ],
+  "tester-b/4 Untitled 2/Front": [
+    146.054,
+    10.0
+  ],
+  "tester-b/4 Untitled 2/Iso": [
+    315.202,
+    120.427
+  ],
+  "tester-b/4 Untitled 2/Left": [
+    112.041,
+    10.0
+  ],
+  "tester-b/4 Untitled 2/Right": [
+    112.041,
+    10.0
+  ],
+  "tester-b/4 Untitled 2/Top": [
+    252.23,
+    -0.0
+  ],
+  "tester-b/5 Wheel/Back": [
+    301.411,
+    553.683
+  ],
+  "tester-b/5 Wheel/Bottom": [
+    916.117,
+    419.409
+  ],
+  "tester-b/5 Wheel/Front": [
+    316.432,
+    538.375
+  ],
+  "tester-b/5 Wheel/Iso": [
+    1262.01,
+    1675.53
+  ],
+  "tester-b/5 Wheel/Left": [
+    301.357,
+    613.165
+  ],
+  "tester-b/5 Wheel/Right": [
+    301.337,
+    613.165
+  ],
+  "tester-b/5 Wheel/Top": [
+    1305.084,
+    29.977
+  ]
+}

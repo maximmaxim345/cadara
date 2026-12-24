@@ -282,9 +282,9 @@ fn a_face_put_down_turns_its_part_until_lay_flat() {
     put_down(&mut part, "Part 1", "10 x 10 x 20");
     assert_eq!(size(&part, "Part 2"), "20 x 10 x 10");
 
-    // The side stays while the part is unchecked.
-    click(&mut part, "Part 1");
-    click(&mut part, "Part 1");
+    // The side stays while the part is not picked.
+    part.msg("part:0");
+    part.msg("part:0");
     assert_eq!(size(&part, "Part 1"), "10 x 10 x 20");
     click(&mut part, "Lay flat");
     assert_eq!(size(&part, "Part 1"), "20 x 10 x 10");
@@ -346,15 +346,17 @@ fn a_finger_in_a_scrolled_dialog_presses_what_shows_under_it() {
     for n in 1..5 {
         add_box(&mut part, 30.0 * f64::from(n), [10.0, 10.0, 10.0]);
     }
+    // So low that the dialog scrolls.
+    part.resize(1280.0, 640.0, false);
     part.msg("print");
     // Alone it shows large.
     for n in 2..=5 {
-        click(&mut part, &format!("Part {n}"));
+        part.msg(&format!("exportpart:{}", n - 1));
     }
     let end = place_to_press(&mut part, "10 x 10 x 40");
     part.msg("printsizes");
     let printer = part.ui_text("Printer").unwrap();
-    let last = part.ui_text("Part 1").unwrap().center();
+    let sizes = part.ui_text("Common sizes").unwrap().center();
     let by = 70.0;
     part.ui_wheel(printer.center(), -by);
     let up = |at: iced::Point| at - iced::Vector::new(0.0, by);
@@ -362,11 +364,11 @@ fn a_finger_in_a_scrolled_dialog_presses_what_shows_under_it() {
     part.ui_tap(up(end));
     assert_eq!(size(&part, "Part 1"), "10 x 10 x 40", "the face under it");
     part.msg("printflat");
-    // The row now shows where the picture was.
-    assert!(up(last).y < end.y + 30.0, "{last:?} {end:?}");
-    part.ui_tap(up(last));
-    assert!(part.ui_text("Parts, 0 of 5").is_some(), "the row took it");
-    part.ui_tap(up(last));
+    // The button now shows where the picture was.
+    assert!(up(sizes).y < end.y + 30.0, "{sizes:?} {end:?}");
+    part.ui_tap(up(sizes));
+    let common = "300 x 300 x 300 mm, Creality K1 Max";
+    assert!(part.ui_text(common).is_none(), "the button took it");
     assert_eq!(size(&part, "Part 1"), "10 x 40 x 10", "and no face");
 }
 
@@ -483,14 +485,14 @@ fn a_body_that_can_not_be_meshed_is_named_and_the_others_print() {
     let printed = printed("Untitled 1.3mf").into_iter().map(|(name, _)| name);
     assert_eq!(printed.collect::<Vec<_>>(), ["Part 1", "Part 3"]);
 
-    // Unchecked it is none of the dialog's business, and alone it leaves nothing to print.
+    // Not picked it is none of the dialog's business, and alone it leaves nothing to print.
     part.msg("print");
     part.msg("exportpart:1");
     part.msg("printbreak:1");
     assert!(warnings(&part).is_empty());
     part.msg("exportparts:none");
     part.msg("exportpart:1");
-    let nothing = "None of the checked parts can be printed.";
+    let nothing = "None of the picked parts can be printed.";
     assert!(part.ui_text(nothing).is_some());
     part.msg("printopen");
     part.finish_export();
@@ -657,13 +659,13 @@ fn more_than_one_plate_takes_is_said() {
     part.msg("print");
     part.msg("printsize:width:22");
     part.msg("printsize:depth:50");
-    let crowded = "These parts need more room than one plate has. Check fewer, or move them in \
+    let crowded = "These parts need more room than one plate has. Pick fewer, or move them in \
                    your slicer.";
     assert_eq!(warnings(&part), [crowded]);
-    click(&mut part, "Part 1");
+    part.msg("part:0");
     assert!(warnings(&part).is_empty());
-    click(&mut part, "None");
-    assert!(part.ui_text("Check at least one part to print.").is_some());
+    part.msg("exportparts:none");
+    assert!(part.ui_text("Pick at least one part to print.").is_some());
 }
 
 #[test]
@@ -747,8 +749,8 @@ fn an_assembly_prints_each_placed_part_flat_wherever_it_stands() {
     }
     let model = assembly.view().clone();
     assembly.msg("print");
-    // The part inserted last is still selected and starts checked alone.
-    click(&mut assembly, "All");
+    // The part inserted last is still selected and starts picked alone.
+    assembly.msg("exportparts:all");
     let slicer = Slicer::new("Slicer", "");
     assembly.msg(&format!("printslicer:{}", slicer.program.display()));
     click(&mut assembly, "Open in slicer");

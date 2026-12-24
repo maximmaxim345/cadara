@@ -1,0 +1,200 @@
+{
+  "assemblies": [
+    {
+      "data": "538b48b6-f726-45f1-913b-44211d62a318",
+      "instances": [
+        {
+          "error": null,
+          "id": "0b3c5f2e-4ca1-4bd0-819b-f5bfdb6d206a",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "667b5e99-74c1-465c-82de-cbb7a002183c",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            100.0,
+            20.0,
+            0.0
+          ]
+        }
+      ],
+      "joints": [],
+      "name": "Two plates 0"
+    }
+  ],
+  "drawings": [
+    {
+      "data": "08266ca8-2d79-4a60-aa78-932657caa0ad",
+      "name": "Plate drawing 0",
+      "sheets": [
+        {
+          "size": [
+            297.0,
+            210.0
+          ],
+          "views": [
+            {
+              "scale": {
+                "model": 1,
+                "paper": 1
+              },
+              "shows": {
+                "Model": {
+                  "at": [
+                    122.33,
+                    128.15
+                  ],
+                  "direction": "Front",
+                  "source": "0c61362a-6447-4849-b430-e823e907c383"
+                }
+              },
+              "size": [
+                80.0,
+                8.0
+              ]
+            },
+            {
+              "scale": {
+                "model": 1,
+                "paper": 1
+              },
+              "shows": {
+                "Model": {
+                  "at": [
+                    238.5,
+                    105.0
+                  ],
+                  "direction": "Top",
+                  "source": "0c61362a-6447-4849-b430-e823e907c383"
+                }
+              },
+              "size": [
+                80.0,
+                50.0
+              ]
+            },
+            {
+              "scale": {
+                "model": 1,
+                "paper": 1
+              },
+              "shows": {
+                "Model": {
+                  "at": [
+                    138.5,
+                    60.0
+                  ],
+                  "direction": "Iso",
+                  "source": "0c61362a-6447-4849-b430-e823e907c383"
+                }
+              },
+              "size": [
+                91.92388155425118,
+                59.604250407723995
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "data": "7c31cf07-38fd-4cec-ad11-15103270ede2",
+      "name": "Two plates drawing 0",
+      "sheets": [
+        {
+          "size": [
+            297.0,
+            210.0
+          ],
+          "views": [
+            {
+              "scale": {
+                "model": 2,
+                "paper": 1
+              },
+              "shows": {
+                "Model": {
+                  "at": [
+                    148.5,
+                    105.0
+                  ],
+                  "direction": "Front",
+                  "source": "538b48b6-f726-45f1-913b-44211d62a318"
+                }
+              },
+              "size": [
+                90.0,
+                4.0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "data": "0c61362a-6447-4849-b430-e823e907c383",
+      "name": "Plate 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -40.0,
+            -25.0,
+            0.0,
+            40.0,
+            25.0,
+            8.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 10,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 30391.504561362013,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

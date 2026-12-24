@@ -12,14 +12,20 @@ use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use workspace_kit::analysis::AnalysisMessage;
 
-/// Which dialog shows: the step's, the sketch's or its pattern's, or the Section panel's.
+/// Which dialog shows: the step's, the sketch's or its pattern's, the Section panel's, the Material dialog, or Export over any of them.
+// The dialogs are independent of each other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct DialogKey {
     step: Option<uuid::Uuid>,
     sketching: bool,
     pattern: bool,
     polygon: bool,
     section: Option<uuid::Uuid>,
+    /// Whether the Flat pattern dialog shows a result, which it frames beside itself.
+    flat_pattern: Option<bool>,
+    material: bool,
+    export: bool,
 }
 
 impl PartWorkspace {
@@ -27,7 +33,11 @@ impl PartWorkspace {
     /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
-        if self.selected_step.is_none() && !self.analysis.section_shown() {
+        if self.selected_step.is_none()
+            && !self.side_dialog_open()
+            && self.export.is_none()
+            && self.flat_pattern.is_none()
+        {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
                 iced::Padding {
@@ -42,7 +52,7 @@ impl PartWorkspace {
                 insets
             });
         }
-        let layout = Self::dialog_layout(cx);
+        let layout = self.shown_layout(cx);
         let insets = workspace_kit::view_frame::dialog_insets(
             cx.viewport,
             &layout,
@@ -62,13 +72,23 @@ impl PartWorkspace {
         })
     }
 
+    /// [`Self::dialog_layout`], or the plain one while Export or the import dialog takes its place.
+    fn shown_layout(&self, cx: &ViewCx<'_>) -> workspace::Layout {
+        if self.export.is_some() || self.open_drawing().is_some() {
+            cx.layout
+        } else {
+            Self::dialog_layout(cx)
+        }
+    }
+
     /// The layout with the open dialog where the shell shows it, a sketch as a chip on Phone
     /// with the tool strip on the suggestion bar.
     pub(crate) fn dialog_layout(cx: &ViewCx<'_>) -> workspace::Layout {
         let sketch = Self::draft(cx)
             .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Sketch(_)))
             && Self::pattern_draft(cx).is_none()
-            && Self::fillet_draft(cx).is_none();
+            && Self::fillet_draft(cx).is_none()
+            && Self::transform_draft(cx).is_none();
         if sketch {
             cx.layout.chipped().with_strip()
         } else {
@@ -77,24 +97,24 @@ impl PartWorkspace {
     }
 
     /// The floating panels over the sketch: the header, the left column, the sketch dialog, the view cube and the suggestion bar.
-    fn sketch_covers(cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
-        let layout = Self::dialog_layout(cx);
+    fn sketch_covers(cx: &ViewCx<'_>, layout: &workspace::Layout) -> Vec<iced::Rectangle> {
         let mut covers =
-            workspace_kit::view_frame::covers(cx.viewport, &layout, cx.shared.dialog_height);
+            workspace_kit::view_frame::covers(cx.viewport, layout, cx.shared.dialog_height);
         covers.push(workspace_kit::view_frame::suggestion_bar_cover(
             cx.viewport,
-            &layout,
+            layout,
             Some(cx.shared.dialog_height),
         ));
         covers
     }
 
-    /// Frames the scene beside the open dialog when the sketch reaches under a panel or out of the view.
-    pub(crate) fn request_sketch_fit(cx: &ViewCx<'_>) {
+    /// Frames the scene beside the open dialog when the sketch reaches under a panel or out of the view, with `zoom_in` also when it shows small.
+    pub(crate) fn request_sketch_fit(&self, cx: &ViewCx<'_>, zoom_in: bool) {
         let fit = FitIfCovered {
             draft: Self::draft(cx).map(|d| d.item.id),
-            covers: Self::sketch_covers(cx),
+            covers: Self::sketch_covers(cx, &self.shown_layout(cx)),
             zoom_out: true,
+            zoom_in,
             ..FitIfCovered::default()
         };
         cx.viewport
@@ -107,7 +127,7 @@ impl PartWorkspace {
     /// Pans `focus` into the free area beside the open dialog when it reaches under a panel or out of the view.
     pub(crate) fn request_sketch_focus(cx: &ViewCx<'_>, focus: Vec<glam::Vec3>) {
         let fit = FitIfCovered {
-            covers: Self::sketch_covers(cx),
+            covers: Self::sketch_covers(cx, &Self::dialog_layout(cx)),
             zoom_out: true,
             focus,
             ..FitIfCovered::default()
@@ -126,14 +146,28 @@ impl PartWorkspace {
             &cx.layout,
             self.viewport_insets(cx),
         );
-        let covers = if Self::session(cx).active_sketch.is_some() {
-            Self::sketch_covers(cx)
+        let sketching = Self::session(cx).active_sketch.is_some();
+        let covers = if sketching {
+            Self::sketch_covers(cx, &self.shown_layout(cx))
         } else {
             vec![]
         };
+        let (layout, dialog_height) = (Self::dialog_layout(cx), cx.shared.dialog_height);
+        let floor = (sketching && self.bar_shown(cx)).then(|| {
+            workspace_kit::view_frame::suggestion_bar_cover(
+                cx.viewport,
+                &layout,
+                Some(dialog_height),
+            )
+        });
+        let ceiling = workspace_kit::view_frame::header_cover(cx.viewport, &layout, dialog_height);
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.panel_covers = covers);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.panel_covers = covers;
+                s.inbox.value_floor = floor;
+                s.inbox.value_ceiling = ceiling;
+            });
     }
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.
@@ -198,17 +232,26 @@ impl PartWorkspace {
         DialogKey {
             step: self.selected_step,
             sketching: Self::session(cx).active_sketch.is_some(),
-            pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
-            polygon: Self::polygon_draft(cx).is_some(),
+            pattern: Self::pattern_draft(cx).is_some()
+                || Self::fillet_draft(cx).is_some()
+                || Self::transform_draft(cx).is_some(),
+            polygon: Self::polygon_draft(cx).is_some() || self.open_drawing().is_some(),
             section: self.analysis.section_edited(),
+            flat_pattern: self.laying_out(),
+            material: self.material.is_some(),
+            export: self.export.is_some(),
         }
     }
 
     /// Syncs the free view frame and frames the scene beside a newly shown dialog once it has its size.
     pub(crate) fn sync_dialog_frame(&mut self, cx: &mut Cx<'_>) {
         let key = self.dialog_key(&cx.read());
-        let frames = key.step.is_some() || key.section.is_some();
-        let layout = Self::dialog_layout(&cx.read());
+        let frames = key.step.is_some()
+            || key.section.is_some()
+            || key.flat_pattern == Some(true)
+            || key.material
+            || key.export;
+        let layout = self.shown_layout(&cx.read());
         self.dialog_frame
             .show(key, &layout, frames, &mut cx.shared.dialog_height);
         let cx = &cx.read();
@@ -231,8 +274,9 @@ impl PartWorkspace {
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.inbox.fit_if_covered.take_if(|r| r.changed);
                 });
-            if std::mem::take(&mut self.pattern_fit_pending) {
-                Self::request_sketch_fit(cx);
+            let drawing = std::mem::take(&mut self.drawing_fit_pending);
+            if std::mem::take(&mut self.pattern_fit_pending) || drawing {
+                self.request_sketch_fit(cx, drawing);
             }
             return;
         }
@@ -270,6 +314,7 @@ impl PartWorkspace {
                 return;
             }
             self.selected_step = None;
+            self.close_flat_pattern(cx);
             self.blur_tree();
             if matches!(message, AnalysisMessage::ToggleMeasure) {
                 if Self::session(cx).active_sketch.is_some() {
@@ -323,14 +368,26 @@ impl PartWorkspace {
         workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis)
     }
 
+    /// The open menu of a section row, a view row or the `View` button.
+    pub(crate) fn open_view_menu<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        self.analysis
+            .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
+            .map(|menu| menu.map(Message::Analysis))
+            .or_else(|| self.views_menu(cx))
+            .or_else(|| self.view_menu(cx))
+    }
+
     /// The open `View` menu.
     pub(crate) fn view_menu<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        self.analysis
-            .view_menu(
-                cx.viewport,
-                &cx.layout,
-                Self::session(cx).active_sketch.is_some(),
-            )
-            .map(|menu| menu.map(Message::Analysis))
+        self.analysis.view_menu(
+            cx.viewport,
+            &cx.layout,
+            Self::session(cx).active_sketch.is_some(),
+            Self::views_menu_items(cx),
+            Message::Analysis,
+        )
     }
 }

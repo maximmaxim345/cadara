@@ -5,7 +5,7 @@
 
 use super::{Choices, ExportError, Progress};
 use occara::shape::{Compound, Shape};
-use occara::step::{Content, Location, Product};
+use occara::step::{Content, Location, Material, Product};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -26,9 +26,15 @@ struct Named {
 
 #[derive(Serialize, Deserialize)]
 enum Held {
-    Solid(usize),
+    Solid(usize, Option<Look>),
     Bodies(Option<Location>, Vec<Named>),
     Assembly(Vec<(Location, Named)>),
+}
+
+#[derive(Serialize, Deserialize)]
+struct Look {
+    name: String,
+    color: [f64; 3],
 }
 
 /// `parts` in the files `choices` name, as [`serve`] of this build takes it: a zip of a file for
@@ -68,9 +74,13 @@ pub fn request(
 
 fn named(product: &Product, solids: &mut Vec<Shape>) -> Named {
     let content = match &product.content {
-        Content::Part(solid) => {
+        Content::Part(solid, material) => {
             solids.push(solid.clone());
-            Held::Solid(solids.len() - 1)
+            let look = material.as_ref().map(|material| Look {
+                name: material.name.clone(),
+                color: material.color,
+            });
+            Held::Solid(solids.len() - 1, look)
         }
         Content::Bodies { placed, bodies } => Held::Bodies(
             *placed,
@@ -116,7 +126,10 @@ pub fn serve(request: &[u8]) -> Result<Vec<u8>, ExportError> {
 
 fn product(part: Named, solids: &[Shape]) -> Option<Product> {
     let content = match part.content {
-        Held::Solid(index) => Content::Part(solids.get(index)?.clone()),
+        Held::Solid(index, look) => {
+            let material = look.map(|Look { name, color }| Material { name, color });
+            Content::Part(solids.get(index)?.clone(), material)
+        }
         Held::Bodies(placed, bodies) => Content::Bodies {
             placed,
             bodies: bodies
