@@ -1002,6 +1002,45 @@ then `msg value:distance=<mm>` and `key Enter` scale the image about the first
 click. `dump` logs each image's corners and opacity and the calibration's
 points and measured distance.
 
+## Sessions
+
+Live sessions have no UI yet, only these messages. `CADARA_SESSIONS_HERE=1`
+keeps every connection within this device and the local network off, so two
+instances with a projects folder each can meet over a `cadara-signaling` on
+this device (`docs/signaling.md`). Set it in every debug session that doesn't
+test the network itself. The messages act on the project of the tab on
+screen, else on the shown project, `_` types a space in a name, and people
+and requests count from 0 as `dump` lists them.
+
+- `msg signaling:<address>` uses this signaling service
+  (`ws://127.0.0.1:8900`), without an address none, `msg
+  relay:<address>:<user>:<password>` a relay, and `msg localnetwork:on` or
+  `:off` the local network. They last until the app quits.
+- `msg invite:<name>` hosts a session of the project under this name of the
+  user, `msg replacecode` gives it a new code and `msg endsession` ends it.
+  `msg sessioncode:<path>` writes its code to a file. A code lets people in,
+  so the log never holds it.
+- `msg join:<code>:<name>` asks to join, `msg canceljoin` gives up. Once
+  admitted, the project shows as soon as all of it arrived.
+- `msg admit:<n>:<view|own|shared>` lets the n-th request in to view, with a
+  branch of its own or to edit shared branches, with `:same` after it as the
+  person with the same user id from before. `msg decline:<n>` declines it.
+- `msg access:<n>:<view|own|shared>` changes what the n-th person may do and
+  `msg removeguest:<n>` removes them.
+- `msg disconnect` ends the connection of a guest until `msg reconnect`,
+  which also takes a session back from another window that hosts it.
+
+`dump` logs a line for each service, request and person, how far a guest is
+and what this copy may write:
+
+```text
+debug dump session: hosting runs=true code=true elsewhere=false stored=true
+debug dump session: request 0 Robin code=HNC PG5
+debug dump session: person 0 Kim code=K4W 7TR access=own connected=true removed=false
+debug dump session: guest host=Alex arrived=true stage=In
+debug dump session: sync waiting=0 refused=0
+```
+
 ## Section, Measure and Export
 
 `msg section` (or key `v`) opens the Section Analysis panel on a new

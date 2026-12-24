@@ -60,9 +60,10 @@ as `#[wasm_bindgen_test]` in the browser.
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
-| `signaling` | The service that introduces two devices of a session to each other: its messages, its rules and the program `cadara-signaling` (`docs/signaling.md`), without a UI. Nothing in the app uses it yet |
-| `joining` | How a guest proves itself to the host of a session and comes back: the code, what both sides do, step by step, and all the cryptography in `proof`, without a network or a UI. Nothing in the app uses it yet |
-| `connection` | Connects the devices of a session: to signaling services, natively also to hosts on the local network, and directly to each other over `WebRTC`, without a UI. Natively on a thread of its own, on the web through the browser. Nothing in the app uses it yet |
+| `signaling` | The service that introduces two devices of a session to each other: its messages, its rules and the program `cadara-signaling` (`docs/signaling.md`), without a UI |
+| `joining` | How a guest proves itself to the host of a session and comes back: the code, what both sides do, step by step, and all the cryptography in `proof`, without a network or a UI |
+| `connection` | Connects the devices of a session: to signaling services, natively also to hosts on the local network, and directly to each other over `WebRTC`, without a UI. Natively on a thread of its own, on the web through the browser |
+| `session` | The live session of one project as its host or a guest runs it, over `connection` and `sync`, and the file each keeps of it in the project folder, without a UI |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):
@@ -78,6 +79,8 @@ flowchart TD
     cadara --> model-io
     cadara --> model-mesh
     cadara --> storage
+    cadara --> session
+    cadara --> sync
     cadara --> scene
     cadara --> modules
     cadara --> assembly-module
@@ -159,6 +162,11 @@ flowchart TD
     connection --> joining
     connection --> signaling
     connection --> sync
+    session --> connection
+    session --> joining
+    session --> project
+    session --> storage
+    session --> sync
     model-io --> modeling-module
     model-io --> occara
     model-io --> project
@@ -636,8 +644,7 @@ the file format.
   and its `Files` for each call, so the project stays the only owner of the
   log. The peer of a host holds the `Admission` and asks it about every entry
   of a guest before it hands it on, and a guest's gives its project what the
-  host lets it write. Nothing in the app calls it yet, only its tests, which
-  connect devices in memory.
+  host lets it write.
 - Connections (`crates/connection`): `Hosting` and `Visiting` hold a `Host`
   or a `Guest` of `joining` and do the steps these return: talk to signaling
   services (`Socket`), make and answer connections (`Connection`) and call
@@ -671,6 +678,23 @@ the file format.
   `Search` finds, a few at a time, stays with the first that proves it knows
   the code, and offers a code to at most five (`joining::MOST_HOSTS`), one of
   them kept for the service on the internet.
+- Sessions (`crates/session`): a `HostSession` and a `GuestSession` each hold
+  the `Peer` of one project and what connects it, and are pumped with the
+  project lent as a `Local`. They end no exchange over a change of the
+  network: a guest keeps its `Peer` through every reconnect and comes back
+  with its pass. What must outlive the app lies in `host.state` and
+  `join.state` in the project folder (`docs/specs/saved-format.md` section
+  14.16). `Device` holds what all sessions share, the network thread, the
+  settings and the search on the local network.
+  The app side is `crates/cadara/src/sessions.rs`. `App` pumps every session
+  after each message and once a second, right after the autosave: `Local`
+  says how much of the log is stored (`Autosave::stored`), and nothing is
+  passed on before it is. What arrives waits aside in the project and joins
+  the log through `arrivals.rs`, like what another window saved. A project
+  stays open without a tab while its session runs or it is connected. The
+  host's sessions go on when the app starts, a guest's when its project
+  opens. Before a session ends or a guest is removed, `take_rest` reads and
+  stores what they had already sent, so no change they saw as sent is lost.
 
 ### 3.2 Module system (`crates/module`)
 

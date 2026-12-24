@@ -611,8 +611,9 @@ and its step warns. The two bounds on one expression came with version 4 of
 both modules in the same way. No known project comes near.
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
-is reported and dropped, the project still opens), `waiting.entries` and
-`viewer.state` (section 14.16), `.library/state.json`
+is reported and dropped, the project still opens), `waiting.entries`,
+`viewer.state`, `host.state` and `join.state` (section 14.16),
+`.library/state.json`
 (section 9) and session and shared data, which are never saved.
 
 Making a change:
@@ -1406,14 +1407,34 @@ holds them (`Project::drop_refused`, `sync.md` section 8). The next save writes
 the shorter log whole. `waiting.entries` keeps the keys as `let_go`.
 
 A host's device keeps one more file, whom it admitted. The `project` crate
-makes and reads it (`Admission::to_bytes`), and where it lies comes with the
-sessions:
+makes and reads it (`Admission::to_bytes`), and it lies in `host.state`
+(below):
 
     {"version":1,"modules":{...},"uuid":"P","participants":{"<participant>":{"user":"U","name":"Alex","access":"Edit","removed":false,"replaced":false,"key":["<uuid>","<uuid>"]}}}
 
 It holds the key of every guest, so it is never sent, exported or copied to
 another project. Without it every guest has to ask again. One of a newer
 `version` or of another project is not read.
+
+Two more files in the project folder keep the session a project is in
+(crate `session`). They hold secrets in plain text, like the rest of the
+folder. No export and no `Save a copy` takes them, they are never sent, and
+nothing of them reaches the log:
+
+    host.state  {"version":1,"session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended"}
+
+- `host.state` lies with whom hosts: the state of `joining` with the code of
+  the session, the file of whom it admitted from above, and the request code
+  each was admitted with. It stays after the session ended, so a guest who
+  comes back later still hears so, and goes once nobody is left to hear it.
+- `join.state` lies with a guest: the service the session was joined over
+  (`null` on the local network), the pass that brings it back and, once it
+  doesn't come back any more, why.
+- Both are written whole at once, before what they say counts: nobody gets a
+  pass the host could forget. One that doesn't read is reported and kept as
+  it is. The project opens without its session, as `Edit` or as whatever
+  `viewer.state` says.
 
 A hostile peer can send entries that wait forever, so both lists are
 bounded, in memory and in the file:
