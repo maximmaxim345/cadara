@@ -136,10 +136,12 @@ fn block_from(min: (f64, f64), max: (f64, f64)) -> BuiltModel {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd.build()
@@ -360,20 +362,19 @@ fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 3.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let bottom = edge_at(&pin.build(), [0.5, 0.5, 0.0]);
     add(
         &mut pin,
         3,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![bottom]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.1, ChamferTarget::Edges(vec![bottom]))),
     );
     let pin = pin.build();
     for (model, radius, z, origin, out) in [

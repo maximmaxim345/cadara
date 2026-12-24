@@ -124,11 +124,7 @@ impl WalkState<'_> {
                 Err(e) => return self.fail(step, e),
             }
         }
-        let before = (
-            self.names.clone(),
-            self.body.clone(),
-            self.measured_volume.clone(),
-        );
+        let before = (self.names.clone(), self.body.clone());
         // Each solid only meets the tools of its own walls, so a screw and its nut stay apart.
         let mut left: Vec<&Wall> = walls.iter().collect();
         while let Some(first) = left.first().copied() {
@@ -136,7 +132,7 @@ impl WalkState<'_> {
                 .into_iter()
                 .partition(|wall| wall.solid.is_same(&first.solid));
             if let Err(e) = self.cut_threads(step, thread, &own) {
-                (self.names, self.body, self.measured_volume) = before;
+                (self.names, self.body) = before;
                 return self.fail(step, e);
             }
             left = others;
@@ -174,7 +170,7 @@ impl WalkState<'_> {
                     }
                 }
             }
-            let volume = tool.volume();
+            let volume = self.volume_of(&tool);
             let samples = cut.samples(wall, thread.left_handed);
             // The samples of every tool weigh in proportion to its volume.
             let total: f64 = samples.iter().map(|(_, weight)| weight).sum();

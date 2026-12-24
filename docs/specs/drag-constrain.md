@@ -9,8 +9,8 @@ dimensions that would over define the sketch.
 
 Builds on: `sketch.md` (constraint state machine, rule 16 and 17, glyphs,
 rulers and dimensions), `sketch-patterns.md` (copies are dependent solver
-points), the draft checkpoints of `saved-format.md` (one change per drag),
-and `refactor/sketch-tools` (phase 4, see section 9).
+points) and the draft checkpoints of `saved-format.md` (one change per
+drag).
 
 Input: "dragging into a snap should add the inferred constraint, and
 dragging away again should remove it without feeling clunky". Accepted:
@@ -32,7 +32,9 @@ what it snapped onto, never back), a held key or a dialog switch turns
 snapping off, a click on an automatic glyph offers Keep and Remove, and
 release stores only snaps held for 120 ms.
 
-## Today
+## Before this spec
+
+How drawing and dragging worked before, with the names of that time.
 
 - Drawing tools infer constraints in `sketch_mode.rs`: `draw_snap` snaps a
   click to a stored point, the origin or a line midpoint (10 px), then a
@@ -102,6 +104,12 @@ There is no snap without a constraint any more.
   within a curve's or an axis's snap zone of where its circle crosses it
   ends there, on it (Point on curve). Sketch axes and projected edges get
   no such Tangent.
+- No snap adds Collinear. The `Parallel` above already holds a line that
+  leaves the end of another straight on in line with it. To catch a line
+  that starts on the extension of one it doesn't touch, every line would
+  take clicks across the whole sketch with nothing drawn there to say why.
+  The suggestion bar offers Collinear for two selected lines in line
+  instead (`ux-core.md`).
 - The glyph names what is stored: Point on curve for a curve or axis,
   Coincident only for point on point. Hover computes the click's changes
   (`ToolOutput::inferred` names the inferred ones), its glyphs follow the
@@ -145,7 +153,8 @@ There is no snap without a constraint any more.
   Cmd, Esc and the one undo step work as for a point drag, each pulled end
   that can't follow the cursor gets a tether and the holding glyph shows at
   the end farthest back. A shift drag from a curve orbits. Projected edges,
-  pattern copies and fixed curves don't drag.
+  pattern copies and curves with a Fix don't drag. A line or arc with one
+  end fixed drags by the ends left.
 
 ## 2. Automatic and user constraints
 
@@ -353,8 +362,8 @@ pub fn solve_drag(
   solves again from pass 1's result without the pull, so every constraint
   holds exactly and P sits at the nearest reachable position. The status
   comes from pass 2: `None` only when the constraints contradict each other,
-  never because the cursor is out of reach. This replaces the freeze of
-  today's `drag_solve`.
+  never because the cursor is out of reach, so pulling against a constraint
+  slides the geometry along its freedom instead of freezing it.
 - `held` are the tentative constraints, `frozen` the points (and circles,
   for their radius) section 3 freezes. Points outside P's connected
   geometry at press time (shared points, constraints and pattern links) are
@@ -372,8 +381,22 @@ pub fn solve_drag(
   a point, a center or a midpoint first moves with it, so a line end on a
   rim rides along with the circle. A level that doesn't converge reports
   its attachments in `stuck`, and the drag breaks them.
-- No change in `sketch-solver`: `Drag` and fixed points exist, and
-  `analyze` and `determined` already ignore drags.
+- `Drag` and fixed points come from `sketch-solver`, and `analyze` and
+  `determined` ignore drags.
+- A drag keeps what its moves share (`DragSolver`): the group it solves as
+  a solver system, and the structure and factorization order of that
+  system (`sketch_solver::Plan`). It prepares them again when anything in
+  the sketch it solves differs, an edit by someone else included, or the
+  snaps held, the points frozen or the points pulled do, and keeps the four
+  it used last, so a snap tried and dropped costs no new preparation. Every
+  move still starts from the stored sketch and lands on the same bits as a
+  solve of its own, so what is kept never decides where a point goes.
+- A point its constraints pin keeps the first solve of a state (the snaps
+  held, how many constraints broke and whether the drag is free) for as
+  long as the state lasts. The constraints may allow another place for it,
+  such as the mirror image of a corner two lengths hold, and a far cursor
+  would pull the solve over to it. The second move in a state looks whether
+  they pin the point, so a drag starts without that check.
 
 Driven dimensions are left out of `translate` (section 6), so they never
 hold a drag.
@@ -443,8 +466,8 @@ defines a sketch keeps today's red marking and converts nothing.
   hold `automatic` constraints they didn't get by a snap.
 - Projected points and edges are fixed: they are snap targets
   (`Coincident` with a projected point, `PointOnEntity` on a projected edge)
-  and frozen targets by definition. A drag on a projected or fixed point
-  moves nothing, as today.
+  and frozen targets by definition. A drag on a projected point, or
+  on one a Fix holds itself or through its curve, moves nothing.
 - Model vertices and edges snap with automatic projection, like Fusion's
   "Auto project edges on reference": every named vertex and edge of the
   model shown (`BuiltModel::projectable`, `ModelSnaps`), projected onto
@@ -459,23 +482,22 @@ defines a sketch keeps today's red marking and converts nothing.
   projection (`SketchEntity::Projected`) in the same undo step, which then holds still like any
   projected geometry. A snap the drag lets go of stores nothing.
 
-## 9. What this needs from `refactor/sketch-tools`
+## 9. One inference for drawing and dragging
 
-That branch makes tools return the changes they would commit, makes hover
-draw exactly those, and lets drags reuse the inference. Drag-constrain
-needs, from it or added here if it lands without them:
+Drawing tools and drags run the same inference (`viewport/inference.rs`),
+and hover draws exactly the changes the click or release would commit:
 
-1. One inference function for drawing and dragging that returns the snapped
-   position and the full `SketchConstraint`s, not only `ConstraintKind`
-   hints, against a subject that is either a point the tool will
-   materialize or an existing point (P).
-2. Excluded geometry as an input (P, its entities, its pattern relatives).
-3. The `classify_addition` filter inside the inference, so hover never
-   shows a constraint the click or release won't add. Drawing needs it too:
-   today a drawn line can pick up an inferred constraint that over defines
-   the sketch.
-4. Tool output that tells inferred constraints from shape constraints, so
-   `SetAutomatic` is added in one place for drawing and dragging.
+1. `infer` returns the snapped position and the full `SketchConstraint`s,
+   against a subject that is either a point the tool will add or an
+   existing point (P).
+2. Excluded geometry is an input. P, the entities using it and their
+   pattern relatives are never targets.
+3. Only constraints that take freedom from the sketch are inferred, so
+   hover never shows a constraint the click or release won't add, and a
+   drawn line never picks up one that over defines the sketch.
+4. `ToolOutput::inferred` tells inferred constraints from shape
+   constraints, so they are marked automatic (section 2) the same way for
+   drawing and dragging.
 
 ## 10. Debug driver
 
@@ -550,36 +572,14 @@ Each step in its own command file with a short sleep, coordinates from a
 
 ## Scenario tests
 
-`crates/cadara/tests/drag_scenarios/` runs the 28 drag scenarios (`s01` to
-`s25`, `x01` to `x03`) through the Part workspace without a window: each
+`crates/cadara/tests/drag_scenarios/` runs the 29 drag scenarios (`s01` to
+`s25`, `x01` to `x04`) through the Part workspace without a window: each
 draws its sketch with the tools and drags with the Select tool like a hand on
 a touchpad, on a clock the test steps, and checks what is stored, what moved,
 Undo and Esc. `crates/modeling-workspace/tests/point_drag.rs` checks the drag
 rules on `PointDrag` alone. The scenarios need the debug driver, so a
 `--release` run without the `debug-driver` feature builds them empty and
 reports 0 tests.
-
-## Branch cut
-
-- `feat/driven-dimensions` (S, `modeling-module`, `cadara`), needs nothing
-  new and can start right away: `Sketch::driven` and `SetDriven`, `translate`
-  and the classifiers skipping driven ids, creation on ruler conversion,
-  the parenthesized display, making one driving again, `dump`, tests in
-  `modeling-module/tests/` (a driven dimension takes no freedom, follows the
-  geometry, never conflicts).
-- `refactor/sketch-tools` (built, `ToolOutput::inferred`) with section 9.
-- `feat/drag-constrain` (M, after both), commits in order:
-  1. `feat(modeling-module)`: `Sketch::automatic` and `SetAutomatic`, pruned
-     on delete.
-  2. `feat(modeling-module)`: `solve_drag`, two passes with held and frozen
-     geometry, with tests (out of reach slides, a held snap stays on a
-     frozen target, contradictions still fail).
-  3. `feat(modeling-workspace)`: inferred constraints marked automatic
-     when drawing.
-  4. `feat(modeling-workspace,cadara)`: drag inference, tentative snaps,
-     breaking and hysteresis, the tether, Esc cancel.
-  5. `feat(cadara)`: keeping an automatic constraint, automatic glyphs.
-  6. `docs`: `CLAUDE.md`, `debug-driver.md`, `dump` fields.
 
 ## Decided questions
 

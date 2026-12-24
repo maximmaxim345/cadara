@@ -53,10 +53,12 @@ pub fn extrude(pd: &mut PersistentData, id: u128, sketch: Sketch, depth: f64, mo
             sketch_id: Uuid::from_u128(id - 100),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }

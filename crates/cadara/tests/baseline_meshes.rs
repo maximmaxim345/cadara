@@ -18,6 +18,7 @@
 //! triangle it belongs to that is higher than the view's deflection.
 
 mod common;
+use common::{baseline_path, open_baseline};
 
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
@@ -27,23 +28,7 @@ use modeling_module::persistent_data::Derive;
 use modeling_module::VIEW_DEFLECTION;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
-use storage::files::{deserialize_project, unarchive_project};
-
-fn path(file: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/baselines")
-        .join(file)
-}
-
-fn open(file: &str) -> Arc<project::ProjectView> {
-    let bytes = std::fs::read(path(file)).expect("the baseline is readable");
-    let archive = unarchive_project(&bytes).expect("the baseline unarchives");
-    let reg = modules::registry();
-    let project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
-    Arc::new(project.create_view(&reg).expect("the baseline replays"))
-}
 
 /// A short key of `value` that stays the same on every platform and toolchain.
 fn key(value: &impl serde::Serialize) -> String {
@@ -480,7 +465,7 @@ fn assert_sent_unchanged(name: &str, mesh: &RichMesh) {
 }
 
 fn record_of(file: &str, assemblies_only: bool) -> (Value, Value) {
-    let view = open(file);
+    let view = open_baseline(file);
     let cache = ModelCache::new(modules::kinds());
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
@@ -575,11 +560,12 @@ fn check(name: &str) {
     if common::recording() {
         let mut text = String::new();
         written(&rounded(now.clone()), &mut text);
-        std::fs::write(path(&record), text + "\n").expect("the record is writable");
+        std::fs::write(baseline_path(&record), text + "\n").expect("the record is writable");
         common::written(&record);
     }
     let recorded: Value = serde_json::from_slice(
-        &std::fs::read(path(&record)).expect("the record exists, CADARA_RECORD=1 writes it"),
+        &std::fs::read(baseline_path(&record))
+            .expect("the record exists, CADARA_RECORD=1 writes it"),
     )
     .expect("the record is JSON");
     let mut out = Vec::new();
@@ -604,7 +590,7 @@ macro_rules! baselines {
 
         #[test]
         fn every_baseline_mesh_is_recorded() {
-            let mut missing: Vec<String> = std::fs::read_dir(path(""))
+            let mut missing: Vec<String> = std::fs::read_dir(baseline_path(""))
                 .expect("the baselines are listed")
                 .map(|entry| entry.expect("the baselines are listed").path())
                 .filter(|file| file.extension().is_some_and(|e| e == "cadara"))
@@ -618,19 +604,36 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
+    body_materials: "body-materials",
     coil: "coil",
+    datum_axes: "datum-axes",
+    draft: "draft",
+    taper: "taper",
+    datum_planes: "datum-planes",
+    delete_face: "delete-face",
+    copies_of_copies: "copies-of-copies",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    exploded_views: "exploded-views",
     four_bar: "four-bar",
+    four_bar_together: "four-bar-together",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    materials: "materials",
+    named_views: "named-views",
+    offset_face: "offset-face",
+    thicken: "thicken",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
+    settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
+    shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
@@ -638,5 +641,6 @@ baselines! {
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+    rib: "rib",
     thread: "thread",
 }
