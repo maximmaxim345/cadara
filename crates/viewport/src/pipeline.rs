@@ -404,6 +404,8 @@ pub struct ViewportPipelineState {
     pipeline_cache: ViewportCache,
     /// Runs the work of background outputs of the scene graph, which otherwise runs where it computes.
     pub spawner: Option<Arc<dyn Spawn>>,
+    /// Whether background outputs were pending when an event last ran, which the app knows of.
+    told_pending: bool,
     /// The caches of the host chain, while the pipeline has one.
     host: Option<Box<Self>>,
     /// What the host handed over for the last frame, which events see too.
@@ -441,8 +443,19 @@ impl ViewportPipelineState {
     /// Panics when the cache mutex is poisoned.
     #[must_use]
     pub fn pending(&self) -> bool {
-        self.scenegraph_cache.cache.lock().unwrap().pending()
-            || self.host.as_ref().is_some_and(|host| host.pending())
+        self.pending_since().is_some()
+    }
+
+    /// When the longest running of the background outputs still being computed started, `None`
+    /// while none is.
+    ///
+    /// # Panics
+    /// Panics when the cache mutex is poisoned.
+    #[must_use]
+    pub fn pending_since(&self) -> Option<iced::time::Instant> {
+        let own = self.scenegraph_cache.cache.lock().unwrap().pending_since();
+        let host = self.host.as_ref().and_then(|host| host.pending_since());
+        own.into_iter().chain(host).min()
     }
 
     /// The version of the project view the scene graph last computed with.
@@ -652,7 +665,7 @@ fn initialize_access_tracking(
 fn update_cache_metadata(
     metadata: &mut CacheMetadata,
     access_recorders: &AccessRecorders,
-    graph: &ComputeGraph,
+    active_nodes: &HashSet<&str>,
 ) {
     let access_recorders = std::mem::take(&mut *(access_recorders.lock().unwrap()));
     // Freeze and collect all access recorder data.
@@ -661,13 +674,9 @@ fn update_cache_metadata(
         .map(|(node_name, (recorder, version))| (node_name, (recorder.freeze(), version)))
         .collect();
 
-    // Drop metadata for nodes no longer in the graph. One this computation did not reach still
-    // has its output in the cache, which needs what the node read.
-    let in_graph: HashSet<&str> = graph
-        .iter_nodes()
-        .map(|node| node.handle().node_name.as_str())
-        .collect();
-    metadata.retain(|node_name, _| in_graph.contains(node_name.as_str()));
+    // An update and a render each compute only some nodes, so a node left out keeps its metadata
+    // until it leaves the graph.
+    metadata.retain(|node_name, _| active_nodes.contains(node_name.as_str()));
 
     // Update metadata for nodes that already existed.
     for (node_name, (existing_validator, existing_version)) in metadata.iter_mut() {
@@ -682,6 +691,13 @@ fn update_cache_metadata(
     for (node_name, data) in access_data {
         metadata.insert(node_name, data);
     }
+}
+
+fn node_names(graph: &ComputeGraph) -> HashSet<&str> {
+    graph
+        .iter_nodes()
+        .map(|node| node.handle().node_name.as_str())
+        .collect()
 }
 
 impl ViewportPipeline {
@@ -954,7 +970,11 @@ impl ViewportPipeline {
         drop(ctx);
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
-        update_cache_metadata(&mut cache_metadata, &access_recorders, &scene.graph);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&scene.graph),
+        );
         state.scenegraph_cache.metadata = Some(cache_metadata);
         Ok(backdrop_of(result?))
     }
@@ -1049,7 +1069,11 @@ impl ViewportPipeline {
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
 
-        update_cache_metadata(&mut cache_metadata, &access_recorders, &self.graph);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&self.graph),
+        );
 
         cache.metadata = Some(cache_metadata);
 
@@ -1123,7 +1147,11 @@ impl ViewportPipeline {
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
 
-        update_cache_metadata(&mut cache_metadata, &access_recorders, &scene.graph);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&scene.graph),
+        );
 
         state.scenegraph_cache.metadata = Some(cache_metadata);
         let result = result?;
@@ -1133,7 +1161,9 @@ impl ViewportPipeline {
             state.snapshot = None;
         }
         state.state = Some(result);
-        Ok(changed)
+        let pending = state.pending();
+        let told_pending = std::mem::replace(&mut state.told_pending, pending);
+        Ok(changed || pending != told_pending)
     }
 
     pub(crate) fn compute_primitive(
@@ -1205,7 +1235,11 @@ impl ViewportPipeline {
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
 
-        update_cache_metadata(&mut cache_metadata, &access_recorders, &scene.graph);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&scene.graph),
+        );
 
         state.scenegraph_cache.metadata = Some(cache_metadata);
 

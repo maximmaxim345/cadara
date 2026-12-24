@@ -272,3 +272,36 @@ fn a_host_output_still_computing_keeps_its_last_value_and_counts_as_pending() {
     assert_eq!(frames.last(), Some(8));
     assert!(!viewport.state.pending());
 }
+
+#[test]
+fn events_tell_once_that_the_view_begins_and_ends_waiting() {
+    let (mut viewport, _) = front();
+    let held = Arc::new(Held::default());
+    viewport.state.set_spawner(held.clone());
+    viewport.pipeline.set_host(Some(host(7)));
+    let tells = |viewport: &Viewport| {
+        viewport.compute_primitive().unwrap();
+        viewport.update_at(
+            &iced::Event::Mouse(iced::mouse::Event::CursorLeft),
+            iced::Rectangle::with_size(iced::Size::new(800.0, 600.0)),
+            iced::mouse::Cursor::Unavailable,
+            iced::time::Instant::now(),
+        )
+    };
+    assert!(tells(&viewport), "the first event creates the state");
+    assert!(!tells(&viewport));
+    assert_eq!(viewport.state.pending_since(), None);
+
+    viewport.pipeline.set_host(Some(host(8)));
+    let before = iced::time::Instant::now();
+    assert!(tells(&viewport), "the view begins to wait");
+    let since = viewport.state.pending_since().expect("the view waits");
+    assert!(since >= before);
+    assert!(!tells(&viewport));
+    assert_eq!(viewport.state.pending_since(), Some(since));
+
+    held.run();
+    assert!(tells(&viewport), "the new value and the end of the wait");
+    assert_eq!(viewport.state.pending_since(), None);
+    assert!(!tells(&viewport));
+}

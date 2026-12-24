@@ -43,15 +43,15 @@ fn chamfered_cube() -> PersistentData {
     add(
         &mut pd,
         CHAMFER,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![TopoRef {
+        ModelingOperation::Chamfer(Chamfer::new(
+            0.1,
+            ChamferTarget::Edges(vec![TopoRef {
                 name: spine,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     pd
 }
@@ -136,10 +136,12 @@ fn only_a_new_extrude_leaves_a_suppressed_body_out_of_its_mode() {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: -0.5 },
             picked_mode: None,
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     suppress(&mut pd, EXTRUDE, true);
