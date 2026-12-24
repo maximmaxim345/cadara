@@ -1,13 +1,14 @@
 # Thread
 
-Status: built after 0.1. The button in Hole that opens this step is planned.
+Status: built after 0.1.
 
 Scope: the Thread step of a Part. It cuts a real metric screw thread
 into the side of a rod or the wall of a hole, so a printed screw turns
 into a printed nut, or raises the thread of a jar lid on a neck and in
 its lid. A threaded Hole (`hole.md`) only marks its walls and stays the
-normal case for a metal screw, since a mark costs nothing to build. A
-marked wall that gets a Thread shows the real one instead of the mark.
+normal case for a metal screw, since a mark costs nothing to build. Make
+printable in its dialog turns the mark into a real thread, and a marked
+wall that gets a Thread shows the real one instead of the mark.
 
 Builds on: the size table of `hole.md`, the step dialogs (`steps.md`), the
 selection seeding (`picking.md`), face names (`naming.md`) and the checked
@@ -78,6 +79,64 @@ boolean of `coil.md`.
    a thread that removes little is easier to read
    this way than under the material taken away. It stays on while Faces
    picks, and clicks land on the walls as they were before the thread.
+
+## From a hole
+
+`Make printable` stands under Threaded in the dialog of a threaded hole. It
+accepts the hole and opens a new Thread with the wall of every bore the
+step drilled, their copies in later patterns included, and with the size of
+the hole. It is greyed while the hole can't be accepted, and while the tree
+is rolled back to before the hole, since the thread would go before it. The
+line under it then says "The tree is rolled back to before this hole. Roll to
+end first."
+
+- A wall the edge of the part cuts open takes no real thread, so it is left
+  out while the hole has others. So is the outside of the tube a Shell leaves
+  around the hole.
+- The hole and the thread stay two steps with an undo step each. Cancel in
+  the Thread dialog keeps the hole.
+- Once a Thread cuts one of the walls the button reads `Edit printable
+  thread` and opens that step. A suppressed Thread doesn't count.
+- The Thread never follows the hole on its own. A hole whose size differs from
+  its Thread, or with a wall the Thread doesn't cut, like one more place or
+  copy, says so under the button: "The printable thread is still M10 and
+  leaves out a hole. Edit it to match." `Edit printable thread` then opens the
+  step with the size and the walls of the hole filled in as one edit, which
+  Undo and Cancel take back. A custom size and a jar lid stay as they are.
+- While the hole still builds the Thread dialog is already open. The walls
+  come once the hole is there, unless a face was picked by then or the build
+  was stopped. A hole that
+  left no wall says "The hole left no wall to thread. Pick a round face."
+
+## A click on a thread
+
+A thread has hundreds of faces, and nobody means one of them. So a click on
+its crests, flanks, groove or tapered ends picks the whole thread, which
+hovers and lights as one, and its edges don't pick on their own. The 45 degree
+step to a shank belongs to it. The shank itself and the flat steps at its ends
+stay faces of their own.
+
+- The pick stands for the wall the thread was cut into, so it gives the axis
+  of the rod or hole to an Axis field or a joint, and it survives a change
+  of the thread.
+- Two threads on one wall pick apart, each with the strips of the wall between
+  its own turns. A thread that a later cut leaves on two pieces is one pick on
+  each piece.
+- The suggestion bar names it, like "Thread M10 x 1.5" or "Jar lid, 4 mm
+  pitch", and offers `Edit thread` and Measure. A double click opens the
+  Thread step too, also on the copy of a pattern.
+- A click just beside a thread takes it like it takes a near edge, and the
+  pick list (`picking.md`) offers the face behind it. In a field that takes
+  faces alone that click takes the face behind it.
+- A joint first takes the rim of the face under the cursor, like the lead-in at
+  the end of a bolt (`joint-snaps.md`), else the axis of the thread.
+- A box takes a thread as one pick.
+- A Pattern opened with a thread selected repeats both the step that made
+  its wall and the Thread step.
+- A field that picks features still takes the step of the face clicked: the
+  crest gives the rod or hole, the groove the thread. Fillet and Chamfer take
+  the single edges and say why they can't round them. The faces a sketch
+  projects are single ones as well.
 
 ## Lines in the dialog
 
@@ -272,3 +331,7 @@ thread on one piece leaves what sits on the other alone.
   turned into each other along the thread.
 - `crates/replay-check/tests/thread_fit.rs`: the same fit in the browser
   build.
+- `crates/model-mesh/tests/thread_lines.rs`: which faces and edges a click
+  takes together.
+- `crates/cadara/tests/make_printable.rs` and `hole_sizes.rs`: the way from a
+  hole to its thread, also while the hole still builds.

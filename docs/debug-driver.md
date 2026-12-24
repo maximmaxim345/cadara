@@ -577,7 +577,8 @@ options (`toface` then picks its End face), `msg flip` presses its Flip,
 `msg field:references` its edges and `msg field:endface` the face it drills
 to. `msg hsize:<m5|...|custom>` picks its Size, `msg hsize:list` opens or
 closes the list of sizes, and `msg hfit:<close|normal|loose|tap>` sets its
-Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
+Fit, `msg hthread:<on|off>` its Threaded and `msg hprint` presses its
+Make printable. `dump` logs the first two
 (`debug dump size: M5 Normal`, `custom`) and the thread
 (`debug dump thread: M5 x 0.8`, `none`). Its numbers type by label, such as
 `msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
@@ -677,7 +678,9 @@ mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:
 `msg renamecommit` rename it, and `msg treekey:<up|down|enter|f2|delete|h>`
 sends a tree key. `msg delete` deletes the selected row. `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
-and `dump` lists the suppressed steps. `msg title_menu`
+and `dump` lists the suppressed steps. `msg rollback:<n>` drags the bar
+of the tree under the first `n` steps (0 is the top, a number past the last
+rolls to the end). `msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and
 `msg doccommit` rename the document (`msg docname:Desk lamp`). `msg part:<n>`, `msg parthide:<n>`,
 `msg partrename:<n>` and `msg partmenu:<n>` select, hide or show, rename, or

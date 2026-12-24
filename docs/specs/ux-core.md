@@ -538,6 +538,7 @@ constraints) have their own checks.
 | An origin plane | Sketch on it, Datum |
 | One flat face | Extrude, Sketch on face, Shell with this face open, Measure |
 | Several flat faces | Extrude, Shell with these faces open, Measure (two faces) |
+| A thread (`thread.md`) | Edit thread, Measure |
 | A curved face | Thread (a round one), Fillet its edges, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |

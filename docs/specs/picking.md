@@ -31,6 +31,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
   click on another piece adds it. Hover lights only the piece under the
   cursor too.
+- All faces and edges of a real thread pick as one, standing for the wall it
+  was cut into (`thread.md`, A click on a thread).
 - Outside sketch mode, regions and curves of visible sketches are pickable
   too, a curve within 5 px wins over the region it bounds, and the nearest
   one under the cursor wins over a face it is not behind.
