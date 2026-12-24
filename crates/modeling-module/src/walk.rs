@@ -23,6 +23,7 @@ use std::rc::Rc;
 use uuid::Uuid;
 
 mod cache;
+mod chain_ends;
 mod coil;
 mod combine;
 mod crossing;

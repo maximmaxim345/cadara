@@ -1051,7 +1051,7 @@ impl PartWorkspace {
         self.number_field(
             cx,
             Field::Step(number),
-            number.label(),
+            number.field_label(operation),
             text,
             Some(Message::Number(crate::numbers::NumberMessage::Submit)),
             Some(crate::value_box::step_field_id(number)),

@@ -1,145 +1,18 @@
 //! Fillets of several sets of edges, each with its own radius.
 
-use modeling_module::expression::{Expression, Parameter, Units};
-use modeling_module::number::{Input, Number};
-use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget, RadiusSet};
-use modeling_module::operation::sketch::{Plane, SketchPlane};
-use modeling_module::operation::{extrude::Extrude, extrude::ExtrudeExtent};
-use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
-use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::expression::Parameter;
+use modeling_module::number::Number;
+use modeling_module::operation::fillet::{Fillet, FilletChange, RadiusSet};
+use modeling_module::operation::{ModelingOperation, Operation};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
 use modeling_module::step_error::{FilletError, InputError, PickedEdge, WalkError};
-use modeling_module::topo::name::{RefSelector, TopoRef};
-use modeling_module::topo::registry::NameRegistry;
+use modeling_module::topo::name::TopoRef;
 use module::DataSection;
 use occara::shape::Shape;
-use std::f64::consts::PI;
 use uuid::Uuid;
-use web_time::Instant;
 
 mod common;
-use common::{add, rect_sketch, Stopped};
-
-const FILLET: u128 = 9;
-
-/// Where the middles of some edges of [`cube`] lie.
-const FRONT: [f64; 3] = [5.0, 0.0, 10.0];
-const BACK: [f64; 3] = [5.0, 10.0, 10.0];
-const LEFT: [f64; 3] = [0.0, 5.0, 10.0];
-const UPRIGHT: [f64; 3] = [0.0, 0.0, 5.0];
-const BELOW: [f64; 3] = [5.0, 0.0, 0.0];
-
-/// A cube 10 wide standing on XY with its corner at the origin.
-fn cube() -> PersistentData {
-    let mut pd = PersistentData::default();
-    add(
-        &mut pd,
-        1,
-        ModelingOperation::Sketch(rect_sketch(
-            SketchPlane::World(Plane::XY),
-            100,
-            (0.0, 0.0),
-            (10.0, 10.0),
-        )),
-    );
-    add(
-        &mut pd,
-        2,
-        ModelingOperation::Extrude(Extrude {
-            sketch_id: Uuid::from_u128(1),
-            extent: ExtrudeExtent::Blind { depth: 10.0 },
-            ..Extrude::default()
-        }),
-    );
-    pd
-}
-
-/// The cube with the upright edge at (10, 10) rounded, so its top rim there is one chain of tangent edges.
-fn rounded_cube() -> PersistentData {
-    let mut pd = cube();
-    let corner = edge_at(&pd, [10.0, 10.0, 5.0]);
-    add(
-        &mut pd,
-        3,
-        ModelingOperation::Fillet(Fillet::new(4.0, FilletTarget::Edges(vec![corner]))),
-    );
-    pd
-}
-
-/// The rim's two straight edges and the arc between them.
-const RIM: [[f64; 3]; 2] = [[3.0, 10.0, 10.0], [10.0, 3.0, 10.0]];
-
-fn edge_at(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
-    let built = pd.build();
-    let edge = built
-        .shape
-        .edges()
-        .map(|e| Shape::from_edge(&e))
-        .find(|s| {
-            let c = NameRegistry::fingerprint(s).centroid;
-            (0..3).all(|i| (c[i] - at[i]).abs() < 1e-6)
-        })
-        .expect("the model has an edge there");
-    TopoRef {
-        name: built.names.name_of(&edge).expect("named").clone(),
-        selector: RefSelector::Single,
-        fingerprint: NameRegistry::fingerprint(&edge),
-        adjacency: vec![],
-    }
-}
-
-const fn set_id(place: usize) -> Uuid {
-    Uuid::from_u128(1000 + place as u128)
-}
-
-/// A fillet with one set per entry of `sets`: its radius and the middles of its edges in `pd`.
-fn fillet(pd: &PersistentData, sets: &[(f64, &[[f64; 3]])]) -> Fillet {
-    let picked =
-        |edges: &[[f64; 3]]| -> Vec<TopoRef> { edges.iter().map(|&at| edge_at(pd, at)).collect() };
-    let mut fillet = Fillet::new(sets[0].0, FilletTarget::Edges(picked(sets[0].1)));
-    fillet.more_sets = sets
-        .iter()
-        .enumerate()
-        .skip(1)
-        .map(|(place, (radius, edges))| RadiusSet {
-            id: set_id(place),
-            radius: *radius,
-            edges: picked(edges),
-        })
-        .collect();
-    fillet
-}
-
-fn with(pd: &PersistentData, fillet: Fillet) -> PersistentData {
-    let mut pd = pd.clone();
-    add(&mut pd, FILLET, ModelingOperation::Fillet(fillet));
-    pd
-}
-
-fn error_of(pd: &PersistentData, fillet: Fillet) -> WalkError {
-    let built = with(pd, fillet).build_with(&Stopped(Instant::now()));
-    let [error] = built.errors.as_slice() else {
-        panic!("{:?}", built.errors);
-    };
-    error.error.clone()
-}
-
-fn volume(built: &BuiltModel) -> f64 {
-    assert_eq!(built.errors, []);
-    built.shape.volume()
-}
-
-/// What rounding `length` of a square edge with `radius` takes off.
-fn rounded_off(length: f64, radius: f64) -> f64 {
-    length * radius * radius * (1.0 - PI / 4.0)
-}
-
-fn edit(change: FilletChange) -> ModelingTransaction {
-    ModelingTransaction::Edit {
-        step_id: Uuid::from_u128(FILLET),
-        change: ModelingChange::Fillet(change),
-    }
-}
+use common::fillets::*;
 
 fn messages(built: &BuiltModel) -> Vec<&str> {
     built.warnings.iter().map(|w| w.message.as_str()).collect()
@@ -344,6 +217,7 @@ fn editing_a_fillet_into_another_replays_as_that_fillet() {
         id: Uuid::from_u128(5),
         radius: 0.5,
         edges: vec![],
+        end: None,
     });
     let mut edited = from.clone();
     for change in from.changes_to(&to) {
@@ -371,15 +245,6 @@ fn removing_one_set_after_another_removes_both() {
     assert!(!remove(2).supersedes(&remove(1)));
 }
 
-fn typed(pd: &mut PersistentData, set: usize, text: &str) {
-    pd.apply(ModelingTransaction::SetExpression {
-        step_id: Uuid::from_u128(FILLET),
-        input: Input::Number(Number::RadiusOf(set_id(set))),
-        expression: Some(Expression::new(text, Units::default())),
-        settled: None,
-    });
-}
-
 #[test]
 fn the_radius_of_a_set_reads_parameters() {
     let pd = cube();
@@ -388,7 +253,7 @@ fn the_radius_of_a_set_reads_parameters() {
     driven.apply(ModelingTransaction::SetParameter(Parameter::new(
         "r", "2 mm",
     )));
-    typed(&mut driven, 1, "r + 1 mm");
+    typed(&mut driven, Number::RadiusOf(set_id(1)), "r + 1 mm");
     let three = volume(&with(&pd, sets(3.0)).build());
     assert!((volume(&driven.build()) - three).abs() < 1e-9);
 }
@@ -397,7 +262,7 @@ fn the_radius_of_a_set_reads_parameters() {
 fn a_radius_that_does_not_evaluate_is_named_by_its_set() {
     let pd = cube();
     let mut pd = with(&pd, fillet(&pd, &[(1.0, &[FRONT]), (2.0, &[BACK])]));
-    typed(&mut pd, 1, "missing");
+    typed(&mut pd, Number::RadiusOf(set_id(1)), "missing");
     let errors = pd.build().errors;
     let [error] = errors.as_slice() else {
         panic!("{errors:?}");
@@ -421,7 +286,7 @@ fn removing_a_set_drops_what_its_radius_was_typed_as() {
     pd.apply(ModelingTransaction::SetParameter(Parameter::new(
         "r", "2 mm",
     )));
-    typed(&mut pd, 1, "r");
+    typed(&mut pd, Number::RadiusOf(set_id(1)), "r");
     pd.apply(edit(FilletChange::RemoveSet(set_id(1))));
     let step = pd.steps().last().expect("the fillet was added");
     assert_eq!(step.expressions, []);
@@ -442,24 +307,7 @@ fn a_previewed_fillet_has_a_handle_for_the_radius_of_every_set() {
         &pd,
         &[(1.0, &[FRONT]), (2.0, &[BACK]), (3.0, &[UPRIGHT])],
     ));
-    let built = pd.build_session(&SessionData {
-        draft: Some(Draft {
-            item: Step {
-                id: Uuid::from_u128(FILLET),
-                name: String::new(),
-                operation,
-                part_number: None,
-                expressions: vec![],
-                suppressed: false,
-            },
-            origin: DraftOrigin::New(None),
-            preview: true,
-            history: vec![],
-            redo: vec![],
-        }),
-        ..SessionData::default()
-    });
-    let preview = built.preview.expect("the session previews its draft");
+    let preview = previewed(&pd, operation);
     assert!(preview.handle.is_some());
     let numbers: Vec<Number> = preview.number_handles.iter().map(|(n, _)| *n).collect();
     assert_eq!(

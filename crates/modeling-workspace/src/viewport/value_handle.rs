@@ -152,7 +152,7 @@ pub struct ValueDragged {
 }
 
 /// The handle of the drafted `step` on `wanted` where the walk placed one, else on its first number.
-/// The radius of a fillet's further set has no other to stand in for it.
+/// The radii of a fillet beyond the first have no other to stand in for them.
 #[must_use]
 pub fn value_handle(
     step: Uuid,
@@ -168,7 +168,9 @@ pub fn value_handle(
     });
     let (number, anchor) = match placed {
         Some(placed) => placed,
-        None if matches!(wanted, Some(Number::RadiusOf(_))) => return None,
+        None if wanted.is_some_and(|n| n != Number::Radius && n.fillet_set().is_some()) => {
+            return None;
+        }
         None => (Number::of(operation).first().copied()?, preview.handle?),
     };
     let value = number.get(operation)?;

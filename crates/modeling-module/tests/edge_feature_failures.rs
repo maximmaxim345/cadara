@@ -4,7 +4,7 @@
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::fillet::{Fillet, FilletTarget, RadiusSet};
+use modeling_module::operation::fillet::{EndRadius, Fillet, FilletTarget, RadiusSet};
 use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
@@ -17,6 +17,7 @@ use modeling_module::step_error::{
     ChamferError, Corner, FilletError, Length, PickedEdge, WalkError,
 };
 use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::registry::NameRegistry;
 use occara::shape::{CurveType, Shape};
 use std::cell::Cell;
 use uuid::Uuid;
@@ -226,6 +227,28 @@ fn pillar_top(pd: &PersistentData) -> TopoRef {
     .expect("the pillar has a top arc")
 }
 
+/// The edges that end where the top arc of the pillar does: the disc's rim and the two hollow edges.
+fn meeting_pillar_top(pd: &PersistentData) -> Vec<TopoRef> {
+    let top = pillar_top(pd);
+    let ends: Vec<Shape> = pd
+        .build()
+        .names
+        .resolve_single(&top)
+        .expect("the pillar has a top arc")
+        .vertices()
+        .map(|v| Shape::from_vertex(&v))
+        .collect();
+    let mut edges = edges_where(pd, |e| {
+        let place = |v: &Shape| NameRegistry::fingerprint(v);
+        Shape::from_edge(e).vertices().any(|v| {
+            let at = place(&Shape::from_vertex(&v));
+            ends.iter().any(|end| place(end).matches(&at))
+        })
+    });
+    edges.retain(|e| e.name != top.name);
+    edges
+}
+
 /// The edges where the pillar meets the disc, which run up to the corners of its top arc.
 fn pillar_corners(pd: &PersistentData) -> Vec<TopoRef> {
     edges_where(pd, |e| {
@@ -245,11 +268,48 @@ fn a_fillet_ending_at_a_corner_it_cannot_round_says_to_pick_the_edges_there() {
         [WalkError::Fillet(FilletError::Corner(Corner {
             edge: PickedEdge(Some(0)),
             on_chain: false,
+            radius: None,
         }))]
     );
     let mut edges = vec![pillar_top(&pd)];
     edges.extend(pillar_corners(&pd));
     assert_eq!(probe_errors(pd, fillet(edges, 1.0)), []);
+}
+
+#[test]
+fn a_changing_fillet_ending_at_a_corner_it_cannot_round_names_a_radius_for_the_edges_there() {
+    let pd = disc_with_pillar();
+    let top = pillar_top(&pd);
+    let ends = pd
+        .build()
+        .radius_ends(std::slice::from_ref(&top))
+        .expect("the arc has two ends");
+    for start in ends {
+        let mut changing = Fillet::new(4.0, FilletTarget::Edges(vec![top.clone()]));
+        changing.end = Some(Box::new(EndRadius { radius: 6.0, start }));
+        let errors = probe_errors(pd.clone(), ModelingOperation::Fillet(changing.clone()));
+        let [error @ WalkError::Fillet(FilletError::Corner(Corner {
+            radius: Some(radius),
+            ..
+        }))] = errors.as_slice()
+        else {
+            panic!("{errors:?}");
+        };
+        assert_eq!(
+            error.to_string(),
+            format!("The fillet can't end at the corner where Edge 1 meets other edges. Use Add another radius to round the edges that meet it there too. A radius of {radius} builds.")
+        );
+        changing.more_sets = vec![RadiusSet {
+            id: Uuid::from_u128(1000),
+            radius: radius.to_mm(),
+            edges: meeting_pillar_top(&pd),
+            end: None,
+        }];
+        assert_eq!(
+            probe_errors(pd.clone(), ModelingOperation::Fillet(changing)),
+            []
+        );
+    }
 }
 
 /// The disc with a boss of radius 45 on it and a pillar out of its rim like the other one, but with a flat outer side,
@@ -316,6 +376,7 @@ fn a_corner_at_the_end_of_a_chain_names_the_set_rounding_it() {
         id: Uuid::from_u128(1000),
         radius: 1.0,
         edges: vec![edge_at(&pd, [0.0, 117.0, 51.0])],
+        end: None,
     }];
     assert_eq!(
         probe_errors(pd.clone(), ModelingOperation::Fillet(fillet)),
@@ -324,6 +385,7 @@ fn a_corner_at_the_end_of_a_chain_names_the_set_rounding_it() {
             error: FilletError::Corner(Corner {
                 edge: PickedEdge(Some(0)),
                 on_chain: true,
+                radius: None,
             }),
         }]
     );
@@ -339,6 +401,7 @@ fn a_chamfer_names_a_corner_only_when_picking_the_edges_there_builds() {
         [WalkError::Chamfer(ChamferError::Corner(Corner {
             edge: PickedEdge(Some(0)),
             on_chain: false,
+            radius: None,
         }))]
     );
 }

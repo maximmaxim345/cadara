@@ -68,6 +68,7 @@ struct FilletBuilder {
   FilletBuilder clone() const;
 
   void add_edge(double radius, const Edge &edge);
+  void add_changing(double first, double last, const Edge &edge);
   Shape build();
 };
 

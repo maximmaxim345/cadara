@@ -157,6 +157,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 15 of the Part module: the material of a body (section 16).
   - 16 of the Part module: the further sets of a Fillet, each with its own
     radius.
+  - 17 of the Part module: a Fillet radius that changes along its edge.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -643,6 +644,16 @@ promise covers more than the bytes:
   `Fillet::more_sets` holds the others, left out while there are none, so a
   fillet with one radius saves the bytes it always did. An edge in two sets
   takes the radius of the first.
+- A changing fillet radius: `end` of the `Fillet` or of a further set, left
+  out while the radius is constant. It holds the radius at the far end of
+  the chain and `start` (`ChainEnd`), the end where the set's own radius
+  holds: an edge of the chain, a face beside it, whether the chain runs
+  from that end along the edge the way the boundary of the face does
+  (inside of the face to the left, seen from outside), and the corner
+  there. `named` says whether the name of that corner differs from the one
+  at the other end in more than a number given by position, which an edit
+  can swap, since only then the name tells the ends apart. Which end the
+  kernel calls first is never stored.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,

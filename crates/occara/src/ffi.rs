@@ -288,6 +288,13 @@ pub mod ffi {
             edge: &Edge,
         ) -> Result<()>;
         #[namespace = "occara::shape"]
+        fn FilletBuilder_add_changing(
+            fillet_builder: Pin<&mut FilletBuilder>,
+            first: f64,
+            last: f64,
+            edge: &Edge,
+        ) -> Result<()>;
+        #[namespace = "occara::shape"]
         fn FilletBuilder_build(fillet_builder: Pin<&mut FilletBuilder>)
             -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
@@ -310,6 +317,11 @@ pub mod ffi {
         fn FilletBuilder_contour_count(fillet_builder: &FilletBuilder) -> Result<i32>;
         #[namespace = "occara::shape"]
         fn FilletBuilder_contour(
+            fillet_builder: &FilletBuilder,
+            contour: i32,
+        ) -> Result<UniquePtr<ShapeList>>;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_contour_ends(
             fillet_builder: &FilletBuilder,
             contour: i32,
         ) -> Result<UniquePtr<ShapeList>>;

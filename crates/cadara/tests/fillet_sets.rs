@@ -5,33 +5,9 @@
 use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::expression::Expression;
 use modeling_module::number::{Input, Number};
-use modeling_module::operation::fillet::Fillet;
-use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::Step;
-use modeling_module::ModelingModule;
 
-/// Points on the top edges of [`block`], away from their middles, where the handle sits.
-const FRONT: [f64; 3] = [20.0, 0.0, 20.0];
-const RIGHT: [f64; 3] = [60.0, 25.0, 20.0];
-const BACK: [f64; 3] = [20.0, 40.0, 20.0];
-
-/// A Part with a 60 x 40 x 20 mm block and the parameter r at 2 mm.
-fn block() -> WorkspaceHarness {
-    let mut part = WorkspaceHarness::part();
-    part.msg("add:sketch");
-    part.msg("plane:xy");
-    part.msg("tool:rect");
-    part.click_sketch(0.0, 0.0);
-    part.click_sketch(60.0, 40.0);
-    part.msg("finish");
-    part.msg("add:extrude");
-    part.msg("value:20");
-    part.msg("accept");
-    part.msg("addparam:r=2");
-    part.msg("view:top");
-    part.msg("fit");
-    part
-}
+mod common;
+use common::fillets::{block, click_text, dump_line, fillet, step, BACK, FRONT, RIGHT};
 
 /// The block with a Fillet dialog of two sets: the front edge at 3 mm and the right one at 5 mm.
 fn two_sets() -> WorkspaceHarness {
@@ -43,25 +19,6 @@ fn two_sets() -> WorkspaceHarness {
     part.click_world(RIGHT);
     part.msg("value:set_2_radius=5");
     part
-}
-
-fn step(part: &WorkspaceHarness) -> Step {
-    let view = part.view();
-    let data = view
-        .open_data_by_id::<ModelingModule>(part.data())
-        .expect("the part is open");
-    let draft = data.session_data.draft.as_ref().map(|d| d.item.clone());
-    draft.unwrap_or_else(|| {
-        let steps = data.persistent.steps();
-        steps.last().expect("the part has steps").clone()
-    })
-}
-
-fn fillet(part: &WorkspaceHarness) -> Fillet {
-    match step(part).operation {
-        ModelingOperation::Fillet(fillet) => fillet,
-        other => panic!("expected a fillet, got {other:?}"),
-    }
 }
 
 /// The radius and the number of edges of every set.
@@ -77,14 +34,6 @@ fn sets(part: &WorkspaceHarness) -> Vec<(f64, usize)> {
         .collect()
 }
 
-/// The `dump` line starting with `start`.
-fn dump_line(part: &WorkspaceHarness, start: &str) -> String {
-    part.dump()
-        .into_iter()
-        .find(|line| line.starts_with(start))
-        .unwrap_or_else(|| panic!("no `{start}` line in {:#?}", part.dump()))
-}
-
 fn blocked(part: &WorkspaceHarness) -> String {
     dump_line(part, "debug dump accept:")
 }
@@ -94,13 +43,6 @@ fn handle(part: &WorkspaceHarness) -> String {
     let line = dump_line(part, "debug dump value handle:");
     let rest = &line[line.find("Radius=").expect("the handle shows a radius") + 7..];
     rest.split(' ').next().unwrap_or_default().to_owned()
-}
-
-fn click_text(part: &mut WorkspaceHarness, text: &str) {
-    let bounds = part
-        .ui_text(text)
-        .unwrap_or_else(|| panic!("the page shows {text}"));
-    part.ui_click(bounds.center());
 }
 
 #[test]

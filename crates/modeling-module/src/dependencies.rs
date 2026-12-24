@@ -78,11 +78,12 @@ impl ModelingOperation {
         sketches
     }
 
-    /// The references to this document's topology.
+    /// The picks on this document's topology.
     pub(crate) fn topo_references(&self) -> Vec<&TopoRef> {
         self.references().topo
     }
 
+    #[allow(clippy::too_many_lines)]
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {
@@ -108,6 +109,9 @@ impl ModelingOperation {
                 for edge in fillet.edges() {
                     topo_refs(edge, &mut refs);
                 }
+                // The walk weighs these against each other and warns by itself.
+                let ends = fillet.ends().flat_map(|end| end.start.references());
+                refs.steps.extend(ends.map(|r| r.name.step));
             }
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &chamfer.target;
@@ -300,7 +304,7 @@ impl ModelingOperation {
         }
     }
 
-    /// The same references as [`ModelingOperation::topo_references`], mutable.
+    /// The picks of [`ModelingOperation::topo_references`] and the other references to topology, mutable.
     fn topo_references_mut(&mut self) -> Vec<&mut TopoRef> {
         let mut refs = Vec::new();
         match self {
@@ -324,7 +328,11 @@ impl ModelingOperation {
                     FilletTarget::Face(face) => refs.push(face),
                     FilletTarget::Edges(edges) => refs.extend(edges),
                 }
-                refs.extend(fillet.more_sets.iter_mut().flat_map(|s| &mut s.edges));
+                refs.extend(fillet.end.iter_mut().flat_map(|e| e.start.references_mut()));
+                for set in &mut fillet.more_sets {
+                    refs.extend(&mut set.edges);
+                    refs.extend(set.end.iter_mut().flat_map(|e| e.start.references_mut()));
+                }
             }
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &mut chamfer.target;
@@ -582,7 +590,7 @@ fn topo_refs<'a>(reference: &'a TopoRef, refs: &mut Refs<'a>) {
     refs.topo.push(reference);
 }
 
-/// The steps an operation references besides its references to topology.
+/// What an operation references: its picks on topology and other steps.
 #[derive(Default)]
 struct Refs<'a> {
     steps: Vec<Uuid>,

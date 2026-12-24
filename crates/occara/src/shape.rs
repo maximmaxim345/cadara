@@ -1356,6 +1356,16 @@ impl FilletBuilder {
         Ok(())
     }
 
+    /// Adds `edge` with the edges tangent to it as one contour whose radius goes smoothly from `first` at its first vertex to `last` at its last one.
+    ///
+    /// # Errors
+    /// Returns [`FilletError`] when the edge does not bound the shape or its contour is closed, so it has no ends.
+    pub fn add_changing(&mut self, first: f64, last: f64, edge: &Edge) -> Result<(), FilletError> {
+        ffi::FilletBuilder_add_changing(self.0.pin_mut(), first, last, &edge.0)
+            .map_err(KernelError::from)?;
+        Ok(())
+    }
+
     /// # Errors
     /// Returns [`FilletError`] when OCCT cannot build the fillet, usually because the radius is too large for the geometry.
     pub fn build(&mut self) -> Result<Shape, FilletError> {
@@ -1375,6 +1385,18 @@ impl FilletBuilder {
     pub fn contours(&self) -> Vec<Vec<Shape>> {
         (1..=logged(ffi::FilletBuilder_contour_count(&self.0)).unwrap_or(0))
             .map(|ic| listed(ffi::FilletBuilder_contour(&self.0, ic)))
+            .collect()
+    }
+
+    /// The first and last vertex of each contour in the order of [`Self::contours`], `None` for a closed one.
+    #[must_use]
+    pub fn contour_ends(&self) -> Vec<Option<[Shape; 2]>> {
+        (1..=logged(ffi::FilletBuilder_contour_count(&self.0)).unwrap_or(0))
+            .map(|ic| {
+                listed(ffi::FilletBuilder_contour_ends(&self.0, ic))
+                    .try_into()
+                    .ok()
+            })
             .collect()
     }
 }

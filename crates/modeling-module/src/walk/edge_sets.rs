@@ -1,5 +1,6 @@
 //! Fillets of several sets of edges, each with its own radius.
 
+use super::chain_ends::OpenChain;
 use super::edge_feature::{
     builder, builds, edge_feature_error, failed_corner, normal_angle, size_that_builds,
     EdgeBuilder, EdgeFeature, Part, DIAGNOSED_CHAINS,
@@ -7,8 +8,12 @@ use super::edge_feature::{
 use super::WalkState;
 use crate::built_model::BuiltModel;
 use crate::number::Number;
-use crate::operation::fillet::{Fillet, FilletTarget};
-use crate::step_error::{Corner, FilletError, Length, PickedEdge, StepWarning, WalkError};
+use crate::operation::fillet::{ChainEnd, EndRadius, Fillet, FilletChange, FilletTarget};
+use crate::operation::ModelingChange;
+use crate::persistent_data::ModelingTransaction;
+use crate::step_error::{
+    lowercased, Corner, FilletError, Length, PickedEdge, StepWarning, WalkError,
+};
 use crate::topo::name::TopoRef;
 use occara::shape::{Edge, Face, Shape};
 use uuid::Uuid;
@@ -23,6 +28,25 @@ pub(super) struct EdgeSet {
     pub edges: Vec<Edge>,
     /// The place in the pick list of each edge.
     pub picks: Vec<Option<usize>>,
+    /// The ends of a chain whose radius changes, the one with the set's own radius first.
+    pub ends: Option<[RadiusEnd; 2]>,
+}
+
+/// The radius at one end of a chain.
+pub(super) struct RadiusEnd {
+    pub number: Number,
+    pub radius: f64,
+    pub vertex: Shape,
+}
+
+/// What a set of a fillet rounds before its edges are found in the body.
+pub(super) struct SetTarget<'a> {
+    /// The place among the sets of a fillet that has several.
+    pub place: Option<usize>,
+    /// The id of a further set.
+    pub id: Option<Uuid>,
+    pub target: &'a FilletTarget,
+    pub radius: f64,
 }
 
 impl EdgeSet {
@@ -68,7 +92,7 @@ pub(super) fn plain_error(sets: &[EdgeSet]) -> WalkError {
     }
 }
 
-fn holds(shapes: &[Shape], shape: &Shape) -> bool {
+pub(super) fn holds(shapes: &[Shape], shape: &Shape) -> bool {
     shapes.iter().any(|s| s.is_same(shape))
 }
 
@@ -77,29 +101,21 @@ impl WalkState<'_> {
     pub(super) fn apply_fillet_sets(&mut self, step: Uuid, fillet: &Fillet) {
         let failed = self.errors.len();
         let mut sets = Vec::new();
-        if let Some((edges, picks)) = self.fillet_target(step, &fillet.target, Some(0)) {
-            sets.push(EdgeSet {
-                place: Some(0),
-                number: Number::Radius,
-                feature: EdgeFeature::Fillet {
-                    radius: fillet.radius,
-                },
-                edges,
-                picks,
-            });
-        }
+        let first = SetTarget {
+            place: Some(0),
+            id: None,
+            target: &fillet.target,
+            radius: fillet.radius,
+        };
+        sets.extend(self.fillet_set(step, fillet, &first));
         for (further, set) in fillet.more_sets.iter().enumerate() {
-            let place = Some(further + 1);
-            let target = FilletTarget::Edges(set.edges.clone());
-            if let Some((edges, picks)) = self.fillet_target(step, &target, place) {
-                sets.push(EdgeSet {
-                    place,
-                    number: Number::RadiusOf(set.id),
-                    feature: EdgeFeature::Fillet { radius: set.radius },
-                    edges,
-                    picks,
-                });
-            }
+            let further = SetTarget {
+                place: Some(further + 1),
+                id: Some(set.id),
+                target: &FilletTarget::Edges(set.edges.clone()),
+                radius: set.radius,
+            };
+            sets.extend(self.fillet_set(step, fillet, &further));
         }
         if self.errors.len() > failed {
             return;
@@ -108,6 +124,100 @@ impl WalkState<'_> {
         if !sets.is_empty() {
             self.apply_edge_feature(step, &sets);
         }
+    }
+
+    /// The set of `fillet` at `at` with its edges in the body, `None` with none left to round or when it fails.
+    pub(super) fn fillet_set(
+        &mut self,
+        step: Uuid,
+        fillet: &Fillet,
+        at: &SetTarget<'_>,
+    ) -> Option<EdgeSet> {
+        let (edges, picks) = self.fillet_target(step, at.target, at.place)?;
+        let number = at.id.map_or(Number::Radius, Number::RadiusOf);
+        let mut set = EdgeSet {
+            place: at.place,
+            number,
+            feature: EdgeFeature::fillet(at.radius),
+            edges,
+            picks,
+            ends: None,
+        };
+        let Some(end) = fillet.end_of(at.id) else {
+            return Some(set);
+        };
+        // Edges the kernel gives no chain fail in the build, which words why.
+        let chain = match OpenChain::of(&self.body, &set.edges.iter().collect::<Vec<_>>()) {
+            Ok(Some(chain)) => chain,
+            Ok(None) => return Some(set),
+            Err(error) => {
+                self.fail(step, in_set(at.place, error.into()));
+                return None;
+            }
+        };
+        let Some(start) = chain.find(&self.names, &self.body, &end.start) else {
+            self.fail(step, in_set(at.place, FilletError::UnclearStart.into()));
+            return None;
+        };
+        if !start.sure {
+            let edge = Shape::from_edge(&set.edges[0]);
+            let kept = chain.end(&self.names, &self.body, &edge, start.at);
+            self.warn_of_start(step, at, end.radius, kept);
+        }
+        let [first, last] = chain.ends;
+        let (start, far, feature) = if start.at == 0 {
+            let feature = EdgeFeature::Fillet {
+                radius: at.radius,
+                last: end.radius,
+            };
+            (first, last, feature)
+        } else {
+            let feature = EdgeFeature::Fillet {
+                radius: end.radius,
+                last: at.radius,
+            };
+            (last, first, feature)
+        };
+        set.feature = feature;
+        set.ends = Some([
+            RadiusEnd {
+                number,
+                radius: at.radius,
+                vertex: start,
+            },
+            RadiusEnd {
+                number: at.id.map_or(Number::EndRadius, Number::EndRadiusOf),
+                radius: end.radius,
+                vertex: far,
+            },
+        ]);
+        Some(set)
+    }
+
+    /// Warns that the start radius of the set at `at` may hold at the wrong end, with Looks right storing the end it holds at as `kept`.
+    fn warn_of_start(
+        &mut self,
+        step: Uuid,
+        at: &SetTarget<'_>,
+        radius: f64,
+        kept: Option<ChainEnd>,
+    ) {
+        let message = "The start and end radius may hold at the wrong ends after an earlier step changed, check them.";
+        self.warnings.push(StepWarning {
+            step,
+            message: at.place.map_or_else(
+                || message.into(),
+                |set| format!("In set {}, {}", set + 1, lowercased(message)),
+            ),
+            accept: kept.map(|start| ModelingTransaction::Edit {
+                step_id: step,
+                change: ModelingChange::Fillet(FilletChange::SetEnd {
+                    set: at.id,
+                    end: Some(Box::new(EndRadius { radius, start })),
+                }),
+            }),
+            pick_again: Some(in_set(at.place, FilletError::UnclearStart.into())),
+        });
     }
 
     /// Takes the edges out of later sets whose chain of tangent edges an earlier set rounds, with a warning.
@@ -163,7 +273,7 @@ impl BuiltModel {
                 .0
         };
         let picked: Vec<Edge> = picked.iter().flat_map(shapes).collect();
-        let part = (EdgeFeature::Fillet { radius: 1.0 }, picked.iter().collect());
+        let part = (EdgeFeature::fillet(1.0), picked.iter().collect());
         let Some(rounding) = builder(&self.shape, &[part]) else {
             return Vec::new();
         };
@@ -191,12 +301,17 @@ pub(super) fn sets_error(
 ) -> WalkError {
     let parts: Vec<Part<'_>> = sets.iter().map(EdgeSet::part).collect();
     if contours.len() <= DIAGNOSED_CHAINS * sets.len() {
-        if let Some((edge, on_chain)) = failed_corner(body, &parts, contours, failed, time_left) {
+        if let Some(corner) = failed_corner(body, &parts, contours, failed, time_left) {
             let owner = sets
                 .iter()
-                .find_map(|s| Some((s.place, s.pick_of(&edge, contours)?)));
+                .find_map(|s| Some((s.place, s.pick_of(&corner.edge, contours)?)));
             if let Some((place, edge)) = owner {
-                return in_set(place, FilletError::Corner(Corner { edge, on_chain }).into());
+                let corner = Corner {
+                    edge,
+                    on_chain: corner.on_chain,
+                    radius: corner.radius,
+                };
+                return in_set(place, FilletError::Corner(corner).into());
             }
         }
         if let Some(error) = sets

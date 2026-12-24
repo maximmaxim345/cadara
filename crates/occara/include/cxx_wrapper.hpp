@@ -629,6 +629,10 @@ inline void FilletBuilder_add_edge(FilletBuilder& f, double radius, const Edge& 
     f.add_edge(radius, edge);
 }
 
+inline void FilletBuilder_add_changing(FilletBuilder& f, double first, double last, const Edge& edge) {
+    f.add_changing(first, last, edge);
+}
+
 inline std::unique_ptr<Shape> FilletBuilder_build(FilletBuilder& f) {
     return std::make_unique<Shape>(f.build());
 }
@@ -665,6 +669,19 @@ inline std::unique_ptr<ShapeList> FilletBuilder_contour(const FilletBuilder& f, 
     auto list = std::make_unique<ShapeList>();
     for (int j = 1; j <= f.make_fillet.NbEdges(ic); ++j) {
         list->shapes.push_back(Shape{f.make_fillet.Edge(ic, j)});
+    }
+    return list;
+}
+
+inline std::unique_ptr<ShapeList> FilletBuilder_contour_ends(const FilletBuilder& f, int32_t ic) {
+    // FirstVertex and LastVertex give a null vertex past the end of the contour list.
+    if (ic < 1 || ic > f.make_fillet.NbContours()) {
+        throw Standard_OutOfRange("FilletBuilder_contour_ends got no contour at this index");
+    }
+    auto list = std::make_unique<ShapeList>();
+    if (!f.make_fillet.Closed(ic)) {
+        list->shapes.push_back(Shape{f.make_fillet.FirstVertex(ic)});
+        list->shapes.push_back(Shape{f.make_fillet.LastVertex(ic)});
     }
     return list;
 }

@@ -2,6 +2,9 @@
 
 use serde_json::Value;
 
+#[cfg(debug_driver)]
+pub mod fillets;
+
 /// Whether this run writes its records instead of checking them, which only `CADARA_RECORD=1` asks for.
 pub fn recording() -> bool {
     std::env::var_os("CADARA_RECORD").is_some_and(|v| v == "1")

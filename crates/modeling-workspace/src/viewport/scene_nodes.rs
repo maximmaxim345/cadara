@@ -1367,11 +1367,9 @@ fn failed_build_handle(
     mesh: &RichMesh,
     wanted: Option<modeling_module::number::Number>,
 ) -> Option<ValueHandle> {
-    use modeling_module::number::Number;
     let previous = previous.filter(|h| h.target == HandleTarget::Step(step))?;
-    let of_set = |number| matches!(number, Number::RadiusOf(_));
-    // The radii of a fillet's sets each have their own handle.
-    if wanted.is_some_and(|w| w != previous.number && (of_set(w) || of_set(previous.number))) {
+    // The radii of a fillet each have their own handle.
+    if wanted.is_some_and(|w| w != previous.number && w.fillet_set().is_some()) {
         return None;
     }
     if !mesh.errors.iter().any(|e| e.step == step) {

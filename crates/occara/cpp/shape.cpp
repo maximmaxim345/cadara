@@ -248,6 +248,21 @@ void FilletBuilder::add_edge(double radius, const Edge &edge) {
   make_fillet.Add(radius, edge.edge);
 }
 
+void FilletBuilder::add_changing(double first, double last, const Edge &edge) {
+  make_fillet.Add(edge.edge);
+  const int contour = make_fillet.Contour(edge.edge);
+  // An edge joining its faces smoothly gets no contour, as in add_edge.
+  if (contour == 0) {
+    return;
+  }
+  // A closed chain gives one vertex for both ends, so the second radius would replace the first.
+  if (make_fillet.Closed(contour)) {
+    throw Standard_ConstructionError("a closed chain has no ends");
+  }
+  make_fillet.SetRadius(first, contour, make_fillet.FirstVertex(contour));
+  make_fillet.SetRadius(last, contour, make_fillet.LastVertex(contour));
+}
+
 Shape FilletBuilder::build() { return built_shape(make_fillet); }
 
 // ChamferBuilder

@@ -39,7 +39,9 @@ pub struct NumberEdit {
 pub fn step_field_id(number: Number) -> iced::widget::Id {
     let label = number.label();
     iced::widget::Id::from(match number {
-        Number::RadiusOf(set) => format!("step-number-{label}-{set}"),
+        Number::RadiusOf(set) | Number::EndRadiusOf(set) => {
+            format!("step-number-{label}-{set}")
+        }
         _ => format!("step-number-{label}"),
     })
 }
@@ -91,13 +93,20 @@ impl PartWorkspace {
             Unit::Degree => units.angle.suffix(),
             other => units.suffix(other),
         };
+        let label = Self::draft(cx).map_or_else(
+            || number.box_label(),
+            |draft| match number.fillet_set() {
+                Some(_) => number.field_label(&draft.item.operation),
+                None => number.box_label(),
+            },
+        );
         let editing = self
             .number_edit
             .as_ref()
             .is_some_and(|e| e.in_box && e.number == number);
         let value_box = if editing {
             icara::ValueBox::typing(
-                number.box_label(),
+                label,
                 VALUE_BOX_FIELD,
                 self.numbers.get(&number).cloned().unwrap_or_default(),
                 unit,
@@ -107,7 +116,7 @@ impl PartWorkspace {
             )
         } else {
             icara::ValueBox::reading(
-                number.box_label(),
+                label,
                 Self::value_text(cx, number.unit(), value),
                 unit,
                 Message::ValueBox(ValueBoxMessage::Edit),
