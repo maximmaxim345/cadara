@@ -575,11 +575,12 @@ impl App {
         else {
             return;
         };
-        let Some(workspace) = crate::workspaces::kinds().workspace(&view, &self.model_cache, data)
+        let Some(mut workspace) =
+            crate::workspaces::kinds().workspace(&view, &self.model_cache, data)
         else {
             return;
         };
-        let workspace = workspace.into_read_only();
+        workspace.set_read_only(Some(workspace::ReadOnly::HISTORY));
         let viewport = workspace.viewport(&view);
         #[cfg(not(target_arch = "wasm32"))]
         viewport

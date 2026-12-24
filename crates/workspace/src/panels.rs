@@ -153,9 +153,9 @@ pub struct History<M> {
     pub can_undo: bool,
     pub can_redo: bool,
     /// Why Undo is greyed out, shown on hover instead of its shortcut.
-    pub undo_tip: Option<&'static str>,
+    pub undo_tip: Option<std::borrow::Cow<'static, str>>,
     /// Why Redo is greyed out, shown on hover instead of its shortcut.
-    pub redo_tip: Option<&'static str>,
+    pub redo_tip: Option<std::borrow::Cow<'static, str>>,
     /// What Undo takes back, named in its tip.
     pub undo_name: Option<String>,
     /// What Redo brings back, named in its tip.

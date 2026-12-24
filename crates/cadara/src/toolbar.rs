@@ -85,7 +85,12 @@ impl App {
             return Vec::new();
         };
         let history = workspace.history(show);
-        let tool = |glyph, label, shortcut: String, message, enabled: bool, tip: Option<&str>| {
+        let tool = |glyph,
+                    label,
+                    shortcut: String,
+                    message,
+                    enabled: bool,
+                    tip: Option<std::borrow::Cow<'static, str>>| {
             Tool::new(glyph, label, false, enabled.then_some(message)).tip(if gallery {
                 tip.filter(|_| !enabled).map(String::from)
             } else {
@@ -106,7 +111,7 @@ impl App {
                 ),
                 Message::Undo,
                 history.can_undo,
-                history.undo_tip.or(Some("Nothing to undo")),
+                history.undo_tip.or_else(|| Some("Nothing to undo".into())),
             ),
             tool(
                 icara::Icon::Redo,
@@ -117,7 +122,7 @@ impl App {
                 ),
                 Message::Redo,
                 history.can_redo,
-                history.redo_tip.or(Some("Nothing to redo")),
+                history.redo_tip.or_else(|| Some("Nothing to redo".into())),
             ),
         ];
         if let Some(export) = history.export.filter(|_| gallery || !self.page().small()) {

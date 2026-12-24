@@ -86,7 +86,7 @@ impl AssemblyWorkspace {
     /// placed by one joint, or the offset arrow of the open joint dialog.
     pub(crate) fn sync_part_motions(&self, cx: &ViewCx<'_>) {
         // History moves nothing, so it offers no drag and no handle.
-        let motions = if cx.read_only {
+        let motions = if cx.read_only.is_some() {
             Vec::new()
         } else {
             self.part_motions(cx)
@@ -94,7 +94,7 @@ impl AssemblyWorkspace {
         let hidden = &Self::session(cx).hidden;
         let handles = self
             .offset_handle(cx)
-            .filter(|_| !cx.read_only)
+            .filter(|_| cx.read_only.is_none())
             .or_else(|| {
                 Self::selected_instance(cx)
                     .filter(|id| !hidden.contains(id))

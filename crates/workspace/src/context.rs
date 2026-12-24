@@ -3,6 +3,7 @@
 use project::{
     ApplyError, ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView,
 };
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -51,43 +52,59 @@ pub struct Context<'a, S> {
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
     pub in_place: Option<crate::InPlace>,
     pub requests: &'a mut Vec<Request>,
-    /// The tab shows an earlier state in History: changes and undo only show
-    /// [`READ_ONLY`] as a notice, and user state stays in the copy the tab shows.
-    pub read_only: bool,
+    /// Why the tab only reads: changes and undo only show it as a notice. User state stays in the
+    /// copy a tab in History shows, and with a viewer of somebody else's project.
+    pub read_only: Option<ReadOnly>,
     /// The date and time of the earlier state on screen, which an export adds to its file name.
     pub export_stamp: Option<&'a str>,
 }
 
-/// Why nothing that writes works while a tab shows an earlier state in History.
-pub const READ_ONLY: &str = "Viewing history. Back to present to edit.";
-/// [`READ_ONLY`] short enough for the line under a menu entry.
-pub const READ_ONLY_SHORT: &str = "Read only in History";
+/// Why nothing that writes works in a tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadOnly {
+    /// Shown as a notice and on hover over a greyed tool.
+    pub text: Cow<'static, str>,
+    /// Short enough for the line under a menu entry.
+    pub short: &'static str,
+}
+
+impl ReadOnly {
+    /// The tab shows an earlier state in History.
+    pub const HISTORY: Self = Self {
+        text: Cow::Borrowed("Viewing history. Back to present to edit."),
+        short: "Read only in History",
+    };
+}
 
 impl<S> Context<'_, S> {
-    /// Whether a message `reads_only` says writes is refused because the tab shows an earlier
-    /// state in History, showing [`READ_ONLY`] as a notice when it is.
+    /// Whether a message `reads_only` says writes is refused because the tab is
+    /// [`Context::read_only`], showing why as a notice when it is.
     ///
     /// The shell asks this of every message, and a workspace asks it again where the view starts
     /// an edit without a message, as its refresh does for a double tap: opening a draft, entering
     /// a sketch.
     pub fn refuses(&mut self, reads_only: bool) -> bool {
-        let refused = self.read_only && !reads_only;
-        if refused {
-            self.request(Request::Notice(READ_ONLY.into()));
-        }
-        refused
+        !reads_only && self.tells_read_only()
+    }
+
+    /// Whether the tab is [`Context::read_only`], showing why as a notice when it is.
+    fn tells_read_only(&mut self) -> bool {
+        let Some(why) = &self.read_only else {
+            return false;
+        };
+        let text = why.text.to_string();
+        self.request(Request::Notice(text));
+        true
     }
 
     /// Applies `cb` into this data's undo history and refreshes `view`. Shows the reason and
     /// returns `false` when the project takes no change now, which leaves an open draft as it is.
-    /// While [`Context::read_only`] only session and shared data apply, and the reason `cb`
-    /// writing more shows is [`READ_ONLY`].
+    /// While [`Context::read_only`] only session and shared data apply.
     ///
     /// # Panics
     /// Panics when `cb` was not planned against this project or uses an unregistered module.
     pub fn commit(&mut self, cb: ChangeBuilder) -> bool {
-        if self.read_only && cb.writes_log() {
-            self.request(Request::Notice(READ_ONLY.into()));
+        if cb.writes_log() && self.tells_read_only() {
             return false;
         }
         match self.project.apply_changes_in(cb, self.data, self.reg) {
@@ -113,11 +130,9 @@ impl<S> Context<'_, S> {
     }
 
     /// Steps this data's undo history back, or forward for `redo`, and refreshes `view`. Shows
-    /// the reason when the project takes no change now, or [`READ_ONLY`] while
-    /// [`Context::read_only`].
+    /// the reason when the project takes no change now or the tab is [`Context::read_only`].
     pub fn step_history(&mut self, redo: bool) {
-        if self.read_only {
-            self.request(Request::Notice(READ_ONLY.into()));
+        if self.tells_read_only() {
             return;
         }
         if let Some(refusal) = self.project.write_refusal() {
@@ -165,25 +180,24 @@ pub struct ViewContext<'a, S> {
     pub layout: crate::Layout,
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
     pub in_place: Option<crate::InPlace>,
-    /// The tab shows an earlier state in History, see [`Context::read_only`].
-    pub read_only: bool,
+    /// Why the tab only reads, see [`Context::read_only`].
+    pub read_only: Option<&'a ReadOnly>,
 }
 
 impl<S> ViewContext<'_, S> {
-    /// `items` of a menu with every entry `keep` refuses greyed with [`READ_ONLY_SHORT`] while
-    /// [`ViewContext::read_only`].
+    /// `items` of a menu with every entry `keep` refuses greyed while [`ViewContext::read_only`].
     #[must_use]
     pub fn guard_menu<M>(
         &self,
         items: Vec<icara::MenuItem<M>>,
         keep: impl Fn(&M) -> bool,
     ) -> Vec<icara::MenuItem<M>> {
-        if !self.read_only {
+        let Some(why) = self.read_only else {
             return items;
-        }
+        };
         items
             .into_iter()
-            .map(|item| item.greyed_unless(&keep, READ_ONLY_SHORT))
+            .map(|item| item.greyed_unless(&keep, why.short))
             .collect()
     }
 }
@@ -217,7 +231,7 @@ impl<S> Read<S> for Context<'_, S> {
             shown: self.shown,
             layout: self.layout,
             in_place: self.in_place,
-            read_only: self.read_only,
+            read_only: self.read_only.as_ref(),
         }
     }
 }

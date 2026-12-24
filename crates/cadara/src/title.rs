@@ -32,9 +32,10 @@ impl App {
                 | TitleMessage::CommitDocRename
                 | TitleMessage::MoveToOwnDocument
         );
-        if writes && self.shown_history().is_some() {
+        if let Some(why) = self.read_only().filter(|_| writes) {
+            let text = why.text.to_string();
             self.tabs[index].menu = None;
-            self.show_notice(workspace::READ_ONLY.into());
+            self.show_notice(text);
             return iced::Task::none();
         }
         match message {
@@ -229,15 +230,11 @@ impl App {
             let history = workspace.history(show);
             history.export.map(|export| (export, history.export_tip))
         });
-        let read_only = self.shown_history().is_some();
-        let writes = |item: icara::MenuItem<Message>| {
-            if read_only {
-                item.greyed_unless(&|_| false, workspace::READ_ONLY_SHORT)
-            } else {
-                item
-            }
+        let writes = |item: icara::MenuItem<Message>| match self.read_only() {
+            Some(why) => item.greyed_unless(&|_| false, why.short),
+            None => item,
         };
-        let history = if read_only {
+        let history = if self.shown_history().is_some() {
             menu_item(
                 "Back to present",
                 Some(Message::MenuPick(Box::new(Message::History(

@@ -409,8 +409,8 @@ pub struct Panel<'a, M> {
     pub on_menu: fn(String, iced::Point) -> M,
     pub toggle: M,
     pub escape: M,
-    /// The tab shows an earlier state in History, so `+ Parameter` greys.
-    pub read_only: bool,
+    /// Why the tab only reads, which greys `+ Parameter`.
+    pub read_only: Option<&'a workspace::ReadOnly>,
 }
 
 impl<'a, M: Clone + 'a> Panel<'a, M> {
@@ -607,8 +607,8 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             self.toggle.clone(),
             Some((
                 "+ Parameter",
-                (!self.read_only).then(|| wrap(ParamMessage::Add)),
-                workspace::READ_ONLY,
+                self.read_only.is_none().then(|| wrap(ParamMessage::Add)),
+                self.read_only.map_or("", |why| &why.text),
             )),
             scrollable(container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,

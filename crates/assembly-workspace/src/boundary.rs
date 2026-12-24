@@ -581,7 +581,7 @@ impl AssemblyWorkspace {
             .filter(|d| !d.parameters_only)
             .and_then(|_| Self::draft_instance(cx))
             .filter(|i| !i.grounded)
-            .or_else(|| self.free_selection(cx).filter(|_| !cx.read_only))
+            .or_else(|| self.free_selection(cx).filter(|_| cx.read_only.is_none()))
             .map(|instance| {
                 let pivot =
                     isometry(&instance.placement).rotation * self.part_middle(cx, instance.id);
@@ -1306,9 +1306,9 @@ impl Workspace for AssemblyWorkspace {
                 || cx.project.can_redo_in(cx.data),
                 |d| !d.draft.redo.is_empty(),
             ),
-            undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
+            undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP.into()),
             redo_tip: (draft.is_some() && cx.project.can_redo_in(cx.data))
-                .then_some(OPEN_DIALOG_TIP),
+                .then_some(OPEN_DIALOG_TIP.into()),
             undo_name: reopens.or_else(|| {
                 draft
                     .is_none()

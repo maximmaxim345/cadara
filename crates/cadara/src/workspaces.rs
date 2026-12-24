@@ -83,7 +83,7 @@ impl App {
                 layout,
                 in_place,
                 requests: &mut requests,
-                read_only: tab.workspace.read_only(),
+                read_only: tab.workspace.read_only().cloned(),
                 export_stamp: stamp.as_deref(),
             };
             call(&mut tab.workspace, lend)

@@ -7,6 +7,11 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace_kit::history::notice_time;
 
 impl App {
+    /// Why the tab on screen only reads, `None` while it may write.
+    pub(crate) fn read_only(&self) -> Option<&workspace::ReadOnly> {
+        self.tab()?.workspace.read_only()
+    }
+
     /// Undo or Redo of the project the Projects tab shows, else of the document on screen.
     pub(crate) fn route_undo_redo(&mut self, undo: bool) -> Option<String> {
         if self.active_tab != home::ActiveTab::Document {
@@ -23,9 +28,10 @@ impl App {
         if self.tab().is_some_and(|tab| tab.doc_rename.is_some()) {
             return None;
         }
-        if self.shown_history().is_some() {
-            self.show_notice(workspace::READ_ONLY.into());
-            return Some(workspace::READ_ONLY.into());
+        if let Some(why) = self.read_only() {
+            let text = why.text.to_string();
+            self.show_notice(text.clone());
+            return Some(text);
         }
         let notice = self
             .with_workspace(|workspace, lend| workspace.undo(lend, !undo))

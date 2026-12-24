@@ -585,7 +585,9 @@ impl WorkspaceHarness {
             .workspace(&self.view, &self.cache, self.data)
             .expect("a workspace edits the data");
         let present = std::mem::replace(&mut self.workspace, stand_in);
-        self.workspace = present.into_read_only();
+        self.workspace = present;
+        self.workspace
+            .set_read_only(Some(workspace::ReadOnly::HISTORY));
         self.refresh();
         self.settle();
     }
@@ -1265,7 +1267,7 @@ impl WorkspaceHarness {
             layout: self.layout,
             in_place: None,
             requests: &mut requests,
-            read_only: self.workspace.read_only(),
+            read_only: self.workspace.read_only().cloned(),
             export_stamp: None,
         };
         let result = call(&mut self.workspace, lend);

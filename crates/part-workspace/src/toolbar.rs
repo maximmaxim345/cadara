@@ -98,8 +98,11 @@ impl PartWorkspace {
                 Some(SKETCH_UNDO_TIP)
             } else {
                 open_tip
-            },
-            redo_tip: open_tip.filter(|_| !sketching && cx.project.can_redo_in(cx.data)),
+            }
+            .map(Into::into),
+            redo_tip: open_tip
+                .filter(|_| !sketching && cx.project.can_redo_in(cx.data))
+                .map(Into::into),
             undo_name: reopens.or_else(|| {
                 session
                     .draft

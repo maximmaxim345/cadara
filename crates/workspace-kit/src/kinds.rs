@@ -195,7 +195,7 @@ impl Kinds {
         Some(WorkspaceState {
             kind,
             workspace: (kind.open)(data, Arc::clone(cache)),
-            read_only: false,
+            read_only: None,
         })
     }
 
@@ -314,7 +314,7 @@ pub struct Lend<'a> {
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
     pub in_place: Option<workspace::InPlace>,
     pub requests: &'a mut Vec<Request>,
-    pub read_only: bool,
+    pub read_only: Option<workspace::ReadOnly>,
     pub export_stamp: Option<&'a str>,
 }
 
@@ -338,7 +338,7 @@ impl Lend<'_> {
             layout: self.layout,
             in_place: self.in_place,
             requests: self.requests,
-            read_only: self.read_only,
+            read_only: self.read_only.clone(),
             export_stamp: self.export_stamp,
         }
     }
@@ -362,7 +362,7 @@ pub struct Show<'a> {
     pub layout: workspace::Layout,
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
     pub in_place: Option<workspace::InPlace>,
-    pub read_only: bool,
+    pub read_only: Option<&'a workspace::ReadOnly>,
 }
 
 impl<'a> Show<'a> {
@@ -540,8 +540,8 @@ impl<W: KindWorkspace> Dispatch for W {
 pub struct WorkspaceState {
     kind: Kind,
     workspace: Box<dyn Dispatch>,
-    /// The workspace shows an earlier state in History.
-    read_only: bool,
+    /// Why the workspace only reads its data, `None` while it may write.
+    read_only: Option<workspace::ReadOnly>,
 }
 
 impl WorkspaceState {
@@ -550,17 +550,15 @@ impl WorkspaceState {
         self.kind
     }
 
-    /// This workspace showing an earlier state in History: only what reads the data takes
-    /// presses, the rest greys with [`workspace::READ_ONLY`].
-    #[must_use]
-    pub const fn into_read_only(mut self) -> Self {
-        self.read_only = true;
-        self
+    /// Has only what reads the data take presses, the rest greyed with `why`, until told `None`.
+    pub fn set_read_only(&mut self, why: Option<workspace::ReadOnly>) {
+        self.read_only = why;
     }
 
+    /// Why the workspace only reads its data, `None` while it may write.
     #[must_use]
-    pub const fn read_only(&self) -> bool {
-        self.read_only
+    pub const fn read_only(&self) -> Option<&workspace::ReadOnly> {
+        self.read_only.as_ref()
     }
 
     /// What `changes`, one entry of the log, did to the data `show` shows, as Undo names it.
@@ -572,7 +570,7 @@ impl WorkspaceState {
     /// Whether `message` of a tool, the title menu or a shortcut works here.
     #[must_use]
     pub fn allows(&self, message: &WorkspaceMessage) -> bool {
-        !self.read_only || self.workspace.reads_only(message)
+        self.read_only.is_none() || self.workspace.reads_only(message)
     }
 
     /// A viewport of `view` drawing with this workspace's plugins.
@@ -631,21 +629,21 @@ impl WorkspaceState {
     #[must_use]
     pub fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>> {
         let mut groups = self.workspace.toolbar(show);
-        if self.read_only {
+        if let Some(why) = &self.read_only {
             let keep = |message: &WorkspaceMessage| self.workspace.reads_only(message);
             for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
                 if tool.on_press.as_ref().is_some_and(|message| !keep(message)) {
                     tool.on_press = None;
                     tool.active = false;
-                    tool.tip = Some(workspace::READ_ONLY.into());
+                    tool.tip = Some(why.text.to_string());
                 }
                 tool.variants = std::mem::take(&mut tool.variants)
                     .into_iter()
-                    .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                    .map(|item| item.greyed_unless(&keep, why.short))
                     .collect();
                 tool.search_entries = std::mem::take(&mut tool.search_entries)
                     .into_iter()
-                    .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                    .map(|item| item.greyed_unless(&keep, why.short))
                     .collect();
             }
         }
@@ -655,14 +653,14 @@ impl WorkspaceState {
     #[must_use]
     pub fn history(&self, show: Show<'_>) -> History<WorkspaceMessage> {
         let history = self.workspace.history(show);
-        if !self.read_only {
+        let Some(why) = &self.read_only else {
             return history;
-        }
+        };
         History {
             can_undo: false,
             can_redo: false,
-            undo_tip: Some(workspace::READ_ONLY),
-            redo_tip: Some(workspace::READ_ONLY),
+            undo_tip: Some(why.text.clone()),
+            redo_tip: Some(why.text.clone()),
             undo_name: None,
             redo_name: None,
             finish: None,
@@ -674,15 +672,15 @@ impl WorkspaceState {
     #[must_use]
     pub fn panels<'a>(&'a self, show: Show<'a>) -> Panels<'a, WorkspaceMessage> {
         let panels = self.workspace.panels(show);
-        if !self.read_only {
+        let Some(why) = &self.read_only else {
             return panels;
-        }
+        };
         let keep = |message: &WorkspaceMessage| self.workspace.reads_only(message);
         Panels {
             title_menu: panels
                 .title_menu
                 .into_iter()
-                .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                .map(|item| item.greyed_unless(&keep, why.short))
                 .collect(),
             bar: None,
             strip: Vec::new(),
@@ -691,7 +689,7 @@ impl WorkspaceState {
     }
 
     /// Hands `message` to the workspace, which drops a message of another kind, and while read
-    /// only refuses with [`workspace::READ_ONLY`] every message that does more than read.
+    /// only refuses every message that does more than read, saying why.
     pub fn update(
         &mut self,
         lend: Lend<'_>,
