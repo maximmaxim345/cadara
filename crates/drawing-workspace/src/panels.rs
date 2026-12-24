@@ -101,6 +101,7 @@ impl DrawingWorkspace {
             title_menu: Vec::new(),
             bar: self.dialog.is_none().then(|| self.bar(cx)),
             strip: Vec::new(),
+            controls: None,
             notice: None,
         }
     }

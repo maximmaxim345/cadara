@@ -43,6 +43,7 @@ fn add(part: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -86,6 +87,8 @@ fn extrude(part: &mut PersistentData, id: u128, sketch: u128, depth: f64, mode: 
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     };
     add(part, id, ModelingOperation::Extrude(extrude));
 }

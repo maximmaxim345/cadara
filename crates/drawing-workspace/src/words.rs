@@ -34,10 +34,7 @@ impl Words {
             color: ink,
             size: size.into(),
             line_height: iced::Pixels((above + below) * size).into(),
-            font: iced::Font {
-                family: icara::theme::SANS,
-                ..iced::Font::DEFAULT
-            },
+            font: icara::fonts::SANS,
             // Letters stand as far apart as in the files, where nothing kerns them.
             shaping: iced::widget::text::Shaping::Basic,
             ..canvas::Text::default()
