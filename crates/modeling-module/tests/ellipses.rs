@@ -266,6 +266,35 @@ fn an_ellipse_an_arc_a_circle_and_a_line_cut_each_other() {
 }
 
 #[test]
+fn the_pieces_of_an_ellipse_across_a_circle_keep_their_names_while_it_turns() {
+    let (at, radius) = (Point2D::new(5.5, 2.0), 2.0);
+    let names = |turn: u32| {
+        let angle = (f64::from(turn) + 0.3) / 24.0 * TAU;
+        let mut sketch = ellipse(5.0 * angle.cos(), 5.0 * angle.sin(), 4.0);
+        let center = id(20);
+        (sketch.points).push((
+            center,
+            SketchPoint {
+                pos: at,
+                fixed: false,
+            },
+        ));
+        (sketch.entities).push((id(0x20), SketchEntity::Circle { center, radius }));
+        let fragments = profile(&sketch).fragments;
+        let pieces = fragments.iter().filter(|f| f.key.entity == OVAL);
+        let mut names: Vec<_> = pieces
+            .map(|f| (f.curve.points(2)[1].distance(at) < radius, f.key.start))
+            .collect();
+        names.sort_by_key(|(inside, _)| *inside);
+        assert_eq!(names.len(), 2, "turn {turn}");
+        names
+    };
+    for turn in 1..24 {
+        assert_eq!(names(turn), names(0), "turn {turn}");
+    }
+}
+
+#[test]
 fn a_line_touching_an_ellipse_is_one_contact() {
     let split = |y: f64| {
         let mut sketch = ellipse(5.0, 0.0, 3.0);
