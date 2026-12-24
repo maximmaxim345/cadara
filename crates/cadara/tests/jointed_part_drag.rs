@@ -1,0 +1,258 @@
+//! Dragging jointed parts in the Assembly workspace, driven without a window.
+#![cfg(debug_driver)]
+
+use assembly_module::AssemblyModule;
+use cadara_lib::harness::{Kinds, WorkspaceHarness};
+use cadara_lib::workspaces::{ASSEMBLY, PART};
+
+/// A bar of `length` between the centers of its two holes, 5 mm thick.
+fn bar(harness: &mut WorkspaceHarness, name: &str, length: f64) {
+    harness.create_tab(PART, name);
+    harness.msg("add:sketch");
+    harness.msg("plane:xy");
+    harness.msg("tool:rect");
+    harness.click_sketch(-8.0, -8.0);
+    harness.click_sketch(length + 8.0, 8.0);
+    for x in [0.0, length] {
+        harness.msg("tool:circle");
+        harness.click_sketch(x, 0.0);
+        harness.click_sketch(x + 3.0, 0.0);
+    }
+    harness.msg("finish");
+    harness.msg("add:extrude");
+    harness.msg("value:5");
+    harness.msg("accept");
+}
+
+/// Joints the hole edges at `moved` and `onto`, seen from above.
+fn join(
+    harness: &mut WorkspaceHarness,
+    kind: &str,
+    moved: [f64; 3],
+    onto: [f64; 3],
+    [offset, angle_deg]: [f64; 2],
+) {
+    harness.msg("add:joint");
+    harness.click_world(moved);
+    harness.click_world(onto);
+    harness.msg(&format!("jtype:{kind}"));
+    harness.msg("flip");
+    harness.msg(&format!("value:offset={offset}"));
+    harness.msg(&format!("value:angle={angle_deg}"));
+    harness.msg("accept");
+}
+
+// What `insertsrc` calls the bars, which counts the documents by name.
+const LONG: usize = 1;
+const SHORT: usize = 2;
+
+/// An assembly of bars 100 or 40 mm long seen from above, 25 mm apart along Y, the first held.
+/// Farther apart the view zooms out until a click can miss the upper rim of a hole.
+fn bars(inserted: &[usize]) -> WorkspaceHarness {
+    let mut harness = WorkspaceHarness::create(Kinds::default(), ASSEMBLY, "/Assembly");
+    let assembly = harness.data();
+    bar(&mut harness, "/Long", 100.0);
+    bar(&mut harness, "/Short", 40.0);
+    harness.show_tab_of(assembly);
+    for (index, source) in inserted.iter().enumerate() {
+        harness.msg(&format!("insertsrc:{source}"));
+        harness.msg("value:x=0");
+        harness.msg(&format!("value:y={}", 25 * index));
+        harness.msg("accept");
+    }
+    harness.msg("view:top");
+    harness.msg("fit");
+    harness
+}
+
+/// A bar of 40 mm hinged on a held one at 30 degrees, and another fixed to its end 45 degrees
+/// farther round.
+fn door_with_handle() -> WorkspaceHarness {
+    let mut harness = bars(&[LONG, SHORT, SHORT]);
+    join(
+        &mut harness,
+        "revolute",
+        [3.0, 25.0, 5.0],
+        [3.0, 0.0, 5.0],
+        [5.0, 30.0],
+    );
+    let end = [20.0 * 3f64.sqrt() + 3.0, 20.0, 10.0];
+    join(&mut harness, "rigid", [3.0, 50.0, 5.0], end, [5.0, 45.0]);
+    harness
+}
+
+/// Two bars of 100 mm and two of 40 mm as a parallelogram, the first held and the crank at about
+/// 60 degrees. The last joint closes it from 2 mm away, where both holes show from above.
+fn parallelogram() -> WorkspaceHarness {
+    parallelogram_with(|_| ())
+}
+
+/// [`parallelogram`] with `edit` applied before its last joint closes it.
+fn parallelogram_with(edit: impl FnOnce(&mut WorkspaceHarness)) -> WorkspaceHarness {
+    let mut harness = bars(&[LONG, SHORT, LONG, SHORT]);
+    let (x, y) = (20.0, 20.0 * 3f64.sqrt());
+    join(
+        &mut harness,
+        "revolute",
+        [3.0, 25.0, 5.0],
+        [3.0, 0.0, 5.0],
+        [5.0, 60.0],
+    );
+    join(
+        &mut harness,
+        "revolute",
+        [3.0, 50.0, 5.0],
+        [x + 3.0, y, 10.0],
+        [5.0, -60.0],
+    );
+    join(
+        &mut harness,
+        "revolute",
+        [3.0, 75.0, 5.0],
+        [x + 103.0, y, 15.0],
+        [-5.0, -117.0],
+    );
+    edit(&mut harness);
+    join(
+        &mut harness,
+        "revolute",
+        [104.476, -2.430, 10.0],
+        [102.636, -1.431, 5.0],
+        [5.0, 0.0],
+    );
+    harness
+}
+
+fn angles(harness: &WorkspaceHarness) -> Vec<f64> {
+    let view = harness.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(harness.data())
+        .expect("the assembly is open");
+    let joints = data.persistent.joints();
+    joints.iter().map(|j| j.angle_deg).collect()
+}
+
+/// Drags from `from` to `to` in moves of a few millimeters without releasing.
+fn drag(harness: &mut WorkspaceHarness, from: [f64; 3], to: [f64; 3]) {
+    let (from, to) = (harness.on_screen(from), harness.on_screen(to));
+    harness.move_to(from);
+    harness.press();
+    for step in 1..=20_u8 {
+        harness.move_to(from + (to - from) * (f32::from(step) / 20.0));
+    }
+}
+
+#[test]
+fn pulling_a_handle_turns_its_door_as_one_undo_step() {
+    let mut harness = door_with_handle();
+    assert_eq!(angles(&harness), [30.0, 45.0]);
+    // The middle of the handle with the door at `door` degrees.
+    let handle = |door: f64| {
+        let (door, handle) = (door.to_radians(), (door + 45.0).to_radians());
+        [
+            40.0 * door.cos() + 20.0 * handle.cos(),
+            40.0 * door.sin() + 20.0 * handle.sin(),
+            15.0,
+        ]
+    };
+
+    drag(&mut harness, handle(30.0), handle(60.0));
+    assert_eq!(angles(&harness), [30.0, 45.0], "a drag stores on release");
+    harness.release();
+    let dragged = angles(&harness);
+    assert!((dragged[0] - 60.0).abs() < 1.0, "{dragged:?}");
+    assert_eq!(dragged[1], 45.0);
+
+    harness.msg("undo");
+    assert_eq!(angles(&harness), [30.0, 45.0]);
+}
+
+fn lines(harness: &WorkspaceHarness, start: &str) -> Vec<String> {
+    let dump = harness.dump();
+    dump.into_iter()
+        .filter(|line| line.starts_with(start))
+        .collect()
+}
+
+#[test]
+fn a_bar_of_a_loop_drags_with_the_others_as_one_undo_step() {
+    let mut harness = parallelogram();
+    let instances = lines(&harness, "debug dump instance:");
+    let moving = |line: &String| line.contains("freedom=linkage");
+    assert_eq!(
+        instances.iter().filter(|l| moving(l)).count(),
+        3,
+        "{instances:#?}"
+    );
+    let stored = angles(&harness);
+    let entries = harness.project().log_len();
+    let (x, y) = (10.0, 10.0 * 3f64.sqrt());
+
+    // The middle of the crank, from 60 to 90 degrees.
+    drag(&mut harness, [x, y, 10.0], [0.0, 20.0, 10.0]);
+    assert_eq!(angles(&harness), stored, "a drag shows before it stores");
+    assert_eq!(harness.project().log_len(), entries);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains(", 90.0, "), "{shown:?}");
+    harness.release();
+
+    let dragged = angles(&harness);
+    assert_eq!(dragged[0], 90.0);
+    assert!((dragged[1] + 90.0).abs() < 1e-6, "{dragged:?}");
+    assert!((dragged[2] + 90.0).abs() < 1e-6, "{dragged:?}");
+
+    harness.msg("undo");
+    assert_eq!(
+        angles(&harness),
+        stored,
+        "one undo step brings every bar back"
+    );
+}
+
+#[test]
+fn escape_during_a_drag_through_a_loop_stores_nothing() {
+    let mut harness = parallelogram();
+    let stored = angles(&harness);
+    let entries = harness.project().log_len();
+    let (x, y) = (20.0, 20.0 * 3f64.sqrt());
+
+    drag(
+        &mut harness,
+        [x + 50.0, y, 15.0],
+        [x + 20.0, y + 10.0, 15.0],
+    );
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("linkage=Some"), "{shown:?}");
+    harness.msg("escape");
+    harness.release();
+
+    assert_eq!(angles(&harness), stored);
+    assert_eq!(harness.project().log_len(), entries);
+}
+
+#[test]
+fn a_loop_closed_beyond_a_limit_waits_and_says_why() {
+    let mut harness = parallelogram_with(|harness| {
+        harness.msg("editjoint:0");
+        // Takes the 60 degrees of the crank, below which closing the loop turns it.
+        harness.msg("jlimit:minimum_angle");
+        harness.msg("accept");
+    });
+    let stored = angles(&harness);
+    let (x, y) = (10.0, 10.0 * 3f64.sqrt());
+
+    // Farther out, from 60 to 30 degrees.
+    drag(&mut harness, [x, y, 10.0], [y, x, 10.0]);
+    let shown = lines(&harness, "debug dump part drag:");
+    let reason = "Revolute 1 is past its minimum, 60";
+    assert!(shown[0].contains(reason), "{shown:?}");
+
+    // Back in, to 90 degrees.
+    let inside = harness.on_screen([0.0, 20.0, 10.0]);
+    harness.move_to(inside);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(!shown[0].contains("is past"), "{shown:?}");
+    harness.release();
+    assert_eq!(stored[0], 60.0);
+    assert_eq!(angles(&harness)[0], 90.0);
+}

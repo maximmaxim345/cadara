@@ -337,7 +337,7 @@ fn of_two_bodies_sharing_face_names_a_part_tints_its_own_faces_only() {
     // faces of two bodies that only their fingerprints tell apart.
     let name = mesh.faces[0].name.clone();
     for face in &mut mesh.faces {
-        face.name.clone_from(&name);
+        Arc::make_mut(&mut face.names).name.clone_from(&name);
     }
     let mesh = Arc::new(mesh);
     for (index, body) in bodies.iter().enumerate() {

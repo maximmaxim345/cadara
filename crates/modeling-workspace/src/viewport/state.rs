@@ -412,7 +412,7 @@ pub struct Inbox {
     pub manipulator: Option<super::manipulator::Manipulator>,
     /// How each assembly part a drag may move moves, set by the application, empty while parts don't drag.
     pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
-    /// The selected part placed by one joint showing its handles, set by the application.
+    /// The selected part that moves by a joint showing its handles, set by the application.
     pub joint_handles: Option<super::joint_handle::JointHandles>,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.
     pub animating: bool,
@@ -511,12 +511,10 @@ impl ModelingViewportState {
         if same && pick.fingerprint == *fingerprint {
             return true;
         }
+        let names = || Some(self.view.model.as_ref()?.0.names.beside(&pick.name));
         if pick.name.holds_order_index() && (same || name.alike_but_order(&pick.name)) {
-            if let Some(found) = self
-                .view
-                .model
-                .as_ref()
-                .and_then(|m| m.0.names.matching_alike(&pick.name, &pick.fingerprint))
+            if let Some(found) =
+                names().and_then(|names| names.matching_alike(&pick.name, &pick.fingerprint))
             {
                 return found.fingerprint == *fingerprint;
             }
@@ -524,10 +522,9 @@ impl ModelingViewportState {
         if !same && !name.untwins_to(&pick.name) {
             return false;
         }
-        let Some(model) = &self.view.model else {
+        let Some(names) = names() else {
             return same;
         };
-        let names = &model.0.names;
         let sharing: Vec<_> = if same {
             names.resolve(name).iter().collect()
         } else {

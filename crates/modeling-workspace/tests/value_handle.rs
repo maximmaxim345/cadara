@@ -166,7 +166,7 @@ fn a_fillet_arrow_moves_with_the_rounded_face() {
     let operation = ModelingOperation::Fillet(Fillet {
         radius: 0.25,
         target: FilletTarget::Edges(vec![TopoRef {
-            name: corner.name,
+            name: corner.name.clone(),
             selector: RefSelector::Single,
             fingerprint: corner.fingerprint,
             adjacency: vec![],
@@ -235,7 +235,7 @@ fn a_chamfer_arrow_of_a_circular_edge_starts_on_the_edge() {
     let operation = ModelingOperation::Chamfer(Chamfer {
         distance: 5.0,
         target: ChamferTarget::Edges(vec![TopoRef {
-            name: rim.name,
+            name: rim.name.clone(),
             selector: RefSelector::Single,
             fingerprint: rim.fingerprint,
             adjacency: vec![],
@@ -261,7 +261,7 @@ fn a_shell_arrow_moves_an_inner_wall_with_the_thickness() {
     let operation = ModelingOperation::Shell(Shell {
         thickness: -0.1,
         faces: vec![TopoRef {
-            name: top.name,
+            name: top.name.clone(),
             selector: RefSelector::Single,
             fingerprint: top.fingerprint,
             adjacency: vec![],

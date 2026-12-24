@@ -201,19 +201,21 @@ Decided from grounding when the build applies the joint, as
    as today.
 
 `BuiltAssembly::joint_moves: Vec<(Uuid, Option<Uuid>)>` holds per joint the
-instance whose group it moved, `None` when it closed a loop. The UI marks
-that part instead of explaining a swap.
+instance its angle and offset move in the finished group, `None` when it
+closed a loop. The UI marks that part instead of explaining a swap.
 
 ## 6. Remaining freedom and drags
 
 ```rust
 pub enum Freedom {
-    /// Grounded, rigidly held, or placed by several joints: drags don't move it.
+    /// Grounded, rigidly fixed to a grounded part, or held by a loop: drags don't move it.
     Held,
     /// The root of a group that isn't grounded: a drag moves its placement, its group follows.
     Free,
-    /// Placed by one joint on parts that stay: it moves only about or along the joint axis.
+    /// Placed, with the parts rigidly fixed to it, by a joint: it moves only about or along the joint axis.
     Joint { joint: Uuid, axis: Isometry3<f64>, turns: bool, slides: bool },
+    /// Held by joints in a loop that leaves motion, `joint` the one that places it.
+    Linkage { joint: Uuid },
 }
 
 impl BuiltAssembly {
@@ -229,10 +231,10 @@ impl Joint {
 - `Joint { axis }` is the joint axis in world coordinates (Z along it,
   origin at the second snap), so the manipulator can sit there. `turns` is
   set for Revolute and Cylindrical, `slides` for Slider and Cylindrical.
-- `Joint` freedom needs the instance to be on the side the build moved
-  (`joint_moves`) and no other joint on it. Chains through several joints
-  and parts in loops are `Held` in 0.1 ("Moves through several joints, edit
-  a joint to move it").
+- `Joint` freedom is that of the joint next to the pressed part and the
+  parts Rigid joints fix to it, on the way to ground, whatever other joints
+  hang parts on them. Parts of a loop that leaves motion are `Linkage` and
+  move together (`assembly.md` section 7).
 - A drag edits in place, as decided: a free part commits one
   `EditInstance { SetPlacement }` on release, a jointed part the `EditJoint`
   changes `dragged` returns (`SetAngle`, `SetOffset`). One undo entry per drag,
@@ -352,7 +354,7 @@ on unit cubes A (grounded) and B placed beside it unless said otherwise:
    the edge's vertex order it is still at the same vertex.
 9. `freedom`: B revolute to grounded A is `Joint { turns }` with the axis
    through the second snap. Rigid is `Held`. A free B with no joints is
-   `Free`. B with two joints is `Held`.
+   `Free`. B in a loop that leaves no motion is `Held`.
 10. `Joint::dragged(30 degrees, 0)` on a Revolute gives `SetAngle(old + 30)`,
     and the build turns B by 30 degrees.
 11. A snap whose `on` face no longer touches its edge fails with the "no

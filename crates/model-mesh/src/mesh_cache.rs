@@ -35,11 +35,12 @@ impl MeshCache {
             .lock()
             .expect("no code panics while holding the mesh cache lock");
         // A model only its own mesh holds can never be shown again.
-        kept.meshes.retain(|mesh| {
+        let (live, gone): (Vec<_>, Vec<_>) = kept.meshes.drain(..).partition(|mesh| {
             mesh.model
                 .as_ref()
                 .is_some_and(|shown| Arc::strong_count(&shown.0) > 1)
         });
+        kept.meshes = live;
         let found = kept
             .meshes
             .iter()
@@ -58,6 +59,7 @@ impl MeshCache {
                 }))
             });
         let mesh = found.unwrap_or_else(|| {
+            let Kept { meshes, sources } = &mut *kept;
             let mesh = if model.0.occurrences.is_empty() {
                 mesh_of(&model.0)
             } else {
@@ -65,7 +67,10 @@ impl MeshCache {
                     .0
                     .derived
                     .get(RichMesh::from_bytes)
-                    .unwrap_or_else(|| kept.sources.placed(&model.0))
+                    .unwrap_or_else(|| {
+                        let before: Vec<_> = gone.iter().chain(&*meshes).map(|m| &**m).collect();
+                        sources.placed(&model.0, &before)
+                    })
             };
             Arc::new(RichMesh {
                 model: Some(model.clone()),
@@ -85,14 +90,12 @@ impl Sources {
         Self(Vec::new())
     }
 
-    /// The mesh of `built`, which places others, made of their meshes moved into place.
-    pub(crate) fn placed(&mut self, built: &BuiltModel) -> RichMesh {
+    /// The mesh of `built`, which places others, made of their meshes moved into place, those
+    /// that did not move copied from the meshes `before`.
+    pub(crate) fn placed(&mut self, built: &BuiltModel, before: &[&RichMesh]) -> RichMesh {
         // A source only this holds can never be placed again.
         self.0.retain(|(source, _)| Arc::strong_count(source) > 1);
-        placed_mesh(built, |occurrence, into, first| {
-            self.source(&occurrence.source)
-                .place(occurrence, into, first);
-        })
+        placed_mesh(built, before, |model| self.source(model))
     }
 
     fn source(&mut self, model: &Arc<BuiltModel>) -> Arc<SourceMesh> {

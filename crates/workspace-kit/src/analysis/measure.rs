@@ -371,7 +371,7 @@ impl Analysis {
 /// The geometry of `pick` in `built`, `None` when the picked face or edge is gone.
 fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
     let is_pick = |sub: &Shape, pick: &SelectedPick| {
-        built.names.live_of(sub) == Some((&pick.name, pick.fingerprint))
+        built.names.beside(&pick.name).live_of(sub) == Some((&pick.name, pick.fingerprint))
     };
     match pick {
         Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
@@ -379,8 +379,8 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
             .occurrences
             .iter()
             .find(|o| o.id == *part && o.shown)?
-            .placed()
-            .map(|(shape, _)| Target::Part(shape)),
+            .placed_shape()
+            .map(Target::Part),
         Pick::Body(body) => Some(Target::Part(built.body(body)?.shape.clone())),
         Pick::Datum(datum) => built
             .datum_frames

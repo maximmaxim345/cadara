@@ -501,7 +501,7 @@ impl<'a> WalkState<'a> {
             derived: crate::built_model::Derived::default(),
             shape: self.body,
             occurrences: Vec::new(),
-            names: self.names,
+            names: self.names.into(),
             errors: self.errors,
             warnings: self.warnings,
             notes: self.notes,

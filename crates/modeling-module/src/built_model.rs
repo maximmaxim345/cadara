@@ -1,3 +1,4 @@
+use crate::model_names::ModelNames;
 use crate::occurrence::{Leaf, Occurrence};
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
@@ -6,7 +7,6 @@ use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, Sketc
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
-use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
@@ -21,7 +21,7 @@ pub struct BuiltModel {
     pub shape: Shape,
     /// The placed instances inside `shape`, each with its placement.
     pub occurrences: Vec<Occurrence>,
-    pub names: NameRegistry,
+    pub names: ModelNames,
     pub errors: Vec<StepError>,
     pub warnings: Vec<StepWarning>,
     /// What steps did that needs nothing done, shown as info lines in their dialogs.

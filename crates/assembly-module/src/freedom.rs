@@ -1,30 +1,40 @@
 //! How far a built instance can still move, for drags of the instance.
 
 use crate::build::BuiltAssembly;
+use crate::linkage::Bodies;
 use nalgebra::Isometry3;
+use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Freedom {
-    /// Grounded, held on a grounded group, placed by several joints or in a group with a loop: drags don't move it.
+    /// Grounded, rigidly fixed to a grounded part or held by a loop in a grounded group: drags don't move it.
     Held,
-    /// In a group without a grounded part: a drag moves `root`'s placement, its group follows.
+    /// In a group without a grounded part, whose joints leave it no motion: a drag moves
+    /// `root`'s placement, its group follows.
     Free { root: Uuid },
-    /// Placed by one joint that leaves motion: it moves only about or along the joint axis,
-    /// carrying the parts jointed onto it.
+    /// It and the parts rigidly fixed to it are placed by a joint that leaves motion: they move
+    /// only about or along the joint axis, carrying the parts jointed onto them.
     Joint {
         joint: Uuid,
         /// The joint axis through the second snap shifted by the offset. Z points the way a
         /// growing angle turns and a growing offset slides this instance, against the
-        /// joint axis when the second snap is on this instance.
+        /// joint axis when the second snap is on its side.
         axis: Isometry3<f64>,
         turns: bool,
         slides: bool,
     },
+    /// Joints hold it in a loop that leaves motion, or loops pushed the one it hangs by off its
+    /// stored values: a drag changes several of them, see
+    /// [`LinkageDrag`](crate::linkage::LinkageDrag).
+    Linkage {
+        /// The joint that places it on the part nearer to its group's grounded part or root.
+        joint: Uuid,
+    },
 }
 
 impl BuiltAssembly {
-    fn group_of(&self, mut instance: Uuid) -> Uuid {
+    pub(crate) fn group_of(&self, mut instance: Uuid) -> Uuid {
         while let Some(parent) = self.joined.get(&instance) {
             instance = *parent;
         }
@@ -35,49 +45,84 @@ impl BuiltAssembly {
     /// growing angle turns and a growing offset slides the part it moved, `None` for a joint that failed.
     #[must_use]
     pub fn joint_axis(&self, joint: Uuid) -> Option<Isometry3<f64>> {
-        self.joint_moves
+        self.applied
             .iter()
-            .zip(&self.applied)
-            .find(|((id, _), _)| *id == joint)
-            .map(|(_, applied)| applied.axis)
+            .find(|applied| applied.id == joint)
+            .map(|applied| applied.axis)
+    }
+
+    pub(crate) fn grounded(&self, instance: Uuid) -> bool {
+        self.model
+            .occurrences
+            .iter()
+            .any(|o| o.id == instance && o.grounded)
     }
 
     #[must_use]
     pub fn freedom(&self, instance: Uuid) -> Freedom {
-        let occurrences = &self.model.occurrences;
-        if !occurrences.iter().any(|o| o.id == instance && !o.grounded) {
-            return Freedom::Held;
-        }
-        let root = self.group_of(instance);
-        let in_loop = self
-            .joint_moves
+        self.freedoms
+            .get_or_init(|| self.find_freedoms())
+            .get(&instance)
+            .copied()
+            .unwrap_or(Freedom::Held)
+    }
+
+    fn find_freedoms(&self) -> HashMap<Uuid, Freedom> {
+        let bodies = Bodies::of(self);
+        let grounded: BTreeSet<Uuid> = self
+            .model
+            .occurrences
             .iter()
-            .zip(&self.applied)
-            .any(|((_, moved), joint)| {
-                moved.is_none() && joint.parts.iter().any(|p| self.group_of(*p) == root)
-            });
-        let mut placing = self
-            .joint_moves
-            .iter()
-            .zip(&self.applied)
-            .filter(|((_, moved), _)| *moved == Some(instance));
-        if let (false, Some(((id, _), joint)), None) = (in_loop, placing.next(), placing.next()) {
-            if joint.kind.turns() || joint.kind.slides() {
-                return Freedom::Joint {
-                    joint: *id,
-                    axis: joint.axis,
-                    turns: joint.kind.turns(),
-                    slides: joint.kind.slides(),
+            .filter(|o| o.grounded)
+            .map(|o| self.group_of(o.id))
+            .collect();
+        // The same bodies move whichever is pulled, unless an expression holds the joint placing it.
+        let mut moving: HashMap<(usize, Option<usize>), Vec<Uuid>> = HashMap::new();
+        let mut freedom = |instance: Uuid| {
+            let Some(body) = bodies.body(instance) else {
+                return Freedom::Held;
+            };
+            let root = self.group_of(instance);
+            let fixed = if grounded.contains(&root) {
+                Freedom::Held
+            } else {
+                Freedom::Free { root }
+            };
+            let Some(own) = bodies.placed_by(instance) else {
+                return fixed;
+            };
+            let applied = &self.applied[own];
+            let of = bodies.loops.iter().position(|l| l.places(own));
+            let Some(of) = of else {
+                return if bodies.stands_as_stored(applied) {
+                    Freedom::Joint {
+                        joint: applied.id,
+                        axis: applied.axis,
+                        turns: applied.kind().turns(),
+                        slides: applied.kind().slides(),
+                    }
+                } else if bodies.storable(own, root) {
+                    // The next build would return it to its values unless the drag stores where
+                    // the loops beside it put it and the others.
+                    Freedom::Linkage { joint: applied.id }
+                } else {
+                    fixed
                 };
+            };
+            let pulled = applied.bound.contains(&true).then_some(own);
+            let moving = moving
+                .entry((of, pulled))
+                .or_insert_with(|| bodies.moving(&bodies.loops[of], own));
+            if moving.contains(&body) {
+                Freedom::Linkage { joint: applied.id }
+            } else {
+                fixed
             }
-        }
-        let grounded = occurrences
+        };
+        self.model
+            .occurrences
             .iter()
-            .any(|o| o.grounded && self.group_of(o.id) == root);
-        if grounded {
-            Freedom::Held
-        } else {
-            Freedom::Free { root }
-        }
+            .map(|o| (o.id, freedom(o.id)))
+            .collect()
     }
 }

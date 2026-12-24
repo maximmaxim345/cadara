@@ -12,6 +12,7 @@ use workspace_kit::parameters::ParamMessage;
 
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointAxis, JointKind, Snap};
+use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Vector3};
 
@@ -246,6 +247,7 @@ impl AssemblyWorkspace {
                 .as_ref()
                 .map_or("none", |b| match b.freedom(instance.id) {
                     Freedom::Held => "held",
+                    Freedom::Linkage { .. } => "linkage",
                     Freedom::Free { .. } => "free",
                     Freedom::Joint {
                         turns: true,
@@ -265,8 +267,8 @@ impl AssemblyWorkspace {
                 m.0.occurrences
                     .iter()
                     .find(|o| o.id == instance.id)
-                    .and_then(modeling_module::occurrence::Occurrence::placed)
-                    .and_then(|(shape, _)| shape.bounding_box())
+                    .and_then(modeling_module::occurrence::Occurrence::placed_shape)
+                    .and_then(|shape| shape.bounding_box())
             });
             let overrides: Vec<&str> = instance
                 .overrides
@@ -384,8 +386,14 @@ impl AssemblyWorkspace {
                 state.inbox.free_frame,
             ));
             lines.push(format!(
-                "debug dump part drag: draggable={} drag={:?}",
+                "debug dump part drag: draggable={} linkage={:?} drag={:?} label={:?}",
                 state.inbox.part_motions.len(),
+                (state.tools.part_drag.as_ref())
+                    .and_then(|d| match d.motion {
+                        PartMotion::Linkage { joint } => self.linkage_value(joint),
+                        _ => None,
+                    })
+                    .map(|own| (own.joint, own.angle_deg, own.offset)),
                 state.tools.part_drag.as_ref().map(|d| (
                     d.instance,
                     d.angle_deg,
@@ -393,6 +401,7 @@ impl AssemblyWorkspace {
                     d.shift,
                     d.handle
                 )),
+                self.part_drag_text(cx),
             ));
             let bounds = cx.viewport.bounds();
             let arrow = self.offset_handle(cx).and_then(|handles| {

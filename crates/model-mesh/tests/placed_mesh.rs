@@ -403,6 +403,111 @@ fn moving_one_instance_keeps_the_pieces_of_the_others() {
     assert!(before.iter().zip(&edited).take(2).all(|(b, e)| b != e));
 }
 
+/// Fails unless both meshes hold the same, bit for bit, whichever source meshes they place.
+fn assert_equal(a: &RichMesh, b: &RichMesh) {
+    assert_eq!(a.mesh.vertices, b.mesh.vertices);
+    assert_eq!(a.mesh.indices, b.mesh.indices);
+    assert_eq!(a.normals, b.normals);
+    assert_eq!(a.bodies, b.bodies);
+    assert_eq!(a.faces, b.faces);
+    assert_eq!(a.edges, b.edges);
+    assert_eq!(a.unnamed_edges, b.unnamed_edges);
+    assert_eq!(a.unnamed, b.unnamed);
+    let runs = |mesh: &RichMesh| {
+        mesh.pieces
+            .iter()
+            .map(|p| {
+                let mesh = p.mesh.as_ref().map(|mesh| mesh.nodes().to_vec());
+                let faces = (p.faces.clone(), p.edges.clone(), p.unnamed_edges.clone());
+                (p.vertices.clone(), p.indices.clone(), faces, mesh)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(runs(a), runs(b));
+}
+
+/// Whether each piece of `after` shares its names with a piece of `before`.
+fn copied(before: &RichMesh, after: &RichMesh) -> Vec<bool> {
+    after
+        .pieces
+        .iter()
+        .map(|piece| {
+            let names = &after.faces[piece.faces.start].names;
+            before.faces.iter().any(|f| Arc::ptr_eq(&f.names, names))
+        })
+        .collect()
+}
+
+#[test]
+fn a_mesh_copying_what_did_not_move_equals_a_fresh_one() {
+    let sources = sources();
+    let first = assembly(&sources, 0.0, HIDDEN);
+    for (moved, hidden, expected) in [
+        (3.0, HIDDEN, [true, true, false]),
+        // Without the first plate every other run starts elsewhere in the mesh.
+        (0.0, 1, [true, true, false]),
+        (3.0, 2, [true, false, false]),
+    ] {
+        let cache = MeshCache::default();
+        let mesh = |built: Arc<BuiltModel>| cache.mesh(&SharedModel(built, true));
+        let before = mesh(Arc::clone(&first));
+        let built = assembly(&sources, moved, hidden);
+        let after = mesh(Arc::clone(&built));
+
+        assert_eq!(copied(&before, &after), expected);
+        assert_equal(&after, &rich_mesh(&built));
+    }
+}
+
+#[test]
+fn a_mesh_copies_from_the_one_shown_before_its_model_was_let_go() {
+    let sources = sources();
+    let cache = MeshCache::default();
+    let mesh = |built: Arc<BuiltModel>| cache.mesh(&SharedModel(built, true));
+    let before = mesh(assembly(&sources, 0.0, HIDDEN));
+
+    let after = mesh(assembly(&sources, 3.0, HIDDEN));
+
+    assert_eq!(copied(&before, &after), [true, true, false]);
+}
+
+#[test]
+fn a_nested_assembly_that_did_not_move_is_copied_whole() {
+    let inner = sources();
+    let sources = Table(vec![
+        (data_id(), assembly(&inner, 1.0, HIDDEN)),
+        inner.0[1].clone(),
+    ]);
+    let nested = |moved: f64| {
+        let mut table = Assembly::default();
+        for (id, source, x) in [(1, 0, 0.0), (2, 1, 90.0 + moved), (3, 0, 200.0)] {
+            table.apply(AssemblyTransaction::AddInstance(Instance {
+                id: Uuid::from_u128(id),
+                source: sources.0[source].0,
+                target: InstanceTarget::Whole,
+                name: String::new(),
+                number: 1,
+                placement: Placement {
+                    translation: [x, 0.0, 0.0],
+                    rotation_deg: [0.0, 0.0, 30.0],
+                },
+                grounded: id == 1,
+                expressions: Default::default(),
+                overrides: Default::default(),
+            }));
+        }
+        Arc::clone(&table.build(None, &sources).model)
+    };
+    let cache = MeshCache::default();
+    let before = cache.mesh(&SharedModel(nested(0.0), true));
+    let built = nested(4.0);
+
+    let after = cache.mesh(&SharedModel(Arc::clone(&built), true));
+
+    assert_eq!(copied(&before, &after), [true, false, true]);
+    assert_equal(&after, &rich_mesh(&built));
+}
+
 /// `built` meshed in a worker and read back on the page.
 fn sent(built: &Arc<BuiltModel>) -> Arc<BuiltModel> {
     mesh_with(built);
