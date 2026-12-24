@@ -1,12 +1,20 @@
 //! Views opened through replay snapshots equal a replay from the start, and the snapshots a
 //! project keeps stay few while views near the tip or the last view replay little.
 
+#[path = "common/random.rs"]
+mod random;
+
 use module::{DataSection, Module};
+use project::fixed::{BRANCHES_MODULE, BRANCH_LIST};
 use project::{
-    BranchId, ChangeBuilder, DataId, LogKey, ModuleRegistry, Project, ProjectView,
-    ProjectViewError, UserId, UserStateAt,
+    BranchId, BranchListArgs, BranchesModule, Change, ChangeBuilder, DataId, DocumentId, LogEntry,
+    LogKey, LogPayload, ModuleRegistry, Project, ProjectView, ProjectViewError, SessionId, UserId,
+    UserStateAt,
 };
+use random::Random;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -104,25 +112,67 @@ fn registry() -> ModuleRegistry {
     reg
 }
 
-/// The generator of the random sequences, `SplitMix64`.
-struct Random(u64);
-
-impl Random {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    fn below(&mut self, n: usize) -> usize {
-        usize::try_from(self.next() % u64::try_from(n).expect("a small n")).expect("below n")
-    }
+/// What `view` shows with what the log could not apply and the purposes of its data.
+fn shown(view: &ProjectView) -> (Value, String, BTreeMap<DataId, String>) {
+    let purposes = view
+        .data_ids()
+        .filter_map(|id| Some((id, view.purpose_of(id)?.to_owned())))
+        .collect();
+    let json = serde_json::to_value(view).expect("a view serializes");
+    (json, format!("{:?}", view.reports()), purposes)
 }
 
-fn json(view: &ProjectView) -> serde_json::Value {
-    serde_json::to_value(view).expect("a view serializes")
+/// The changes the next Undo of `session` in `scope` would reach in `log`, or the next Redo for
+/// `redo`, `None` for none.
+fn next_step(
+    log: &[LogEntry],
+    session: SessionId,
+    scope: DataId,
+    redo: bool,
+) -> Option<&LogPayload> {
+    let mut own: Vec<&LogEntry> = log
+        .iter()
+        .filter(|entry| entry.key().session == session && entry.scope() == Some(scope))
+        .collect();
+    own.sort_by_key(|entry| entry.key());
+    let (mut done, mut undone) = (Vec::new(), Vec::new());
+    for entry in own {
+        match entry.payload() {
+            LogPayload::Changes(_) | LogPayload::MergeBranch { .. } => {
+                done.push(entry.payload());
+                undone.clear();
+            }
+            LogPayload::Undo => undone.extend(done.pop()),
+            LogPayload::Redo => done.extend(undone.pop()),
+            _ => {}
+        }
+    }
+    if redo { undone } else { done }.pop()
+}
+
+/// Checks what an Undo and a Redo of each of `data` would reach.
+fn check_next_steps(project: &mut Project, data: &[DataId], at: &str) {
+    let session = project.start_session();
+    for &scope in data {
+        for redo in [false, true] {
+            let next = next_step(project.log(), session, scope, redo);
+            let can = if redo {
+                project.can_redo_in(scope)
+            } else {
+                project.can_undo_in(scope)
+            };
+            assert_eq!(can, next.is_some(), "{at}: a step is there, redo {redo}");
+            let changes: &[Change] = match next {
+                Some(LogPayload::Changes(changes)) => changes,
+                _ => &[],
+            };
+            assert_eq!(
+                format!("{:?}", project.history_changes_in(scope, redo)),
+                format!("{changes:?}"),
+                "{at}: the changes of the next step, redo {redo}"
+            );
+        }
+    }
 }
 
 /// Records `number` in `data` of `project`, in the undo history of `data` when `scoped`, or as
@@ -154,6 +204,84 @@ fn record(
     }
 }
 
+/// Writes `changes`, as whatever makes them does.
+fn write(project: &mut Project, reg: &ModuleRegistry, changes: Vec<Change>) {
+    let mut cb = ChangeBuilder::from(&*project);
+    for change in changes {
+        cb.push(change);
+    }
+    project.apply_changes(cb, reg).expect("the change applies");
+}
+
+/// Copies the document holding `data` and gives the primary data of the copy. Does nothing when
+/// the current view of `project` lacks `data`.
+fn copy_document(
+    project: &mut Project,
+    reg: &ModuleRegistry,
+    data: DataId,
+    name: usize,
+) -> Option<DataId> {
+    let view = project.create_view(reg).expect("the module is registered");
+    let source = view.documents().find(|d| d.data().contains(&data))?;
+    let ids: Vec<(DataId, DataId)> = source
+        .data()
+        .iter()
+        .map(|&id| (id, DataId::from_uuid(uuid::Uuid::new_v4())))
+        .collect();
+    let copied = ids.iter().find(|(id, _)| *id == source.primary())?.1;
+    let copy = Change::DuplicateDocument {
+        source: source.id,
+        branch: project.current_branch(),
+        taken: project.heads(),
+        document: DocumentId::from_uuid(uuid::Uuid::new_v4()),
+        path: format!("/copy{name}").try_into().expect("a valid path"),
+        data: ids,
+    };
+    write(project, reg, vec![copy]);
+    Some(copied)
+}
+
+/// Settles a field of `data` with `number`. Does nothing when the current view of `project` lacks
+/// `data`.
+fn choose(project: &mut Project, reg: &ModuleRegistry, data: DataId, number: u32) {
+    let view = project.create_view(reg).expect("the module is registered");
+    if view.open_data_by_id::<RecordModule>(data).is_none() {
+        return;
+    }
+    let Change::Transaction { args, .. } = Change::new_transaction::<RecordModule>(data, number)
+    else {
+        unreachable!("a transaction");
+    };
+    let choice = Change::Resolve {
+        kind: "field".into(),
+        id: Some(data),
+        target: Some((number % 3).into()),
+        settles: project.heads(),
+        args: Some(args),
+    };
+    write(project, reg, vec![choice]);
+}
+
+/// Forks `branch` from the open branch and adds it to the branch list, which is project wide.
+fn fork(project: &mut Project, reg: &ModuleRegistry, branch: BranchId, name: usize) {
+    let parent = project.current_branch();
+    let list = project.fixed_id(None, BRANCH_LIST);
+    project.merge_branch(parent, branch);
+    let line = BranchListArgs::AddBranch {
+        id: branch,
+        name: format!("b{name}"),
+        parent,
+    };
+    let ensure = Change::EnsureData {
+        id: list,
+        module: BRANCHES_MODULE,
+        owner: None,
+        purpose: BRANCH_LIST.into(),
+    };
+    let add = Change::new_transaction::<BranchesModule>(list, line);
+    write(project, reg, vec![ensure, add]);
+}
+
 fn new_document(project: &mut Project, reg: &ModuleRegistry, name: usize) -> DataId {
     let view = project.create_view(reg).expect("the module is registered");
     let mut cb = ChangeBuilder::from(&view);
@@ -176,19 +304,30 @@ fn step_history(project: &mut Project, data: DataId, undo: bool, scoped: bool) {
     }
 }
 
+/// The Undo and Redo steps of the random sequences that changed the log of format version 1 and
+/// of version 2, and those of them the view after went on from.
+#[derive(Default)]
+struct Steps {
+    all: [usize; 2],
+    followed: [usize; 2],
+}
+
 /// Runs the random sequence `seed`, checking views of the project through its snapshots against
-/// replays from the start after every step.
+/// replays from the start after every step. Every third sequence writes entries of format version
+/// 1, every second of these only in its first half.
 #[allow(
     clippy::too_many_lines,
     reason = "one arm per kind of step of the sequence"
 )]
-fn run(seed: u64, steps: usize) {
+fn run(seed: u64, steps: usize, counts: &mut Steps) {
     let _counting = COUNTING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let reg = registry();
     let mut random = Random(seed);
     let mut project = Project::new();
+    let mut old = seed.is_multiple_of(3);
+    project.write_as_version_1(old);
     let main = BranchId::main();
     let mut branches = vec![main];
     let mut data: Vec<DataId> = Vec::new();
@@ -202,9 +341,23 @@ fn run(seed: u64, steps: usize) {
 
     for step in 0..steps {
         number += 1;
+        if step == steps / 2 && seed % 6 == 3 {
+            old = false;
+            project.write_as_version_1(false);
+            peer = None;
+        }
         let pick = data[random.below(data.len())];
         let what = random.below(100);
+        let entries = project.log_len();
         let done = match what {
+            0..4 if !old => {
+                data.extend(copy_document(&mut project, &reg, pick, step));
+                "copy"
+            }
+            4..8 if !old => {
+                choose(&mut project, &reg, pick, number);
+                "choice"
+            }
             0..30 => {
                 let scoped = random.below(2) == 0;
                 record(&mut project, &reg, pick, number, scoped, false);
@@ -229,7 +382,11 @@ fn run(seed: u64, steps: usize) {
             }
             62..70 => {
                 let current = project.current_branch();
-                if branches.len() < 3 && random.below(2) == 0 {
+                if branches.len() < 4 && !old && random.below(2) == 0 {
+                    let branch = BranchId::new();
+                    branches.push(branch);
+                    fork(&mut project, &reg, branch, step);
+                } else if branches.len() < 3 && random.below(2) == 0 {
                     let branch = BranchId::new();
                     branches.push(branch);
                     project.merge_branch(current, branch);
@@ -245,7 +402,11 @@ fn run(seed: u64, steps: usize) {
                 "merge branch"
             }
             78..92 => {
-                let peer = peer.get_or_insert_with(|| project.fork_replica(UserId::new()));
+                let peer = peer.get_or_insert_with(|| {
+                    let mut peer = project.fork_replica(UserId::new());
+                    peer.write_as_version_1(old);
+                    peer
+                });
                 for _ in 0..=random.below(3) {
                     number += 1;
                     let pick = data[random.below(data.len())];
@@ -264,6 +425,25 @@ fn run(seed: u64, steps: usize) {
                 "merge remote"
             }
         };
+
+        let at = format!("seed {seed}, step {step} ({done})");
+        let whole = project.whole_replays();
+        let view = project.create_view(&reg).expect("registered");
+        if matches!(done, "undo" | "redo") && project.log_len() > entries {
+            let version = usize::from(!old);
+            counts.all[version] += 1;
+            counts.followed[version] += usize::from(project.whole_replays() == whole);
+        }
+        let from_start = project
+            .fork_replica(UserId::local())
+            .create_view(&reg)
+            .expect("registered");
+        assert_eq!(
+            shown(&view),
+            shown(&from_start),
+            "{at}: the view at the tip"
+        );
+        check_next_steps(&mut project, &data, &at);
 
         let tip = u64::try_from(project.log_len()).expect("a log of fewer than 2^64 entries");
         for _ in 0..3 {
@@ -287,7 +467,7 @@ fn run(seed: u64, steps: usize) {
                 .fork_replica(UserId::local())
                 .create_view_at(&reg, branch, as_of)
                 .expect("the module is registered");
-            if json(&through_snapshots) != json(&from_start) {
+            if shown(&through_snapshots) != shown(&from_start) {
                 let report = report(seed, &project, peer.as_ref(), &branches, &opened, &reg);
                 panic!(
                     "seed {seed}, step {step} ({done}): the view of branch {index} at {as_of} \
@@ -296,6 +476,8 @@ fn run(seed: u64, steps: usize) {
                 );
             }
         }
+        // The next step finds a kept replay to go on from.
+        project.create_view(&reg).expect("registered");
     }
 }
 
@@ -330,11 +512,36 @@ fn report(
     folder
 }
 
-#[test]
-fn views_through_snapshots_equal_replays_from_the_start() {
-    for seed in 0..150 {
-        run(seed, 120);
+/// Runs the sequences `seeds`, most of whose Undo and Redo steps go on from the view before.
+fn check_sequences(seeds: std::ops::Range<u64>) {
+    let mut counts = Steps::default();
+    for seed in seeds {
+        run(seed, 120, &mut counts);
     }
+    for version in 0..2 {
+        let (all, followed) = (counts.all[version], counts.followed[version]);
+        assert!(
+            all > 100 && followed > all * 3 / 4,
+            "{followed} of {all} steps of version {} went on from the view before",
+            version + 1
+        );
+    }
+}
+
+// In parts, which run at the same time.
+#[test]
+fn views_through_snapshots_equal_replays_from_the_start_1() {
+    check_sequences(0..40);
+}
+
+#[test]
+fn views_through_snapshots_equal_replays_from_the_start_2() {
+    check_sequences(40..80);
+}
+
+#[test]
+fn views_through_snapshots_equal_replays_from_the_start_3() {
+    check_sequences(80..120);
 }
 
 /// A project of one document whose data recorded `edits` numbers.

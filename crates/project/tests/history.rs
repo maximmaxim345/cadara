@@ -1,8 +1,12 @@
+#[path = "common/random.rs"]
+mod random;
+
 use module::{DataSection, Module};
 use project::{
     BranchId, ChangeBuilder, DataId, DataReferences, EntryKind, History, Mark, ModuleRegistry,
     Project, Relation, UserId,
 };
+use random::Random;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -1341,4 +1345,82 @@ fn a_redo_on_another_branch_of_an_edit_main_shows_is_a_mark() {
         [(1, Relation::Direct), (merge, Relation::Other)],
         "the edit stays undone on the side and out of main"
     );
+}
+
+/// Runs a random sequence on documents that read each other, then compares every entry and mark of
+/// the history with those of a replay of the whole log at each position.
+fn check_random_history(seed: u64, version_1: bool) {
+    let reg = registry();
+    let mut random = Random(seed);
+    let (mut project, mut data) = documents(&reg, &["A", "B", "C"]);
+    project.write_as_version_1(version_1);
+    project.reset_session();
+    let mut branches = vec![project.current_branch()];
+    for step in 0..70 {
+        let pick = data[random.below(data.len())];
+        let other = data[random.below(data.len())];
+        let view = project.create_view(&reg).unwrap();
+        let shown = view.open_data_by_id::<HistoryTestModule>(pick).is_some();
+        let document = view.documents().find(|d| d.primary() == pick);
+        match random.below(20) {
+            0..5 if shown => {
+                let change = match random.below(3) {
+                    0 => Edit::Set(step),
+                    1 => Edit::Read(other),
+                    _ => Edit::Drop(other),
+                };
+                edit(&mut project, &reg, &[(pick, change)]);
+            }
+            5..8 => project.undo_in(pick),
+            8 => project.redo_in(pick),
+            9..12 => project.undo(),
+            12 => project.redo(),
+            13..16 => {
+                let mut cb = ChangeBuilder::from(&view);
+                match (document, random.below(3)) {
+                    (Some(document), 0) => document.delete(&mut cb),
+                    (Some(document), 1) => document.rename(&mut cb, &format!("Named{step}")),
+                    _ => {
+                        let path = format!("/New{step}").try_into().unwrap();
+                        let new = view.create_document::<HistoryTestModule>(&mut cb, path);
+                        data.push(new.primary);
+                    }
+                }
+                project.apply_changes(cb, &reg).unwrap();
+            }
+            16 if branches.len() < 3 => {
+                let branch = BranchId::new();
+                project.merge_branch(project.current_branch(), branch);
+                branches.push(branch);
+                project.switch_branch(branch);
+            }
+            16 | 17 => project.switch_branch(branches[random.below(branches.len())]),
+            18 => {
+                let from = branches[random.below(branches.len())];
+                project.merge_branch(from, project.current_branch());
+            }
+            _ => project.reset_session(),
+        }
+    }
+    let (history, whole) = (
+        project.history(&reg).unwrap(),
+        project.history_by_whole_replays(&reg).unwrap(),
+    );
+    for (entry, expected) in history.entries().iter().zip(whole.entries()) {
+        assert_eq!(entry, expected, "seed {seed}, version 1: {version_1}");
+    }
+    for &root in &data {
+        assert_eq!(
+            marks_via(&history, root),
+            marks_via(&whole, root),
+            "seed {seed}, version 1: {version_1}"
+        );
+    }
+}
+
+#[test]
+fn a_random_history_equals_one_replayed_whole_at_each_position() {
+    for seed in 0..60 {
+        check_random_history(seed, seed % 2 == 0);
+    }
 }

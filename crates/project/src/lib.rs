@@ -469,12 +469,72 @@ pub struct Project {
     uuid: uuid::Uuid,
     /// Made by [`Project::read_only_at`].
     read_only_copy: bool,
-    /// What this session can undo and redo, with the log length and session it was read at.
-    history: std::sync::Mutex<Option<(usize, SessionId, Arc<resolve::ScopeHistory>)>>,
+    /// What this session can undo and redo.
+    history: std::sync::Mutex<Option<SessionHistory>>,
     /// The replay of the last view of the whole log, without session and shared data.
     replay: std::sync::Mutex<Option<replay::Replay>>,
     /// Replay snapshots, which views at any position start from (`snapshots.rs`).
     snapshots: std::sync::Mutex<snapshots::Snapshots>,
+    /// Views that went over the whole log.
+    whole_replays: std::sync::atomic::AtomicUsize,
+}
+
+/// The walk of a session through the entries it has in the log.
+#[derive(Debug)]
+struct SessionHistory {
+    session: SessionId,
+    /// Entries of the log it went over.
+    len: usize,
+    /// The positions of the session's entries in the log, in clock order.
+    order: Vec<usize>,
+    walk: resolve::Walk,
+}
+
+impl SessionHistory {
+    fn new(session: SessionId) -> Self {
+        Self {
+            session,
+            len: 0,
+            order: Vec::new(),
+            walk: resolve::Walk::default(),
+        }
+    }
+
+    /// Goes over the entries `log` gained, `false` when one of the session sorts before another
+    /// it took already.
+    fn follow(&mut self, log: &[LogEntry]) -> bool {
+        for (at, entry) in log.iter().enumerate().skip(self.len) {
+            if entry.session != self.session {
+                continue;
+            }
+            let last = self.order.last().map(|&i| log[i].lamport);
+            if last.is_some_and(|last| entry.lamport <= last) {
+                return false;
+            }
+            self.walk.push(self.order.len(), entry);
+            self.order.push(at);
+        }
+        self.len = log.len();
+        true
+    }
+
+    /// The walk of `session` through all of `log`.
+    fn whole(session: SessionId, log: &[LogEntry]) -> Self {
+        let mut order: Vec<usize> = (0..log.len())
+            .filter(|&i| log[i].session == session)
+            .collect();
+        order.sort_by_key(|&i| log[i].lamport);
+        let mut walk = resolve::Walk::default();
+        for (number, &i) in order.iter().enumerate() {
+            walk.push(number, &log[i]);
+        }
+        Self {
+            session,
+            len: log.len(),
+            order,
+            walk,
+        }
+    }
 }
 
 impl Default for Project {
@@ -499,6 +559,7 @@ impl Default for Project {
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 }
@@ -555,8 +616,9 @@ impl Project {
     /// Only log entries with `lamport <= as_of` are included. Each op is
     /// further gated by the per-op branch visibility check.
     ///
-    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries
-    /// when they can't change what it replayed. Otherwise it replays from the newest snapshot,
+    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries,
+    /// and for an Undo or a Redo in a session of the branch those from the change it reaches on.
+    /// Otherwise it replays from the newest snapshot,
     /// kept in memory from earlier views of the branch, that holds exactly what a replay from the
     /// start would have applied up to it, so the view always equals a replay from the start.
     ///
@@ -574,6 +636,7 @@ impl Project {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take()
+                .and_then(|mut replay| replay.follow(&self.log, branch, reg).then_some(replay))
         } else {
             None
         };
@@ -582,19 +645,18 @@ impl Project {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take(branch, self.user, reg);
-        let replay = match cached {
-            Some(mut replay) if replay.continues(&self.log, branch, reg) => {
-                replay.extend(&self.log, reg, self.user, &mut line)?;
-                replay
-            }
-            _ => {
-                let upto = if latest {
-                    replay::Upto::Tip
-                } else {
-                    replay::Upto::Clock(as_of)
-                };
-                replay::Replay::full(&self.log, reg, self.user, branch, upto, &mut line)?
-            }
+        let replay = if let Some(mut replay) = cached {
+            replay.extend(&self.log, reg, self.user, &mut line)?;
+            replay
+        } else {
+            self.whole_replays
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let upto = if latest {
+                replay::Upto::Tip
+            } else {
+                replay::Upto::Clock(as_of)
+            };
+            replay::Replay::full(&self.log, reg, self.user, branch, upto, &mut line)?
         };
         self.snapshots
             .lock()
@@ -614,6 +676,13 @@ impl Project {
         self.finish_view(reg, parts, self.user)
     }
 
+    /// How many views of this project went over its whole log, for tests of what does not.
+    #[doc(hidden)]
+    pub fn whole_replays(&self) -> usize {
+        self.whole_replays
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// The view of `branch` at the history `heads` reach, as `viewer` sees it, by the rules of
     /// `docs/specs/history-semantics.md`. A history a review showed or an import, pin or copy
     /// took gives the same view on every peer that holds it.
@@ -627,7 +696,7 @@ impl Project {
         heads: &[LogKey],
         viewer: UserId,
     ) -> Result<ProjectView, ProjectViewError> {
-        let rules = rules::Rules::new(&self.log, reg);
+        let rules = std::rc::Rc::new(rules::Rules::new(&self.log, reg));
         let history = rules.reached(heads);
         let state = replay::state_at(&rules, reg, viewer, branch, &history)?;
         self.finish_view(reg, state.into_view(reg), viewer)
@@ -733,6 +802,7 @@ impl Project {
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -1084,15 +1154,13 @@ impl Project {
     /// Whether [`Project::undo_in`] on `scope` would cancel an entry of this session.
     #[must_use]
     pub fn can_undo_in(&self, scope: DataId) -> bool {
-        self.session_history()
-            .is_some_and(|history| history.undo.contains_key(&Some(scope)))
+        self.next_in_history(scope, false).is_some()
     }
 
     /// Whether [`Project::redo_in`] on `scope` would restore an entry of this session.
     #[must_use]
     pub fn can_redo_in(&self, scope: DataId) -> bool {
-        self.session_history()
-            .is_some_and(|history| history.redo.contains_key(&Some(scope)))
+        self.next_in_history(scope, true).is_some()
     }
 
     /// Where the history stands, which every later change, undo, redo or merge moves, but no user state.
@@ -1128,11 +1196,10 @@ impl Project {
     }
 
     fn next_changes(&self, scope: Option<DataId>, redo: bool) -> &[Change] {
-        let Some(history) = self.session_history() else {
-            return &[];
-        };
-        let next = if redo { &history.redo } else { &history.undo };
-        match next.get(&scope).map(|&i| &self.log[i].payload) {
+        match self
+            .next_in_history(scope, redo)
+            .map(|i| &self.log[i].payload)
+        {
             Some(LogPayload::Changes(changes)) => changes,
             _ => &[],
         }
@@ -1158,36 +1225,26 @@ impl Project {
         })
     }
 
-    /// The undo and redo state of this session, walked again only after the log grew.
-    fn session_history(&self) -> Option<Arc<resolve::ScopeHistory>> {
+    /// The position in the log of the entry of this session an Undo in `scope` would reach next,
+    /// or a Redo for `redo`. It goes only over the entries the log gained since the last call.
+    fn next_in_history(&self, scope: Option<DataId>, redo: bool) -> Option<usize> {
         let session = self.session?;
-        let len = self.log.len();
-        let cached = self
+        let mut kept = self
             .history
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .filter(|(at, of, _)| *at == len && *of == session)
-            .map(|(.., history)| Arc::clone(history));
-        if cached.is_some() {
-            return cached;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut history = kept
+            .take()
+            .filter(|history| history.session == session && history.len <= self.log.len())
+            .unwrap_or_else(|| SessionHistory::new(session));
+        if !history.follow(&self.log) {
+            history = SessionHistory::whole(session, &self.log);
         }
-        let mut order: Vec<usize> = (0..len)
-            .filter(|&i| self.log[i].session == session)
-            .collect();
-        order.sort_by_key(|&i| self.log[i].lamport);
-        let entries: Vec<&LogEntry> = order.iter().map(|&i| &self.log[i]).collect();
-        let mut history = resolve::per_session_history(&entries);
-        for i in history.undo.values_mut().chain(history.redo.values_mut()) {
-            *i = order[*i];
-        }
-        let history = Arc::new(history);
-        *self
-            .history
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some((len, session, Arc::clone(&history)));
-        Some(history)
+        let next = history.walk.next(scope, redo);
+        let position = next.map(|number| history.order[number]);
+        *kept = Some(history);
+        drop(kept);
+        position
     }
 
     fn push_scoped(&mut self, scope: Option<DataId>, payload: LogPayload) {

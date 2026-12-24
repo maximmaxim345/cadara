@@ -246,3 +246,140 @@ fn branch_merges_match_a_full_replay() {
     project.merge_remote(&other, &reg).unwrap();
     assert_matches_full_replay(&project, &reg);
 }
+
+/// Views of the undo histories of two data and of the project go over the whole log once, also as
+/// a peer writes on the branch, and equal a replay of the whole log at every step.
+#[test]
+fn undo_and_redo_go_on_from_the_replay_of_the_view_before() {
+    let Setup {
+        reg,
+        project,
+        data,
+        orphan,
+        ..
+    } = setup();
+    // A fork holds no session and shared data, which leaves the entries of the log to compare.
+    let fork = |project: &Project| project.fork_replica(UserId::local());
+    let mut project = fork(&project);
+    edit(&mut project, &reg, data, 11);
+    let same = |project: &Project| {
+        assert_eq!(
+            serde_json::to_value(project.create_view(&reg).unwrap()).unwrap(),
+            serde_json::to_value(fork(project).create_view(&reg).unwrap()).unwrap()
+        );
+    };
+    same(&project);
+    let whole = project.whole_replays();
+    let edit_in = |project: &mut Project, data, num| {
+        let view = project.create_view(&reg).unwrap();
+        let mut cb = ChangeBuilder::from(&*project);
+        view.open_data_by_id::<MinimalTestModule>(data)
+            .unwrap()
+            .apply_persistent(num, &mut cb);
+        project.apply_changes_in(cb, data, &reg).unwrap();
+    };
+    for round in 0..40 {
+        edit_in(&mut project, data, 100 + round);
+        edit_in(&mut project, orphan, 200 + round);
+        edit(&mut project, &reg, data, 300 + round);
+        edit_user(&mut project, &reg, data, 400 + round);
+        same(&project);
+    }
+    // Reaches entries far from the tip, past those of the other histories.
+    for _ in 0..30 {
+        project.undo_in(data);
+        same(&project);
+        project.undo_in(orphan);
+        project.undo();
+        same(&project);
+    }
+    for _ in 0..12 {
+        project.redo_in(orphan);
+        project.redo();
+        same(&project);
+        project.redo_in(data);
+        project.undo();
+        same(&project);
+    }
+    edit_in(&mut project, data, 500);
+    project.redo_in(data);
+    same(&project);
+    for _ in 0..80 {
+        project.undo_in(data);
+    }
+    same(&project);
+    assert_eq!(project.whole_replays(), whole);
+
+    // The Undo of a peer reaches its own entries only.
+    let mut peer = project.fork_replica(UserId::new());
+    edit(&mut peer, &reg, data, 600);
+    edit(&mut peer, &reg, data, 601);
+    project.merge_remote(&peer, &reg).unwrap();
+    same(&project);
+    peer.undo();
+    project.merge_remote(&peer, &reg).unwrap();
+    same(&project);
+    project.undo();
+    same(&project);
+    assert_eq!(project.whole_replays(), whole);
+}
+
+#[test]
+fn undoing_a_branch_import_goes_over_the_whole_log_again() {
+    let Setup {
+        reg,
+        mut project,
+        data,
+        ..
+    } = setup();
+    let main = project.current_branch();
+    let other = BranchId::new();
+    project.merge_branch(main, other);
+    project.switch_branch(other);
+    edit(&mut project, &reg, data, 20);
+    project.switch_branch(main);
+    edit(&mut project, &reg, data, 21);
+    project.merge_branch(other, main);
+    assert_matches_full_replay(&project, &reg);
+    let whole = project.whole_replays();
+    project.undo();
+    assert_matches_full_replay(&project, &reg);
+    project.redo();
+    assert_matches_full_replay(&project, &reg);
+    assert!(
+        project.whole_replays() >= whole + 2 + 2,
+        "both and the two they are checked against"
+    );
+    project.undo();
+    project.undo();
+    assert_matches_full_replay(&project, &reg);
+}
+
+/// Only a damaged file or one made by hand holds a key twice.
+#[test]
+fn a_file_holding_an_entry_twice_loads_it_once() {
+    let Setup {
+        reg,
+        mut project,
+        data,
+        ..
+    } = setup();
+    edit(&mut project, &reg, data, 30);
+    edit(&mut project, &reg, data, 31);
+    let json = project::format::decode(&project.to_bytes(&reg).unwrap()).unwrap();
+    let mut body: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    let log = body["log"].as_array_mut().unwrap();
+    let entry = log[log.len() - 2].clone();
+    log.push(entry);
+    let file = project::format::encode(&serde_json::to_vec(&body).unwrap());
+
+    let mut loaded = Project::from_bytes(&file, &reg).unwrap();
+    assert_eq!(loaded.log_len(), project.log_len());
+    edit(&mut loaded, &reg, data, 32);
+    assert_matches_full_replay(&loaded, &reg);
+    let whole = loaded.whole_replays();
+    loaded.undo();
+    loaded.create_view(&reg).unwrap();
+    assert_eq!(loaded.whole_replays(), whole);
+    assert_matches_full_replay(&loaded, &reg);
+}

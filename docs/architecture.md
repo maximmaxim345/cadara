@@ -410,14 +410,16 @@ The complete list found, since it is the part most likely to matter:
   `crates/project/src/module_data.rs`). An
   ordinary edit replays only the entries it appended, on top of the cached
   replay (`Replay::extend`).
-- Every Undo or Redo outside a draft replays the log again:
-  `Replay::continues` (`crates/project/src/replay.rs`) refuses any appended
-  `Undo`, `Redo`, `MergeBranch` or repeated `NewSession`, so
-  `create_view_at` falls back to `Replay::full`, which sorts the whole log
-  (with a `TODO`), works out what every entry means and applies the changes
-  after the newest replay snapshot it can start from (section 3.13), sketch
-  solves inside `apply` included. Its cost grows with the project's
-  history, not its size, and with how far below the tip the undone entry
+- An Undo or Redo outside a draft applies the changes after the newest
+  replay snapshot below the entry it reaches again (section 3.13), sketch
+  solves inside `apply` included. `Replay::follow`
+  (`crates/project/src/replay.rs`) finds the entry in the kept walk of its
+  session and changes its mark alone, which holds while the session is on
+  the shown branch and the entry is a change. An import, an Undo of one, an
+  entry of another branch's session and one that sorts before the last make
+  `create_view_at` fall back to `Replay::full`, which sorts the whole log
+  and works out what every entry means, as opening a project does. The cost
+  of an Undo grows with how far below the tip the undone entry
   lies.
 - Autosave serializing the entries the log gained, at the first save of an
   open project all of them (`GrowingLog::take`), and the drafts when they
@@ -482,8 +484,9 @@ the file format.
   `compute_active_keys` in `replay.rs`), filters by branch, and applies
   changes through each module's `DataSection::apply`, starting from the
   newest replay snapshot (`snapshots.rs`) whose entries it applies alike.
-  `Replay::extend` replays only appended entries when `Replay::continues`
-  says they cannot change what was replayed, which excludes Undo and Redo
+  `Replay::extend` replays only the entries `Replay::follow` went over,
+  among them an Undo or a Redo that reaches an edit of its own session,
+  for which it goes on from the newest snapshot below that edit
   (section 2). A log with any entry carrying `seen` replays by the rules
   of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`):
   `rules.rs` reads each branch's history from what the entries name, the
@@ -500,6 +503,8 @@ the file format.
   remap of a copy (`RemapReferences` in
   `crates/assembly-module/src/references.rs`), which points a copy's
   placements and inline part list at its own inline parts.
+- `Project::load` (`saved.rs`) keeps the last entry of a key a damaged file
+  holds twice, so a replay can tell entries apart by their keys.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -1746,7 +1751,10 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   bytes of the part's sent mesh. The rasterizer never reads them.
 - **Replay cache** (`Project::replay`, `crates/project/src/replay.rs`): one
   replay of the whole log per project, extended in place, rebuilt by
-  `Replay::full` (section 2).
+  `Replay::full` (section 2). It keeps the key and mark of every entry
+  (about 60 bytes each) and, once a session wrote an Undo or a Redo, the
+  walk of that session. `Project::history` keeps the walk of the own
+  session, which says what Undo and Redo would reach next.
 - **Replay snapshots** (`Project::snapshots`,
   `crates/project/src/snapshots.rs`), in memory only: the state replays
   reached at points of the log, per branch and viewer, for at most `LINES`
@@ -1797,8 +1805,9 @@ workspace field, the model cache.
 visibility change, and every camera save on leaving a tab whose view
 changed (`view_frame::save_view`, `crates/workspace-kit/src/view_frame.rs`),
 appends an entry. Nothing compacts it. Autosave rewrites all of it, opening
-replays all of it, and every undo or redo outside a draft replays all of it
-(section 2), while an ordinary edit replays only its own entry.
+replays all of it, while an ordinary edit replays only its own entry, and an
+undo or redo outside a draft the entries from a snapshot below the one it
+reaches (section 2).
 
 **Undo.** Per data and per session: `apply_changes_in` scopes an entry to a
 data, `undo_in` and `redo_in` cancel and restore this session's entries of
@@ -1985,17 +1994,17 @@ state the invariant they rely on.
 Ranked by how likely they bite a user and what they cost a maintainer.
 
 1. **Work on the UI thread grows with the project.** (user-visible) The
-   list in section 2. The worst items: every Undo or Redo outside a draft
-   walks the whole log and applies the changes after the newest replay
-   snapshot it can start from, sketch solves inside `apply` included
-   (`Replay::continues`, `crates/project/src/replay.rs`), every commit
+   list in section 2. The worst items: opening a project and importing a
+   branch walk the whole log, an Undo or Redo outside a draft applies the
+   changes after a replay snapshot below the entry it reaches again, sketch
+   solves inside `apply` included, every commit
    clones all data (`Project::create_view_at`), and every sketch edit
    rebuilds and meshes the regions of every shown sketch
    (`SketchOverlayNode`). Drag solves run per pointer move, the first save
    of an open project serializes the whole log, and on the web each
    build request serializes every changed data whole. How each scales on
-   large real projects is unverified, but undo cost grows with history and
-   the rest with size. The fixed mesh deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`) adds to it on
+   large real projects is unverified, but the cost of opening grows with
+   history and the rest with size. The fixed mesh deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`) adds to it on
    large parts.
 2. **The Part workspace is the largest and least tested part of the
    system.** (maintainer, regressions reach users) Few tests reach
@@ -2007,13 +2016,14 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    their rules in a tool with its own tests (section 3.2). The other
    dialogs keep theirs in `part-workspace` and `assembly-workspace`.
 3. **The project log grows forever.** (user-visible) Nothing compacts it
-   (section 4). Opening, saving and every undo or redo cost more the older
-   a project is, whatever its size. `Project::history` is built whole, and
-   each Undo or Redo of an Assembly edit, a document or data change or a
-   merge replays the log again from the newest snapshot of its own line
-   below the entry it reached. A timeline that follows the log as entries
-   land needs to keep its light replay and shapes and extend them with
-   entries `Replay::continues` accepts.
+   (section 4). Opening and saving cost more the older a project is,
+   whatever its size, and so does each import of a branch and each Undo of
+   one. `Project::history` is built whole, and each Undo or Redo of an
+   Assembly edit or a document or data change replays the log again from
+   the newest snapshot of its own line below the entry it reached. A
+   timeline that follows the log as entries land needs to keep its light
+   replay and shapes and extend them with entries `Replay::follow`
+   accepts.
 4. **The view state is written from both sides.** (maintainer)
    `ModelingViewportState` (`crates/modeling-workspace/src/viewport/state.rs`)
    is split into view, tools, inbox and outbox (section 3.7), but the

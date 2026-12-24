@@ -1189,6 +1189,9 @@ Which entries a receiver refuses because of the history they name is in
 follows from 14.1 to 14.10 and adds nothing to what is stored. It is written
 down with receiving, in the change that builds it.
 
+A file that holds a key twice, which only damage or a hand can make, loads
+with the last entry of that key.
+
 ### 14.12 The upgrade from version 1
 
 `FORMAT_STEPS[0]` turns a version 1 body into a version 2 body: it removes
