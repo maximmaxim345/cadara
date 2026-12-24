@@ -90,7 +90,10 @@ fn named(names: &[&str]) -> Vec<String> {
 }
 
 fn propose(peer: &Peer, tall: BranchId, reg: &ModuleRegistry) -> MergeProposal {
-    peer.project.propose_merge(reg, tall).unwrap()
+    let proposal = peer.project.propose_merge(reg, tall).unwrap();
+    let unmerged = peer.project.unmerged_changes(reg, tall).unwrap();
+    assert_eq!(unmerged, proposal.brings(reg));
+    proposal
 }
 
 fn only_item(proposal: &MergeProposal) -> ReviewItem {

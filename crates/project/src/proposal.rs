@@ -12,6 +12,7 @@ use crate::user::SessionId;
 use crate::{ChooseError, MergeBranchError, Project, ProjectViewError, ReviewItem, UserStateAt};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Error of [`Project::propose_merge`].
@@ -63,11 +64,11 @@ pub struct MergeProposal {
     into: BranchId,
     /// The heads the source was frozen at.
     taken: Vec<LogKey>,
-    before: Project,
-    source: Project,
+    before: Arc<Project>,
+    source: Arc<Project>,
     /// The merge without a choice.
     merged: Merge,
-    result: Project,
+    result: Arc<Project>,
     items: Vec<ReviewItem>,
     choices: Vec<Choice>,
     /// The entries of the project the open branch was read from.
@@ -162,7 +163,55 @@ fn sides(
     keys.iter().map(side).collect()
 }
 
+/// The changes `after` a merge into `into` adds to what `before` applies, and those it takes back.
+fn brought(before: &Project, after: &Project, reg: &ModuleRegistry, into: BranchId) -> Vec<LogKey> {
+    let wide = |change: &Change| {
+        let module = change.module();
+        module.is_some_and(|module| reg.hooks(module).project_wide)
+    };
+    let everywhere: BTreeSet<LogKey> = after
+        .log
+        .iter()
+        .filter(|entry| {
+            matches!(&entry.payload, LogPayload::Changes(changes) if changes.iter().all(wide))
+        })
+        .map(LogEntry::key)
+        .collect();
+    let (before, after) = (
+        before.applied_changes(reg, into),
+        after.applied_changes(reg, into),
+    );
+    let brought = before.symmetric_difference(&after);
+    brought
+        .filter(|key| !everywhere.contains(key))
+        .copied()
+        .collect()
+}
+
 impl Project {
+    /// What a merge of `from` into the open branch brings, like [`MergeProposal::brings`], read
+    /// from the log alone: it replays nothing.
+    ///
+    /// # Errors
+    /// Returns an error when [`Project::merge_branch_at`] would refuse the merge.
+    pub fn unmerged_changes(
+        &self,
+        reg: &ModuleRegistry,
+        from: BranchId,
+    ) -> Result<Vec<LogKey>, MergeBranchError> {
+        let mut merged = Self {
+            user: self.user,
+            branch: self.branch,
+            lamport_clock: self.lamport_clock,
+            log: self.log.clone(),
+            heads: self.heads.clone(),
+            given_root: Some(self.root()),
+            ..Self::default()
+        };
+        merged.merge_branch_at(from, self.branch, self.heads())?;
+        Ok(brought(self, &merged, reg, self.branch))
+    }
+
     /// The merge that brought `item` to its branch: the first after which the branch held all its
     /// competing changes. `None` for changes made on the branch itself.
     ///
@@ -227,10 +276,10 @@ impl Project {
             from,
             into: self.branch,
             taken,
-            before,
-            source,
+            before: Arc::new(before),
+            source: Arc::new(source),
             merged,
-            result: chosen.result,
+            result: Arc::new(chosen.result),
             items: chosen.items,
             choices: Vec::new(),
             read: self.log.len(),
@@ -282,19 +331,19 @@ impl MergeProposal {
 
     /// The open branch before the merge.
     #[must_use]
-    pub const fn before(&self) -> &Project {
+    pub const fn before(&self) -> &Arc<Project> {
         &self.before
     }
 
     /// The source as the merge takes it.
     #[must_use]
-    pub const fn source(&self) -> &Project {
+    pub const fn source(&self) -> &Arc<Project> {
         &self.source
     }
 
     /// The open branch after the merge and the choices made so far.
     #[must_use]
-    pub const fn result(&self) -> &Project {
+    pub const fn result(&self) -> &Arc<Project> {
         &self.result
     }
 
@@ -329,25 +378,7 @@ impl MergeProposal {
     /// name of the source in the branch list, are none.
     #[must_use]
     pub fn brings(&self, reg: &ModuleRegistry) -> Vec<LogKey> {
-        let before = self.before.applied_changes(reg, self.into);
-        let after = self.merged.project.applied_changes(reg, self.into);
-        let wide = |change: &Change| {
-            let module = change.module();
-            module.is_some_and(|module| reg.hooks(module).project_wide)
-        };
-        let log = self.merged.project.log.iter();
-        let everywhere: BTreeSet<LogKey> = log
-            .filter(|entry| {
-                matches!(&entry.payload, LogPayload::Changes(changes)
-                    if changes.iter().all(wide))
-            })
-            .map(LogEntry::key)
-            .collect();
-        let brought = before.symmetric_difference(&after);
-        brought
-            .filter(|key| !everywhere.contains(key))
-            .copied()
-            .collect()
+        brought(&self.before, &self.merged.project, reg, self.into)
     }
 
     /// Which of the two branches hold the change at each of `keys`, `None` for one neither
@@ -394,7 +425,7 @@ impl MergeProposal {
 
     /// Shows `chosen`, giving back the items whose choice it dropped.
     fn show(&mut self, chosen: Chosen) -> Vec<ReviewItem> {
-        self.result = chosen.result;
+        self.result = Arc::new(chosen.result);
         self.items = chosen.items;
         self.choices = chosen.choices;
         chosen.dropped.into_iter().map(|(item, _)| item).collect()
@@ -448,7 +479,7 @@ impl MergeProposal {
         let chosen = merged.with(reg, choices, Some(self.result.uuid))?;
         before.uuid = self.before.uuid;
         merged.project.uuid = self.merged.project.uuid;
-        (self.before, self.merged) = (before, merged);
+        (self.before, self.merged) = (Arc::new(before), merged);
         self.read = project.log.len();
         Ok(self.show(chosen))
     }
