@@ -64,12 +64,13 @@ fn a_guest_finds_the_host_without_a_service() {
     assert_eq!(event, GuestEvent::Welcome { host: robin });
     drop(guest);
 
-    // Nobody finds it any more.
+    // Nobody finds it any more, or only until the announcement is taken back.
     drop(nearby);
     let mut guest = visit(Way::Pass(pass));
     let event = says(&bell, &mut host, &mut guest);
-    let absent = NotJoined::Refused(Refusal::Absent);
-    assert_eq!(event, GuestEvent::Ended(absent));
+    let away =
+        [Refusal::Absent, Refusal::Lost].map(|why| GuestEvent::Ended(NotJoined::Refused(why)));
+    assert!(away.contains(&event), "{event:?}");
 }
 
 #[test]
