@@ -206,6 +206,34 @@ fn esc_returns_to_the_present_once_nothing_else_takes_it() {
 }
 
 #[test]
+fn the_tip_of_a_mark_is_as_wide_as_its_box_is_measured_for() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    shell.settle();
+    let back = shell
+        .text_bounds("Back to present")
+        .expect("the timeline shows");
+    // The last mark lies at the right end of the line, which ends where the buttons above it do.
+    let mark = iced::Point::new(back.x + back.width - 10.0, back.center_y() + 48.0);
+    let tip = shell.history_tips().pop().expect("the present has a mark");
+    let room = icara::text_width(&tip, icara::theme::TEXT_SMALL);
+
+    let without = shell.picture(iced::Point::ORIGIN);
+    let with = shell.picture(mark);
+    // iced's software renderer clips the shapes of this canvas away, so only the text differs.
+    let drawn: Vec<usize> = (0..with[0].len())
+        .filter(|x| (0..with.len()).any(|y| with[y][*x] != without[y][*x]))
+        .collect();
+    let (first, last) = (drawn[0], drawn[drawn.len() - 1]);
+    let wide = f32::from(u16::try_from(last - first).expect("inside the window"));
+    assert!(
+        wide > 0.9 * room && wide <= room + 1.0,
+        "{tip} is drawn {wide} wide in {room}"
+    );
+}
+
+#[test]
 fn history_waits_while_a_sketch_is_open() {
     let _serial = serial();
     let mut shell = ShellHarness::new();
@@ -524,6 +552,7 @@ fn exported(shell: &mut ShellHarness) -> Option<usize> {
         .projects_dir()
         .join(format!("{}.step", uuid::Uuid::new_v4()));
     shell.workspace_msg(&format!("export:step:{}", file.display()));
+    shell.finish_export();
     let text = std::fs::read_to_string(file).ok()?;
     Some(text.matches("MANIFOLD_SOLID_BREP(").count())
 }
@@ -552,6 +581,7 @@ fn every_file_of_an_export_is_named_with_the_date_of_its_point() {
     let folder = shell.projects_dir().join("files");
     std::fs::create_dir(&folder).unwrap();
     shell.workspace_msg(&format!("export:step:{}", folder.display()));
+    shell.finish_export();
     let mut names: Vec<String> = std::fs::read_dir(&folder)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -587,6 +617,7 @@ fn a_hidden_instance_stays_hidden_and_out_of_the_export_at_every_point() {
     let _serial = serial();
     let mut shell = pin_in_hole(2);
     shell.workspace_msg("parthide:1");
+    shell.settle_view();
     assert_eq!(exported(&mut shell), Some(2), "Plate and Bushing");
     shell.msg("history");
     assert!(!has(&shell.dump(), "hidden={}"), "{:?}", shell.dump());
@@ -610,6 +641,7 @@ fn a_hidden_part_and_step_stay_hidden_at_every_point() {
     let _serial = serial();
     let mut shell = pin_in_hole(0);
     add_datum(&mut shell);
+    shell.settle_view();
     shell.workspace_msg("eye:2");
     shell.workspace_msg("parthide:0");
     let hidden = |shell: &ShellHarness| {
@@ -638,9 +670,11 @@ fn a_hidden_part_and_step_stay_hidden_at_every_point() {
 }
 
 /// A Part in History at Present, with the model of its third change never built and the builds
-/// asked for from now on held back. A change of another document gives Present its own point.
+/// asked for from now on held back. A change of another document gives Present its own point, and
+/// a drag along the timeline never rests on its own.
 fn part_holding_its_builds() -> ShellHarness {
     let mut shell = ShellHarness::new();
+    shell.rest_drags_after(std::time::Duration::MAX);
     shell.resize(1280.0, 800.0);
     shell.msg("newproject:History test");
     shell.msg("newdoc");
@@ -721,14 +755,21 @@ fn the_tag_keeps_the_point_on_screen_after_a_stop_outside_a_step() {
 fn the_tag_names_a_point_passed_on_the_way_while_its_model_shows() {
     let _serial = serial();
     let mut shell = part_holding_its_builds();
-    shell.msg("historypoint:2");
-    shell.settle_view();
+    shell.msg("present");
+    for _ in 0..4 {
+        add_datum(&mut shell);
+    }
+    shell.land_builds();
+    shell.msg("history");
+    // The present built and kept neither point.
     shell.msg("historypoint:3");
+    shell.settle_view();
+    shell.msg("historypoint:7");
     shell.settle_view();
     shell.land_first_build(|shell| {
         shell.settle_view();
         assert!(
-            has(&shell.history_dump(), "on screen change 2 "),
+            has(&shell.history_dump(), "on screen change 3 "),
             "{:?}",
             shell.history_dump()
         );
@@ -737,9 +778,160 @@ fn the_tag_names_a_point_passed_on_the_way_while_its_model_shows() {
         // The passed point stays named when the one behind it never lands.
         shell.msg("build:stop");
         shell.settle_view();
-        assert!(has(&shell.history_dump(), "on screen change 2 "));
+        assert!(has(&shell.history_dump(), "on screen change 3 "));
         assert!(tag(shell).ends_with(" did not build\""), "{}", tag(shell));
     });
+}
+
+#[test]
+fn a_drag_along_the_timeline_builds_only_the_point_it_ends_on() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    for point in [5, 4, 3] {
+        shell.msg(&format!("historydrag:{point}"));
+        shell.settle_view();
+    }
+    assert_eq!(shell.builds_held(), 0, "no point passed builds");
+    assert!(has(&shell.history_dump(), "selected change 3 "));
+    shell.msg("historyrest");
+    shell.settle_view();
+    assert_eq!(shell.builds_held(), 1);
+    shell.land_builds();
+    let landed = tag(&shell);
+    assert!(!landed.contains("Building"), "{landed}");
+}
+
+/// Where change `number` of the document on screen lies on the timeline of a wide window, whose
+/// few marks end at the right, 120 px apart.
+fn on_timeline(shell: &ShellHarness, number: f32) -> iced::Point {
+    let dump = shell.history_dump();
+    let marks = dump.iter().filter(|line| line.contains("history mark"));
+    let count = marks.map(|_| 1.0).sum::<f32>();
+    let back = shell.text_bounds("Back to present").expect("the button");
+    iced::Point::new(
+        120.0f32.mul_add(number - count, back.x + back.width),
+        back.center_y() + 44.0,
+    )
+}
+
+#[test]
+fn a_press_that_becomes_a_drag_builds_nothing_at_its_start() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    let (from, to) = (on_timeline(&shell, 3.0), on_timeline(&shell, 5.0));
+    shell.drag_and_hold(from, to, 1);
+    assert!(has(&shell.history_dump(), "selected change 5 "));
+    shell.settle_view();
+    assert_eq!(shell.builds_held(), 0, "the present built change 5");
+    assert!(!tag(&shell).contains("Building"), "{}", tag(&shell));
+}
+
+#[test]
+fn a_finger_that_comes_back_within_a_frame_selects_the_point_under_it() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    let (from, over) = (on_timeline(&shell, 3.0), on_timeline(&shell, 5.0));
+    shell.touch_along_in_a_frame(from, &[over, from]);
+    assert!(has(&shell.history_dump(), "selected change 3 "));
+}
+
+#[test]
+fn a_click_on_the_timeline_builds_its_point_at_once() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    shell.click_at(on_timeline(&shell, 3.0));
+    assert!(has(&shell.history_dump(), "selected change 3 "));
+    shell.settle_view();
+    assert_eq!(shell.builds_held(), 1);
+    shell.land_builds();
+    assert!(!tag(&shell).contains("Building"), "{}", tag(&shell));
+}
+
+#[test]
+fn an_export_while_a_drag_passes_a_point_names_the_one_it_writes() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    assert_eq!(shell.export_stamp(), None);
+    shell.msg("historydrag:3");
+    shell.settle_view();
+    assert_eq!(shell.export_stamp(), None, "Present still shows");
+    shell.msg("historyrest");
+    assert!(shell.export_stamp().is_some());
+    shell.land_builds();
+}
+
+/// How many models are kept for points visited.
+fn kept_models(shell: &ShellHarness) -> usize {
+    let dump = shell.history_dump();
+    let (_, rest) = dump
+        .last()
+        .and_then(|line| line.split_once("keeps "))
+        .expect("the last line counts them");
+    let (count, _) = rest.split_once(' ').expect("a count and its unit");
+    count.parse().expect("a count")
+}
+
+#[test]
+fn visited_points_stay_kept_until_the_last_tab_of_the_project_leaves_history() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    shell.msg("historypoint:3");
+    shell.land_builds();
+    // The one on screen counts among those of the present until another takes its place.
+    shell.msg("historypoint:present");
+    shell.settle_view();
+    let kept = kept_models(&shell);
+    assert!(kept > 0);
+    shell.msg("tab:1");
+    shell.msg("history");
+    shell.land_builds();
+    shell.msg("closetab:1");
+    shell.msg("tab:1");
+    assert_eq!(kept_models(&shell), kept, "another tab still browses them");
+    shell.msg("historypoint:present");
+    shell.land_builds();
+    shell.msg("historypoint:3");
+    shell.settle_view();
+    assert_eq!(shell.builds_held(), 0);
+
+    shell.msg("present");
+    shell.msg("history");
+    shell.land_builds();
+    assert_eq!(kept_models(&shell), 0);
+    shell.msg("historypoint:3");
+    shell.settle_view();
+    assert_eq!(shell.builds_held(), 1, "let go of with History");
+    shell.land_builds();
+}
+
+#[test]
+fn a_drag_resting_on_a_point_builds_it() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    shell.rest_drags_after(std::time::Duration::ZERO);
+    shell.msg("historydrag:3");
+    shell.settle_view();
+    assert_eq!(shell.builds_held(), 1);
+    shell.land_builds();
+}
+
+#[test]
+fn a_point_visited_before_shows_at_once() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    shell.msg("historypoint:3");
+    shell.land_builds();
+    let landed = tag(&shell);
+    shell.msg("historypoint:present");
+    shell.settle_view();
+    assert_eq!(shell.builds_held(), 0, "the present is built");
+    assert_eq!(tag(&shell), "\"Read only · Present\"");
+    for point in ["historypoint:3", "historypoint:present", "historydrag:3"] {
+        shell.msg(point);
+        shell.settle_view();
+        assert_eq!(shell.builds_held(), 0, "{point}");
+    }
+    assert_eq!(tag(&shell), landed);
 }
 
 #[test]
@@ -1087,4 +1279,44 @@ fn looking_at_the_history_of_a_version_1_project_leaves_its_file_as_it_is() {
     shell.msg("present");
     shell.msg("save");
     assert_eq!(&std::fs::read(&log).unwrap()[..8], b"CADARA\x02\x00");
+}
+
+#[test]
+fn a_named_view_recalls_in_history_and_changes_only_what_history_shows() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.workspace_msg("view:top");
+    shell.settle();
+    let saved = shell.camera().expect("a drawn view").front();
+    shell.workspace_msg("saveview");
+    shell.msg("escape");
+    add_datum(&mut shell);
+    shell.workspace_msg("view:front");
+    shell.settle();
+    shell.msg("home");
+    shell.msg("tab:1");
+    let (entries, camera) = (shell.log_len(), shell.camera());
+
+    shell.msg("history");
+    shell.settle();
+    let dump = shell.history_dump();
+    assert!(!has(&dump, "View 1"), "no mark for a saved view: {dump:?}");
+    shell.workspace_msg("recallview:View 1");
+    shell.settle();
+    assert_eq!(shell.notice(), None);
+    let shown = shell.camera().expect("a drawn view").front();
+    assert!(shown.angle_between(saved) < 1e-3, "{shown} is not {saved}");
+    for change in ["saveview", "updateview:View 1", "deleteview:View 1"] {
+        shell.workspace_msg(change);
+        assert_eq!(shell.notice().as_deref(), Some(READ_ONLY), "{change}");
+    }
+    shell.workspace_msg("viewsmenu:View 1");
+    assert!(shell.shows_text("Read only in History"));
+
+    shell.msg("present");
+    assert_eq!(shell.camera(), camera, "the camera from before History");
+    assert_eq!(shell.log_len(), entries);
 }

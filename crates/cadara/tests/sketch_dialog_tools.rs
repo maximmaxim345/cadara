@@ -349,6 +349,7 @@ fn saved_with_a_lost_end() -> WorkspaceHarness {
             name: "Sketch 1".into(),
             operation: ModelingOperation::Sketch(sketch),
             part_number: None,
+            folder: None,
         }),
         &mut cb,
     );

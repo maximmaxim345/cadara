@@ -4,16 +4,19 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::operation::datum::DatumKind;
-use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::draft::DraftFaces;
+use modeling_module::operation::extrude::{ExtrudeExtent, RegionSelection};
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
-use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity, SketchPlane};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPlane,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::Draft;
 use modeling_module::topo::name::{NameTag, SubshapeKind};
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::state::SelectedPick;
+use modeling_workspace::viewport::state::{PickMode, SelectedPick};
 
 /// Opens a sketch on the XY plane and draws a 40 x 25 mm rectangle from the origin.
 fn draw_rectangle(part: &mut WorkspaceHarness) {
@@ -314,6 +317,40 @@ fn a_dimension_the_other_constraints_cannot_reach_is_refused() {
 }
 
 #[test]
+fn a_length_too_large_to_build_is_named_until_it_is_smaller() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("constraint:dimension");
+    part.click_sketch(20.0, 0.0);
+    part.click_sketch(20.0, -10.0);
+    part.msg("dimval:1e308");
+    part.msg("dimcommit");
+
+    let too_large = "error: The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.";
+    let shown = step_lines(&part, "draft", "error");
+    assert!(
+        matches!(shown.as_slice(), [line] if line.ends_with(too_large)),
+        "{shown:?}"
+    );
+    part.msg("undo");
+    assert_eq!(step_lines(&part, "draft", "error"), Vec::<String>::new());
+    part.msg("redo");
+    part.msg("finish");
+    part.reopen();
+    let shown = step_lines(&part, "0", "error");
+    assert!(
+        matches!(shown.as_slice(), [line] if line.ends_with(too_large)),
+        "{shown:?}"
+    );
+
+    part.msg("edit:0");
+    part.msg("dim:0");
+    part.msg("dimval:30");
+    part.msg("dimcommit");
+    assert_eq!(step_lines(&part, "draft", "error"), Vec::<String>::new());
+}
+
+#[test]
 fn esc_closes_export_before_the_section_it_hides() {
     let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
@@ -439,6 +476,59 @@ fn a_driven_dimension_stays_driven_while_the_sketch_defines_it() {
         Some("Still defined by Horizontal 1, Vertical 1, Distance 30 mm, Distance 20 mm")
     );
     assert_eq!(draft(&part), before);
+}
+
+/// Whether the view offers the origin planes, and whether one is picked.
+fn origin_planes(part: &WorkspaceHarness) -> (bool, bool) {
+    let state = part.view_state();
+    (
+        state.inbox.pick_mode == PickMode::Plane,
+        state.inbox.held_plane.is_some(),
+    )
+}
+
+#[test]
+fn an_empty_part_offers_its_planes_after_esc_drops_the_picked_one() {
+    let mut part = WorkspaceHarness::part();
+    assert_eq!(origin_planes(&part), (true, false));
+    for _ in 0..2 {
+        part.click_world([5.0, 5.0, 0.0]);
+        assert_eq!(origin_planes(&part), (true, true), "a click picks a plane");
+        part.msg("escape");
+        assert_eq!(origin_planes(&part), (true, false), "Esc drops the pick");
+    }
+    part.msg("escape");
+    assert_eq!(origin_planes(&part), (true, false));
+}
+
+#[test]
+fn an_empty_part_offers_its_planes_after_a_sketch_that_drew_nothing() {
+    for leave in ["cancel", "escape"] {
+        let mut part = WorkspaceHarness::part();
+        part.click_world([5.0, 5.0, 0.0]);
+        part.msg("add:sketch");
+        for _ in 0..3 {
+            part.msg(leave);
+        }
+        assert_eq!(draft(&part), None, "{leave} leaves the sketch");
+        assert_eq!(origin_planes(&part), (true, false), "after {leave}");
+    }
+}
+
+#[test]
+fn an_empty_part_offers_its_planes_after_undo_takes_its_only_step_back() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    assert_eq!(origin_planes(&part), (false, false));
+    part.msg("undo");
+    if draft(&part).is_some() {
+        part.msg("cancel");
+    }
+    assert_eq!(origin_planes(&part), (true, false));
+    part.click_world([5.0, 5.0, 0.0]);
+    part.msg("escape");
+    assert_eq!(origin_planes(&part), (true, false));
 }
 
 /// Opens a sketch on the XY plane with one line from the origin to (30, 10).
@@ -636,6 +726,115 @@ fn a_typed_height_folding_a_chamfered_side_is_refused() {
     assert_eq!(draft(&part), before);
 }
 
+#[test]
+fn a_fillet_switched_to_a_chamfer_leaves_no_center_behind() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("sfillet:fillet");
+    part.msg("sfcorner:0");
+    assert_eq!(
+        drafted(&part).points.len(),
+        7,
+        "four corners, two ends and a center"
+    );
+
+    part.msg("sfillet:chamfer");
+    assert_eq!(
+        drafted(&part).points.len(),
+        6,
+        "{:?}",
+        points(&drafted(&part))
+    );
+    part.msg("sfaccept");
+    let chamfered = drafted(&part);
+
+    part.msg("delfillet:0");
+    assert_eq!(
+        points(&drafted(&part)),
+        [(0, 0), (0, 25_000), (40_000, 0), (40_000, 25_000)]
+    );
+    part.msg("undo");
+    assert_eq!(drafted(&part), chamfered);
+}
+
+#[test]
+fn a_chamfer_switched_to_a_fillet_is_an_arc_with_its_center() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("sfillet:chamfer");
+    part.msg("sfcorner:0");
+
+    part.msg("sfillet:fillet");
+    part.msg("sfaccept");
+    let rounded = drafted(&part);
+    assert_eq!(
+        rounded.points.len(),
+        7,
+        "four corners, two ends and a center"
+    );
+    let curve = rounded.fillets[0].1.corners[0].curve;
+    let Some(SketchEntity::Arc { center, .. }) = rounded.entity(curve) else {
+        panic!("a fillet corner is an arc");
+    };
+    assert!(rounded.point_position(center).is_some());
+
+    part.msg("delfillet:0");
+    assert_eq!(
+        points(&drafted(&part)),
+        [(0, 0), (0, 25_000), (40_000, 0), (40_000, 25_000)]
+    );
+    part.msg("undo");
+    assert_eq!(drafted(&part), rounded);
+}
+
+/// The volume the steps of `part` build.
+fn volume(part: &WorkspaceHarness) -> f64 {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built.shape.volume()
+}
+
+/// Presses the other one of Fillet and Chamfer after the sketch changed under the dialog, which leaves `points` points, then extrudes the rectangle 10 mm.
+fn switched_after_an_edit(from: &str, value: &str, to: &str, points: usize) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg(&format!("sfillet:{from}"));
+    for corner in 0..4 {
+        part.msg(&format!("sfcorner:{corner}"));
+    }
+    part.msg(&format!("sfvalue:{value}=5"));
+    part.msg("dimdrag:0:500:300");
+    part.msg(&format!("sfillet:{to}"));
+    part.msg("sfaccept");
+    let sketch = drafted(&part);
+    let held = |id| sketch.points.iter().any(|(point, _)| *point == id);
+    let mut used = sketch.entities.iter().flat_map(|(_, e)| e.points());
+    assert!(used.all(held), "a curve lacks a point");
+    assert_eq!(sketch.points.len(), points);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part
+}
+
+#[test]
+fn a_chamfer_turned_into_a_fillet_after_an_edit_rounds_its_corners() {
+    let part = switched_after_an_edit("chamfer", "distance", "fillet", 16);
+    let volume = volume(&part);
+    let rounded = 10.0 * (4.0 - std::f64::consts::PI).mul_add(-25.0, 1000.0);
+    assert!((volume - rounded).abs() < 1e-3, "{volume}, not {rounded}");
+}
+
+#[test]
+fn a_fillet_turned_into_a_chamfer_after_an_edit_cuts_its_corners() {
+    let part = switched_after_an_edit("fillet", "radius", "chamfer", 12);
+    let volume = volume(&part);
+    assert!((volume - 9500.0).abs() < 1e-3, "{volume}, not 9500");
+}
+
 /// A part with a 40 x 25 mm rectangle extruded 10 mm, the Extrude in row 1.
 fn extruded_rectangle(part: &mut WorkspaceHarness) {
     draw_rectangle(part);
@@ -771,6 +970,71 @@ fn an_accepted_add_apart_from_the_body_has_no_warning_on_its_row() {
     assert_eq!(step_lines(&part, "3", "warning"), Vec::<String>::new());
 }
 
+/// Presses the button of the open dialog that reads `label`.
+fn press_button(part: &mut WorkspaceHarness, label: &str) {
+    let button = part
+        .ui_text(label)
+        .unwrap_or_else(|| panic!("no {label} button"));
+    part.ui_click(button.center());
+}
+
+#[test]
+fn flip_takes_a_to_next_extrude_to_the_other_wall() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:20");
+    part.msg("accept");
+    // A slot from 5 to 35 across the block, so its walls face each other 30 mm apart.
+    part.msg("add:sketch");
+    part.msg("plane:xz");
+    part.msg("tool:rect");
+    part.click_sketch(5.0, 5.0);
+    part.click_sketch(35.0, 25.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("extent:through");
+    part.msg("emode:subtract");
+    part.msg("accept");
+    part.msg("add:datum");
+    part.msg("plane:yz");
+    part.msg("value:offset=15");
+    part.msg("accept");
+    part.msg("row:4");
+    part.msg("add:sketch");
+    part.msg("tool:rect");
+    part.click_sketch(10.0, 8.0);
+    part.click_sketch(14.0, 12.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    let volume = |part: &WorkspaceHarness| {
+        let view = part.view();
+        let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+        let built = data.persistent.build_session(data.session_data);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        built.bodies.iter().map(|b| b.shape.volume()).sum::<f64>()
+    };
+    let slotted = 40.0 * 25.0 * 20.0 - 30.0 * 25.0 * 15.0;
+
+    press_button(&mut part, "To next");
+    let ahead = volume(&part);
+    press_button(&mut part, "Flip");
+    let behind = volume(&part);
+
+    assert!(
+        (ahead - slotted - 16.0 * 20.0).abs() < 1e-3,
+        "{ahead} up to the wall at 35"
+    );
+    assert!(
+        (behind - slotted - 16.0 * 10.0).abs() < 1e-3,
+        "{behind} up to the wall at 5"
+    );
+    part.msg("accept");
+    assert!(draft(&part).is_none(), "Accept closes the dialog");
+    assert!((volume(&part) - behind).abs() < 1e-3, "{}", volume(&part));
+}
+
 #[test]
 fn an_info_line_comes_after_a_number_error_in_its_dialog() {
     let mut part = WorkspaceHarness::part();
@@ -844,6 +1108,78 @@ fn a_selected_datum_names_itself_in_the_suggestion_bar_and_offers_sketch_on_it_f
 }
 
 #[test]
+fn a_flat_face_offers_to_fillet_its_edges_until_they_are_round() {
+    const TOP: [f64; 3] = [20.0, 12.5, 10.0];
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("fit");
+    part.click_world(TOP);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains(
+            r#"["Extrude", "Sketch on face", "Shell, face open", "Delete face", "Measure", "Fillet edges", "Export DXF"]"#
+        ),
+        "{bar}"
+    );
+    part.msg("suggest:6");
+    let ModelingOperation::Fillet(fillet) = drafted_operation(&part) else {
+        panic!("a Fillet dialog");
+    };
+    let FilletTarget::Edges(edges) = &fillet.target else {
+        panic!("the fillet takes edges");
+    };
+    assert_eq!(edges.len(), 4);
+    part.msg("accept");
+
+    part.click_world(TOP);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains(r#""Extrude""#) && !bar.contains("Fillet"),
+        "a fillet of edges that are round already fails: {bar}"
+    );
+}
+
+#[test]
+fn the_suggestion_bar_offers_finish_and_extrude_while_the_sketch_encloses_a_region() {
+    let offers = |part: &WorkspaceHarness| {
+        dump_line(part, "debug dump suggestions:").contains("Finish and extrude")
+    };
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.lag_meshes();
+    assert!(!offers(&part), "an empty sketch");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("tool:select");
+    assert!(offers(&part), "a rectangle");
+    part.click_sketch(20.0, 0.0);
+    part.msg("suggest:3");
+    assert!(!offers(&part), "a rectangle without its lower line");
+    part.msg("undo");
+    assert!(offers(&part), "the rectangle again");
+}
+
+#[test]
+fn finish_and_extrude_says_when_the_region_it_showed_for_is_gone() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("tool:select");
+    part.stall_meshes();
+    part.click_sketch(20.0, 0.0);
+    part.msg("suggest:3");
+    part.msg("suggest:2");
+
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("The sketch encloses no region to extrude")
+    );
+    let open = draft(&part).expect("the sketch stays open");
+    assert!(matches!(open.item.operation, ModelingOperation::Sketch(_)));
+}
+
+#[test]
 fn sketch_from_the_toolbar_sits_on_the_selected_datum() {
     let mut part = WorkspaceHarness::part();
     box_under_a_datum(&mut part);
@@ -911,6 +1247,20 @@ fn coil_from_a_selected_datum_winds_about_its_normal() {
         coil.axis.map(|axis| axis.reference),
         Some(AxisRef::Datum(datum_id(&part)))
     );
+}
+
+#[test]
+fn a_part_whose_only_body_is_a_coil_offers_the_tools_that_need_a_body() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:coil");
+    part.msg("axis:z");
+    part.msg("accept");
+    let tools = dump_line(&part, "debug dump tools:");
+    for tool in [
+        "Extrude", "Hole", "Fillet", "Chamfer", "Shell", "Pattern", "Move",
+    ] {
+        assert!(!tools.contains(&format!("{tool}=Invalid")), "{tools}");
+    }
 }
 
 #[test]
@@ -1345,9 +1695,98 @@ fn a_move_without_a_body_among_several_waits_for_one() {
     assert_eq!(steps(&part), before);
 }
 
+/// What the open dialog waits for before Accept, `None` when Accept works.
+fn accept_waits_for(part: &WorkspaceHarness) -> Option<String> {
+    let dump = part.dump();
+    let blocked = dump
+        .iter()
+        .find_map(|line| line.strip_prefix("debug dump accept: blocked="))
+        .expect("a dialog is open");
+    blocked
+        .strip_prefix("Some(\"")
+        .and_then(|rest| rest.strip_suffix("\")"))
+        .map(ToOwned::to_owned)
+}
+
+#[test]
+fn a_shell_without_a_face_waits_for_one() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+
+    part.msg("add:shell");
+    assert_eq!(
+        accept_waits_for(&part).as_deref(),
+        Some("Pick the faces to remove.")
+    );
+    part.msg("accept");
+    assert!(
+        draft(&part).is_some(),
+        "the Shell stays open without a face"
+    );
+
+    part.msg("fit");
+    part.click_world([20.0, 12.5, 10.0]);
+    assert_eq!(accept_waits_for(&part), None);
+    part.msg("clear:faces");
+    assert_eq!(
+        accept_waits_for(&part).as_deref(),
+        Some("Pick the faces to remove."),
+        "a cleared field waits again"
+    );
+}
+
+#[test]
+fn no_dialog_accepts_an_empty_field_it_needs() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    let variants: [(&str, &[&str]); 12] = [
+        ("extrude", &[]),
+        ("revolve", &[]),
+        ("sweep", &["sweeptype:guide"]),
+        ("loft", &[]),
+        ("coil", &["coilsection:sketch"]),
+        ("hole", &["hextent:toface"]),
+        ("fillet", &[]),
+        ("chamfer", &[]),
+        ("shell", &[]),
+        ("combine", &[]),
+        (
+            "pattern",
+            &["ptype:linear", "ptype:circular", "psource:bodies"],
+        ),
+        ("datum", &["dtype:angle", "dtype:midway"]),
+    ];
+    for (tool, options) in variants {
+        part.msg(&format!("add:{tool}"));
+        for option in std::iter::once(None).chain(options.iter().map(Some)) {
+            if let Some(option) = option {
+                part.msg(option);
+            }
+            let dump = part.dump();
+            let fields = dump
+                .iter()
+                .find_map(|line| line.strip_prefix("debug dump fields: "))
+                .unwrap_or_else(|| panic!("the {tool} dialog is open"));
+            let needs = fields.split(' ').any(|field| {
+                field
+                    .strip_suffix("=None")
+                    .is_some_and(|name| !["References", "Centerline"].contains(&name))
+            });
+            assert_eq!(
+                needs,
+                accept_waits_for(&part).is_some(),
+                "{tool} with {option:?} and {fields}"
+            );
+        }
+        part.msg("cancel");
+    }
+}
+
 #[test]
 fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
-    use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent};
+    use modeling_workspace::viewport::overlays::{
+        EdgeLook, Highlights, OverlayContent, OverlayInput,
+    };
     let mut part = WorkspaceHarness::part();
     extruded_rectangle(&mut part);
     part.msg("fit");
@@ -1378,7 +1817,13 @@ fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
         sketch: std::sync::Arc::default(),
         images: Default::default(),
     };
-    let drawn: Vec<_> = Highlights::of(&content)
+    let input = OverlayInput {
+        view: &content.state.view.camera.view(),
+        clip: &scene::Clip::default(),
+        materials: &[],
+        content: &content,
+    };
+    let drawn: Vec<_> = Highlights::of(&input)
         .edges
         .into_iter()
         .filter(|(_, look)| *look == EdgeLook::Selected)
@@ -1474,4 +1919,843 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
         before,
         "the reopened sketch replays the stored solve"
     );
+}
+
+/// Extrudes the rectangle 10 mm and sketches a circle on XZ which the projected bottom edge cuts
+/// in half.
+fn draw_cut_circle(part: &mut WorkspaceHarness) {
+    draw_rectangle(part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("extent:blind");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("add:sketch");
+    part.msg("plane:xz");
+    part.msg("tool:project");
+    part.click_world([12.0, 0.0, 0.0]);
+    assert!(
+        drew(part, |e| matches!(e, SketchEntity::Projected { .. })),
+        "the click projects the bottom edge"
+    );
+    part.msg("tool:circle");
+    part.click_sketch(20.0, 0.0);
+    part.click_sketch(20.0, 5.0);
+    part.msg("finish");
+}
+
+/// How many regions the open Extrude has picked.
+fn picked_regions(part: &WorkspaceHarness) -> usize {
+    let extrude = draft(part).expect("the Extrude is open").item;
+    match &extrude.operation {
+        ModelingOperation::Extrude(e) => match &e.regions {
+            RegionSelection::Regions(regions) => regions.len(),
+            RegionSelection::All => panic!("a new Extrude picks its regions"),
+        },
+        other => panic!("expected an extrude, got {other:?}"),
+    }
+}
+
+/// Asserts that no step of the part fails or warns, with the open draft previewed.
+fn assert_builds_clean(part: &WorkspaceHarness) {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build_session(data.session_data);
+    assert_eq!(built.errors, []);
+    assert_eq!(built.warnings, []);
+}
+
+#[test]
+fn a_new_extrude_of_a_circle_a_projected_edge_cuts_does_not_warn() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+
+    part.msg("add:extrude");
+
+    assert_eq!(picked_regions(&part), 1, "the circle is one pick");
+    assert_builds_clean(&part);
+}
+
+#[test]
+fn a_new_extrude_opened_before_the_sketch_built_does_not_warn_once_it_lands() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+    part.reopen_unbuilt();
+
+    part.msg("add:extrude");
+    part.msg("value:7");
+    let undo_steps = draft(&part).unwrap().history.len();
+    part.land_builds();
+
+    assert_eq!(picked_regions(&part), 1, "the circle is one pick");
+    let shown = part.view_state().view.picked_regions.len();
+    assert_eq!(shown, 2, "both halves show picked, so a click can drop one");
+    assert_eq!(
+        draft(&part).unwrap().history.len(),
+        undo_steps,
+        "the pick settles without an undo step"
+    );
+    assert_builds_clean(&part);
+
+    part.msg("undo");
+    part.land_builds();
+    assert_builds_clean(&part);
+    part.msg("redo");
+    part.land_builds();
+    let ModelingOperation::Extrude(extrude) = draft(&part).unwrap().item.operation else {
+        panic!("an Extrude is open");
+    };
+    assert_eq!(extrude.extent, ExtrudeExtent::Blind { depth: 7.0 });
+    assert_builds_clean(&part);
+}
+
+#[test]
+fn a_pick_dropped_before_the_sketch_built_stays_dropped_once_it_lands() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+    part.reopen_unbuilt();
+
+    part.msg("add:extrude");
+    part.msg("clear:profiles");
+    assert_eq!(picked_regions(&part), 0);
+    part.land_builds();
+
+    assert_eq!(
+        picked_regions(&part),
+        0,
+        "the click before the build counts"
+    );
+}
+
+/// What the steps of the part warn about, with the open draft previewed.
+fn built_warnings(part: &WorkspaceHarness) -> Vec<String> {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build_session(data.session_data);
+    built.warnings.into_iter().map(|w| w.message).collect()
+}
+
+#[test]
+fn an_extrude_accepted_before_the_sketch_built_keeps_warning_when_opened_again() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+    part.reopen_unbuilt();
+    part.msg("add:extrude");
+    part.msg("accept");
+    part.land_builds();
+
+    part.msg("edit:2");
+    part.msg("tool:line");
+    part.click_sketch(22.0, -8.0);
+    part.click_sketch(22.0, 8.0);
+    part.msg("done");
+    part.msg("finish");
+    part.land_builds();
+    let warned = built_warnings(&part);
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.starts_with("A picked region changed")),
+        "the line cuts the picked circle: {warned:?}"
+    );
+
+    part.msg("edit:3");
+    part.land_builds();
+    assert_eq!(picked_regions(&part), 1);
+    assert_eq!(built_warnings(&part), warned);
+}
+
+#[test]
+fn an_extrude_cancelled_before_the_sketch_built_does_not_warn_once_undo_opens_it() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+    part.reopen_unbuilt();
+    part.msg("add:extrude");
+    part.msg("value:7");
+    part.msg("cancel");
+    assert_eq!(draft(&part), None);
+
+    part.msg("undo");
+    part.land_builds();
+
+    assert_eq!(picked_regions(&part), 1);
+    assert_builds_clean(&part);
+}
+
+/// A 40 x 25 x 20 mm box with a tunnel of radius 6 along Y through its middle.
+fn tunneled_box(part: &mut WorkspaceHarness) {
+    draw_rectangle(part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:20");
+    part.msg("accept");
+    part.msg("add:sketch");
+    part.msg("plane:xz");
+    part.msg("tool:circle");
+    part.click_sketch(20.0, 10.0);
+    part.click_sketch(26.0, 10.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("extent:through");
+    part.msg("emode:subtract");
+    part.msg("accept");
+    part.msg("fit");
+}
+
+#[test]
+fn a_clicked_round_face_ends_a_hole() {
+    let mut part = WorkspaceHarness::part();
+    tunneled_box(&mut part);
+    part.msg("add:hole");
+    part.click_world([20.0, 12.5, 20.0]);
+    part.msg("hextent:toface");
+    // Low in the mouth of the tunnel, where the view from above the front sees its wall.
+    part.click_world([20.0, 0.5, 4.0]);
+    assert_eq!(part.take_notices(), Vec::<String>::new());
+    let ModelingOperation::Hole(hole) = drafted_operation(&part) else {
+        panic!("a Hole dialog");
+    };
+    let ExtrudeExtent::UpToFace(end) = &hole.extent else {
+        panic!("the hole ends on a face, not {:?}", hole.extent);
+    };
+    assert!(
+        matches!(
+            end.fingerprint.geometry,
+            modeling_module::topo::name::GeometryKey::Cylinder { .. }
+        ),
+        "{end:?}"
+    );
+    part.msg("accept");
+    assert!(draft(&part).is_none(), "{:?}", part.dump());
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    assert!(data.persistent.build().errors.is_empty());
+}
+
+/// The geometry the Fixes of the open sketch hold.
+fn fixed(part: &WorkspaceHarness) -> Vec<uuid::Uuid> {
+    let held = |(_, c): &(_, SketchConstraint)| match c {
+        SketchConstraint::Fix { geometry } => Some(*geometry),
+        _ => None,
+    };
+    drafted(part).constraints.iter().filter_map(held).collect()
+}
+
+#[test]
+fn the_suggestion_bar_fixes_a_selected_line_and_unfixes_it_again() {
+    let mut part = WorkspaceHarness::part();
+    draw_slanted_line(&mut part);
+    let press = |part: &mut WorkspaceHarness, tile: &str| {
+        part.click_sketch(15.0, 5.0);
+        let bar = dump_line(part, "debug dump suggestions:");
+        let (_, tiles) = bar.split_once('[').expect("the bar lists its tiles");
+        let index = tiles
+            .split(", ")
+            .position(|name| {
+                name.trim_end_matches("]")
+                    .starts_with(&format!("\"{tile}\""))
+            })
+            .unwrap_or_else(|| panic!("no {tile} in {bar}"));
+        part.msg(&format!("suggest:{}", index + 1));
+    };
+
+    press(&mut part, "Fix");
+    let (line, _) = drafted(&part).entities[0];
+    assert_eq!(fixed(&part), [line]);
+
+    part.msg("escape");
+    press(&mut part, "Unfix");
+    assert_eq!(fixed(&part), Vec::<uuid::Uuid>::new());
+}
+
+#[test]
+fn deleting_the_selected_glyph_of_a_fix_takes_one_undo_to_bring_back() {
+    let mut part = WorkspaceHarness::part();
+    draw_slanted_line(&mut part);
+    part.msg("constraint:fix");
+    part.click_sketch(15.0, 5.0);
+    part.msg("escape");
+    let before = drafted(&part);
+    assert_eq!(fixed(&part).len(), 1);
+
+    part.msg(&format!("selcon:{}", before.constraints.len() - 1));
+    part.msg("delcon");
+    assert_eq!(fixed(&part), Vec::<uuid::Uuid>::new());
+
+    part.msg("undo");
+    assert_eq!(drafted(&part), before);
+}
+
+/// Two lines drawn 5 degrees off level, the second starting at `second`, both selected.
+fn two_lines_selected(second: (f64, f64)) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    for (x, y) in [(-40.0, 5.0), second] {
+        part.msg("tool:line");
+        part.click_sketch(x, y);
+        part.click_sketch(x + 20.0, y + 1.75);
+        part.msg("done");
+    }
+    for (x, y) in [(-40.0, 5.0), second] {
+        part.click_sketch(x + 10.0, y + 0.875);
+    }
+    part
+}
+
+#[test]
+fn the_suggestion_bar_offers_collinear_first_for_lines_in_line() {
+    let mut part = two_lines_selected((10.0, 9.0));
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains("[\"Collinear\", \"Equal\", \"Parallel\""),
+        "{bar}"
+    );
+    part.msg("suggest:1");
+    assert!(drafted(&part)
+        .constraints
+        .iter()
+        .any(|(_, c)| matches!(c, SketchConstraint::Collinear { .. })));
+}
+
+#[test]
+fn the_suggestion_bar_offers_no_collinear_for_lines_side_by_side() {
+    let part = two_lines_selected((-38.0, -10.0));
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains("[\"Parallel\", \"Equal\", \"Perpendicular\""),
+        "{bar}"
+    );
+}
+
+/// Draws a rectangle per pair of corners, then selects the lines at `picks`.
+fn rectangle_sides_selected(
+    corners: &[[(f64, f64); 2]],
+    picks: [(f64, f64); 2],
+) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    for corners in corners {
+        part.msg("tool:rect");
+        for (x, y) in corners {
+            part.click_sketch(*x, *y);
+        }
+        part.msg("done");
+    }
+    for (x, y) in picks {
+        part.click_sketch(x, y);
+    }
+    part
+}
+
+#[test]
+fn two_level_sides_in_line_keep_delete_within_three_suggestions() {
+    let part = rectangle_sides_selected(
+        &[[(-40.0, -10.0), (-20.0, 5.0)], [(5.0, -12.0), (30.0, 3.0)]],
+        [(-30.0, 5.0), (17.0, 3.0)],
+    );
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains("[\"Collinear\", \"Equal\", \"Delete\""),
+        "{bar}"
+    );
+}
+
+#[test]
+fn opposite_sides_of_a_low_rectangle_get_no_collinear() {
+    let part =
+        rectangle_sides_selected(&[[(-20.0, -4.0), (20.0, 4.0)]], [(-5.0, 4.0), (5.0, -4.0)]);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(!bar.contains("Collinear"), "{bar}");
+}
+
+#[test]
+fn collinear_that_would_collapse_the_line_between_is_not_suggested() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.frame_sketch(Point2D::new(0.0, 0.0), 8.0);
+    part.msg("tool:line");
+    for (x, y) in [(-45.0, 7.0), (-15.0, 7.0), (-15.0, 12.0), (25.0, 12.0)] {
+        part.click_sketch(x, y);
+    }
+    part.msg("done");
+    part.click_sketch(-15.0, 9.5);
+    part.msg("constraint:vertical");
+    for (x, y) in [(-35.0, 7.0), (10.0, 12.0)] {
+        part.click_sketch(x, y);
+    }
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains("[\"Equal\", \"Construction\", \"Delete\""),
+        "{bar}"
+    );
+}
+
+/// An L bracket 30 mm high about the XY plane with arms 10 mm thick and 80 mm long.
+fn l_bracket(part: &mut WorkspaceHarness) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    for (x, y) in [
+        (0.0, 0.0),
+        (80.0, 0.0),
+        (80.0, 10.0),
+        (10.0, 10.0),
+        (10.0, 80.0),
+        (0.0, 80.0),
+        (0.0, 0.0),
+    ] {
+        part.click_sketch(x, y);
+    }
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:30");
+    part.msg("extent:symmetric");
+    part.msg("accept");
+}
+
+/// The bracket and a sketch on the XY plane with a line across the bracket's corner and one joined
+/// to it, seen from the top.
+fn line_across_a_bracket(part: &mut WorkspaceHarness) {
+    l_bracket(part);
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    part.click_sketch(15.0, 50.0);
+    part.click_sketch(35.0, 35.0);
+    part.click_sketch(50.0, 15.0);
+    part.msg("escape");
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+/// A point of the first line across the bracket.
+const ON_THE_RIB_LINE: [f64; 3] = [25.0, 42.5, 0.0];
+
+fn rib(operation: &ModelingOperation) -> &modeling_module::operation::rib::Rib {
+    match operation {
+        ModelingOperation::Rib(rib) => rib,
+        other => panic!("expected a rib, got {other:?}"),
+    }
+}
+
+/// The volume of the part as the log holds it.
+fn built_volume(part: &WorkspaceHarness) -> f64 {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    data.persistent.build().shape.volume()
+}
+
+#[test]
+fn rib_from_a_selected_line_takes_the_lines_joined_to_it() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.click_world(ON_THE_RIB_LINE);
+    part.msg("add:rib");
+    assert_eq!(rib(&drafted_operation(&part)).curve.curves.len(), 2);
+}
+
+/// Rib opened on the bracket, whose sketch projects its edges at these points and draws one line
+/// from the far end of its inner wall to the far end of its inner floor, seen from the top.
+fn line_beside_projected_edges(edges: &[[f64; 3]]) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    l_bracket(&mut part);
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:project");
+    for edge in edges {
+        part.click_world(*edge);
+    }
+    part.msg("escape");
+    part.msg("tool:line");
+    part.click_sketch(10.0, 80.0);
+    part.click_sketch(80.0, 10.0);
+    part.msg("escape");
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let ModelingOperation::Sketch(sketch) = &data.persistent.steps()[2].operation else {
+        panic!("the third step is the sketch");
+    };
+    let projected = sketch.entities.iter().filter(|(_, e)| {
+        matches!(e, SketchEntity::Projected { reference } if reference.name.kind == SubshapeKind::Edge)
+    });
+    assert_eq!(projected.count(), edges.len());
+    part.msg("add:rib");
+    part
+}
+
+/// Points beside the inner edges of the bracket's wall and of its floor, off the cut through the body.
+const INNER_EDGES: [[f64; 3]; 2] = [[10.3, 40.0, 0.0], [40.0, 10.3, 0.0]];
+
+#[test]
+fn a_rib_from_a_drawn_line_leaves_projected_edges_out() {
+    for edges in [&INNER_EDGES[..], &INNER_EDGES[..1], &INNER_EDGES[1..]] {
+        let mut part = line_beside_projected_edges(edges);
+        part.click_world([45.0, 45.0, 0.0]);
+        let drafted = drafted_operation(&part);
+        assert_eq!(rib(&drafted).curve.curves.len(), 1, "{edges:?}");
+        assert_eq!(step_lines(&part, "draft", "error"), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_projected_edge_clicked_for_a_rib_is_taken_alone() {
+    let mut part = line_beside_projected_edges(&INNER_EDGES);
+    part.click_world(INNER_EDGES[0]);
+    assert_eq!(rib(&drafted_operation(&part)).curve.curves.len(), 1);
+}
+
+#[test]
+fn a_line_clicked_in_the_rib_dialog_sizes_the_thickness_to_the_curve() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.msg("add:rib");
+    part.click_world(ON_THE_RIB_LINE);
+    let drafted = drafted_operation(&part);
+    // A tenth of the 50 mm the two lines run.
+    assert_eq!(
+        (rib(&drafted).curve.curves.len(), rib(&drafted).thickness),
+        (2, 5.0)
+    );
+}
+
+#[test]
+fn a_typed_rib_thickness_stays_when_the_curve_is_picked() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.msg("add:rib");
+    part.msg("value:7");
+    part.click_world(ON_THE_RIB_LINE);
+    assert_eq!(rib(&drafted_operation(&part)).thickness, 7.0);
+}
+
+#[test]
+fn an_accepted_rib_fills_the_corner_of_the_bracket_without_a_flip() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    let before = built_volume(&part);
+    part.click_world(ON_THE_RIB_LINE);
+    part.msg("add:rib");
+    part.msg("value:4");
+    part.msg("accept");
+    assert_eq!(draft(&part), None, "Accept closes the dialog");
+    // The lines run on to (10, 53.75) and (53.75, 10), which with (35, 35) and the
+    // corner (10, 10) bound two triangles of 43.75 x 25 mm, 4 mm thick.
+    let added = built_volume(&part) - before;
+    let expected = 4.0 * 43.75 * 25.0;
+    assert!((added - expected).abs() < 1e-3, "{added} != {expected}");
+}
+
+#[test]
+fn flip_in_the_rib_dialog_grows_it_away_from_the_bracket_and_names_flip() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.click_world(ON_THE_RIB_LINE);
+    part.msg("add:rib");
+    part.msg("flip");
+    let lines = step_lines(&part, "draft", "error");
+    assert!(
+        lines.iter().any(|line| line.contains("Press Flip")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn clicking_a_picked_line_again_clears_the_rib_curve() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.msg("add:rib");
+    part.click_world(ON_THE_RIB_LINE);
+    part.click_world(ON_THE_RIB_LINE);
+    assert!(rib(&drafted_operation(&part)).curve.curves.is_empty());
+}
+
+#[test]
+fn a_cleared_curve_of_an_edited_rib_can_be_picked_again() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.click_world(ON_THE_RIB_LINE);
+    part.msg("add:rib");
+    part.msg("accept");
+    part.msg("edit:3");
+    part.msg("clear:curve");
+    assert!(rib(&drafted_operation(&part)).curve.curves.is_empty());
+    part.click_world(ON_THE_RIB_LINE);
+    assert_eq!(rib(&drafted_operation(&part)).curve.curves.len(), 2);
+}
+
+#[test]
+fn rib_is_greyed_until_there_is_a_sketch_and_a_body() {
+    let mut part = WorkspaceHarness::part();
+    let fit = |part: &WorkspaceHarness| dump_line(part, "debug dump tools:");
+    let empty = fit(&part);
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    let sketched = fit(&part);
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    let built = fit(&part);
+    let rib = |line: &str| {
+        let at = line.find("Rib").expect("the tools list Rib");
+        line[at..].chars().take(60).collect::<String>()
+    };
+    assert!(rib(&empty).contains("Draw a sketch first"), "{empty}");
+    assert!(rib(&sketched).contains("Make a body first"), "{sketched}");
+    assert!(!rib(&built).contains("Invalid"), "{built}");
+}
+
+/// The Draft in the open dialog, and whether it previews.
+fn drafted_faces(part: &WorkspaceHarness) -> (DraftFaces, bool) {
+    let draft = draft(part).expect("a dialog is open");
+    let ModelingOperation::Draft(faces) = draft.item.operation else {
+        panic!("a Draft dialog");
+    };
+    (faces, draft.preview)
+}
+
+/// A point of the box's front side.
+const ON_THE_FRONT: [f64; 3] = [20.0, 0.0, 5.0];
+
+#[test]
+fn draft_from_a_selected_side_and_datum_fills_both_fields_and_previews() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("view:front");
+    part.click_world(ON_THE_FRONT);
+    part.msg("add:draft");
+    let (draft, preview) = drafted_faces(&part);
+    assert_eq!(draft.faces.len(), 1);
+    assert_eq!(draft.neutral, Some(SketchPlane::Datum(datum_id(&part))));
+    assert!(preview);
+}
+
+#[test]
+fn an_origin_plane_button_ends_picking_draft_faces_and_previews() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.msg("view:front");
+    part.msg("add:draft");
+    part.click_world(ON_THE_FRONT);
+    assert!(!drafted_faces(&part).1);
+    part.msg("plane:xy");
+    let (draft, preview) = drafted_faces(&part);
+    assert_eq!(draft.neutral, Some(SketchPlane::World(Plane::XY)));
+    assert_eq!(draft.faces.len(), 1);
+    assert!(preview);
+    part.msg("accept");
+    assert_eq!(step_lines(&part, "3", "error"), Vec::<String>::new());
+}
+
+#[test]
+fn another_neutral_plane_turns_the_flip_of_a_draft_off() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.msg("add:draft");
+    part.msg("plane:xy");
+    part.msg("flip");
+    part.msg("plane:xy");
+    assert!(drafted_faces(&part).0.flipped);
+    part.msg("plane:yz");
+    assert!(!drafted_faces(&part).0.flipped);
+}
+
+/// The taper angle of the Extrude in the open dialog, in degrees.
+fn drafted_taper(part: &WorkspaceHarness) -> f64 {
+    let draft = draft(part).expect("a dialog is open");
+    let ModelingOperation::Extrude(extrude) = draft.item.operation else {
+        panic!("an Extrude dialog");
+    };
+    extrude.taper.to_degrees()
+}
+
+#[test]
+fn an_extrude_keeps_its_typed_taper_while_another_extent_is_tried() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("value:taper_angle=-5");
+    part.msg("extent:symmetric");
+    part.msg("extent:blind");
+    assert!((drafted_taper(&part) + 5.0).abs() < 1e-9);
+    part.msg("accept");
+    assert_eq!(step_lines(&part, "1", "error"), Vec::<String>::new());
+}
+
+/// `part` reopened after the front line of its box's rectangle was deleted and drawn again, so
+/// picks of the front face and its edges are repaired.
+fn with_front_line_redrawn(part: &WorkspaceHarness) -> WorkspaceHarness {
+    use modeling_module::operation::sketch::SketchChange;
+    use modeling_module::operation::ModelingChange;
+    use modeling_module::persistent_data::ModelingTransaction;
+    let folder = std::env::temp_dir().join(format!("cadara-redrawn-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).unwrap();
+    part.save(&folder);
+    let log = storage::layout::log_path(&folder);
+    let reg = modules::registry();
+    let mut project =
+        storage::files::deserialize_project(&std::fs::read(&log).unwrap(), &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let step = &data.persistent.steps()[0];
+    let drawn = sketch(&step.operation);
+    let in_front = |point: &uuid::Uuid| {
+        drawn
+            .points
+            .iter()
+            .any(|(id, p)| id == point && p.pos.y.abs() < 1e-6)
+    };
+    let (front, line) = drawn
+        .entities
+        .iter()
+        .find(|(_, e)| {
+            matches!(e, SketchEntity::Line { start, end } if in_front(start) && in_front(end))
+        })
+        .expect("the rectangle has a front line");
+    let mut cb = project::ChangeBuilder::from(&data);
+    for change in [
+        SketchChange::DeleteEntity { id: *front },
+        SketchChange::AddEntity {
+            id: uuid::Uuid::new_v4(),
+            entity: line.clone(),
+        },
+    ] {
+        data.apply_persistent(
+            ModelingTransaction::Edit {
+                step_id: step.id,
+                change: ModelingChange::Sketch(change),
+            },
+            &mut cb,
+        );
+    }
+    project.apply_changes(cb, &reg).unwrap();
+    storage::files::write_project(&log, &project, &reg).unwrap();
+    let mut part = WorkspaceHarness::load(&folder, part.data());
+    std::fs::remove_dir_all(&folder).unwrap();
+    part.msg("fit");
+    part
+}
+
+/// The warnings of the open dialog about repaired picks.
+fn repair_warnings(part: &mut WorkspaceHarness) -> Vec<String> {
+    // The dialog shows the warnings of a click's build a frame later.
+    part.msg("fit");
+    let step = draft(part).expect("a dialog is open").item.id;
+    part.view_state()
+        .outbox
+        .step_warnings
+        .iter()
+        .filter(|w| w.step == step && w.message.contains("repaired"))
+        .map(|w| w.message.clone())
+        .collect()
+}
+
+/// How many edges or faces the open dialog's field of several picks holds.
+fn held_picks(part: &WorkspaceHarness) -> usize {
+    use modeling_module::operation::chamfer::ChamferTarget;
+    match drafted_operation(part) {
+        ModelingOperation::Fillet(f) => match f.target {
+            FilletTarget::Edges(edges) => edges.len(),
+            other => panic!("the fillet takes edges, not {other:?}"),
+        },
+        ModelingOperation::Chamfer(c) => {
+            let ChamferTarget::Edges(edges) = c.target;
+            edges.len()
+        }
+        ModelingOperation::Shell(s) => s.faces.len(),
+        ModelingOperation::Extrude(e) => e.faces.len(),
+        ModelingOperation::Hole(h) => h.references.len(),
+        other => panic!("no field of several picks in {other:?}"),
+    }
+}
+
+/// The open dialog of an `add` step with `picks`, each made after its message, reopened on its
+/// repaired picks, and each warning answered with Looks right.
+fn confirmed_repair(
+    add: &str,
+    picks: &[(&str, [f64; 3])],
+    field: Option<&str>,
+) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("fit");
+    part.msg(add);
+    for (message, at) in picks {
+        if !message.is_empty() {
+            part.msg(message);
+        }
+        part.click_world(*at);
+    }
+    part.msg("accept");
+    let mut part = with_front_line_redrawn(&part);
+    part.msg("edit:2");
+    if let Some(field) = field {
+        part.msg(field);
+    }
+    let repaired = repair_warnings(&mut part).len();
+    assert!(repaired > 0, "{add}: the redrawn line repairs the pick");
+    for _ in 0..repaired {
+        part.msg("looksright");
+    }
+    assert_eq!(repair_warnings(&mut part), [""; 0], "{add}: Looks right");
+    assert_eq!(held_picks(&part), 1, "{add}");
+    part
+}
+
+const FRONT_TOP_EDGE: [f64; 3] = [20.0, 0.0, 10.0];
+const FRONT_FACE: [f64; 3] = [20.0, 0.0, 5.0];
+
+#[test]
+fn a_pick_after_looks_right_keeps_the_confirmed_one() {
+    let right_top_edge = [40.0, 12.5, 10.0];
+    let right_face = [40.0, 12.0, 5.0];
+    let front_right_edge = [40.0, 0.0, 5.0];
+    for (add, picks, field, next) in [
+        (
+            "add:fillet",
+            &[("", FRONT_TOP_EDGE)][..],
+            None,
+            right_top_edge,
+        ),
+        ("add:chamfer", &[("", FRONT_TOP_EDGE)], None, right_top_edge),
+        (
+            "add:shell",
+            &[("", FRONT_FACE)],
+            Some("field:faces"),
+            ON_THE_TOP_FACE,
+        ),
+        ("add:extrude", &[("", FRONT_FACE)], None, right_face),
+        (
+            "add:hole",
+            &[("", FRONT_FACE), ("field:references", FRONT_TOP_EDGE)],
+            Some("field:references"),
+            front_right_edge,
+        ),
+    ] {
+        let mut part = confirmed_repair(add, picks, field);
+        part.click_world(next);
+        assert_eq!(held_picks(&part), 2, "{add}: the click adds a pick");
+        assert_eq!(repair_warnings(&mut part), [""; 0], "{add}: another pick");
+    }
+}
+
+#[test]
+fn a_click_on_the_edge_looks_right_confirmed_unpicks_it() {
+    let mut part = confirmed_repair("add:fillet", &[("", FRONT_TOP_EDGE)], None);
+    let inset = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
+    let ModelingOperation::Fillet(fillet) = drafted_operation(&part) else {
+        panic!("a Fillet dialog");
+    };
+    let inset = fillet.radius * inset;
+    part.click_world([20.0, inset, 10.0 - inset]);
+    assert_eq!(held_picks(&part), 0);
 }

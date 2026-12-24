@@ -1,5 +1,5 @@
 use modeling_module::operation::sketch::{
-    DistanceAxis, Point2D, Sketch, SketchEntity, SketchPoint,
+    projected_point_ids, DistanceAxis, Point2D, Sketch, SketchEntity, SketchPoint,
 };
 use modeling_workspace::viewport::sketch_mode::tessellate_entity;
 use uuid::Uuid;
@@ -203,15 +203,16 @@ fn a_drawn_line_wins_over_the_projected_edge_under_it() {
         start: Uuid::from_u128(a),
         end: Uuid::from_u128(b),
     };
+    let [start, end, _] = projected_point_ids(Uuid::from_u128(11));
     let sketch = Sketch {
         points: vec![
-            (Uuid::from_u128(1), fixed(0.0, 0.0)),
-            (Uuid::from_u128(2), fixed(1.0, 0.0)),
+            (start, fixed(0.0, 0.0)),
+            (end, fixed(1.0, 0.0)),
             (Uuid::from_u128(3), pt(0.2, 0.0)),
             (Uuid::from_u128(4), pt(0.6, 0.0)),
         ],
         entities: vec![
-            (Uuid::from_u128(11), line(1, 2)),
+            (Uuid::from_u128(11), SketchEntity::Line { start, end }),
             (Uuid::from_u128(12), line(3, 4)),
         ],
         ..Sketch::default()
@@ -869,7 +870,8 @@ fn projected_and_user_line(from: Point2D, to: Point2D) -> Sketch {
         pos: Point2D::new(x, y),
         fixed: true,
     };
-    let [a, b, c, d] = [1, 2, 3, 4].map(Uuid::from_u128);
+    let [a, b, _] = projected_point_ids(Uuid::from_u128(21));
+    let [c, d] = [3, 4].map(Uuid::from_u128);
     Sketch {
         points: vec![
             (a, fixed(0.0, -1.0)),
