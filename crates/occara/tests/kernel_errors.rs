@@ -157,3 +157,41 @@ fn shell_whose_offset_faces_meet_without_an_edge_is_an_error() {
         .sharp_joins(true);
     assert!(shell.offset(3.0).build().is_err());
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn shell_of_a_loft_whose_sides_meet_smooth_does_not_crash() {
+    wasm_libc::init();
+    let at = |x: f64, y: f64| Point::new(x, y, 0.0);
+    let slot = [
+        Edge::line(&at(-10.0, -8.0), &at(10.0, -8.0)).unwrap(),
+        Edge::arc_of_circle(&at(10.0, -8.0), &at(18.0, 0.0), &at(10.0, 8.0)).unwrap(),
+        Edge::line(&at(10.0, 8.0), &at(-10.0, 8.0)).unwrap(),
+        Edge::arc_of_circle(&at(-10.0, 8.0), &at(-18.0, 0.0), &at(-10.0, -8.0)).unwrap(),
+    ];
+    let slot = Wire::new(&slot.iter().map(|e| e as _).collect::<Vec<_>>()).unwrap();
+    let circle = Edge::circle(&Point::new(0.0, 0.0, 40.0), &Direction::z(), 8.0).unwrap();
+    let body = Loft::new_solid()
+        .add_wires(&[&slot, &Wire::new(&[&circle]).unwrap()])
+        .build()
+        .unwrap();
+    let hollow = |opened: f64, wall: f64| {
+        let end = body
+            .faces()
+            .find(|f| (f.centroid().unwrap().z() - opened).abs() < 1e-6)
+            .expect("the loft has two flat ends");
+        body.shell().faces_to_remove(&[&end]).offset(-wall).build()
+    };
+    // Between sides without an angle the kernel builds an arc of no length and wrote past its
+    // tolerances. Rounding decides whether it refuses the walls or builds them.
+    for opened in [0.0, 40.0] {
+        for wall in [0.5, 1.5] {
+            if let Ok(shell) = hollow(opened, wall) {
+                assert!(shell.is_valid(), "{wall} mm from {opened}");
+                assert!(
+                    shell.volume() < body.volume() / 2.0,
+                    "{wall} mm from {opened}"
+                );
+            }
+        }
+    }
+}
