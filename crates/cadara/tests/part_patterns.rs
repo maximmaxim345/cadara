@@ -1,0 +1,462 @@
+//! Patterns of placed parts in the Assembly workspace, driven without a window.
+#![cfg(debug_driver)]
+
+use assembly_module::assembly::Assembly;
+use assembly_module::pattern::InstancePatternKind;
+use assembly_module::AssemblyModule;
+use cadara_lib::harness::{Kinds, WorkspaceHarness};
+use cadara_lib::workspaces::{ASSEMBLY, PART};
+use modeling_module::operation::pattern::AxisRef;
+use uuid::Uuid;
+
+/// A post of 10 x 10 x 5 mm around its origin, and a plate with a hole of 10 mm at its origin.
+fn parts(harness: &mut WorkspaceHarness) {
+    harness.create_tab(PART, "/Leg");
+    harness.msg("add:sketch");
+    harness.msg("plane:xy");
+    harness.msg("tool:rect");
+    harness.click_sketch(-5.0, -5.0);
+    harness.click_sketch(5.0, 5.0);
+    harness.msg("finish");
+    harness.msg("add:extrude");
+    harness.msg("value:5");
+    harness.msg("accept");
+    harness.create_tab(PART, "/Plate");
+    harness.msg("add:sketch");
+    harness.msg("plane:xy");
+    harness.msg("tool:rect");
+    harness.click_sketch(-15.0, -15.0);
+    harness.click_sketch(15.0, 15.0);
+    harness.msg("tool:circle");
+    harness.click_sketch(0.0, 0.0);
+    harness.click_sketch(5.0, 0.0);
+    harness.msg("finish");
+    harness.msg("add:extrude");
+    harness.msg("value:5");
+    harness.msg("accept");
+}
+
+/// An assembly placing the leg at x 50 and the plate at its origin.
+fn stool() -> WorkspaceHarness {
+    let mut harness = WorkspaceHarness::create(Kinds::default(), ASSEMBLY, "/Stool");
+    let stool = harness.data();
+    parts(&mut harness);
+    harness.show_tab_of(stool);
+    // `insertsrc` counts the documents by name.
+    for (source, x) in [(0, 50), (1, 0)] {
+        harness.msg(&format!("insertsrc:{source}"));
+        harness.msg(&format!("value:x={x}"));
+        harness.msg("value:y=0");
+        harness.msg("accept");
+    }
+    harness.msg("view:top");
+    harness.msg("fit");
+    harness
+}
+
+/// The stool with its leg copied to six places around its origin.
+fn six_legs() -> WorkspaceHarness {
+    let mut harness = stool();
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.msg("ptype:circular");
+    harness.msg("paxis:z");
+    harness.msg("value:count=6");
+    harness.msg("accept");
+    harness
+}
+
+fn assembly(harness: &WorkspaceHarness) -> Assembly {
+    let view = harness.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(harness.data())
+        .expect("the assembly is open");
+    data.persistent.clone()
+}
+
+fn kind(harness: &WorkspaceHarness) -> InstancePatternKind {
+    assembly(harness).patterns()[0].kind.clone()
+}
+
+/// The lines of the dump starting with "debug dump `what`:".
+fn dumped(harness: &WorkspaceHarness, what: &str) -> Vec<String> {
+    let start = format!("debug dump {what}:");
+    let mut lines = harness.dump();
+    lines.retain(|line| line.starts_with(&start));
+    lines
+}
+
+fn hidden_count(harness: &WorkspaceHarness) -> usize {
+    let view = harness.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(harness.data())
+        .expect("the assembly is open");
+    data.session_data.hidden.len()
+}
+
+fn has_draft(harness: &WorkspaceHarness) -> bool {
+    let view = harness.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(harness.data())
+        .expect("the assembly is open");
+    data.session_data.draft.is_some()
+}
+
+#[test]
+fn the_dialog_places_the_copies_as_one_undo_step() {
+    let mut harness = six_legs();
+    assert_eq!(assembly(&harness).patterns().len(), 1);
+    let copies = dumped(&harness, "copy");
+    assert_eq!(copies.len(), 5, "{copies:#?}");
+    assert!(copies[0].contains("Leg #2 of Pattern 1"), "{copies:#?}");
+    assert!(copies[4].contains("Leg #6"), "{copies:#?}");
+    let names = harness.history_names();
+    assert_eq!(names.0.as_deref(), Some("Pattern 1"));
+
+    harness.msg("undo");
+    assert!(assembly(&harness).patterns().is_empty());
+    assert_eq!(assembly(&harness).instances().len(), 2);
+    assert!(dumped(&harness, "copy").is_empty());
+    harness.msg("redo");
+    assert_eq!(dumped(&harness, "copy"), copies);
+}
+
+#[test]
+fn clicks_pick_the_parts_and_the_axis() {
+    let mut harness = stool();
+    harness.click_world([200.0, 200.0, 0.0]);
+    harness.msg("pattern");
+    let field = |harness: &WorkspaceHarness| dumped(harness, "pattern field")[0].clone();
+    assert!(field(&harness).ends_with(" Some(Parts)"));
+    harness.click_world([50.0, 0.0, 5.0]);
+    let copied = |harness: &WorkspaceHarness| dumped(harness, "pattern")[0].clone();
+    assert!(
+        copied(&harness).contains(r#"parts=["Leg"]"#),
+        "{}",
+        copied(&harness)
+    );
+    // A second click takes the part out again.
+    harness.click_world([50.0, 0.0, 5.0]);
+    assert!(
+        copied(&harness).contains("parts=[]"),
+        "{}",
+        copied(&harness)
+    );
+    harness.click_world([50.0, 0.0, 5.0]);
+
+    harness.msg("ptype:circular");
+    assert!(field(&harness).ends_with(" Some(Axis)"));
+    harness.click_world([5.0, 0.0, 5.0]);
+    assert!(field(&harness).ends_with(" None"), "the pick ends");
+    harness.msg("value:count=4");
+    harness.msg("accept");
+    let kind = kind(&harness);
+    let plate = assembly(&harness).instances()[1].id;
+    assert_eq!(kind.axis().on, Some(plate));
+    assert!(
+        matches!(kind.axis().reference, AxisRef::Edge(_)),
+        "{kind:?}"
+    );
+
+    harness.msg("move:1");
+    harness.msg("value:x=10");
+    harness.msg("accept");
+    let copies = dumped(&harness, "copy");
+    assert!(
+        copies[1].contains("-30"),
+        "the copies turn about the moved hole: {copies:#?}"
+    );
+}
+
+#[test]
+fn an_axis_on_a_copy_is_refused() {
+    let mut harness = stool();
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.msg("value:spacing=30");
+    harness.msg("fit");
+    assert!(dumped(&harness, "pattern field")[0].ends_with(" Some(Axis)"));
+    harness.take_notices();
+    // The top of the copy at x 80.
+    harness.click_world([80.0, 0.0, 5.0]);
+    let notices = harness.take_notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("Copies can't hold the axis"));
+    let pattern = dumped(&harness, "pattern")[0].clone();
+    assert!(pattern.contains("World(X)"), "{pattern}");
+}
+
+#[test]
+fn hidden_copies_stay_hidden_in_a_reopened_tab() {
+    let mut harness = six_legs();
+    harness.msg("copyhide:1");
+    harness.msg("copyhide:3");
+    assert_eq!(hidden_count(&harness), 2);
+    harness.reopen();
+    assert_eq!(hidden_count(&harness), 2);
+    harness.msg("patternhide:0");
+    assert_eq!(hidden_count(&harness), 5, "hides the others too");
+    harness.msg("patternhide:0");
+    assert_eq!(hidden_count(&harness), 0);
+}
+
+#[test]
+fn deleting_the_copied_part_asks_and_one_undo_brings_both_back() {
+    let mut harness = six_legs();
+    let before = assembly(&harness);
+    harness.msg("partdelete:0");
+    assert_eq!(assembly(&harness), before, "asks first");
+    assert!(
+        harness
+            .ui_text("Delete Leg? Pattern 1 copies it and will be deleted with its 5 copies.")
+            .is_some(),
+        "the confirm names the pattern"
+    );
+    harness.msg("confirmdelete");
+    assert!(assembly(&harness).patterns().is_empty());
+    assert_eq!(assembly(&harness).instances().len(), 1);
+    harness.msg("undo");
+    assert_eq!(assembly(&harness), before);
+}
+
+#[test]
+fn a_copy_moves_only_with_its_pattern() {
+    let mut harness = six_legs();
+    harness.msg("copy:0");
+    harness.msg("move");
+    assert!(!has_draft(&harness), "a copy has no place of its own");
+    let before = assembly(&harness);
+    harness.take_notices();
+    harness.msg("ground");
+    assert_eq!(harness.take_notices(), ["Placed by Pattern 1"]);
+    assert_eq!(assembly(&harness), before);
+    // The joint tool refuses a copy as well.
+    harness.click_world([200.0, 200.0, 0.0]);
+    harness.msg("add:joint");
+    harness.take_notices();
+    harness.click_world([25.0, 25.0 * 3f64.sqrt(), 5.0]);
+    let joints = dumped(&harness, "joint");
+    assert!(joints.iter().all(|j| !j.contains('#')), "{joints:#?}");
+    assert!(!harness.take_notices().is_empty(), "says why");
+}
+
+#[test]
+fn a_new_pattern_of_a_copy_copies_its_whole_pattern() {
+    let mut harness = six_legs();
+    let pattern = assembly(&harness).patterns()[0].id;
+    harness.msg("copy:2");
+    harness.msg("pattern");
+    harness.msg("ptype:linear");
+    harness.msg("paxis:z");
+    harness.msg("value:count=2");
+    harness.msg("value:spacing=40");
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).patterns()[1].parts, [pattern]);
+    // Five of the first pattern, and the leg with those five again.
+    assert_eq!(dumped(&harness, "copy").len(), 11);
+}
+
+#[test]
+fn cancel_leaves_no_pattern_and_undo_reopens_it() {
+    let mut harness = stool();
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.msg("value:count=5");
+    harness.msg("cancel");
+    assert!(!has_draft(&harness));
+    assert!(dumped(&harness, "copy").is_empty());
+    harness.msg("undo");
+    assert!(has_draft(&harness));
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+}
+
+/// The kind the open Pattern dialog shows, as the dump prints it.
+fn drafted(harness: &WorkspaceHarness) -> String {
+    dumped(harness, "pattern")[0].clone()
+}
+
+#[test]
+fn a_typed_spacing_survives_cancel_and_a_reopened_tab() {
+    let mut harness = stool();
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.msg("value:spacing=40");
+    harness.msg("cancel");
+    harness.msg("undo");
+    harness.msg("paxis:y");
+    assert!(
+        drafted(&harness).contains("spacing: 40.0"),
+        "{}",
+        drafted(&harness)
+    );
+    harness.msg("ptype:circular");
+    harness.msg("cancel");
+    harness.msg("undo");
+    harness.msg("ptype:linear");
+    assert!(
+        drafted(&harness).contains("spacing: 40.0"),
+        "{}",
+        drafted(&harness)
+    );
+    // The new tab knows only the draft, like one from the recovery file.
+    harness.reopen();
+    assert!(has_draft(&harness));
+    harness.msg("paxis:z");
+    assert!(
+        drafted(&harness).contains("spacing: 40.0"),
+        "{}",
+        drafted(&harness)
+    );
+}
+
+#[test]
+fn undo_of_a_typed_spacing_lets_it_follow_the_direction_again() {
+    let mut harness = stool();
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.msg("value:spacing=40");
+    harness.msg("undo");
+    harness.msg("paxis:z");
+    // One and a half times the 5 mm height of the leg, rounded.
+    assert!(
+        drafted(&harness).contains("spacing: 8.0"),
+        "{}",
+        drafted(&harness)
+    );
+}
+
+#[test]
+fn a_hidden_copy_stays_hidden_when_the_count_changes() {
+    let mut harness = six_legs();
+    harness.msg("copyhide:1");
+    let hidden = |harness: &WorkspaceHarness| {
+        let view = harness.view();
+        let data = view.open_data_by_id::<AssemblyModule>(harness.data());
+        data.expect("the assembly is open")
+            .session_data
+            .hidden
+            .clone()
+    };
+    let before = hidden(&harness);
+    for count in [8, 2, 6] {
+        harness.msg("editpattern:0");
+        harness.msg(&format!("value:count={count}"));
+        harness.msg("accept");
+        assert_eq!(dumped(&harness, "copy").len(), count - 1);
+        assert_eq!(hidden(&harness), before, "{count} places");
+    }
+    // The first change of the eye would show it again.
+    harness.msg("copyhide:1");
+    assert!(hidden(&harness).is_empty());
+}
+
+#[test]
+fn the_row_counts_what_the_view_shows_while_the_count_is_an_expression() {
+    let mut harness = six_legs();
+    harness.msg("addparam:legs=4");
+    harness.msg("editpattern:0");
+    harness.msg("value:count=legs + 1");
+    let noted = |harness: &WorkspaceHarness| drafted(harness).ends_with(r#"note=Some("5 x Leg")"#);
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    assert!(noted(&harness), "{}", drafted(&harness));
+    harness.msg("accept");
+    assert!(noted(&harness), "{}", drafted(&harness));
+}
+
+/// Drills a hole of 10 mm through the shown plate at (`x`, 0).
+fn drill(harness: &mut WorkspaceHarness, x: f64) {
+    harness.msg("view:top");
+    harness.msg("fit");
+    harness.msg("add:hole");
+    harness.click_world([x, 0.0, 5.0]);
+    harness.msg("hextent:all");
+    harness.msg("value:diameter=10");
+    harness.msg("accept");
+}
+
+#[test]
+fn an_axis_in_a_hole_drilled_again_aside_warns_on_the_row_and_in_the_dialog() {
+    let mut harness = WorkspaceHarness::create(Kinds::default(), PART, "/Plate");
+    let plate = harness.data();
+    harness.msg("add:sketch");
+    harness.msg("plane:xy");
+    harness.msg("tool:rect");
+    harness.click_sketch(-15.0, -15.0);
+    harness.click_sketch(15.0, 15.0);
+    harness.msg("finish");
+    harness.msg("add:extrude");
+    harness.msg("value:5");
+    harness.msg("accept");
+    drill(&mut harness, 0.0);
+    harness.create_tab(ASSEMBLY, "/Two plates");
+    let assembly = harness.data();
+    for x in [0, 50] {
+        harness.msg("insertsrc:0");
+        harness.msg(&format!("value:x={x}"));
+        harness.msg("value:y=0");
+        harness.msg("accept");
+    }
+    harness.msg("view:top");
+    harness.msg("fit");
+    harness.msg("part:1");
+    harness.msg("pattern");
+    harness.msg("ptype:circular");
+    harness.click_world([5.0, 0.0, 5.0]);
+    harness.msg("accept");
+    assert!(drafted(&harness).contains("warning=None"));
+
+    harness.show_tab_of(plate);
+    harness.msg("row:2");
+    harness.msg("delete");
+    drill(&mut harness, 1.0);
+    harness.show_tab_of(assembly);
+    assert_eq!(dumped(&harness, "copy").len(), 5, "{}", drafted(&harness));
+    let warning = "Axis was found by its position, check it.";
+    let row = drafted(&harness);
+    assert!(row.contains(&format!("warning=Some({warning:?})")), "{row}");
+    harness.msg("editpattern:0");
+    assert!(harness.ui_text(warning).is_some());
+    assert!(harness.ui_text("Pick again").is_some());
+}
+
+#[test]
+fn a_pattern_without_parts_is_not_accepted() {
+    let mut harness = stool();
+    harness.click_world([200.0, 200.0, 0.0]);
+    harness.msg("pattern");
+    harness.msg("accept");
+    assert!(has_draft(&harness), "waits for a part");
+}
+
+#[test]
+fn the_rows_of_the_copies_open_below_the_pattern() {
+    let mut harness = six_legs();
+    harness.show_side_panels();
+    // The link below the rows, which a row's own cut off name doesn't report.
+    let below = |harness: &mut WorkspaceHarness| {
+        let link = harness.ui_text("+ Insert");
+        link.expect("the Parts panel shows").y
+    };
+    let closed = below(&mut harness);
+    harness.msg("patternopen:0");
+    let five_rows = below(&mut harness) - closed;
+    assert!(five_rows > 100.0, "{five_rows}");
+    harness.msg("patternopen:0");
+    assert!((below(&mut harness) - closed).abs() < 1e-3);
+    harness.msg("patternrename:0");
+    harness.msg("renametext:Six_legs");
+    harness.msg("renamecommit");
+    assert_eq!(assembly(&harness).patterns()[0].name, "Six legs");
+}
+
+#[test]
+fn a_selected_copy_the_count_drops_is_no_longer_selected() {
+    let mut harness = six_legs();
+    harness.msg("copy:4");
+    let selected = |harness: &WorkspaceHarness| -> Vec<Uuid> {
+        harness.view_state().view.selected_parts.clone()
+    };
+    assert_eq!(selected(&harness).len(), 1);
+    harness.msg("undo");
+    assert!(selected(&harness).is_empty());
+}
