@@ -53,8 +53,8 @@ pub const POLYGON: Uuid = Uuid::from_u128(201);
 pub const CORNER: Uuid = Uuid::from_u128(202);
 
 /// A vertex of a step before the sketch, which the sketch projects.
-pub fn vertex() -> Box<TopoRef> {
-    Box::new(TopoRef {
+pub fn vertex() -> std::sync::Arc<TopoRef> {
+    std::sync::Arc::new(TopoRef {
         name: TopoName {
             step: Uuid::from_u128(90),
             kind: SubshapeKind::Vertex,
@@ -126,6 +126,7 @@ pub fn create(id: Uuid, name: &str, operation: ModelingOperation) -> ModelingTra
         name: name.to_string(),
         operation,
         part_number: None,
+        folder: None,
     })
 }
 
@@ -188,6 +189,8 @@ pub fn bracket_of(reg: &ModuleRegistry, sketch: ModelingOperation) -> Peer {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                owns_faces: false,
+                taper: 0.0,
             }),
         ),
     );
@@ -199,6 +202,8 @@ pub fn bracket_of(reg: &ModuleRegistry, sketch: ModelingOperation) -> Peer {
             ModelingOperation::Fillet(Fillet {
                 radius: 1.0,
                 target: FilletTarget::WholeBody,
+                more_sets: vec![],
+                end: None,
             }),
         ),
     );

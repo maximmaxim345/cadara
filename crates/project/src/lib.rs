@@ -181,6 +181,7 @@ pub mod fixed;
 mod folder;
 pub mod format;
 mod graph;
+mod growing;
 mod history;
 mod hooks;
 mod merge;
@@ -237,6 +238,7 @@ pub use document::PathCreationError;
 pub use document::PlannedDocument;
 pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
+pub use growing::GrowingLog;
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };
@@ -395,6 +397,12 @@ impl ChangeBuilder {
         self.changes.push(PendingChange::Change(change));
     }
 
+    /// Whether no change is planned.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
+
     /// Appends all changes of `other` to be included in this [`ChangeBuilder`].
     ///
     /// Compared to applying multiple [`ChangeBuilder`]s separately, this will make
@@ -489,14 +497,74 @@ pub struct Project {
     attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
-    /// Made by [`Project::read_only_at`].
-    read_only_copy: bool,
-    /// What this session can undo and redo, with the log length and session it was read at.
-    history: std::sync::Mutex<Option<(usize, SessionId, Arc<resolve::ScopeHistory>)>>,
+    /// The id of the project a copy was made of by [`Project::read_only_at`], else `None`.
+    copy_of: Option<uuid::Uuid>,
+    /// What this session can undo and redo.
+    history: std::sync::Mutex<Option<SessionHistory>>,
     /// The replay of the last view of the whole log, without session and shared data.
     replay: std::sync::Mutex<Option<replay::Replay>>,
     /// Replay snapshots, which views at any position start from (`snapshots.rs`).
     snapshots: std::sync::Mutex<snapshots::Snapshots>,
+    /// Views that went over the whole log.
+    whole_replays: std::sync::atomic::AtomicUsize,
+}
+
+/// The walk of a session through the entries it has in the log.
+#[derive(Debug)]
+struct SessionHistory {
+    session: SessionId,
+    /// Entries of the log it went over.
+    len: usize,
+    /// The positions of the session's entries in the log, in clock order.
+    order: Vec<usize>,
+    walk: resolve::Walk,
+}
+
+impl SessionHistory {
+    fn new(session: SessionId) -> Self {
+        Self {
+            session,
+            len: 0,
+            order: Vec::new(),
+            walk: resolve::Walk::default(),
+        }
+    }
+
+    /// Goes over the entries `log` gained, `false` when one of the session sorts before another
+    /// it took already.
+    fn follow(&mut self, log: &[LogEntry]) -> bool {
+        for (at, entry) in log.iter().enumerate().skip(self.len) {
+            if entry.session != self.session {
+                continue;
+            }
+            let last = self.order.last().map(|&i| log[i].lamport);
+            if last.is_some_and(|last| entry.lamport <= last) {
+                return false;
+            }
+            self.walk.push(self.order.len(), entry);
+            self.order.push(at);
+        }
+        self.len = log.len();
+        true
+    }
+
+    /// The walk of `session` through all of `log`.
+    fn whole(session: SessionId, log: &[LogEntry]) -> Self {
+        let mut order: Vec<usize> = (0..log.len())
+            .filter(|&i| log[i].session == session)
+            .collect();
+        order.sort_by_key(|&i| log[i].lamport);
+        let mut walk = resolve::Walk::default();
+        for (number, &i) in order.iter().enumerate() {
+            walk.push(number, &log[i]);
+        }
+        Self {
+            session,
+            len: log.len(),
+            order,
+            walk,
+        }
+    }
 }
 
 impl Default for Project {
@@ -520,10 +588,11 @@ impl Default for Project {
             parked_data: HashMap::default(),
             attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
-            read_only_copy: false,
+            copy_of: None,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 }
@@ -604,8 +673,9 @@ impl Project {
     /// Only log entries with `lamport <= as_of` are included. Each op is
     /// further gated by the per-op branch visibility check.
     ///
-    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries
-    /// when they can't change what it replayed. Otherwise it replays from the newest snapshot,
+    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries,
+    /// and for an Undo or a Redo in a session of the branch those from the change it reaches on.
+    /// Otherwise it replays from the newest snapshot,
     /// kept in memory from earlier views of the branch, that holds exactly what a replay from the
     /// start would have applied up to it, so the view always equals a replay from the start.
     ///
@@ -623,6 +693,7 @@ impl Project {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take()
+                .and_then(|mut replay| replay.follow(&self.log, branch, reg).then_some(replay))
         } else {
             None
         };
@@ -631,26 +702,25 @@ impl Project {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take(branch, self.user, reg);
-        let replay = match cached {
-            Some(mut replay) if replay.continues(&self.log, branch, reg) => {
-                replay.extend(&self.log, reg, self.user, &mut line)?;
-                replay
-            }
-            _ => {
-                let upto = if latest {
-                    replay::Upto::Tip
-                } else {
-                    replay::Upto::Clock(as_of)
-                };
-                replay::Replay::full(&self.log, reg, self.user, branch, upto, &mut line)?
-            }
+        let replay = if let Some(mut replay) = cached {
+            replay.extend(&self.log, reg, self.user, &mut line)?;
+            replay
+        } else {
+            self.whole_replays
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let upto = if latest {
+                replay::Upto::Tip
+            } else {
+                replay::Upto::Clock(as_of)
+            };
+            replay::Replay::full(&self.log, reg, self.user, branch, upto, &mut line)?
         };
         self.snapshots
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(branch, self.user, line);
         let parts = if latest {
-            let mut state = replay.state.to_view(reg);
+            let mut state = replay.state.clone().into_view(reg);
             self.apply_private(reg, branch, &mut state.0)?;
             *self
                 .replay
@@ -661,6 +731,13 @@ impl Project {
             replay.state.into_view(reg)
         };
         self.finish_view(reg, parts, self.user)
+    }
+
+    /// How many views of this project went over its whole log, for tests of what does not.
+    #[doc(hidden)]
+    pub fn whole_replays(&self) -> usize {
+        self.whole_replays
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The view of `branch` at the history `heads` reach, as `viewer` sees it, by the rules of
@@ -676,7 +753,7 @@ impl Project {
         heads: &[LogKey],
         viewer: UserId,
     ) -> Result<ProjectView, ProjectViewError> {
-        let rules = rules::Rules::new(&self.log, reg);
+        let rules = std::rc::Rc::new(rules::Rules::new(&self.log, reg));
         let history = rules.reached(heads);
         let state = replay::state_at(&rules, reg, viewer, branch, &history)?;
         self.finish_view(reg, state.into_view(reg), viewer)
@@ -696,7 +773,7 @@ impl Project {
                         .0
                         .get(&session_data.module)
                         .ok_or(ProjectViewError::UnknownModule(session_data.module))?;
-                    if let Err(err) = (entry.replace_session_data)(d, session_data) {
+                    if let Err(err) = (entry.replace_session_data)(Arc::make_mut(d), session_data) {
                         error!("Failed to replace Data::session with SessionData: {err}");
                     }
                 }
@@ -714,7 +791,7 @@ impl Project {
                         .0
                         .get(&shared_data.module)
                         .ok_or(ProjectViewError::UnknownModule(shared_data.module))?;
-                    if let Err(err) = (entry.replace_shared_data)(d, shared_data) {
+                    if let Err(err) = (entry.replace_shared_data)(Arc::make_mut(d), shared_data) {
                         error!("Failed to replace Data::shared with SharedData: {err}");
                     }
                 }
@@ -733,7 +810,7 @@ impl Project {
             attachments: Arc::clone(&self.attachments),
             references: reg.reference_fns(),
             uuid: self.uuid,
-            read_only_copy: self.read_only_copy,
+            copy_of: self.copy_of,
             reports,
             fixed,
         })
@@ -782,10 +859,11 @@ impl Project {
             parked_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
-            read_only_copy: false,
+            copy_of: None,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -928,7 +1006,8 @@ impl Project {
                 let document = match change {
                     Change::CreateDocument { id, .. }
                     | Change::RenameDocument { id, .. }
-                    | Change::MoveDocument { id, .. } => Some(*id),
+                    | Change::MoveDocument { id, .. }
+                    | Change::DuplicateDocument { document: id, .. } => Some(*id),
                     Change::CreateData { id, .. }
                     | Change::MoveData { id, .. }
                     | Change::Transaction { id, .. }
@@ -1160,15 +1239,13 @@ impl Project {
     /// Whether [`Project::undo_in`] on `scope` would cancel an entry of this session.
     #[must_use]
     pub fn can_undo_in(&self, scope: DataId) -> bool {
-        self.session_history()
-            .is_some_and(|history| history.undo.contains_key(&Some(scope)))
+        self.next_in_history(Some(scope), false).is_some()
     }
 
     /// Whether [`Project::redo_in`] on `scope` would restore an entry of this session.
     #[must_use]
     pub fn can_redo_in(&self, scope: DataId) -> bool {
-        self.session_history()
-            .is_some_and(|history| history.redo.contains_key(&Some(scope)))
+        self.next_in_history(Some(scope), true).is_some()
     }
 
     /// Where the history stands, which every later change, undo, redo or merge moves, but no user state.
@@ -1194,46 +1271,65 @@ impl Project {
     /// The changes [`Project::undo_in`] on `scope` would cancel, or [`Project::redo_in`] restore for `redo`.
     #[must_use]
     pub fn history_changes_in(&self, scope: DataId, redo: bool) -> &[Change] {
-        let Some(history) = self.session_history() else {
-            return &[];
-        };
-        let next = if redo { &history.redo } else { &history.undo };
-        match next.get(&Some(scope)).map(|&i| &self.log[i].payload) {
+        self.next_changes(Some(scope), redo)
+    }
+
+    /// The changes [`Project::undo`] would cancel, or [`Project::redo`] restore for `redo`.
+    #[must_use]
+    pub fn history_changes(&self, redo: bool) -> &[Change] {
+        self.next_changes(None, redo)
+    }
+
+    fn next_changes(&self, scope: Option<DataId>, redo: bool) -> &[Change] {
+        match self
+            .next_in_history(scope, redo)
+            .map(|i| &self.log[i].payload)
+        {
             Some(LogPayload::Changes(changes)) => changes,
             _ => &[],
         }
     }
 
-    /// The undo and redo state of this session, walked again only after the log grew.
-    fn session_history(&self) -> Option<Arc<resolve::ScopeHistory>> {
+    /// Whether a change of any session that is still in effect was made in the undo history of
+    /// one of `data`. User state counts not.
+    #[must_use]
+    pub fn edited_in(&self, data: &BTreeSet<DataId>) -> bool {
+        let mut sessions: HashMap<SessionId, Vec<&LogEntry>> = HashMap::new();
+        for entry in &self.log {
+            sessions.entry(entry.session).or_default().push(entry);
+        }
+        sessions.into_values().any(|mut entries| {
+            entries.sort_by_key(|entry| entry.lamport);
+            resolve::per_session_active_set(&entries)
+                .into_iter()
+                .map(|i| entries[i])
+                .any(|entry| {
+                    matches!(entry.payload, LogPayload::Changes(_))
+                        && entry.scope.is_some_and(|scope| data.contains(&scope))
+                })
+        })
+    }
+
+    /// The position in the log of the entry of this session an Undo in `scope` would reach next,
+    /// or a Redo for `redo`. It goes only over the entries the log gained since the last call.
+    fn next_in_history(&self, scope: Option<DataId>, redo: bool) -> Option<usize> {
         let session = self.session?;
-        let len = self.log.len();
-        let cached = self
+        let mut kept = self
             .history
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .filter(|(at, of, _)| *at == len && *of == session)
-            .map(|(.., history)| Arc::clone(history));
-        if cached.is_some() {
-            return cached;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut history = kept
+            .take()
+            .filter(|history| history.session == session && history.len <= self.log.len())
+            .unwrap_or_else(|| SessionHistory::new(session));
+        if !history.follow(&self.log) {
+            history = SessionHistory::whole(session, &self.log);
         }
-        let mut order: Vec<usize> = (0..len)
-            .filter(|&i| self.log[i].session == session)
-            .collect();
-        order.sort_by_key(|&i| self.log[i].lamport);
-        let entries: Vec<&LogEntry> = order.iter().map(|&i| &self.log[i]).collect();
-        let mut history = resolve::per_session_history(&entries);
-        for i in history.undo.values_mut().chain(history.redo.values_mut()) {
-            *i = order[*i];
-        }
-        let history = Arc::new(history);
-        *self
-            .history
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some((len, session, Arc::clone(&history)));
-        Some(history)
+        let next = history.walk.next(scope, redo);
+        let position = next.map(|number| history.order[number]);
+        *kept = Some(history);
+        drop(kept);
+        position
     }
 
     fn push_scoped(&mut self, scope: Option<DataId>, payload: LogPayload) {

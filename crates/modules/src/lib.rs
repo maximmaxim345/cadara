@@ -15,6 +15,10 @@ pub fn registry() -> project::ModuleRegistry {
     reg.register_edits_objects::<modeling_module::ModelingModule>();
     reg.register_solves_parts::<modeling_module::ModelingModule>();
     reg.register_references::<assembly_module::AssemblyModule>();
+    reg.register_remap::<assembly_module::AssemblyModule>();
+    materials::register(&mut reg);
+    project_info::register(&mut reg);
+    render_setup::register(&mut reg);
     reg
 }
 
