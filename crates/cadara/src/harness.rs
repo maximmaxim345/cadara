@@ -2182,18 +2182,10 @@ impl ShellHarness {
     /// Hands the shell `event` as the window does when no widget takes it, to its shortcuts and
     /// the Projects tab's keys, then draws a frame.
     pub fn event(&mut self, event: &iced::Event) {
-        let status = iced::event::Status::Ignored;
-        for message in [
-            crate::keys::app_event(event, status),
-            crate::home::event_message(event, status),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            let _ = self.app.update(message);
-        }
-        if let Some(message) = crate::home::event_message(event, iced::event::Status::Ignored) {
-            let _ = self.app.update(message);
+        for listener in [crate::keys::app_event, crate::home::event_message] {
+            if let Some(message) = listener(event, iced::event::Status::Ignored) {
+                let _ = self.app.update(message);
+            }
         }
         self.frame();
     }

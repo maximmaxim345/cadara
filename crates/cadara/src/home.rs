@@ -620,9 +620,9 @@ impl App {
         if self.active_tab != ActiveTab::Projects {
             return iced::Task::none();
         }
-        if let Some(confirm) = self.open_delete_confirm() {
+        if let Some(delete) = self.delete_answer() {
             return match key {
-                Key::Enter => self.update_home(confirm),
+                Key::Enter => self.update_home(delete),
                 Key::Rename | Key::Delete => iced::Task::none(),
             };
         }
@@ -652,18 +652,17 @@ impl App {
         })
     }
 
-    /// The message of the Delete button of the delete confirm on screen, if one is open.
-    const fn open_delete_confirm(&self) -> Option<HomeMessage> {
-        if self.home.confirm_delete.is_some() {
+    /// What Delete sends in the Delete question on screen, `None` without one.
+    fn delete_answer(&self) -> Option<HomeMessage> {
+        if self.delete_dialog().is_some() {
             Some(HomeMessage::Explorer(
                 crate::explorer::ExplorerMessage::ConfirmDelete,
             ))
-        } else if self.home.confirm_delete_project.is_some() {
+        } else if self.delete_project_dialog().is_some() {
             Some(HomeMessage::DeleteProject)
-        } else if self.home.confirm_delete_collection.is_some() {
-            Some(HomeMessage::DeleteCollection)
         } else {
-            None
+            self.delete_collection_dialog()
+                .map(|_| HomeMessage::DeleteCollection)
         }
     }
 

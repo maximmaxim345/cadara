@@ -230,8 +230,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   names the documents that use them.
 - Every delete confirm of the Projects tab (a document, folder, inline
   part, project or collection) answers Enter with Delete and Esc with
-  Cancel, like the Design tree's, and while it is open Enter, F2 and Delete
-  never reach the row selected behind it.
+  Cancel, like the Design tree's, and while it shows no key reaches the row
+  behind it.
 - A document whose primary data is gone shows greyed and its menu offers
   only Delete.
 - `+ New document`: opens a menu of the document kinds, Part first and
