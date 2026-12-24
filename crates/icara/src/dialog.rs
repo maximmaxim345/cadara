@@ -276,7 +276,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             4.0,
             on_measure,
         );
-        let inputs = container(scrollable(body).width(Length::Fill)).max_height(height.inputs);
+        let inputs = scrollable(body).id(SHEET_INPUTS).width(Length::Fill);
+        let inputs = container(inputs).max_height(height.inputs);
         container(
             column![
                 crate::drag_bar::drag_bar(on_drag, on_release),
@@ -360,6 +361,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 head,
                 hairline(OUTLINE),
                 scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
+                    .id(SHEET_INPUTS)
                     .height(Length::Fill),
             ]
             .push(self.hint.map(sheet_hint))
@@ -414,6 +416,9 @@ fn sheet_button<'a, Message: Clone + 'a>(
     .on_press(on_press)
     .into()
 }
+
+/// The scrollable around the inputs of a dialog shown as a sheet.
+pub const SHEET_INPUTS: iced::widget::Id = iced::widget::Id::new("sheet-inputs");
 
 /// Space between a chip popover's outline and its inputs.
 const POPOVER_INSET: f32 = 4.0 - PANEL_OUTLINE;
