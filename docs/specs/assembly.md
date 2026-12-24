@@ -992,7 +992,8 @@ Showing one:
 - Accept and opening an eye move the camera only to bring a moved part back
   into the free area (`framing.md`).
 - Which view shows belongs to the tab and is not saved. A document opens
-  together.
+  together. A named view keeps it (`named-views.md`), so recalling one shows
+  the parts as far apart as they were when it was saved.
 
 What the other tools do while the parts show apart:
 - Select, Hide, Show, Rename, Parameters, Open, Delete, Undo and Redo work,
@@ -1026,7 +1027,7 @@ When parts change:
   again as the dialog has it.
 - A placed assembly moves as one piece, its own exploded views don't show.
 
-Not built: saving a view with a named view, Measure while apart, suggested
+Not built: Measure while apart, suggested
 steps, exploded views on drawings.
 
 ## 13. Patterns of placed parts

@@ -4,7 +4,9 @@
 
 use module::{DataSection, Module};
 use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, UserId};
-use render_setup::{kind_view, RenderSetup, RenderSetupChange, SavedView, ViewContent, ViewKind};
+use render_setup::{
+    kind_view, Recalled, RenderSetup, RenderSetupChange, SavedView, ViewContent, ViewKind,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -63,7 +65,12 @@ impl Module for NoteKind {
 }
 
 impl ViewKind for NoteKind {
-    fn view_state(user: &Hidden, _saved: &[(Uuid, serde_json::Value)]) -> serde_json::Value {
+    fn view_state(
+        _data: &Notes,
+        user: &Hidden,
+        _session: &Notes,
+        _saved: &[(Uuid, serde_json::Value)],
+    ) -> serde_json::Value {
         serde_json::json!({ "hidden": user.0 })
     }
 
@@ -72,13 +79,15 @@ impl ViewKind for NoteKind {
         _view: Uuid,
         _name: &str,
         mut state: serde_json::Value,
-    ) -> Result<Vec<SetHidden>, serde_json::Error> {
+    ) -> Result<Recalled<Self>, serde_json::Error> {
         let hidden: BTreeSet<u32> = serde_json::from_value(state["hidden"].take())?;
-        Ok(user
-            .0
-            .symmetric_difference(&hidden)
-            .map(|note| SetHidden(*note, hidden.contains(note)))
-            .collect())
+        let changed = user.0.symmetric_difference(&hidden);
+        Ok(Recalled {
+            user: changed
+                .map(|note| SetHidden(*note, hidden.contains(note)))
+                .collect(),
+            session: Vec::new(),
+        })
     }
 
     /// Version 1 wrote the hidden notes as `"off"`.
@@ -126,17 +135,19 @@ pub fn camera(yaw: f32) -> SavedView {
 /// What the user of `project` sees of the notes, saved as a view content looking along `yaw`.
 pub fn content(project: &Project, reg: &ModuleRegistry, data: DataId, yaw: f32) -> ViewContent {
     let view = project.create_view(reg).unwrap();
-    let user = view
-        .open_data_by_id::<NoteKind>(data)
-        .unwrap()
-        .persistent_user
-        .clone();
+    let user = view.open_data_by_id::<NoteKind>(data).unwrap();
     ViewContent {
         camera: camera(yaw),
         lens: ViewContent::default_lens(),
         frame: Some([300.0, 60.0, 1140.0, 780.0]),
         aim: None,
-        shown: kind_view::<NoteKind>(project, &user).unwrap(),
+        shown: kind_view::<NoteKind>(
+            project,
+            user.persistent,
+            user.persistent_user,
+            user.session_data,
+        )
+        .unwrap(),
     }
 }
 
@@ -212,7 +223,8 @@ pub fn recall(
         .clone();
     let user = view.open_data_by_id::<NoteKind>(data).unwrap();
     let mut cb = ChangeBuilder::from(&view);
-    for change in render_setup::recall_changes::<NoteKind>(user.persistent_user, &named).unwrap() {
+    let recalled = render_setup::recall_changes::<NoteKind>(user.persistent_user, &named).unwrap();
+    for change in recalled.user {
         user.apply_persistent_user(change, &mut cb);
     }
     project.apply_user_state(cb, reg).unwrap();

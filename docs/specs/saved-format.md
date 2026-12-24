@@ -203,6 +203,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     `AddExplosion`, `EditExplosion`, `RemoveExplosion` and the draft of the
     Explode dialog, `assembly.md` section 12). Older args and drafts read
     unchanged.
+  - 7, assembly only: `exploded` in the state of a named view
+    (`named-views.md` section 2). Older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -1682,9 +1684,10 @@ one entry in the tab's scope. The transaction args, version 1:
   module's JSON with object keys sorted: for a Part
   `step_visibility`, `hidden_parts` and `sections` as
   `PersistentUserData` stores them (the sections that cut, at most six),
-  for an Assembly `{"hidden":["I1"],"sections":[...]}`. A recall migrates
-  `state` with the module's own step from `version` and refuses a newer
-  one.
+  for an Assembly `{"exploded":{"amount":600,"explosion":"E1"},"hidden":["I1"],"sections":[...]}`,
+  `exploded` left out while the parts show together and `amount` running
+  from 1 to 1000, all steps in full. A recall migrates `state` with the
+  module's own step from `version` and refuses a newer one.
 - `number` is the N of the default name "View N" the save took. Applying
   `AddView` raises the data's `last_number` to it and adds nothing when a
   view has the id. `SetContent` and `Rename` of a missing view, and a

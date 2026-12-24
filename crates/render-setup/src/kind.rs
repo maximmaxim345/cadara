@@ -6,18 +6,32 @@ use uuid::Uuid;
 /// The user changes a module of a kind writes to its own user data.
 pub type UserArgs<M> = <<M as Module>::PersistentUserData as DataSection>::Args;
 
+/// The changes a module of a kind writes to its own session.
+pub type SessionArgs<M> = <<M as Module>::SessionData as DataSection>::Args;
+
+/// The changes that make a user see what a view shows, none of them seen by anyone else.
+#[derive(Debug, Clone)]
+pub struct Recalled<M: Module> {
+    pub user: Vec<UserArgs<M>>,
+    /// What the kind keeps for the session only.
+    pub session: Vec<SessionArgs<M>>,
+}
+
 /// A module of a document kind whose views save and recall what shows and cuts.
 ///
 /// The render setup knows no kind: the module of a document's primary data writes the state of
-/// its views from the user's own data and applies it back on a recall.
+/// its views from its data, the user's own data and the session, and applies it back on a recall.
 pub trait ViewKind: Module {
-    /// What shows and what cuts in `user`, as this module's own JSON.
+    /// What shows and what cuts in `user` and `session` of a document holding `data`, as this
+    /// module's own JSON.
     ///
     /// `saved` holds the states the views of the project were ever saved with, each with its
     /// view's id. What a recall of one put into `user` as a copy is stored as what it copies,
     /// so a view saved from a recalled one holds no copies.
     fn view_state(
+        data: &Self::PersistentData,
         user: &Self::PersistentUserData,
+        session: &Self::SessionData,
         saved: &[(Uuid, serde_json::Value)],
     ) -> serde_json::Value;
 
@@ -31,7 +45,7 @@ pub trait ViewKind: Module {
         view: Uuid,
         name: &str,
         state: serde_json::Value,
-    ) -> Result<Vec<UserArgs<Self>>, serde_json::Error>;
+    ) -> Result<Recalled<Self>, serde_json::Error>;
 
     /// Upgrades `state`, written at version `from`, by one version.
     fn migrate_view_state(_from_version: u32, _state: &mut serde_json::Value) {}
@@ -53,15 +67,18 @@ pub enum RecallError {
 #[error("The view holds a number that is not finite, so it was not saved.")]
 pub struct NotFinite;
 
-/// What shows and cuts in `user`, in the terms of `M`, to save in a view of `project`.
+/// What shows and cuts in `user` and `session` of a document of `project` holding `data`, in the
+/// terms of `M`, to save in a view.
 ///
 /// # Errors
 /// Returns an error when a number of the state is not finite.
 pub fn kind_view<M: ViewKind>(
     project: &Project,
+    data: &M::PersistentData,
     user: &M::PersistentUserData,
+    session: &M::SessionData,
 ) -> Result<KindView, NotFinite> {
-    let state = M::view_state(user, &saved_states::<M>(project));
+    let state = M::view_state(data, user, session, &saved_states::<M>(project));
     // JSON writes a number that is not finite as `null`, which does not read back.
     M::recall(user, Uuid::nil(), "", state.clone()).map_err(|_| NotFinite)?;
     Ok(KindView {
@@ -116,7 +133,7 @@ fn readable_state<M: ViewKind>(shown: &KindView) -> Result<serde_json::Value, Re
 pub fn recall_changes<M: ViewKind>(
     user: &M::PersistentUserData,
     view: &NamedView,
-) -> Result<Vec<UserArgs<M>>, RecallError> {
+) -> Result<Recalled<M>, RecallError> {
     let state = readable_state::<M>(&view.content.shown)?;
     Ok(M::recall(user, view.id, &view.name, state)?)
 }
