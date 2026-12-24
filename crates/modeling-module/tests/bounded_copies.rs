@@ -48,6 +48,7 @@ const fn around(sources: Vec<Uuid>, count: u32) -> SketchPattern {
             angle: std::f64::consts::TAU,
             spread: AngleSpread::Total,
         },
+        mixed_ids: false,
     }
 }
 
@@ -66,9 +67,7 @@ fn copies_of(sketch: &Sketch, k: u128) -> usize {
         .count()
 }
 
-#[test]
-fn patterns_past_the_limit_make_no_copies_until_there_is_room() {
-    let mut sketch = star(150);
+fn runs_out_of_room(mut sketch: Sketch) {
     let lines = |range: std::ops::Range<u128>| range.map(line).collect::<Vec<_>>();
     set(&mut sketch, 0, around(lines(0..90), MAX_INSTANCES));
     // 90 lines with their ends and the center, 499 times.
@@ -87,6 +86,18 @@ fn patterns_past_the_limit_make_no_copies_until_there_is_room() {
     assert!(!sketch.too_many_copies());
     assert_eq!(copies_of(&sketch, 1), 121 * 499);
     assert_eq!(copies_of(&sketch, 2), 3 * 2);
+}
+
+#[test]
+fn patterns_past_the_limit_make_no_copies_until_there_is_room() {
+    runs_out_of_room(star(150));
+}
+
+#[test]
+fn a_sketch_whose_copies_all_follow_keeps_the_same_limit() {
+    let mut sketch = star(150);
+    sketch.apply_change(SketchChange::SettleCopies);
+    runs_out_of_room(sketch);
 }
 
 #[test]
@@ -117,6 +128,7 @@ fn a_sketch_with_too_many_copies_warns() {
         name: "Sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        folder: None,
     }));
     let built = data.build();
     let warnings: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();

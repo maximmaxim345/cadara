@@ -66,6 +66,7 @@ fn images(sketch: &mut Sketch, levels: u32, first: u128, x: f64) -> Uuid {
             pattern: SketchPattern {
                 sources: vec![part(PolygonPart::Side(1))],
                 kind: PatternKind::Mirror { axis },
+                mixed_ids: false,
             },
         });
         center = copy_id(pattern, part(PolygonPart::Corner(1)), 1);
@@ -128,6 +129,7 @@ fn a_step_too_large_to_solve_fails_and_keeps_its_geometry() {
         name: "Sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        folder: None,
     }));
     data.apply(ModelingTransaction::SetParameter(Parameter::new(
         "apart", "149 mm",

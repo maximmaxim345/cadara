@@ -36,15 +36,28 @@ pub enum AxisRef {
     World(WorldAxis),
     /// Normal of a datum plane step, through its origin.
     Datum(Uuid),
+    /// The axis of a datum axis step.
+    DatumAxis(Uuid),
     SketchLine {
         sketch: Uuid,
         entity: Uuid,
     },
     /// A straight edge, or the axis of a circular one.
     Edge(Box<TopoRef>),
-    /// The outward normal of a flat face through its center, or the axis of a
-    /// cylindrical or conical face.
+    /// The normal of a flat face through its center, which [`Axis::oriented`]
+    /// turns out of the material, or the axis of a cylindrical or conical face.
     Face(Box<TopoRef>),
+}
+
+impl AxisRef {
+    /// The edge or face the axis comes from.
+    #[must_use]
+    pub fn topology(&self) -> Option<&TopoRef> {
+        match self {
+            Self::Edge(reference) | Self::Face(reference) => Some(reference),
+            Self::World(_) | Self::Datum(_) | Self::DatumAxis(_) | Self::SketchLine { .. } => None,
+        }
+    }
 }
 
 /// An axis a step turns about or moves along.
@@ -53,15 +66,26 @@ pub struct Axis {
     pub reference: AxisRef,
     /// Runs the axis the other way.
     pub flip: bool,
+    /// Reads a flat face's normal out of the material, which axes picked before it read from
+    /// the face's plane axis, into the material on some revolved, mirrored and chamfered faces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oriented: bool,
 }
 
 impl Axis {
+    /// The axis a new pick of `reference` makes.
     #[must_use]
-    pub const fn world(axis: WorldAxis) -> Self {
+    pub const fn picked(reference: AxisRef) -> Self {
         Self {
-            reference: AxisRef::World(axis),
+            oriented: matches!(reference, AxisRef::Face(_)),
+            reference,
             flip: false,
         }
+    }
+
+    #[must_use]
+    pub const fn world(axis: WorldAxis) -> Self {
+        Self::picked(AxisRef::World(axis))
     }
 }
 
@@ -258,8 +282,8 @@ pub fn fitted_linear(
     let world = [WorldAxis::X, WorldAxis::Y, WorldAxis::Z][axis];
     (
         Axis {
-            reference: AxisRef::World(world),
             flip: sign < 0.0,
+            ..Axis::world(world)
         },
         spacing,
     )

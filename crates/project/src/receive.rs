@@ -97,6 +97,8 @@ pub enum LoadReport {
     UnknownKind(LogKey, String),
     /// A second start of a session, which declares nothing.
     SecondStart(LogKey),
+    /// The file held more than one entry of this key, of which the load keeps the last.
+    Repeated(LogKey),
 }
 
 /// What makes an entry invalid in the stored form (`saved-format.md` section 14.11).

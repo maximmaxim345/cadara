@@ -4,8 +4,10 @@ use std::cell::Cell;
 
 use nalgebra::DVector;
 
+use crate::jacobian::Metric;
+use crate::math;
 use crate::rank::Triangular;
-use crate::solve::{identity, SolveStatus, TOLERANCE};
+use crate::solve::{identity, Kept, SolveStatus, TOLERANCE};
 use crate::system::{PointDef, PointHandle, ScalarDef, ScalarHandle, System};
 use crate::work::Work;
 use crate::Constraint;
@@ -22,6 +24,8 @@ const NUDGE: f64 = 1e-3;
 const GOLDEN: f64 = 0.618_033_988_749_894_9;
 /// Solver work the trials of one search may spend, in steps times free variables times rows.
 const WORK_BUDGET: usize = 24_000_000;
+/// Share of its drawn length below which a direction a constraint reads counts as shrunk to a point.
+const COLLAPSED: f64 = 1e-3;
 
 /// A constraint that takes another form while a candidate is left out.
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +65,14 @@ impl System {
     #[must_use]
     pub fn constraint(&self, index: usize) -> &Constraint {
         &self.constraints[index]
+    }
+
+    /// How far constraint `index` is from holding at the current values, as the largest of its residuals.
+    #[must_use]
+    pub fn residual(&self, index: usize) -> f64 {
+        let mut residuals = Vec::new();
+        self.constraints[index].residuals(self, &mut residuals);
+        residuals.into_iter().map(f64::abs).fold(0.0, f64::max)
     }
 
     /// The candidates (indices in the order added) whose removal alone ends the over definition, else a smallest set per conflict keeping later candidates.
@@ -292,16 +304,24 @@ impl Part<'_> {
         let converged = if free.is_empty() {
             sys.residual_vector().amax() < TOLERANCE
         } else if near {
-            let rows = sys.residual_vector().len();
-            let target = DVector::zeros(rows);
             let metric = identity(free.len());
-            let trial = sys.descend(&free, &target, &metric, TRIAL_ITERATIONS, &Work::new());
-            let (gap, steps) = trial.unwrap_or((f64::INFINITY, TRIAL_ITERATIONS));
-            // The rank check after a converged trial costs about one more step.
-            let work = (steps + 1) * free.len() * rows;
-            self.work_left
-                .set(self.work_left.get().saturating_sub(work));
-            gap < TOLERANCE
+            let met = self.descend(&mut sys, &free, &metric);
+            if self.collapses(&sys) {
+                // Steps that keep the directions the constraints read turn a line rather than shrink it to a point.
+                sys.vars = start.to_vec();
+                let directions: Vec<Kept> = sys
+                    .constraints
+                    .iter()
+                    .flat_map(Constraint::directions)
+                    .map(|(a, b)| Kept::Offset(a, b))
+                    .collect();
+                sys.kept_metric(&free, &directions, &Work::new())
+                    .is_some_and(|metric| {
+                        self.descend(&mut sys, &free, &metric) && !self.collapses(&sys)
+                    })
+            } else {
+                met
+            }
         } else {
             let status = sys.solve().status;
             if status == SolveStatus::TooLarge {
@@ -312,12 +332,25 @@ impl Part<'_> {
         (sys, converged, kept)
     }
 
+    /// Takes the steps of one trial from where `sys` lies, `true` when they meet its constraints.
+    fn descend(&self, sys: &mut System, free: &[usize], metric: &Metric) -> bool {
+        let rows = sys.residual_vector().len();
+        let target = DVector::zeros(rows);
+        let trial = sys.descend(free, &target, metric, TRIAL_ITERATIONS, &Work::new());
+        let (gap, steps) = trial.unwrap_or((f64::INFINITY, TRIAL_ITERATIONS));
+        // The rank check after a converged trial costs about one more step.
+        let work = (steps + 1) * free.len() * rows;
+        self.work_left
+            .set(self.work_left.get().saturating_sub(work));
+        gap < TOLERANCE
+    }
+
     /// Whether the system without the `dropped` constraints fails to solve or repeats a constraint, `None` once the work is spent.
     fn over_defined(&self, dropped: &[bool], start: &[f64]) -> Option<bool> {
         if self.work_left.get() == 0 {
             return None;
         }
-        let (mut sys, converged, _) = self.solved_without(dropped, start, true);
+        let (sys, converged, _) = self.solved_without(dropped, start, true);
         if !converged {
             return Some(true);
         }
@@ -326,12 +359,26 @@ impl Part<'_> {
             return Some(false);
         }
         let rows = sys.jacobian_rows(&free);
+        let rows = sys.binding_rows(rows);
         Some(Triangular::new(free.len(), &rows, RANK_TOLERANCE).rank() < rows.len())
+    }
+
+    /// Whether `solved` meets its constraints only by shrinking a direction one of them reads to a point.
+    fn collapses(&self, solved: &System) -> bool {
+        let length = |sys: &System, (a, b): (PointHandle, PointHandle)| {
+            let (a, b) = (sys.point(a), sys.point(b));
+            math::hypot(b.0 - a.0, b.1 - a.1)
+        };
+        solved
+            .constraints
+            .iter()
+            .flat_map(Constraint::directions)
+            .any(|pair| length(solved, pair) < COLLAPSED * length(&self.sys, pair))
     }
 
     /// The constraints the over definition shows in and where the solve ended, `None` while the system without the `dropped` ones isn't over defined.
     fn suspects(&self, dropped: &[bool], start: &[f64]) -> Option<(Vec<usize>, Vec<f64>)> {
-        let (mut sys, converged, kept) = self.solved_without(dropped, start, false);
+        let (sys, converged, kept) = self.solved_without(dropped, start, false);
         if self.work_left.get() == 0 {
             return None;
         }
@@ -346,9 +393,11 @@ impl Part<'_> {
             if free.is_empty() || sys.constraints.is_empty() {
                 return None;
             }
+            owners.retain(|&i| !sys.constraints[i].may_repeat());
             let m = owners.len();
+            let rows = sys.jacobian_rows(&free);
             let mut columns = vec![Vec::new(); free.len()];
-            for (row, entries) in sys.jacobian_rows(&free).into_iter().enumerate() {
+            for (row, entries) in sys.binding_rows(rows).into_iter().enumerate() {
                 for (col, value) in entries {
                     columns[col].push((row, value));
                 }

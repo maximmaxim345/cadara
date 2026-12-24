@@ -60,6 +60,13 @@ fn dense(rows: &[Row], columns: usize) -> DMatrix<f64> {
     m
 }
 
+/// The values of several matrices side by side, as a factorization takes them.
+fn lanes<const LANES: usize>(matrices: [&Vec<f64>; LANES]) -> Vec<[f64; LANES]> {
+    (0..matrices[0].len())
+        .map(|at| matrices.map(|m| m[at]))
+        .collect()
+}
+
 #[test]
 fn sparse_cholesky_solves_like_a_dense_one_and_refuses_indefinite_matrices() {
     let mut random = Random::new(0x5eed_c401);
@@ -94,9 +101,27 @@ fn sparse_cholesky_solves_like_a_dense_one_and_refuses_indefinite_matrices() {
                 }
             }
         }
-        let factor = symbolic.factor(&values);
+        let b: Vec<f64> = (0..n).map(|_| random.range(-1.0, 1.0)).collect();
+        let [sparse] = symbolic.factor(lanes([&values])).solve(&b);
+        // Half of the other matrices are indefinite, which leaves the first as it is.
+        let mut other = values.clone();
+        other[symbolic.entry(0, 0).expect("every diagonal is stored")] *=
+            if case % 2 == 0 { -1.0 } else { 3.0 };
+        let [alone] = symbolic.factor(lanes([&other])).solve(&b);
+        let bits = |x: &Option<Vec<f64>>| {
+            x.as_ref()
+                .map(|x| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>())
+        };
+        for (pair, expected) in [
+            (symbolic.factor(lanes([&values, &other])), [&sparse, &alone]),
+            (symbolic.factor(lanes([&other, &values])), [&alone, &sparse]),
+        ] {
+            let solved = pair.solve(&b);
+            assert_eq!(bits(&solved[0]), bits(expected[0]), "case {case}");
+            assert_eq!(bits(&solved[1]), bits(expected[1]), "case {case}");
+        }
         if indefinite {
-            assert!(factor.is_none(), "case {case} is indefinite");
+            assert!(sparse.is_none(), "case {case} is indefinite");
             continue;
         }
         let condition = {
@@ -106,9 +131,8 @@ fn sparse_cholesky_solves_like_a_dense_one_and_refuses_indefinite_matrices() {
         if condition > 1e8 {
             continue;
         }
-        let factor = factor.unwrap_or_else(|| panic!("case {case} is positive definite"));
-        let b: Vec<f64> = (0..n).map(|_| random.range(-1.0, 1.0)).collect();
-        let sparse = DVector::from_vec(factor.solve(&b));
+        let sparse = sparse.unwrap_or_else(|| panic!("case {case} is positive definite"));
+        let sparse = DVector::from_vec(sparse);
         let reference = matrix
             .cholesky()
             .expect("the dense factor exists for a positive definite matrix")
@@ -121,7 +145,7 @@ fn sparse_cholesky_solves_like_a_dense_one_and_refuses_indefinite_matrices() {
 }
 
 #[test]
-fn rank_and_null_space_match_a_dense_svd_away_from_the_tolerance() {
+fn rank_null_space_and_motions_match_a_dense_svd_away_from_the_tolerance() {
     let mut random = Random::new(0x5eed_9a4c);
     let mut compared = 0;
     for case in 0..400 {
@@ -161,12 +185,56 @@ fn rank_and_null_space_match_a_dense_svd_away_from_the_tolerance() {
             "case {case}: basis off by {orthogonality}"
         );
         let projector = &basis * basis.transpose();
-        let difference = (projector - reference).amax();
+        let difference = (projector - &reference).amax();
         assert!(
             difference < 1e-6,
             "case {case}: projector off by {difference}"
         );
+        let motions = dense(&Triangular::motions(n, &rows, tolerance), 2 * n);
+        let difference = (&motions * motions.transpose() - reference).amax();
+        assert!(
+            difference < 1e-6,
+            "case {case}: motions off by {difference}"
+        );
         compared += 1;
     }
     assert!(compared > 200, "only {compared} cases compared");
+}
+
+#[test]
+fn a_long_chain_moves_each_column_along_few_directions() {
+    let mut random = Random::new(0x5eed_c4a1);
+    let n = 4000;
+    // Each row ties two neighbors in the chain, as a length does two corners.
+    let rows: Vec<Row> = (0..n - 3)
+        .step_by(2)
+        .map(|c| {
+            (c..c + 4)
+                .map(|column| (column, random.range(0.2, 1.0)))
+                .collect()
+        })
+        .collect();
+    let motions = Triangular::motions(n, &rows, 1e-8);
+    let entries: usize = motions.iter().map(Vec::len).sum();
+    assert!(entries < 40 * n, "{entries} entries for {n} columns");
+    // The squares of a projection sum to how many directions it keeps, here one per column no row holds.
+    let squares: f64 = motions
+        .iter()
+        .flatten()
+        .map(|(_, share)| share * share)
+        .sum();
+    let left: f64 = (rows.len()..n).map(|_| 1.0).sum();
+    assert!(
+        (squares - left).abs() < 1e-6,
+        "{squares} for {left} directions"
+    );
+    for row in &rows {
+        let mut moved = vec![0.0; n + rows.len()];
+        for &(column, v) in row {
+            for &(k, share) in &motions[column] {
+                moved[k] += v * share;
+            }
+        }
+        assert!(moved.iter().all(|m: &f64| m.abs() < 1e-9));
+    }
 }

@@ -125,7 +125,8 @@ Read at ff8cdea23.
 - Route: one way a session reaches a branch, either directly (the session
   is on the branch) or through an import, possibly nested.
 - Project wide data: data of a module that declares it project wide, such
-  as the branch list. Every branch shows it the same (section 14).
+  as the branch list and the project info. Every branch shows it the same
+  (section 14).
 - Root: the project id fixed ids are derived from (section 14).
 
 ## 2. What an entry records
@@ -424,6 +425,14 @@ So:
   choice is still a write of its value on the branch, and the value the
   import replaced does not come back.
 
+A switch of the type of a pattern of placed parts (`SetKind`,
+`saved-format.md` section 11) is one write of its type and of the number of
+the new type, not of its count and axis. So one user's `Circular` and
+another's `Count` or `Axis` both stand in either order, unless the dialog
+wrote its own `SetCount` or `SetAxis` after the switch, which competes like
+any write. A `Spacing` typed apart from a switch to `Circular` leaves
+nothing behind in either order.
+
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved
 again after unseen edits, two documents with one path, renames of one
@@ -450,8 +459,8 @@ parameter) are repairs (section 16) and are not part of these items.
 
 ## 8. User state
 
-User state (the camera, sections, shown and hidden steps and parts, the
-open branch) is
+User state (the camera, sections, shown and hidden steps and parts,
+collapsed folders, the open branch) is
 per user and outside every undo history, as today
 (`saved-format.md` section 6).
 
@@ -745,8 +754,8 @@ Main. The tests named are in `crates/project/tests/history_semantics/`.
     7 mm without the third copy's old 20 mm, which arrives later: no item
     (`old_copies_edited_apart_and_upgraded_raise_no_item`).
 27. Today's logs. The baselines and random logs of today's crate replay
-    as today, and the list read holds every baseline in the folder
-    (section 10; `real_projects_replay_as_today`,
+    as today, and the list read holds every baseline of format version 1
+    in the folder (section 10; `real_projects_replay_as_today`,
     `logs_written_before_the_new_fields_replay_as_today`,
     `every_baseline_is_read`).
 28. Receive checks. A merge, a pin and a duplicate of B taking A's 8 mm,
@@ -972,7 +981,8 @@ settle these, beyond the owner's decisions:
 ## 14. Data created on first use and the branch list
 
 Data that belongs to a purpose and not to an edit (the material library,
-the branch list, a document's render setup) has a fixed id.
+the branch list, the project info, a document's render setup) has a fixed
+id.
 
 - The fixed id is derived from the root of the project, the owner and
   the purpose, so all writers derive the same id without looking in a
@@ -1432,11 +1442,12 @@ open no item, the higher key shows.
   format 1: undone flags and what an import brings come from the clock
   bound, not from what each entry had seen. It agrees for every log a user
   has today, which holds no import. Steps 17 and 25 move it.
-- The modeling module has the field writes and names what its edits
-  touch (section 16). No module has taken histories or the remap of a
-  copy yet, so a copy keeps its references where section 9 remaps them,
-  and only the branch list is project wide. Each hook lands with the
-  module that needs it.
+- The Materials module, the Render setup and the modeling module have the
+  field writes (`saved-format.md` sections 14.17, 15 and 16), and the modeling
+  module names what its edits touch (section 16). No module has taken
+  histories or the remap of a copy yet, so a copy keeps its references where
+  section 9 remaps them, and only the branch list and the project info are
+  project wide. Each hook lands with the module that needs it.
 - Assemblies have no repair hooks and no field writes yet. Two offsets of one
   joint set apart open no item, the higher key shows. An edit of a part or
   joint the other side removed has no effect and is not listed. A value set
@@ -1446,7 +1457,8 @@ open no item, the higher key shows.
 - An Assembly overrides a parameter of a placed part by its id. Two added
   apart under one name are one parameter with the id of the lower key, so an
   override by the other id is ignored and the instance builds with the part's
-  value. Nothing says so yet. The hooks of the Assembly have to follow the id.
+  value. Nothing says so yet. The hooks of the Assembly have to follow the
+  id.
 - Lost edits and the reports of moved and numbered documents and numbered
   parameters are only in the API (`Project::lost_edits`,
   `ProjectView::reports`). The merge review of step 26 shows them.
