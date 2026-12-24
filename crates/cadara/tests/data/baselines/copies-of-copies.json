@@ -1,0 +1,64 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "b532e314-a049-4094-a73b-5da11949079e",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 4,
+          "bounds": [
+            -41.9999999998614,
+            -30.0,
+            0.0,
+            39.0,
+            -8.0,
+            10.0
+          ],
+          "edges": 41,
+          "error": null,
+          "faces": 22,
+          "name": "Extrude 1",
+          "notes": [
+            "This makes 4 separate parts, since its pieces don't touch."
+          ],
+          "solids": 4,
+          "vertices": 26,
+          "volume": 6239.999999905758,
+          "warnings": []
+        },
+        {
+          "bodies": 4,
+          "bounds": [
+            -41.9999999998614,
+            -30.0,
+            0.0,
+            37.79623177346253,
+            -8.0,
+            10.0
+          ],
+          "edges": 47,
+          "error": null,
+          "faces": 24,
+          "name": "Fillet 1",
+          "solids": 4,
+          "vertices": 30,
+          "volume": 6227.264430906345,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

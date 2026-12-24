@@ -31,10 +31,10 @@ pub fn backdrop<'a, Message: 'a>(
     })
 }
 
-/// `content` drawn as it is, with no press or hover reaching it.
+/// `content` drawn as it is, with no press, hover or key reaching it.
 pub fn inert<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     iced::widget::stack![
-        content.into(),
+        crate::focus::unreachable(content),
         iced::widget::opaque(
             iced::widget::space()
                 .width(Length::Fill)
