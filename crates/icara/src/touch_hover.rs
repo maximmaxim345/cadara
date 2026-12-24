@@ -150,6 +150,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchHover<'_, Me
                     }
                     touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
                         state.fingers.remove(&id.0);
+                        // The widget that kept the press may be gone.
+                        crate::pointer::release_kept(id);
                     }
                     touch::Event::FingerMoved { .. } => {}
                 }

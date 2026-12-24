@@ -2,6 +2,8 @@
 //! driven through their widgets.
 #![cfg(debug_driver)]
 
+mod common;
+
 use cadara_lib::harness::WorkspaceHarness;
 use iced::Point;
 
@@ -91,6 +93,28 @@ fn the_parameters_dialog_keeps_its_rows_and_accept_when_an_override_fails_the_pa
         assembly.ui_text(failure).is_none(),
         "the failure line leaves"
     );
+    assert!(
+        (accept_top(&mut assembly) - with_line).abs() < 0.5,
+        "Accept stays at {with_line}"
+    );
+}
+
+#[test]
+fn the_insert_dialog_keeps_accept_in_place_when_an_override_error_line_leaves() {
+    let mut assembly = common::inserting_a_part_with_a_parameter();
+    let without_line = accept_top(&mut assembly);
+    assembly.ui_msg("override:len=len + 10");
+    let error = "Parameter \u{201c}len\u{201d} depends on itself.";
+    let with_line = accept_top(&mut assembly);
+    assert!(
+        with_line > without_line,
+        "the error line shows above Accept: {:?}",
+        assembly.dump()
+    );
+
+    assembly.ui_msg("override:len=40");
+
+    assert!(assembly.ui_text(error).is_none(), "the error line leaves");
     assert!(
         (accept_top(&mut assembly) - with_line).abs() < 0.5,
         "Accept stays at {with_line}"

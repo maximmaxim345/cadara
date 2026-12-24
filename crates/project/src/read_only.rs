@@ -3,6 +3,7 @@
 
 use crate::history::LogKey;
 use crate::oplog::{LogEntry, LogPayload};
+use crate::private::Private;
 use crate::replay::{Replay, Upto};
 use crate::snapshots::Key;
 use crate::{ModuleRegistry, Project, ProjectViewError};
@@ -25,7 +26,9 @@ impl Project {
     /// Its log holds the entries up to `point` in key order, followed with
     /// [`UserStateAt::Present`] by the per user state entries after it and the sessions that wrote
     /// them. Changes written to the copy never reach this project: the copy has a project id of
-    /// its own, so a [`crate::ChangeBuilder`] planned on one is refused by the other.
+    /// its own, so a [`crate::ChangeBuilder`] planned on one is refused by the other. A result
+    /// made from a view of one holds on a view of the other while what it read is alike in both
+    /// ([`crate::CacheValidator::is_cache_valid`]).
     ///
     /// Copies start from replay snapshots kept for them apart from those of views of this project,
     /// first taken from those, so stepping from one point to the next replays the entries between
@@ -89,26 +92,45 @@ impl Project {
             later.sort_by_key(key_of);
             log.extend(later);
         }
-        Ok(Self {
+        let private = match user_state {
+            UserStateAt::Present => Private {
+                copied: self.private.changes.len(),
+                ..self.private.clone()
+            },
+            UserStateAt::Point => Private {
+                access: self.private.access,
+                held: self.private.held,
+                ..Private::default()
+            },
+        };
+        let mut copy = Self {
             user: self.user,
             session: None,
+            name: self.name.clone(),
             branch: self.branch,
             lamport_clock: self.lamport_clock,
             log,
+            private,
+            given_root: Some(self.root()),
+            version_1_writer: self.version_1_writer,
             shared_data: HashMap::new(),
             session_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: uuid::Uuid::new_v4(),
-            read_only_copy: true,
+            copy_of: Some(self.copy_of.unwrap_or(self.uuid)),
             history: Mutex::default(),
             replay: Mutex::new(replay),
             snapshots: Mutex::default(),
-        })
+            ..Self::default()
+        };
+        copy.rebuild_heads();
+        Ok(copy)
     }
 
     /// Takes over what `from`, a copy at another point, kept for the user past its first
-    /// `since` entries: its per user state entries with the sessions that wrote them, and its
-    /// shared data. Its session data, where an open draft lives, stays behind.
+    /// `since` entries: its per user state entries with the sessions that wrote them, what it
+    /// kept beside its log since it was made, and its shared data. Its session data, where an
+    /// open draft lives, stays behind.
     ///
     /// A copy holds no change of its own, so what it takes over applies after everything it holds.
     pub fn carry_view_state(&mut self, from: &Self, since: usize) {
@@ -129,6 +151,11 @@ impl Project {
             self.lamport_clock = self.lamport_clock.max(last + 1);
         }
         self.log.extend(carried);
+        self.rebuild_heads();
+        let private = &from.private;
+        self.private
+            .changes
+            .extend_from_slice(private.changes.get(private.copied..).unwrap_or_default());
         self.shared_data.clone_from(&from.shared_data);
     }
 }

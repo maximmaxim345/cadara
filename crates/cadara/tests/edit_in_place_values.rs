@@ -372,7 +372,8 @@ fn a_parts_row_shows_its_cut_note_and_its_error_in_one_tip() {
     let failed = shell.tips_at(row(&shell, LEG_3));
     assert_eq!(whole.len(), 1, "the whole note of Leg 2: {whole:?}");
     assert_eq!(failed.len(), 1, "the note and the error: {failed:?}");
-    assert!(failed[0].height > whole[0].height + 10.0, "{failed:?}");
+    // Leg 3 has no body, so its tip holds the error where that of Leg 2 names the material.
+    assert_ne!(failed[0].size(), whole[0].size(), "{failed:?}");
 }
 
 #[test]

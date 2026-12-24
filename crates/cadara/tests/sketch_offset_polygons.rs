@@ -168,3 +168,19 @@ fn an_offset_of_a_hexagon_stays_where_it_was_once_the_hexagon_is_mirrored_about_
         assert!(a.distance(*b) < 1e-9, "{a:?} moved to {b:?}");
     }
 }
+
+#[test]
+fn the_dialog_judges_each_distance_of_an_offset() {
+    let mut part = hexagon();
+    part.msg("spattern:offset");
+    part.click_sketch(7.5, 4.33);
+    for (distance, blocker) in [
+        ("2", "blocker=None"),
+        ("-20", "The distance is too large for a curve."),
+        ("-3", "blocker=None"),
+    ] {
+        part.msg(&format!("value:distance={distance}"));
+        let dump = patterns(&part);
+        assert!(dump.contains(blocker), "{distance}: {dump}");
+    }
+}
