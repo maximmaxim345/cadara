@@ -790,7 +790,8 @@ Making one:
   the other part for a joint on its origin. That way out is chosen from the
   start, else Z. Pulling an arrow sets direction and distance together,
   with the snap steps of `ux-core.md` section 2.5, also through zero to the
-  other side. Esc or Undo during a pull takes back the pull alone.
+  other side, and the parts follow a finger as they follow the mouse. Esc or
+  Undo during a pull takes back the pull alone.
 - `Along` takes an edge or a face of a placed part too: a straight edge, a
   circle's or cylinder's axis, a flat face's normal. A direction is kept in
   the frame of the part it follows, so it turns with the part when a joint
