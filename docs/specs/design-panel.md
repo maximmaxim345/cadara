@@ -213,6 +213,7 @@ and never while a text field is focused):
   Enter: edit. F2: rename. Delete: delete. Esc: clear selection. H: toggle
   visibility. Folder rows take these keys too (see Folders).
 - Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z keep their global meaning.
+- What Tab and F6 add is under Keyboard below.
 
 Inline rename:
 - F2 or `Rename` swaps the name label for a text field of the same size and
@@ -254,6 +255,43 @@ Drafts and the panel:
   "editing Extrude 1 while in Sketch 1 breaks the UI" by making it impossible.
 - Esc in the draft dialog cancels the draft unless it has changes, and
   restores the cursor position from before the edit.
+
+## Keyboard
+
+Tab and F6 reach the panels between the title box and the suggestion bar, each
+as one part of the page (`ux-core.md` section 6.4). This holds for the Design,
+Sections, Parts and Parameters panels of a Part and for the Parts, Joints,
+Sections and Parameters panels of an Assembly.
+
+- The ring starts on the selected row, without one on the row it was on last,
+  else on the first. Up and Down go from row to row and to the panel's own
+  buttons, like its title with the chevron, `+ Parameter` or `+ Insert`.
+  Home and End go to the first and last. The list scrolls along.
+- Tab and F6 only pass a row: it shows the ring, and what is selected in the
+  panels and picked in the view stays. Up, Down, Home and End select the row
+  they lead to, as by a click, also where the ring can't go further. In the
+  list of a dialog, like the Insert picker, Tab selects the row too.
+- Space, Enter, the menu keys, F2, Delete and H act on the row with the ring
+  and select it first, whatever was selected before.
+- Enter does what a double-click does: it edits a step, joint, section or
+  parameter, renames a part of a Part and opens a part placed in an Assembly.
+- Space, Shift+F10 and the Menu key open the row's menu under it with the ring
+  on its first entry. The menu has everything the row can do, so its eye and
+  its other buttons are no stops of their own. After the entry ran the ring
+  is back on the row.
+- F2 renames, Delete or Backspace deletes and H hides or shows, where the menu
+  of the row does that too, else they do nothing and never act on another row.
+  A step or parameter others use asks first.
+- When its row is gone, or renamed, the ring goes away. The next Tab goes on
+  with the row after it.
+- While a dialog's field takes rows, like Combine or a Pattern, the ring only
+  passes the rows, and Space and Enter pick them. While Measure is open the
+  same holds for the Parts rows, and the arrow keys still select in the Design
+  tree.
+- Esc takes the ring and leaves what is selected.
+- After a click in the Design tree its keys work as above without a ring, and
+  Space opens the tool search. After a click in Parts F2 and H do.
+- Moving a step stays a drag.
 
 ## Suppress
 
@@ -460,8 +498,9 @@ Rules:
   black one a little lighter so its lines stay readable, and stays an
   outline on a part without a material. The tip of the row names the
   material and its density ("PLA, 1.24 g/cm³", "No material").
-- Context menu: `Rename`, `Material…`, `Show`/`Hide`, `Isolate` and
-  `Export…`. `Material…` opens the Material dialog (`materials.md` section
+- Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate` and
+  `Export…`. A right click or a long press also selects the row, so F2 and H
+  act on it. `Material…` opens the Material dialog (`materials.md` section
   1) for the parts picked with this one, or for this one alone when it is
   not among the picked ones. It is greyed while a step or sketch is open.
   `Isolate` hides every other part and shows this one, kept like the eye.
@@ -476,6 +515,9 @@ Rules:
 - A click on a Parameters row's value opens the row with the value
   selected, a double click on the row with the name selected, and Tab from
   the name selects the value, so typing replaces it.
+- F2 opens the selected row with the name selected. Selecting a step or body
+  of a Part, or a part or joint of an Assembly, takes the selection from the
+  parameter, and the other way around.
 - A new row's fields read Name and Value.
 - A plain number shows the unit the inputs reading it take, directly or
   through other parameters (mm when nothing reads it, none when they

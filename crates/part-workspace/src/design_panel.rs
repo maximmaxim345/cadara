@@ -146,22 +146,30 @@ impl PartWorkspace {
         target: &MenuTarget,
         position: iced::Point,
     ) {
-        if let MenuTarget::Step(id) | MenuTarget::Folder(id) = target {
-            if Self::draft(cx).is_some() {
-                return;
-            }
-            let steps = Self::row_steps(cx, *id);
-            let alone = self.rows.ids(Self::persistent(cx).steps()).len() == steps.len();
-            self.select_rows(cx, |panel| {
-                let held = panel.rows.contains_all(&steps);
-                if panel.rows.more() {
-                    if !held {
-                        panel.rows.add(*id, &steps);
-                    }
-                } else if !held || alone {
-                    panel.rows = RowSelection::row(*id, &steps);
+        // The keys the menu names act on the selected row.
+        match target {
+            MenuTarget::Step(id) | MenuTarget::Folder(id) => {
+                if Self::draft(cx).is_some() {
+                    return;
                 }
-            });
+                let steps = Self::row_steps(cx, *id);
+                let alone = self.rows.ids(Self::persistent(cx).steps()).len() == steps.len();
+                self.select_rows(cx, |panel| {
+                    let held = panel.rows.contains_all(&steps);
+                    if panel.rows.more() {
+                        if !held {
+                            panel.rows.add(*id, &steps);
+                        }
+                    } else if !held || alone {
+                        panel.rows = RowSelection::row(*id, &steps);
+                    }
+                });
+            }
+            MenuTarget::Part(PartId::Body(body)) => {
+                self.blur_tree();
+                self.body_selected = Some(body.clone());
+            }
+            MenuTarget::Parameter(_) | MenuTarget::Material(_) => {}
         }
         self.menu = Some((target.clone(), position));
         self.menu_submenu = None;
@@ -1270,13 +1278,17 @@ impl PartWorkspace {
                         || picked)
             });
         if feature_pick || datum_pick {
-            row = row.on_press(Message::Step(StepMessage::SelectRow(step.id)));
+            row = row
+                .picks(true)
+                .on_press(Message::Step(StepMessage::SelectRow(step.id)));
         } else if !drafting {
             let id = step.id;
             row = row
                 .on_press(Message::Step(StepMessage::SelectRow(id)))
                 .on_held_press(move |modifiers| held_press(modifiers, id))
-                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
+                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at))
+                .picks(self.rows.more())
+                .leaves_keys();
             if !self.rows.more() {
                 row = row.on_double_click(Message::Step(StepMessage::EditStep(id)));
             }

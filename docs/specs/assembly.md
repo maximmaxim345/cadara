@@ -382,6 +382,8 @@ selected as a whole, in the view or by its row, and to a selected joint row.
 With a face, several parts or nothing selected, or while a dialog is open,
 they delete no part.
 
+The keys of the rows are in `design-panel.md`, Keyboard.
+
 Selection in the viewport while no tool is armed: the first click on an
 inserted part selects the whole part (highlight outline, Parts row selected).
 A second click on the same part selects the face under the cursor. This is

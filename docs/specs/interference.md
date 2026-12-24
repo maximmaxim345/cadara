@@ -86,6 +86,8 @@ reopened project know nothing of it.
   view brings both into the free area. A press on the selected row, or
   Esc, unselects it. On touch, where nothing hovers, the tap that selects
   is what outlines the pair.
+- With the keyboard's ring on a row (`steps.md`, Keyboard) Space and Enter do
+  what a press does.
 - The footer holds Close.
 
 ## In the view

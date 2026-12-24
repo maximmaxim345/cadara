@@ -208,11 +208,15 @@ impl Walk {
     pub(super) fn shown(&self, index: usize) -> Option<Shown> {
         let stop = &self.stops[index];
         let area = &self.areas[stop.area?];
+        let bounds = stop.scrolls.iter().fold(stop.bounds, |bounds, scroll| {
+            bounds - self.scrolls[*scroll].translation
+        });
         Some(Shown {
             name: stop.name.clone(),
             role: stop.role,
             area: area.area,
             enter_accepts: area.enter_accepts,
+            bounds,
             key: area.key,
         })
     }
@@ -367,8 +371,8 @@ impl Walk {
         open
     }
 
-    /// The ring in `area`: on its chosen control, else where it last was, else on its first. In
-    /// the toolbar where it last was comes before the tool in use.
+    /// The ring in `area`: on its chosen control, else where it last was, else on its first row,
+    /// else on its first control. In the toolbar where it last was comes before the tool in use.
     fn arrive(&self, area: usize) -> Place {
         let entries = self.entries(area);
         let last = self
@@ -393,6 +397,10 @@ impl Walk {
             .or_else(|| last.and_then(|last| self.find(area, last)))
             .or_else(after)
             .or_else(chosen)
+            .or_else(|| {
+                let row = |index: &usize| self.stops[*index].role == Role::Row;
+                entries.iter().copied().find(row)
+            })
             .or_else(|| entries.first().copied())
             .map_or_else(Place::nowhere, |stop| self.place(stop, None))
     }
@@ -570,6 +578,14 @@ impl Walk {
 
     /// Where the arrow or end `key` moves the ring in its menu or its row, `None` outside both.
     pub(super) fn along(&self, key: Named) -> Option<Place> {
+        let place = self.place_along(key)?;
+        Some(Place {
+            along: true,
+            ..place
+        })
+    }
+
+    fn place_along(&self, key: Named) -> Option<Place> {
         let ring = self.ring()?;
         let area = self.stops[ring].area?;
         if self.areas[area].area == Area::Menu {
@@ -597,9 +613,12 @@ impl Walk {
         if last == 0 {
             return None;
         }
+        let rows = self.stops[ring].role == Role::Row;
         let to = match key {
-            Named::ArrowLeft => at.saturating_sub(1),
-            Named::ArrowRight => (at + 1).min(last),
+            Named::ArrowUp if rows => at.saturating_sub(1),
+            Named::ArrowDown if rows => (at + 1).min(last),
+            Named::ArrowLeft if !rows => at.saturating_sub(1),
+            Named::ArrowRight if !rows => (at + 1).min(last),
             Named::Home => 0,
             Named::End => last,
             _ => return None,
@@ -700,6 +719,7 @@ impl Walk {
                 last: self.last(index),
             }),
             reached: Reached { number },
+            along: false,
             select: false,
             stops: 0,
             scrolls: 0,
@@ -714,12 +734,21 @@ impl FoundStop {
         self.enabled && (self.role == Role::Text || !self.name.is_empty())
     }
 
-    /// `next` is another choice of the same row.
+    /// `next` is another choice of the same row or the next row of the same list.
     fn joins(&self, next: &Self) -> bool {
-        self.role == Role::Choice
-            && next.role == Role::Choice
-            && (self.bounds.y - next.bounds.y).abs() < TOUCHING
-            && (self.bounds.x + self.bounds.width - next.bounds.x).abs() <= TOUCHING
+        let (from, to) = (self.bounds, next.bounds);
+        self.role == next.role
+            && match self.role {
+                Role::Choice => {
+                    (from.y - to.y).abs() < TOUCHING
+                        && (from.x + from.width - to.x).abs() <= TOUCHING
+                }
+                Role::Row => {
+                    (from.x - to.x).abs() < TOUCHING
+                        && (from.y + from.height - to.y).abs() <= TOUCHING
+                }
+                _ => false,
+            }
     }
 }
 
@@ -849,6 +878,8 @@ impl Walk {
 pub struct Place {
     to: Option<Target>,
     reached: Reached,
+    /// An arrow key moves the ring, which chooses a row it reaches.
+    along: bool,
     /// Only selects the text of the field to reach, a second pass since taking the focus undoes it.
     select: bool,
     /// How many stops and scrollables were visited, counted as [`Walk`] counts them.
@@ -873,6 +904,7 @@ impl Place {
         Self {
             to: None,
             reached: Reached { number: None },
+            along: false,
             select: false,
             stops: 0,
             scrolls: 0,
@@ -943,6 +975,7 @@ impl Operation<Reached> for Place {
             let reached = self.next_stop();
             if !self.select {
                 mark.ring = reached;
+                mark.came_along = reached && (mark.came_along || self.along);
             }
             self.inside = true;
         } else if state.is::<EndOfStop>() {

@@ -88,8 +88,10 @@ impl AssemblyWorkspace {
                 return self.edit_parameter(cx, name, EXPRESSION_FIELD);
             }
             ParamMessage::Select(name) => {
-                self.params.selected = Some(name);
-                self.params.shown_uses.clear();
+                if self.params.selected.as_ref() != Some(&name) {
+                    self.params.shown_uses.clear();
+                }
+                self.select_parameter(&cx.read(), name);
             }
             ParamMessage::NameInput(text) => {
                 if let Some(edit) = &mut self.params.edit {
@@ -120,10 +122,23 @@ impl AssemblyWorkspace {
             ParamMessage::ShowUses(name) => {
                 self.params.menu = None;
                 self.params.shown_uses = Self::assembly_uses(&cx.read(), &name);
-                self.params.selected = Some(name);
+                self.select_parameter(&cx.read(), name);
             }
         }
         iced::Task::none()
+    }
+
+    /// Selects the row of parameter `name` instead of a part or joint.
+    fn select_parameter(&mut self, cx: &ViewCx<'_>, name: String) {
+        self.params.selected = Some(name);
+        self.selected_joint = None;
+        self.hovered_joint = None;
+        Self::select_instance(cx, None);
+    }
+
+    pub(crate) fn clear_parameter_selection(&mut self) {
+        self.params.selected = None;
+        self.params.shown_uses.clear();
     }
 
     /// While the question before deleting a parameter shows, it takes every message but its answers and Esc, Enter answering Delete.
@@ -373,8 +388,7 @@ impl AssemblyWorkspace {
             value: value.clone(),
         };
         self.rewrite_uses(cx, vec![delete], name, value.as_deref());
-        self.params.selected = None;
-        self.params.shown_uses.clear();
+        self.clear_parameter_selection();
     }
 
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {

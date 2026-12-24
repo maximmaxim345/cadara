@@ -53,8 +53,10 @@ impl PartWorkspace {
                 return self.edit_parameter(cx, name, EXPRESSION_FIELD);
             }
             ParamMessage::Select(name) => {
+                if self.params.selected.as_ref() != Some(&name) {
+                    self.params.shown_uses.clear();
+                }
                 self.params.selected = Some(name);
-                self.params.shown_uses.clear();
                 self.rows = RowSelection::default();
             }
             ParamMessage::NameInput(text) => {

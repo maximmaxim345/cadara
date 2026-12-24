@@ -1,18 +1,20 @@
 //! A control that can have the ring.
 
-use super::{shown, types_number, Role};
+use super::{shown, types_number, Area, Role};
 use crate::theme::{FOCUS, INVERSE_INK, RADIUS_SM};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::{Focusable, TextInput};
 use iced::advanced::widget::{tree, Id, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Renderer as _, Shell, Widget};
 use iced::border::Radius;
-use iced::keyboard::{self, key::Named, Key};
-use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, Vector};
+use iced::keyboard::{self, key::Named, Key, Modifiers};
+use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Theme, Vector};
 use std::borrow::Cow;
 
 /// Width of the ring.
 const RING: f32 = 2.0;
+/// Most distance of a menu from the left edge of its control.
+const MENU_INSET: f32 = 24.0;
 /// Width of the light line inside the ring, which sets it off from a dark or blue button.
 const HALO: f32 = 1.0;
 
@@ -33,9 +35,12 @@ pub fn stop<'a, Message>(
         enabled: false,
         greyed_too: false,
         takes_enter: false,
+        leaves_keys: false,
         press: None,
         on_ring: None,
+        on_choose: None,
         on_key: None,
+        on_menu: None,
         radius: Box::new(|_| RADIUS_SM.into()),
         outset: 0.0,
     }
@@ -43,6 +48,9 @@ pub fn stop<'a, Message>(
 
 /// What a control does on a key of its own, `None` for one it leaves to the page.
 type OnKey<'a, Message> = Box<dyn Fn(&Key) -> Option<Message> + 'a>;
+
+/// Opens the menu of a control at a place in the window.
+type OnMenu<'a, Message> = Box<dyn Fn(Point) -> Message + 'a>;
 
 /// A control the keyboard reaches, built with [`stop`].
 #[allow(
@@ -57,9 +65,12 @@ pub struct Stop<'a, Message> {
     enabled: bool,
     greyed_too: bool,
     takes_enter: bool,
+    leaves_keys: bool,
     press: Option<Box<dyn Fn() -> Message + 'a>>,
     on_ring: Option<Box<dyn Fn() -> Message + 'a>>,
+    on_choose: Option<Box<dyn Fn() -> Message + 'a>>,
     on_key: Option<OnKey<'a, Message>>,
+    on_menu: Option<OnMenu<'a, Message>>,
     radius: Box<dyn Fn(&Theme) -> Radius + 'a>,
     outset: f32,
 }
@@ -80,10 +91,34 @@ impl<'a, Message> Stop<'a, Message> {
         self
     }
 
+    /// Sends what `on_choose` makes once an arrow key moves the ring to it or a key acts on it,
+    /// not while Tab or F6 passes it on the page. In a dialog the ring itself chooses it.
+    #[must_use]
+    pub fn on_choose_maybe(mut self, on_choose: Option<impl Fn() -> Message + 'a>) -> Self {
+        self.on_choose = on_choose.map(|on_choose| Box::new(on_choose) as Box<_>);
+        self
+    }
+
+    /// Sends the message for being chosen, once for as long as it has the ring.
+    fn choose(&self, mark: &mut Mark, shell: &mut Shell<'_, Message>) {
+        if let Some(on_choose) = self.on_choose.as_ref().filter(|_| !mark.chosen) {
+            shell.publish(on_choose());
+        }
+        mark.chosen = true;
+    }
+
     /// Sends what `on_key` makes of a key pressed with the ring on it, such as F2 or Delete.
     #[must_use]
     pub fn on_key(mut self, on_key: impl Fn(&Key) -> Option<Message> + 'a) -> Self {
         self.on_key = Some(Box::new(on_key));
+        self
+    }
+
+    /// Sends what `on_menu` makes of a place at the control on Shift+F10 and the Menu key, for a
+    /// [`Role::Row`] on Space too.
+    #[must_use]
+    pub fn on_menu_maybe(mut self, on_menu: Option<impl Fn(Point) -> Message + 'a>) -> Self {
+        self.on_menu = on_menu.map(|on_menu| Box::new(on_menu) as Box<_>);
         self
     }
 
@@ -105,6 +140,14 @@ impl<'a, Message> Stop<'a, Message> {
     #[must_use]
     pub const fn takes_enter(mut self, takes_enter: bool) -> Self {
         self.takes_enter = takes_enter;
+        self
+    }
+
+    /// Leaves the keys of a [`Role::Row`] it doesn't take itself to the page, which acts on the row
+    /// that is selected. Others keep them, since the page would act on another row.
+    #[must_use]
+    pub const fn leaves_keys(mut self, leaves_keys: bool) -> Self {
+        self.leaves_keys = leaves_keys;
         self
     }
 
@@ -150,6 +193,10 @@ pub struct Mark {
     pub ring: bool,
     /// Its message for having the ring was sent.
     told: bool,
+    /// An arrow key brought the ring, rather than Tab or F6 passing by.
+    pub came_along: bool,
+    /// Its message for being chosen was sent.
+    chosen: bool,
 }
 
 /// What an operation gets after the content of a stop.
@@ -192,6 +239,27 @@ impl Operation for OpenField {
     }
 }
 
+/// Whether `key` renames, deletes or hides the row it is meant for.
+fn of_rows(key: &Key) -> bool {
+    match key {
+        Key::Named(named) => matches!(named, Named::F2 | Named::Delete | Named::Backspace),
+        Key::Character(c) => c.eq_ignore_ascii_case("h"),
+        Key::Unidentified => false,
+    }
+}
+
+/// Whether the ring is in a part of the page, whose rows Tab and F6 only pass.
+fn passed_on_the_page() -> bool {
+    shown().is_none_or(|ring| matches!(ring.area, Area::Part(_)))
+}
+
+/// Where the menu of the control with the ring opens, under the start of its label.
+fn menu_place() -> Option<Point> {
+    let bounds = shown()?.bounds;
+    let inset = MENU_INSET.min(bounds.width);
+    Some(bounds.position() + Vector::new(inset, bounds.height))
+}
+
 impl<Message> Stop<'_, Message> {
     /// Whether the ring can be on the control.
     const fn reached(&self) -> bool {
@@ -227,6 +295,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
             enabled: self.reached(),
             ring: false,
             told: false,
+            came_along: false,
+            chosen: false,
         })
     }
 
@@ -352,7 +422,31 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
             let plain = ring && modifiers.is_empty();
             let own = self.on_key.as_ref().filter(|_| plain);
             if let Some(message) = own.and_then(|on_key| on_key(key)) {
+                self.choose(mark, shell);
                 shell.publish(message);
+                shell.capture_event();
+                return;
+            }
+            if plain && self.role == Role::Row && of_rows(key) {
+                if self.leaves_keys {
+                    self.choose(mark, shell);
+                } else {
+                    shell.capture_event();
+                    return;
+                }
+            }
+            let menu = ring
+                && match key {
+                    Key::Named(Named::ContextMenu) => plain,
+                    Key::Named(Named::F10) => *modifiers == Modifiers::SHIFT,
+                    Key::Named(Named::Space) => plain && self.role == Role::Row,
+                    _ => false,
+                };
+            if let Some(on_menu) = self.on_menu.as_ref().filter(|_| menu) {
+                self.choose(mark, shell);
+                if let Some(at) = menu_place() {
+                    shell.publish(on_menu(at));
+                }
                 shell.capture_event();
                 return;
             }
@@ -370,6 +464,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
                         && !(named == Named::Enter && self.leaves_enter()) =>
                 {
                     if let Some(press) = &self.press {
+                        self.choose(mark, shell);
                         shell.publish(press());
                     }
                     shell.capture_event();
@@ -407,6 +502,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
             }
         }
         mark.told = mark.ring;
+        if !mark.ring {
+            mark.came_along = false;
+            mark.chosen = false;
+        } else if mark.came_along || !passed_on_the_page() {
+            self.choose(mark, shell);
+        }
     }
 
     fn mouse_interaction(

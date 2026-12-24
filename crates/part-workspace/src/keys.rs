@@ -11,6 +11,7 @@ use crate::design_panel::StepMessage;
 use crate::material_dialog::MaterialMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
+use crate::parts_panel::PanelMessage;
 use crate::row_selection::RowSelection;
 use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
@@ -22,6 +23,7 @@ use crate::suggestions::Suggest;
 use crate::tool_fit::ToolFit;
 use crate::toolbar::{step_key, CREATE_TOOLS};
 use crate::{design_panel, parameters};
+use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{ConstraintKind, Draft, SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -121,6 +123,17 @@ impl PartWorkspace {
             {
                 Some(self.update_views(cx, workspace_kit::views::ViewsMessage::RenameSelected))
             }
+            Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
+                if self.params.selected.is_some() && self.renaming.is_none() =>
+            {
+                let name = self.params.selected.clone().unwrap_or_default();
+                Some(self.update_parameters(cx, parameters::ParamMessage::Edit(name)))
+            }
+            Message::Step(StepMessage::TreeKey(
+                key @ (design_panel::TreeKey::Rename | design_panel::TreeKey::ToggleVisibility),
+            )) if !self.tree_focused && self.renaming.is_none() => {
+                Some(self.selected_part_key(cx, *key))
+            }
             Message::Step(StepMessage::TreeKey(_))
                 if !self.tree_focused || self.renaming.is_some() =>
             {
@@ -144,12 +157,6 @@ impl PartWorkspace {
                     design_panel::TreeKey::Delete
                 };
                 Some(self.update_tree(cx, &StepMessage::TreeKey(key)))
-            }
-            Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
-                if self.params.selected.is_some() =>
-            {
-                let name = self.params.selected.clone().unwrap_or_default();
-                Some(self.update_parameters(cx, parameters::ParamMessage::Edit(name)))
             }
             _ => self.leave_value_field(cx, message),
         }
@@ -246,6 +253,23 @@ impl PartWorkspace {
     /// Whether the question before deleting a step or a parameter shows.
     pub(crate) const fn confirms_delete(&self) -> bool {
         self.confirm_delete_steps.is_some() || self.params.confirm_delete.is_some()
+    }
+
+    /// F2 and H on the row selected in the Parts panel.
+    fn selected_part_key(
+        &mut self,
+        cx: &mut Cx<'_>,
+        key: design_panel::TreeKey,
+    ) -> iced::Task<Message> {
+        let Some(part) = self.body_selected.clone().map(PartId::Body) else {
+            return iced::Task::none();
+        };
+        if key == design_panel::TreeKey::Rename {
+            let target = design_panel::RenameTarget::Part(part);
+            return self.update_tree(cx, &StepMessage::StartRename(target));
+        }
+        self.update_panels(cx, PanelMessage::TogglePartVisibility(part));
+        iced::Task::none()
     }
 
     /// Typing in sketch mode that no value takes: says what to do.

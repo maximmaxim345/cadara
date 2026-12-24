@@ -17,6 +17,7 @@ use assembly_module::pattern::InstancePatternChange;
 use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::PatternField;
 use icara::menu_item;
+use iced::keyboard::{key::Named, Key};
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use std::collections::HashSet;
@@ -299,8 +300,10 @@ impl AssemblyWorkspace {
             .trailing(trailing)
             .error(error.is_some())
             .selected(selected.contains(&id) || self.params.shown_uses.contains(&id))
+            .picks(self.analysis.measuring())
             .on_press(Message::Row(RowMessage::Select(id)))
             .on_double_click(Message::Row(RowMessage::Open(id)))
+            .on_key(move |key| row_key(target, key))
             .on_right_press(move |at| Message::OpenMenu(target, at));
             let tip = error.or_else(|| self.instance_material_tip(cx, id, instance.source));
             rows = rows.push(beside_gutter(with_tip(row, tip)));
@@ -366,6 +369,7 @@ impl AssemblyWorkspace {
                     free.then_some(Message::Row(RowMessage::Place(data))),
                 )))
                 .on_double_click(Message::Row(RowMessage::OpenPart(data)))
+                .on_key(move |key| row_key(target, key))
                 .on_right_press(move |at| Message::OpenMenu(target, at))
                 .into(),
             );
@@ -406,6 +410,7 @@ impl AssemblyWorkspace {
                 .selected(selected == Some(id) || self.params.shown_uses.contains(&id))
                 .on_press(Message::Row(RowMessage::SelectJoint(id)))
                 .on_double_click(Message::Row(RowMessage::EditJoint(id)))
+                .on_key(move |key| row_key(target, key))
                 .on_right_press(move |at| Message::OpenMenu(target, at));
             rows = rows.push(
                 mouse_area(with_tip(
@@ -608,6 +613,8 @@ impl AssemblyWorkspace {
                 });
         } else {
             self.selected_joint = None;
+            self.hovered_joint = None;
+            self.clear_parameter_selection();
             Self::select_instance(&cx.read(), Some(id));
         }
     }
@@ -684,6 +691,7 @@ impl AssemblyWorkspace {
             RowMessage::SelectJoint(id) => {
                 self.hovered_joint = Some(id);
                 self.selected_joint = Some(id);
+                self.clear_parameter_selection();
                 Self::select_instance(&cx.read(), None);
             }
             RowMessage::PressOutsideJoints(at) => {
@@ -871,6 +879,25 @@ impl AssemblyWorkspace {
         }
         self.open_draft(cx, DraftItem::Instance(instance), false, false);
     }
+}
+
+/// What F2, Delete and H do with the keyboard's ring on the row of `target`.
+fn row_key(target: RowTarget, key: &Key) -> Option<Message> {
+    let message = match (key.as_ref(), target) {
+        (Key::Named(Named::F2), _) => RowMessage::StartRename(target),
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::Instance(id)) => {
+            RowMessage::Delete(id)
+        }
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::Joint(id)) => {
+            RowMessage::DeleteJoint(id)
+        }
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::Part(data)) => {
+            RowMessage::DeletePart(data)
+        }
+        (Key::Character("h"), RowTarget::Instance(id)) => RowMessage::ToggleHidden(id),
+        _ => return None,
+    };
+    Some(Message::Row(message))
 }
 
 /// `row` with `tip`, when there is one.

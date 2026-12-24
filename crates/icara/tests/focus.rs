@@ -943,3 +943,152 @@ fn a_row_that_scrolls_sideways_shows_the_control_with_the_ring() {
     );
     assert_eq!(messages, ["Eight"], "the last tool lies at the right edge");
 }
+
+/// Two panels: one with a title button and a scrolled list of rows, the row in the cell selected
+/// and with `picks` only picked by a press, and one with a button.
+fn lists(
+    picks: bool,
+) -> (
+    Page<impl Fn() -> Element<'static, &'static str>>,
+    Shared<Option<usize>>,
+) {
+    let selected: Shared<Option<usize>> = std::rc::Rc::default();
+    let chosen = std::rc::Rc::clone(&selected);
+    let page = Page::new(move || {
+        let rows = (0..12).map(|index| {
+            let name = ["One", "Two", "Three", "Four"][index % 4];
+            let eye = icara::eye_toggle(false, Some("eye"));
+            icara::tree_row(icara::RowIcon::Icon(icara::Icon::Part), name.to_owned())
+                .trailing(eye)
+                .selected(chosen.get() == Some(index))
+                .picks(picks)
+                .on_press("select")
+                .on_double_click("open")
+                .on_right_press(|at| {
+                    if at.y < WINDOW.height {
+                        "menu"
+                    } else {
+                        "menu outside"
+                    }
+                })
+                .on_key(|key| {
+                    (*key == iced::keyboard::Key::Named(Named::Delete)).then_some("delete")
+                })
+                .into()
+        });
+        let list = iced::widget::scrollable(iced::widget::column(rows)).height(150);
+        column![
+            focus::part(column![pill("Title"), list], Part::Panel(0), 0),
+            focus::part(pill("Add"), Part::Panel(1), 0),
+        ]
+        .into()
+    });
+    (page, selected)
+}
+
+/// The messages of the next frame, which a control sends for having got the ring.
+fn next_frame(page: &mut Page<impl Fn() -> Element<'static, &'static str>>) -> Vec<&'static str> {
+    let now = iced::time::Instant::now();
+    page.send(
+        Event::Window(iced::window::Event::RedrawRequested(now)),
+        None,
+    )
+    .0
+}
+
+#[test]
+fn a_list_starts_on_its_selected_row_and_arrows_select() {
+    let (mut page, selected) = lists(false);
+    assert_eq!(page.step(Direction::Forward).as_deref(), Some("One"));
+    assert!(next_frame(&mut page).is_empty(), "Tab only passes it");
+    page.key(Named::ArrowDown);
+    assert_eq!(page.ring().as_deref(), Some("Two"));
+    assert_eq!(next_frame(&mut page), ["select"]);
+    assert!(next_frame(&mut page).is_empty(), "once");
+    page.key(Named::ArrowUp);
+    page.key(Named::ArrowUp);
+    assert_eq!(page.ring().as_deref(), Some("Title"));
+    assert_eq!(page.step(Direction::Forward).as_deref(), Some("Add"));
+    selected.set(Some(6));
+    assert_eq!(page.step(Direction::Forward).as_deref(), Some("Three"));
+}
+
+#[test]
+fn keys_open_a_row_and_its_menu_at_the_row() {
+    let (mut page, _) = lists(false);
+    page.step(Direction::Forward);
+    page.key(Named::End);
+    next_frame(&mut page);
+    assert_eq!(page.key(Named::Enter), ["open"]);
+    assert_eq!(page.key(Named::Space), ["menu"], "the list is scrolled");
+    assert_eq!(page.key(Named::ContextMenu), ["menu"]);
+    assert_eq!(page.key(Named::Delete), ["delete"]);
+    let held = page.send(press(Named::Space, true), None);
+    assert!(held.0.is_empty());
+}
+
+#[test]
+fn a_row_keeps_the_keys_of_rows_from_the_page_unless_the_page_selected_it() {
+    let hide = Event::Keyboard(iced::keyboard::Event::KeyPressed {
+        key: iced::keyboard::Key::Character("h".into()),
+        modified_key: iced::keyboard::Key::Character("h".into()),
+        physical_key: iced::keyboard::key::Physical::Unidentified(
+            iced::keyboard::key::NativeCode::Unidentified,
+        ),
+        location: iced::keyboard::Location::Standard,
+        modifiers: iced::keyboard::Modifiers::empty(),
+        text: Some("h".into()),
+        repeat: false,
+    });
+    for (leaves, status) in [
+        (false, event::Status::Captured),
+        (true, event::Status::Ignored),
+    ] {
+        let mut page = Page::new(move || {
+            let icon = icara::RowIcon::Icon(icara::Icon::Part);
+            let row = icara::tree_row(icon, "One".to_owned()).on_press("select");
+            let row = if leaves { row.leaves_keys() } else { row };
+            focus::part(row, Part::Panel(0), 0)
+        });
+        page.step(Direction::Forward);
+        next_frame(&mut page);
+        // The first of them selects a row that Tab only passed.
+        let mut selects = if leaves { vec!["select"] } else { Vec::new() };
+        for key in [Named::F2, Named::Delete, Named::Backspace] {
+            let sent = page.send(press(key, false), None);
+            assert_eq!(sent, (std::mem::take(&mut selects), status));
+        }
+        assert_eq!(page.send(hide.clone(), None), (Vec::new(), status));
+        let other = page.send(press(Named::F6, false), None).1;
+        assert_eq!(other, event::Status::Ignored);
+    }
+}
+
+#[test]
+fn a_row_that_picks_is_picked_by_a_key_and_not_by_the_ring() {
+    let (mut page, _) = lists(true);
+    page.step(Direction::Forward);
+    page.key(Named::ArrowDown);
+    assert!(next_frame(&mut page).is_empty());
+    assert_eq!(page.key(Named::Space), ["select"]);
+    assert_eq!(page.key(Named::Enter), ["select"]);
+}
+
+#[test]
+fn a_list_in_a_dialog_is_one_stop() {
+    let mut page = Page::new(|| {
+        let row = |name: &str| {
+            let icon = icara::RowIcon::Icon(icara::Icon::Part);
+            Element::from(icara::tree_row(icon, name.to_owned()).on_press("select"))
+        };
+        dialog(column![pill("Stop"), row("One"), row("Two"), pill("Close")])
+    });
+    let mut names = Vec::new();
+    for _ in 0..3 {
+        names.push(page.step(Direction::Forward).expect("a ring"));
+    }
+    assert_eq!(names, ["Stop", "One", "Close"]);
+    page.step(Direction::Back);
+    page.key(Named::ArrowDown);
+    assert_eq!(page.ring().as_deref(), Some("Two"));
+}

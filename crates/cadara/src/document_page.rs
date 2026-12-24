@@ -101,14 +101,12 @@ impl App {
         let (suggestions, bar) =
             self.suggestion_bar(page, sheet, panels.bar, strip, panels.dialog.is_some());
         let floating_lifted = modal && page.class == SizeClass::Phone;
-        let (column_layer, drawer, lifted_drawer_buttons) = self.side_layers(
-            page,
-            tab.data,
-            panels.side.into_iter().map(map).collect(),
-            panels.side_folded.map(map),
-            &history,
-            floating_lifted,
-        );
+        let last = panels.side.len().saturating_sub(1);
+        let panel = |(index, panel)| self.page_part(Part::Panel(index), map(panel));
+        let side = panels.side.into_iter().enumerate().map(panel).collect();
+        let folded = panels.side_folded.map(|folded| panel((last, folded)));
+        let (column_layer, drawer, lifted_drawer_buttons) =
+            self.side_layers(page, tab.data, side, folded, &history, floating_lifted);
         let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
         // The open drawer would cover a notice, often the one its own rows asked for, so the
         // notice draws above it, unshielded so taps reach the rows under it.

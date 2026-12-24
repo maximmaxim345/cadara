@@ -191,6 +191,8 @@ pub fn key_press<'a>(
         "Space" => Key::Named(key::Named::Space),
         "F2" => Key::Named(key::Named::F2),
         "F6" => Key::Named(key::Named::F6),
+        "F10" => Key::Named(key::Named::F10),
+        "Menu" => Key::Named(key::Named::ContextMenu),
         c => Key::Character(c.into()),
     };
     let modifiers = modifier_names.fold(Modifiers::empty(), |m, part| match part {

@@ -1,6 +1,7 @@
 //! The Parameters panel and the parameter completions of number fields, shared by both workspaces.
 
 use icara::menu_item;
+use iced::keyboard::{key::Named, Key};
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units};
 use modeling_module::number::Unit;
 use uuid::Uuid;
@@ -535,7 +536,18 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 )
                 .selected(self.selected == Some(row.name.as_str()))
                 .on_press(wrap(ParamMessage::Select(name.clone())))
+                .control(name.clone())
                 .on_double_click(wrap(ParamMessage::Edit(name.clone())))
+                .on_key({
+                    let name = name.clone();
+                    move |key| match key.as_ref() {
+                        Key::Named(Named::F2) => Some(wrap(ParamMessage::Edit(name.clone()))),
+                        Key::Named(Named::Delete | Named::Backspace) => {
+                            Some(wrap(ParamMessage::AskDelete(name.clone())))
+                        }
+                        _ => None,
+                    }
+                })
                 .on_right_press(move |at| on_menu(name.clone(), at)),
             );
             for note in &row.notes {

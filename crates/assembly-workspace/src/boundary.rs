@@ -613,6 +613,7 @@ impl AssemblyWorkspace {
         }
         if self.selected_joint(&cx.read()).is_some() {
             self.selected_joint = None;
+            self.hovered_joint = None;
             return true;
         }
         if self.params.selected.take().is_some() {
@@ -1482,6 +1483,12 @@ impl Workspace for AssemblyWorkspace {
                 .map(RowMessage::DeleteJoint)
                 .or_else(|| Self::deletable_instance(cx).map(RowMessage::Delete))
                 .map(Message::Row),
+            // A part selected in the view came after the parameter, which selects none.
+            Key::Named(Named::F2) if plain && Self::selected_instance(cx).is_none() => {
+                self.params.selected.clone().map(|name| {
+                    Message::Params(workspace_kit::parameters::ParamMessage::Edit(name))
+                })
+            }
             Key::Character("i") if plain => Some(Message::Picker(PickerMessage::Open(None))),
             Key::Character("j") if plain => Some(Message::AddJoint),
             Key::Character("g") if plain => Some(Message::Ground),

@@ -8,6 +8,7 @@ use crate::material_dialog::MaterialMessage;
 use crate::selection::PickField;
 
 use icara::menu_item;
+use iced::keyboard::{key::Named, Key};
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::{pattern::PatternSource, ModelingOperation};
 use modeling_module::persistent_user_data::UserChange;
@@ -238,6 +239,7 @@ impl PartWorkspace {
         let picked = Self::picked_bodies(cx);
         let library = self.material_library(cx);
         let unit = materials::DensityUnit::for_length(Self::units(cx).length);
+        let picks = self.picks_bodies() || self.analysis.measuring();
         for (part, _) in parts {
             let name: icara::NameCell<'_, Message> = match &self.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
@@ -276,6 +278,7 @@ impl PartWorkspace {
             let row = icara::tree_row(glyph, name)
                 .trailing(iced::Element::from(eye))
                 .selected(self.part_row_selected(cx, &part, &picked))
+                .picks(picks)
                 .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
                 .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
                     part.clone(),
@@ -283,6 +286,10 @@ impl PartWorkspace {
                 .on_right_press({
                     let part = part.clone();
                     move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)
+                })
+                .on_key({
+                    let part = part.clone();
+                    move |key| part_key(&part, key)
                 });
             let row = match tip {
                 Some(tip) => icara::tooltip(row, tip),
@@ -308,6 +315,14 @@ impl PartWorkspace {
         .style(icara::theme::panel_translucent_style)
         .width(iced::Length::Fill)
         .into()
+    }
+
+    /// Whether the active pick field takes the bodies of pressed Parts rows.
+    const fn picks_bodies(&self) -> bool {
+        matches!(
+            self.active_field,
+            Some(PickField::Bodies | PickField::Target | PickField::Tools)
+        )
     }
 
     /// The bodies of the faces and edges selected in the view, in Measure the bodies it picked.
@@ -395,12 +410,7 @@ impl PartWorkspace {
                 .material
                 .as_ref()
                 .is_some_and(|dialog| dialog.bodies().contains(body)),
-            PartId::Body(body)
-                if matches!(
-                    self.active_field,
-                    Some(PickField::Bodies | PickField::Target | PickField::Tools)
-                ) =>
-            {
+            PartId::Body(body) if self.picks_bodies() => {
                 Self::draft(cx).is_some_and(|d| match &d.item.operation {
                     ModelingOperation::Pattern(p) => matches!(
                         p.source(),
@@ -428,7 +438,8 @@ impl PartWorkspace {
                 Some(Message::Step(StepMessage::StartRename(RenameTarget::Part(
                     part.clone(),
                 )))),
-            ),
+            )
+            .shortcut("F2"),
             menu_item(
                 "Material\u{2026}",
                 Self::draft(cx)
@@ -440,7 +451,8 @@ impl PartWorkspace {
                 Some(Message::Panel(PanelMessage::TogglePartVisibility(
                     part.clone(),
                 ))),
-            ),
+            )
+            .shortcut("H"),
             menu_item(
                 if Self::isolated(cx, &part) {
                     "Show all"
@@ -490,10 +502,7 @@ impl PartWorkspace {
                 Self::isolate(cx, &part);
             }
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
-                if matches!(
-                    self.active_field,
-                    Some(PickField::Bodies | PickField::Target | PickField::Tools)
-                ) =>
+                if self.picks_bodies() =>
             {
                 self.pick_body_row(cx, &body);
             }
@@ -529,5 +538,18 @@ impl PartWorkspace {
                 Self::hide_steps(cx, &[step_id], !hidden);
             }
         }
+    }
+}
+
+/// F2 and H with the keyboard's ring on the row of `part`.
+fn part_key(part: &PartId, key: &Key) -> Option<Message> {
+    match key.as_ref() {
+        Key::Named(Named::F2) => Some(Message::Step(StepMessage::StartRename(RenameTarget::Part(
+            part.clone(),
+        )))),
+        Key::Character("h") => Some(Message::Panel(PanelMessage::TogglePartVisibility(
+            part.clone(),
+        ))),
+        _ => None,
     }
 }
