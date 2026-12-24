@@ -109,6 +109,23 @@ fn editing_a_part_inside_a_sub_assembly_rebuilds_the_outer_one() {
 }
 
 #[test]
+fn a_kept_build_makes_no_names_of_the_parts_it_places() {
+    let (mut f, [leg, _, table]) = table();
+    let room = f.assembly();
+    f.place(room, LEG, leg, 0.0);
+    f.place(room, TABLE, table, 3.0);
+    let cache = ModelCache::new(modules::kinds());
+    let shown = cache.shown(&f.view(), room).unwrap();
+    let [_, nested] = &shown.model().occurrences[..] else {
+        panic!("the room places a leg and a table");
+    };
+    assert!(!nested.source.occurrences.is_empty());
+    for placing in [shown.model(), &nested.source] {
+        assert!(!placing.names.are_made());
+    }
+}
+
+#[test]
 fn undoing_an_edit_finds_the_builds_from_before_it() {
     let (mut f, [leg, _, table]) = table();
     let cache = ModelCache::new(modules::kinds());
