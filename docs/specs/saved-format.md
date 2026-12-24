@@ -1783,7 +1783,7 @@ folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
     host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
-    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false}}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
@@ -1808,7 +1808,10 @@ nothing of them reaches the log:
   missing until the host said it and in files of older builds, and one that
   doesn't read counts as missing. It is written at once when it says something
   new of the guest's own entries, else every 10 seconds at most and when the
-  connection ends.
+  connection ends. `users` are the users this device wrote the project as
+  while in the session, more than one when the install lost its user. The
+  entries of all of them are the guest's own. It may be missing as well, and
+  one that doesn't read counts as missing.
 - On Unix only the account of the user can read the two (0600). On Windows
   they have the rights of the projects root, which lies in the user's own
   folder unless moved.

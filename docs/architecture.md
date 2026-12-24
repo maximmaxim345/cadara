@@ -784,10 +784,12 @@ the file format.
   box after every pump, read anew when the log or the connection changed and
   else at most once a second. `offline_copy.rs` moves what a host refused, or
   what never arrived before a session ended, into a project of its own: it
-  writes the copy first, and only once the store is not `busy` any more, so
-  has the copy, the shared project lets go of the work. In the browser that is
-  a later call. It looks through the log again only after the log or what the
-  host said changed (`Peer::said`).
+  writes the copy first, and only once the store is not `busy` any more and
+  `Store::read_stored` gives the copy back, the shared project lets go of the
+  work. In the browser that is a later call. It never deletes a copy, since
+  another window may have drawn in it: one that is outdated or gone is
+  followed by a further one. It looks through the log again only after the log
+  or what the host said changed (`Peer::said`).
   One window hosts a project. It has the `Hold` of the project while the
   session runs, and
   `host.state` is written against the revision it last read or wrote, so it
@@ -1914,7 +1916,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   thumbnails are written from build threads. What an implementation must
   keep, so a later one (a server collection) can stand in:
   - `read` returns what is stored, or what a write of this process issued
-    and has not landed yet.
+    and has not landed yet. In the browser it misses what another tab did
+    since, which `read_stored` finds.
   - `write_atomic` replaces a file whole: a crash, a failure or another
     reader sees the old bytes or the new ones, never a mix.
   - `write_guarded` replaces the file only while its bytes hash to `base`.

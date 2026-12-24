@@ -388,9 +388,14 @@ connected, with `Disconnect` and `Connect`.
   makes no copy.
 - Waiting changes are dropped only after that copy is stored, also where
   storing takes a while, as in a browser, and only then the notice says that
-  it was saved. Until then the tabs of the project stay as they are. What is
-  drawn meanwhile goes into the copy too. A camera, a section or a hidden
-  part saved while it is written doesn't.
+  it was saved. Until then the tabs of the project stay as they are. The app
+  reads the stored copy back first. When another window removed it, a further
+  one is written. When more was drawn meanwhile, a further one holds that too,
+  and the first one stays as it is, since somebody may have drawn in it. The
+  app never deletes a copy. A camera, a section or a hidden part saved while
+  the copy is written is in none.
+- A connection that breaks before the changes were dropped starts this anew
+  once the host answered again.
 - When writing the copy or then saving the shared project fails, the changes
   stay in the project, a notice says so and the app tries again after 5
   seconds, then after twice as long each time, up to a minute. A further copy
@@ -409,7 +414,9 @@ connected, with `Disconnect` and `Connect`.
   log later. So it goes into no offline copy.
 - `End session` and `Remove` never delete anything on a guest's device.
   An editor's own changes that never arrived become an offline copy at once,
-  like refused work (open point 11). Changes of others never do.
+  like refused work (open point 11). Changes of others never do. What this
+  device wrote as a user it lost since, as when `user.json` couldn't be read,
+  counts as the editor's own.
 
 ## 7. Screen sizes, touch and the web
 
