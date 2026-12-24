@@ -7,8 +7,10 @@ use common::{person, App, Table};
 use connection::NotJoined;
 use joining::{Code, Refusal};
 use project::{Access, AdmitError, BranchId, ProjectSource};
-use session::{GuestNews, GuestSession, HostNews, HostSession, NotLetIn, NotStarted, Over, Stage};
-use std::time::Duration;
+use session::{
+    GuestNews, GuestSession, HostNews, HostSession, NotLetIn, NotStarted, Over, Relay, Stage,
+};
+use std::time::{Duration, Instant};
 
 fn is_away(table: &Table) -> bool {
     matches!(table.guest.stage(), Stage::Away(Some(_)))
@@ -528,4 +530,29 @@ fn a_guest_whose_way_back_is_not_stored_hears_so_once_and_tries_again() {
     std::fs::create_dir_all(&missing).unwrap();
     table.until("the file", |_| missing.join("join.state").exists());
     assert_eq!(table.guest_news.iter().filter(told).count(), 1);
+}
+
+#[test]
+fn a_relay_set_while_a_session_runs_serves_who_comes_then() {
+    let mut table = Table::joined("late-relay", Access::Edit);
+    let relay = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    relay.set_nonblocking(true).unwrap();
+    let address = format!("turn:{}", relay.local_addr().unwrap());
+    let settings = &mut table.robin.device.settings;
+    settings.relay = Some(Relay::new(&address, "alex", "secret").unwrap());
+    table.host.listen(&mut table.robin.device);
+    table.robin.until_found(&mut table.host);
+
+    // Only the host has a relay, so whoever asks there is it.
+    let mut kim = App::new("late-relay", "Kim", Some(&table.service));
+    let code = table.host.code().unwrap().clone();
+    let mut asks = GuestSession::join(&kim.device, code, kim.me.clone(), &kim.reg);
+    let end = Instant::now() + Duration::from_secs(40);
+    while relay.recv(&mut [0; 2000]).is_err() {
+        assert!(Instant::now() < end, "nobody asked the relay");
+        table.pump();
+        kim.pump_guest(&mut asks);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(matches!(table.guest.stage(), Stage::In));
 }

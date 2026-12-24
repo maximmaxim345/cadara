@@ -1,42 +1,12 @@
 //! What all sessions of the app share.
 
-use connection::{Network, Relay, ServiceAddress, Wake};
+use crate::Settings;
+use connection::{Network, Wake};
 use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, Weak};
 use storage::fs::Hold;
 use uuid::Uuid;
-
-/// How the devices of a session find each other.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Settings {
-    /// The signaling service.
-    pub service: Option<ServiceAddress>,
-    pub relay: Option<Relay>,
-    /// Whether to look on the local network and to be found there. A browser never does.
-    pub local_network: bool,
-}
-
-impl Settings {
-    /// Those of a build: the service named by `CADARA_SIGNALING_URL` when it was compiled, if any.
-    #[must_use]
-    pub fn of_this_build() -> Self {
-        let service = option_env!("CADARA_SIGNALING_URL").filter(|address| !address.is_empty());
-        let service = service.and_then(|address| {
-            let parsed = ServiceAddress::parse(address);
-            parsed
-                .inspect_err(|e| {
-                    log::error!("the signaling service of this build is unusable: {e}");
-                })
-                .ok()
-        });
-        Self {
-            service,
-            relay: None,
-            local_network: true,
-        }
-    }
-}
 
 /// The network of the app and the settings for it.
 pub struct Device {

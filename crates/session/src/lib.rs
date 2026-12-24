@@ -4,7 +4,7 @@
 //!   each may write and passes on what they write.
 //! - [`GuestSession`] takes part in the session of somebody else, from the code to every later
 //!   time the project is open.
-//! - [`Device`] is what all sessions of the app share: the network and the settings for it.
+//! - [`Device`] is what all sessions of the app share: the network and the [`Settings`] for it.
 //!
 //! Both hold the connections (`connection`) and the [`sync::Peer`] of one project. The caller owns
 //! the project and lends it for each `pump`, which never waits for a network. What a session keeps
@@ -19,15 +19,17 @@ mod device;
 mod files;
 mod guest;
 mod host;
+mod settings;
 
 pub use connection::{BadAddress, NotJoined, Relay, ServiceAddress, ServiceState};
-pub use device::{Device, Settings};
+pub use device::Device;
 pub use files::DeviceFiles;
 pub use guest::{GuestNews, GuestSession, Over, Stage, Trouble};
 pub use host::{
     HostNews, HostSession, HostedElsewhere, NotLetIn, NotStarted, Participant, Request, Service,
 };
 pub use joining::{Caller, Code, Name, Person, Refusal};
+pub use settings::Settings;
 
 /// The code both screens show for one request, such as "HNC PG5".
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

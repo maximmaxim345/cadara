@@ -412,11 +412,13 @@ impl HostSession {
         session
     }
 
-    /// Waits for guests where the settings of `device` say, also after they changed.
+    /// Waits for guests where the settings of `device` say, also after they changed. Who is
+    /// connected stays on the way they came.
     pub fn listen(&mut self, device: &mut Device) {
         if self.is_elsewhere() {
             return;
         }
+        self.hosting.use_relay(device.settings.relay.clone());
         self.services.clear();
         match &device.settings.service {
             Some(address) => self.hosting.listen(INTERNET, address.clone()),

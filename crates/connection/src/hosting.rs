@@ -123,6 +123,11 @@ impl Hosting {
         }
     }
 
+    /// Takes `relay` for the connections made from now on.
+    pub fn use_relay(&mut self, relay: Option<Relay>) {
+        self.relay = relay;
+    }
+
     /// Waits for guests at the service at `address` too.
     pub fn listen(&mut self, via: Via, address: ServiceAddress) {
         self.listen_at(via, address, None);

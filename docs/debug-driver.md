@@ -1015,7 +1015,7 @@ and requests count from 0 as `dump` lists them.
 - `msg signaling:<address>` uses this signaling service
   (`ws://127.0.0.1:8900`), without an address none, `msg
   relay:<address>:<user>:<password>` a relay, and `msg localnetwork:on` or
-  `:off` the local network. They last until the app quits.
+  `:off` the local network. The projects folder keeps them.
 - `msg invite:<name>` hosts a session of the project under this name of the
   user, `msg replacecode` gives it a new code and `msg endsession` ends it.
   `msg sessioncode:<path>` writes its code to a file. A code lets people in,

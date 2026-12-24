@@ -30,11 +30,15 @@ pub const HOST_STATE: &str = "host.state";
 /// project is from. It is in no export and no copy of the project.
 pub const JOIN_STATE: &str = "join.state";
 
+/// Name of the file in the hidden folder of the projects root holding how sessions connect, with
+/// the password of a relay.
+pub const CONNECTION: &str = "connection.json";
+
 /// Whether the file at `path` holds secrets, so other accounts of the computer may not read it.
 #[must_use]
 pub fn is_secret(path: &Path) -> bool {
     let name = path.file_name();
-    [HOST_STATE, JOIN_STATE]
+    [HOST_STATE, JOIN_STATE, CONNECTION]
         .iter()
         .any(|secret| name == Some(secret.as_ref()))
 }
@@ -64,6 +68,12 @@ pub fn library_dir(root: &Path) -> PathBuf {
 #[must_use]
 pub fn thumbnails_dir(root: &Path) -> PathBuf {
     library_dir(root).join("thumbnails")
+}
+
+/// See [`CONNECTION`].
+#[must_use]
+pub fn connection_path(root: &Path) -> PathBuf {
+    library_dir(root).join(CONNECTION)
 }
 
 /// What the window hosting the session of the project `project` holds ([`fs::Store::hold`]).

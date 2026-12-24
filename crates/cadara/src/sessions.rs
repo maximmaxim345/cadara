@@ -94,6 +94,7 @@ pub struct Returning {
 pub struct Sessions {
     /// There from the first session on.
     device: Option<Device>,
+    /// Read for the first session or the box that shows them.
     settings: Option<Settings>,
     /// By project folder, also those that ended while somebody may still come to hear so.
     hosts: BTreeMap<PathBuf, HostSession>,
@@ -197,17 +198,23 @@ impl Sessions {
     }
 
     pub fn settings(&self) -> Settings {
-        let settings = self.settings.clone();
-        settings.unwrap_or_else(|| Settings {
-            local_network: !stays_here(),
-            ..Settings::of_this_build()
-        })
+        if let Some(settings) = &self.settings {
+            return settings.clone();
+        }
+        let stored = Settings::stored(&storage::layout::projects_root());
+        let mut settings = stored.unwrap_or_else(|e| {
+            log::error!("reading the connection settings failed: {e}");
+            Settings::of_this_build()
+        });
+        settings.local_network &= !stays_here();
+        settings
     }
 
     /// What all sessions share, made for the first one.
     fn device(&mut self) -> std::io::Result<&mut Device> {
         if self.device.is_none() {
             let settings = self.settings();
+            self.settings = Some(settings.clone());
             let wake = std::sync::Arc::new(workspace_kit::background::wake);
             let root = storage::layout::projects_root();
             #[cfg(not(target_arch = "wasm32"))]
@@ -283,10 +290,7 @@ impl App {
             return task;
         }
         let result = match message {
-            SessionMessage::Settings(settings) => {
-                self.set_session_settings(settings);
-                Ok(())
-            }
+            SessionMessage::Settings(settings) => self.set_session_settings(settings),
             SessionMessage::Start(path, name) => self.start_session(&path, name),
             SessionMessage::End(path) => {
                 task = self.end_session(&path);
@@ -351,7 +355,8 @@ impl App {
         self.report_file_error(why);
     }
 
-    fn set_session_settings(&mut self, settings: Settings) {
+    fn set_session_settings(&mut self, settings: Settings) -> Result<(), String> {
+        let stored = settings.store(&storage::layout::projects_root());
         self.sessions.settings = Some(settings.clone());
         let Sessions { device, hosts, .. } = &mut self.sessions;
         if let Some(device) = device {
@@ -360,6 +365,11 @@ impl App {
                 host.listen(device);
             }
         }
+        stored.map_err(|e| {
+            format!(
+                "The connection settings could not be stored. They count until CADara quits. {e}."
+            )
+        })
     }
 
     /// The person this device is in a session, called `name` from now on.

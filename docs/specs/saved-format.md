@@ -612,7 +612,8 @@ both modules in the same way. No known project comes near.
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
 is reported and dropped, the project still opens), `waiting.entries`,
-`viewer.state`, `host.state` and `join.state` (section 14.16),
+`viewer.state`, `host.state`, `join.state` and
+`.library/connection.json` (section 14.16),
 `.library/state.json`
 (section 9) and session and shared data, which are never saved.
 
@@ -1448,6 +1449,18 @@ nothing of them reaches the log:
   pass the host could forget. One that doesn't read is reported and kept as
   it is. The project opens without its session, as `Edit` or as whatever
   `viewer.state` says.
+
+How sessions connect is a setting of the install, in
+`.library/connection.json` of the projects folder:
+
+    {"version":1,"service":"wss://...","relay":{"address":"turn:...","user":"...","password":"..."},"local_network":true}
+
+- `service` is missing while the user keeps the one of the build, so a later
+  build can name another one, and empty when they want none. `relay` is
+  missing without one. The password lies there in plain text, so the file
+  has the same rights as the two above (0600 on Unix).
+- A file that doesn't read counts as none, and is replaced with the next
+  change of a setting.
 
 A hostile peer can send entries that wait forever, so both lists are
 bounded, in memory and in the file:

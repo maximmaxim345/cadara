@@ -83,6 +83,21 @@ impl Relay {
             password: password.to_owned(),
         })
     }
+
+    #[must_use]
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    #[must_use]
+    pub fn user(&self) -> &str {
+        &self.user
+    }
+
+    #[must_use]
+    pub fn password(&self) -> &str {
+        &self.password
+    }
 }
 
 impl std::fmt::Debug for Relay {
