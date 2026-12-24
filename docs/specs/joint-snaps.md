@@ -143,7 +143,7 @@ pub enum SnapGeometry {
   reference repaired after its name went (`joint-alignment.md` section 1).
   A fillet or chamfer added over the rim later takes the rim away, and the
   snap fails like other snaps ("The edge this joint used is no longer in
-  the part. Pick the snap again."). A snap saved before assembly version 3
+  the part. Pick the snap again."). A snap saved before assembly version 10
   still goes to the nearest rim then, when one is near enough. A face that
   isn't a cylinder fails with "A cylinder end needs a cylindrical face. Pick
   another snap." (`SnapError::NotCylinder`).
