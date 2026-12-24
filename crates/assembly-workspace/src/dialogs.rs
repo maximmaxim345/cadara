@@ -290,7 +290,7 @@ pub fn evaluate(number: Number, text: &str, parameters: &[Parameter]) -> Result<
 }
 
 /// `value` in `unit` as the dialog shows it, with its unit: "110°", "5 mm".
-fn value_with_unit(unit: Unit, value: f64) -> String {
+pub fn value_with_unit(unit: Unit, value: f64) -> String {
     let text = workspace_kit::ui::numbers::value_text(UNITS, unit, value);
     match unit {
         Unit::Degree => format!("{text}\u{b0}"),
@@ -591,7 +591,7 @@ impl AssemblyWorkspace {
         (error, held)
     }
 
-    /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop, and its limits, follow the other joints.
+    /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop follows the other joints.
     pub(crate) fn idle_reason(&self, cx: &ViewCx<'_>, number: Number) -> Option<&'static str> {
         let joint = Self::draft_joint(cx)?;
         let closes = self
@@ -605,9 +605,6 @@ impl AssemblyWorkspace {
             }
             Number::Offset if closes && joint.kind.slides() => {
                 Some("This joint closes a loop, so the other joints set its offset.")
-            }
-            number if closes && number.limits(joint.kind) => {
-                Some("This joint closes a loop, so the other joints set where it stops.")
             }
             _ => None,
         }
@@ -983,23 +980,22 @@ impl AssemblyWorkspace {
         .into()
     }
 
-    /// A checkbox per limit of the joint's motion, with its number once checked.
+    /// A checkbox per limit of the joint's motion, with its number once checked. A joint closing
+    /// a loop shows only the limits it had before, which still stop a drag.
     fn limit_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         joint: &Joint,
     ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, row};
-        if self
+        let closes = self
             .built(cx)
-            .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)))
-        {
-            return None;
-        }
+            .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)));
         let item = DraftItem::Joint(joint.clone());
         let mut rows = column![].spacing(4);
         let mut any = false;
-        for number in LIMITS.into_iter().filter(|n| n.limits(joint.kind)) {
+        let shown = |n: &Number| n.limits(joint.kind) && (!closes || n.get(&item).is_some());
+        for number in LIMITS.into_iter().filter(shown) {
             any = true;
             let toggle = move |_| Message::Draft(DraftMessage::ToggleLimit(number));
             rows = rows.push(if number.get(&item).is_some() {

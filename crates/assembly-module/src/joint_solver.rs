@@ -2,6 +2,7 @@
 
 use crate::joint::JointKind;
 use nalgebra::{DMatrix, DVector, Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -17,7 +18,7 @@ const STALL_WINDOW: usize = 10;
 const STALL_REDUCTION: f64 = 1e-3;
 
 /// One joint as the solver sees it: two snap frames that must meet.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JointConstraint {
     pub kind: JointKind,
     /// The first snap's instance, then the second's.
