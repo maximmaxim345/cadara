@@ -250,3 +250,145 @@ fn undo_steps_back_through_the_dialog() {
     part.msg("undo");
     assert_eq!(size(&part), "M10");
 }
+
+#[test]
+fn a_wide_rod_starts_as_a_jar_lid() {
+    let mut part = rod_with_thread_dialog(45.0, 14.0);
+    part.click_world([15.91, -15.91, 6.0]);
+    assert_eq!(thread(&part), "Jar lid, 4 mm pitch");
+    let filled = numbers(&part);
+    assert_eq!(filled, "Pitch=\"4\" Length=\"8\" Play=\"0.2\"");
+    assert!(!shows(&mut part, "Size"));
+    assert!(!shows(&mut part, "Diameter"));
+    assert!(shows(
+        &mut part,
+        "The other half: a 47.4 mm hole in the lid with the same pitch and play."
+    ));
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+}
+
+#[test]
+fn another_kind_fits_its_own_numbers() {
+    let mut part = rod_with_thread_dialog(10.0, 50.0);
+    click_side(&mut part, 10.0);
+    assert!(shows(
+        &mut part,
+        "The other half: an 8.5 mm hole with an inside thread, M10."
+    ));
+    let lid = part.ui_text("Jar lid").expect("the Kind shows");
+    part.ui_tap(lid.center());
+    assert_eq!(numbers(&part), "Pitch=\"3\" Length=\"6\" Play=\"0.2\"");
+    part.msg("tkind:screw");
+    assert_eq!(size(&part), "M10");
+    assert_eq!(numbers(&part), "Length=\"20\" Play=\"0.15\"");
+    part.msg("undo");
+    assert_eq!(thread(&part), "Jar lid, 3 mm pitch");
+}
+
+#[test]
+fn a_kind_chosen_first_stays_and_so_does_a_typed_play() {
+    let mut part = rod_with_thread_dialog(10.0, 50.0);
+    part.msg("tkind:jarlid");
+    part.msg("value:play=0.1");
+    click_side(&mut part, 10.0);
+    assert_eq!(numbers(&part), "Pitch=\"3\" Length=\"6\" Play=\"0.1\"");
+    part.msg("tkind:screw");
+    assert_eq!(numbers(&part), "Length=\"20\" Play=\"0.1\"");
+}
+
+#[test]
+fn each_kind_starts_with_the_play_it_had_last() {
+    let mut part = rod_with_thread_dialog(45.0, 14.0);
+    part.click_world([15.91, -15.91, 6.0]);
+    part.msg("value:play=0.3");
+    part.msg("accept");
+    part.msg("add:thread");
+    assert!(
+        numbers(&part).contains("Play=\"0.15\""),
+        "{}",
+        numbers(&part)
+    );
+    part.msg("tkind:jarlid");
+    assert!(
+        numbers(&part).contains("Play=\"0.3\""),
+        "{}",
+        numbers(&part)
+    );
+}
+
+#[test]
+fn the_line_for_the_other_half_follows_a_parameter() {
+    let mut part = rod_with_thread_dialog(45.0, 14.0);
+    part.msg("cancel");
+    part.msg("addparam:p=4 mm");
+    part.msg("add:thread");
+    part.click_world([15.91, -15.91, 6.0]);
+    part.msg("value:pitch=p");
+    assert!(shows(
+        &mut part,
+        "The other half: a 47.4 mm hole in the lid with the same pitch and play."
+    ));
+    part.msg("accept");
+    part.msg("editparam:p");
+    part.msg("paramexpr:3 mm");
+    part.msg("paramcommit");
+    part.msg("edit:2");
+    assert!(shows(
+        &mut part,
+        "The other half: a 46.8 mm hole in the lid with the same pitch and play."
+    ));
+}
+
+#[test]
+fn another_kind_drops_the_parameter_of_the_pitch() {
+    let mut part = rod_with_thread_dialog(45.0, 14.0);
+    part.msg("cancel");
+    part.msg("addparam:p=2 mm");
+    part.msg("add:thread");
+    part.click_world([15.91, -15.91, 6.0]);
+    part.msg("tkind:screw");
+    part.msg("value:pitch=p");
+    part.msg("tlength:distance");
+    part.msg("value:length=3*p");
+    part.msg("tkind:jarlid");
+    let filled = numbers(&part);
+    assert!(filled.contains("Pitch=\"4\""), "{filled}");
+    assert!(
+        filled.contains("Length=\"3*p\""),
+        "a typed length stays: {filled}"
+    );
+    assert!(shows(
+        &mut part,
+        "The other half: a 47.4 mm hole in the lid with the same pitch and play."
+    ));
+}
+
+#[test]
+fn undo_takes_back_that_a_kind_was_chosen_by_hand() {
+    let mut part = rod_with_thread_dialog(10.0, 12.0);
+    part.msg("value:diameter=12");
+    part.msg("tkind:jarlid");
+    part.msg("undo");
+    click_side(&mut part, 10.0);
+    assert_eq!(thread(&part), "12 x 1.5", "the typed diameter stays");
+    let mut part = rod_with_thread_dialog(45.0, 14.0);
+    part.msg("tkind:jarlid");
+    part.msg("tkind:screw");
+    part.msg("undo");
+    part.msg("undo");
+    part.click_world([15.91, -15.91, 6.0]);
+    assert_eq!(thread(&part), "Jar lid, 4 mm pitch");
+}
+
+#[test]
+fn the_line_for_the_other_half_follows_the_units() {
+    let mut part = rod_with_thread_dialog(45.0, 14.0);
+    part.msg("units:in");
+    part.click_world([15.91, -15.91, 6.0]);
+    part.msg("tleft");
+    assert!(shows(
+        &mut part,
+        "The other half: a 1.866 in hole in the lid with the same pitch and play, left hand."
+    ));
+}

@@ -111,13 +111,11 @@ impl PartWorkspace {
             .collect();
         let hint = match operation {
             ModelingOperation::Hole(hole) => size_hint(hole),
-            ModelingOperation::Thread(thread) => {
-                self.wide_hole_hint(cx, thread).unwrap_or_else(|| {
-                    let sized = "Coarse pitch, as on bought screws and nuts.";
-                    let custom = "Pick a screw size, or enter the numbers below.";
-                    thread.size.as_ref().map_or(custom, |_| sized).into()
-                })
-            }
+            ModelingOperation::Thread(thread) => self.wide_hole_hint(cx).unwrap_or_else(|| {
+                let sized = "Coarse pitch, as on bought screws and nuts.";
+                let custom = "Pick a screw size, or enter the numbers below.";
+                thread.size.as_ref().map_or(custom, |_| sized).into()
+            }),
             _ => String::new(),
         };
         icara::choice_field(

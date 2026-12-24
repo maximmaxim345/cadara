@@ -4,13 +4,17 @@ use crate::numbers::Number;
 use crate::params::DraftMessage;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
-use modeling_module::operation::thread_step::{ThreadLength, ThreadSize, ThreadStep};
+use modeling_module::operation::thread_step::{
+    ByHand, RoundWall, ThreadKind, ThreadLength, ThreadSize, ThreadStep,
+};
 use modeling_module::operation::ModelingOperation;
 use workspace::Read;
 
 /// A change the Thread dialog makes besides its faces and numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThreadEdit {
+    /// Makes it a screw or a jar lid, with the numbers that fit its first face.
+    Kind(ThreadKind),
     /// Sizes the thread for the metric screw, or makes it a custom one.
     Size(Option<&'static str>),
     /// Threads the whole face, or only a distance of it.
@@ -32,14 +36,38 @@ impl PartWorkspace {
         let Some(mut thread) = Self::drafted_thread(&cx.read()) else {
             return;
         };
+        let mut by_hand = self.thread_by_hand(&cx.read());
+        let mut fitted = Vec::new();
         match edit {
+            ThreadEdit::Kind(kind) if kind == thread.kind => return,
+            ThreadEdit::Kind(kind) => {
+                self.size_list = None;
+                thread.kind = kind;
+                let wall = self.thread_walls(&cx.read(), &thread).into_iter().next();
+                (by_hand.kind, by_hand.size) = (true, false);
+                fitted.extend([Number::Diameter, Number::Pitch]);
+                if !by_hand.play {
+                    fitted.push(Number::Play);
+                    thread.play = cx.shared.last_sizes.play(kind);
+                }
+                if !by_hand.length {
+                    fitted.push(Number::ThreadLength);
+                }
+                let wall = wall.unwrap_or(RoundWall {
+                    diameter: thread.diameter,
+                    length: f64::INFINITY,
+                    boss: true,
+                    marked: None,
+                });
+                thread.fit_wall(&wall, by_hand);
+            }
             ThreadEdit::Size(size) => {
                 self.size_list = None;
-                self.dialog.thread_by_hand.size = true;
+                by_hand.size = true;
                 thread.pick_size(size.map(ThreadSize::metric));
             }
             ThreadEdit::WholeFace(whole) => {
-                self.dialog.thread_by_hand.length = true;
+                by_hand.length = true;
                 let distance = matches!(thread.length, ThreadLength::Distance { .. });
                 if whole {
                     thread.length = ThreadLength::WholeFace;
@@ -53,17 +81,58 @@ impl PartWorkspace {
             ThreadEdit::Flip => thread.flipped = !thread.flipped,
             ThreadEdit::LeftHand => thread.left_handed = !thread.left_handed,
         }
-        self.edit_draft(cx, |op| *op = ModelingOperation::Thread(thread));
+        let tool = Self::tool(&cx.read());
+        let mut edits = tool.edits(&ModelingOperation::Thread(thread));
+        edits.extend(tool.dropped_expressions(&fitted));
+        self.write_draft_edits(cx, None, edits);
+        self.choose_by_hand(cx, by_hand);
         self.load_numbers();
     }
 
-    /// The line under Size for a hole that looks like another size than it takes.
-    pub(crate) fn wide_hole_hint(&self, cx: &ViewCx<'_>, thread: &ThreadStep) -> Option<String> {
-        // The thread in the view has cut up the wall.
+    /// What the user chose for the open thread.
+    pub(crate) fn thread_by_hand(&self, cx: &ViewCx<'_>) -> ByHand {
+        let depth = Self::draft(cx).map_or(0, |draft| draft.history.len());
+        self.dialog.thread_by_hand.at(depth)
+    }
+
+    /// Holds `by_hand` until the edit it came with is undone.
+    pub(crate) fn choose_by_hand(&mut self, cx: &Cx<'_>, by_hand: ByHand) {
+        let depth = Self::draft(&cx.read()).map_or(0, |draft| draft.history.len());
+        self.dialog.thread_by_hand.choose(depth, by_hand);
+    }
+
+    /// The open thread with the values its expressions have now.
+    fn resolved_thread(cx: &ViewCx<'_>) -> Option<ThreadStep> {
+        match Self::resolved_draft(cx)? {
+            ModelingOperation::Thread(thread) => Some(thread),
+            _ => None,
+        }
+    }
+
+    /// The walls the faces of `thread` name, as they are without it. Empty while that model isn't built yet.
+    fn thread_walls(&self, cx: &ViewCx<'_>, thread: &ThreadStep) -> Vec<RoundWall> {
         let model = self
             .cache
-            .before_draft_placed_ready(cx.view, cx.data, Self::placed(cx))?;
-        thread.wide_hole_hint(&model.round_wall(thread.faces.first()?)?, Self::units(cx))
+            .before_draft_placed_ready(cx.view, cx.data, Self::placed(cx));
+        let wall = |face| model.as_ref()?.round_wall(face);
+        thread.faces.iter().filter_map(wall).collect()
+    }
+
+    /// The line under Size for a hole that looks like another size than it takes.
+    pub(crate) fn wide_hole_hint(&self, cx: &ViewCx<'_>) -> Option<String> {
+        let thread = Self::resolved_thread(cx)?;
+        thread.wide_hole_hint(self.thread_walls(cx, &thread).first()?, Self::units(cx))
+    }
+
+    /// The last line of the dialog, none while its faces need different other halves.
+    fn other_half_line(&self, cx: &ViewCx<'_>) -> Option<String> {
+        let thread = Self::resolved_thread(cx)?;
+        let mut lines = self
+            .thread_walls(cx, &thread)
+            .into_iter()
+            .map(|wall| thread.other_half(&wall, Self::units(cx)));
+        let line = lines.next()?;
+        lines.all(|other| other == line).then_some(line)
     }
 
     /// The newest distance the open draft had, so switching to the whole face and back keeps it.
@@ -106,9 +175,40 @@ impl PartWorkspace {
         } else {
             self.step_number_field(cx, operation, Number::ThreadLength)
         };
-        column![
-            self.size_list_field(cx, operation),
-            number(Number::Diameter, thread.diameter),
+        let kind = |label, kind| {
+            icara::segment_button(
+                label,
+                thread.kind == kind,
+                Some(send(ThreadEdit::Kind(kind))),
+            )
+        };
+        let small = |line: String| {
+            text(line)
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DISABLED_INK)
+        };
+        let screw = thread.kind == ThreadKind::Screw;
+        let size = screw.then(|| {
+            column![
+                self.size_list_field(cx, operation),
+                number(Number::Diameter, thread.diameter),
+            ]
+            .spacing(4)
+        });
+        let play = if screw {
+            "Give both halves the same play. With a bought screw or nut enter double."
+        } else {
+            "Give both halves the same play."
+        };
+        column![caption(
+            "Kind",
+            row![
+                kind("Screw", ThreadKind::Screw),
+                kind("Jar lid", ThreadKind::JarLid)
+            ],
+        ),]
+        .push(size)
+        .extend([
             number(Number::Pitch, thread.pitch),
             caption(
                 "Extent",
@@ -120,13 +220,12 @@ impl PartWorkspace {
             ),
             length,
             self.step_number_field(cx, operation, Number::Play),
-            text("Give both halves the same play. With a bought screw or nut enter double.")
-                .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK),
-            icara::checkbox("Left hand", thread.left_handed, move |_| send(
-                ThreadEdit::LeftHand
-            )),
-        ]
+            small(play.into()).into(),
+            icara::checkbox("Left hand", thread.left_handed, move |_| {
+                send(ThreadEdit::LeftHand)
+            }),
+        ])
+        .push(self.other_half_line(cx).map(small))
         .spacing(4)
         .into()
     }

@@ -42,6 +42,7 @@ use crate::number::{Input, Number};
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection};
 use crate::operation::hole::Hole;
 use crate::operation::hole_size::{HoleFit, HoleSize};
+use crate::operation::thread_step::ByHand;
 use crate::operation::{ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::session_data::{Draft, DraftOrigin, SessionChange, SessionData, StepDraft};
@@ -85,7 +86,32 @@ pub struct StepDialog {
     /// builds keep the extent from before.
     pub end_face_pending: bool,
     /// What the user chose for a new thread, which its first face leaves alone.
-    pub thread_by_hand: crate::operation::thread_step::ByHand,
+    pub thread_by_hand: ThreadByHand,
+}
+
+/// What the user chose for a new thread, each time with the undo steps the draft had then, so Undo
+/// takes a choice back.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThreadByHand(Vec<(usize, ByHand)>);
+
+impl ThreadByHand {
+    /// What is chosen while the draft has `depth` undo steps.
+    #[must_use]
+    pub fn at(&self, depth: usize) -> ByHand {
+        let chosen = self.0.iter().rev().find(|(then, _)| *then <= depth);
+        chosen.map_or_else(ByHand::default, |(_, by_hand)| *by_hand)
+    }
+
+    /// Holds `by_hand` for a draft with `depth` undo steps.
+    pub fn choose(&mut self, depth: usize, by_hand: ByHand) {
+        self.0.retain(|(then, _)| *then < depth);
+        self.0.push((depth, by_hand));
+    }
+
+    /// Forgets what was undone, once an edit follows on a draft with `depth` undo steps.
+    pub fn forget_undone(&mut self, depth: usize) {
+        self.0.retain(|(then, _)| *then <= depth);
+    }
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.
@@ -395,24 +421,28 @@ impl<'a> StepTool<'a> {
 
     /// The edits to `hole`, without the expressions of the first `filled` numbers a size fills.
     fn sizing_edits(&self, hole: Hole, filled: usize) -> Vec<ModelingTransaction> {
+        let mut edits = self.edits(&ModelingOperation::Hole(hole));
+        edits.extend(self.dropped_expressions(&FILLED_BY_SIZE[..filled]));
+        edits
+    }
+
+    /// The edits that drop the expressions of `numbers` in the draft.
+    #[must_use]
+    pub fn dropped_expressions(&self, numbers: &[Number]) -> Vec<ModelingTransaction> {
         let Some(draft) = self.draft() else {
             return vec![];
         };
         let step_id = draft.item.id;
-        let mut edits = self.edits(&ModelingOperation::Hole(hole));
-        edits.extend(
-            FILLED_BY_SIZE[..filled]
-                .iter()
-                .map(|number| Input::Number(*number))
-                .filter(|input| self.expression_of(step_id, *input).is_some())
-                .map(|input| ModelingTransaction::SetExpression {
-                    step_id,
-                    input,
-                    expression: None,
-                    settled: None,
-                }),
-        );
-        edits
+        let inputs = numbers.iter().map(|number| Input::Number(*number));
+        inputs
+            .filter(|input| self.expression_of(step_id, *input).is_some())
+            .map(|input| ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression: None,
+                settled: None,
+            })
+            .collect()
     }
 
     /// The draft's operation combining with the part as `mode`.

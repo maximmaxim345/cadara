@@ -9,7 +9,7 @@ use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
 use modeling_module::operation::{
     extrude::RegionSelection, hole::Hole, hole_size::HoleSize, sketch::SketchPlane, thread::Thread,
-    ModelingOperation, Operation,
+    thread_step::ThreadKind, ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::{Draft, SessionChange};
@@ -118,6 +118,8 @@ impl PartWorkspace {
                 .is_some_and(|f| f.hides_preview(&draft.item.operation))
         });
         let resume_preview = Self::end_preview_hold(cx) && !picks_model;
+        let depth = Self::draft(&cx.read()).map_or(0, |draft| draft.history.len());
+        self.dialog.thread_by_hand.forget_undone(depth);
         let writes = StepTool::edit(&mut self.dialog.batch, batch, edits, resume_preview);
         Self::commit_writes(cx, writes);
     }
@@ -287,9 +289,7 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Thread(thread) => {
-                if let Some(play) = cx.shared.last_sizes.play {
-                    thread.play = play;
-                }
+                thread.play = cx.shared.last_sizes.play(thread.kind);
             }
             _ => {}
         }
@@ -452,7 +452,8 @@ pub struct LastSizes {
     pub(crate) chamfer: Option<f64>,
     pub(crate) shell: Option<f64>,
     /// The play of a thread, which fits one printer.
-    pub(crate) play: Option<f64>,
+    screw_play: Option<f64>,
+    lid_play: Option<f64>,
 }
 
 /// The diameter of the last hole, with the screw size it was picked for and its thread.
@@ -464,6 +465,15 @@ pub struct LastHole {
 }
 
 impl LastSizes {
+    /// The play a new thread of `kind` starts with.
+    pub(crate) fn play(&self, kind: ThreadKind) -> f64 {
+        let last = match kind {
+            ThreadKind::Screw => self.screw_play,
+            ThreadKind::JarLid => self.lid_play,
+        };
+        last.unwrap_or_else(|| kind.usual_play())
+    }
+
     pub(crate) fn remember(&mut self, operation: &ModelingOperation) {
         match operation {
             ModelingOperation::Hole(hole) => {
@@ -476,7 +486,10 @@ impl LastSizes {
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
             ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
-            ModelingOperation::Thread(thread) => self.play = Some(thread.play),
+            ModelingOperation::Thread(thread) => match thread.kind {
+                ThreadKind::Screw => self.screw_play = Some(thread.play),
+                ThreadKind::JarLid => self.lid_play = Some(thread.play),
+            },
             _ => {}
         }
     }

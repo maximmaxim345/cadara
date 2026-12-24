@@ -2039,11 +2039,20 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
     }
 }
 
-/// Fits `thread` to its first face in `model`, but for what was chosen `by_hand`.
-fn fit_thread(model: &BuiltModel, thread: &mut ThreadStep, by_hand: ByHand) {
+/// Fits `thread` to its first face in `model`, but for what was chosen `by_hand`. A thread that becomes
+/// another kind takes the play that kind had last.
+fn fit_thread(
+    model: &BuiltModel,
+    thread: &mut ThreadStep,
+    by_hand: ByHand,
+    last: &crate::draft::LastSizes,
+) {
     let wall = thread.faces.first().and_then(|face| model.round_wall(face));
-    if let Some(wall) = wall {
-        thread.fit_wall(&wall, by_hand);
+    let Some(wall) = wall else { return };
+    let kind = thread.kind;
+    thread.fit_wall(&wall, by_hand);
+    if thread.kind != kind && !by_hand.play {
+        thread.play = last.play(thread.kind);
     }
 }
 
@@ -2930,7 +2939,12 @@ impl PartWorkspace {
             || self.wraps_coil(&cx.read());
         if first_pick {
             if let ModelingOperation::Thread(thread) = &mut operation {
-                fit_thread(&built, thread, self.dialog.thread_by_hand);
+                fit_thread(
+                    &built,
+                    thread,
+                    self.thread_by_hand(&cx.read()),
+                    &cx.shared.last_sizes,
+                );
             } else {
                 Self::size_to_first_pick(&cx.read(), &built, &mut operation);
             }
@@ -2968,7 +2982,7 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Thread(thread) => {
-                fit_thread(model, thread, ByHand::default());
+                fit_thread(model, thread, ByHand::default(), &cx.shared.last_sizes);
             }
             ModelingOperation::Extrude(e) => {
                 let sketch = Self::step(cx, e.sketch_id).and_then(|s| match s.operation {

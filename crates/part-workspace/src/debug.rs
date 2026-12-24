@@ -21,6 +21,7 @@ use modeling_module::operation::{
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
+    thread_step::ThreadKind,
     ModelingOperation,
 };
 use modeling_module::session_data::SketchTool;
@@ -951,6 +952,11 @@ impl PartWorkspace {
             "tsize" => Message::Draft(DraftMessage::Thread(ThreadEdit::Size(match arg {
                 "custom" => None,
                 _ => Some(metric_size(arg)?),
+            }))),
+            "tkind" => Message::Draft(DraftMessage::Thread(ThreadEdit::Kind(match arg {
+                "screw" => ThreadKind::Screw,
+                "jarlid" => ThreadKind::JarLid,
+                _ => return None,
             }))),
             "tlength" => Message::Draft(DraftMessage::Thread(ThreadEdit::WholeFace(match arg {
                 "whole" => true,

@@ -24,7 +24,7 @@ use modeling_module::operation::{
     revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
     sweep::{SweepGuide, SweepOrientation},
-    thread_step::ThreadStep,
+    thread_step::{ThreadKind, ThreadStep},
     ModelingOperation,
 };
 use modeling_module::persistent_data::ModelingTransaction;
@@ -644,9 +644,11 @@ impl PartWorkspace {
         let expression = Self::typed_expression(&cx.read(), &text);
         self.numbers.insert(number, text);
         self.numbers_edited = true;
+        let mut by_hand = self.thread_by_hand(&cx.read());
         match number {
-            Number::Diameter | Number::Pitch => self.dialog.thread_by_hand.size = true,
-            Number::ThreadLength => self.dialog.thread_by_hand.length = true,
+            Number::Diameter | Number::Pitch => by_hand.size = true,
+            Number::ThreadLength => by_hand.length = true,
+            Number::Play => by_hand.play = true,
             _ => {}
         }
         let held = Self::preview_held(&cx.read());
@@ -664,6 +666,7 @@ impl PartWorkspace {
         }
         let Some(value) = parsed else {
             self.put_back_typed_number(cx, number);
+            self.choose_by_hand(cx, by_hand);
             return;
         };
         self.set_step_number(cx, batch, number, value);
@@ -673,6 +676,7 @@ impl PartWorkspace {
         if let Some(step_id) = Self::draft(&cx.read()).map(|d| d.item.id) {
             self.type_draft_expression(cx, Some(batch), step_id, Input::Number(number), expression);
         }
+        self.choose_by_hand(cx, by_hand);
     }
 
     /// Writes `value` into the draft's `number`, one undo step while `batch` runs.
@@ -1068,9 +1072,8 @@ impl PartWorkspace {
             }
             let step = Self::step(cx, id)?;
             let subtractive = match &step.operation {
-                ModelingOperation::Hole(_)
-                | ModelingOperation::Shell(_)
-                | ModelingOperation::Thread(_) => true,
+                ModelingOperation::Hole(_) | ModelingOperation::Shell(_) => true,
+                ModelingOperation::Thread(thread) => thread.kind == ThreadKind::Screw,
                 ModelingOperation::Sketch(_) | ModelingOperation::Datum(_) => return None,
                 operation => operation.mode() == Some(ExtrudeMode::Subtract),
             };
