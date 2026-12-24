@@ -9,8 +9,8 @@ pub const HEIGHT: u32 = 80;
 /// Samples per pixel along each axis, averaged down for smooth edges.
 const SUPERSAMPLE: u32 = 2;
 
-/// Shading color of lit faces, the blue grey of the viewport.
-const BASE: [f32; 3] = [168.0, 176.0, 214.0];
+/// The color of a lit face without a material, the blue grey of the viewport.
+pub const BASE: [f32; 3] = [168.0, 176.0, 214.0];
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -37,7 +37,18 @@ fn normalize(a: [f64; 3]) -> [f64; 3] {
     }
 }
 
-/// Renders the Z-up triangles `indices` of `positions` fitted into transparent RGBA pixels.
+/// The color of a lit face whose material has the sRGB color `srgb`, light enough on a near black
+/// one to tell its faces apart, like in the viewport.
+#[must_use]
+pub fn material_base(srgb: [u8; 3]) -> [f32; 3] {
+    let shown = srgb.map(|c| f32::from(c) / 255.0);
+    let brightness = shown[0].mul_add(0.2126, shown[1].mul_add(0.7152, shown[2] * 0.0722));
+    let lift = brightness.hypot(0.25) - brightness;
+    shown.map(|c| ((c + lift) * 255.0).min(255.0))
+}
+
+/// Renders the Z-up triangles `indices` of `positions` fitted into transparent RGBA pixels, the
+/// n-th triangle in the color `base(n)` where the light falls straight on it.
 #[must_use]
 #[allow(
     clippy::cast_possible_truncation,
@@ -45,7 +56,13 @@ fn normalize(a: [f64; 3]) -> [f64; 3] {
     clippy::cast_precision_loss,
     reason = "pixel coordinates and color channels are small, clamped numbers"
 )]
-pub fn render(positions: &[[f64; 3]], indices: &[usize], width: u32, height: u32) -> Vec<u8> {
+pub fn render(
+    positions: &[[f64; 3]],
+    indices: &[usize],
+    base: impl Fn(usize) -> [f32; 3],
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
     let (sw, sh) = (width * SUPERSAMPLE, height * SUPERSAMPLE);
     let eye = normalize([1.0, -1.0, 1.0]);
     let right = normalize(cross([0.0, 0.0, 1.0], eye));
@@ -75,7 +92,7 @@ pub fn render(positions: &[[f64; 3]], indices: &[usize], width: u32, height: u32
         ]
     };
     let mut depth = vec![f64::MIN; (sw * sh) as usize];
-    for triangle in indices.as_chunks::<3>().0 {
+    for (n, triangle) in indices.as_chunks::<3>().0.iter().enumerate() {
         let (Some(va), Some(vb), Some(vc)) = (
             positions.get(triangle[0]),
             positions.get(triangle[1]),
@@ -85,7 +102,8 @@ pub fn render(positions: &[[f64; 3]], indices: &[usize], width: u32, height: u32
         };
         let normal = normalize(cross(sub(*vb, *va), sub(*vc, *va)));
         let shade = dot(normal, light).abs().mul_add(0.6, 0.4) as f32;
-        let color = [BASE[0] * shade, BASE[1] * shade, BASE[2] * shade, 255.0];
+        let base = base(n);
+        let color = [base[0] * shade, base[1] * shade, base[2] * shade, 255.0];
         let [p0, p1, p2] = [
             to_screen(projected[triangle[0]]),
             to_screen(projected[triangle[1]]),
