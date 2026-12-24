@@ -2206,6 +2206,16 @@ outside the walk hands the writing ones shapes no other thread holds yet,
 except that `Compound::add` sets the same flag on shared ones. The code states the rule
 at `unsafe impl Sync for Shape` (`crates/occara/src/shape.rs`).
 
+A `fillet`, `chamfer` or `shell` that fails has written into the shape too,
+which can decide whether the next one builds. So the walk takes the body's
+`Shape::state` before it tries one, and `ShapeState::restore` puts back the
+tolerances, flags, points and curves once it failed and after each build
+that only looks for the reason (`walk/edge_feature.rs`, `walk/shell.rs`).
+The retry of a step runs on the body as the first try left it, since saved
+steps built that way. The state leaves the surfaces out: a Fillet or
+Chamfer beside a loft's side can raise that surface's degree, which keeps
+its form.
+
 **Ending the process.** No thread may run in the kernel while the process
 ends through `exit`, which a return from `main` calls too: it destroys the
 kernel's type descriptors and thread pool, and a build that still uses them

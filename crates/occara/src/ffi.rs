@@ -268,6 +268,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type FaceVolumes;
         #[namespace = "occara::shape"]
+        type ShapeState;
+        #[namespace = "occara::shape"]
         type MappedMesh;
         #[namespace = "occara::shape"]
         type HiddenLines;
@@ -584,6 +586,10 @@ pub mod ffi {
         fn Shape_clone(shape: &Shape) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn Shape_deep_copy(shape: &Shape) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
+        fn Shape_state(shape: &Shape) -> UniquePtr<ShapeState>;
+        #[namespace = "occara::shape"]
+        fn ShapeState_restore(state: &ShapeState);
         #[namespace = "occara::shape"]
         fn Shape_write_binary(shape: &Shape) -> Result<Vec<u8>>;
         #[namespace = "occara::shape"]

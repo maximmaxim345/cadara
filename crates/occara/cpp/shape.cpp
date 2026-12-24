@@ -321,6 +321,61 @@ Shape Shape::deep_copy() const {
   return built_shape(copy);
 }
 
+ShapeState ShapeState::create(const Shape &shape) {
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> subshapes;
+  TopExp::MapShapes(shape.shape, subshapes, false, false);
+  ShapeState state;
+  for (const TopoDS_Shape &sub : subshapes) {
+    if (Handle(BRep_TVertex) vertex = Handle(BRep_TVertex)::DownCast(sub.TShape());
+        !vertex.IsNull()) {
+      std::vector<double> parameters;
+      for (const auto &point : vertex->Points()) {
+        parameters.push_back(point->Parameter());
+      }
+      state.vertices.push_back({vertex, vertex->Pnt(), vertex->Tolerance(),
+                                vertex->Points(), std::move(parameters)});
+    } else if (Handle(BRep_TEdge) edge = Handle(BRep_TEdge)::DownCast(sub.TShape());
+               !edge.IsNull()) {
+      // The kernel changes a curve's range and continuity in place, so the list holds copies.
+      NCollection_List<Handle(BRep_CurveRepresentation)> curves;
+      for (const auto &curve : edge->Curves()) {
+        curves.Append(curve->Copy());
+      }
+      state.edges.push_back({edge, edge->Tolerance(), edge->SameParameter(),
+                             edge->SameRange(), curves});
+    } else if (Handle(BRep_TFace) face = Handle(BRep_TFace)::DownCast(sub.TShape());
+               !face.IsNull()) {
+      state.faces.push_back({face, face->Tolerance()});
+    }
+  }
+  return state;
+}
+
+void ShapeState::restore() const {
+  for (const VertexState &saved : vertices) {
+    saved.vertex->Pnt(saved.point);
+    saved.vertex->Tolerance(saved.tolerance);
+    saved.vertex->ChangePoints() = saved.points;
+    std::size_t index = 0;
+    for (const auto &point : saved.points) {
+      point->Parameter(saved.parameters[index++]);
+    }
+  }
+  for (const EdgeState &saved : edges) {
+    saved.edge->Tolerance(saved.tolerance);
+    saved.edge->SameParameter(saved.same_parameter);
+    saved.edge->SameRange(saved.same_range);
+    auto &curves = saved.edge->ChangeCurves();
+    curves.Clear();
+    for (const auto &curve : saved.curves) {
+      curves.Append(curve->Copy());
+    }
+  }
+  for (const FaceState &saved : faces) {
+    saved.face->Tolerance(saved.tolerance);
+  }
+}
+
 FilletBuilder Shape::fillet() const {
   return FilletBuilder{BRepFilletAPI_MakeFillet(shape)};
 }

@@ -162,6 +162,7 @@ impl EdgeFeature {
         }
     }
 
+    /// Whether the feature builds on `edges`, leaving `body` as it was.
     fn builds(self, body: &Shape, edges: &[&Edge]) -> bool {
         builds(body, &[(self, edges.to_vec())])
     }
@@ -187,12 +188,16 @@ pub(super) fn builder(body: &Shape, parts: &[Part<'_>]) -> Option<EdgeBuilder> {
     Some(builder)
 }
 
+/// Whether `parts` build together, leaving `body` as it was.
 pub(super) fn builds(body: &Shape, parts: &[Part<'_>]) -> bool {
-    builder(body, parts).is_some_and(|mut builder| {
+    let untouched = body.state();
+    let builds = builder(body, parts).is_some_and(|mut builder| {
         let edges: Vec<&Edge> = parts.iter().flat_map(|(_, e)| e.iter().copied()).collect();
         let touched = touched_edge(body, &edges, &[], &builder.contours());
         (touched.is_none() || !body.is_valid()) && builder.build(body).is_some()
-    })
+    });
+    untouched.restore();
+    builds
 }
 
 /// Whether every face of `result` that is not a face of `body` meshes as the view meshes it.
@@ -515,13 +520,17 @@ impl WalkState<'_> {
     }
 
     /// Builds the feature on the edges of `sets`, at least one, and names the faces and boundary edges it creates.
+    #[allow(clippy::too_many_lines)]
     pub(super) fn apply_edge_feature(&mut self, step: Uuid, sets: &[EdgeSet]) {
         let feature = sets[0].feature;
         let chosen: Vec<Edge> = sets.iter().flat_map(|s| s.edges.clone()).collect();
         let edges: Vec<&Edge> = chosen.iter().collect();
+        // The kernel writes tolerances and curves into the body also when it fails.
+        let untouched = self.body.state();
         let parts: Vec<Part<'_>> = sets.iter().map(EdgeSet::part).collect();
         let kernel_error = plain_error(sets);
         let Some(mut builder) = builder(&self.body, &parts) else {
+            untouched.restore();
             self.fail(step, kernel_error);
             return;
         };
@@ -534,38 +543,42 @@ impl WalkState<'_> {
         }
         let mut built = builder.build(&self.body);
         if built.is_none() {
-            if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
-                self.fail(step, feature.smooth_edge_error());
-                return;
-            }
-            // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
-            if self.handle_drag {
-                self.fail(step, kernel_error);
-                return;
-            }
             let started = self.sources.now();
+            let smooth = chosen.iter().all(|e| self.body.is_smooth_edge(e));
+            // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
+            let explained = !smooth && !self.handle_drag;
             let contours = builder.contours();
-            if let Some(retry) = from_other_starts(&self.body, &parts, &contours) {
+            let retry = explained
+                .then(|| from_other_starts(&self.body, &parts, &contours))
+                .flatten();
+            if let Some(retry) = retry {
                 builder = retry;
                 built = builder.build(&self.body);
             }
             if built.is_none() {
-                let error = self.explain(started, |body, time_left| match sets {
-                    [set] => in_set(
-                        set.place,
-                        edge_feature_error(
-                            body,
-                            &edges,
-                            &[],
-                            &set.picks,
-                            &contours,
-                            &builder,
-                            feature,
-                            time_left,
+                untouched.restore();
+                let error = if smooth {
+                    feature.smooth_edge_error()
+                } else if explained {
+                    self.explain(started, |body, time_left| match sets {
+                        [set] => in_set(
+                            set.place,
+                            edge_feature_error(
+                                body,
+                                &edges,
+                                &[],
+                                &set.picks,
+                                &contours,
+                                &builder,
+                                feature,
+                                time_left,
+                            ),
                         ),
-                    ),
-                    _ => sets_error(body, sets, &contours, &builder, time_left),
-                });
+                        _ => sets_error(body, sets, &contours, &builder, time_left),
+                    })
+                } else {
+                    kernel_error
+                };
                 self.fail(step, error);
                 return;
             }
@@ -1080,7 +1093,10 @@ pub(super) fn failed_corner(
                     probe.add(feature.size(), edge).ok()?;
                 }
             }
-            if probe.build().is_ok() {
+            let untouched = body.state();
+            let builds = probe.build().is_ok();
+            untouched.restore();
+            if builds {
                 return None;
             }
             probe.faulty_vertices()

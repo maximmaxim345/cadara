@@ -15,6 +15,10 @@
 #include "BRepPrimAPI_MakeRevol.hxx"
 #include "BRepTools_History.hxx"
 #include "BRep_CurveRepresentation.hxx"
+#include "BRep_PointRepresentation.hxx"
+#include "BRep_TEdge.hxx"
+#include "BRep_TFace.hxx"
+#include "BRep_TVertex.hxx"
 #include "BRep_Tool.hxx"
 #include "IMeshData_Status.hxx"
 #include "IMeshTools_Parameters.hxx"
@@ -448,6 +452,34 @@ struct SameDomainUnion {
   ShapeList modified(const Shape &sub) const;
   ShapeList generated(const Shape &sub) const;
   bool is_deleted(const Shape &sub) const;
+};
+
+// The tolerances, flags, points and curves of the vertices, edges and faces of a shape.
+struct ShapeState {
+  struct VertexState {
+    Handle(BRep_TVertex) vertex;
+    gp_Pnt point;
+    double tolerance;
+    NCollection_List<Handle(BRep_PointRepresentation)> points;
+    std::vector<double> parameters;
+  };
+  struct EdgeState {
+    Handle(BRep_TEdge) edge;
+    double tolerance;
+    bool same_parameter;
+    bool same_range;
+    NCollection_List<Handle(BRep_CurveRepresentation)> curves;
+  };
+  struct FaceState {
+    Handle(BRep_TFace) face;
+    double tolerance;
+  };
+  std::vector<VertexState> vertices;
+  std::vector<EdgeState> edges;
+  std::vector<FaceState> faces;
+
+  static ShapeState create(const Shape &shape);
+  void restore() const;
 };
 
 // Throws StdFail_NotDone naming the algorithm and the errors it reported.
