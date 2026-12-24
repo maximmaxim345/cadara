@@ -210,9 +210,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A saved step whose result was right builds as before. One whose result
   was wrong builds the new one or fails.
 - An Add that reaches two bodies touching each other, and a Coil, have
-  their own checks and don't move. Combine has none of this: a Join of
-  bodies that touch only along a line keeps what the kernel makes of it,
-  right or wrong.
+  their own checks and don't move. A Combine that joins bodies moves its
+  tools the same way (`combine.md`).
 
 ## Bodies that overlap or touch each other
 

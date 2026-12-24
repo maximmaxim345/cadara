@@ -661,6 +661,8 @@ pub enum CombineError {
     NothingLeft,
     #[error("The bodies could not be combined. Try a slightly different size or position.")]
     Boolean,
+    #[error("The bodies can't be joined where they touch only along a line. Move one into the other or away from it.")]
+    LineContact,
     #[error(
         "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
     )]

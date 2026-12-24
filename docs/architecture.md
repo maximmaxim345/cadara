@@ -668,7 +668,8 @@ sweep. A tool that touches one body only along a line of a round face, which
 the kernel often gets wrong, goes through `src/walk/line_contact.rs`. It judges
 the fuse the same way, looks for crossings near the tool and, on a bad result,
 fuses the tool again a tiny step off the line, unless that would open a flat
-contact. A Pattern copies what its features changed. For touching
+contact. The Join of a Combine does the same through `src/walk/join.rs`, tool by
+tool when it has several. A Pattern copies what its features changed. For touching
 bodies `touching::changes` can't trust a plain cut, which can put the wall or a
 whole body into both sides. It drops the pieces that lie inside the other
 state, found by points inside each piece, and what is left has to explain how

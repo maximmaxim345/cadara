@@ -6,6 +6,7 @@
 mod common;
 
 use common::{add, rect_sketch};
+use modeling_module::operation::combine::{Combine, CombineMode};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
@@ -16,7 +17,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
-use modeling_module::step_error::{ProfileError, WalkError};
+use modeling_module::step_error::{CombineError, ProfileError, WalkError};
 use occara::shape::Shape;
 use std::f64::consts::{FRAC_PI_2, PI};
 use uuid::Uuid;
@@ -85,8 +86,13 @@ fn necked(x: (f64, f64)) -> PersistentData {
 
 /// Adds a quarter ring of radius 17 from a circle of radius 4 around the rim at `x` down into the block.
 fn add_hook(pd: &mut PersistentData, x: f64) {
-    let mut sketch = circle(offset(Plane::YZ, x), 500, (0.0, RIM), 4.0);
-    let axis_height = RIM - 17.0;
+    add_hook_at(pd, x, RIM);
+}
+
+/// The same with the circle at `height`.
+fn add_hook_at(pd: &mut PersistentData, x: f64, height: f64) {
+    let mut sketch = circle(offset(Plane::YZ, x), 500, (0.0, height), 4.0);
+    let axis_height = height - 17.0;
     for (n, y) in [(510, -10.0), (511, 10.0)] {
         let pos = Point2D::new(y, axis_height);
         let point = SketchPoint { pos, fixed: false };
@@ -343,4 +349,148 @@ fn a_handle_that_starts_inside_the_neck_is_joined() {
     assert_eq!(built.bodies.len(), 1);
     assert!(warnings(&built).is_empty(), "{:?}", built.warnings);
     assert!(!built.shape.self_intersects());
+}
+
+const COMBINE_WARNING: &str =
+    "The bodies touch only along a line, so they aren't joined there. Move one into the other.";
+
+/// `added` with the steps from number 5 on making bodies of their own, and those bodies.
+fn apart(added: &PersistentData) -> (PersistentData, BuiltModel) {
+    let mut pd = PersistentData::default();
+    for step in added.steps() {
+        let mut operation = step.operation.clone();
+        if step.id.as_u128() >= 5 {
+            match &mut operation {
+                ModelingOperation::Extrude(e) => e.picked_mode = Some(ExtrudeMode::NewBody),
+                ModelingOperation::Revolve(r) => r.mode = ExtrudeMode::NewBody,
+                _ => {}
+            }
+        }
+        add(&mut pd, step.id.as_u128(), operation);
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    (pd, built)
+}
+
+/// What a Combine makes of `added`, its handles bodies of their own joined to the block in the `picked` order.
+fn joined(added: &PersistentData, keep_tools: bool, picked: &[usize]) -> BuiltModel {
+    joined_to(0, added, keep_tools, picked)
+}
+
+/// The same with the body number `target` as the target.
+fn joined_to(
+    target: usize,
+    added: &PersistentData,
+    keep_tools: bool,
+    picked: &[usize],
+) -> BuiltModel {
+    let (mut pd, built) = apart(added);
+    let body = |i: usize| built.bodies[i].id.clone();
+    let combine = Combine {
+        target: Some(body(target)),
+        tools: picked.iter().map(|i| body(*i)).collect(),
+        mode: CombineMode::Join,
+        keep_tools,
+    };
+    add(&mut pd, 50, ModelingOperation::Combine(combine));
+    pd.build()
+}
+
+/// Adds a handle that starts on the rim at `distance` along the normal of `plane`.
+fn add_handle(pd: &mut PersistentData, base: u128, plane: Plane, distance: f64) {
+    let end = circle(offset(plane, distance), 500, (0.0, RIM), 4.0);
+    extrude(pd, base, end, 30.0 * distance.signum());
+}
+
+const HANDLE: f64 = PI * 16.0 * 30.0;
+
+#[test]
+fn a_combine_leaves_a_straight_handle_on_the_rim_its_own_part() {
+    for (plane, distance) in [(Plane::YZ, -NECK), (Plane::XZ, NECK)] {
+        let mut pd = necked((-40.0, 40.0));
+        add_handle(&mut pd, 5, plane, distance);
+        for keep_tools in [false, true] {
+            let built = joined(&pd, keep_tools, &[1]);
+            assert_sound(&built, 2, BODY + HANDLE);
+            assert_eq!(
+                warnings(&built),
+                [COMBINE_WARNING],
+                "keeps tools: {keep_tools}"
+            );
+        }
+    }
+}
+
+/// The kernel joins the hook right into the block, but not the block into the hook.
+#[test]
+fn a_combine_joins_a_hook_and_the_block_either_way() {
+    for side in [-NECK, NECK, NECK - 1e-7] {
+        let mut pd = necked((-40.0, 40.0));
+        add_hook(&mut pd, side);
+        for (target, tool) in [(0, 1), (1, 0)] {
+            let built = joined_to(target, &pd, false, &[tool]);
+            assert_sound(&built, 1, BODY + hook_volume());
+            for sub in built.shape.faces().map(|face| Shape::from_face(&face)) {
+                assert!(built.names.name_of(&sub).is_some(), "every face is named");
+            }
+        }
+        assert!(warnings(&joined(&pd, false, &[1])).is_empty());
+        let kept = joined(&pd, true, &[1]);
+        let hook = PI * 16.0 * 17.0 * FRAC_PI_2;
+        assert_sound(&kept, 2, BODY + hook_volume() + hook);
+    }
+}
+
+#[test]
+fn a_combine_takes_tools_on_the_rim_in_any_order() {
+    let mut pd = necked((-40.0, 40.0));
+    add_hook(&mut pd, -NECK);
+    add_handle(&mut pd, 7, Plane::XZ, NECK);
+    let volume = BODY + hook_volume() + HANDLE;
+    let faces = |built: &BuiltModel| {
+        let mut names: Vec<_> = (built.shape.faces())
+            .map(|face| built.names.name_of(&Shape::from_face(&face)).cloned())
+            .collect();
+        names.sort();
+        names
+    };
+    let [one, other] = [[1, 2], [2, 1]].map(|picked| joined(&pd, false, &picked));
+    for built in [&one, &other] {
+        assert_sound(built, 2, volume);
+        assert_eq!(warnings(built), [COMBINE_WARNING]);
+    }
+    assert_eq!(faces(&one), faces(&other));
+}
+
+#[test]
+fn a_combine_that_stays_wrong_after_the_step_is_refused() {
+    let mut pd = necked((-40.0, 40.0));
+    add_hook_at(&mut pd, NECK - 1e-6, RIM - 4.0);
+    let (_, before) = apart(&pd);
+    let built = joined(&pd, false, &[1]);
+    let [error] = built.errors.as_slice() else {
+        panic!("one step fails: {:?}", built.errors);
+    };
+    assert_eq!(error.error, WalkError::Combine(CombineError::LineContact));
+    assert!(warnings(&built).is_empty(), "{:?}", built.warnings);
+    assert_eq!(built.bodies.len(), 2);
+    assert!((volume(&built) - volume(&before)).abs() < 1e-6);
+}
+
+/// Where the kernel's own result is right it stays, touching along a line or not.
+#[test]
+fn a_combine_the_kernel_joins_right_says_nothing() {
+    let mut plate = necked((-NECK, 40.0));
+    let face = rect_sketch(offset(Plane::YZ, -NECK), 500, (-6.0, 60.0), (6.0, 100.0));
+    extrude(&mut plate, 5, face, -10.0);
+    let mut inside = necked((-40.0, 40.0));
+    add_handle(&mut inside, 5, Plane::YZ, -10.0);
+    for pd in [plate, inside] {
+        let built = joined(&pd, false, &[1]);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(warnings(&built).is_empty(), "{:?}", built.warnings);
+        assert_eq!(built.bodies.len(), 1);
+        assert!(built.shape.is_valid() && !built.shape.self_intersects());
+    }
 }

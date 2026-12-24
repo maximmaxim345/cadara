@@ -31,6 +31,7 @@ mod hole;
 mod overlaps;
 pub use drill::edge_line;
 mod import;
+mod join;
 mod line_contact;
 mod loft;
 mod move_body;

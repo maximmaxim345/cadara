@@ -110,6 +110,16 @@ impl Expected {
         })
     }
 
+    /// As much as the `made` solids have, which another boolean of the `reached` ones gave.
+    pub(super) fn like(made: &[Shape], reached: &[Shape]) -> Option<Self> {
+        let whole = volumes(reached)?;
+        Some(Self {
+            volume: volumes(made)?.iter().sum(),
+            whole: whole.iter().sum(),
+            least: whole.into_iter().fold(f64::INFINITY, f64::min),
+        })
+    }
+
     /// What is left of the `reached` solids, each counted on its own, with the `tools` cut out.
     pub(super) fn after_cut(reached: &[Shape], tools: &[Shape]) -> Option<Self> {
         let bodies = copies(reached)?;

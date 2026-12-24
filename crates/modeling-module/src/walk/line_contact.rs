@@ -1,4 +1,4 @@
-//! Tools that touch the body only along a line, as the flat end of a handle touches a round neck.
+//! Tools that touch a body only along a line, as the flat end of a handle touches a round neck.
 //!
 //! Where such a tool also reaches past the rim of the neck, the kernel's fuse can turn the model inside out,
 //! drop a piece of it or leave it crossing itself. A tiny step away from the line gives a sound result.
@@ -76,15 +76,12 @@ impl LineContact {
         tool: &Shape,
         fuse: impl Fn(&Shape) -> Result<Made, OperationError>,
     ) -> Result<(Made, Option<(ShapeOperation, Shape)>), FuseError> {
-        // A body that crossed itself there before, as a fillet through a thin wall leaves it, can be added to.
-        let crosses = |made: &Made, tool: &Shape| {
-            crosses_near(&changed_solids(&made.body, judge.untouched), tool)
-                && !crosses_near(judge.reached, tool)
-        };
         // The volume may hide a lost tool that is small against the rounding of the body.
         let complete = |made: &Made| judge.complete(&made.body);
         let first = match fuse(tool) {
-            Ok(made) if judge.sound(&made.body) != Some(false) && !crosses(&made, tool) => {
+            Ok(made)
+                if judge.sound(&made.body) != Some(false) && !crosses(judge, &made.body, tool) =>
+            {
                 if complete(&made) {
                     return Ok((made, None));
                 }
@@ -99,7 +96,8 @@ impl LineContact {
             let op = tool.transform_op(&step);
             let aside = op.shape().ok()?;
             let made = fuse(&aside).ok()?;
-            let sound = judge.sound(&made.body) == Some(true) && !crosses(&made, &aside);
+            let sound =
+                judge.sound(&made.body) == Some(true) && !crosses(judge, &made.body, &aside);
             sound.then_some((made, (op, aside)))
         });
         match (first, aside) {
@@ -109,6 +107,12 @@ impl LineContact {
             (None, None) => Err(FuseError::LineContact),
         }
     }
+}
+
+/// Whether a solid of `body` crosses itself near `tool`, where none of those `judge` knows did.
+pub(super) fn crosses(judge: &Judge<'_>, body: &Shape, tool: &Shape) -> bool {
+    // A body that crossed itself there before, as a fillet through a thin wall leaves it, can be added to.
+    crosses_near(&changed_solids(body, judge.untouched), tool) && !crosses_near(judge.reached, tool)
 }
 
 /// The step at least [`STEP`] away from every line along the mean of their normals, up to twice as long.
