@@ -246,6 +246,8 @@ pub struct ViewState {
     pub framed_zoom: Option<f32>,
     /// The active sketch waits for the free part of the view to look onto its plane.
     pub sketch_view_pending: bool,
+    /// The scene after a sketch waits to be framed for the model with that sketch.
+    pub sketch_fit_pending: bool,
     /// The face or edge picked last, where the selection's handle sits.
     pub last_pick: Option<TopoName>,
     /// The view cube face, edge or corner under the cursor.
@@ -1026,10 +1028,14 @@ impl ModelingViewportState {
 
     /// Returns to the default view direction and frames the scene.
     pub fn fit_default_view(&mut self) {
+        self.default_direction();
+        self.fit_all();
+    }
+
+    fn default_direction(&mut self) {
         let view = &mut *self.view;
         view.camera.default_perspective();
         view.camera.set_orthographic(view.orthographic);
-        self.fit_all();
     }
 
     /// The camera to save for the user, in sketch mode the view from before the sketch.
@@ -1243,21 +1249,25 @@ impl ModelingViewportState {
 
     /// Keeps the view on screen to show again when the sketch ends.
     pub fn enter_sketch(&mut self) {
+        self.view.sketch_fit_pending = false;
         self.view.view_before_sketch =
             Some((self.saved_view(), self.view.camera.is_orthographic()));
     }
 
     /// Turns back to the view from before the sketch, framing the scene, or to the default view.
     pub fn leave_sketch(&mut self) {
+        self.turn_back();
+        self.fit_all();
+    }
+
+    /// Shows the view from before the sketch, or the default one, without framing the scene.
+    pub(super) fn turn_back(&mut self) {
         match self.view.view_before_sketch.take() {
-            Some((view, orthographic)) => {
-                self.show_view(&SavedView {
-                    orthographic,
-                    ..view
-                });
-                self.fit_all();
-            }
-            None => self.fit_default_view(),
+            Some((view, orthographic)) => self.show_view(&SavedView {
+                orthographic,
+                ..view
+            }),
+            None => self.default_direction(),
         }
     }
 

@@ -1,6 +1,8 @@
 //! A build slower than a frame keeps the mesh the view shows until it lands.
 
 use computegraph::{ComputationCache, ComputationContext, ComputationOptions, ComputeGraph};
+use iced::widget::shader::Program;
+use iced::{mouse, Point, Rectangle};
 use materials::{Choice, MaterialDraft, Previewed};
 use model_cache::{Background, ModelCache};
 use model_mesh::mesh_cache::SharedModel;
@@ -10,12 +12,14 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, SetBodyMaterial};
+use modeling_module::session_data::SessionChange;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::scene_nodes::{
     rich_mesh, MaterialPreview, MeshingNode, ModelNode, RichMesh, SceneGeometry, SceneGeometryNode,
     SceneMaterials, SceneMaterialsNode,
 };
-use modeling_workspace::viewport::SharedCache;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView, TrackedProjectView};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -99,6 +103,14 @@ impl Part {
             }),
             &mut cb,
         );
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    fn session(&mut self, change: SessionChange) {
+        let view = self.view();
+        let part = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
+        let mut cb = ChangeBuilder::from(&part);
+        part.apply_session(change, &mut cb);
         self.project.apply_changes(cb, &self.reg).unwrap();
     }
 
@@ -390,4 +402,100 @@ fn a_previewed_material_draws_on_the_model_it_was_made_for_alone() {
     let stored = SceneMaterials(vec![None, None].into());
     let drawn = stored.previewing(Some(&preview), &mesh_of(&rebuilt));
     assert_eq!(drawn, &stored.0);
+}
+
+const WINDOW: Rectangle = Rectangle {
+    x: 0.0,
+    y: 0.0,
+    width: 1200.0,
+    height: 800.0,
+};
+
+fn feed(viewport: &viewport::Viewport, event: &iced::Event) {
+    let cursor = mouse::Cursor::Available(Point::new(600.0, 400.0));
+    let _ = viewport.program(()).update(&mut (), event, WINDOW, cursor);
+}
+
+/// Draws a few seconds of frames, so a moving camera arrives.
+fn redraw(viewport: &viewport::Viewport) {
+    let start = iced::time::Instant::now();
+    for second in 0..4 {
+        let at = start + std::time::Duration::from_secs(second);
+        feed(
+            viewport,
+            &iced::Event::Window(iced::window::Event::RedrawRequested(at)),
+        );
+    }
+}
+
+/// Whether the camera shows the point (`x`, 0, 0).
+fn shows(viewport: &viewport::Viewport, x: f64) -> bool {
+    let state: Arc<ModelingViewportState> = viewport.state.plugin_state().expect("the view drew");
+    assert!(state.view.view_animation.is_none(), "the camera arrived");
+    state
+        .view
+        .camera
+        .world_to_screen([x, 0.0, 0.0], WINDOW)
+        .is_some_and(|at| WINDOW.contains(at))
+}
+
+/// The view of a part whose new sketch 200 mm beside its cube was just finished, with the build
+/// of that sketch waiting in the queue.
+fn finished_a_far_sketch() -> (Part, viewport::Viewport, Arc<Queue>) {
+    let mut part = Part::new();
+    part.cube(0.0, 1);
+    let queue = Arc::new(Queue::default());
+    let models = Arc::new(ModelCache::in_background(modules::kinds(), queue.clone()));
+    let mut viewport = viewport::Viewport::new(part.view());
+    let plugin = ModelingViewportPlugin {
+        data_uuid: part.data,
+        cache: SharedCache(models),
+        embedding: workspace::Embedding::default(),
+    };
+    viewport
+        .pipeline
+        .add_dynamic_plugin(viewport::DynamicViewportPlugin::new(plugin.into()).unwrap())
+        .unwrap();
+    redraw(&viewport);
+    viewport
+        .state
+        .with_plugin_state_mut(ModelingViewportState::fit_all);
+    part.session(SessionChange::EnterSketch(Uuid::from_u128(1)));
+    viewport.update(part.view());
+    redraw(&viewport);
+
+    part.cube(200.0, 3);
+    part.session(SessionChange::LeaveSketch);
+    viewport.update(part.view());
+    redraw(&viewport);
+    assert!(!queue.0.lock().unwrap().is_empty(), "the sketch builds");
+    (part, viewport, queue)
+}
+
+/// Runs the builds and refreshes the view, as the app does when one lands.
+fn land(part: &Part, viewport: &mut viewport::Viewport, queue: &Queue) {
+    queue.run();
+    viewport.update(part.view());
+    redraw(viewport);
+}
+
+#[test]
+fn finishing_a_sketch_frames_it_once_its_model_lands() {
+    let (part, mut viewport, queue) = finished_a_far_sketch();
+    assert!(!shows(&viewport, 200.0), "nothing to frame yet");
+    land(&part, &mut viewport, &queue);
+    assert!(shows(&viewport, 0.0));
+    assert!(shows(&viewport, 200.0));
+}
+
+#[test]
+fn a_scroll_before_the_model_of_a_finished_sketch_lands_keeps_the_view() {
+    let (part, mut viewport, queue) = finished_a_far_sketch();
+    let delta = mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 };
+    feed(
+        &viewport,
+        &iced::Event::Mouse(mouse::Event::WheelScrolled { delta }),
+    );
+    land(&part, &mut viewport, &queue);
+    assert!(!shows(&viewport, 200.0));
 }

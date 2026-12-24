@@ -10,8 +10,8 @@ use super::{
     dimension_layout,
     gesture::{Gesture, GestureKind, PointerKind},
     navigation::{
-        end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, touch_orbit_rate,
-        update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
+        end_orbit, fit_after_sketch, fit_if_covered, fit_new_body, navigate, orbit, pan, roll,
+        touch_orbit_rate, update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
     outbox::ViewRequest,
     overlays::OverlayContent,
@@ -483,7 +483,11 @@ pub fn run(
     if state.outbox.sketch_conflicts != conflicts {
         state.outbox.sketch_conflicts = conflicts.to_vec();
     }
-    apply_session_transitions(&mut state, session, mesh, &model.0);
+    let settled = mesh
+        .model
+        .as_ref()
+        .is_none_or(|drawn| drawn == model && model.1);
+    apply_session_transitions(&mut state, session, mesh, &model.0, settled);
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
         model.0.errors.iter().any(|e| {
             session
@@ -597,13 +601,12 @@ pub fn run(
     }
     if state.tools.pick_list.is_none() {
         navigate(&mut state, &event.event);
+        fit_after_sketch(&mut state, &event.event, settled);
         // Data of other modules shows its drafts in its own session, which the application waits for.
         fit_if_covered(
             &mut state,
             &event.event,
-            mesh.model
-                .as_ref()
-                .is_none_or(|drawn| drawn == model && model.1),
+            settled,
             |step| part.is_none() || session.draft.as_ref().map(|d| d.item.id) == Some(step),
             &scene.points,
             &scene.points[scene.changed.clone()],
@@ -1407,6 +1410,7 @@ fn apply_session_transitions(
     session: &modeling_module::session_data::SessionData,
     mesh: &RichMesh,
     model: &BuiltModel,
+    settled: bool,
 ) {
     // The camera realigns whenever the edited sketch or its resolved plane
     // changes, so plane switches mid-edit keep clicks projectable.
@@ -1426,8 +1430,12 @@ fn apply_session_transitions(
         }
         state.view.last_active_sketch = session.active_sketch;
         state.view.sketch_view_pending = frame.is_some();
-        if frame.is_none() {
+        if frame.is_none() && settled {
             state.leave_sketch();
+        } else if frame.is_none() {
+            // The model on screen lacks the sketch just finished.
+            state.turn_back();
+            state.view.sketch_fit_pending = true;
         }
     } else if frame.is_some() && state.view.last_sketch_frame != frame {
         state.view.sketch_view_pending = true;
