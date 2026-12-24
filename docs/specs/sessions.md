@@ -85,7 +85,8 @@ point, which is not decided yet.
 - A session goes on by itself only for the install that started it. In a
   project folder that was copied or synced to somebody else, `Invite…`
   starts a new session. Of a project and copies of its folder on one device
-  only one is hosted, the one at the place the session was at last.
+  only one is hosted, the one at the place the session was at last. A
+  session that ended keeps no copy from hosting one.
 - A backup of a project folder holds the session as it was then. Whoever
   goes back to one from before a `Remove` or a lowered role gives that
   person their old access back, and has to take it away again.

@@ -273,6 +273,35 @@ fn a_second_window_hosts_only_after_the_first_one_closed() {
 }
 
 #[test]
+fn an_ended_session_keeps_no_copy_of_the_folder_from_hosting() {
+    let mut both = Hosted::joined("shell-ended-copy", "shared");
+    both.shell.msg("save");
+    both.shell.msg("endsession");
+    let root = both.shell.projects_dir().to_path_buf();
+    let copy = root.join("A copy");
+    std::fs::create_dir_all(&copy).unwrap();
+    for file in ["project.log", "host.state"] {
+        std::fs::copy(root.join("Workshop").join(file), copy.join(file)).unwrap();
+    }
+    both.shell.quit();
+    both.shell.restart();
+    use_service(&mut both.shell, &both.service);
+    let before = std::fs::read(copy.join("host.state")).unwrap();
+    for project in 0..2 {
+        both.shell.msg("home");
+        both.shell.msg(&format!("openproject:{project}"));
+        both.shell.msg("opendoc:0");
+        // The original knows of its ended session, which the copy only has the file of.
+        if both.shell.session_dump().is_empty() {
+            both.shell.msg("invite:Robin");
+            assert_eq!(both.shell.file_banner(), None);
+            assert_eq!(dumped(&both.shell, "hosting runs=true"), 1);
+        }
+    }
+    assert_ne!(std::fs::read(copy.join("host.state")).unwrap(), before);
+}
+
+#[test]
 fn a_copy_of_the_folder_does_not_take_the_session_over() {
     let mut both = Hosted::joined("shell-copied-folder", "shared");
     both.shell.msg("save");

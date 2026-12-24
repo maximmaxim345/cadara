@@ -232,6 +232,25 @@ fn what_arrives_as_a_session_ends_is_told_to_nobody() {
 }
 
 #[test]
+fn an_ended_session_keeps_no_other_window_from_running_it() {
+    let mut table = Table::joined("ended-lock", Access::Edit);
+    let mut robin = table.robin.another_window(None);
+    robin.restart();
+    let host = &mut table.host;
+    table.robin.lend(|_, local| host.end(local.unwrap()));
+    let mut second = robin.host_again();
+    assert!(!second.is_elsewhere());
+    second.replace_code();
+    assert!(second.runs() && !second.is_elsewhere());
+    // The first one answers nobody any more, and does not run it as well.
+    std::thread::sleep(Duration::from_millis(1100));
+    table.pump();
+    assert!(table.host.is_elsewhere() && table.host.waits());
+    table.host.replace_code();
+    assert!(!table.host.runs());
+}
+
+#[test]
 fn who_was_away_hears_later_that_the_session_ended() {
     let mut table = Table::joined("ended-away", Access::Edit);
     table.guest.disconnect();

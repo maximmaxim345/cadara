@@ -286,7 +286,7 @@ pub struct HostSession {
     connected: BTreeMap<Uuid, Option<LinkId>>,
     requests: Vec<Request>,
     services: BTreeMap<Via, ServiceState>,
-    /// Held as long as this window hosts, so no other one does.
+    /// Held as long as this window hosts one that runs, so no other one does.
     hold: Option<Hold>,
     /// What it holds.
     lock: PathBuf,
@@ -383,6 +383,7 @@ impl HostSession {
         let keep = Arc::clone(&kept);
         let store: Store = Box::new(move |session| lock(&keep).store(session));
         let (network, relay) = (device.network.clone(), device.settings.relay.clone());
+        let runs = host.runs();
         let mut session = Self {
             hosting: Hosting::new(host, network, relay, store),
             kept,
@@ -391,7 +392,7 @@ impl HostSession {
             requests: Vec::new(),
             services: BTreeMap::new(),
             elsewhere: hold.is_none().then_some(Elsewhere::Held),
-            hold,
+            hold: hold.filter(|_| runs),
             lock: place,
             looked: Instant::now(),
             since: Instant::now(),
@@ -638,6 +639,13 @@ impl HostSession {
                 Elsewhere::Outdated
             });
         }
+        // One that ended keeps nobody out, so another window may have it run again.
+        if !self.is_elsewhere() && !self.runs() && self.looked.elapsed() >= LOOK_AGAIN {
+            self.looked = Instant::now();
+            if storage::fs::store().hold(&self.lock).is_none() {
+                self.leave_to(Elsewhere::Held);
+            }
+        }
         self.is_elsewhere()
     }
 
@@ -849,9 +857,18 @@ impl HostSession {
         news
     }
 
-    /// Makes a new code in place of the one there is, and has an ended session run again.
+    /// Makes a new code in place of the one there is, and has an ended session run again unless
+    /// another window does.
     pub fn replace_code(&mut self) {
-        self.hosting.change(Host::new_code);
+        if !self.is_elsewhere() && !self.runs() {
+            self.hold = storage::fs::store().hold(&self.lock);
+            if self.hold.is_none() {
+                self.leave_to(Elsewhere::Held);
+            }
+        }
+        if !self.is_elsewhere() {
+            self.hosting.change(Host::new_code);
+        }
     }
 
     /// Ends the session for everyone, best after [`HostSession::take_rest`], and like
@@ -861,6 +878,7 @@ impl HostSession {
         self.exchange(Some(local), Reads::Nothing, &mut news);
         self.requests.clear();
         self.hosting.change(Host::end);
+        self.hold = None;
         news
     }
 

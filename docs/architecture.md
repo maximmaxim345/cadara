@@ -696,7 +696,8 @@ the file format.
   opens. Before a session ends or a guest is removed, `take_rest` reads,
   replays (`finish_arrivals`) and stores what they had already sent, so they
   hear that it is stored.
-  One window hosts a project. It has the `Hold` of the project, and
+  One window hosts a project. It has the `Hold` of the project while the
+  session runs, and
   `host.state` is written against the revision it last read or wrote, so it
   also notices another window where nothing locks. A `HostSession` without
   the session `is_elsewhere`: it closed every connection, and the app refuses
