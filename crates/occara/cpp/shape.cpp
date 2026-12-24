@@ -500,7 +500,7 @@ bool holds_triangulation(const TopoDS_Shape &shape, double deflection) {
 }
 
 // A triangulation without triangles that a mesher run at `deflection` or a coarser one keeps.
-// Its one node, a point of the face's surface, lets the binary reader read it back.
+// Its one node is a point of the face's surface.
 Handle(Poly_Triangulation) left_out(const TopoDS_Face &face, double deflection) {
   TopLoc_Location loc;
   const Handle(Geom_Surface) &surface = BRep_Tool::Surface(face, loc);

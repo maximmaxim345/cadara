@@ -479,7 +479,9 @@ The complete list found, since it is the part most likely to matter:
 - On the web: for each build request, `ProjectView::changes_since` compares
   every data and serializes every changed one whole as JSON
   (`crates/model-cache/src/remote.rs`, `crates/project/src/replica.rs`),
-  decoding the meshes the worker sends, and on Undo to an assembly whose sent
+  about 1 ms with a sketch of 500 curves, landing the reply
+  (`ModelCache::land`), about 60 ms for a plate of 1,000 faces, mostly
+  reading its shapes, and on Undo to an assembly whose sent
   mesh was dropped (section 3.13) placing the meshes of its parts again. For 50
   copies of a part of 89,000 triangles that took 0.4 to 1.1 s on the first such
   Undo and 0.1 to 0.3 s on the next ones, measured natively.
@@ -944,7 +946,11 @@ regions come from `src/profile.rs`. Specs: `docs/specs/sketch.md`,
 
 **Transfer.** `src/transfer.rs` writes built models as one kernel compound
 plus JSON, so the web worker can hand them to the page with shared
-subshapes kept shared.
+subshapes kept shared. The kernel writes and reads the triangles of a shape
+one number at a time, which took most of a transfer, so
+`Shape::write_binary` (`crates/occara/cpp/binary.cpp`) puts them behind the
+kernel's bytes as one block, with a flag in front that says whether they follow. The page needs them: without triangles the
+bounding box of a rounded body takes seconds.
 
 ### 3.4 Assembly module (`crates/assembly-module`)
 
@@ -2186,8 +2192,8 @@ publishing, copy before writing", not a lock:
   triangulation without triangles (`Shape::triangulate`), like the slivers
   where two half turns of a coil meet, since meshing it again beside its
   meshed neighbours can loop in the kernel. No mesher run at that
-  deflection or a coarser one meshes such a face again, and its one node
-  lets the worker's binary transfer read it back. Later meshing at that
+  deflection or a coarser one meshes such a face again, also after the
+  worker's transfer to the page. Later meshing at that
   deflection or a coarser one only reads,
   since `Shape::mesh_mapped` keeps a triangulation every face holds
   (`MeshCache::mesh`, whose lock serializes only itself). Thumbnails read
