@@ -1,5 +1,8 @@
 //! What the view draws of the drafts others in a live session have open, and what it leaves alone.
 
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::session::{self, AssemblySession, DraftItem};
+use assembly_module::{shared_data, AssemblyModule};
 use computegraph::{ComputationCache, ComputationContext, ComputationOptions, ComputeGraph};
 use iced::widget::shader::Program;
 use iced::{mouse, Point, Rectangle};
@@ -11,6 +14,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, Step};
+use modeling_module::placement::Placement;
 use modeling_module::session_data::{Draft, DraftOrigin};
 use modeling_module::shared_data::{OthersDraft, SharedChange};
 use modeling_module::ModelingModule;
@@ -18,6 +22,7 @@ use modeling_workspace::viewport::others_drafts::{OthersDraftsNode, OthersGhostN
 use modeling_workspace::viewport::overlays::OthersGhost;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
+use module::DataSection;
 use project::{ChangeBuilder, DataId, Project, ProjectView, TrackedProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -60,6 +65,12 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
 /// A part with a block of 60 by 60 by 10 and the sketches 3 and 4 of squares beside it, in which
 /// others have `drafts` open.
 fn part(drafts: &[(u128, ModelingOperation)]) -> (Arc<ProjectView>, DataId) {
+    let (project, id) = part_in_project(drafts);
+    let view = project.create_view(&modules::registry()).unwrap();
+    (Arc::new(view), id)
+}
+
+fn part_in_project(drafts: &[(u128, ModelingOperation)]) -> (Project, DataId) {
     let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).unwrap();
@@ -96,6 +107,42 @@ fn part(drafts: &[(u128, ModelingOperation)]) -> (Arc<ProjectView>, DataId) {
     let mut cb = ChangeBuilder::from(&view);
     step = view.open_data_by_id::<ModelingModule>(id).unwrap();
     step.apply_shared(SharedChange::ShowDrafts(shown), &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    (project, id)
+}
+
+/// An assembly with the block of [`part`] twice, the second one at x 100, which somebody else drags to x 300.
+fn assembly() -> (Arc<ProjectView>, DataId) {
+    let reg = modules::registry();
+    let (mut project, source) = part_in_project(&[]);
+    let instance = |id, x| Instance {
+        id: Uuid::from_u128(id),
+        source,
+        target: InstanceTarget::Whole,
+        name: String::new(),
+        number: 1,
+        placement: Placement {
+            translation: [x, 0.0, 0.0],
+            rotation_deg: [0.0; 3],
+        },
+        grounded: false,
+        expressions: Default::default(),
+        overrides: Default::default(),
+    };
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let mut doc = view.create_document::<AssemblyModule>(&mut cb, "/both".try_into().unwrap());
+    let id = doc.primary;
+    let mut data = doc.primary_data::<AssemblyModule>();
+    for (n, x) in [(1, 0.0), (2, 100.0)] {
+        data.apply_persistent(AssemblyTransaction::AddInstance(instance(n, x)));
+    }
+    let mut session = AssemblySession::default();
+    let dragged = DraftItem::Instance(instance(2, 300.0));
+    session.apply(session::SessionChange::Drag(vec![dragged]));
+    let draft = shared_data::OthersDraft::of(&session).unwrap();
+    let drafts = [(Uuid::from_u128(11), draft)].into();
+    data.apply_shared(shared_data::SharedChange::ShowDrafts(drafts));
     project.apply_changes(cb, &reg).unwrap();
     (Arc::new(project.create_view(&reg).unwrap()), id)
 }
@@ -172,6 +219,16 @@ fn every_draft_draws_where_it_is() {
     let sketched = drawn.filter(|edge| edge.iter().all(|p| p.x > 299.0));
     assert_eq!(sketched.count(), 4);
     assert_eq!(ghost.edges.len(), 2 * 12 + 4);
+}
+
+#[test]
+fn a_draft_in_an_assembly_draws_the_part_it_moves_where_it_goes() {
+    let ghost = ghost(assembly()).0.unwrap();
+    assert_eq!(ghost.mesh.indices.len(), 12 * 3);
+    assert_eq!(ghost.edges.len(), 12);
+    let at = |x: f32| (299.999..=360.001).contains(&x);
+    assert!(ghost.mesh.vertices.iter().all(|vertex| at(vertex.x)));
+    assert!(ghost.edges.iter().flatten().all(|point| at(point.x)));
 }
 
 #[test]
