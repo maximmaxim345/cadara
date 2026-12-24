@@ -306,6 +306,29 @@ fn what_was_drawn_offline_is_named_once_the_session_is_over() {
 }
 
 #[test]
+fn a_damaged_note_of_what_the_host_has_leaves_the_way_back() {
+    let mut table = Table::joined("damaged-told", Access::Edit);
+    table.until("all to be stored", |table| {
+        waited(table) == Waited::default()
+    });
+    table.guest.disconnect();
+    let path = storage::layout::join_state_path(&table.alex.folder);
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    // Runs of clocks out of order.
+    let session = uuid::Uuid::new_v4().to_string();
+    file["told"]["stored"] = serde_json::json!({ session: [[5, 9], [1, 2]] });
+    std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+    let resumed = GuestSession::resume(&table.alex.folder, table.alex.me.clone(), &table.alex.reg);
+    table.guest = resumed.unwrap().unwrap();
+    assert_eq!(table.guest.waited(table.alex.project()), None);
+    table.until("the guest to come back", |table| {
+        let waited = table.guest.waited(table.alex.project());
+        matches!(table.guest.stage(), Stage::In) && waited == Some(Waited::default())
+    });
+}
+
+#[test]
 fn a_known_user_comes_in_again_only_as_the_same() {
     let mut table = Table::joined("again", Access::Edit);
     let before = table.host.participants()[0].id;

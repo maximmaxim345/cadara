@@ -38,9 +38,19 @@ struct File {
     /// Why it doesn't come back any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     over: Option<Over>,
-    /// What the host said to hold of the project.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// What the host said to hold of the project. One that doesn't read counts as missing, so the
+    /// way back stays.
+    #[serde(
+        default,
+        deserialize_with = "if_it_reads",
+        skip_serializing_if = "Option::is_none"
+    )]
     told: Option<Told>,
+}
+
+fn if_it_reads<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Told>, D::Error> {
+    let told = Option::<serde_json::Value>::deserialize(from)?;
+    Ok(told.and_then(|told| serde_json::from_value(told).ok()))
 }
 
 /// Why a guest does not try again.
