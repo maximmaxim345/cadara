@@ -1,7 +1,7 @@
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint, ORIGIN,
 };
-use modeling_module::operation::sketch_solve::solve_drag;
+use modeling_module::operation::sketch_solve::{solve_curve_drag, solve_drag, DragSolver};
 use uuid::Uuid;
 
 fn id(n: u128) -> Uuid {
@@ -149,4 +149,99 @@ fn a_point_its_constraints_hold_still_is_pinned() {
         (id(32), SketchConstraint::Coincident { a: id(2), b: id(3) }),
     ];
     assert!(drag_pinned(&line_and_point(), id(2), &pinned, &[id(1)]));
+}
+
+/// A drag's tentative constraints and frozen geometry.
+type Case = (Vec<(Uuid, SketchConstraint)>, Vec<Uuid>);
+
+/// A line onto whose end a second line snapped, tangent to an arc, with a circle on the side.
+fn attached_lines_and_arc() -> Sketch {
+    let mut sketch = line_and_point();
+    sketch.points.extend([
+        point(4, 1.0, 0.5, false),
+        point(5, 1.5, 2.0, false),
+        point(6, 0.5, 1.5, false),
+        point(7, 1.7, 1.4, false),
+        point(8, -3.0, 1.0, false),
+    ]);
+    sketch.entities.extend([
+        line(12, 4, 5),
+        (
+            id(13),
+            SketchEntity::Arc {
+                center: id(6),
+                start: id(2),
+                end: id(7),
+            },
+        ),
+        (
+            id(14),
+            SketchEntity::Circle {
+                center: id(8),
+                radius: 0.7,
+            },
+        ),
+    ]);
+    sketch.constraints.extend([
+        (id(21), SketchConstraint::Coincident { a: id(4), b: id(2) }),
+        (
+            id(22),
+            SketchConstraint::Tangent {
+                a: id(11),
+                b: id(13),
+                internal: false,
+            },
+        ),
+        (
+            id(23),
+            SketchConstraint::Radius {
+                entity: id(13),
+                value: 1.2,
+            },
+        ),
+    ]);
+    sketch.automatic.push((id(21), id(4)));
+    sketch
+}
+
+#[test]
+fn moves_sharing_a_solver_land_where_fresh_solves_do() {
+    let sketch = attached_lines_and_arc();
+    let mut longer = sketch.clone();
+    longer.points[0].1.pos = Point2D::new(-1.0, 0.0);
+    let cases: Vec<Case> = vec![
+        (vec![], vec![]),
+        (vec![], vec![id(7)]),
+        (vec![], vec![id(1), id(7)]),
+        (vec![], vec![id(1)]),
+        (
+            vec![(id(31), SketchConstraint::Horizontal { line: id(11) })],
+            vec![id(1)],
+        ),
+        (
+            vec![(id(32), SketchConstraint::Coincident { a: id(2), b: id(3) })],
+            vec![id(3)],
+        ),
+    ];
+    let solver = DragSolver::default();
+    let mut solved = 0;
+    for (held, frozen) in &cases {
+        for sketch in [&sketch, &longer] {
+            for step in 0..6_i32 {
+                let along = f64::from(step) / 4.0;
+                let target = Point2D::new(1.0 + along, 0.5 - 1.6 * along);
+                let fresh = solve_drag(sketch, id(2), target, held, frozen);
+                let shared = solver.solve_drag(sketch, id(2), target, held, frozen);
+                assert_eq!(fresh, shared, "step {step}, {held:?}, {frozen:?}");
+                solved += usize::from(shared.is_some());
+                let (pulls, guides) = ([(id(8), target)], [(id(3), target)]);
+                assert_eq!(
+                    solve_curve_drag(sketch, &pulls, &guides, frozen),
+                    solver.solve_curve_drag(sketch, &pulls, &guides, frozen),
+                    "step {step}, {frozen:?}"
+                );
+            }
+        }
+    }
+    assert!(solved > 60, "only {solved} drags solved");
 }
