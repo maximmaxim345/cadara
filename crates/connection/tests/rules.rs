@@ -2,82 +2,33 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 mod common;
+#[path = "common/raw.rs"]
+mod raw;
 
 use common::table::{now, Table, ALEX, NET};
 use common::{name, network, person, Bell, Here, HERE};
-use connection::{
-    Connection, ConnectionEvent, GuestEvent, HostEvent, Ice, NotJoined, ServiceAddress,
-    ServiceState, Socket, Visiting,
-};
+use connection::{GuestEvent, HostEvent, NotJoined, ServiceAddress, ServiceState, Visiting};
 use futures_util::{SinkExt, StreamExt};
-use joining::{Guest, GuestStep, Host, Refusal, Way};
+use joining::{GuestStep, Host, Refusal, Way};
+use raw::Raw;
 use signaling::{FromService, PROTOCOL};
 use std::time::Duration;
 use sync::{Channel, Transport};
 use tokio_tungstenite::tungstenite::Message;
 
-/// A guest whose program has the connection in its own hands.
-struct Raw {
-    guest: Guest,
-    socket: Socket,
-    connection: Option<Connection>,
-}
-
-impl Raw {
-    fn new(table: &Table, service: &Here, way: Way) -> Self {
-        Self {
-            guest: Guest::new(way, person("Alex")),
-            socket: Socket::new(&table.network, &service.address()),
-            connection: None,
-        }
-    }
-
-    /// Goes on until there is nothing more to do now, and tells the steps it did.
-    fn pump(&mut self, table: &Table) -> Vec<GuestStep> {
-        let mut done = Vec::new();
-        loop {
-            let event = self.connection.as_mut().and_then(Connection::event);
-            let steps = if let Some(event) = event {
-                match event {
-                    ConnectionEvent::Described(own) => self.guest.offered(own),
-                    ConnectionEvent::Open => self.guest.connected(),
-                    ConnectionEvent::Control(message) => self.guest.control(&message),
-                    ConnectionEvent::Closed => self.guest.disconnected(),
-                }
-            } else if let Ok(Some(message)) = self.socket.receive() {
-                self.guest.service(message)
-            } else {
-                return done;
-            };
-            for step in steps {
-                match &step {
-                    GuestStep::Service(message) => self.socket.send(message.clone()),
-                    GuestStep::MakeOffer => {
-                        let offer = Connection::offer(&table.network, Ice::default());
-                        self.connection = Some(offer);
-                    }
-                    GuestStep::Connect(answer) => {
-                        self.connection.as_mut().unwrap().accept(answer.clone());
-                    }
-                    GuestStep::Control(message) => {
-                        self.connection.as_ref().unwrap().send_control(message);
-                    }
-                    _ => {}
-                }
-                done.push(step);
-            }
-        }
-    }
-}
-
 #[test]
 fn a_guest_that_sends_before_it_is_let_in_is_cut_off() {
     let service = Here::start();
     let mut table = Table::new(&service);
-    let mut guest = Raw::new(&table, &service, Way::Code(table.code()));
+    let mut guest = Raw::new(
+        &table.network,
+        &service.address(),
+        Way::Code(table.code()),
+        person("Alex"),
+    );
     let bell: &Bell = &network().1;
     let caller = bell.wait("the request", || {
-        guest.pump(&table);
+        guest.pump();
         table.host.pump(now()).iter().find_map(|event| match event {
             HostEvent::Asks { caller, .. } => Some(*caller),
             _ => None,
@@ -89,7 +40,7 @@ fn a_guest_that_sends_before_it_is_let_in_is_cut_off() {
         matches!(event, HostEvent::Withdrawn(by) if *by == caller).then_some(())
     });
     let refused = bell.wait("the end", || {
-        let steps = guest.pump(&table).into_iter();
+        let steps = guest.pump().into_iter();
         steps.rev().find_map(|step| match step {
             GuestStep::Refused(why) => Some(why),
             _ => None,
@@ -108,17 +59,17 @@ fn a_guest_that_leaves_as_it_comes_back_is_not_shown() {
     table.host_says("the guest is gone", |event| {
         matches!(event, HostEvent::Disconnected { .. }).then_some(())
     });
-    let mut guest = Raw::new(&table, &service, way);
+    let mut guest = Raw::new(&table.network, &service.address(), way, person("Alex"));
     let bell: &Bell = &network().1;
     // From here on the window of the host is busy.
     bell.wait("the answer", || {
         table.host.pump(now());
-        let steps = guest.pump(&table);
+        let steps = guest.pump();
         let answered = |step: &GuestStep| matches!(step, GuestStep::Connect(_));
         steps.iter().any(answered).then_some(())
     });
     bell.wait("that it is back", || {
-        let steps = guest.pump(&table);
+        let steps = guest.pump();
         let back = |step: &GuestStep| matches!(step, GuestStep::Control(_));
         steps.iter().any(back).then_some(())
     });
