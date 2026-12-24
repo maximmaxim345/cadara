@@ -5,7 +5,7 @@ mod common;
 
 use common::peers::depth;
 use common::{Rng, World};
-use sync::Waited;
+use sync::{Peer, Waited};
 use wasm_bindgen_test::wasm_bindgen_test;
 
 /// Alex and Robin wrote apart, and Robin's second of three changes adds a file of several pieces.
@@ -110,6 +110,25 @@ fn what_the_other_holds_aside_is_told_apart() {
     let robin = &world.devices[1];
     let waited = robin.peer.waited(robin.project()).unwrap();
     assert_eq!((waited.missing, waited.held), (vec![late], vec![held]));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn what_somebody_else_wrote_does_not_wait() {
+    let mut world = World::new(2);
+    let reg = modules::registry();
+    let cable = world.connect(0, 1);
+    world.run();
+    let told = world.devices[1].peer.told().unwrap();
+    let _ = world.devices[0].part.commit(&reg, depth(14.0));
+    world.run();
+    world.cut(cable);
+    let own = world.devices[1].part.commit(&reg, depth(16.0));
+    // As after a crash before the caller kept what the peer said last.
+    let robin = &mut world.devices[1];
+    robin.peer = Peer::new(&reg);
+    robin.peer.remember(told);
+    let waited = robin.peer.waited(robin.project()).unwrap();
+    assert_eq!(waited.missing, [own]);
 }
 
 #[wasm_bindgen_test(unsupported = test)]

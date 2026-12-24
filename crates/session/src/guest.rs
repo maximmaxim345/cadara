@@ -273,7 +273,7 @@ impl GuestSession {
         &mut self.peer
     }
 
-    /// What of `project` has not arrived at the host as far as it said, also before a restart and
+    /// What the user wrote in `project` that has not arrived at the host as far as it said, also before a restart and
     /// with what was drawn since ([`Peer::waited`]). `None` when it never said what it holds.
     #[must_use]
     pub fn waited(&self, project: &Project) -> Option<Waited> {

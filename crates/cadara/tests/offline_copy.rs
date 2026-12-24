@@ -6,7 +6,7 @@ mod session_shells;
 use cadara_lib::harness::ShellHarness;
 use project::{Access, Project};
 use session_shells::common::App;
-use session_shells::{documents, dumped, Joining};
+use session_shells::{documents, dumped, use_service, Joining};
 use std::path::Path;
 
 fn said(shell: &ShellHarness) -> String {
@@ -110,6 +110,44 @@ fn work_that_never_arrived_before_the_end_moves_into_a_copy() {
         .shell
         .personal_project_folder("Shop (offline copy 2)");
     assert!(!next.exists());
+}
+
+/// Ends the session while the shell is away and has it open the project again. Expects no copy.
+fn ends_without_a_copy(joining: &mut Joining) {
+    let host = &mut joining.host;
+    joining.robin.lend(|_, local| host.end(local.unwrap()));
+    use_service(&mut joining.shell, &joining.service);
+    joining.shell.msg("openproject:0");
+    joining.until("the end", |shell, _, _| {
+        said(shell).contains("ended the session of Shop")
+    });
+    for _ in 0..20 {
+        joining.shell.poll();
+    }
+    let shop = joining.shell.personal_project_folder("Shop");
+    assert_eq!(parts_on_disk(&shop, &joining.robin), 2);
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    assert!(!copy.exists());
+}
+
+#[test]
+fn what_the_host_drew_is_no_offline_work() {
+    let mut joining = Joining::joined("offline-host", "Shop", Access::Edit);
+    joining.shell.msg("opendoc:0");
+    joining.shell.msg("home");
+    let shop = joining.shell.personal_project_folder("Shop");
+    let way = storage::layout::join_state_path(&shop);
+    joining.until("what the host said", |_, _, _| {
+        std::fs::read_to_string(&way).is_ok_and(|file| file.contains("told"))
+    });
+    let before = std::fs::read(&way).unwrap();
+    joining.robin.draw("/Box");
+    joining.until("the box", |shell, _, _| documents(shell) == 2);
+    joining.shell.msg("save");
+    joining.shell.restart();
+    // As when the app ended before it wrote what the host said last.
+    std::fs::write(&way, before).unwrap();
+    ends_without_a_copy(&mut joining);
 }
 
 #[cfg(unix)]

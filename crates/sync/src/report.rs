@@ -25,8 +25,9 @@ pub struct Told {
 }
 
 impl Told {
-    /// The entries of `project` the peer did not say to have stored, in key order.
-    pub(crate) fn leaves(&self, project: &Project) -> Vec<LogKey> {
+    /// The entries of `project` the peer did not say to have stored, in key order, with `own_only`
+    /// those of its user alone.
+    pub(crate) fn leaves(&self, project: &Project, own_only: bool) -> Vec<LogKey> {
         let log = project.log().iter();
         let own: HashSet<SessionId> = log
             .clone()
@@ -37,7 +38,7 @@ impl Told {
             .collect();
         let mut keys: Vec<LogKey> = log
             .map(LogEntry::key)
-            .filter(|key| !self.own_only || own.contains(&key.session))
+            .filter(|key| !own_only || own.contains(&key.session))
             .filter(|key| !self.stored.contains(key))
             .collect();
         keys.sort_unstable();
@@ -45,7 +46,7 @@ impl Told {
     }
 }
 
-/// What the other peer has not said to have stored, in key order
+/// What the other peer has not said to have stored of the user's own entries, in key order
 /// ([`Peer::waited`](crate::Peer::waited)).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Waited {

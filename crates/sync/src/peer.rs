@@ -1271,7 +1271,7 @@ impl Peer {
     pub fn waiting(&self, link: LinkId, project: &Project) -> Vec<LogKey> {
         let ended = self.ended.as_ref().filter(|(ended, _)| *ended == link);
         if let (None, Some((_, told))) = (self.links.get(&link), ended) {
-            let mut keys = told.leaves(project);
+            let mut keys = told.leaves(project, told.own_only);
             keys.retain(|key| !told.refused.contains(key));
             return keys;
         }
@@ -1305,13 +1305,16 @@ impl Peer {
         self.ended = None;
     }
 
-    /// What of `project` waits, by what the peer said last ([`Peer::told`]), also of entries
-    /// written since. `None` when it never said what it holds.
+    /// What of the entries `project`'s user wrote waits, by what the peer said last
+    /// ([`Peer::told`]), also of those written since. `None` when it never said what it holds.
+    ///
+    /// Those of others came from the peer or go there from who wrote them, also where the peer
+    /// ended before it said so.
     #[must_use]
     pub fn waited(&self, project: &Project) -> Option<Waited> {
         let told = self.told()?;
         let mut waited = Waited::default();
-        for key in told.leaves(project) {
+        for key in told.leaves(project, true) {
             let kind = if told.refused.contains(&key) {
                 &mut waited.refused
             } else if told.held.contains(&key) {

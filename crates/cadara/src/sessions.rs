@@ -234,7 +234,11 @@ impl Sessions {
     /// Drops the sessions of the project at `path`, which come back when it opens again.
     pub fn leave(&mut self, path: &Path) {
         self.hosts.remove(path);
-        self.guests.remove(path);
+        let guest = self.guests.remove(path);
+        // One whose folder is gone has nothing to come back to.
+        if let Some(mut guest) = guest.filter(|_| storage::fs::store().exists(path)) {
+            guest.disconnect();
+        }
         self.returning.remove(path);
         self.keep_again.remove(path);
         self.statuses.remove(path);
