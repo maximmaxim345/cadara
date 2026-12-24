@@ -253,7 +253,9 @@ fn an_open_draft_takes_the_values_its_expressions_have_now() {
     let edited = draft(&session).draft.origin.clone();
     let x = |session: &AssemblySession| match &draft(session).draft.item {
         DraftItem::Instance(instance) => instance.placement.translation[0],
-        DraftItem::Joint(_) => panic!("the draft moves an instance"),
+        DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => {
+            panic!("the draft moves an instance")
+        }
     };
 
     session.apply(SessionChange::SyncDraft(gap("10")));

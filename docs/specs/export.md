@@ -62,6 +62,8 @@ export in `attachments-and-step-import.md`.
   the file. Base doesn't build, Extrude 1 fails. ... Open Base to fix
   it."), at most three and then how many more. With no shown part that
   builds, Export is greyed.
+- Parts shown apart in an exploded view export where they are placed
+  (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
 - The copies of a pattern (`assembly.md`, section 12) export like

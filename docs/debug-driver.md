@@ -1067,6 +1067,23 @@ janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
 (the suggestion bar's Stop). A click or tap in the view, `key Escape` and
 any other action stop it too.
 
+`msg explode` opens the Explode dialog with the selected parts,
+`msg explode:<n>` the n-th exploded view, counted from 0 in the Exploded
+views panel. In the dialog `msg part:<n>` and clicks on parts take parts
+into the open step or out of it, `msg along:<x|y|z>` sets the direction,
+`msg along` picks it from an edge or face (again stops picking), `msg flip`
+turns it, `msg value:distance=<mm>` types the distance, `msg nextstep`
+starts a step, `msg step:<n>` opens one, and `msg stepup:<n>`,
+`msg stepdown:<n>`, `msg stepdelete:<n>` and `msg stepmenu:<n>` are its
+row menu. The arrows drag with `move`/`press`/`move`/`release`, and `dump`
+logs where each one is grabbed. `msg explosioneye:<n>` clicks an eye,
+`msg explosionmenu:<n>` opens a row's menu, and `msg explosioncopy:<n>`,
+`msg explosionrename:<n>` and `msg explosiondelete:<n>` are its actions.
+`msg puttogether` is the suggestion bar's `Put together`. `dump` logs each
+exploded view with its steps, whether it shows and up to which step
+(`debug dump exploded view: ...`), and the arrows (`debug dump explode
+arrow: ...`).
+
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
 `turns`, `slides`, `turns+slides`, `turns+slides across`, `turns every way`, `linkage` on a loop that moves),
 placement, world bounds, stored overrides and the Parts row note they give, and errors, each

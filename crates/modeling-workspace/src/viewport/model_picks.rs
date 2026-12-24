@@ -16,6 +16,7 @@ use super::{
         PLAIN_CURVE_PICK_PX,
     },
     state::{ModelingViewportState, PickMode, PointPick, SelectedPick, SnapPick},
+    value_handle::pattern_handle_at,
 };
 use model_mesh::rich_mesh::{Cylinder, PickableEdge, PickableFace, RichMesh};
 use model_mesh::snap::{SnapKind, SnapPoint};
@@ -60,6 +61,16 @@ pub(super) fn model_hit(
     };
     let hit = match state.inbox.pick_mode {
         PickMode::Off | PickMode::Plane | PickMode::Axis | PickMode::Calibrate => None,
+        // An arrow in front of a part takes the press.
+        PickMode::Parts => {
+            let grab = state.grab_px(state.view.pointer_touch);
+            return pattern_handle_at(state, bounds, position, grab)
+                .is_none()
+                .then(topo)
+                .flatten()
+                .filter(|hit| hit.name.tag == NameTag::Inserted)
+                .map(ModelHit::Pick);
+        }
         // Only edges compete, a face stands for its edges where no edge is near.
         PickMode::Edges => near_edges(
             mesh,

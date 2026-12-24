@@ -48,6 +48,8 @@ pub enum Number {
     Across(usize),
     MinAcross(usize),
     MaxAcross(usize),
+    /// How far a step of an exploded view, by its id, moves its parts.
+    Distance(uuid::Uuid),
 }
 
 /// What one draft undo step groups.
@@ -56,7 +58,7 @@ pub enum Batch {
     Typing(Number),
     /// Typing into the field of a parameter, by its id.
     Override(uuid::Uuid),
-    /// One drag of the manipulator.
+    /// One drag of the manipulator or of an arrow.
     Drag,
 }
 
@@ -137,6 +139,7 @@ impl Number {
                 JointAxis::Y => "Maximum Y offset",
                 JointAxis::Z => "Maximum Z offset",
             },
+            Self::Distance(_) => "Distance",
         }
     }
 
@@ -149,7 +152,8 @@ impl Number {
             | Self::MaxOffset
             | Self::Across(_)
             | Self::MinAcross(_)
-            | Self::MaxAcross(_) => Unit::Millimeter,
+            | Self::MaxAcross(_)
+            | Self::Distance(_) => Unit::Millimeter,
             Self::Count => Unit::Count,
             Self::Rotation(_)
             | Self::Angle
@@ -166,6 +170,11 @@ impl Number {
         match item {
             DraftItem::Instance(_) => PLACEMENT.to_vec(),
             DraftItem::Pattern(pattern) => pattern.kind.numbers().map(Self::from).to_vec(),
+            DraftItem::Explosion(explosion) => explosion
+                .steps
+                .iter()
+                .map(|step| Self::Distance(step.id))
+                .collect(),
             DraftItem::Joint(joint) => Self::of_motion(joint.kind)
                 .iter()
                 .copied()
@@ -214,7 +223,7 @@ impl Number {
         })
     }
 
-    /// The number of the stored item this field types, which takes an expression, `None` for a limit.
+    /// The number of the stored item this field types, which takes an expression, `None` for a limit or a distance.
     pub const fn bound(self) -> Option<assembly_module::number::Number> {
         use assembly_module::number::Number as Bound;
         Some(match self {
@@ -233,7 +242,8 @@ impl Number {
             | Self::MaxOffset
             | Self::MinAcross(_)
             | Self::MaxAcross(_)
-            | Self::MaxTilt => return None,
+            | Self::MaxTilt
+            | Self::Distance(_) => return None,
         })
     }
 
@@ -244,6 +254,7 @@ impl Number {
             DraftItem::Instance(instance) => instance.expressions.get(bound),
             DraftItem::Joint(joint) => joint.expressions.get(bound),
             DraftItem::Pattern(pattern) => pattern.expressions.get(bound),
+            DraftItem::Explosion(_) => None,
         }
     }
 
@@ -307,6 +318,11 @@ impl Number {
             (Self::MaxTilt, DraftItem::Joint(joint)) => joint.limits.tilt,
             (Self::MinAcross(i), DraftItem::Joint(joint)) => joint.limits.across[i].min,
             (Self::MaxAcross(i), DraftItem::Joint(joint)) => joint.limits.across[i].max,
+            (Self::Distance(id), DraftItem::Explosion(explosion)) => explosion
+                .steps
+                .iter()
+                .find(|step| step.id == id)
+                .map(|step| step.distance),
             _ => None,
         }
     }
@@ -359,6 +375,9 @@ impl Number {
                 *bound = Some(value);
                 vec![edit_joint(joint, JointChange::SetLimits(limits))]
             }
+            (Self::Distance(id), DraftItem::Explosion(explosion)) => {
+                crate::explode::set_distance(explosion, id, value)
+            }
             _ => Vec::new(),
         }
     }
@@ -379,7 +398,7 @@ impl Number {
                 edit_joint(joint, JointChange::SetExpression(bound, expression))
             }
             // Typed through the tool, which stores the value of a plain expression.
-            DraftItem::Pattern(_) => return None,
+            DraftItem::Pattern(_) | DraftItem::Explosion(_) => return None,
         })
     }
 }
@@ -460,7 +479,7 @@ pub fn value(
             .bound()
             .and_then(|n| n.pattern_refusal(value))
             .map_or(Ok(value), |refusal| Err(refusal.into())),
-        DraftItem::Instance(_) => Ok(value),
+        DraftItem::Instance(_) | DraftItem::Explosion(_) => Ok(value),
     }
 }
 
@@ -563,7 +582,9 @@ impl AssemblyWorkspace {
         }
         let middle = match &item {
             DraftItem::Instance(instance) => self.part_middle(&cx.read(), instance.id),
-            DraftItem::Joint(_) | DraftItem::Pattern(_) => Vector3::zeros(),
+            DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => {
+                Vector3::zeros()
+            }
         };
         let mut edits = number.edit(&item, typed, middle);
         if edits.is_empty() {
@@ -738,7 +759,7 @@ impl AssemblyWorkspace {
             .ready(
                 self.focused_number.is_none()
                     && self.typing_target(cx) == Some(number)
-                    && (number != Number::Offset || self.offset_box_at(cx).is_none()),
+                    && (Self::box_number(cx) != Some(number) || self.offset_box_at(cx).is_none()),
             )
             .invalid(error.is_some())
             .note(note)
@@ -815,17 +836,20 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// The numbers of the open dialog that take a value, none in the Parameters dialog, which shows none.
+    /// The numbers the open dialog shows, of an exploded view those of its open step, none in the
+    /// Parameters dialog.
+    pub(crate) fn dialog_numbers(cx: &ViewCx<'_>) -> Vec<Number> {
+        let Some(draft) = Self::draft(cx).filter(|d| !d.parameters_only) else {
+            return Vec::new();
+        };
+        Self::step_distance(cx).map_or_else(|| Number::of(&draft.draft.item), |n| vec![n])
+    }
+
+    /// The numbers of the open dialog that take a value.
     fn live_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
-        Self::draft(cx)
-            .filter(|d| !d.parameters_only)
-            .map_or_default(|draft| {
-                Number::of(&draft.draft.item)
-                    .iter()
-                    .copied()
-                    .filter(|n| self.idle_reason(cx, *n).is_none())
-                    .collect()
-            })
+        let mut numbers = Self::dialog_numbers(cx);
+        numbers.retain(|n| self.idle_reason(cx, *n).is_none());
+        numbers
     }
 
     /// The number of the open dialog that typing goes to: the one entered or Tabbed to last, else
@@ -941,7 +965,8 @@ impl AssemblyWorkspace {
         let Some(number) = self.typing_target(&cx.read()) else {
             return iced::Task::none();
         };
-        if number == Number::Offset && self.offset_box_at(&cx.read()).is_some() {
+        if Self::box_number(&cx.read()) == Some(number) && self.offset_box_at(&cx.read()).is_some()
+        {
             let text = match (&self.offset_box, self.numbers.get(&number)) {
                 (Some(_), Some(typed)) => format!("{typed}{text}"),
                 _ => text,
@@ -992,6 +1017,9 @@ impl AssemblyWorkspace {
             }
             DraftItem::Joint(joint) => (joint.name.clone(), self.joint_fields(cx, joint)),
             DraftItem::Pattern(pattern) => (pattern.name.clone(), self.pattern_fields(cx, pattern)),
+            DraftItem::Explosion(explosion) => {
+                (explosion.name.clone(), self.explode_fields(cx, explosion))
+            }
         };
         let blocker = self.accept_blocker(cx);
         // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
@@ -1004,6 +1032,7 @@ impl AssemblyWorkspace {
             .filter(|_| !kept_failure)
             .map(SnapField::prompt)
             .or_else(|| self.pattern_prompt(cx))
+            .or_else(|| self.explode_prompt())
             .map(|prompt| icara::prompt_line(icara::pointer::tap_word(prompt), false));
         let reason = blocker.clone().filter(|r| !r.is_empty());
         let below = (!lines.is_empty() || prompt.is_some() || reason.is_some()).then(|| {
@@ -1039,7 +1068,7 @@ impl AssemblyWorkspace {
             // Why the overrides fail the part, in place of the bare "builds nothing".
             let failure = match &draft.draft.item {
                 DraftItem::Instance(instance) => self.override_failure(cx, instance),
-                DraftItem::Joint(_) | DraftItem::Pattern(_) => None,
+                DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => None,
             };
             lines.extend(failure.map(icara::StatusLine::error));
             let empty = status.instance_errors.into_iter();
@@ -1078,6 +1107,7 @@ impl AssemblyWorkspace {
                 lines.push(icara::StatusLine::warning(found).action("Pick again", pick));
             }
         }
+        lines.extend(self.explode_status(cx));
         let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
         for number in self.live_numbers(cx) {
             let (error, held) = self.number_hints(cx, number, &self.number_text(cx, number));

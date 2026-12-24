@@ -48,7 +48,7 @@ impl AssemblyWorkspace {
     pub(crate) fn draft_pattern<'v>(cx: &ViewCx<'v>) -> Option<&'v InstancePattern> {
         match &Self::draft(cx)?.draft.item {
             DraftItem::Pattern(pattern) => Some(pattern),
-            DraftItem::Instance(_) | DraftItem::Joint(_) => None,
+            DraftItem::Instance(_) | DraftItem::Joint(_) | DraftItem::Explosion(_) => None,
         }
     }
 

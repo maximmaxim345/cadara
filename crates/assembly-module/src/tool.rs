@@ -1,12 +1,12 @@
-//! The tools of an assembly without a UI: what the Insert, Move, Joint and Pattern dialogs do with a
+//! The tools of an assembly without a UI: what the Insert, Move, Joint, Pattern and Explode dialogs do with a
 //! draft, which the dialog, a test and an outside program drive alike.
 //!
 //! An [`ItemTool`] reads an assembly and its session, with the open
 //! [`AssemblyDraft`], and returns the [`Writes`] each action makes: opening a dialog, editing
 //! its item, Accept, Cancel and Undo inside the draft. Builds include the open draft while its
 //! preview is on, and [`ItemTool::status`] reads what a build said about the drafted item.
-//! [`joint`] and [`pattern`] have the inputs of the Joint and the Pattern dialog, their
-//! refusals and what blocks their Accept.
+//! [`joint`], [`pattern`] and [`explode`] have the inputs of the Joint, the Pattern and the
+//! Explode dialog, their refusals and what blocks their Accept.
 //!
 //! ```
 //! use assembly_module::assembly::Assembly;
@@ -28,6 +28,7 @@
 //! assert!(!writes.is_empty());
 //! ```
 
+pub mod explode;
 pub mod joint;
 pub mod pattern;
 
@@ -42,7 +43,7 @@ use joint::SnapField;
 use modeling_module::step_error::InputError;
 use module::tool::{Batches, Write};
 
-/// What an assembly tool writes: instances, joints and patterns to the log, drafts to the session.
+/// What an assembly tool writes: instances, joints, patterns and exploded views to the log, drafts to the session.
 pub type Writes = module::tool::Writes<AssemblyTransaction, SessionChange>;
 
 /// Records `writes` on `cb`, in order, as changes of `data`.

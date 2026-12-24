@@ -117,11 +117,15 @@ pub trait Derive: Any + Send + Sync {
     fn size(&self) -> usize;
 }
 
-/// What a viewer derived from a model once, kept with it, or the bytes it arrived as.
+/// What a viewer derived from a model once, kept with it, or the bytes it arrived as, and the box
+/// around the model.
 ///
 /// A clone starts empty, since a model copied to change it no longer looks like what was derived.
 #[derive(Default)]
-pub struct Derived(Mutex<Option<Kept>>);
+pub struct Derived {
+    viewed: Mutex<Option<Kept>>,
+    enclosing_box: OnceLock<Option<([f64; 3], [f64; 3])>>,
+}
 
 impl Clone for Derived {
     fn clone(&self) -> Self {
@@ -137,7 +141,10 @@ enum Kept {
 
 impl Derived {
     pub(crate) fn read(bytes: Vec<u8>) -> Self {
-        Self(Mutex::new(Some(Kept::Read(bytes.into()))))
+        Self {
+            viewed: Mutex::new(Some(Kept::Read(bytes.into()))),
+            ..Self::default()
+        }
     }
 
     /// Keeps the bytes of a derived value sent, unless the model holds one already.
@@ -203,7 +210,7 @@ impl Derived {
     }
 
     fn lock(&self) -> MutexGuard<'_, Option<Kept>> {
-        self.0
+        self.viewed
             .lock()
             .expect("no code panics while holding a derived value")
     }
@@ -352,6 +359,15 @@ impl BuiltModel {
             .iter()
             .find(|side| side.step == step)
             .copied()
+    }
+
+    /// [`Shape::enclosing_box`] of the model, found once.
+    #[must_use]
+    pub fn enclosing_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        *self
+            .derived
+            .enclosing_box
+            .get_or_init(|| self.shape.enclosing_box())
     }
 
     /// The bodies `shape` holds, oldest first, hidden ones included.

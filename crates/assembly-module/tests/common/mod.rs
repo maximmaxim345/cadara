@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod exploded;
+
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
 use modeling_module::expression::ParameterOverrides;

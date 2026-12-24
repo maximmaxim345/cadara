@@ -99,6 +99,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - A Sweep's Path picks sketch curves and edges at once (`CurvesAndEdges`):
   the nearer one on screen wins, a curve drawn over an edge wins over it,
   and a face never stands for its edges (`sweep-path.md`).
+- While `Parts` picks, in the Explode dialog of an Assembly, a click takes
+  the whole placed part under the cursor, or drops it when it is taken,
+  and an arrow in front of a part takes the press.
 - While `Edges` picks the nearest edge within the edge zone wins, a face
   standing for its edges only where no edge is near or from the pick list.
 - While `Parts` picks (the Parts field of an Assembly's Pattern) a click or
@@ -219,6 +222,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - A selected Design tree row of a datum axis fills the Axis field of a tool
   opened with it. For Datum that is one with a Line or Axis field, so of
   the methods the tool search opens.
+- The Along field of an exploded view's step takes the edges and faces of
+  placed parts (`assembly.md` section 12).
 - In an Assembly's Pattern it takes the edges and faces of placed parts and
   the origin axes.
 - The axis under the cursor names itself, one pick fills the field and

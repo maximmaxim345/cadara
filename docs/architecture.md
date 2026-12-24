@@ -1045,6 +1045,21 @@ copies. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
 
+An exploded view (`src/explosion.rs`, `docs/specs/assembly.md` section
+12) is a list of steps, each moving parts along a line. Which one shows is
+session state (`AssemblySession::exploded`). `build_shown` adds the shifts
+of its steps as the last thing, so the view, picking, sections and meshes
+show the parts apart without knowing about it, and keeps the real places in
+`BuiltAssembly::together`. An occurrence's placement is only where a part
+shows: what stores or exports a place reads `BuiltAssembly::placement`
+(Ground in `src/assembly.rs`, `workspace-kit/src/export.rs`) or a build
+that ignores the session (`ModelCache::built`). Tools that place parts or
+compare places call `AssemblyWorkspace::put_together`
+(`crates/assembly-workspace/src/explode.rs`) first. `src/tool/explode.rs`
+holds the Explode dialog without UI: the step edits, the way a part leaves
+its joint and the arrows of the open step. The workspace keeps those arrows
+(`StepView`) until the draft or the built parts change.
+
 A body instance is built by `select` (`src/build.rs`), which memoizes in a
 process wide `static SELECTED: Mutex<Vec<…>>` so a body keeps the same
 `Arc<BuiltModel>` while its part model lives. Identity based caches
@@ -2129,8 +2144,11 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   showing another color with every assembly placing them.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
-  overlaps, and the boxes of the last 1000 sources, both pruned of sources
-  that are gone.
+  overlaps, pruned of sources that are gone.
+- **Boxes of models** (`BuiltModel::enclosing_box`,
+  `crates/modeling-module/src/built_model.rs`): the box around a built model
+  in its own frame, kept with the model from its first use. Interference and
+  the arrows of the Explode dialog turn it into place.
 - **`SELECTED`** (`crates/assembly-module/src/build.rs`): the body models of
   placed bodies, pruned of parts only it holds (section 3.4).
   `rich_mesh::mesh_with`'s `static SOURCES` works the same way in the

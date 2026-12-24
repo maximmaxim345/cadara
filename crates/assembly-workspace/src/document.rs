@@ -11,6 +11,7 @@ use workspace_kit::history::Cancelled;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
+use assembly_module::explosion::ExplosionChange;
 use assembly_module::joint::{Joint, JointChange};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
 use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
@@ -63,7 +64,7 @@ impl AssemblyWorkspace {
     pub(crate) fn draft_joint<'v>(cx: &ViewCx<'v>) -> Option<&'v Joint> {
         match &Self::draft(cx)?.draft.item {
             DraftItem::Joint(joint) => Some(joint),
-            DraftItem::Instance(_) | DraftItem::Pattern(_) => None,
+            DraftItem::Instance(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => None,
         }
     }
 
@@ -71,7 +72,7 @@ impl AssemblyWorkspace {
     pub(crate) fn draft_instance<'v>(cx: &ViewCx<'v>) -> Option<&'v Instance> {
         match &Self::draft(cx)?.draft.item {
             DraftItem::Instance(instance) => Some(instance),
-            DraftItem::Joint(_) | DraftItem::Pattern(_) => None,
+            DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => None,
         }
     }
 
@@ -151,7 +152,7 @@ impl AssemblyWorkspace {
         Self::commit(cx, |data, cb| data.apply_persistent(tx, cb));
     }
 
-    /// Keeps the names of the assembly's parts, joints and patterns for the Undo tip once they are deleted.
+    /// Keeps the names of the assembly's parts, joints, patterns and exploded views for the Undo tip once they are deleted.
     pub(crate) fn remember_names(cx: &mut Cx<'_>) {
         let read = cx.read();
         let assembly = Self::assembly(&read);
@@ -161,6 +162,7 @@ impl AssemblyWorkspace {
             .map(|i| (i.id, instance_name(read.view, assembly.instances(), i.id)))
             .chain(assembly.joints().iter().map(|j| (j.id, j.name.clone())))
             .chain(assembly.patterns().iter().map(|p| (p.id, p.name.clone())))
+            .chain(assembly.explosions().iter().map(|e| (e.id, e.name.clone())))
             .chain(
                 assembly
                     .parts()
@@ -274,6 +276,9 @@ impl AssemblyWorkspace {
         self.pattern_dialog = Some(PatternDialog::default());
         workspace_kit::box_select::end_box_next(cx.viewport);
         Self::select_instance(&cx.read(), None);
+        if !parameters_only && !matches!(item, DraftItem::Explosion(_)) {
+            Self::put_together(cx, "place parts");
+        }
         Self::commit_writes(cx, ItemTool::open(item, new, parameters_only));
     }
 
@@ -360,6 +365,9 @@ impl AssemblyWorkspace {
             DraftItem::Pattern(_) => Self::tool(cx)
                 .pattern_blocker(self.built(cx).as_deref())
                 .map(|blocker| icara::pointer::tap_word(blocker.message()).into()),
+            DraftItem::Explosion(_) => Self::tool(cx)
+                .explode_blocker()
+                .map(|blocker| icara::pointer::tap_word(blocker.message()).into()),
         }
     }
 
@@ -371,7 +379,8 @@ impl AssemblyWorkspace {
         if self.accept_blocker(&cx.read()).is_some() {
             return;
         }
-        let writes = Self::tool(&cx.read()).accept();
+        let apart = self.finish_explosion(cx);
+        let writes = crate::explode::and_then(Self::tool(&cx.read()).accept(), apart);
         let id = draft.draft.item.id();
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
@@ -386,7 +395,8 @@ impl AssemblyWorkspace {
         if Self::draft(&cx.read()).is_none() {
             return;
         }
-        let writes = Self::tool(&cx.read()).cancel();
+        let before = self.before_explosion(&cx.read());
+        let writes = crate::explode::and_then(Self::tool(&cx.read()).cancel(), before);
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
         Self::commit_writes(cx, writes);
@@ -401,8 +411,11 @@ impl AssemblyWorkspace {
     /// The open draft as Undo after Cancel opens it again, when Cancel keeps it.
     fn keep_cancelled(&self, cx: &ViewCx<'_>) -> Option<Cancelled<KeptDraft, KeptFields>> {
         let data = cx.view.open_data_by_id::<AssemblyModule>(cx.data)?;
-        let kept = KeptDraft::of(&data)
-            .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?;
+        let kept = KeptDraft {
+            before: self.explode.before,
+            ..KeptDraft::of(&data)
+                .filter(|kept| kept.draft.kept_on_cancel(self.reopened.as_ref()))?
+        };
         let fields = KeptFields {
             numbers: self.numbers.clone(),
             pattern: self.pattern_dialog.clone(),
@@ -429,6 +442,7 @@ impl AssemblyWorkspace {
             ..
         } = self.cancelled.take()?;
         let name = draft_name(cx.view, &kept.draft);
+        self.explode.before = kept.before;
         Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
         self.reopened = Self::draft(&cx.read()).cloned();
         self.numbers = fields.numbers;
@@ -464,6 +478,7 @@ impl AssemblyWorkspace {
         self.batch.end();
         self.joint_dialog = JointDialog::default();
         self.pattern_dialog = None;
+        self.close_explode_state(&cx.read());
         self.deactivate_field(&cx.read());
         self.deactivate_pattern_field(&cx.read());
     }
@@ -497,14 +512,7 @@ impl AssemblyWorkspace {
         let view_before = cx.view.clone();
         let reached = self.history_name(&cx.read(), redo);
         let setup_before = Self::views_setup(&cx.read()).cloned();
-        let placed = self.built(&cx.read()).map(|built| {
-            built
-                .model
-                .occurrences
-                .iter()
-                .map(|o| (o.id, o.placement))
-                .collect()
-        });
+        let placed = self.shown_places(&cx.read());
         cx.step_history(redo);
         let after = Self::assembly(&cx.read());
         if *after != before {
@@ -536,6 +544,13 @@ impl AssemblyWorkspace {
                 .map(|p| (p.id, p.name.clone(), p.clone()))
                 .collect()
         };
+        let explosions = |assembly: &Assembly| -> Vec<_> {
+            assembly
+                .explosions()
+                .iter()
+                .map(|e| (e.id, e.name.clone(), e.clone()))
+                .collect()
+        };
         let undo = !redo;
         workspace_kit::history::change_notice(
             undo,
@@ -545,6 +560,9 @@ impl AssemblyWorkspace {
         .or_else(|| workspace_kit::history::change_notice(undo, &joints(&before), &joints(after)))
         .or_else(|| {
             workspace_kit::history::change_notice(undo, &patterns(&before), &patterns(after))
+        })
+        .or_else(|| {
+            workspace_kit::history::change_notice(undo, &explosions(&before), &explosions(after))
         })
         .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
         .or_else(|| {
@@ -563,7 +581,7 @@ impl AssemblyWorkspace {
         .or_else(|| (*after != before).then(|| workspace_kit::history::last_change_notice(undo)))
     }
 
-    /// The part, joint or change Undo, or Redo for `redo`, would reach, as its tip names it.
+    /// The part, joint, exploded view or change Undo, or Redo for `redo`, would reach, as its tip names it.
     pub(crate) fn history_name(&self, cx: &ViewCx<'_>, redo: bool) -> Option<String> {
         self.changes_name(cx, cx.project.history_changes_in(cx.data, redo))
     }
@@ -606,6 +624,11 @@ impl AssemblyWorkspace {
                 .pattern(id)
                 .map_or_else(|| deleted(id, "a pattern"), |p| p.name.clone())
         };
+        let explosion = |id: Uuid| {
+            states()
+                .find_map(|(_, assembly)| assembly.explosion(id))
+                .map_or_else(|| deleted(id, "an exploded view"), |e| e.name.clone())
+        };
         let moved_out = |data: DataId| {
             changes.iter().any(
                 |c| matches!(c, project::Change::CreateDocument { primary, .. } if *primary == data),
@@ -624,6 +647,10 @@ impl AssemblyWorkspace {
             }
             | T::EditPattern {
                 change: InstancePatternChange::Rename(name),
+                ..
+            }
+            | T::EditExplosion {
+                change: ExplosionChange::Rename(name),
                 ..
             }
             | T::RenameInlinePart { name, .. } => Some(workspace_kit::history::renaming(name)),
@@ -668,6 +695,9 @@ impl AssemblyWorkspace {
                 T::AddPattern(added) => Some(added.name.clone()),
                 T::RemovePattern(id) => Some(workspace_kit::history::deleting(&pattern(*id))),
                 T::EditPattern { id, .. } => Some(format!("editing {}", pattern(*id))),
+                T::AddExplosion(added) => Some(added.name.clone()),
+                T::RemoveExplosion(id) => Some(workspace_kit::history::deleting(&explosion(*id))),
+                T::EditExplosion { id, .. } => Some(format!("editing {}", explosion(*id))),
                 _ => None,
             })
         })
@@ -764,6 +794,7 @@ pub fn draft_name(view: &ProjectView, draft: &AssemblyDraft) -> String {
     match &draft.draft.item {
         DraftItem::Joint(joint) => joint.name.clone(),
         DraftItem::Pattern(pattern) => pattern.name.clone(),
+        DraftItem::Explosion(explosion) => explosion.name.clone(),
         DraftItem::Instance(instance) => {
             instance_name(view, std::slice::from_ref(instance), instance.id)
         }

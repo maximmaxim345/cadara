@@ -320,6 +320,10 @@ proposal: where the text below depends on one, it names the open point.
   (`ux-core.md` section 5.3) with only the tools History allows (open
   point 2).
 - Interference in an Assembly: open point 8.
+- The eyes of the Exploded views panel show the parts of the Assembly apart
+  and together (`assembly.md` section 12). It opens together, and what shows
+  apart ends with History. The suggestion bar's `Put together` is not there,
+  a second press on the eye does it.
 - Everything that writes the project is greyed, with the tip "Viewing
   history. Back to present to edit.": the other tools of the toolbar and
   the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to

@@ -199,6 +199,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 5 of the Assembly module: patterns of placed parts (`AddPattern`,
     `EditPattern`, `RemovePattern` and the drafted pattern). Older args and
     drafts read unchanged.
+  - 6, assembly only: exploded views (`Assembly::explosions`,
+    `AddExplosion`, `EditExplosion`, `RemoveExplosion` and the draft of the
+    Explode dialog, `assembly.md` section 12). Older args and drafts read
+    unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -813,8 +817,10 @@ message:
   that can't hold (`joint-conflict`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
-  (`delete-face`), moved (`offset-face`) or thickened (`thicken`), and a Part and an Assembly with two
-  named views each, saved as format version 2 (`named-views`), all in
+  (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
+  named views each (`named-views`) and an Assembly with three exploded
+  views, one with steps whose part was deleted (`exploded-views`), both
+  saved as format version 2, all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

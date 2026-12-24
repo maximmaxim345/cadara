@@ -192,7 +192,8 @@ impl BoxDrag {
         let view = Projector::new(&state.view.camera, bounds);
         let clip = state.clip(mesh);
         let mut items = Vec::new();
-        let grid = (mode.faces() || mode.edges()).then(|| Grid::new(&view, mesh, clip));
+        let grid =
+            (mode.faces() || mode.edges() || mode.parts()).then(|| Grid::new(&view, mesh, clip));
         if let Some(grid) = &grid {
             model_items(&mut items, mode, &view, mesh, grid, clip);
         }

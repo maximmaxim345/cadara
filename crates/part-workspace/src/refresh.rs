@@ -224,13 +224,9 @@ impl PartWorkspace {
             self.selected_step.is_some() || Self::session(&cx.read()).active_sketch.is_some();
         let units = Self::units(&cx.read());
         let cache = &self.cache;
+        let built = |view: &_, data| cache.built_ready(view, data);
         self.analysis
-            .sync_sections::<modeling_module::ModelingModule, _>(
-                cx,
-                covered,
-                units,
-                |view, data| cache.built_ready(view, data),
-            );
+            .sync_sections::<modeling_module::ModelingModule, _>(cx, covered, units, built, built);
         self.sync_origin_planes(&cx.read());
         self.apply_plane_pick(cx);
         self.apply_axis_pick(cx);

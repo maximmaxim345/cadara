@@ -61,7 +61,8 @@ pub(super) fn start_drag(
     if !in_sketch_mode
         && state.inbox.pick_mode != PickMode::Calibrate
         && (grab_joint_handle(state, bounds, touch)
-            || grab_value_handle(state, bounds, state.grab_px(touch), touch))
+            || grab_value_handle(state, bounds, state.grab_px(touch), touch)
+            || grab_pattern_handle(state, bounds, state.grab_px(touch), touch))
     {
         return;
     }

@@ -1332,7 +1332,8 @@ fn sync_value_handle(
     }
 }
 
-/// Places the handles of the open sketch pattern dialog, dropping a drag on them once none show.
+/// Places the handles of the open sketch pattern dialog, outside a sketch the arrows the
+/// application asks for, dropping a drag on them once none show.
 fn sync_pattern_handles(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
@@ -1347,23 +1348,26 @@ fn sync_pattern_handles(
         .sketch_pattern
         .as_ref()
         .zip(active_sketch)
-        .map_or_else(Vec::new, |(edit, (_, sketch, frame))| {
-            pattern_handles(
-                &edit.pattern,
-                sketch,
-                frame,
-                &state.view.camera,
-                bounds.height,
-            )
-        });
+        .map_or_else(
+            || state.inbox.arrows.clone(),
+            |(edit, (_, sketch, frame))| {
+                pattern_handles(
+                    &edit.pattern,
+                    sketch,
+                    frame,
+                    &state.view.camera,
+                    bounds.height,
+                )
+            },
+        );
     if handles.is_empty() {
         state.tools.pattern_handle_hover = None;
-        if state
-            .tools
-            .value_drag
-            .as_ref()
-            .is_some_and(|d| matches!(d.handle.target, HandleTarget::Pattern(_)))
-        {
+        if state.tools.value_drag.as_ref().is_some_and(|d| {
+            matches!(
+                d.handle.target,
+                HandleTarget::Pattern(_) | HandleTarget::Explode(_)
+            )
+        }) {
             state.tools.value_drag = None;
         }
     }

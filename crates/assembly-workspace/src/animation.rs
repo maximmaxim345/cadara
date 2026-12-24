@@ -249,6 +249,7 @@ impl AssemblyWorkspace {
         }
         self.analysis.close_measure(cx.viewport);
         self.analysis.close_interference(cx.viewport);
+        Self::put_together(cx, "play the joints");
         self.animation = Some(Animation {
             played,
             started: Instant::now(),

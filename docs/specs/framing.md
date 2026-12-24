@@ -55,6 +55,10 @@ the saved view in `saved-format.md` section 6.
   so undoing a part to its start and redoing it ends at the view it began
   with (`Inbox::body_from_history`). The next first body the user makes
   frames as usual.
+- Accept of the Explode dialog and opening an exploded view's eye do so for
+  the parts it moves, zooming out where they don't fit. The dialog itself,
+  `Put together` and closing an eye move no camera (`assembly.md` section
+  12).
 - The Interference panel frames like a dialog once per opening, when the
   first result of that opening lands or its check is stopped, beside the
   panel at the size it then has, at once when that result lands in the

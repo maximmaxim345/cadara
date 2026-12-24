@@ -4,10 +4,12 @@
 #![allow(clippy::cognitive_complexity)]
 
 //! Assemblies: parts and other assemblies of a project placed as instances,
-//! held together by joints and copied by patterns.
+//! held together by joints and copied by patterns, and the exploded views
+//! showing them apart.
 
 pub mod assembly;
 pub mod build;
+pub mod explosion;
 pub mod freedom;
 mod inline_part;
 pub mod interference;
@@ -53,7 +55,7 @@ impl module::Module for AssemblyModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        5
+        6
     }
 }
 

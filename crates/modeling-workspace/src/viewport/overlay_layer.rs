@@ -458,7 +458,9 @@ impl OverlayLayer {
                 crate::viewport::value_handle::HandleTarget::SketchOffset(_)
             )
         });
-        self.value_handle = if content.sketch.sketch.is_none() || offset_handle {
+        let one_handle =
+            content.sketch.sketch.is_none() && content.state.tools.pattern_handles.is_empty();
+        self.value_handle = if one_handle || offset_handle {
             color_buffer(
                 device,
                 &value_handle_triangles(&camera, bounds, &content.state),

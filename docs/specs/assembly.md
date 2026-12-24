@@ -921,7 +921,99 @@ Nth instance, `msg override:name=text` types into a parameter field of
 the open instance dialog (empty text resets it), and `dump` lists each
 instance's overrides.
 
-## 12. Patterns of placed parts
+## 12. Exploded views
+
+An exploded view shows the parts moved apart along straight lines, to show
+how they go together. It never changes where a part is placed: joints,
+exports, thumbnails and other assemblies read the real places
+(`crates/assembly-module/src/explosion.rs`).
+
+Making one:
+- `Explode` in the Assemble group ("exploded view" and "take apart" find
+  it) opens the Explode dialog, greyed with fewer than two placed parts.
+  Parts selected before it fill the first step.
+- A step moves its parts together along one line. A click in the view or on
+  a Parts row takes a part into the open step, another click on it takes it
+  out, and a box takes all it holds. Parts of earlier steps are picked
+  where they stand now. Only picked parts move, parts joined to them stay.
+- Arrows in the middle of the picked parts move them: X, Y and Z of the
+  assembly, and for a part a joint placed the way it leaves that joint. A
+  joint on a flat face, a circle or a cylinder's end leaves out of the flat
+  face there, so a bolt leaves a counterbore through its mouth. Any other
+  joint leaves out of the side of the other part it sits on, or away from
+  the other part for a joint on its origin. That way out is chosen from the
+  start, else Z. Pulling an arrow sets direction and distance together,
+  with the snap steps of `ux-core.md` section 2.5, also through zero to the
+  other side. Esc or Undo during a pull takes back the pull alone.
+- `Along` takes an edge or a face of a placed part too: a straight edge, a
+  circle's or cylinder's axis, a flat face's normal. A direction is kept in
+  the frame of the part it follows, so it turns with the part when a joint
+  turns it. `Flip` turns it around.
+- `Distance` is typed, or shown and typed at the tip of the arrow, clear of
+  the other arrows where there is room. It takes plain arithmetic (`2*40`)
+  and no parameter names. A negative distance runs against the direction.
+- `+ Next step` starts a step with nothing picked, greyed while a step
+  moves nothing. Pulling another arrow of a step that has a distance starts
+  one with the same parts, so an L shaped way out is two pulls.
+- The list holds the steps in order. A press opens one, and the view then
+  shows the steps up to it, the later ones greyed. Rows drag to reorder,
+  and their menu has `Move up`, `Move down` and `Delete`. Steps add up, so
+  their order changes no end position.
+- Accept saves the exploded view as one undo step named after it
+  ("Exploded 1"), without the steps that move nothing, and shows it whole.
+  Cancel shows what showed before, also after Undo opened the dialog again.
+
+Showing one:
+- The Exploded views panel sits between Joints and Sections once one
+  exists. The eye of a row shows its parts apart, one view at a time. The
+  row menu has `Edit`, `Rename`, `Duplicate` and `Delete`, and a double
+  click edits. A row whose steps lost their parts or their direction shows
+  the warning mark with the reason.
+- The suggestion bar offers `Put together` first while the parts show
+  apart, whatever is selected, in front of the tiles it has anyway.
+- Accept and opening an eye move the camera only to bring a moved part back
+  into the free area (`framing.md`).
+- Which view shows belongs to the tab and is not saved. A document opens
+  together.
+
+What the other tools do while the parts show apart:
+- Select, Hide, Show, Rename, Parameters, Open, Delete, Undo and Redo work,
+  and the parts stay apart.
+- Ground grounds the part at its real place.
+- Insert, New part, Move, Joint, Edit in place, Measure, Interference and
+  playing joints show the parts together first and say so once: "Shown
+  together again to place parts." (to measure, to find overlaps, to play the
+  joints).
+- Opening an eye closes Measure and Interference, which compare where the
+  parts really stand. Interference checks only once the view draws them
+  together again.
+- A drag on a part moves the camera, not the part, and a selected part shows
+  no handles.
+- Section cuts what shows, where it shows. A new one starts in the middle
+  of the parts where they really stand.
+- Exports and thumbnails read the real places. A hidden part stays left
+  out of an export.
+
+When parts change:
+- A deleted part stays in its steps and is skipped, so Undo of the delete
+  brings it back into them. A step left without parts does nothing ("Its
+  parts are gone."), as does one whose direction follows a deleted part
+  ("The part this direction follows is gone.", with `Pick again` in the
+  dialog).
+- A joint that moves or a part that grows keeps the distance: the steps
+  start from wherever the part stands.
+- Two people editing the steps of one view at once: the later edit wins
+  whole. When another person deletes the view shown here, the parts go
+  together and a notice says so. When its dialog is open, Accept adds it
+  again as the dialog has it.
+- A placed assembly moves as one piece, its own exploded views don't show.
+
+Not built: playing a view step by step, lines showing the way each part
+took (the switch for them, `trails`, is already saved), saving a view with
+a named view, Measure while apart, suggested steps, exploded views on
+drawings.
+
+## 13. Patterns of placed parts
 
 A pattern copies placed parts in a line or around an axis: one leg becomes
 six, one bracket a row of brackets.
@@ -1051,9 +1143,9 @@ Phase 2: dragging parts (section 7), drag and drop from the `+ Insert` browser a
 faces, Cylindrical, Planar and Ball joints, joint limits, local axes for the manipulator, `Replace with...`, free-part markers.
 
 Phase 3: in-context modeling on inserted geometry, motion studies, contact
-sets, exploded views, bill of materials.
+sets, bill of materials.
 
-Built since: patterns of placed parts (section 12).
+Built since: patterns of placed parts (section 13).
 
 Out of scope: inserting from other projects (Notes.md: assemblies only work
 inside one project), flexible sub-assemblies.

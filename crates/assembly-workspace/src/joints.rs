@@ -77,7 +77,7 @@ fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRe
 }
 
 /// The corners of a box around a shape, tight or loose.
-type BoxOf = fn(&occara::shape::Shape) -> Option<([f64; 3], [f64; 3])>;
+type BoxOf = fn(&modeling_module::persistent_data::BuiltModel) -> Option<([f64; 3], [f64; 3])>;
 
 impl AssemblyWorkspace {
     /// Opens a new joint dialog picking its first snap, or joining the origins of two selected parts.
@@ -625,7 +625,7 @@ pub fn box_corners(
     occurrence: &modeling_module::occurrence::Occurrence,
     around: BoxOf,
 ) -> Vec<glam::Vec3> {
-    let Some((min, max)) = around(&occurrence.source.shape) else {
+    let Some((min, max)) = around(&occurrence.source) else {
         return Vec::new();
     };
     (0..8)

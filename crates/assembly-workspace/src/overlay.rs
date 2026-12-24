@@ -436,7 +436,14 @@ impl AssemblyWorkspace {
                 }
             }
             let second = joint.second.as_deref().and_then(|snap| snap.frame(&model));
-            if let (Some(_), Some(second)) = (&joint.first, second) {
+            // The joint stays where the parts really stand, away from parts shown apart.
+            let apart = self.built(cx).is_some_and(|built| {
+                [joint.first.as_deref(), joint.second.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|snap| built.is_apart(snap.instance))
+            });
+            if let (Some(_), Some(second), false) = (&joint.first, second, apart) {
                 let frame = self
                     .built(cx)
                     .and_then(|built| built.joint_axis(joint.id))
