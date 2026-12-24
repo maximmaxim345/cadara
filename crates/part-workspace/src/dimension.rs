@@ -760,11 +760,7 @@ impl PartWorkspace {
                 return Some(waiting);
             }
         }
-        let field = self
-            .dimension_edit
-            .as_ref()
-            .map(|edit| Self::field_box(edit.existing));
-        let (content, at, offset): (iced::Element<'_, Message>, _, _) = if let Some(edit) =
+        let (content, at, shown): (iced::Element<'_, Message>, _, _) = if let Some(edit) =
             &self.dimension_edit
         {
             (
@@ -800,37 +796,28 @@ impl PartWorkspace {
                 .spacing(FIELD_SPACING)
                 .into(),
                 Self::dimension_anchor(cx, &edit.ruler, edit.placed)?,
-                FIELD_OFFSET,
+                Self::field_box(edit.existing),
             )
         } else {
             let ruler = Self::ruler(cx)?;
             let text = Self::ruler_text(cx, &ruler);
-            let offset = pill_offset(&text);
+            let pill = iced::Rectangle::new(
+                iced::Point::ORIGIN + pill_offset(&text),
+                iced::Size::new(drawn_pill_width(&text), icara::density::height(24.0)),
+            );
             (
                 icara::pill_button(text, Some(Message::Sketch(SketchMessage::ConvertRuler))).into(),
                 Self::dimension_anchor(cx, &ruler, None)?,
-                offset,
+                pill,
             )
         };
-        if let Some(field) = field {
-            return Some(inside_view(
-                cx,
-                icara::shield(content),
-                at + offset,
-                field.width,
-                field.height,
-                self.bar_shown(cx),
-            ));
-        }
-        Some(
-            iced::widget::container(icara::shield(content))
-                .padding(iced::Padding {
-                    top: (at.y + offset.y).max(0.0),
-                    left: (at.x + offset.x).max(0.0),
-                    right: 0.0,
-                    bottom: 0.0,
-                })
-                .into(),
-        )
+        Some(inside_view(
+            cx,
+            icara::shield(content),
+            at + iced::Vector::new(shown.x, shown.y),
+            shown.width,
+            shown.height,
+            self.bar_shown(cx),
+        ))
     }
 }

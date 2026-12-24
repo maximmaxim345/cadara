@@ -506,22 +506,20 @@ pub fn dimension_lines(
     } else {
         ruler::measure(sketch, &state.tools.sketch_selection).map(|r| (r, None, Stroke::Ruler))
     };
+    let offered = state.inbox.dimension_preview.is_none() && !armed;
     if let Some((ruler, placed, stroke)) = pending {
+        let (width, height) = state
+            .inbox
+            .ruler_pill
+            .unwrap_or(dimension_layout::DEFAULT_RULER_PILL);
         let placed = placed.or_else(|| {
-            dimension_layout::ruler_spot(
-                &ruler,
-                f64::from(world_per_px),
-                state
-                    .inbox
-                    .ruler_pill
-                    .unwrap_or(dimension_layout::DEFAULT_RULER_PILL),
-                covered,
-            )
+            dimension_layout::ruler_spot(&ruler, f64::from(world_per_px), (width, height), covered)
         });
-        let placed = field(None).map_or(placed, |field| {
+        let pill = field(None).or_else(|| offered.then(|| value_floor::centered(width, height)));
+        let placed = pill.map_or(placed, |pill| {
             let offset = ruler::OFFSET_PX * f64::from(world_per_px);
             let at = placed.unwrap_or_else(|| ruler.layout(None, offset).1);
-            let shown = value_floor::shown_at(&ruler, at, (field, 0.0), &room, view);
+            let shown = value_floor::shown_at(&ruler, at, (pill, 0.0), &room, view);
             (shown != at).then_some(shown).or(placed)
         });
         out.push((ruler, placed, stroke));
