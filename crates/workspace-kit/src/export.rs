@@ -65,6 +65,14 @@ pub enum ExportError {
     Download(#[from] crate::ui::download::DownloadError),
 }
 
+/// The file name to offer for `name`, with a dash for each character Windows, macOS or Linux
+/// refuses in one.
+#[must_use]
+pub fn file_name(name: &str, extension: &str) -> String {
+    let refused = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
+    format!("{}.{extension}", name.replace(refused, "-"))
+}
+
 /// `products` as one product: the only one, else an assembly named `name` holding them.
 #[must_use]
 pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
@@ -229,12 +237,6 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
     })
 }
 
-/// The name of the file of `name` in `format`, with `stamp` after the name.
-fn file_name(name: &str, stamp: Option<&str>, format: Format) -> String {
-    let stamp = stamp.map(|stamp| format!(" {stamp}"));
-    format!("{name}{}.{}", stamp.unwrap_or_default(), format.extension())
-}
-
 /// `picked` with the first of `extensions` added when it ends in none of them.
 ///
 /// The save dialogs of Linux return a name as typed. One whose longer form exists stays as typed,
@@ -269,7 +271,8 @@ pub fn save(
     choices: Choices,
     product: &Product,
 ) -> Result<Option<String>, ExportError> {
-    let file_name = file_name(name, stamp, choices.format);
+    let name = stamp.map_or_else(|| name.to_owned(), |stamp| format!("{name} {stamp}"));
+    let file_name = file_name(&name, choices.format.extension());
     #[cfg(not(target_arch = "wasm32"))]
     {
         let extensions: &[&str] = if choices.format == Format::Step {

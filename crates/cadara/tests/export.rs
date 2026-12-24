@@ -198,6 +198,18 @@ fn assert_placed(mut solids: Vec<(String, [f64; 3])>) {
 }
 
 #[test]
+fn the_offered_file_name_holds_no_character_a_system_refuses() {
+    for (name, offered) in [
+        ("Bracket M8/M10", "Bracket M8-M10.step"),
+        (r#"a\b:c*d?e"f<g>h|i"#, "a-b-c-d-e-f-g-h-i.step"),
+        ("two\nlines", "two-lines.step"),
+        ("Gehäuse v1.2 (alt)", "Gehäuse v1.2 (alt).step"),
+    ] {
+        assert_eq!(workspace_kit::export::file_name(name, "step"), offered);
+    }
+}
+
+#[test]
 fn a_step_export_names_each_instance_where_it_is_placed() {
     let file = export(Format::Step);
     assert_placed(

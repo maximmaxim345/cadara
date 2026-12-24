@@ -24,6 +24,10 @@ export in `attachments-and-step-import.md`.
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none.
+- The file name offered is the document's name, with a dash for each
+  character Windows, macOS or Linux refuses in one (`/ \ : * ? " < > |` and
+  control characters): `M8/M10` offers `M8-M10.step`. A project's export
+  does the same.
 - In History an export writes the shown point's model, its file named
   with the point's date and time after the document's name ("Bracket
   2026-12-16 10-38.step"), at `Present` the name alone (`history.md`).
