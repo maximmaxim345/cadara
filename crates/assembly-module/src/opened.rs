@@ -271,7 +271,7 @@ impl BuildState {
             .filter(|was| set.contains(&was.id))
             .map(|was| Edited {
                 joint: was.id,
-                before: Some(was.stored()),
+                before: Some(was.value()),
             })
             .collect()
     }

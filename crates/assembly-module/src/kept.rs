@@ -3,7 +3,7 @@
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::flexible::Position;
-use crate::joint::{Joint, JointChange};
+use crate::joint::Joint;
 use crate::linkage::{Bodies, JointValue, Stand};
 use crate::number::{Number, Numbered};
 use modeling_module::occurrence::{isometry, placement};
@@ -72,11 +72,9 @@ impl BuiltAssembly {
             {
                 let path = [&[*id], &position.path[..], &[position.joint]].concat();
                 if let Some((joint, to)) = self.applied_at(&path).zip(position.value) {
-                    let value = (inside.entry(joint.id)).or_insert_with(|| joint.stored());
-                    match position.number {
-                        Number::Angle => value.angle_deg = to,
-                        Number::Offset => value.offset = to,
-                        Number::Position(_) | Number::Rotation(_) => {}
+                    let value = (inside.entry(joint.id)).or_insert_with(|| joint.value());
+                    if Number::JOINT.contains(&position.number) {
+                        *value.number(position.number) = to;
                     }
                 }
             }
@@ -167,28 +165,44 @@ impl BuiltAssembly {
                 if !of(applied.parts()[0]) || bodies.stands_as_stored(applied) {
                     continue;
                 }
-                let at = bodies.value(applied);
                 let Some(joint) = assembly.joint(applied.id) else {
-                    kept.extend(self.positions(applied, at));
+                    kept.extend(self.positions(applied, bodies.value(applied)));
                     continue;
                 };
-                let unbound = |change: &JointChange| {
-                    let turns = matches!(change, JointChange::SetAngle(_));
-                    let number = if turns { Number::Angle } else { Number::Offset };
-                    joint.expressions.get(number).is_none()
-                };
-                let changes = joint.dragged(at.angle_deg, at.offset);
-                kept.extend(changes.into_iter().filter(unbound).map(|change| {
-                    AssemblyTransaction::EditJoint {
-                        id: joint.id,
-                        change,
+                let mut at = bodies.value(applied);
+                for number in Number::JOINT {
+                    if joint.expressions.get(number).is_some() {
+                        if let Some(stored) = joint.value(number) {
+                            *at.number(number) = stored;
+                        }
                     }
+                }
+                let changes = joint.moved_to(&at).into_iter();
+                kept.extend(changes.map(|change| AssemblyTransaction::EditJoint {
+                    id: joint.id,
+                    change,
                 }));
             }
         }
         let parts = self.stands.iter().filter(|part| of(part.id));
         kept.extend(parts.filter_map(|part| lies(assembly.instance(part.id)?, &part.placement)));
         kept
+    }
+
+    /// The changes storing where the joints inside flexible instances stand that move with the
+    /// parts of `joint`, for when it goes.
+    pub(crate) fn flexed_with(&self, joint: Uuid) -> Vec<AssemblyTransaction> {
+        let Some(going) = self.applied.iter().find(|applied| applied.id == joint) else {
+            return Vec::new();
+        };
+        let jointed = self.jointed();
+        let group = jointed.group_of(going.parts()[0]);
+        let bodies = Bodies::of(jointed);
+        (self.applied.iter())
+            .filter(|applied| jointed.group_of(applied.parts()[0]) == group)
+            .filter(|applied| !bodies.stands_as_stored(applied))
+            .flat_map(|applied| self.positions(applied, bodies.value(applied)))
+            .collect()
     }
 
     /// The changes storing that `joint`, inside a flexible instance, stands `at` its values.
@@ -199,10 +213,10 @@ impl BuiltAssembly {
         at: JointValue,
     ) -> impl Iterator<Item = AssemblyTransaction> + '_ {
         let (instances, id) = self.joint_path(joint.id);
-        let was = joint.stored();
-        let [angle, offset] = joint.bound;
+        let was = joint.value();
+        let bound = joint.bound;
         (instances.split_first().into_iter()).flat_map(move |(instance, path)| {
-            ([(Number::Angle, angle), (Number::Offset, offset)].into_iter())
+            (Number::JOINT.into_iter().zip(bound))
                 .filter(move |(number, bound)| !bound && at.get(*number) != was.get(*number))
                 .map(move |(number, _)| AssemblyTransaction::EditInstance {
                     id: *instance,
