@@ -338,6 +338,7 @@ fn events_and_frames_share_the_selection_instead_of_copying_it() {
             let pick = s.view.selected.first().expect("the click picked").clone();
             s.view.selected = (1..=100)
                 .map(|n| SelectedPick {
+                    thread: None,
                     adjacency: vec![pick.name.clone(); n],
                     ..pick.clone()
                 })

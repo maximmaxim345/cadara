@@ -77,6 +77,8 @@ pub struct PickHit {
     /// For faces: whether the surface is planar. Edges are always true.
     pub planar: bool,
     pub adjacency: Vec<TopoName>,
+    /// The Thread step, for a hit that stands for a whole thread.
+    pub thread: Option<uuid::Uuid>,
     /// Ray parameter of the hit (world distance).
     pub t: f32,
 }
@@ -381,6 +383,7 @@ impl<'a> Probe<'a> {
                             fingerprint: edge.fingerprint,
                             planar: true,
                             adjacency: edge.adjacency.clone(),
+                            thread: None,
                             t: (b_t - a_t).mul_add(along, a_t),
                         },
                         distance,
@@ -470,6 +473,7 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
                         fingerprint: face.fingerprint,
                         planar: face.planar,
                         adjacency: face.adjacency.clone(),
+                        thread: None,
                         t,
                     });
                 }
@@ -477,6 +481,38 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
         }
     }
     face_hit
+}
+
+/// The thread `hit` belongs to, as the face that stands for it, else `hit` itself.
+#[must_use]
+pub fn whole_thread(mesh: &RichMesh, hit: PickHit) -> PickHit {
+    let of = match hit.kind {
+        SubshapeKind::Face => {
+            let mut faces = mesh.faces.iter();
+            faces
+                .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
+                .and_then(|face| face.thread)
+        }
+        SubshapeKind::Edge => {
+            let mut edges = mesh.edges.iter();
+            edges
+                .find(|e| e.name == hit.name && e.fingerprint == hit.fingerprint)
+                .and_then(|edge| edge.thread)
+        }
+        SubshapeKind::Vertex => None,
+    };
+    let Some((of, face)) = of.and_then(|of| Some((of, mesh.faces.get(of.stands)?))) else {
+        return hit;
+    };
+    PickHit {
+        name: face.name.clone(),
+        kind: SubshapeKind::Face,
+        fingerprint: face.fingerprint,
+        planar: face.planar,
+        adjacency: face.adjacency.clone(),
+        thread: Some(of.step),
+        t: hit.t,
+    }
 }
 
 /// Whether every face meeting `edge` at `point` faces away along `view`,

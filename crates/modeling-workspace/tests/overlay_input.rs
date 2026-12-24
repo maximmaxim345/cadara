@@ -118,6 +118,7 @@ fn span(face: &PickableFace) -> std::ops::Range<u32> {
 
 fn selected(face: &PickableFace) -> SelectedPick {
     SelectedPick {
+        thread: None,
         name: face.name.clone(),
         kind: SubshapeKind::Face,
         fingerprint: face.fingerprint,

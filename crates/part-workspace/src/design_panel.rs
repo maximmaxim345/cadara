@@ -971,7 +971,7 @@ fn picked_steps(state: &ModelingViewportState) -> Vec<Uuid> {
         .selected
         .iter()
         .filter(|p| p.name.tag != NameTag::Inserted)
-        .map(|p| p.name.step);
+        .map(modeling_workspace::viewport::state::SelectedPick::made_by);
     let sketches = state
         .view
         .picked_regions

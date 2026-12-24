@@ -17,7 +17,7 @@ use modeling_module::operation::{
     shell::Shell,
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     sweep::CurveChain,
-    thread_step::{ByHand, ThreadStep},
+    thread_step::{ByHand, ThreadKind, ThreadStep},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
@@ -1276,6 +1276,36 @@ impl Preselection {
         self
     }
 
+    /// The picks with the step of each picked thread beside the step of its wall, so a pattern repeats a
+    /// hole together with its thread.
+    fn with_threads(&self, model: &BuiltModel) -> Self {
+        let mut picks = self.picks.clone();
+        let threads: Vec<Uuid> = picks
+            .view
+            .selected
+            .iter()
+            .filter_map(|pick| {
+                // A copy of the thread already comes with the step that copied it.
+                let own = |name: &&TopoName| {
+                    name.thread_face().is_some() && Some(name.step) == pick.thread
+                };
+                pick.adjacency.iter().find(own)
+            })
+            .map(|flank| flank.step)
+            .collect();
+        for step in threads {
+            if picks.view.selected.iter().all(|p| p.name.step != step) {
+                let face = model.face_of_step(step);
+                (picks.view.selected).extend(face.map(|face| to_pick(&face, SubshapeKind::Face)));
+            }
+        }
+        Self {
+            picks,
+            body: self.body.clone(),
+            row: self.row,
+        }
+    }
+
     /// Fills the pick fields of `operation` in dialog order, each with the picks
     /// it holds that no earlier field took. `row_face` is a face of the selected
     /// Design tree row's step. `true` when a field took one. A Datum first
@@ -2210,6 +2240,7 @@ pub fn to_pick(reference: &TopoRef, kind: SubshapeKind) -> SelectedPick {
         fingerprint: reference.fingerprint,
         planar: true,
         adjacency: reference.adjacency.clone(),
+        thread: None,
     }
 }
 
@@ -2270,6 +2301,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = field.mode(&draft.item.operation);
+                s.inbox.thread_faces = field == PickField::Features;
                 clear_picks(s);
                 if seed_now {
                     field.seed(&draft.item.operation, s, &steps, &built);
@@ -2295,6 +2327,9 @@ impl PartWorkspace {
             return Filled::default();
         }
         let model = Self::model_in_view(cx);
+        let threaded = matches!(operation, ModelingOperation::Pattern(_))
+            .then(|| preselection.with_threads(&model));
+        let preselection = threaded.as_ref().unwrap_or(preselection);
         let row_face = preselection.row.and_then(|step| model.face_of_step(step));
         let steps = Self::steps(cx);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
@@ -2487,6 +2522,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Off;
+                s.inbox.thread_faces = false;
                 clear_picks(s);
             });
     }
@@ -2587,6 +2623,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Normal;
+                s.inbox.thread_faces = false;
                 clear_picks(s);
             });
     }
@@ -2694,8 +2731,24 @@ impl PartWorkspace {
                 format!("Line of {}", step_name(*sketch, "sketch"))
             }
             AxisRef::Edge(edge) => format!("Edge of {}", step_name(edge.name.step, "step")),
-            AxisRef::Face(face) => format!("Face of {}", step_name(face.name.step, "step")),
+            AxisRef::Face(face) => {
+                let flank = face.name.flank_on(&face.adjacency);
+                Self::thread_label(cx, flank.and_then(TopoName::thread_step))
+                    .unwrap_or_else(|| format!("Face of {}", step_name(face.name.step, "step")))
+            }
         }
+    }
+
+    /// What a thread the step `thread` made is called.
+    pub(crate) fn thread_label(cx: &ViewCx<'_>, thread: Option<Uuid>) -> Option<String> {
+        let step = Self::step(cx, thread?)?;
+        let ModelingOperation::Thread(thread) = step.operation else {
+            return None;
+        };
+        Some(match thread.kind {
+            ThreadKind::Screw => format!("Thread {}", thread.label()),
+            ThreadKind::JarLid => thread.label(),
+        })
     }
 
     /// Whether the step holding `axis` is gone.

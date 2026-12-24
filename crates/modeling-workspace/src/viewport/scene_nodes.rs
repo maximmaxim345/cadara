@@ -1324,6 +1324,7 @@ fn apply_session_transitions(
                 fingerprint: face.fingerprint,
                 planar: face.planar,
                 adjacency: face.adjacency.clone(),
+                thread: None,
             });
         }
     }

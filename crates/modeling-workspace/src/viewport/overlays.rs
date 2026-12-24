@@ -127,10 +127,13 @@ impl Highlights {
             body_index(mesh, state.inbox.selected_body.as_ref()),
             body_index(mesh, state.inbox.hovered_body.as_ref()),
         );
+        // A thread lights as a whole, except while a preview shows what a draft makes of it.
+        let drafting = content.before_draft.is_some();
         let face_selected = |face: &PickableFace| {
-            is_selected(&face.name, &face.fingerprint)
+            let of = lit_as(content, face);
+            is_selected(&of.name, &of.fingerprint)
                 // The preview may have cut the picked wall into several strips.
-                || content.before_draft.is_some()
+                || drafting
                     && state.view.selected.iter().any(|p| p.name == face.name)
                 || selected_body.is_some_and(|body| face_body(mesh, face) == Some(body))
         };
@@ -195,7 +198,8 @@ impl Highlights {
         Self {
             selected_faces: spans(&face_selected),
             hovered_faces: spans(&|face| {
-                (is_hovered(&face.name, &face.fingerprint)
+                let of = lit_as(content, face);
+                (is_hovered(&of.name, &of.fingerprint)
                     || state.inbox.step_highlight == Some(face.name.step)
                     || hovered_body.is_some_and(|body| face_body(mesh, face) == Some(body)))
                     && !face_selected(face)
@@ -216,6 +220,15 @@ impl Highlights {
             .as_deref()
             .filter(|_| self.before_draft)
             .unwrap_or(&content.mesh)
+    }
+}
+
+/// The face whose hover and selection light `face`, the strip that stands for it on a thread picked as a whole.
+fn lit_as<'a>(content: &'a OverlayContent, face: &'a PickableFace) -> &'a PickableFace {
+    if content.before_draft.is_some() || !content.state.picks_whole_threads() {
+        face
+    } else {
+        content.mesh.whole(face)
     }
 }
 

@@ -124,6 +124,7 @@ pub fn plane_at(
                 fingerprint: face.fingerprint,
                 planar: true,
                 adjacency: face.adjacency,
+                thread: None,
             }))
         }),
         Some(_) => datum.map(|(_, candidate, _)| candidate.clone()),

@@ -36,6 +36,8 @@ pub struct SelectedPick {
     pub planar: bool,
     /// Names of the faces around it, see [`TopoRef::adjacency`].
     pub adjacency: Vec<TopoName>,
+    /// The Thread step, for the face that stands for a whole thread.
+    pub thread: Option<Uuid>,
 }
 
 impl SelectedPick {
@@ -47,6 +49,12 @@ impl SelectedPick {
             fingerprint: self.fingerprint,
             adjacency: self.adjacency.clone(),
         }
+    }
+
+    /// The step that made this, for a thread the one that cut it.
+    #[must_use]
+    pub fn made_by(&self) -> Uuid {
+        self.thread.unwrap_or(self.name.step)
     }
 }
 
@@ -346,6 +354,9 @@ pub struct Inbox {
     pub box_next: bool,
     /// A field that takes one pick picks, so no box draws, set by the application.
     pub single_pick: bool,
+    /// The field reads which step made a face, so a click on a thread picks its face alone, set by
+    /// the application.
+    pub thread_faces: bool,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
     /// The armed Dimension started from a complete selection and ends once placed, set by the application.
@@ -616,6 +627,27 @@ impl ModelingViewportState {
             super::picking::TOUCH_EDGE_PICK_RADIUS
         } else {
             super::picking::EDGE_PICK_RADIUS
+        }
+    }
+
+    /// Whether a click on a thread picks all of it. Fillet and Chamfer take its edges and faces one
+    /// by one, to say why they can't.
+    #[must_use]
+    pub fn picks_whole_threads(&self) -> bool {
+        !self.inbox.thread_faces && self.inbox.pick_mode != PickMode::Edges
+    }
+
+    /// The thread `hit` belongs to where a click picks all of it, else `hit` itself.
+    #[must_use]
+    pub fn whole_thread(
+        &self,
+        mesh: &model_mesh::rich_mesh::RichMesh,
+        hit: super::picking::PickHit,
+    ) -> super::picking::PickHit {
+        if self.picks_whole_threads() {
+            super::picking::whole_thread(mesh, hit)
+        } else {
+            hit
         }
     }
 
@@ -1316,6 +1348,7 @@ fn stored_pick(instance: Uuid, reference: &TopoRef, built: &BuiltModel) -> Optio
             .iter()
             .map(|n| placed_name(instance, n))
             .collect(),
+        thread: None,
     })
 }
 

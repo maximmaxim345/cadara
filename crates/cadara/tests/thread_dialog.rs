@@ -392,3 +392,216 @@ fn the_line_for_the_other_half_follows_the_units() {
         "The other half: a 1.866 in hole in the lid with the same pitch and play, left hand."
     ));
 }
+
+/// Clicks the side of a rod `height` mm up where the starting view sees it.
+fn click_rod(part: &mut WorkspaceHarness, diameter: f64, height: f64) {
+    let across = diameter / 2.0 * std::f64::consts::FRAC_1_SQRT_2;
+    part.click_world([across, -across, height]);
+}
+
+/// A Part with an M10 rod threaded over its upper 20 of 40 mm.
+fn stud() -> WorkspaceHarness {
+    let mut part = rod_with_thread_dialog(10.0, 40.0);
+    click_side(&mut part, 10.0);
+    part.msg("accept");
+    part
+}
+
+#[test]
+fn a_click_anywhere_on_a_thread_picks_all_of_it() {
+    let mut part = stud();
+    // Steps of less than a third of the pitch meet crests, flanks, the groove and the edges between them.
+    for tenths in (240..300).step_by(4) {
+        click_rod(&mut part, 9.0, f64::from(tenths) / 10.0);
+        let line = dumped(&part, "debug dump suggestions:");
+        assert!(
+            line.starts_with("selection=Some(\"Thread M10 x 1.5\")"),
+            "{tenths}: {line}"
+        );
+        assert!(
+            line.contains("Edit thread") && line.contains("Measure"),
+            "{line}"
+        );
+        part.msg("escape");
+        // Else the next click makes a double click.
+        part.wait(350);
+    }
+    click_rod(&mut part, 10.0, 8.0);
+    let line = dumped(&part, "debug dump suggestions:");
+    assert!(
+        line.starts_with("selection=Some(\"1 face\")"),
+        "the shank is no thread: {line}"
+    );
+}
+
+/// What the suggestion bar says after a click on the thread `height` mm up the 10 mm rod.
+fn picked_at(part: &mut WorkspaceHarness, height: f64) -> String {
+    // Else the click makes a double click.
+    part.wait(350);
+    click_rod(part, 9.0, height);
+    dumped(part, "debug dump suggestions:")
+}
+
+#[test]
+fn a_thread_is_whole_again_after_a_field_of_features_closes() {
+    for close in ["accept", "cancel"] {
+        let mut part = stud();
+        part.msg("add:pattern");
+        part.msg("field:features");
+        click_rod(&mut part, 9.0, 27.3);
+        part.msg(close);
+        assert!(!part.has_dialog(), "{:#?}", part.dump());
+        part.msg("escape");
+        let line = picked_at(&mut part, 27.3);
+        assert!(
+            line.starts_with("selection=Some(\"Thread"),
+            "{close}: {line}"
+        );
+    }
+}
+
+#[test]
+fn two_threads_on_one_rod_pick_apart() {
+    let mut part = rod_with_thread_dialog(10.0, 24.0);
+    click_side(&mut part, 10.0);
+    part.msg("tlength:distance");
+    part.msg("value:length=9");
+    part.msg("accept");
+    part.msg("add:thread");
+    click_side(&mut part, 10.0);
+    part.msg("tlength:distance");
+    part.msg("value:length=9");
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    for (height, name) in [(20.0, "Thread 1"), (4.0, "Thread 2")] {
+        let line = picked_at(&mut part, height);
+        assert!(
+            line.starts_with("selection=Some(\"Thread M10 x 1.5\")"),
+            "{line}"
+        );
+        part.msg("suggest:1");
+        let draft = dumped(&part, "debug dump draft:");
+        assert!(draft.contains(name), "{height}: {draft}");
+        part.msg("cancel");
+        part.msg("escape");
+    }
+}
+
+#[test]
+fn a_click_beside_a_thread_takes_the_face_behind_it() {
+    let mut part = rod_with_thread_dialog(30.0, 5.0);
+    part.msg("cancel");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(5.0, 0.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:25");
+    part.msg("accept");
+    part.msg("add:thread");
+    click_rod(&mut part, 10.0, 15.0);
+    part.msg("accept");
+    // Over the plate, 6 px right of the outline of the thread.
+    let beside = part.on_screen([3.44, 3.44, 5.0]) + iced::Vector::new(6.0, -30.0);
+    for tool in ["extrude", "shell"] {
+        part.msg(&format!("add:{tool}"));
+        part.wait(350);
+        part.move_to(beside);
+        part.press();
+        part.release();
+        let line = dumped(&part, "debug dump selected:");
+        assert!(line.contains("ExtrudeCap"), "{tool}: {line}");
+        part.msg("cancel");
+    }
+}
+
+#[test]
+fn a_double_click_on_the_copy_of_a_thread_opens_the_thread() {
+    let mut part = stud();
+    click_rod(&mut part, 9.0, 27.0);
+    part.msg("add:pattern");
+    part.msg("value:count=2");
+    part.msg("value:spacing=30");
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    part.wait(350);
+    part.double_click_world([33.18, -3.18, 27.0]);
+    let draft = dumped(&part, "debug dump draft:");
+    assert!(draft.contains("Thread 1"), "{draft}");
+}
+
+#[test]
+fn a_joint_takes_the_rim_of_the_lead_in_of_a_thread() {
+    let mut part = stud();
+    part.create_tab(cadara_lib::workspaces::ASSEMBLY, "/Assembly");
+    for x in ["0", "30"] {
+        part.msg("insertsrc:1");
+        part.msg(&format!("value:x={x}"));
+        part.msg("accept");
+    }
+    part.msg("escape");
+    part.msg("joint");
+    // On the cone, a little off the flat end.
+    part.move_to(part.on_screen([2.86, -2.86, 39.9]));
+    let line = dumped(&part, "debug dump hovered snap:");
+    assert!(
+        line.starts_with("CircleCenter") && line.contains("origin=(0, 0, 40)"),
+        "{line}"
+    );
+    // Further down it is the axis of the thread.
+    part.move_to(part.on_screen([3.4, -3.4, 30.0]));
+    let line = dumped(&part, "debug dump hovered snap:");
+    assert!(line.starts_with("CylinderAxis"), "{line}");
+}
+
+#[test]
+fn a_pattern_repeats_a_picked_thread_with_its_wall() {
+    let mut part = stud();
+    click_rod(&mut part, 9.0, 27.0);
+    part.msg("add:pattern");
+    assert!(shows(&mut part, "2 features"), "{:#?}", part.dump());
+}
+
+#[test]
+fn a_field_of_features_still_takes_the_thread_alone() {
+    let mut part = stud();
+    part.msg("add:pattern");
+    part.msg("field:features");
+    // A flank, whose face the Thread step made.
+    click_rod(&mut part, 9.0, 27.3);
+    assert!(shows(&mut part, "1 feature"));
+}
+
+#[test]
+fn a_box_over_a_part_of_a_thread_takes_all_of_it() {
+    let mut part = stud();
+    // To the left, so the box takes what it crosses.
+    let from = part.on_screen([4.0, -4.0, 28.0]) + iced::Vector::new(6.0, 0.0);
+    let to = part.on_screen([4.0, -4.0, 25.0]) - iced::Vector::new(6.0, 0.0);
+    part.msg("boxselect");
+    part.move_to(from);
+    part.press();
+    for step in 1..=6u8 {
+        part.wait(30);
+        part.move_to(from + (to - from) * (f32::from(step) / 6.0));
+    }
+    part.release();
+    let line = dumped(&part, "debug dump suggestions:");
+    assert!(
+        line.starts_with("selection=Some(\"Thread M10 x 1.5\")"),
+        "{line}"
+    );
+}
+
+#[test]
+fn an_axis_field_takes_the_axis_of_a_thread() {
+    let mut part = stud();
+    part.msg("add:pattern");
+    part.msg("ptype:circular");
+    part.msg("field:axis");
+    // Beside the middle, where the Z axis draws.
+    part.click_world([4.4, -0.9, 27.3]);
+    assert!(shows(&mut part, "Thread M10 x 1.5"), "{:#?}", part.dump());
+}

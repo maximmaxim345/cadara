@@ -1,6 +1,7 @@
 //! Choosing an axis in the view: sketch lines, straight and circular edges,
 //! faces with an axis, datum planes and the origin axes.
 
+use super::model_picks::selected_pick;
 use super::picking::{face_hit, pick_within, point_segment_distance, ray_triangle, screen_ray};
 use super::plane_pick::{datum_half, origin_half, quad};
 use super::sketch_picks::{line_hit, to_screen, VisibleSketch, CURVE_PICK_PX};
@@ -73,18 +74,12 @@ pub fn axis_at(
     }
     let clip = state.clip(mesh);
     let own = |name: &modeling_module::topo::name::TopoName| name.tag != NameTag::Inserted;
-    let to_pick = |hit: super::picking::PickHit| SelectedPick {
-        name: hit.name,
-        kind: hit.kind,
-        fingerprint: hit.fingerprint,
-        planar: hit.planar,
-        adjacency: hit.adjacency,
-    };
     if let Some(edge) = pick_within(mesh, camera, cursor, bounds, clip, state.edge_pick_radius())
+        .map(|hit| state.whole_thread(mesh, hit))
         .filter(|h| h.kind == SubshapeKind::Edge && own(&h.name))
         .filter(|h| mesh.edges.iter().any(|e| e.name == h.name && e.axial))
     {
-        return Some(AxisCandidate::Edge(Box::new(to_pick(edge))));
+        return Some(AxisCandidate::Edge(Box::new(selected_pick(edge))));
     }
     let at = glam::Vec2::new(cursor.x, cursor.y);
     let origin = origin_axes(state.view.scene_bounds)
@@ -111,11 +106,12 @@ pub fn axis_at(
             Some((t, *id))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0));
-    match (face_hit(mesh, &ray, clip), datum) {
+    let face = face_hit(mesh, &ray, clip).map(|hit| state.whole_thread(mesh, hit));
+    match (face, datum) {
         (Some(face), datum) if datum.is_none_or(|(t, _)| face.t <= t) => {
             let axial =
                 own(&face.name) && mesh.faces.iter().any(|f| f.name == face.name && f.axial);
-            axial.then(|| AxisCandidate::Face(Box::new(to_pick(face))))
+            axial.then(|| AxisCandidate::Face(Box::new(selected_pick(face))))
         }
         (_, datum) => datum.map(|(_, id)| AxisCandidate::Datum(id)),
     }
