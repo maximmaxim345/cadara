@@ -342,6 +342,8 @@ fn a_rounded_corner_is_refused() {
     let fillet = Fillet {
         radius: 1.5,
         target: FilletTarget::Edges(edges),
+        more_sets: Vec::new(),
+        end: None,
     };
     add(&mut pd, 40, ModelingOperation::Fillet(fillet));
     assert_refused(pd, DOWN, ConvertError::Rounded);
@@ -359,12 +361,21 @@ fn channel(change: impl Fn([TopoRef; 2]) -> ModelingOperation) -> PersistentData
 
 fn fillet(radius: f64, edge: TopoRef) -> ModelingOperation {
     let target = FilletTarget::Edges(vec![edge]);
-    ModelingOperation::Fillet(Fillet { radius, target })
+    ModelingOperation::Fillet(Fillet {
+        radius,
+        target,
+        more_sets: Vec::new(),
+        end: None,
+    })
 }
 
 fn chamfer(distance: f64, edge: TopoRef) -> ModelingOperation {
     let target = ChamferTarget::Edges(vec![edge]);
-    ModelingOperation::Chamfer(Chamfer { distance, target })
+    ModelingOperation::Chamfer(Chamfer {
+        distance,
+        target,
+        uneven: None,
+    })
 }
 
 #[test]
@@ -933,6 +944,8 @@ fn a_face_that_is_gone_and_a_curved_one_are_refused() {
     let fillet = Fillet {
         radius: 10.0,
         target: FilletTarget::Edges(edges),
+        more_sets: Vec::new(),
+        end: None,
     };
     add(&mut round, 20, ModelingOperation::Fillet(fillet));
     let built = round.build();

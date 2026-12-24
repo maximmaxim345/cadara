@@ -24,6 +24,12 @@ impl DocumentId {
     pub const fn uuid(self) -> Uuid {
         self.0
     }
+
+    /// The document with this id.
+    #[must_use]
+    pub const fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
 }
 
 impl fmt::Display for DocumentId {
@@ -634,18 +640,15 @@ impl Path {
     /// Increments the numeric suffix of a name, or adds one if not present.
     #[must_use]
     pub fn increment_name_suffix(&self) -> Self {
-        // Split at last parenthesis pair if it exists
-        if let Some((name, num)) = self.0.rsplit_once(" (").and_then(|(name, end)| {
-            end.strip_suffix(')')
-                .and_then(|num| num.parse::<usize>().ok())
-                .map(|num| (name, num))
-        }) {
-            // If we found a valid number suffix, increment it
-            Self(format!("{name} ({})", num + 1))
-        } else {
-            // If no number suffix exists, add (2)
-            Self(format!("{} (2)", self.0))
-        }
+        // Every platform has to give a copy the same number, so it has 64 bits on each.
+        let numbered = self.0.rsplit_once(" (").and_then(|(name, end)| {
+            let number = end.strip_suffix(')')?.parse::<u64>().ok()?;
+            Some((name, number.checked_add(1)?))
+        });
+        numbered.map_or_else(
+            || Self(format!("{} (2)", self.0)),
+            |(name, number)| Self(format!("{name} ({number})")),
+        )
     }
 }
 

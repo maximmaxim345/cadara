@@ -1,7 +1,8 @@
 //! Tangent chains and paths: drawn curves joined end to end.
 
-use super::sketch::{Point2D, Sketch, SketchEntity};
+use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use super::sketch_polygon::PolygonPart;
+use crate::free_curve::Chain;
 use crate::step_error::PathError;
 use sketch_solver::math;
 use std::collections::VecDeque;
@@ -23,7 +24,7 @@ struct Walked {
 }
 
 impl Sketch {
-    /// `entity` and the drawn lines and arcs joined to it end to end tangentially, in order
+    /// `entity` and the drawn lines, arcs and splines joined to it end to end tangentially, in order
     /// along the chain. A chain stops at a corner, at an end shared by more than one other
     /// tangent curve, and where it closes.
     #[must_use]
@@ -31,7 +32,7 @@ impl Sketch {
         self.chain(entity, true, |_| false)
     }
 
-    /// `entity` and the drawn lines and arcs joined to it end to end, corners included, in
+    /// `entity` and the drawn lines, arcs and splines joined to it end to end, corners included, in
     /// order along the chain. A chain stops at an end shared by more than one other curve
     /// and where it closes. A chain from a polygon's side runs along that polygon's sides only.
     #[must_use]
@@ -100,7 +101,7 @@ impl Sketch {
         chain.into()
     }
 
-    /// Whether another drawn line or arc meets a free end of `chain` at a corner.
+    /// Whether another drawn curve meets a free end of `chain` at a corner.
     #[must_use]
     pub fn stops_at_corner(&self, chain: &[Uuid]) -> bool {
         let own: Vec<End> = chain
@@ -215,7 +216,53 @@ impl Sketch {
         Some((path, joined))
     }
 
-    /// The start and end of a line or arc, `None` for other entities.
+    /// The points an open curve starts and ends at, `None` for closed curves and projections.
+    #[must_use]
+    pub fn end_points(&self, id: Uuid) -> Option<[Uuid; 2]> {
+        match self.entity(id)? {
+            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
+                Some([start, end])
+            }
+            SketchEntity::Spline { through, closed } => {
+                let [first, .., last] = through.as_slice() else {
+                    return None;
+                };
+                (!closed).then_some([first.point, last.point])
+            }
+            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+        }
+    }
+
+    /// The end points of an open curve, each with the direction pointing out of the curve there.
+    pub(super) fn open_ends(&self, id: Uuid) -> Option<[(Uuid, (f64, f64)); 2]> {
+        let ([start, end], [(_, first), (_, last)]) = (self.end_points(id)?, self.curve_ends(id)?);
+        Some([(start, first), (end, last)])
+    }
+
+    /// Whether `a` and `b` are one point, or made coincident, also through others.
+    #[must_use]
+    pub fn joined_points(&self, a: Uuid, b: Uuid) -> bool {
+        let mut reached = vec![a];
+        let mut next = 0;
+        while let Some(&at) = reached.get(next) {
+            if at == b {
+                return true;
+            }
+            next += 1;
+            for (_, constraint) in &self.constraints {
+                if let SketchConstraint::Coincident { a, b } = *constraint {
+                    for (from, to) in [(a, b), (b, a)] {
+                        if from == at && !reached.contains(&to) {
+                            reached.push(to);
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// The start and end of an open curve, `None` for other entities.
     fn curve_ends(&self, id: Uuid) -> Option<[End; 2]> {
         let pos = |id: Uuid| self.point_position(id);
         let unit = |x: f64, y: f64| {
@@ -235,6 +282,15 @@ impl Sketch {
                 let (ex, ey) = unit(e.x - c.x, e.y - c.y)?;
                 Some([(s, (sy, -sx)), (e, (-ey, ex))])
             }
+            entity @ SketchEntity::Spline { .. } => {
+                let chain = Chain::of(self, &entity).filter(|chain| !chain.is_closed())?;
+                let (from, to) = (chain.direction(0.0), chain.direction(chain.end()));
+                let (sx, sy) = unit(from.x, from.y)?;
+                Some([
+                    (chain.at(0.0), (-sx, -sy)),
+                    (chain.at(chain.end()), unit(to.x, to.y)?),
+                ])
+            }
             SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
         }
     }
@@ -242,6 +298,64 @@ impl Sketch {
 
 fn meets(a: End, b: End) -> bool {
     a.0.distance(b.0) <= JOIN_DISTANCE
+}
+
+/// Why curves form no path without a corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinError {
+    /// The curves leave a gap or branch.
+    Gap,
+    /// The two curves, by their places, meet at a corner.
+    Corner(usize, usize),
+}
+
+/// The places of `curves`, each given by its two ends, in the order they join end to end into one open or closed path.
+pub fn join<E>(
+    curves: &[[E; 2]],
+    meets: impl Fn(&E, &E) -> bool,
+    continues: impl Fn(&E, &E) -> bool,
+) -> Result<Vec<usize>, JoinError> {
+    if curves.len() < 2 {
+        return Ok((0..curves.len()).collect());
+    }
+    let meeting = |p: &E| curves.iter().flatten().filter(|q| meets(p, q)).count();
+    if curves.iter().flatten().any(|p| meeting(p) > 2) {
+        return Err(JoinError::Gap);
+    }
+    let (first, start, mut at) = curves
+        .iter()
+        .enumerate()
+        .find_map(|(i, [a, b])| match (meeting(a), meeting(b)) {
+            (1, _) => Some((i, None, b)),
+            (_, 1) => Some((i, None, a)),
+            _ => None,
+        })
+        .unwrap_or((0, Some(&curves[0][0]), &curves[0][1]));
+    let mut path = vec![first];
+    while let Some((i, near, far)) = curves.iter().enumerate().find_map(|(i, [a, b])| {
+        if path.contains(&i) {
+            None
+        } else if meets(a, at) {
+            Some((i, a, b))
+        } else if meets(b, at) {
+            Some((i, b, a))
+        } else {
+            None
+        }
+    }) {
+        if !continues(at, near) {
+            return Err(JoinError::Corner(path[path.len() - 1], i));
+        }
+        path.push(i);
+        at = far;
+    }
+    if path.len() < curves.len() {
+        return Err(JoinError::Gap);
+    }
+    match start {
+        Some(start) if !continues(at, start) => Err(JoinError::Corner(path[path.len() - 1], first)),
+        _ => Ok(path),
+    }
 }
 
 /// Whether a curve starting at `next` carries on from `end` without a corner.
