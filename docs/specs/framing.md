@@ -90,6 +90,30 @@ the saved view in `saved-format.md` section 6.
   drops the framing. A face view comes back orthographic until the next
   orbit, like after a face click.
 
+## A window changing its size
+
+- A window that gets another size brings the scene back out from under the
+  panels, the open dialog, the suggestion bar and the edges of the view
+  (`view_frame::DialogFrame::request`, `FitIfCovered::resized`): it pans at
+  the zoom it has when the scene fits the free area there, and frames it
+  when it doesn't. A scene that stays in the free area doesn't move.
+- While sketching, a window that gets lower, like a phone turned on its
+  side, keeps the sketch at its size in pixels as far as it fits the free
+  area, else frames it like a sketch opened there. An empty sketch is
+  framed as on entering it.
+- The view learns its new size a few frames before the shell lays out the
+  panels for it, so the request waits until both agree
+  (`view_frame::laid_out`).
+- Every further size starts from the view before the first one
+  (`ViewState::before_resize`), so a window made smaller and larger again
+  shows what it showed before, and one only made larger never zooms in.
+- It does so only while the camera shows what framing left
+  (`ModelingViewportState::view_is_framed`). A view the user panned, zoomed
+  or orbited to stays as it is until the next framing, Fit for example,
+  and so does the saved view a document opens with.
+- A window that only changes its height after a touch keeps the view, as a
+  browser shrinks the page while its on-screen keyboard is open.
+
 ## Sketches
 
 - Entering a sketch aligns the camera orthographically onto the plane and

@@ -246,6 +246,13 @@ pub struct ViewState {
     pub sketch_follow: Option<super::sketch_follow::SketchFollow>,
     /// The view height the last automatic framing left, another one is a zoom the user chose.
     pub framed_zoom: Option<f32>,
+    /// The camera the last automatic framing left, another one is a view the user placed.
+    pub framed_camera: Option<Camera>,
+    /// The size of the view that camera was framed in.
+    pub framed_size: iced::Size,
+    /// The framed camera before a resized window moved it, and the size of the view it was framed
+    /// in, which every further size starts from.
+    pub before_resize: Option<(Camera, iced::Size)>,
     /// The active sketch waits for the free part of the view to look onto its plane.
     pub sketch_view_pending: bool,
     /// The scene after a sketch waits to be framed for the model with that sketch.
@@ -513,6 +520,8 @@ pub struct FitIfCovered {
     pub focus: Vec<glam::Vec3>,
     /// Shows a restored view: leaves a scene larger than the view as it is, and saves what it frames as the restored view.
     pub restore: bool,
+    /// Follows a change of the window's size: leaves a view the user placed as it is.
+    pub resized: bool,
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -816,8 +825,26 @@ impl ModelingViewportState {
         if let Some((min, max)) = self.view.scene_bounds {
             let frame = self.fit_frame();
             self.view.camera.fit(min, max, frame);
-            self.view.framed_zoom = Some(self.view.camera.view_height());
+            self.note_framed();
         }
+    }
+
+    /// Notes the camera as the one an automatic framing chose.
+    pub(super) fn note_framed(&mut self) {
+        self.view.framed_zoom = Some(self.view.camera.view_height());
+        self.view.framed_camera = Some(self.view.camera.clone());
+        self.view.framed_size = self.inbox.view_size;
+        self.view.before_resize = None;
+    }
+
+    /// The camera still shows the view and the zoom the last automatic framing chose.
+    #[must_use]
+    pub fn view_is_framed(&self) -> bool {
+        self.zoom_is_framed()
+            && self.view.framed_camera.as_ref().is_some_and(|framed| {
+                self.view_of(framed)
+                    .same_as(&self.view_of(&self.view.camera))
+            })
     }
 
     /// The camera still shows the zoom the last automatic framing chose.
@@ -851,8 +878,10 @@ impl ModelingViewportState {
             .world_per_pixel_at((min + max) / 2.0, bounds.height);
         let from = self.view.camera.clone();
         self.view.camera.pan(-dx * scale, dy * scale);
-        let to = std::mem::replace(&mut self.view.camera, from.clone());
-        self.view.view_animation = Some(ViewAnimation::new(from, to));
+        self.view.framed_camera = Some(self.view.camera.clone());
+        self.view.framed_size = self.inbox.view_size;
+        self.view.before_resize = None;
+        self.animate_to(from);
     }
 
     /// The part of the screen the floating panels leave free.
@@ -1142,6 +1171,10 @@ impl ModelingViewportState {
         view.view_animation = None;
         view.restored = None;
         view.camera.moved_by(rotation, translation);
+        let before = view.before_resize.as_mut().map(|(camera, _)| camera);
+        for framed in view.framed_camera.iter_mut().chain(before) {
+            framed.moved_by(rotation, translation);
+        }
         if let Some((saved, _)) = &mut view.view_before_sketch {
             let target = rotation * glam::Vec3::from_array(saved.target) + translation;
             saved.target = target.to_array();
@@ -1369,13 +1402,18 @@ impl ModelingViewportState {
         if self.view.scene_bounds.is_some() {
             self.fit_camera_to_scene();
         } else {
-            if let Some(height) = self.empty_sketch_height() {
-                self.view.camera.projection = super::camera::Projection::Orthographic { height };
-            }
-            let frame = self.fit_frame();
-            self.view.camera.center_in(frame);
-            self.view.framed_zoom = Some(self.view.camera.view_height());
+            self.frame_empty_sketch();
         }
+    }
+
+    /// Centers the camera's target in the free area, at the zoom of an empty sketch.
+    pub(super) fn frame_empty_sketch(&mut self) {
+        if let Some(height) = self.empty_sketch_height() {
+            self.view.camera.projection = super::camera::Projection::Orthographic { height };
+        }
+        let frame = self.fit_frame();
+        self.view.camera.center_in(frame);
+        self.note_framed();
     }
 
     /// The view height at which the shorter side of the free area spans
