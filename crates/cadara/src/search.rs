@@ -39,6 +39,8 @@ pub enum SearchMessage {
 
 /// One search result.
 struct Hit {
+    /// The project holding it.
+    path: std::path::PathBuf,
     name: String,
     location: String,
     document: Option<project::DocumentId>,
@@ -96,6 +98,7 @@ impl App {
             };
             if card.name.to_lowercase().contains(&needle) {
                 projects.push(Hit {
+                    path: card.path.clone(),
                     name: card.name.clone(),
                     location: card.collection.clone(),
                     document: card.last_edited().map(|d| d.id),
@@ -106,6 +109,7 @@ impl App {
             for folder in &card.folders {
                 if folder.get_name().to_lowercase().contains(&needle) {
                     folders.push(Hit {
+                        path: card.path.clone(),
                         name: folder.get_name().into_owned(),
                         location: within(&folder.parent()),
                         document: None,
@@ -120,6 +124,7 @@ impl App {
             for document in &card.documents {
                 if document.name.to_lowercase().contains(&needle) {
                     documents.push(Hit {
+                        path: card.path.clone(),
                         name: document.name.clone(),
                         location: within(&document.folder),
                         document: Some(document.id),
@@ -131,6 +136,7 @@ impl App {
                     let name = format!("{} in {}", part.name, document.name);
                     if name.to_lowercase().contains(&needle) {
                         documents.push(Hit {
+                            path: card.path.clone(),
                             name,
                             location: within(&document.folder),
                             document: Some(document.id),
@@ -158,9 +164,13 @@ impl App {
             .into_iter()
             .flat_map(|(_, hits)| hits)
             .collect();
-        let parts: Vec<_> = hits.iter().filter_map(|hit| hit.part).collect();
-        self.load_thumbnails(hits.into_iter().filter_map(|hit| hit.document));
-        self.load_data_thumbnails(parts);
+        for hit in hits {
+            match (hit.part, hit.document) {
+                (Some(part), _) => self.load_data_thumbnail(&hit.path, part),
+                (None, Some(document)) => self.load_thumbnail(&hit.path, document),
+                (None, None) => {}
+            }
+        }
     }
 
     pub(crate) fn update_search(&mut self, message: SearchMessage) -> iced::Task<Message> {
@@ -256,12 +266,12 @@ impl App {
                             kept: false,
                             preview: match (hit.part, hit.document) {
                                 (Some(part), _) => icara::thumbnail(
-                                    self.thumbnails.handle(part).as_ref(),
+                                    self.thumbnails.handle(&hit.path, part).as_ref(),
                                     icara::Icon::Part,
                                     40.0,
                                     26.0,
                                 ),
-                                (None, Some(d)) => self.document_preview(d, 40.0, 26.0),
+                                (None, Some(d)) => self.document_preview(&hit.path, d, 40.0, 26.0),
                                 (None, None) => {
                                     icara::thumbnail(None, icara::Icon::Part, 40.0, 26.0)
                                 }

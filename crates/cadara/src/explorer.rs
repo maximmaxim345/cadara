@@ -65,7 +65,7 @@ pub struct ItemDrag {
     /// The cursor is over the listing of the page.
     pub over_page: bool,
     /// Data of the document tab under the cursor, and when the cursor entered it.
-    pub over_tab: Option<(project::DataId, iced::time::Instant)>,
+    pub over_tab: Option<(crate::tabs::Shown, iced::time::Instant)>,
     /// The cursor is over the free view of the document on screen.
     pub over_view: bool,
     /// A finger's long press picked the row up, so its menu closes once it moves.
@@ -1105,7 +1105,7 @@ impl Tree<'_> {
         let row = icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Document(icara::thumbnail(
-                self.app.thumbnails.handle(part.data).as_ref(),
+                self.app.thumbnails.handle(self.path, part.data).as_ref(),
                 PART.icon(),
                 64.0,
                 40.0,
@@ -1279,7 +1279,7 @@ impl Tree<'_> {
                 .align_y(iced::Alignment::Center)
                 .into(),
         };
-        let preview = self.app.document_preview(id, 64.0, 40.0);
+        let preview = self.app.document_preview(self.path, id, 64.0, 40.0);
         let lead = if listed || self.inline_parts(id).is_empty() {
             icara::RowLead::Document(preview)
         } else {

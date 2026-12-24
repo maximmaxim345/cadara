@@ -84,10 +84,10 @@ impl App {
                     name,
                     kept: self.recent_draft(path, *document, *data),
                     preview: data.map_or_else(
-                        || self.document_preview(*document, 40.0, 26.0),
+                        || self.document_preview(path, *document, 40.0, 26.0),
                         |data| {
                             icara::thumbnail(
-                                self.thumbnails.handle(data).as_ref(),
+                                self.thumbnails.handle(path, data).as_ref(),
                                 icara::Icon::Part,
                                 40.0,
                                 26.0,

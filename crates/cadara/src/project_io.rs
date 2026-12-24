@@ -6,7 +6,7 @@ use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::ui;
 
 /// Where a file error shows and what ends it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErrorOn {
     /// Every page, until a write succeeds.
     Saving,
@@ -16,8 +16,8 @@ pub enum ErrorOn {
     User,
     /// Every page, until dismissed or replaced.
     Shell,
-    /// The tab of this data, until its next notice or its closing.
-    Tab(project::DataId),
+    /// The tab showing this, until its next notice or its closing.
+    Tab(crate::tabs::Shown),
     /// Every page, until dismissed or replaced, telling of something that went well.
     Notice,
 }
@@ -117,13 +117,15 @@ impl App {
             &self.home_listing,
             &open,
         );
-        let latest: Vec<project::DocumentId> = self
+        let latest: Vec<_> = self
             .home_listing
             .projects
             .iter()
-            .filter_map(|p| p.last_edited().map(|d| d.id))
+            .filter_map(|p| Some((p.path.clone(), p.last_edited()?.id)))
             .collect();
-        self.load_thumbnails(latest);
+        for (path, document) in latest {
+            self.load_thumbnail(&path, document);
+        }
         self.reload_lessons();
     }
 
@@ -1227,6 +1229,7 @@ impl App {
             self.report_file_error(format!("Import failed. {e}"));
             return;
         }
+        self.forget_thumbnails(&target);
         self.rescan();
         self.open_project_file(&target);
     }
@@ -1286,8 +1289,8 @@ impl App {
         let shown = self
             .tab()
             .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
-            .map(|shown| shown.data);
-        if matches!(tab, ErrorOn::Tab(on) if Some(*on) != shown) {
+            .map(crate::tabs::Tab::shown);
+        if matches!(tab, ErrorOn::Tab(on) if Some(on) != shown.as_ref()) {
             return notice;
         }
         // The message wraps before the close button, which a narrow window would squeeze out.

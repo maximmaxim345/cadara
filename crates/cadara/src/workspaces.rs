@@ -2,6 +2,7 @@
 //! workspace of the tab on screen.
 
 use crate::project_io::ErrorOn;
+use crate::tabs::Tab;
 use crate::{home, App, Message};
 use assembly_workspace::AssemblyWorkspace;
 use part_workspace::PartWorkspace;
@@ -92,7 +93,7 @@ impl App {
                     .shared
                     .get_mut(&tab.workspace.kind().module())
                     .expect("every kind of an open tab has its shared state"),
-                thumbnails: self.thumbnails.handles(),
+                thumbnails: self.thumbnails.handles(&tab.path),
                 loading: !self.loading_attachments.is_empty(),
                 shown: on_top && self.active_tab == home::ActiveTab::Document,
                 layout,
@@ -165,7 +166,7 @@ impl App {
                 .shared
                 .get(&tab.workspace.kind().module())
                 .expect("every kind of an open tab has its shared state"),
-            thumbnails: self.thumbnails.handles(),
+            thumbnails: self.thumbnails.handles(&tab.path),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
             layout: self.page().layout(),
@@ -191,7 +192,7 @@ impl App {
             Request::FileError(error) => {
                 let on = self
                     .tab()
-                    .map_or(ErrorOn::Shell, |tab| ErrorOn::Tab(tab.data));
+                    .map_or(ErrorOn::Shell, |tab| ErrorOn::Tab(tab.shown()));
                 self.report_error_on(error, on);
             }
             Request::Thumbnails => {
@@ -201,8 +202,9 @@ impl App {
             }
             Request::ForceTouchDensity(forced) => self.force_touch_density(forced),
             Request::Notice(text) => {
-                let tab = self.tab().map(|tab| tab.data);
-                if matches!(self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab) {
+                let tab = self.tab().map(Tab::shown);
+                if matches!(&self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab.as_ref())
+                {
                     self.file_error = None;
                 }
                 self.show_notice(text);

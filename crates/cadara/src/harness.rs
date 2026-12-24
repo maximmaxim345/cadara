@@ -1785,7 +1785,7 @@ impl ShellHarness {
         self.app
             .shell_notice
             .as_ref()
-            .filter(|(_, _, tab)| *tab == self.app.tab().map(|tab| tab.data))
+            .filter(|(_, _, tab)| *tab == self.app.tab().map(crate::tabs::Tab::shown))
             .map(|(text, _, _)| text.clone())
     }
 
@@ -1939,7 +1939,7 @@ impl ShellHarness {
             .documents()
             .find(|d| d.name() == name)
             .unwrap_or_else(|| panic!("the project holds no document `{name}`"));
-        self.app.thumbnails.handle(document.primary()).is_some()
+        (self.app.thumbnails.handle(&path, document.primary())).is_some()
     }
 
     /// How many tabs the tab bar holds.
@@ -1966,6 +1966,33 @@ impl ShellHarness {
         let mut names: Vec<String> = view.documents().map(|d| d.name().to_string()).collect();
         names.sort();
         names
+    }
+
+    /// Imports the `.cadara` archive `bytes` of a file named `name`, as picking it in Import does.
+    pub fn import_project(&mut self, name: &str, bytes: &[u8]) {
+        self.app
+            .import_project_bytes(std::path::Path::new(name), bytes);
+        self.frame();
+    }
+
+    /// The pixels of the thumbnail the shell holds for `document` of the project in the folder
+    /// `project`.
+    ///
+    /// # Panics
+    /// Panics when the projects folder holds no such project or document.
+    #[must_use]
+    pub fn project_thumbnail(&self, project: &str, document: &str) -> Option<Vec<u8>> {
+        let path = self.root.join(project);
+        let card = self.app.home_listing.project(&path).expect("it is listed");
+        let document = card
+            .documents
+            .iter()
+            .find(|entry| entry.name == document)
+            .expect("the project holds the document");
+        match self.app.thumbnails.handle(&path, document.primary)? {
+            iced::widget::image::Handle::Rgba { pixels, .. } => Some(pixels.to_vec()),
+            _ => None,
+        }
     }
 
     /// Quits the shell and starts it again on the same projects folder.
@@ -2147,11 +2174,6 @@ impl ShellHarness {
         &self.root
     }
 
-    /// Renders every thumbnail the shell asked for, as its worker does in a window.
-    pub fn render_thumbnails(&mut self) {
-        self.app.render_waiting_thumbnails();
-    }
-
     /// The documents of the shown project by name, each with whether its thumbnail is what it
     /// builds to.
     ///
@@ -2166,7 +2188,7 @@ impl ShellHarness {
         let cache = model_cache::ModelCache::new(modules::kinds());
         view.documents()
             .map(|document| {
-                let shown = match self.app.thumbnails.handle(document.primary()) {
+                let shown = match self.app.thumbnails.handle(path, document.primary()) {
                     Some(Handle::Rgba { pixels, .. }) => Some(pixels.to_vec()),
                     _ => None,
                 };
@@ -2372,8 +2394,8 @@ impl ShellHarness {
             .project_view
             .documents()
             .find(|document| self.document_name(document.primary()).as_deref() == Some(name))?;
-        let path =
-            storage::layout::thumbnail_path(&storage::layout::projects_root(), document.primary());
+        let folder = self.app.project_path()?;
+        let path = storage::layout::thumbnail_path(&self.root, folder, document.primary());
         Some(image::open(path).ok()?.into_rgba8().into_raw())
     }
 

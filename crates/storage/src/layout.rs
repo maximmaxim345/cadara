@@ -93,10 +93,36 @@ pub fn stored_attachment(stored: &[u8]) -> std::io::Result<Vec<u8>> {
     project::format::inflate(stored)
 }
 
-/// Cached thumbnail of a data.
+/// Folder of the cached thumbnails of the project folder `project`, at its place in the root.
+///
+/// A copy of a project and an import keep the ids of its data, so only the folder tells their
+/// thumbnails apart.
 #[must_use]
-pub fn thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
-    thumbnails_dir(root).join(format!("{}.png", data.uuid()))
+pub fn project_thumbnails_dir(root: &Path, project: &Path) -> PathBuf {
+    let place = project.strip_prefix(root).unwrap_or(project);
+    let mut dir = thumbnails_dir(root);
+    dir.extend(
+        place
+            .components()
+            .filter(|part| matches!(part, std::path::Component::Normal(_))),
+    );
+    dir
+}
+
+/// Cached thumbnail of a data of the project folder `project`.
+#[must_use]
+pub fn thumbnail_path(root: &Path, project: &Path, data: project::DataId) -> PathBuf {
+    project_thumbnails_dir(root, project).join(thumbnail_name(data))
+}
+
+/// Where older versions cached the thumbnail of a data, for every project holding its id.
+#[must_use]
+pub fn shared_thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
+    thumbnails_dir(root).join(thumbnail_name(data))
+}
+
+fn thumbnail_name(data: project::DataId) -> String {
+    format!("{}.png", data.uuid())
 }
 
 /// Seconds since the epoch.

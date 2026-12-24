@@ -477,8 +477,12 @@ impl App {
                 self.home.recent_open = !self.home.recent_open;
                 if self.home.recent_open {
                     let recent = self.home_listing.recent_documents.clone();
-                    self.load_thumbnails(recent.iter().map(|(_, document, _)| *document));
-                    self.load_data_thumbnails(recent.iter().filter_map(|(_, _, data)| *data));
+                    for (path, document, data) in &recent {
+                        match data {
+                            Some(data) => self.load_data_thumbnail(path, *data),
+                            None => self.load_thumbnail(path, *document),
+                        }
+                    }
                 }
             }
             HomeMessage::DragEnter(item, folder) => {
@@ -995,7 +999,21 @@ impl App {
                 tab.path.clone_from(&to);
             }
         }
+        let on_error = match &mut self.file_error {
+            Some((_, _, crate::project_io::ErrorOn::Tab(on))) => Some(on),
+            _ => None,
+        };
+        let on_notice = self
+            .shell_notice
+            .as_mut()
+            .and_then(|notice| notice.2.as_mut());
+        for shown in on_error.into_iter().chain(on_notice) {
+            if shown.path == from {
+                shown.path.clone_from(&to);
+            }
+        }
         self.preview_guards.rename(from, &to);
+        self.move_thumbnails(from, &to);
         self.home.expanded = std::mem::take(&mut self.home.expanded)
             .into_iter()
             .map(|(path, folder)| (if path == from { to.clone() } else { path }, folder))
@@ -1495,7 +1513,7 @@ impl App {
         };
         let aside = p.last_edited().map_or_else(
             || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
-            |d| self.document_preview(d.id, 72.0, 48.0),
+            |d| self.document_preview(&p.path, d.id, 72.0, 48.0),
         );
         let footer =
             iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL);

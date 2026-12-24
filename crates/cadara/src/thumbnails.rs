@@ -1,6 +1,6 @@
 //! Data thumbnails: rendered from the model of each data on worker threads,
 //! or between frames in the browser from models its Web Worker builds,
-//! cached in memory and under `.library/thumbnails`.
+//! cached for each project in memory and under `.library/thumbnails`.
 
 use crate::{App, Message};
 use assembly_module::AssemblyModule;
@@ -12,7 +12,7 @@ use iced::time::{Duration, Instant};
 use image::ImageEncoder;
 use modeling_module::ModelingModule;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use workspace_kit::kinds::Kind;
 use workspace_kit::ui::thumbnail;
@@ -30,19 +30,31 @@ pub enum Rendered {
     Failed,
 }
 
-/// Loaded thumbnails and the renders still running.
+type Handles = HashMap<project::DataId, iced::widget::image::Handle>;
+
+/// Loaded thumbnails of one project and the renders still running.
 #[derive(Default)]
-pub struct Thumbnails {
-    handles: HashMap<project::DataId, iced::widget::image::Handle>,
+struct OfProject {
+    handles: Handles,
     /// Data whose stored thumbnail was looked up already.
     looked_up: HashSet<project::DataId>,
+    /// Data showing the thumbnail an older version stored for every project holding its id.
+    shared: HashSet<project::DataId>,
     running: HashSet<project::DataId>,
-    /// Renders asked for while one was running, redone once it finishes.
-    queued: HashMap<project::DataId, PathBuf>,
+    /// Data asked for while its render was running, redone once it finishes.
+    queued: HashSet<project::DataId>,
     /// Data whose last render had nothing to show.
     blank: HashSet<project::DataId>,
-    /// Data on screen, when it was shown or last rendered, and the log length then.
-    last_refresh: Option<(project::DataId, Instant, usize)>,
+}
+
+/// The thumbnails of every project, by its folder, as a copy or an import holds the same data ids.
+#[derive(Default)]
+pub struct Thumbnails {
+    projects: HashMap<PathBuf, OfProject>,
+    /// What a project without thumbnails lends.
+    none: Handles,
+    /// Data on screen with its project, when it was shown or last rendered, and the log length then.
+    last_refresh: Option<(PathBuf, project::DataId, Instant, usize)>,
     /// The view of the open project whose colors the thumbnails were last checked against.
     colors_of: Option<(PathBuf, Arc<project::ProjectView>)>,
     queue: Option<Queue>,
@@ -51,22 +63,34 @@ pub struct Thumbnails {
 }
 
 impl Thumbnails {
-    pub fn handle(&self, data: project::DataId) -> Option<iced::widget::image::Handle> {
-        self.handles.get(&data).cloned()
+    /// The thumbnail of `data` of the project at `path`.
+    pub fn handle(
+        &self,
+        path: &Path,
+        data: project::DataId,
+    ) -> Option<iced::widget::image::Handle> {
+        self.handles(path).get(&data).cloned()
     }
 
-    pub const fn handles(&self) -> &HashMap<project::DataId, iced::widget::image::Handle> {
-        &self.handles
+    /// The thumbnails of the project at `path`.
+    pub fn handles(&self, path: &Path) -> &Handles {
+        self.projects.get(path).map_or(&self.none, |of| &of.handles)
+    }
+
+    fn of(&mut self, path: &Path) -> &mut OfProject {
+        self.projects.entry(path.to_path_buf()).or_default()
     }
 
     /// Shows `handle` for `data` until a render of its own lands.
     pub fn show_until_rendered(
         &mut self,
+        path: &Path,
         data: project::DataId,
         handle: iced::widget::image::Handle,
     ) {
-        self.looked_up.insert(data);
-        self.handles.insert(data, handle);
+        let of = self.of(path);
+        of.looked_up.insert(data);
+        of.handles.insert(data, handle);
     }
 
     /// The data of the jobs waiting for the render worker.
@@ -96,7 +120,7 @@ impl Thumbnails {
 pub enum Event {
     /// The worker runs and takes jobs through this queue.
     Started(Queue),
-    Rendered(project::DataId, Rendered),
+    Rendered(PathBuf, project::DataId, Rendered),
 }
 
 /// Job queue of the render worker.
@@ -109,8 +133,9 @@ impl std::fmt::Debug for Queue {
     }
 }
 
-/// Render of one data of `view`, built in its project's `cache`.
+/// Render of one data of `view` of the project at `path`, built in its `cache`.
 struct Job {
+    path: PathBuf,
     view: Arc<project::ProjectView>,
     cache: Arc<model_cache::ModelCache>,
     data: project::DataId,
@@ -119,7 +144,8 @@ struct Job {
 impl Job {
     #[cfg(not(target_arch = "wasm32"))]
     fn run(self) -> Event {
-        stored(self.data, render(&self.cache, &self.view, self.data))
+        let rendered = render(&self.cache, &self.view, self.data);
+        stored(self.path, self.data, rendered)
     }
 
     /// Renders once the model cache's worker built the model, which the page waits for without blocking.
@@ -138,17 +164,17 @@ impl Job {
                 }
             },
         };
-        stored(self.data, rendered)
+        stored(self.path, self.data, rendered)
     }
 }
 
-fn stored(data: project::DataId, rendered: Rendered) -> Event {
+fn stored(path: PathBuf, data: project::DataId, rendered: Rendered) -> Event {
     if let Rendered::Image(pixels) = &rendered {
-        if let Err(e) = store(data, pixels) {
+        if let Err(e) = store(&path, data, pixels) {
             log::error!("storing a thumbnail failed: {e}");
         }
     }
-    Event::Rendered(data, rendered)
+    Event::Rendered(path, data, rendered)
 }
 
 /// Renders running at once, leaving cores free for a document opened meanwhile.
@@ -196,8 +222,7 @@ pub fn subscription() -> iced::Subscription<Message> {
 impl std::fmt::Debug for Thumbnails {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Thumbnails")
-            .field("handles", &self.handles.len())
-            .field("running", &self.running)
+            .field("projects", &self.projects.len())
             .finish_non_exhaustive()
     }
 }
@@ -349,9 +374,11 @@ fn triangle_bases(
     bases
 }
 
-/// Writes `pixels` as the stored thumbnail of `data`.
-fn store(data: project::DataId, pixels: &[u8]) -> Result<(), image::ImageError> {
-    let path = storage::layout::thumbnail_path(&storage::layout::projects_root(), data);
+/// Writes `pixels` as the stored thumbnail of `data` of `project`, dropping the one an older
+/// version stored.
+fn store(project: &Path, data: project::DataId, pixels: &[u8]) -> Result<(), image::ImageError> {
+    let root = storage::layout::projects_root();
+    let path = storage::layout::thumbnail_path(&root, project, data);
     if let Some(dir) = path.parent() {
         storage::fs::store().create_dir_all(dir)?;
     }
@@ -362,7 +389,21 @@ fn store(data: project::DataId, pixels: &[u8]) -> Result<(), image::ImageError> 
         thumbnail::HEIGHT,
         image::ExtendedColorType::Rgba8,
     )?;
-    Ok(storage::fs::store().write_atomic(&path, &png)?)
+    storage::fs::store().write_atomic(&path, &png)?;
+    let _ = storage::fs::store().remove_file(&storage::layout::shared_thumbnail_path(&root, data));
+    Ok(())
+}
+
+fn read_thumbnail(path: &Path) -> Option<iced::widget::image::Handle> {
+    let bytes = storage::fs::store().read(path).ok()?;
+    let pixels = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    Some(iced::widget::image::Handle::from_rgba(
+        pixels.width(),
+        pixels.height(),
+        pixels.into_raw(),
+    ))
 }
 
 impl App {
@@ -374,17 +415,18 @@ impl App {
         let (path, data) = (path.to_path_buf(), self.tabs[index].data);
         let log_len = self.project.log_len();
         let unchanged = matches!(
-            self.thumbnails.last_refresh,
-            Some((last, _, seen)) if last == data && seen == log_len
+            &self.thumbnails.last_refresh,
+            Some((project, last, _, seen))
+                if *project == path && *last == data && *seen == log_len
         );
-        self.thumbnails.last_refresh = Some((data, Instant::now(), log_len));
+        self.thumbnails.last_refresh = Some((path.clone(), data, Instant::now(), log_len));
         if !unchanged {
             self.refresh_with_users(&path, data);
         }
     }
 
     /// Renders `data` and every data placing it.
-    pub(crate) fn refresh_with_users(&mut self, path: &std::path::Path, data: project::DataId) {
+    pub(crate) fn refresh_with_users(&mut self, path: &Path, data: project::DataId) {
         let users: Vec<project::DataId> = self
             .project_view_of(path)
             .map_or_default(|view| view.users(data).into_iter().collect());
@@ -412,7 +454,7 @@ impl App {
     /// `attachments`, which a render before their arrival showed without them.
     pub(crate) fn refresh_importers(
         &mut self,
-        path: &std::path::Path,
+        path: &Path,
         attachments: &std::collections::BTreeSet<project::AttachmentId>,
     ) {
         use modeling_module::operation::ModelingOperation;
@@ -439,121 +481,114 @@ impl App {
         }
     }
 
-    /// The primary data of `document`, read from the loaded projects or the Projects page listing.
-    fn primary_of(&self, document: project::DocumentId) -> Option<project::DataId> {
-        std::iter::once(&self.project_view)
-            .chain(self.open_projects.iter().map(|open| &open.view))
-            .find_map(|view| Some(view.open_document(document)?.primary()))
-            .or_else(|| {
-                self.home_listing
-                    .projects
-                    .iter()
-                    .flat_map(|project| &project.documents)
-                    .find(|entry| entry.id == document)
-                    .map(|entry| entry.primary)
-            })
+    /// The primary data of `document` of the project at `path`, read from the loaded project or
+    /// the Projects page listing.
+    fn primary_of(&self, path: &Path, document: project::DocumentId) -> Option<project::DataId> {
+        self.project_view_of(path)
+            .and_then(|view| Some(view.open_document(document)?.primary()))
+            .or_else(|| Some(self.listed_document(path, document)?.primary))
     }
 
-    /// Preview of a document at the given size.
+    fn listed_document(
+        &self,
+        path: &Path,
+        document: project::DocumentId,
+    ) -> Option<&workspace_kit::ui::library::DocumentEntry> {
+        let documents = &self.home_listing.project(path)?.documents;
+        documents.iter().find(|entry| entry.id == document)
+    }
+
+    /// Preview of a document of the project at `path` at the given size.
     pub(crate) fn document_preview(
         &self,
+        path: &Path,
         document: project::DocumentId,
         width: f32,
         height: f32,
     ) -> iced::Element<'static, Message> {
         let handle = self
-            .primary_of(document)
-            .and_then(|data| self.thumbnails.handles.get(&data));
+            .primary_of(path, document)
+            .and_then(|data| self.thumbnails.handles(path).get(&data));
         icara::thumbnail(
             handle,
-            Kind::placeholder(self.kind_of(document)),
+            Kind::placeholder(self.kind_of(path, document)),
             width,
             height,
         )
     }
 
-    /// The kind of `document`, read from the loaded projects or the Projects page listing.
-    fn kind_of(&self, document: project::DocumentId) -> Option<Kind> {
-        std::iter::once(&self.project_view)
-            .chain(self.open_projects.iter().map(|open| &open.view))
-            .find_map(|view| Some(view.open_document(document)?.kind()))
-            .or_else(|| {
-                self.home_listing
-                    .projects
-                    .iter()
-                    .flat_map(|project| &project.documents)
-                    .find(|entry| entry.id == document)
-                    .map(|entry| entry.kind)
-            })
+    /// The kind of `document` of the project at `path`, read from the loaded project or the
+    /// Projects page listing.
+    fn kind_of(&self, path: &Path, document: project::DocumentId) -> Option<Kind> {
+        self.project_view_of(path)
+            .and_then(|view| Some(view.open_document(document)?.kind()))
+            .or_else(|| Some(self.listed_document(path, document)?.kind))
             .flatten()
             .and_then(crate::workspaces::kind_of)
     }
 
-    /// Loads stored thumbnails of the primary data of `documents` not looked up yet.
-    pub(crate) fn load_thumbnails(
-        &mut self,
-        documents: impl IntoIterator<Item = project::DocumentId>,
-    ) {
-        let data: Vec<project::DataId> = documents
-            .into_iter()
-            .filter_map(|document| self.primary_of(document))
-            .collect();
-        self.load_data_thumbnails(data);
+    /// Loads the stored thumbnail of the primary data of `document` of the project at `path`,
+    /// once.
+    pub(crate) fn load_thumbnail(&mut self, path: &Path, document: project::DocumentId) {
+        if let Some(data) = self.primary_of(path, document) {
+            self.load_data_thumbnail(path, data);
+        }
     }
 
-    /// Loads stored thumbnails of `data` not looked up yet.
-    pub(crate) fn load_data_thumbnails(&mut self, data: impl IntoIterator<Item = project::DataId>) {
+    /// Loads the stored thumbnail of `data` of the project at `path`, once. The one an older
+    /// version stored stands in until the project renders its own.
+    pub(crate) fn load_data_thumbnail(&mut self, path: &Path, data: project::DataId) {
+        let of = self.thumbnails.of(path);
+        if !of.looked_up.insert(data) {
+            return;
+        }
         let root = storage::layout::projects_root();
-        for data in data {
-            if !self.thumbnails.looked_up.insert(data) {
-                continue;
-            }
-            let decoded = storage::fs::store()
-                .read(&storage::layout::thumbnail_path(&root, data))
-                .ok()
-                .and_then(|bytes| {
-                    image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()
-                })
-                .map(image::DynamicImage::into_rgba8);
-            if let Some(pixels) = decoded {
-                let handle = iced::widget::image::Handle::from_rgba(
-                    pixels.width(),
-                    pixels.height(),
-                    pixels.into_raw(),
-                );
-                self.thumbnails.handles.insert(data, handle);
-            }
+        let own = read_thumbnail(&storage::layout::thumbnail_path(&root, path, data));
+        if let Some(handle) = own {
+            of.handles.insert(data, handle);
+        } else if let Some(handle) =
+            read_thumbnail(&storage::layout::shared_thumbnail_path(&root, data))
+        {
+            of.handles.insert(data, handle);
+            of.shared.insert(data);
         }
     }
 
     /// Renders the thumbnail of a data of the open project at `path`,
     /// again once the render already running for it finishes.
-    pub(crate) fn refresh_thumbnail(&mut self, path: &std::path::Path, data: project::DataId) {
+    pub(crate) fn refresh_thumbnail(&mut self, path: &Path, data: project::DataId) {
         let (Some(view), Some(cache)) = (
             self.project_view_of(path).map(Arc::clone),
             self.model_cache_of(path).map(Arc::clone),
         ) else {
             return;
         };
-        if !self.thumbnails.running.insert(data) {
-            self.thumbnails.queued.insert(data, path.to_path_buf());
+        let of = self.thumbnails.of(path);
+        if !of.running.insert(data) {
+            of.queued.insert(data);
             return;
         }
-        self.thumbnails.submit(Job { view, cache, data });
+        self.thumbnails.submit(Job {
+            path: path.to_path_buf(),
+            view,
+            cache,
+            data,
+        });
     }
 
     /// Whether a thumbnail of a document of the page's project is being rendered.
     #[cfg(debug_driver)]
     pub(crate) fn page_thumbnails_rendering(&self) -> bool {
-        let Some(view) = self
-            .home_view
-            .project_path()
-            .and_then(|path| self.project_view_of(path))
-        else {
+        let Some(path) = self.home_view.project_path() else {
             return false;
         };
-        view.documents()
-            .any(|d| self.thumbnails.running.contains(&d.primary()))
+        let (Some(view), Some(of)) = (
+            self.project_view_of(path),
+            self.thumbnails.projects.get(path),
+        ) else {
+            return false;
+        };
+        view.documents().any(|d| of.running.contains(&d.primary()))
     }
 
     /// Renders every document of the page's project that has no thumbnail yet.
@@ -564,7 +599,7 @@ impl App {
     }
 
     /// Renders every document and inline part of the project at `path` that has no thumbnail yet.
-    pub(crate) fn refresh_missing_thumbnails_in(&mut self, path: &std::path::Path) {
+    pub(crate) fn refresh_missing_thumbnails_in(&mut self, path: &Path) {
         let Some(view) = self.project_view_of(path).map(Arc::clone) else {
             return;
         };
@@ -578,28 +613,21 @@ impl App {
                 )
             })
             .collect();
-        self.load_data_thumbnails(data.iter().copied());
         for data in data {
-            let known = self.thumbnails.handles.contains_key(&data)
-                || self.thumbnails.blank.contains(&data)
-                || self.thumbnails.running.contains(&data);
+            self.load_data_thumbnail(path, data);
+            let of = self.thumbnails.of(path);
+            let known = (of.handles.contains_key(&data) && !of.shared.contains(&data))
+                || of.blank.contains(&data)
+                || of.running.contains(&data);
             if !known {
                 self.refresh_thumbnail(path, data);
             }
         }
     }
 
-    /// Renders what waits for a render worker, for the harness, which starts none.
-    #[cfg(debug_driver)]
-    pub(crate) fn render_waiting_thumbnails(&mut self) {
-        while let Some(job) = self.thumbnails.waiting.pop() {
-            self.update_thumbnails(job.run());
-        }
-    }
-
     /// Hands waiting jobs to the render worker once it runs, and takes finished renders.
     pub(crate) fn update_thumbnails(&mut self, event: Event) {
-        let (data, rendered) = match event {
+        let (path, data, rendered) = match event {
             Event::Started(queue) => {
                 self.thumbnails.queue = Some(queue);
                 for job in std::mem::take(&mut self.thumbnails.waiting) {
@@ -607,17 +635,27 @@ impl App {
                 }
                 return;
             }
-            Event::Rendered(data, rendered) => (data, rendered),
+            Event::Rendered(path, data, rendered) => (path, data, rendered),
         };
-        self.thumbnails.running.remove(&data);
+        let Some(of) = self.thumbnails.projects.get_mut(&path) else {
+            // The render of a project moved or deleted meanwhile stored under its old folder.
+            self.forget_thumbnails(&path);
+            return;
+        };
+        if !of.running.remove(&data) {
+            return;
+        }
         if matches!(rendered, Rendered::Image(_)) {
-            self.thumbnails.blank.remove(&data);
+            of.blank.remove(&data);
         } else {
-            self.thumbnails.blank.insert(data);
+            of.blank.insert(data);
+        }
+        if !matches!(rendered, Rendered::Failed) {
+            of.shared.remove(&data);
         }
         match rendered {
             Rendered::Image(pixels) => {
-                self.thumbnails.handles.insert(
+                of.handles.insert(
                     data,
                     iced::widget::image::Handle::from_rgba(
                         thumbnail::WIDTH,
@@ -627,17 +665,54 @@ impl App {
                 );
             }
             Rendered::Empty => {
-                self.thumbnails.handles.remove(&data);
-                let _ = storage::fs::store().remove_file(&storage::layout::thumbnail_path(
-                    &storage::layout::projects_root(),
-                    data,
-                ));
+                of.handles.remove(&data);
+                let root = storage::layout::projects_root();
+                for file in [
+                    storage::layout::thumbnail_path(&root, &path, data),
+                    storage::layout::shared_thumbnail_path(&root, data),
+                ] {
+                    let _ = storage::fs::store().remove_file(&file);
+                }
             }
             Rendered::Failed => {}
         }
-        if let Some(path) = self.thumbnails.queued.remove(&data) {
+        if of.queued.remove(&data) {
             self.refresh_thumbnail(&path, data);
         }
+    }
+
+    /// Moves the thumbnails of the project at `from` along to `to`, starting the renders
+    /// running for it anew.
+    pub(crate) fn move_thumbnails(&mut self, from: &Path, to: &Path) {
+        self.thumbnails.projects.remove(to);
+        let root = storage::layout::projects_root();
+        let [from_dir, to_dir] =
+            [from, to].map(|project| storage::layout::project_thumbnails_dir(&root, project));
+        if let Some(parent) = to_dir.parent() {
+            let _ = storage::fs::store().create_dir_all(parent);
+        }
+        // Only what a project gone from `to` left there refuses the move.
+        if storage::fs::store().rename(&from_dir, &to_dir).is_err() {
+            let _ = storage::fs::store().remove_dir_all(&to_dir);
+            let _ = storage::fs::store().rename(&from_dir, &to_dir);
+        }
+        let Some(mut of) = self.thumbnails.projects.remove(from) else {
+            return;
+        };
+        let running = std::mem::take(&mut of.running);
+        of.queued.clear();
+        self.thumbnails.projects.insert(to.to_path_buf(), of);
+        for data in running {
+            self.refresh_thumbnail(to, data);
+        }
+    }
+
+    /// Drops the thumbnails of the project at `path`, whose folder is gone or taken by another.
+    pub(crate) fn forget_thumbnails(&mut self, path: &Path) {
+        self.thumbnails.projects.remove(path);
+        let root = storage::layout::projects_root();
+        let dir = storage::layout::project_thumbnails_dir(&root, path);
+        let _ = storage::fs::store().remove_dir_all(&dir);
     }
 
     /// The data on screen changed since its last render, which [`Self::poll_thumbnails`] catches up on natively.
@@ -647,7 +722,8 @@ impl App {
             && self
                 .thumbnails
                 .last_refresh
-                .is_some_and(|(_, _, seen)| seen != self.project.log_len())
+                .as_ref()
+                .is_some_and(|(_, _, _, seen)| *seen != self.project.log_len())
     }
 
     /// Renders every data showing a body whose color changed since the last call, open or not. The
@@ -702,14 +778,16 @@ impl App {
         let path = path.to_path_buf();
         let data = self.tabs[index].data;
         let log_len = self.project.log_len();
-        match self.thumbnails.last_refresh {
-            Some((last, at, seen)) if last == data => {
-                if cfg!(not(target_arch = "wasm32")) && seen != log_len && at.elapsed() >= REFRESH {
-                    self.thumbnails.last_refresh = Some((data, Instant::now(), log_len));
+        match &self.thumbnails.last_refresh {
+            Some((project, last, at, seen)) if *project == path && *last == data => {
+                if cfg!(not(target_arch = "wasm32")) && *seen != log_len && at.elapsed() >= REFRESH
+                {
+                    self.thumbnails.last_refresh =
+                        Some((path.clone(), data, Instant::now(), log_len));
                     self.refresh_with_users(&path, data);
                 }
             }
-            _ => self.thumbnails.last_refresh = Some((data, Instant::now(), log_len)),
+            _ => self.thumbnails.last_refresh = Some((path, data, Instant::now(), log_len)),
         }
     }
 }
