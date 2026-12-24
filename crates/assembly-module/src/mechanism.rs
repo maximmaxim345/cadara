@@ -12,6 +12,7 @@
 use crate::joint_solver::JOINT_TOLERANCE;
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
 use sketch_solver::math;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// Largest mismatch, in millimeters and radians, of a closed loop.
 const CLOSED: f64 = 1e-9;
@@ -34,6 +35,15 @@ const REACHED: f64 = 1e-24;
 const LEAST_DAMPING: f64 = 1e-9;
 /// How far the values move to try whether a motion exists.
 const TRY_STEP: f64 = 1e-3;
+/// How far rounding takes an angle held at a limit past it, in radians.
+const ROUNDING: f64 = 1e-12;
+/// How far closing the loops takes a tilt held at its limit past it, in radians.
+const CONE: f64 = 4.0 * CLOSED;
+
+/// `angle` without its full turns.
+fn wrapped(angle: f64) -> f64 {
+    angle - (angle / TAU).round() * TAU
+}
 
 /// The body after it hangs on `parent` as `parent * before * motion about Z * after`.
 #[derive(Debug, Clone)]
@@ -68,6 +78,77 @@ pub struct Unknown {
     pub held: bool,
 }
 
+/// Three unknowns that turn a joint every way together: the turn vector, whose direction is the
+/// axis and whose length the angle in radians.
+///
+/// It has no direction it can't turn in short of a full turn, which [`Mechanism::pull`] keeps away from.
+#[derive(Debug, Clone)]
+pub struct Ball {
+    /// The unknowns of its X, Y and Z, all on one joint.
+    pub unknowns: [usize; 3],
+    /// Where the joint stands at 0, in the frame whose Z is the axis its part tilts off.
+    pub start: UnitQuaternion<f64>,
+    /// Whether the unknowns turn the part `start` tilts the other way round.
+    pub reversed: bool,
+    /// The most the part tilts, in radians.
+    pub most_tilt: f64,
+    /// The lowest and highest turn about the part's own axis, in radians, infinite where unlimited.
+    pub angles: [f64; 2],
+    /// The turn about the part's own axis where the last pull left it, which counts the full turns
+    /// [`Self::start`] and the unknowns don't tell apart.
+    pub angle: f64,
+}
+
+impl Ball {
+    fn vector(&self, values: &[f64]) -> Vector3<f64> {
+        Vector3::from(self.unknowns.map(|unknown| values[unknown]))
+    }
+
+    /// Where the joint stands at `values`, see [`Self::start`].
+    #[must_use]
+    pub fn turn(&self, values: &[f64]) -> UnitQuaternion<f64> {
+        let mut by = self.vector(values);
+        if self.reversed {
+            by.x = -by.x;
+        }
+        self.start * rotation(&by)
+    }
+
+    /// The turn about the part's own axis at `values`, by full turns nearest to `last`.
+    fn angle(&self, values: &[f64], last: f64) -> f64 {
+        let turned = self.turn(values);
+        let q = turned.quaternion();
+        last + wrapped(2.0 * math::atan2(q.k, q.w) - last)
+    }
+
+    /// Whether the limits let the joint go from `from` to `to`, one step on, where its angle was
+    /// `last` before it.
+    fn allows(&self, from: &[f64], to: &[f64], last: f64) -> bool {
+        let start = self.angle(from, last);
+        let end = self.angle(to, start);
+        let [from, to] = [from, to].map(|values| *self.turn(values).quaternion());
+        let tilt =
+            |q: &Quaternion<f64>| 2.0 * math::atan2(math::hypot(q.i, q.j), math::hypot(q.w, q.k));
+        if tilt(&to) > (self.most_tilt + CONE).max(tilt(&from)) {
+            return false;
+        }
+        let [low, high] = self.angles;
+        if low == f64::NEG_INFINITY && high == f64::INFINITY {
+            return true;
+        }
+        // Upside down the angle and the direction have no value, and past it another one.
+        let direction =
+            |q: &Quaternion<f64>| math::atan2(q.j * q.k - q.w * q.i, q.i * q.k + q.w * q.j);
+        let leaned = wrapped(direction(&to) - direction(&from));
+        if tilt(&to) > FRAC_PI_2 && (end - start).abs().max(leaned.abs()) > FRAC_PI_2 {
+            return false;
+        }
+        // How far an angle is beyond the limits.
+        let off = |angle: f64| (low - angle).max(angle - high).max(0.0);
+        off(end) <= off(start).max(ROUNDING)
+    }
+}
+
 /// Body 0, which stays at the identity, and one body per link, held together by closing joints.
 #[derive(Debug, Clone)]
 pub struct Mechanism {
@@ -76,6 +157,7 @@ pub struct Mechanism {
     closings: Vec<Closing>,
     /// The size of the loops in millimeters, which weighs lengths against angles.
     size: f64,
+    balls: Vec<Ball>,
     /// Per body, whether each unknown carries it.
     carried: Vec<Vec<bool>>,
     /// Whether loops close as soon as the build accepts them, see [`Mechanism::accepting`].
@@ -104,6 +186,8 @@ pub struct Memory {
 struct Placed {
     bodies: Vec<Isometry3<f64>>,
     closings: Vec<[Isometry3<f64>; 2]>,
+    /// Per ball, the axis each of its unknowns turns about there, in the frame of its joint.
+    rolls: Vec<[Vector3<f64>; 3]>,
 }
 
 /// A move of the values, one per column, lengths relative to the size of the loops.
@@ -133,6 +217,48 @@ fn motion(turn: f64, slide: f64) -> Isometry3<f64> {
         Translation3::new(0.0, 0.0, slide),
         UnitQuaternion::new_unchecked(Quaternion::new(cos, 0.0, 0.0, sin)),
     )
+}
+
+/// `(1 - cos a) / a²` and `(a - sin a) / a³`.
+fn turn_series(angle: f64) -> [f64; 2] {
+    let square = angle * angle;
+    if angle < 0.01 {
+        return [
+            0.5 - square / 24.0 + square * square / 720.0,
+            1.0 / 6.0 - square / 120.0 + square * square / 5040.0,
+        ];
+    }
+    let (sin, cos) = math::sin_cos(angle);
+    [(1.0 - cos) / square, (angle - sin) / (square * angle)]
+}
+
+fn length(vector: &Vector3<f64>) -> f64 {
+    vector.dot(vector).sqrt()
+}
+
+/// The turn about `by` by its length in radians.
+fn rotation(by: &Vector3<f64>) -> UnitQuaternion<f64> {
+    let angle = length(by);
+    if angle < 1e-12 {
+        return UnitQuaternion::new_unchecked(Quaternion::new(
+            1.0,
+            by.x / 2.0,
+            by.y / 2.0,
+            by.z / 2.0,
+        ));
+    }
+    let (sin, cos) = math::sin_cos(angle / 2.0);
+    let axis = by * (sin / angle);
+    UnitQuaternion::new_unchecked(Quaternion::new(cos, axis.x, axis.y, axis.z))
+}
+
+/// The axis the turn `by` goes on about as each of its components grows.
+fn roll_axes(by: &Vector3<f64>) -> [Vector3<f64>; 3] {
+    let [first, second] = turn_series(length(by));
+    [Vector3::x(), Vector3::y(), Vector3::z()].map(|along| {
+        let across = by.cross(&along);
+        along + across * first + by.cross(&across) * second
+    })
 }
 
 const fn squared([x, y]: [f64; 2]) -> f64 {
@@ -294,6 +420,7 @@ impl Mechanism {
             unknowns,
             closings,
             size,
+            balls: Vec::new(),
             carried,
             loose: false,
         }
@@ -302,11 +429,28 @@ impl Mechanism {
     /// The same bodies and joints with other limits or held values.
     #[must_use]
     pub fn with_unknowns(self, unknowns: Vec<Unknown>) -> Self {
-        let loose = self.loose;
         Self {
-            loose,
+            loose: self.loose,
+            balls: self.balls,
             ..Self::new(self.links, unknowns, self.closings, self.size)
         }
+    }
+
+    /// The same bodies and joints, the unknowns of `balls` turning theirs every way.
+    #[must_use]
+    pub fn with_balls(self, balls: Vec<Ball>) -> Self {
+        Self { balls, ..self }
+    }
+
+    #[must_use]
+    pub fn balls(&self) -> &[Ball] {
+        &self.balls
+    }
+
+    /// The ball `unknown` belongs to and which of its unknowns it is.
+    fn roll(&self, unknown: usize) -> Option<(usize, usize)> {
+        (self.balls.iter().enumerate())
+            .find_map(|(ball, b)| Some((ball, b.unknowns.iter().position(|u| *u == unknown)?)))
     }
 
     /// Accepts what the build does where the loops don't close any nearer at `values`, like
@@ -341,30 +485,56 @@ impl Mechanism {
     fn place(&self, values: &[f64]) -> Placed {
         let mut on_links = vec![[0.0; 2]; self.links.len()];
         let mut on_closings = vec![[0.0; 2]; self.closings.len()];
-        for (unknown, value) in self.unknowns.iter().zip(values) {
+        let mut link_balls = vec![None; self.links.len()];
+        let mut closing_balls = vec![None; self.closings.len()];
+        let mut rolls = Vec::with_capacity(self.balls.len());
+        for ball in &self.balls {
+            let by = ball.vector(values);
+            rolls.push(roll_axes(&by));
+            let turned = Some(rotation(&by));
+            match self.unknowns[ball.unknowns[0]].on {
+                On::Link(index) => link_balls[index] = turned,
+                On::Closing(index) => closing_balls[index] = turned,
+            }
+        }
+        for (index, (unknown, value)) in self.unknowns.iter().zip(values).enumerate() {
+            if self.roll(index).is_some() {
+                continue;
+            }
             let moved = match unknown.on {
                 On::Link(index) => &mut on_links[index],
                 On::Closing(index) => &mut on_closings[index],
             };
             moved[usize::from(!unknown.turns)] = *value;
         }
+        let moved = |ball: Option<UnitQuaternion<f64>>, [turn, slide]: [f64; 2]| {
+            ball.map_or_else(
+                || motion(turn, slide),
+                |turned| Isometry3::from_parts(Translation3::identity(), turned),
+            )
+        };
         let mut bodies = vec![Isometry3::identity()];
-        for (link, [turn, slide]) in self.links.iter().zip(on_links) {
-            bodies.push(bodies[link.parent] * link.before * motion(turn, slide) * link.after);
+        for ((link, by), ball) in self.links.iter().zip(on_links).zip(link_balls) {
+            bodies.push(bodies[link.parent] * link.before * moved(ball, by) * link.after);
         }
         let closings = self
             .closings
             .iter()
             .zip(on_closings)
-            .map(|(closing, [turn, slide])| {
+            .zip(closing_balls)
+            .map(|((closing, by), ball)| {
                 let [first, second] = closing.bodies.map(|body| bodies[body]);
                 [
                     first * closing.frames[0],
-                    second * closing.frames[1] * motion(turn, slide),
+                    second * closing.frames[1] * moved(ball, by),
                 ]
             })
             .collect();
-        Placed { bodies, closings }
+        Placed {
+            bodies,
+            closings,
+            rolls,
+        }
     }
 
     /// What a value counts in: radians, or slides relative to the size of the loops.
@@ -405,8 +575,45 @@ impl Mechanism {
         };
         (
             Point3::from(frame.translation.vector),
-            frame.rotation * Vector3::z(),
+            frame.rotation
+                * (self.roll(unknown)).map_or_else(Vector3::z, |(ball, at)| placed.rolls[ball][at]),
         )
+    }
+
+    /// Whether the limits of the balls let the joints go from `from` to `to`.
+    /// `angles` are those of the balls there.
+    fn rolls_on(&self, from: &[f64], to: &[f64], angles: &[f64]) -> bool {
+        let mut balls = self.balls.iter().zip(angles);
+        balls.all(|(ball, last)| ball.allows(from, to, *last))
+    }
+
+    /// The angles of the balls at `values`, by full turns nearest to `last`.
+    fn angles(&self, values: &[f64], last: &[f64]) -> Vec<f64> {
+        let balls = self.balls.iter().zip(last);
+        balls
+            .map(|(ball, last)| ball.angle(values, *last))
+            .collect()
+    }
+
+    /// Counts the full turns of the balls from where they stand at `values` on.
+    pub fn count_turns(&mut self, values: &[f64]) {
+        for ball in &mut self.balls {
+            ball.angle = ball.angle(values, ball.angle);
+        }
+    }
+
+    /// `values` with each ball past half a turn there the short way round.
+    fn unwound(&self, mut values: Vec<f64>) -> Vec<f64> {
+        for ball in &self.balls {
+            let by = ball.vector(&values);
+            let angle = length(&by);
+            if angle > PI {
+                for (unknown, part) in ball.unknowns.into_iter().zip(by.iter()) {
+                    values[unknown] = part * (1.0 - TAU / angle);
+                }
+            }
+        }
+        values
     }
 
     /// How a point at `at` that `unknown` carries moves with it, and how the body there turns.
@@ -562,6 +769,7 @@ impl Mechanism {
         let mut values = start.to_vec();
         let mut limited: Vec<usize> = Vec::new();
         let mut damping = LEAST_DAMPING;
+        let mut angles: Vec<f64> = self.balls.iter().map(|ball| ball.angle).collect();
         for _ in 0..MAX_MOVES {
             let columns = self.columns(&limited);
             let placed = self.place(&values);
@@ -571,14 +779,15 @@ impl Mechanism {
             let Some(step) = self.step(&placed, &columns, pull, damping, memory) else {
                 break;
             };
-            match self.advance(&values, &columns, &step, pull) {
+            match self.advance(&values, &angles, &columns, &step, pull) {
                 Advance::Moved {
                     values: next,
                     whole,
                     limit,
                 } => {
                     memory.note(&values, &next, step.ways);
-                    values = next;
+                    values = self.unwound(next);
+                    angles = self.angles(&values, &angles);
                     if let Some(unknown) = limit {
                         limited.push(unknown);
                     } else if whole {
@@ -674,7 +883,14 @@ impl Mechanism {
 
     /// Goes from `values` along `step`, or the largest part of it after which the loops close on
     /// the same way and the grabbed point is nearer.
-    fn advance(&self, values: &[f64], columns: &[usize], step: &Step, pull: &Pull) -> Advance {
+    fn advance(
+        &self,
+        values: &[f64],
+        angles: &[f64],
+        columns: &[usize],
+        step: &Step,
+        pull: &Pull,
+    ) -> Advance {
         let before = squared(self.off(pull, &self.place(values)));
         let mut by = 1.0;
         for _ in 0..MAX_HALVINGS {
@@ -687,7 +903,9 @@ impl Mechanism {
             else {
                 continue;
             };
-            if !self.near(values, &next, FAR * step.longest * part + 1e-6) {
+            if !self.near(values, &next, FAR * step.longest * part + 1e-6)
+                || !self.rolls_on(values, &next, angles)
+            {
                 continue;
             }
             if squared(self.off(pull, &self.place(&next))) < before
@@ -778,6 +996,8 @@ impl Mechanism {
             .collect();
         let longest = self.longest_step(unknown) * self.scale(unknown);
         let mut values = start.to_vec();
+        let angles: Vec<f64> = self.balls.iter().map(|ball| ball.angle).collect();
+        let mut angles = self.angles(&values, &angles);
         if !self.in_range(unknown, to) {
             return None;
         }
@@ -792,6 +1012,7 @@ impl Mechanism {
             };
             let next = self.close(next, &columns)?;
             if !self.near(&values, &next, FAR * TURN_STEP)
+                || !self.rolls_on(&values, &next, &angles)
                 || columns.iter().any(|u| !self.in_range(*u, next[*u]))
             {
                 return None;
@@ -800,6 +1021,7 @@ impl Mechanism {
                 return Some(next);
             }
             values = next;
+            angles = self.angles(&values, &angles);
         }
         None
     }

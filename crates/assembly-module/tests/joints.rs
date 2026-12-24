@@ -1115,6 +1115,7 @@ fn freedom_follows_the_joints_holding_a_part() {
         turns: true,
         slides: false,
         across: None,
+        ball: None,
     } = freedom(JointKind::Revolute, &[JOINT])
     else {
         panic!("a revolute joint leaves B the turn");

@@ -5,6 +5,7 @@ use crate::assembly::{Assembly, AssemblyTransaction};
 use crate::build::BuiltAssembly;
 use crate::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use crate::number::{axis_index, Number};
+use crate::swing::Swing;
 use crate::tool::ItemTool;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::snap::SnapGeometry;
@@ -150,21 +151,33 @@ pub fn switch_axis(joint: &Joint, axis: JointAxis) -> [JointChange; 2] {
     [JointChange::SetAxis(axis), JointChange::SetOffset(offset)]
 }
 
-/// The changes undoing the shifts across the axis of `joint`, which no field shows once it is a `kind`.
-fn leave_plane(joint: &Joint, kind: JointKind) -> Vec<JointChange> {
-    if !joint.kind.slides_across() || kind.slides_across() {
-        return Vec::new();
+/// The changes undoing the shifts across the axis and the tilt of `joint`, which no field shows
+/// once it is a `kind`.
+fn leave_kind(joint: &Joint, kind: JointKind) -> Vec<JointChange> {
+    let mut changes = Vec::new();
+    let mut leave = |numbers: [Number; 2], change| {
+        let typed = numbers
+            .into_iter()
+            .filter(|number| joint.expressions.get(*number).is_some());
+        changes.extend(typed.map(|number| JointChange::SetExpression(number, None)));
+        changes.push(change);
+    };
+    if joint.kind.slides_across() && !kind.slides_across() {
+        let mut offset = [0.0; 3];
+        let along = axis_index(joint.axis);
+        offset[along] = joint.offset[along];
+        leave(
+            [Number::Across(0), Number::Across(1)],
+            JointChange::SetOffset(offset),
+        );
     }
-    let mut offset = [0.0; 3];
-    let along = axis_index(joint.axis);
-    offset[along] = joint.offset[along];
-    let typed = |number: &Number| joint.expressions.get(*number).is_some();
-    [Number::Across(0), Number::Across(1)]
-        .into_iter()
-        .filter(typed)
-        .map(|number| JointChange::SetExpression(number, None))
-        .chain([JointChange::SetOffset(offset)])
-        .collect()
+    if joint.kind.swings() && !kind.swings() {
+        leave(
+            [Number::Tilt, Number::Direction],
+            JointChange::SetSwing(Swing::default()),
+        );
+    }
+    changes
 }
 
 #[must_use]
@@ -175,6 +188,7 @@ pub const fn kind_label(kind: JointKind) -> &'static str {
         JointKind::Slider => "Slider",
         JointKind::Cylindrical => "Cylindrical",
         JointKind::Planar => "Planar",
+        JointKind::Ball => "Ball",
     }
 }
 
@@ -314,7 +328,7 @@ impl ItemTool<'_> {
             return Vec::new();
         };
         let mut changes = vec![JointChange::SetKind(kind)];
-        changes.extend(leave_plane(joint, kind));
+        changes.extend(leave_kind(joint, kind));
         let committed = self.assembly.joint(joint.id);
         let default = |kind| match committed {
             Some(c) if c.kind == kind => c.name.clone(),

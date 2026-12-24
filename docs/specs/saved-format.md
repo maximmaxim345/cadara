@@ -157,6 +157,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 15 of the Part module: the material of a body (section 16).
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
+  - 4 of the Assembly module: Ball joints with their tilt and its limit.
+    Older args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -628,6 +630,16 @@ promise covers more than the bytes:
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
   that shows as much as the orthographic view.
+- The turn of a Ball joint (`Joint::angle_deg` and `Joint::swing`): the
+  Angle about the joint axis first, then the Tilt off it. Direction 0° leans
+  toward the next axis of the second snap's frame in the order X, Y, Z, X,
+  90° toward the one after it (`JointAxis::ball_frame`):
+
+  | Joint axis | Direction 0° | Direction 90° |
+  | --- | --- | --- |
+  | X | +Y | +Z |
+  | Y | +Z | +X |
+  | Z | +X | +Y |
 - Numbers: a value written reads back bit for bit, which `serde_json`
   does only with its `float_roundtrip` feature.
 - Materials (section 15): every stored value of the library and its

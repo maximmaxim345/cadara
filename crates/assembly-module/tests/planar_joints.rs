@@ -210,6 +210,7 @@ fn each_limit_holds_its_own_offset_or_the_angle() {
             angle: range(-10.0, 10.0),
             offset: range(-1.0, 1.0),
             across: [range(-2.0, 2.0), range(-3.0, 3.0)],
+            tilt: None,
         },
         ..f.planar(B, A)
     };
