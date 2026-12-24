@@ -2,8 +2,9 @@
 
 Scope: values in the viewport's compute graph that take long to compute,
 how they compute on another thread while the view keeps drawing what it
-has, how the web build gets the same through a Web Worker, and how a build
-that never ends is stopped.
+has, how the web build gets the same through a Web Worker, how a build
+that never ends is stopped, and what the next start does after the app
+closed in the middle of one.
 
 Builds on: `docs/specs/background-rebuild.md`, which builds a part's model
 on its own thread inside the model cache (`crates/model-cache`) while the
@@ -21,12 +22,34 @@ last model stands in.
   (natively on a build thread, on the web in the worker that built it), so
   the frame that shows a new model never waits for its mesh. The old mesh
   draws until the new one is ready.
+- The errors, warnings and info lines of the steps follow the model that
+  landed last, not the drawn one, so an error goes as soon as its fix is
+  built.
+- While that mesh takes longer than 0.3 s, the notice at the bottom that
+  names builds says "Drawing the new model", and counts the seconds from
+  2 s on ("Drawing the new model, 4 s"). It offers no Stop, since the
+  build is done. A build that starts meanwhile takes the notice over. On
+  the web the mesh is part of the build.
+- The regions of sketches are found on another thread as well. Until those
+  of a changed sketch are found, the fills it had follow their curves: a
+  corner where two curves cross moves with the crossing, and a piece of a
+  curve that only got longer stays where it is. A fill whose curves no
+  longer enclose it the way they did, like a plate whose hole grew past its
+  edge, is left out until the new regions are found. Hover highlights no
+  region meanwhile, and a resting pointer highlights the one under it once
+  it is found. A click finds the regions at once, so it picks from the
+  sketch as it is, and a tool takes its regions from the sketch as it is
+  too, never from an older one.
 - A dialog or typed value that frames the scene waits until the drawn mesh
   belongs to the model of the session on screen, then frames against it.
 - A value with nothing to stand in for it computes where it is asked. So
   does the mesh of an Assembly whose tab was off screen for more than a
   minute, which lets its mesh go meanwhile: the first frame places the
   meshes of its parts again, and the camera and selection are as they were.
+  The regions of the sketches of a document just opened need no stand-in,
+  they can be hovered once they are found. A reference image is the other
+  exception: its outline stands in while its file decodes
+  (`reference-images.md`).
 
 Like Fusion 360, the old geometry stays on screen and stays navigable while
 the new one computes.
@@ -60,7 +83,9 @@ clones, mostly `Arc`s) into a closure that is `Send + 'static`.
   spawner, the closure runs right there and the node behaves like any other.
   So does a node computed as the output a compute returns, since the
   compute hands its value back instead of keeping it. The web build and the
-  tests run without a spawner.
+  tests run without a spawner. A node that names a stand-in with
+  `Background::or` outputs that on its first run with a cache and a
+  spawner, so opening a document never waits for its sketch regions.
 - Landing: the closure's result goes into a slot the cache holds for the
   node, and the spawner wakes the host once the closure returns. The next
   compute takes the result as the node's output, compares it with the last
@@ -75,9 +100,11 @@ clones, mostly `Arc`s) into a closure that is `Send + 'static`.
   than the one drawn) and the waiting run starts. Work that already runs is
   not interrupted.
 - Asking: `ComputationCache::pending()` says whether any node of the graph
-  still has work under way. The viewport passes it up
-  (`ViewportState::pending`), and the debug driver waits for it like it
-  waits for model builds.
+  still has work under way, and `pending_since()` when the longest running
+  of it started, which the notice of a new model counts from. The viewport
+  passes both up (`ViewportState::pending` and `pending_since`) and tells
+  the app when the view begins or ends waiting, and the debug driver waits
+  for it like it waits for model builds.
 - Dependents that need to know whether they read a stand-in compare it with
   its source. The modeling viewport does that for framing: the drawn mesh
   is current when the model it was made from is the model node's output and
@@ -113,6 +140,8 @@ What the user sees on the web:
 - Each open project has its own worker, holding its own copy of the
   kernel and the project, started with the first build it sends. A
   worker ends when its project closes.
+- The regions of sketches are found on the page, only for sketches whose
+  curves changed.
 - A worker that fails to start leaves the builds of its project to the
   page from then on. The page triangulates each model before the view
   takes it and meshes it when the view asks. A worker that dies, or whose
@@ -147,14 +176,17 @@ How it works:
   checking the record between that page view and a later one answers as if
   the page had built it. An assembly's reply carries the entries of the
   parts it placed too. The page keeps its own entry of a part still valid
-  on that view, else takes the one from the reply. It also keeps its own
+  on that view and built with the same steps left out by a Stop or a crash,
+  else takes the one from the reply, and the assembly places what the page
+  keeps. It also keeps its own
   entry when that holds on the view asked for last, so an undo while the
   worker builds stays undone, as in a native background build.
 - A built model crosses as bytes: every shape it holds (bodies, preview,
-  named subshapes, placed sources) as the children of one `BinTools`
-  compound with its triangles, so shared subshapes stay shared, the rest
-  as JSON naming each shape by its index. A source placed twice crosses
-  once.
+  named subshapes) as the children of one `BinTools` compound with its
+  triangles, so shared subshapes stay shared, the rest as JSON naming each
+  shape by its index. An assembly crosses without shapes or names of its
+  own, which the page makes from those of its sources. A source placed
+  twice crosses once.
 - The worker meshes each model it builds and sends the mesh along, which
   the view shows instead of meshing the model again. Thumbnails rasterize that
   mesh. The page keeps at most 256 MB of these for older assemblies. On Undo
@@ -178,7 +210,7 @@ What the user sees:
   `ModelCache::stop`), and says on a second line what
   Stop does: "Stop leaves this step out until it or a step before it
   changes.", or outside a walk "Stop shows the model from before this
-  change."
+  change." In History it says "Stop keeps the point on screen."
 - Another notice, such as "Press Cancel to discard the changes", shows
   above the build notice for its time (`App::notice`).
 - Stop ends the build and builds again without the step it walked or waited for, which
@@ -187,6 +219,8 @@ What the user sees:
   build on the model before it. The document, an open draft and its undo
   history stay as they were (`Halt`). On the web Stop ends the worker and
   starts a new one.
+- In History (`history.md` section 5) Stop leaves out no step: the build
+  of the selected point fails as a whole and the model on screen stays.
 - A change made while a build runs waits for it, so after an undo the
   notice still names the step the running build walks until it ends or
   is stopped.
@@ -248,11 +282,87 @@ How it works:
   or another tab's, builds its remaining parts and keeps none of them. The kernel's fillet and offset code keeps a few file statics,
   counters only written or read for debug names, so builds at once race on
   them with no effect on shapes. A kernel crash (a segfault, an abort)
-  still ends the app, which the draft recovery file and `draft.opening`
-  recover from. Quitting skips the kernel's static teardown while such a
-  thread runs, since tearing down what it still uses would crash. Running
-  the kernel in a child process would avoid these costs, at the price of
-  sending every model between processes as the web does.
+  still ends the app, which the draft recovery file, `draft.opening` and
+  the section below recover from. Quitting skips the kernel's static
+  teardown while such a thread runs, since tearing down what it still uses
+  would crash. Running the kernel in a child process would avoid these
+  costs, at the price of sending every model between processes as the web
+  does.
+
+## After the app closed during a build
+
+A kernel crash ends the desktop app, and building the same step again would
+end it again, already when the Projects page makes the thumbnail. So the
+next start leaves that step out until the user asks for it.
+
+What the user sees:
+- The document has no thumbnail but its last one or the plain icon, and so
+  has every assembly placing it. The Projects page builds neither. No
+  thumbnail is made from a model without one of its steps, also after Stop.
+  Build again makes those thumbnails anew, and a change does as always.
+- Opening the document builds it without the step, as after Stop. The step
+  is marked and its tip says "CADara closed while building this step, so
+  it is left out. Press Build again to try it once more, or edit, suppress
+  or delete the step."
+- A notice where the one of a build shows says "CADara closed while building
+  Fillet 1. It is left out. You can also edit, suppress or delete it.", with
+  "Build again" (`msg build:again`, `ModelCache::build_again`). An Assembly
+  names the part too ("Fillet 1 in Bracket"), so nobody has to open the
+  part. Several steps share one notice and one press. A long name wraps
+  before the button. In History, which is read only, the notice says only
+  that the step is left out.
+- A crash under an open dialog leaves its step out too: the dialog reopens
+  from the recovery file, and picking the same again shows that sentence in
+  it instead of crashing. Other values are tried again.
+- Build again builds the steps once more while the model without them stands
+  in. When that crashes the app too, the next start leaves them out again.
+- The step stays left out over restarts until Build again. It builds without
+  asking once it or a step before it changes, as after Stop, and an undo
+  back to the old values leaves it out again.
+- Every step being built when the app ended is left out, since nothing
+  tells which one crashed: with several builds at once, a thumbnail's say,
+  also steps that build well. Each document takes one press.
+- A process killed during a build and a logout leave the step out as well.
+  Closing the window does so only for a step that ran for 2 s, from when the
+  notice offers Stop. A shorter one was no reason to close the app.
+- A stopped build (Stop, Cancel) is not noted any more, though its thread
+  runs on. A crash of it ends the app and the step is tried again at the
+  next start.
+
+How it works:
+- Each window notes the steps its builds are on in a file of its own,
+  `.library/building/<process>-<time>.json`, made with its first build
+  (`storage::building`, `builds.rs`). The file holds one line, a JSON array
+  of the part id, step id and values hash (`PartStep`) of each running build.
+  The model cache tells it before each step starts, and once the build ended,
+  failed or was stopped (`model_cache::Notes`). The model is triangulated
+  before its build ends, so a crash there names the last step, and one while
+  a step looks up its picks names the step before it. Leaving out the wrong
+  step doesn't help, so the app closes again, and each start leaves out one
+  more step until it stays open.
+- It is outside the project folder, so a rename, copy, export or deletion of
+  a project never meets it and the saved format doesn't change.
+- The window holds a lock on its file while it runs, and the system lets go
+  of the lock however the process ends. A file that can be locked was left by
+  a window that is gone, one that can't may belong to a running window and is
+  no crash. A window never reads its own file as left. On a file system
+  without locks no window notes anything, and a crash there leaves no step
+  out.
+- In a projects folder synced between two computers no lock reaches the other
+  one. A project opened there leaves out what this one builds at that moment,
+  until Build again.
+- Opening a project reads the notes left over and hands their steps to its
+  model cache as halted (`Halt::Closed`). A step matches only with the same
+  resolved values, so an edited one builds. Build again removes the step from
+  the notes.
+- The line is written in one call without waiting for the disk, about 15 µs
+  per step, so also the shortest builds are noted. A power cut can lose it. A
+  note that can't be written logs a warning once, and builds run as without
+  notes.
+- The web build has no notes: there a crash ends only the worker, and a step
+  that ends it twice is left out.
+- Not covered: kernel calls outside a build, such as export writing a file or
+  Measure, and an assembly's own work between its parts.
 
 ## Left out
 
@@ -263,7 +373,7 @@ How it works:
   shared by all open projects.
 - Moving the page's kernel reads to data the worker sends, so the page
   build could drop the kernel.
-- Saving which steps were stopped.
+- Saving which steps were stopped with Stop.
 - Stopping a build while no document tab shows, such as a thumbnail on the
   Projects page that never finishes. On the web it holds the worker until
   a tab whose build waits behind it offers Stop.

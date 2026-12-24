@@ -6,7 +6,8 @@
 //!
 //! A snapshot at key `k` holds the state after the entries a replay applied at or below `k`, and
 //! the [`Fingerprint`] of their keys in key order. A key always holds the same entry, and a
-//! session the same user and branch, so for one branch, viewer and set of modules the state
+//! session the same user and branch, so for one branch, viewer and set of modules with their
+//! replay hooks the state
 //! follows from those keys alone. A replay that applies entries at or below `k` with the same
 //! fingerprint therefore reaches the same state at `k`, and starts from the snapshot instead: a
 //! view through snapshots always equals a replay from the start.
@@ -37,8 +38,8 @@
 //! most [`LINES`] branch and viewer pairs keep snapshots, the least recently used dropped first.
 
 use crate::branch::BranchId;
-use crate::module_data::{ModuleId, ModuleRegistry};
-use crate::replay::{modules, State};
+use crate::module_data::ModuleRegistry;
+use crate::replay::{registered, Registered, State};
 use crate::user::{SessionId, UserId};
 use std::collections::BTreeMap;
 use std::hash::Hash;
@@ -114,7 +115,7 @@ struct Snapshot {
 /// The snapshots of one branch and viewer.
 #[derive(Debug, Default, Clone)]
 pub struct Line {
-    modules: Vec<ModuleId>,
+    registered: Registered,
     kept: BTreeMap<Key, Snapshot>,
     /// The number of entries at or below the position of the last view before the tip, when it
     /// was viewed. Like [`Snapshot::index`] it can fall short later.
@@ -122,10 +123,11 @@ pub struct Line {
 }
 
 impl Line {
-    /// Where a replay of the entries `keys`, applying those `applies` marks, starts: the number
-    /// of entries the newest snapshot it can start from covers, its state and the trail up to
-    /// it. Drops the snapshots at or below the last entry that the replay cannot start from.
-    pub fn base(&mut self, keys: &[Key], applies: &[bool]) -> (usize, State, Trail) {
+    /// Where a replay of the entries `keys`, applying those with a trail key in `marks`, starts:
+    /// the number of entries the newest snapshot it can start from covers, its state and the
+    /// trail up to it. Drops the snapshots at or below the last entry that the replay cannot
+    /// start from.
+    pub fn base(&mut self, keys: &[Key], marks: &[Option<Key>]) -> (usize, State, Trail) {
         let mut trail = Trail::default();
         let mut base = (0, None, Trail::default());
         let mut passed = Vec::new();
@@ -133,12 +135,8 @@ impl Line {
             let mut hashed = 0;
             for (key, snapshot) in self.kept.range(..=last) {
                 let count = keys.partition_point(|k| k <= key);
-                for (key, _) in keys[hashed..count]
-                    .iter()
-                    .zip(&applies[hashed..count])
-                    .filter(|(_, applies)| **applies)
-                {
-                    trail.push(*key);
+                for mark in marks[hashed..count].iter().flatten() {
+                    trail.push(*mark);
                 }
                 hashed = count;
                 if trail.fingerprint() == snapshot.fingerprint {
@@ -234,7 +232,7 @@ pub struct Snapshots {
 }
 
 impl Snapshots {
-    /// Takes out the snapshots of `branch` and `viewer`, none when they were taken with other modules.
+    /// Takes out the snapshots of `branch` and `viewer`, none when they were taken with other modules or hooks.
     pub fn take(&mut self, branch: BranchId, viewer: UserId, reg: &ModuleRegistry) -> Line {
         self.lines
             .take(branch, viewer, reg)
@@ -271,7 +269,7 @@ impl Snapshots {
 impl Line {
     fn empty(reg: &ModuleRegistry) -> Self {
         Self {
-            modules: modules(reg),
+            registered: registered(reg),
             ..Self::default()
         }
     }
@@ -282,14 +280,14 @@ impl Line {
 struct Lines(Vec<(BranchId, UserId, Line)>);
 
 impl Lines {
-    /// The line of `branch` and `viewer`, `None` when there is none or it was taken with other modules.
+    /// The line of `branch` and `viewer`, `None` when there is none or it was taken with other modules or hooks.
     fn take(&mut self, branch: BranchId, viewer: UserId, reg: &ModuleRegistry) -> Option<Line> {
-        let modules = modules(reg);
+        let registered = registered(reg);
         self.0
             .iter()
             .position(|(b, v, _)| *b == branch && *v == viewer)
             .map(|at| self.0.remove(at).2)
-            .filter(|line| line.modules == modules)
+            .filter(|line| line.registered == registered)
     }
 
     fn put(&mut self, branch: BranchId, viewer: UserId, line: Line) {

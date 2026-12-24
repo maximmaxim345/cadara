@@ -106,10 +106,7 @@ fn a_resumed_walk_resolves_the_edges_its_shared_steps_named() {
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::Edges(vec![target]))),
     );
     let cache = WalkCache::default();
     let _ = pd.build_cached(&NoProject, &cache.walk());
@@ -199,10 +196,12 @@ fn a_finished_draft_builds_without_its_preview() {
         sketch_id: Uuid::from_u128(5),
         extent: ExtrudeExtent::Blind { depth: 2.0 },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     });
     let session = SessionData {
         draft: Some(Draft {
@@ -213,6 +212,7 @@ fn a_finished_draft_builds_without_its_preview() {
                 part_number: None,
                 expressions: Vec::new(),
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -235,10 +235,12 @@ fn blind(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -314,10 +316,12 @@ fn cubes_with_notes_and_a_warning() -> PersistentData {
             sketch_id: Uuid::from_u128(7),
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     cube(&mut pd, 9.0, 9);
@@ -503,6 +507,7 @@ fn adding() -> (PersistentData, SessionData) {
         part_number: None,
         expressions: Vec::new(),
         suppressed: false,
+        piece_marks: vec![],
     };
     let session = SessionData {
         draft: Some(Draft {

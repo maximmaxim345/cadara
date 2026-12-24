@@ -30,7 +30,9 @@ pub struct CurveFragmentKey {
 pub enum FragmentStart {
     /// At the entity's own start point, or anywhere on an uncut full circle.
     Own,
-    /// At the `nth` crossing by entity `by`, counted from the entity's start.
+    /// At the `nth` crossing by entity `by`, counted along the one of the two that has a start.
+    ///
+    /// Where a closed spline meets a closed curve twice, 0 is the way into `by` and 1 the way out. Where it meets one more often or crosses itself, `nth` has its highest bit set and holds a hash of the spline's points before each crossing along with the count, so the name is gone once a crossing passes a point instead of moving to another crossing.
     Cut { by: Uuid, nth: u32 },
 }
 
@@ -142,6 +144,18 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
+    /// Free face of a rib along one curve of its chain.
+    RibEdge { entity: Uuid },
+    /// Free face of a rib where its chain's start or end runs on to the body.
+    RibEnd { side: CapSide },
+    /// Flat side of a rib at the lower or upper end of its thickness along the sketch's normal.
+    RibFlank { side: CapSide },
+    /// Face of a thickened solid moved off the first parent face.
+    ThickenOffset,
+    /// Face of a thickened solid lying on the first parent face.
+    ThickenBase,
+    /// Face of a thickened solid along the first parent edge, a border of the picked faces.
+    ThickenSide,
 }
 
 /// The sections of a drilled hole its face names tell apart.
@@ -231,17 +245,28 @@ impl TopoName {
     /// Whether `other` is this name with other indices numbered by fingerprint order, twins counting as their shared name.
     #[must_use]
     pub fn alike_but_order(&self, other: &Self) -> bool {
-        if let NameTag::Twin { .. } = self.tag {
-            return self
-                .parents
-                .first()
-                .is_some_and(|shared| shared.alike_but_order(other));
+        self.alike(other, |tag| matches!(tag, NameTag::Twin { .. }))
+    }
+
+    /// Whether `other` is [`Self::alike_but_order`] once the pieces a cut left on several solids
+    /// count as the subshape they were.
+    #[must_use]
+    pub fn alike_but_pieces(&self, other: &Self) -> bool {
+        self.alike(other, |tag| {
+            matches!(tag, NameTag::Twin { .. } | NameTag::SplitPiece { .. })
+        })
+    }
+
+    /// Whether `other` is this name but for indices numbered by fingerprint order, names with a tag
+    /// `skipped` passes counting as their first parent.
+    fn alike(&self, other: &Self, skipped: fn(&NameTag) -> bool) -> bool {
+        if skipped(&self.tag) {
+            let shared = self.parents.first();
+            return shared.is_some_and(|shared| shared.alike(other, skipped));
         }
-        if let NameTag::Twin { .. } = other.tag {
-            return other
-                .parents
-                .first()
-                .is_some_and(|shared| self.alike_but_order(shared));
+        if skipped(&other.tag) {
+            let shared = other.parents.first();
+            return shared.is_some_and(|shared| self.alike(shared, skipped));
         }
         let same_tag = match (self.tag.unordered(), other.tag.unordered()) {
             (Some(a), Some(b)) => a == b,
@@ -261,7 +286,7 @@ impl TopoName {
                 .parents
                 .iter()
                 .zip(&mut taken)
-                .find(|(o, taken)| !**taken && parent.alike_but_order(o));
+                .find(|(o, taken)| !**taken && parent.alike(o, skipped));
             found.is_some_and(|(_, taken)| {
                 *taken = true;
                 true
@@ -273,6 +298,15 @@ impl TopoName {
     #[must_use]
     pub fn holds_twin(&self) -> bool {
         matches!(self.tag, NameTag::Twin { .. }) || self.parents.iter().any(Self::holds_twin)
+    }
+
+    /// The name the subshape had before a split left pieces of it on several solids.
+    #[must_use]
+    pub fn uncut(&self) -> &Self {
+        match (&self.tag, self.parents.first()) {
+            (NameTag::SplitPiece { .. }, Some(whole)) => whole.uncut(),
+            _ => self,
+        }
     }
 
     /// This name with every [`NameTag::Twin`] replaced by its first parent and

@@ -177,7 +177,116 @@ impl<T: PartialEq + 'static> From<SceneGraphBuilder<T>> for SceneGraph {
 /// nothing of its own, so one camera, one depth buffer and the picks of this pipeline's chain
 /// make the frame.
 ///
-/// TODO: add examples
+/// # Examples
+///
+/// A plugin whose state counts the presses in the view:
+///
+/// ```
+/// use computegraph::{node, ComputeGraph};
+/// use iced::{mouse, Event, Point, Rectangle, Size};
+/// use std::sync::Arc;
+/// use viewport::{
+///     ErasedPrimitive, RenderNodePorts, SceneGraph, SceneGraphBuilder, UpdateNodePorts, Viewport,
+///     ViewportEvent, ViewportPlugin,
+/// };
+///
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct Presses(u32);
+///
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct InitNode;
+///
+/// #[node(InitNode)]
+/// fn run(&self) -> Presses {
+///     Presses(0)
+/// }
+///
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct UpdateNode;
+///
+/// #[node(UpdateNode)]
+/// fn run(&self, event: &ViewportEvent, state: &Presses) -> Presses {
+///     match event.event {
+///         Event::Mouse(mouse::Event::ButtonPressed(_)) => Presses(state.0 + 1),
+///         _ => state.clone(),
+///     }
+/// }
+///
+/// /// Draws the count, left out here.
+/// #[derive(Debug)]
+/// struct CountPrimitive(u32);
+///
+/// impl ErasedPrimitive for CountPrimitive {
+///     // ...
+/// #     fn prepare(
+/// #         &self,
+/// #         _: &iced::wgpu::Device,
+/// #         _: &iced::wgpu::Queue,
+/// #         _: iced::wgpu::TextureFormat,
+/// #         _: &mut iced::widget::shader::Storage,
+/// #         _: &Rectangle,
+/// #         _: &iced::widget::shader::Viewport,
+/// #     ) {
+/// #     }
+/// #     fn render(
+/// #         &self,
+/// #         _: &mut iced::wgpu::CommandEncoder,
+/// #         _: &iced::widget::shader::Storage,
+/// #         _: &iced::wgpu::TextureView,
+/// #         _: &Rectangle<u32>,
+/// #     ) {
+/// #     }
+/// }
+///
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct RenderNode;
+///
+/// // A primitive can't be compared, so `!` leaves it out of the cache.
+/// #[node(RenderNode -> !)]
+/// fn run(&self, state: &Presses) -> Box<dyn ErasedPrimitive> {
+///     Box::new(CountPrimitive(state.0))
+/// }
+///
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct CountPlugin;
+///
+/// #[node(CountPlugin -> (scene, output))]
+/// fn run(&self) -> (SceneGraph, ()) {
+///     let mut graph = ComputeGraph::new();
+///     let init = graph.add_node(InitNode, "init".into()).unwrap();
+///     let update = graph.add_node(UpdateNode, "update".into()).unwrap();
+///     let render = graph.add_node(RenderNode, "render".into()).unwrap();
+///     let scene = SceneGraphBuilder {
+///         graph,
+///         initial_state: init.output(),
+///         render_node: RenderNodePorts {
+///             state_in: render.input_state(),
+///             primitive_out: render.output(),
+///         },
+///         update_node: UpdateNodePorts {
+///             event_in: update.input_event(),
+///             state_in: update.input_state(),
+///             state_out: update.output(),
+///         },
+///     };
+///     (scene.into(), ())
+/// }
+///
+/// let project = project::Project::new();
+/// let view = project.create_view(&project::ModuleRegistry::default()).unwrap();
+/// let mut viewport = Viewport::new(Arc::new(view));
+/// viewport.pipeline.add_plugin(ViewportPlugin::new(CountPlugin)?)?;
+///
+/// let changed = viewport.update_at(
+///     &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+///     Rectangle::with_size(Size::new(800.0, 600.0)),
+///     mouse::Cursor::Available(Point::new(400.0, 300.0)),
+///     iced::time::Instant::now(),
+/// );
+/// assert!(changed);
+/// assert_eq!(viewport.state.plugin_state(), Some(Arc::new(Presses(1))));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Default, Clone)]
 pub struct ViewportPipeline {
     graph: ComputeGraph,
@@ -241,6 +350,8 @@ pub struct ViewportPipelineState {
     pipeline_cache: ViewportCache,
     /// Runs the work of background outputs of the scene graph, which otherwise runs where it computes.
     pub spawner: Option<Arc<dyn Spawn>>,
+    /// Whether background outputs were pending when an event last ran, which the app knows of.
+    told_pending: bool,
     /// The caches of the host chain, while the pipeline has one.
     host: Option<Box<Self>>,
     /// What the host handed over for the last frame, which events see too.
@@ -287,8 +398,25 @@ impl ViewportPipelineState {
     /// Panics when the cache mutex is poisoned.
     #[must_use]
     pub fn pending(&self) -> bool {
-        self.scenegraph_cache.cache.lock().unwrap().pending()
-            || self.host.as_ref().is_some_and(|host| host.pending())
+        self.pending_since().is_some()
+    }
+
+    /// When the longest running of the background outputs still being computed started, `None`
+    /// while none is.
+    ///
+    /// # Panics
+    /// Panics when the cache mutex is poisoned.
+    #[must_use]
+    pub fn pending_since(&self) -> Option<iced::time::Instant> {
+        let own = self.scenegraph_cache.cache.lock().unwrap().pending_since();
+        let host = self.host.as_ref().and_then(|host| host.pending_since());
+        own.into_iter().chain(host).min()
+    }
+
+    /// The version of the project view the scene graph last computed with.
+    #[must_use]
+    pub const fn computed_version(&self) -> u64 {
+        self.scenegraph_cache.version
     }
 }
 
@@ -332,10 +460,7 @@ enum PluginPosition {
 /// 3. It must have an input port named "input". The type of "input" should be exactly the same as the type of "output" of the previous plugin.
 /// 4. It must have an input port named "scene" of type [`SceneGraph`] that will contain the scene graph as generated by the previous plugin.
 ///
-/// TODO: add examples
-///
-/// In this example, `InitialCounterNode` is an initial plugin (no input),
-/// while `IncrementCounterNode` is a subsequent plugin (has both "input" and "scene" inputs).
+/// The example of [`ViewportPipeline`] has an initial plugin.
 #[derive(Debug, Clone)]
 pub struct ViewportPlugin<T: NodeFactory>(T, PluginPosition);
 
@@ -359,7 +484,6 @@ impl<T: NodeFactory> ViewportPlugin<T> {
 /// It is recommended to use [`ViewportPlugin`] if the specific plugin type is known at compile time.
 ///
 /// Refer to [`ViewportPlugin`] for more information on how to create a valid plugin.
-/// TODO: add examples
 #[derive(Debug, Clone)]
 pub struct DynamicViewportPlugin(DynamicNode, PluginPosition);
 
@@ -516,7 +640,7 @@ fn initialize_access_tracking(
 fn update_cache_metadata(
     metadata: &mut CacheMetadata,
     access_recorders: &AccessRecorders,
-    active_node_names: Option<&HashSet<String>>,
+    active_nodes: &HashSet<&str>,
 ) {
     let access_recorders = std::mem::take(&mut *(access_recorders.lock().unwrap()));
     // Freeze and collect all access recorder data.
@@ -525,15 +649,9 @@ fn update_cache_metadata(
         .map(|(node_name, (recorder, version))| (node_name, (recorder.freeze(), version)))
         .collect();
 
-    // Drop metadata for nodes no longer in the graph.
-    if let Some(active_nodes) = active_node_names {
-        // Pipeline nodes: explicit list, independent of ProjectState usage.
-        metadata.retain(|node_name, _| active_nodes.contains(node_name));
-    } else {
-        // Scene graph nodes: access_data holds every node tracked this computation,
-        // so anything missing was removed. Metadata only ever holds tracked nodes.
-        metadata.retain(|node_name, _| access_data.contains_key(node_name));
-    }
+    // An update and a render each compute only some nodes, so a node left out keeps its metadata
+    // until it leaves the graph.
+    metadata.retain(|node_name, _| active_nodes.contains(node_name.as_str()));
 
     // Update metadata for nodes that already existed.
     for (node_name, (existing_validator, existing_version)) in metadata.iter_mut() {
@@ -548,6 +666,13 @@ fn update_cache_metadata(
     for (node_name, data) in access_data {
         metadata.insert(node_name, data);
     }
+}
+
+fn node_names(graph: &ComputeGraph) -> HashSet<&str> {
+    graph
+        .iter_nodes()
+        .map(|node| node.handle().node_name.as_str())
+        .collect()
 }
 
 impl ViewportPipeline {
@@ -820,7 +945,11 @@ impl ViewportPipeline {
         drop(ctx);
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
-        update_cache_metadata(&mut cache_metadata, &access_recorders, None);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&scene.graph),
+        );
         state.scenegraph_cache.metadata = Some(cache_metadata);
         Ok(backdrop_of(result?))
     }
@@ -915,20 +1044,10 @@ impl ViewportPipeline {
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
 
-        // Collect active node names from the pipeline (both main nodes and cache nodes)
-        let active_node_names: HashSet<String> = self
-            .nodes
-            .iter()
-            .flat_map(|n| {
-                let cache_name = format!("{}_cache", n.node.node_name);
-                vec![n.node.node_name.clone(), cache_name]
-            })
-            .collect();
-
         update_cache_metadata(
             &mut cache_metadata,
             &access_recorders,
-            Some(&active_node_names),
+            &node_names(&self.graph),
         );
 
         cache.metadata = Some(cache_metadata);
@@ -1002,7 +1121,11 @@ impl ViewportPipeline {
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
 
-        update_cache_metadata(&mut cache_metadata, &access_recorders, None);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&scene.graph),
+        );
 
         state.scenegraph_cache.metadata = Some(cache_metadata);
 
@@ -1011,7 +1134,9 @@ impl ViewportPipeline {
             state.snapshot = None;
         }
         state.state = Some(result);
-        Ok(changed)
+        let pending = state.pending();
+        let told_pending = std::mem::replace(&mut state.told_pending, pending);
+        Ok(changed || pending != told_pending)
     }
 
     pub(crate) fn compute_primitive(
@@ -1082,7 +1207,11 @@ impl ViewportPipeline {
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
 
-        update_cache_metadata(&mut cache_metadata, &access_recorders, None);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&scene.graph),
+        );
 
         state.scenegraph_cache.metadata = Some(cache_metadata);
 

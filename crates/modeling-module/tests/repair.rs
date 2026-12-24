@@ -84,6 +84,7 @@ fn filleted_box() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
@@ -94,20 +95,19 @@ fn filleted_box() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let target = spine_ref(&pd, [20, 21]);
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::Edges(vec![target]))),
     );
     pd
 }

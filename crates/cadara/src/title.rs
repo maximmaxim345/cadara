@@ -1,9 +1,11 @@
 //! The document title box above the Design panel and its menu.
 
 use crate::explorer::{Item, DOC_TITLE_ID};
+use crate::history_mode::HistoryMessage;
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
+use iced::keyboard::{key::Named, Key};
 
 /// Title messages, see `App::update_title`.
 #[derive(Debug, Clone)]
@@ -15,6 +17,8 @@ pub enum TitleMessage {
     ShowAssembly,
     /// Moves the inline part on screen into a Part document of its own.
     MoveToOwnDocument,
+    /// Copies the document on screen into a new tab.
+    Duplicate,
     DocRenameDraft(String),
     CommitDocRename,
 }
@@ -25,6 +29,17 @@ impl App {
         let Some(index) = self.active_doc else {
             return iced::Task::none();
         };
+        let writes = matches!(
+            message,
+            TitleMessage::StartDocRename
+                | TitleMessage::CommitDocRename
+                | TitleMessage::MoveToOwnDocument
+        );
+        if writes && self.shown_history().is_some() {
+            self.tabs[index].menu = None;
+            self.show_notice(workspace::READ_ONLY.into());
+            return iced::Task::none();
+        }
         match message {
             TitleMessage::StartDocRename => {
                 let name = self.document_name();
@@ -89,6 +104,14 @@ impl App {
                 let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
                 self.open_data(&path, document, host);
             }
+            TitleMessage::Duplicate => {
+                self.tabs[index].menu = None;
+                if self.inline_of(&self.tabs[index]).is_some() {
+                    return iced::Task::none();
+                }
+                let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
+                return self.duplicate(&path, document, true);
+            }
             TitleMessage::MoveToOwnDocument => {
                 self.tabs[index].menu = None;
                 let Some((host, _, _)) = self.inline_of(&self.tabs[index]) else {
@@ -108,7 +131,7 @@ impl App {
             return iced::widget::container(
                 iced::widget::column![
                     icara::commit_outside(
-                        icara::system_keyboard(
+                        icara::name_field(
                             icara::inline_text(
                                 DOC_TITLE_ID,
                                 draft,
@@ -143,6 +166,11 @@ impl App {
             (Some((instance, assembly)), _) => Some(format!("{instance} in {assembly}")),
             (None, Some((_, _, host))) => Some(format!("in {host}")),
             (None, None) => assembly.then(|| crate::workspaces::ASSEMBLY.label().to_string()),
+        };
+        let under = match (under, self.shown_history().is_some()) {
+            (Some(under), true) => Some(format!("{under} · Read only")),
+            (None, true) => Some("Read only".into()),
+            (under, false) => under,
         };
         let page = self.page();
         let lead = (!page.small())
@@ -212,13 +240,41 @@ impl App {
             let history = workspace.history(show);
             history.export.map(|export| (export, history.export_tip))
         });
+        let read_only = self.shown_history().is_some();
+        let writes = |item: icara::MenuItem<Message>| {
+            if read_only {
+                item.greyed_unless(&|_| false, workspace::READ_ONLY_SHORT)
+            } else {
+                item
+            }
+        };
+        let history = if read_only {
+            menu_item(
+                "Back to present",
+                Some(Message::MenuPick(Box::new(Message::History(
+                    HistoryMessage::Close,
+                )))),
+            )
+        } else {
+            self.history_blocked().map_or_else(
+                || {
+                    menu_item(
+                        "History",
+                        Some(Message::MenuPick(Box::new(Message::History(
+                            HistoryMessage::Open,
+                        )))),
+                    )
+                },
+                |reason| menu_item("History", None).detail(reason),
+            )
+        };
         let inline_entries = inline
             .then(|| {
                 [
-                    menu_item(
+                    writes(menu_item(
                         "Move to own document",
                         Some(Message::Title(TitleMessage::MoveToOwnDocument)),
-                    ),
+                    )),
                     menu_item(
                         "Show assembly",
                         Some(Message::Title(TitleMessage::ShowAssembly)),
@@ -227,12 +283,20 @@ impl App {
             })
             .into_iter()
             .flatten();
-        std::iter::once(menu_item(
+        let duplicate = (!inline).then(|| {
+            writes(menu_item(
+                "Duplicate",
+                Some(Message::Title(TitleMessage::Duplicate)),
+            ))
+        });
+        std::iter::once(writes(menu_item(
             "Rename",
             Some(Message::Title(TitleMessage::StartDocRename)),
-        ))
+        )))
+        .chain(duplicate)
         .chain(inline_entries)
         .chain(entries)
+        .chain(self.lesson_menu_item())
         .chain(export.map(|(export, blocker)| {
             blocker.map_or_else(
                 || {
@@ -245,6 +309,7 @@ impl App {
             )
         }))
         .chain([
+            history,
             menu_separator(),
             menu_item(
                 "Show in project",
@@ -265,7 +330,7 @@ fn title_box<'a>(
     lead: Option<iced::Element<'a, Message>>,
     back: Option<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
-    let padding = if lead.is_some() { [4, 8] } else { [8, 12] };
+    let title = icara::density::line(icara::theme::TEXT_TITLE);
     let body = move |hovered: bool| {
         let name =
             iced::widget::column![iced::widget::text(label.clone()).size(icara::theme::TEXT_TITLE)]
@@ -291,13 +356,19 @@ fn title_box<'a>(
                 border: iced::Border::default().rounded(icara::theme::RADIUS_MD),
                 ..iced::widget::container::Style::default()
             })
-            .padding(padding)
+            .padding([icara::density::padding(4.0, title), 8.0])
             .width(iced::Length::Fill)
     };
+    let menu = on_press.clone();
     let name = iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
         .on_press(on_press)
         .interaction(iced::mouse::Interaction::Pointer);
-    let inset = if lead.is_some() { 4 } else { 0 };
+    let name = icara::focus::stop(name, "Document menu", icara::focus::Role::Button)
+        .on_press_maybe(Some(move || menu.clone()))
+        .on_key(|key| {
+            (*key == Key::Named(Named::F2)).then_some(Message::Title(TitleMessage::StartDocRename))
+        })
+        .radius(|_theme| icara::theme::RADIUS_MD.into());
     let row = iced::widget::row![]
         .push(lead)
         .push(name)
@@ -305,7 +376,7 @@ fn title_box<'a>(
         .align_y(iced::Alignment::Center);
     iced::widget::container(iced::widget::column![].push(back).push(row).spacing(2))
         .style(icara::theme::panel_translucent_style)
-        .padding(inset)
+        .padding(4)
         .width(iced::Length::Fill)
         .into()
 }

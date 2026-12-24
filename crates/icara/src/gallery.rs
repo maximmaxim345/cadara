@@ -1,21 +1,21 @@
 //! The tool gallery: every toolbar group with every tool, as tiles.
 
-use crate::button::Look;
+use crate::button::{button, Button, Look};
 use crate::icon::{icon, inline_icon, Icon};
 use crate::theme::{
     armed_style, button_style, ACCENT, DIMMED_INK, DISABLED_INK, RADIUS_MD, TEXT_CAPTION,
     TEXT_TINY, TOOL_ICON,
 };
 use crate::toolbar::{Fit, Tool, ToolGroup};
-use iced::widget::{button, column, container, stack, text};
+use iced::widget::{column, container, stack, text};
 use iced::{Alignment, Element, Length};
 
 /// Narrowest width of a tile.
 pub const TILE_WIDTH: f32 = 104.0;
-/// Height of every tile, room for the glyph, one line of label and one line of note.
-const TILE_HEIGHT: f32 = 64.0;
+/// Height of every tile, room for the glyph, one line of label and two lines of note.
+const TILE_HEIGHT: f32 = 78.0;
 /// Height of the label and note lines, which a label without a note wraps into.
-const LINES_HEIGHT: f32 = 30.0;
+const LINES_HEIGHT: f32 = 43.0;
 /// Size of the dot on a tool the selection fills.
 const DOT: f32 = 7.0;
 
@@ -27,20 +27,70 @@ fn clipped<'a, Message: 'a>(line: text::Text<'a>) -> Element<'a, Message> {
         .into()
 }
 
-/// A tile with `glyph` above `label` and a line kept for `note` under them, drawn as `look`. A label without a note wraps onto the note's line.
+/// `note` centered on up to two lines, the second one ending in an ellipsis where it doesn't fit.
+fn two_lines<'a, Message: 'a>(note: String) -> Element<'a, Message> {
+    let line = |line: Element<'a, Message>| container(line).center_x(Length::Fill);
+    iced::widget::responsive(move |room| {
+        let (first, rest) = split_line(&note, TEXT_TINY, room.width);
+        let small = |line: &str| text(line.to_owned()).size(TEXT_TINY).into();
+        column![line(small(first))]
+            .push((!rest.is_empty()).then(|| {
+                line(if crate::text_width(rest, TEXT_TINY) > room.width {
+                    crate::ellipsized(rest, TEXT_TINY, room.width)
+                } else {
+                    small(rest)
+                })
+            }))
+            .into()
+    })
+    .height(Length::Shrink)
+    .into()
+}
+
+/// `content` broken after a word for lines of `width` at `size`: whole where it fits, as evenly
+/// as it goes where two lines hold it, else with the first line full.
+fn split_line(content: &str, size: f32, width: f32) -> (&str, &str) {
+    let wide = |line: &str| crate::text_width(line, size);
+    if wide(content) <= width {
+        return (content, "");
+    }
+    let breaks: Vec<_> = content
+        .match_indices(' ')
+        .map(|(at, _)| (&content[..at], &content[at + 1..]))
+        .filter(|(first, _)| wide(first) <= width)
+        .collect();
+    let widest = |(first, rest): &(&str, &str)| wide(first).max(wide(rest));
+    breaks
+        .iter()
+        .filter(|lines| widest(lines) <= width)
+        .min_by(|a, b| widest(a).total_cmp(&widest(b)))
+        .or_else(|| breaks.last())
+        .copied()
+        .unwrap_or((content, ""))
+}
+
+/// A tile with `glyph` above `label` and two lines kept for `note` under them, drawn as `look`. A label without a note wraps onto the note's lines.
 fn tile<'a, Message: Clone + 'a>(
     glyph: Element<'a, Message>,
     label: impl text::IntoFragment<'a>,
     note: Option<String>,
     look: Look,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
+    let label = label.into_fragment();
+    let name = label.clone();
     let lines: Element<'a, Message> = match note {
-        Some(note) => column![
-            clipped(text(label).size(TEXT_CAPTION)),
-            clipped(text(note).size(TEXT_TINY).color(DIMMED_INK)),
-        ]
-        .spacing(2)
+        Some(note) => container(
+            column![
+                clipped(text(label).size(TEXT_CAPTION)),
+                container(two_lines(note)).style(|_theme| container::Style {
+                    text_color: Some(DIMMED_INK),
+                    ..container::Style::default()
+                }),
+            ]
+            .spacing(2),
+        )
+        .height(LINES_HEIGHT)
         .into(),
         None => container(
             text(label)
@@ -66,6 +116,8 @@ fn tile<'a, Message: Clone + 'a>(
     .padding([6, 6])
     .width(TILE_WIDTH)
     .height(TILE_HEIGHT)
+    .name(name)
+    .explains()
     .on_press_maybe(on_press)
 }
 
@@ -111,10 +163,23 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
                     shown.on_press,
                 )
                 .into();
+                let tile = match tool.help {
+                    Some(help) => crate::help_tip::help_tip(
+                        tile,
+                        crate::help_tip::HelpTip {
+                            hint: note.clone(),
+                            reason: tool.tip.clone(),
+                            name: tool.label.clone(),
+                            help,
+                        },
+                    ),
+                    None => match &note {
+                        Some(note) => crate::tooltip(tile, note.clone()),
+                        None => tile,
+                    },
+                };
                 let tile = crate::finger_tap(match note {
-                    Some(note) => {
-                        crate::press_tip::press_tip(crate::tooltip(tile, note.clone()), note)
-                    }
+                    Some(note) => crate::press_tip::press_tip(tile, note),
                     None => tile,
                 });
                 if tool.fit == Fit::Complete && runs {
@@ -149,12 +214,15 @@ pub fn all_tools_button<'a, Message: Clone + 'a>(
     open: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    crate::toolbar::toolbar_group(crate::hit_area(crate::button::tool_button(
-        inline_icon(Icon::Tools, TOOL_ICON),
-        crate::button::tool_label("All tools").into(),
-        crate::button::Look::from_flags(false, open),
-        Some(on_press),
-    )))
+    crate::toolbar::toolbar_group(crate::hit_area(
+        crate::button::tool_button(
+            inline_icon(Icon::Tools, TOOL_ICON),
+            crate::button::tool_label("All tools").into(),
+            crate::button::Look::from_flags(false, open),
+            Some(on_press),
+        )
+        .name("All tools"),
+    ))
     .into()
 }
 
@@ -169,7 +237,8 @@ pub fn search_tools_button<'a, Message: Clone + 'a>(
             crate::button::tool_label("Search").into(),
             crate::button::Look::from_flags(false, false),
             Some(on_press),
-        ),
+        )
+        .name("Search"),
         tip,
     )))
     .into()
@@ -182,6 +251,8 @@ struct Tile<'t, Message> {
     armed: bool,
     pressed: bool,
     on_press: Option<Message>,
+    /// The key that runs the tile.
+    key: Option<&'static str>,
     /// Stands for a variant of the tool, not the tool itself.
     variant: bool,
 }
@@ -195,6 +266,7 @@ fn tiles_of<Message: Clone>(tool: &Tool<Message>) -> Vec<Tile<'_, Message>> {
             armed: tool.active,
             pressed: tool.pressed,
             on_press: tool.on_press.clone(),
+            key: tool.key,
             variant: false,
         }];
     }
@@ -213,6 +285,7 @@ fn tiles_of<Message: Clone>(tool: &Tool<Message>) -> Vec<Tile<'_, Message>> {
                 } else {
                     variant.on_press.clone()
                 },
+                key: tool.key.filter(|_| checked),
                 variant: true,
             }
         })
@@ -228,6 +301,8 @@ pub struct FoundTool<Message> {
     pub group: String,
     /// Why the tool can't run, `None` while it can.
     pub reason: Option<String>,
+    /// The key that runs the tool, `None` while it can't run.
+    pub key: Option<&'static str>,
     /// Disabled when `None`.
     pub on_press: Option<Message>,
 }
@@ -251,31 +326,41 @@ pub fn find_tools<Message: Clone>(
         .iter()
         .flat_map(|group| {
             group.tools.iter().flat_map(move |tool| {
-                let reason = || tool.tip.clone().filter(|_| tool.on_press.is_none());
-                let tiles = tiles_of(tool).into_iter().map(move |shown| FoundTool {
-                    icon: shown.icon,
-                    label: shown.label.to_owned(),
-                    group: group.caption.clone(),
-                    reason: tool.tip.clone().filter(|_| shown.on_press.is_none()),
-                    on_press: shown.on_press,
+                let tiles = tiles_of(tool).into_iter().map(move |shown| {
+                    let found = FoundTool {
+                        icon: shown.icon,
+                        label: shown.label.to_owned(),
+                        group: group.caption.clone(),
+                        reason: tool.tip.clone().filter(|_| shown.on_press.is_none()),
+                        key: shown.key.filter(|_| shown.on_press.is_some()),
+                        on_press: shown.on_press,
+                    };
+                    (found, [&[][..], tool.search_names])
                 });
-                let entries = tool.search_entries.iter().map(move |entry| FoundTool {
-                    icon: entry.icon.unwrap_or(tool.icon),
-                    label: entry.label.clone(),
-                    group: group.caption.clone(),
-                    reason: reason(),
-                    on_press: tool.on_press.as_ref().and_then(|_| entry.on_press.clone()),
+                let entries = tool.search_entries.iter().map(move |entry| {
+                    let (on_press, tip) = if tool.on_press.is_some() {
+                        (entry.on_press.clone(), &entry.tip)
+                    } else {
+                        (None, &tool.tip)
+                    };
+                    let found = FoundTool {
+                        icon: entry.icon.unwrap_or(tool.icon),
+                        label: entry.label.clone(),
+                        group: group.caption.clone(),
+                        reason: tip.clone().filter(|_| on_press.is_none()),
+                        key: None,
+                        on_press,
+                    };
+                    (found, [entry.own_names, entry.names])
                 });
-                tiles
-                    .chain(entries)
-                    .map(move |found| (found, tool.search_names))
+                tiles.chain(entries)
             })
         })
         .filter_map(|(tool, others)| {
             let key =
                 |name: &str, other| match_rank(name, &query).map(|rank| (rank == 2, other, rank));
             let rank = std::iter::once(key(&tool.label, false))
-                .chain(others.iter().map(|name| key(name, true)))
+                .chain(others.iter().copied().flatten().map(|name| key(name, true)))
                 .flatten()
                 .min()?;
             Some((rank, tool))

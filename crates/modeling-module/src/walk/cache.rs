@@ -2,7 +2,8 @@
 
 use super::overlaps::Overlaps;
 use super::{Role, SketchOutput, WalkState};
-use crate::built_model::{PlacedImage, ToolPreview};
+use crate::body::BodyId;
+use crate::built_model::{NextSide, PlacedImage, ToolPreview};
 use crate::inputs::{ProjectInputs, WalkedStep};
 use crate::persistent_data::{Step, StepError, StepNote, StepWarning};
 use crate::step_error::InputError;
@@ -61,6 +62,7 @@ struct Ahead {
     plan: Vec<(WalkedStep, Option<bool>)>,
     suppressed: HashMap<Uuid, String>,
     reserved: BTreeSet<u32>,
+    part_names: Vec<(BodyId, String)>,
     /// How long each walked step took, zero for those taken from the chain.
     took: Vec<web_time::Duration>,
     since: web_time::Instant,
@@ -96,6 +98,8 @@ struct Chain {
     suppressed: HashMap<Uuid, String>,
     /// The part numbers of the walk's steps, which bodies the walk numbers itself skip.
     reserved: BTreeSet<u32>,
+    /// The names of the walk's parts, which some warnings name.
+    part_names: Vec<(BodyId, String)>,
     links: Vec<Link>,
     /// The solid pairs the walk tested for overlap, which the next walk reuses for the solids it shares.
     overlaps: Overlaps,
@@ -121,14 +125,19 @@ pub(super) struct Saved {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    next_sides: Vec<NextSide>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
+    datum_reach: HashMap<Uuid, Vec<nalgebra::Point3<f64>>>,
+    datum_axes: HashMap<Uuid, crate::operation::datum_axis::WorldLine>,
+    datum_points: HashMap<Uuid, nalgebra::Point3<f64>>,
     images: Vec<(Uuid, PlacedImage)>,
     snapshots: Vec<(Uuid, Shape)>,
     bodies: crate::body::BodyTracker,
     preview: ToolPreview,
     preview_model: super::PreviewModel,
     preview_bodies: Option<Vec<crate::body::Body>>,
+    read_part_names: bool,
 }
 
 /// Passes the attachment reads of a walk on, noting each with whether the project held it.
@@ -190,14 +199,22 @@ impl Chain {
             return 0;
         }
         let same_reserved = self.reserved == *state.bodies.reserved();
-        walked_alike(&self.links, same_reserved, planned, recorder)
+        let same_part_names = self.part_names == state.part_names;
+        walked_alike(
+            &self.links,
+            same_reserved,
+            same_part_names,
+            planned,
+            recorder,
+        )
     }
 }
 
-/// How many of `links` walked the leading steps of `planned`, `same_reserved` when both walks reserve the same part numbers.
+/// How many of `links` walked the leading steps of `planned`, `same_reserved` when both walks reserve the same part numbers, `same_part_names` when they name the parts alike.
 fn walked_alike(
     links: &[Link],
     same_reserved: bool,
+    same_part_names: bool,
     planned: &[Planned<'_, '_>],
     recorder: &Recorder<'_>,
 ) -> usize {
@@ -211,6 +228,7 @@ fn walked_alike(
                 && link.error == *error
                 && link.previewed == planned.previewed
                 && (same_reserved || !link.after.bodies.read_reserved())
+                && (same_part_names || !link.after.read_part_names)
                 && link
                     .attachments
                     .iter()
@@ -232,7 +250,10 @@ fn plan<'p>(
 impl Ahead {
     /// How many leading steps of `planned` this walk walks too.
     fn shared(&self, state: &WalkState<'_>, planned: &[Planned<'_, '_>]) -> usize {
-        if self.suppressed != state.suppressed || self.reserved != *state.bodies.reserved() {
+        if self.suppressed != state.suppressed
+            || self.reserved != *state.bodies.reserved()
+            || self.part_names != state.part_names
+        {
             return 0;
         }
         self.plan
@@ -325,6 +346,7 @@ impl Walking<'_> {
             plan: plan(planned).collect(),
             suppressed: state.suppressed.clone(),
             reserved: state.bodies.reserved().clone(),
+            part_names: state.part_names.clone(),
             took: vec![web_time::Duration::ZERO; shared],
             since: web_time::Instant::now(),
             wanted: Vec::new(),
@@ -356,7 +378,7 @@ impl Walking<'_> {
         let known = self.cache.read().shared(state, planned, recorder);
         if let Some(handed) = self.handed(known, state, planned, recorder) {
             let steps = handed.links.len();
-            if walked_alike(&handed.links, true, planned, recorder) == steps {
+            if walked_alike(&handed.links, true, true, planned, recorder) == steps {
                 state.restore(&handed.after);
                 state.overlaps = handed.overlaps;
                 return steps;
@@ -468,6 +490,7 @@ impl Walking<'_> {
         *self.kept.borrow_mut() = Some(Chain {
             suppressed: state.suppressed.clone(),
             reserved: state.bodies.reserved().clone(),
+            part_names: state.part_names.clone(),
             links,
             overlaps: state.overlaps.clone(),
         });
@@ -528,14 +551,19 @@ impl WalkState<'_> {
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
             notes: self.notes.clone(),
+            next_sides: self.next_sides.clone(),
             sketch_outputs: self.sketch_outputs.clone(),
             datum_frames: self.datum_frames.clone(),
+            datum_reach: self.datum_reach.clone(),
+            datum_axes: self.datum_axes.clone(),
+            datum_points: self.datum_points.clone(),
             images: self.images.clone(),
             snapshots: self.snapshots.clone(),
             bodies: self.bodies.clone(),
             preview: self.preview.clone(),
             preview_model: self.preview_model.clone(),
             preview_bodies: self.preview_bodies.clone(),
+            read_part_names: self.read_part_names,
         }
     }
 
@@ -605,13 +633,18 @@ impl WalkState<'_> {
         self.errors.clone_from(&saved.errors);
         self.warnings.clone_from(&saved.warnings);
         self.notes.clone_from(&saved.notes);
+        self.next_sides.clone_from(&saved.next_sides);
         self.sketch_outputs.clone_from(&saved.sketch_outputs);
         self.datum_frames.clone_from(&saved.datum_frames);
+        self.datum_reach.clone_from(&saved.datum_reach);
+        self.datum_axes.clone_from(&saved.datum_axes);
+        self.datum_points.clone_from(&saved.datum_points);
         self.images.clone_from(&saved.images);
         self.snapshots.clone_from(&saved.snapshots);
         self.bodies = saved.bodies.with_reserved(self.bodies.reserved().clone());
         self.preview.clone_from(&saved.preview);
         self.preview_model.clone_from(&saved.preview_model);
         self.preview_bodies.clone_from(&saved.preview_bodies);
+        self.read_part_names = saved.read_part_names;
     }
 }
