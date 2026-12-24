@@ -1,5 +1,6 @@
 //! The Parameters panel: named values of the document that number fields use.
 
+use crate::row_selection::RowSelection;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
@@ -127,9 +128,11 @@ impl PartWorkspace {
                 return self.edit_parameter(cx, name, EXPRESSION_FIELD);
             }
             ParamMessage::Select(name) => {
+                if self.params.selected.as_ref() != Some(&name) {
+                    self.params.shown_uses.clear();
+                }
                 self.params.selected = Some(name);
-                self.params.shown_uses.clear();
-                self.tree_selected = None;
+                self.rows = RowSelection::default();
             }
             ParamMessage::NameInput(text) => {
                 self.params.typing = None;
@@ -316,9 +319,7 @@ impl PartWorkspace {
             });
         }
         Self::commit(cx, |data, cb| {
-            for tx in transactions {
-                data.apply_persistent(tx, cb);
-            }
+            crate::draft::record_persistent(data, cb, transactions);
         });
         self.drop_vanished_picks(&cx.read());
         let parameters = Self::persistent(&cx.read()).parameters();
@@ -359,6 +360,9 @@ impl PartWorkspace {
             }
             Field::PolygonSides => {
                 Self::polygon_draft(&cx.read()).map(|edit| f64::from(edit.polygon.sides))
+            }
+            Field::SketchTransform(value) => {
+                Self::transform_draft(&cx.read()).map(|e| e.dialog.values.get(value))
             }
             Field::SketchFillet(value) => Self::fillet_draft(&cx.read()).map(|e| {
                 let stored = e.dialog.values.get(value);
@@ -402,7 +406,7 @@ impl PartWorkspace {
         let draft = Self::draft(cx).map(|d| &d.item);
         let outer = Self::outer_parameters(cx);
         let placements = Self::placements(cx);
-        let mut shown = self.shown_rows.borrow_mut();
+        let mut shown = self.parameter_rows.borrow_mut();
         let current = shown.as_ref().is_some_and(|shown| {
             shown.units == part.units()
                 && shown.parameters == *part.parameters()
