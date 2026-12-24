@@ -38,6 +38,9 @@ pub struct Dialog<'a, M> {
     pub resized: Option<Box<dyn Fn(iced::Size) -> M + 'a>>,
     /// While it shows, only the dialog and Undo and Redo take presses and keys on the page.
     pub modal: bool,
+    /// The view and the workspace's panels take presses beside a modal dialog that picks from
+    /// them, the workspace leaving out what it doesn't pick.
+    pub picks: bool,
 }
 
 impl<'a, M: 'a> Dialog<'a, M> {
@@ -53,6 +56,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: icara::dialog::key_of(key),
             resized: Some(Box::new(resized)),
             modal: false,
+            picks: false,
         }
     }
 
@@ -63,12 +67,21 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: 0,
             resized: None,
             modal: false,
+            picks: false,
         }
     }
 
     #[must_use]
     pub const fn modal(mut self) -> Self {
         self.modal = true;
+        self
+    }
+
+    /// A [`Self::modal`] dialog with [`Self::picks`].
+    #[must_use]
+    pub const fn picking(mut self) -> Self {
+        self.modal = true;
+        self.picks = true;
         self
     }
 
@@ -83,6 +96,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: self.key,
             resized,
             modal: self.modal,
+            picks: self.picks,
         }
     }
 }

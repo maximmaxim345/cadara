@@ -42,6 +42,7 @@ impl App {
         let viewport_shader = self.row_drop_view(tab);
         let panels = workspace.panels(show);
         let modal = panels.dialog.as_ref().is_some_and(|dialog| dialog.modal);
+        let picks = panels.dialog.as_ref().is_some_and(|dialog| dialog.picks);
         let page = if modal {
             self.modal_page()
         } else {
@@ -106,6 +107,7 @@ impl App {
             panels.side_folded.map(map),
             &history,
             floating_lifted,
+            picks,
         );
         let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
         let banner = self.file_error_banner(
@@ -193,7 +195,9 @@ impl App {
         } else {
             (dialog, None)
         };
-        let blocker = modal.then(|| shield(container(space()).width(Fill).height(Fill)));
+        let timeline = timeline.map(|timeline| icara::waiting_panel(timeline, picks));
+        let blocker =
+            (modal && !picks).then(|| shield(container(space()).width(Fill).height(Fill)));
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
         } else {
@@ -302,7 +306,9 @@ impl App {
 
     /// The side panels under the title box as the left column, or the
     /// floating panel button while they hide, else as a drawer on Compact and Phone,
-    /// its floating buttons as a layer of their own while `lift_buttons`.
+    /// its floating buttons as a layer of their own while `lift_buttons`, the title box waiting while a
+    /// dialog `picks`.
+    #[allow(clippy::too_many_arguments)]
     fn side_layers<'a>(
         &'a self,
         page: Page,
@@ -311,9 +317,11 @@ impl App {
         folded: Option<iced::Element<'a, Message>>,
         history: &workspace::History<WorkspaceMessage>,
         lift_buttons: bool,
+        picks: bool,
     ) -> (Layer<'a>, Layer<'a>, Layer<'a>) {
+        let title = icara::waiting_panel(self.doc_title(), picks);
         let side = icara::share_column(
-            std::iter::once(self.doc_title()).chain(side).collect(),
+            std::iter::once(title).chain(side).collect(),
             1,
             SIDE_MAIN_SHARE,
             SIDE_PANEL_FLOOR,
@@ -482,16 +490,11 @@ impl App {
         middle: Option<Middle<'a>>,
         history_only: bool,
     ) -> iced::widget::Column<'a, Message> {
-        let inert = |element| {
-            if history_only {
-                icara::inert(element)
-            } else {
-                element
-            }
-        };
         let middle = middle.map(|middle| match middle {
-            Middle::Between(element) => Middle::Between(inert(element)),
-            Middle::Above(element) => Middle::Above(inert(element)),
+            Middle::Between(element) => {
+                Middle::Between(icara::waiting_panel(element, history_only))
+            }
+            Middle::Above(element) => Middle::Above(icara::waiting_panel(element, history_only)),
         });
         let (middle, above) = match middle {
             Some(Middle::Above(bar)) => (None, Some(container(bar).center_x(Fill))),
@@ -528,19 +531,15 @@ impl App {
         } else {
             0.0
         } + if back.is_some() { BACK_WIDTH } else { 0.0 };
-        let left = row![shield(icara::panel_button(
+        let waiting = |button| icara::waiting_button(button, history_only);
+        let left = row![waiting(shield(icara::panel_button(
             page.panels,
             icara::PanelButton::Round,
             Message::TogglePanels,
-        ))]
-        .push((!upright_drawer).then(|| shield(self.switcher_button(beside))))
-        .push(back.filter(|_| !upright_drawer))
+        )))]
+        .push((!upright_drawer).then(|| waiting(shield(self.switcher_button(beside)))))
+        .push(back.filter(|_| !upright_drawer).map(waiting))
         .spacing(8);
-        let left: iced::Element<'a, Message> = if history_only {
-            icara::inert(left)
-        } else {
-            left.into()
-        };
         let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
             let button = |glyph, enabled: bool, message| {
                 shield(icara::floating_button(
@@ -556,15 +555,11 @@ impl App {
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center);
-                let finish = shield(icara::floating_ink_button(
+                let finish = icara::floating_ink_button(
                     label,
                     history.can_finish.then_some(Message::Workspace(finish)),
-                ));
-                if history_only {
-                    icara::inert(finish)
-                } else {
-                    finish
-                }
+                );
+                waiting(shield(finish))
             });
             row![]
                 .push(finish)

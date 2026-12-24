@@ -21,22 +21,20 @@ impl App {
         let mut groups = self.toolbar_groups(false);
         if history_only {
             for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
-                tool.inert = !matches!(tool.on_press, Some(Message::Undo | Message::Redo));
+                tool.inert = true;
+                if matches!(tool.on_press, Some(Message::Undo | Message::Redo)) {
+                    tool.inert = false;
+                } else {
+                    tool.on_press = None;
+                }
             }
         }
-        let inert_unless_free = |element| {
-            if history_only {
-                icara::inert(element)
-            } else {
-                element
-            }
-        };
         let search = container(icara::search_tools_button(
             crate::tool_search::SEARCH_TIP,
             Message::ToolSearch(ToolSearchMessage::Open),
         ))
         .id(SEARCH_BUTTON_ID);
-        let end = if page.class == SizeClass::Wide {
+        let end: iced::Element<'_, Message> = if page.class == SizeClass::Wide {
             search.into()
         } else {
             let open = self.gallery == Some(Gallery::Toolbar);
@@ -46,7 +44,8 @@ impl App {
             );
             row![search, all_tools].spacing(TOOLBAR_SPACING).into()
         };
-        let band = icara::scrolling_toolbar(&groups, inert_unless_free(end), on_open);
+        let band =
+            icara::scrolling_toolbar(&groups, icara::waiting_panel(end, history_only), on_open);
         let band = container(band)
             .width(iced::Length::Fill)
             .padding(8)
