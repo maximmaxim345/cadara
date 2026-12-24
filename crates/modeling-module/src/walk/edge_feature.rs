@@ -714,9 +714,9 @@ impl WalkState<'_> {
         let released = self.dragged != Some(step);
         let failed = built.is_err().then(|| {
             let smooth = chosen.iter().all(|e| self.body.is_smooth_edge(e));
-            (self.sources.now(), smooth, builder.contours())
+            (smooth, builder.contours())
         });
-        if let Some((_, false, contours)) = failed.as_ref().filter(|_| released) {
+        if let Some((false, contours)) = failed.as_ref().filter(|_| released) {
             if let Some(retry) = from_other_starts(&self.body, &parts, contours) {
                 builder = retry;
                 built = builder.build(&self.body);
@@ -730,7 +730,9 @@ impl WalkState<'_> {
         }
         let Ok(result) = built else {
             untouched.restore();
-            let (started, smooth, contours) = failed.expect("no retry unmakes a shape");
+            let (smooth, contours) = failed.expect("no retry unmakes a shape");
+            // The retries don't use up the time for the diagnosis.
+            let started = self.sources.now();
             let error = if smooth {
                 feature.smooth_edge_error()
             } else if released {
