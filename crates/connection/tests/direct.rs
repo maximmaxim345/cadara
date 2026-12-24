@@ -104,6 +104,27 @@ fn a_large_file_waits_for_the_other_side() {
     reader.join().unwrap();
 }
 
+#[test]
+fn what_a_pump_leaves_rings_again() {
+    let (network, bell) = network();
+    let mut both = pair(&network, &bell, &Ice::default(), |own| own);
+    open(&bell, &mut both);
+    let [guest, host] = &mut both;
+    for n in 0..10 {
+        guest.send(Channel::Reliable, vec![n]).unwrap();
+    }
+    // They all rang before the first is read.
+    std::thread::sleep(Duration::from_secs(1));
+    bell.hush();
+    for n in 0..10 {
+        assert_eq!(host.receive(), Ok(Some((Channel::Reliable, vec![n]))));
+        if n < 9 {
+            bell.rings();
+            bell.hush();
+        }
+    }
+}
+
 /// The threads of this process that networks run on.
 #[cfg(target_os = "linux")]
 fn threads() -> usize {

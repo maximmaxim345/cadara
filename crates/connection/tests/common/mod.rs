@@ -36,6 +36,11 @@ impl Bell {
         self.0.recv_timeout(PATIENCE).expect("the network rings");
     }
 
+    /// Forgets that it rang.
+    pub fn hush(&self) {
+        while self.0.try_recv().is_ok() {}
+    }
+
     /// Calls `look` whenever something happened, until it finds what the test waits for.
     pub fn wait<T>(&self, what: &str, mut look: impl FnMut() -> Option<T>) -> T {
         let end = Instant::now() + PATIENCE;

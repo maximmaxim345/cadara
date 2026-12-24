@@ -414,7 +414,8 @@ impl Transport for Connection {
     fn receive(&mut self) -> Result<Option<(Channel, Vec<u8>)>, Disconnected> {
         match self.incoming.try_recv() {
             Ok(message) => {
-                if self.held.is_some() && !self.has_message() {
+                // The caller may stop here, and what waits rang before.
+                if self.held.is_some() || self.has_message() {
                     self.network.wake();
                 }
                 Ok(Some(message))
