@@ -2,13 +2,14 @@
 //! Flip, and how a new Extrude starts from the part and the selection.
 
 use super::sizes::{default_depth, default_face_depth};
-use super::StepTool;
-use crate::expression::Expression;
+use super::{StepDialog, StepTool};
+use crate::built_model::{NextSide, Turned};
+use crate::expression::{Expression, Parameter};
 use crate::number::{Input, Number};
-use crate::operation::extrude::{Extrude, ExtrudeExtent, RegionSelection};
+use crate::operation::extrude::{Extrude, ExtrudeChange, ExtrudeExtent, RegionSelection};
 use crate::operation::sketch::Sketch;
-use crate::operation::ModelingOperation;
-use crate::persistent_data::Step;
+use crate::operation::{ModelingChange, ModelingOperation};
+use crate::persistent_data::{ModelingTransaction, Step};
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
 
@@ -33,7 +34,7 @@ impl ExtentKind {
             ExtrudeExtent::Symmetric { .. } => Some(Self::Symmetric),
             ExtrudeExtent::ThroughAll => Some(Self::ThroughAll),
             ExtrudeExtent::UpToFace(_) | ExtrudeExtent::UpToDatum(_) => Some(Self::UpToFace),
-            ExtrudeExtent::UpToNext => Some(Self::UpToNext),
+            ExtrudeExtent::UpToNext | ExtrudeExtent::UpToNextBackward => Some(Self::UpToNext),
             ExtrudeExtent::TwoSides { .. } => None,
         }
     }
@@ -72,8 +73,8 @@ pub const fn missing(extrude: &Extrude, end_face_pending: bool) -> Option<Extrud
     }
 }
 
-/// Starts a new Extrude on the newest unsuppressed sketch of `steps`, half as deep as the
-/// sketch is large, with no profiles picked yet.
+/// Starts a new Extrude on the newest unsuppressed sketch of `steps`, the built ones
+/// ([`StepTool::built_steps`]), half as deep as the sketch is large, with no profiles picked yet.
 pub fn start(extrude: &mut Extrude, steps: &[Step]) {
     let last_sketch =
         steps
@@ -189,6 +190,7 @@ impl StepTool<'_> {
             ExtentKind::Blind => ExtrudeExtent::Blind { depth },
             ExtentKind::Symmetric => ExtrudeExtent::Symmetric { depth },
             ExtentKind::ThroughAll => ExtrudeExtent::ThroughAll,
+            ExtentKind::UpToNext if extrude.extent.ends_on_next() => extrude.extent.clone(),
             ExtentKind::UpToNext => ExtrudeExtent::UpToNext,
         };
         let mut extrude = extrude.clone();
@@ -196,13 +198,70 @@ impl StepTool<'_> {
         Some(ExtentChoice::Set(extrude))
     }
 
-    /// The drafted Extrude run the other way, and the expression its depth reads then, negated,
-    /// when Flip turned the depth around. An Extrude keeps adding while the part has no body.
+    /// Whether the drafted Extrude runs against the profile normal, which Flip shows: by the
+    /// value its depth has now, or by the side a To next one `landed` on in the build of the
+    /// draft. `None` for an extent Flip can't turn. `outer` holds the parameters of the assembly
+    /// around the part.
     #[must_use]
-    pub fn flipped(&self) -> Option<(Extrude, Option<Expression>)> {
+    pub fn flip_pressed(&self, outer: &[Parameter], landed: Option<NextSide>) -> Option<bool> {
+        match self.resolved(outer)? {
+            ModelingOperation::Extrude(extrude) if extrude.extent.ends_on_next() => self
+                .drafted_landing(landed)
+                .map(|side| side.backward)
+                .or_else(|| extrude.extent.flipped()),
+            ModelingOperation::Extrude(extrude) => extrude.extent.flipped(),
+            _ => None,
+        }
+    }
+
+    /// `landed` when it is the side of the drafted To next extrude.
+    fn drafted_landing(&self, landed: Option<NextSide>) -> Option<NextSide> {
+        let to_next = self.drafted_extrude()?.extent.ends_on_next();
+        landed.filter(|side| to_next && self.draft().is_some_and(|d| d.item.id == side.step))
+    }
+
+    /// The edit storing the side the drafted To next extrude `landed` on, `None` when its extent
+    /// already looks there first.
+    pub(super) fn landing_edit(&self, landed: Option<NextSide>) -> Option<ModelingTransaction> {
+        let side = self.drafted_landing(landed)?;
+        let extent = ExtrudeExtent::to_next(side.backward);
+        (self.drafted_extrude()?.extent != extent).then_some(ModelingTransaction::Edit {
+            step_id: side.step,
+            change: ModelingChange::Extrude(ExtrudeChange::SetExtent(extent)),
+        })
+    }
+
+    /// Whether the draft is still the Extrude the last Flip made.
+    pub(super) fn flip_pressed_last(&self, dialog: &StepDialog) -> bool {
+        let drafted = self.drafted_extrude();
+        drafted.is_some() && drafted == dialog.flipped.as_ref()
+    }
+
+    /// Why the last Flip left a To next extrude on the side it `landed` on, `None` when it
+    /// turned it or something else changed since.
+    #[must_use]
+    pub fn flip_note(&self, dialog: &StepDialog, landed: Option<NextSide>) -> Option<&'static str> {
+        let side = self.drafted_landing(landed)?;
+        let turned = side.turned.filter(|_| self.flip_pressed_last(dialog))?;
+        Some(match turned {
+            Turned::NoBody => "The profile meets no body the other way, so Flip changes nothing.",
+            Turned::PartMisses => {
+                "Part of the profile misses the body the other way, so Flip changes nothing."
+            }
+        })
+    }
+
+    /// The drafted Extrude run the other way, and the expression its depth reads then, negated,
+    /// when Flip turned the depth around. A To next one looks away from the side it `landed` on.
+    /// An Extrude keeps adding while the part has no body.
+    #[must_use]
+    pub fn flipped(&self, landed: Option<NextSide>) -> Option<(Extrude, Option<Expression>)> {
         let before = self.drafted_extrude()?;
         let mut after = before.clone();
-        after.flip();
+        match self.drafted_landing(landed) {
+            Some(side) => after.extent = ExtrudeExtent::to_next(!side.backward),
+            None => after.flip(),
+        }
         after.settle_mode(self.body_before());
         let depth = |e: &Extrude| match e.extent {
             ExtrudeExtent::Blind { depth } => depth,

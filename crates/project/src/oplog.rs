@@ -38,7 +38,8 @@ pub struct LogEntry {
 }
 
 impl LogEntry {
-    /// An entry as another writer made it.
+    /// An entry as another peer wrote it, which [`Project::receive`](crate::Project::receive)
+    /// checks before it joins the log.
     #[must_use]
     pub const fn new(
         key: LogKey,
@@ -55,6 +56,14 @@ impl LogEntry {
             seen,
             payload,
         }
+    }
+
+    /// The rule of the stored form this entry breaks on its own (`docs/specs/saved-format.md`
+    /// section 14.11). Whether its fixed ids derive from the root of its history is judged once
+    /// that history is known.
+    #[must_use]
+    pub fn invalid(&self) -> Option<crate::Invalid> {
+        crate::receive::invalid(self)
     }
 
     /// The key that orders this entry in the log.
@@ -283,6 +292,19 @@ impl Change {
             target: Some(target),
             settles,
             args: Some(crate::module_data::DataTransactionArgs::<M>(args).into()),
+        }
+    }
+
+    /// The transaction on persistent data it applies, its own or that of a choice.
+    pub(crate) const fn applied(&self) -> Option<(DataId, &ErasedDataTransactionArgs)> {
+        match self {
+            Self::Transaction { id, args }
+            | Self::Resolve {
+                id: Some(id),
+                args: Some(args),
+                ..
+            } => Some((*id, args)),
+            _ => None,
         }
     }
 

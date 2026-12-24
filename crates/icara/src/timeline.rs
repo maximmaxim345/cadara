@@ -1,12 +1,14 @@
 //! The design timeline: a vertical history rail beside a list of rows.
 
 use crate::pointer::{Kind, Phase, Pointer, Press};
-use crate::theme::{ACCENT, DANGER, OUTLINE};
+use crate::theme::{ACCENT, DANGER, OUTLINE, PANEL};
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::widget::operation::{Outcome, Scrollable};
+use iced::advanced::widget::{tree, Id, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::time::Instant;
 use iced::widget::canvas::{Frame, Path, Stroke};
-use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::{window, Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// How the rail treats one row of the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,9 +65,27 @@ pub fn timeline<'a, Message: Clone + 'a>(
     }
 }
 
+/// Where a dragged row would drop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gap {
+    /// Rows above the gap other than the cursor.
+    pub rows_above: usize,
+    /// The drag is still over the row above the gap, not past it.
+    pub over_above: bool,
+}
+
+/// How the insertion line of a drop draws.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DropLine {
+    /// Red when not.
+    pub allowed: bool,
+    /// How far right of the rows' left edge it starts, at the row above the gap when indented.
+    pub indent: f32,
+}
+
 type Reorder<'a, Message> = (
-    Box<dyn Fn(usize, usize) -> bool + 'a>,
-    Box<dyn Fn(usize, usize) -> Message + 'a>,
+    Box<dyn Fn(usize, Gap) -> DropLine + 'a>,
+    Box<dyn Fn(usize, Gap) -> Message + 'a>,
 );
 
 pub struct Timeline<'a, Message> {
@@ -102,14 +122,14 @@ impl<'a, Message> Timeline<'a, Message> {
     }
 
     /// Makes rows draggable. A drop of row `from` into gap `to` sends
-    /// `on_drop(from, to)`, and `allowed(from, to)` colors the insertion line.
+    /// `on_drop(from, to)`, and `line(from, to)` is its insertion line.
     #[must_use]
     pub fn on_reorder(
         mut self,
-        allowed: impl Fn(usize, usize) -> bool + 'a,
-        on_drop: impl Fn(usize, usize) -> Message + 'a,
+        line: impl Fn(usize, Gap) -> DropLine + 'a,
+        on_drop: impl Fn(usize, Gap) -> Message + 'a,
     ) -> Self {
-        self.on_reorder = Some((Box::new(allowed), Box::new(on_drop)));
+        self.on_reorder = Some((Box::new(line), Box::new(on_drop)));
         self
     }
 
@@ -121,8 +141,9 @@ impl<'a, Message> Timeline<'a, Message> {
         self
     }
 
-    /// Sends `on_scroll(dy)` each frame a mouse drag of the cursor or a row
-    /// holds near the top or bottom of the visible part, `dy` in pixels down.
+    /// Sends `on_scroll(dy)` once a frame while a mouse drag of the cursor or
+    /// a row holds near the top or bottom of the visible part and more of the
+    /// timeline lies beyond it, `dy` in pixels down.
     #[must_use]
     pub fn on_edge_scroll(mut self, on_scroll: impl Fn(f32) -> Message + 'a) -> Self {
         self.on_edge_scroll = Some(Box::new(on_scroll));
@@ -157,17 +178,28 @@ impl<'a, Message> Timeline<'a, Message> {
         } else {
             return;
         };
+        let bounds = layout.bounds();
+        let beyond = if dy < 0.0 {
+            viewport.y - bounds.y
+        } else {
+            bounds.y + bounds.height - (viewport.y + viewport.height)
+        };
         if let Event::Window(iced::window::Event::RedrawRequested(_)) = event {
             let gap = self.gap_at(layout, position.y);
-            if let Some((_, moving)) = &mut state.moving {
-                *moving = gap;
-            }
             if state.dragging.is_some_and(|dragging| dragging != gap) {
                 state.dragging = Some(gap);
                 if let Some(on_drag) = &self.on_cursor_drag {
                     shell.publish(on_drag(gap));
                 }
             }
+        }
+        // Less than half a pixel is rounding of a list at its end.
+        if beyond < 0.5 {
+            return;
+        }
+        // iced repeats a frame up to three times while it brings messages.
+        if let Some(frame) = frame_of(event).filter(|frame| state.scrolled != Some(*frame)) {
+            state.scrolled = Some(frame);
             shell.publish(on_scroll(dy));
         }
         shell.request_redraw();
@@ -188,17 +220,52 @@ impl<'a, Message> Timeline<'a, Message> {
         None
     }
 
-    /// Height of the insertion line of `gap`, between the rows around it.
-    fn gap_y(&self, layout: Layout<'_>, gap: usize) -> f32 {
-        let rows: Vec<Rectangle> = layout
+    /// The gap `moving` would drop into, with the list scrolled by `translation`.
+    fn drop_gap(&self, layout: Layout<'_>, moving: Moving, translation: Vector) -> Gap {
+        self.drop_at(layout, moving.y - translation.y)
+    }
+
+    /// The row `from` held by its middle at the height `y` in the window.
+    fn held_by_middle(&self, layout: Layout<'_>, from: usize, y: f32) -> Moving {
+        let row = self.row_bounds(layout, from);
+        let grab = row.map_or(0.0, |row| row.height / 2.0);
+        Moving { from, y, grab }
+    }
+
+    /// Bounds of the row `index`, counted like gaps.
+    fn row_bounds(&self, layout: Layout<'_>, index: usize) -> Option<Rectangle> {
+        self.row_child(index)
+            .and_then(|child| layout.children().nth(child))
+            .map(|row| row.bounds())
+    }
+
+    /// Index among the children of the row `index`, counted like gaps.
+    fn row_child(&self, index: usize) -> Option<usize> {
+        self.marks
+            .iter()
+            .enumerate()
+            .filter(|(_, mark)| **mark != RailMark::Cursor)
+            .nth(index)
+            .map(|(child, _)| child)
+    }
+
+    /// The bounds of the rows other than the cursor.
+    fn step_bounds(&self, layout: Layout<'_>) -> Vec<Rectangle> {
+        layout
             .children()
             .zip(&self.marks)
             .filter(|(_, mark)| **mark != RailMark::Cursor)
             .map(|(row, _)| row.bounds())
-            .collect();
+            .collect()
+    }
+
+    /// Height of the insertion line of the gap below `gap` rows, against the row above it when `above`.
+    fn gap_y(&self, layout: Layout<'_>, gap: usize, above: bool) -> f32 {
+        let rows = self.step_bounds(layout);
         match (gap.checked_sub(1).and_then(|i| rows.get(i)), rows.get(gap)) {
-            (_, Some(below)) => below.y,
-            (Some(above), None) => above.y + above.height,
+            (_, Some(below)) if !above => below.y,
+            (Some(above), _) => above.y + above.height,
+            (None, Some(below)) => below.y,
             (None, None) => layout.bounds().y,
         }
     }
@@ -231,24 +298,30 @@ impl<'a, Message> Timeline<'a, Message> {
                 let Some(position) = cursor.land().position() else {
                     return false;
                 };
-                let from = match (state.moving, state.pressed) {
-                    (Some((from, _)), _) => from,
+                let (from, grab) = match (state.moving, state.pressed) {
+                    (Some(moving), _) => (moving.from, moving.grab),
                     (None, Some((row, start))) if (position.y - start.y).abs() > DRAG_START => {
                         state.pressed = None;
-                        row
+                        let top = self.row_bounds(layout, row).map_or(start.y, |r| r.y);
+                        (row, start.y - top)
                     }
                     _ => return false,
                 };
-                state.moving = Some((from, self.gap_at(layout, position.y)));
+                state.moving = Some(Moving {
+                    from,
+                    y: position.y + state.translation.y,
+                    grab,
+                });
                 shell.request_redraw();
                 true
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 state.pressed = None;
-                let Some((from, gap)) = state.moving.take() else {
+                let Some(moving) = state.moving.take() else {
                     return false;
                 };
-                shell.publish(on_drop(from, gap));
+                let gap = self.drop_gap(layout, moving, state.translation);
+                shell.publish(on_drop(moving.from, gap));
                 shell.capture_event();
                 true
             }
@@ -337,9 +410,9 @@ impl<'a, Message> Timeline<'a, Message> {
                 }
                 let target = drag.target;
                 if let Some(position) = cursor.land().position() {
-                    let gap = self.gap_at(layout, position.y);
                     match target {
                         TouchTarget::Cursor => {
+                            let gap = self.gap_at(layout, position.y);
                             if state.dragging != Some(gap) {
                                 state.dragging = Some(gap);
                                 if let Some(on_drag) = &self.on_cursor_drag {
@@ -347,7 +420,10 @@ impl<'a, Message> Timeline<'a, Message> {
                                 }
                             }
                         }
-                        TouchTarget::Row(from) => state.moving = Some((from, gap)),
+                        TouchTarget::Row(from) => {
+                            let y = position.y + state.translation.y;
+                            state.moving = Some(self.held_by_middle(layout, from, y));
+                        }
                     }
                 }
                 shell.request_redraw();
@@ -368,10 +444,9 @@ impl<'a, Message> Timeline<'a, Message> {
                     shell.publish(message.clone());
                 }
                 let moved = state.moving.take();
-                if let (true, Some((from, gap)), Some((_, on_drop))) =
-                    (lifted, moved, &self.on_reorder)
-                {
-                    shell.publish(on_drop(from, gap));
+                if let (true, Some(moved), Some((_, on_drop))) = (lifted, moved, &self.on_reorder) {
+                    let gap = self.drop_gap(layout, moved, state.translation);
+                    shell.publish(on_drop(moved.from, gap));
                 }
                 if drag.moving {
                     shell.capture_event();
@@ -446,6 +521,18 @@ impl<'a, Message> Timeline<'a, Message> {
             .filter(|(row, mark)| **mark != RailMark::Cursor && row.bounds().center_y() < y)
             .count()
     }
+
+    /// The gap under `y` and whether `y` is still over the row above it.
+    fn drop_at(&self, layout: Layout<'_>, y: f32) -> Gap {
+        let rows_above = self.gap_at(layout, y);
+        let above = rows_above
+            .checked_sub(1)
+            .and_then(|i| self.step_bounds(layout).get(i).copied());
+        Gap {
+            rows_above,
+            over_above: above.is_some_and(|row| y < row.y + row.height),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -454,14 +541,39 @@ struct State {
     dragging: Option<usize>,
     /// Row pressed and where, until it moves far enough to drag.
     pressed: Option<(usize, Point)>,
-    /// Row being moved and the gap it would drop into.
-    moving: Option<(usize, usize)>,
+    /// Row being moved.
+    moving: Option<Moving>,
+    /// The state the moved row draws with at the pointer, apart from its own so both keep
+    /// their text and icons.
+    ghost: Option<Tree>,
     /// Row count of the last view, whose change cancels every drag.
     rows: usize,
     /// A finger press that a long press turns into a cursor or row drag.
     touch: Option<TouchDrag>,
+    /// A press inside has not let go, so it may drag a row or scroll the list.
+    held: bool,
     /// The scroll translation from layout to window coordinates, which only `overlay` receives.
     translation: Vector,
+    /// The frame that last scrolled a drag at the edge.
+    scrolled: Option<Instant>,
+}
+
+/// The time of the frame `event` draws, `None` for any other event.
+const fn frame_of(event: &Event) -> Option<Instant> {
+    match event {
+        Event::Window(window::Event::RedrawRequested(at)) => Some(*at),
+        _ => None,
+    }
+}
+
+/// A row being moved, counted like gaps, and where the pointer holds it.
+#[derive(Debug, Clone, Copy)]
+struct Moving {
+    from: usize,
+    /// Height of the pointer in the window, which a scroll of the list leaves alone.
+    y: f32,
+    /// Height of the pointer above the top of the row when it was picked up.
+    grab: f32,
 }
 
 /// A finger press on the cursor or a row, moving it once held.
@@ -498,6 +610,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         if state.rows != self.children.len() {
             *state = State {
                 rows: self.children.len(),
+                held: state.held,
                 ..State::default()
             };
         }
@@ -598,16 +711,6 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
             &Path::line(dot_center, Point::new(RAIL_X, rail_end)),
             stroke(),
         );
-        if let (Some((from, gap)), Some((allowed, _))) =
-            (tree.state.downcast_ref::<State>().moving, &self.on_reorder)
-        {
-            let y = self.gap_y(layout, gap) - bounds.y;
-            let color = if allowed(from, gap) { ACCENT } else { DANGER };
-            frame.stroke(
-                &Path::line(Point::new(GUTTER, y), Point::new(bounds.width, y)),
-                Stroke::default().with_width(2.0).with_color(color),
-            );
-        }
         renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
             renderer.draw_geometry(frame.into_geometry());
         });
@@ -620,6 +723,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        operation.custom(None, layout.bounds(), tree.state.downcast_mut::<State>());
         for ((child, state), row) in self
             .children
             .iter_mut()
@@ -644,6 +748,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         viewport: &Rectangle,
     ) {
         let pointer = Pointer::from_event(event, cursor);
+        if let Some(p) = pointer.filter(|p| p.phase != Phase::Move) {
+            tree.state.downcast_mut::<State>().held =
+                p.phase == Phase::Press && cursor.is_over(layout.bounds());
+        }
         if let Some(on_press) = &self.on_press_outside {
             if let Some(p) =
                 pointer.filter(|p| p.phase == Phase::Press && !cursor.is_over(layout.bounds()))
@@ -753,7 +861,36 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        tree.state.downcast_mut::<State>().translation = translation;
+        let state = tree.state.downcast_mut::<State>();
+        state.translation = translation;
+        let moving = state.moving.zip(self.on_reorder.as_ref());
+        if let Some((moving, (line, _))) = moving {
+            let child = self.row_child(moving.from)?;
+            let row = layout.children().nth(child)?.bounds();
+            let gap = self.drop_gap(layout, moving, translation);
+            let drop = line(moving.from, gap);
+            let y = self.gap_y(layout, gap.rows_above, drop.indent > 0.0) + translation.y;
+            let line = (viewport.y..=viewport.y + viewport.height)
+                .contains(&y)
+                .then(|| Rectangle {
+                    x: row.x + translation.x + drop.indent,
+                    y: y - LINE / 2.0,
+                    width: row.width - drop.indent,
+                    height: LINE,
+                });
+            let color = if drop.allowed { ACCENT } else { DANGER };
+            let element = &mut self.children[child];
+            let ghost = &mut tree.state.downcast_mut::<State>().ghost;
+            let ghost = ghost.get_or_insert_with(Tree::empty);
+            ghost.diff(&*element);
+            return Some(overlay::Element::new(Box::new(Ghost {
+                row: element,
+                tree: ghost,
+                at: Point::new(row.x + translation.x, moving.y - moving.grab),
+                width: row.width,
+                line: line.map(|line| (line, color)),
+            })));
+        }
         overlay::from_children(
             &mut self.children,
             tree,
@@ -768,5 +905,147 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
 impl<'a, Message: Clone + 'a> From<Timeline<'a, Message>> for Element<'a, Message> {
     fn from(timeline: Timeline<'a, Message>) -> Self {
         Self::new(timeline)
+    }
+}
+
+/// The row being moved, drawn faded where the pointer holds it, under the line of the gap it
+/// would drop into.
+struct Ghost<'a, 'b, Message> {
+    row: &'b mut Element<'a, Message>,
+    tree: &'b mut Tree,
+    at: Point,
+    width: f32,
+    line: Option<(Rectangle, iced::Color)>,
+}
+
+/// Opacity of the row being moved.
+const GHOST_OPACITY: f32 = 0.7;
+/// Width of the insertion line.
+const LINE: f32 = 2.0;
+
+impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Ghost<'_, '_, Message> {
+    fn layout(&mut self, renderer: &iced::Renderer, _bounds: Size) -> layout::Node {
+        let limits = layout::Limits::new(Size::ZERO, Size::new(self.width, f32::INFINITY));
+        let row = self
+            .row
+            .as_widget_mut()
+            .layout(self.tree, renderer, &limits);
+        layout::Node::with_children(row.size(), vec![row]).move_to(self.at)
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+    ) {
+        use iced::advanced::Renderer as _;
+
+        let bounds = layout.bounds();
+        let card = |renderer: &mut iced::Renderer, alpha: f32| {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border: iced::Border::default().rounded(crate::theme::RADIUS_MD),
+                    ..renderer::Quad::default()
+                },
+                iced::Color { a: alpha, ..PANEL },
+            );
+        };
+        card(renderer, 1.0);
+        if let Some(row) = layout.children().next() {
+            self.row.as_widget().draw(
+                self.tree,
+                renderer,
+                theme,
+                style,
+                row,
+                mouse::Cursor::Unavailable,
+                &bounds,
+            );
+        }
+        // Text draws over the quads of its layer, so what lies over the row takes the next one.
+        let above = self.line.map_or(bounds, |(line, _)| bounds.union(&line));
+        renderer.with_layer(above, |renderer| {
+            card(renderer, 1.0 - GHOST_OPACITY);
+            if let Some((line, color)) = self.line {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: line,
+                        ..renderer::Quad::default()
+                    },
+                    color,
+                );
+            }
+        });
+    }
+}
+
+/// Scrolls the scrollable `list` only as far as it takes to show all of the container `row` in
+/// it, and not at all while a press holds the timeline inside.
+pub fn show_row<Message: Send + 'static>(list: Id, row: Id) -> iced::Task<Message> {
+    iced::advanced::widget::operate(ShowRow {
+        list,
+        row,
+        shown: None,
+        distance: None,
+        held: false,
+    })
+    .discard()
+}
+
+/// See [`show_row`].
+struct ShowRow {
+    list: Id,
+    row: Id,
+    /// The part of its content the list shows.
+    shown: Option<Rectangle>,
+    /// How far the list has to scroll down.
+    distance: Option<f32>,
+    held: bool,
+}
+
+impl Operation for ShowRow {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        _content_bounds: Rectangle,
+        translation: Vector,
+        _state: &mut dyn Scrollable,
+    ) {
+        if id == Some(&self.list) {
+            self.shown = Some(bounds + translation);
+        }
+    }
+
+    fn container(&mut self, id: Option<&Id>, row: Rectangle) {
+        if let Some(shown) = self.shown.filter(|_| id == Some(&self.row)) {
+            let past_end = row.y + row.height - (shown.y + shown.height);
+            self.distance = Some((row.y - shown.y).min(past_end.max(0.0)));
+        }
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn std::any::Any) {
+        self.held |= state.downcast_ref::<State>().is_some_and(|s| s.held);
+    }
+
+    fn finish(&self) -> Outcome<()> {
+        match self.distance {
+            Some(y) if y != 0.0 && !self.held => {
+                use iced::advanced::widget::operation::scrollable::{scroll_by, AbsoluteOffset};
+                Outcome::Chain(Box::new(scroll_by(
+                    self.list.clone(),
+                    AbsoluteOffset { x: 0.0, y },
+                )))
+            }
+            _ => Outcome::None,
+        }
     }
 }

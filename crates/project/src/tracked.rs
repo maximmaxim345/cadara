@@ -1,10 +1,11 @@
 use crate::{
     attachment::{Attachment, AttachmentId},
-    module_data::ModuleId,
+    module_data::{DataCompare, DataTrait, ModuleId},
     ChangeBuilder, DataId, DataView, DocumentId, DocumentView, Path, PlannedData, PlannedDocument,
     ProjectSource, ProjectView,
 };
 use module::{DataSection, Module};
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -17,11 +18,15 @@ enum AccessEvent {
     OpenDocumentDataById(DocumentId, DataId),
     OpenDocumentDataByType(DocumentId, ModuleId),
     AccessPesistent(DataId),
+    /// One part of the persistent data, as its module names the part.
+    AccessPersistentPart(DataId, Cow<'static, str>),
     AccessPesistentUser(DataId),
     AccessShared(DataId),
     AccessSession(DataId),
     Attachment(AttachmentId),
     Owner(DataId),
+    /// The data a data reads, as its module's references give them.
+    References(DataId),
     /// A result that stands in for one still being made, which no view keeps valid.
     Unsettled,
 }
@@ -66,13 +71,14 @@ impl CacheValidator {
     ///
     /// This effectively determines if a cache based on these accesses is still valid when comparing
     /// a previous project state (`old_view`) to a potentially updated one (`new_view`).
+    /// It never is between two projects, while a read only copy counts as the project it copies.
     ///
     /// # Returns
     /// `true` if the cache is still valid, and `false` otherwise.
     #[must_use]
     #[expect(clippy::too_many_lines)]
     pub fn is_cache_valid(&self, old_view: &ProjectView, new_view: &ProjectView) -> bool {
-        if old_view.uuid != new_view.uuid {
+        if old_view.origin() != new_view.origin() {
             return false;
         }
         for e in &self.0 {
@@ -149,59 +155,41 @@ impl CacheValidator {
                     }
                 }
                 AccessEvent::AccessPesistent(data_id) => {
+                    if !same_section(old_view, new_view, *data_id, DataCompare::persistent_eq) {
+                        return false;
+                    }
+                }
+                AccessEvent::AccessPersistentPart(data_id, part) => {
                     match (old_view.data.get(data_id), new_view.data.get(data_id)) {
                         (None, None) => {}
                         (None, Some(_)) | (Some(_), None) => return false,
                         (Some(old), Some(new)) => {
-                            if old.module != new.module {
-                                return false;
-                            }
-                            if !old.data.persistent_eq(new.data.as_ref()) {
+                            if old.module != new.module
+                                || !old.data.persistent_part_eq(new.data.as_ref(), part)
+                            {
                                 return false;
                             }
                         }
                     }
                 }
                 AccessEvent::AccessPesistentUser(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
-                        (None, None) => {}
-                        (None, Some(_)) | (Some(_), None) => return false,
-                        (Some(old), Some(new)) => {
-                            if old.module != new.module {
-                                return false;
-                            }
-                            if !old.data.persistent_user_eq(new.data.as_ref()) {
-                                return false;
-                            }
-                        }
+                    if !same_section(
+                        old_view,
+                        new_view,
+                        *data_id,
+                        DataCompare::persistent_user_eq,
+                    ) {
+                        return false;
                     }
                 }
                 AccessEvent::AccessShared(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
-                        (None, None) => {}
-                        (None, Some(_)) | (Some(_), None) => return false,
-                        (Some(old), Some(new)) => {
-                            if old.module != new.module {
-                                return false;
-                            }
-                            if !old.data.shared_eq(new.data.as_ref()) {
-                                return false;
-                            }
-                        }
+                    if !same_section(old_view, new_view, *data_id, DataCompare::shared_eq) {
+                        return false;
                     }
                 }
                 AccessEvent::AccessSession(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
-                        (None, None) => {}
-                        (None, Some(_)) | (Some(_), None) => return false,
-                        (Some(old), Some(new)) => {
-                            if old.module != new.module {
-                                return false;
-                            }
-                            if !old.data.session_eq(new.data.as_ref()) {
-                                return false;
-                            }
-                        }
+                    if !same_section(old_view, new_view, *data_id, DataCompare::session_eq) {
+                        return false;
                     }
                 }
                 AccessEvent::Attachment(id) => {
@@ -213,6 +201,11 @@ impl CacheValidator {
                 }
                 AccessEvent::Owner(id) => {
                     if old_view.owner_of(*id) != new_view.owner_of(*id) {
+                        return false;
+                    }
+                }
+                AccessEvent::References(id) => {
+                    if old_view.references(*id) != new_view.references(*id) {
                         return false;
                     }
                 }
@@ -230,6 +223,23 @@ impl CacheValidator {
     #[must_use]
     pub const fn was_accessed(&self) -> bool {
         !self.0.is_empty()
+    }
+}
+
+/// Whether both views hold `data` with a section alike by `eq`, or neither holds it.
+fn same_section(
+    old_view: &ProjectView,
+    new_view: &ProjectView,
+    data: DataId,
+    eq: impl FnOnce(&dyn DataTrait, &dyn DataTrait) -> bool,
+) -> bool {
+    match (old_view.data.get(&data), new_view.data.get(&data)) {
+        (None, None) => true,
+        (None, Some(_)) | (Some(_), None) => false,
+        (Some(old), Some(new)) => {
+            Arc::ptr_eq(old, new)
+                || (old.module == new.module && eq(old.data.as_ref(), new.data.as_ref()))
+        }
     }
 }
 
@@ -324,14 +334,14 @@ impl TrackedProjectView {
         self.0.owner_of(data)
     }
 
-    /// The data `data` reads directly, recording the access to its persistent data.
+    /// The data `data` reads directly, recording only those.
     #[must_use]
     pub fn references(&self, data: DataId) -> Vec<DataId> {
-        self.1.track(AccessEvent::AccessPesistent(data));
+        self.1.track(AccessEvent::References(data));
         self.0.references(data)
     }
 
-    /// Like [`ProjectView::reaches`], recording the persistent data of every data it reads.
+    /// Like [`ProjectView::reaches`], recording the references of every data it reads.
     #[must_use]
     pub fn reaches(&self, from: DataId, to: DataId) -> bool {
         crate::references::reaches(from, to, |data| self.references(data))
@@ -635,6 +645,17 @@ impl<'a, M: Module> TrackedDataView<'a, M> {
     #[must_use]
     pub fn persistent(&self) -> &'a &<M as Module>::PersistentData {
         self.1.track(AccessEvent::AccessPesistent(self.0.id));
+        &self.0.persistent
+    }
+
+    /// Accesses the persistent data section to read only its part `part`, as the module names
+    /// it in [`DataSection::part_eq`], so a cache of what was read holds while that part holds.
+    #[must_use]
+    pub fn persistent_part(&self, part: &'static str) -> &'a &<M as Module>::PersistentData {
+        self.1.track(AccessEvent::AccessPersistentPart(
+            self.0.id,
+            Cow::Borrowed(part),
+        ));
         &self.0.persistent
     }
 

@@ -7,10 +7,17 @@ use crate::boundary::KeptDraft;
 use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
+use modeling_module::body::BodyId;
 use modeling_module::operation::{
-    extrude::RegionSelection, hole::Hole, sketch::SketchPlane, ModelingOperation,
+    extrude::RegionSelection,
+    hole::Hole,
+    hole_size::HoleSize,
+    sketch::SketchPlane,
+    sweep::{RoundProfile, Sweep},
+    thread::Thread,
+    ModelingOperation,
 };
-use modeling_module::persistent_data::{ModelingTransaction, Step};
+use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{Draft, SessionChange};
 pub use modeling_module::tool::sizes::{default_depth, default_radius, round_nice, DEFAULT_RADIUS};
 use modeling_module::tool::{StepDialog, StepTool};
@@ -93,19 +100,43 @@ impl PartWorkspace {
         batch: Option<DraftBatch>,
         edit: impl FnOnce(&mut ModelingOperation),
     ) {
+        self.edit_draft_picking(cx, batch, &[], edit);
+    }
+
+    /// Edits the draft like [`Self::edit_draft_in`], `picked` naming the bodies just picked, whose
+    /// piece is marked again also when the draft held them.
+    pub(crate) fn edit_draft_picking(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: Option<DraftBatch>,
+        picked: &[BodyId],
+        edit: impl FnOnce(&mut ModelingOperation),
+    ) {
         let Some(draft) = Self::draft(&cx.read()) else {
             return;
         };
         let mut operation = draft.item.operation.clone();
         edit(&mut operation);
-        let edits = Self::tool(&cx.read()).edits(&operation);
+        let model = Self::model_in_view(&cx.read());
+        let edits = Self::tool(&cx.read()).marked_edits(&operation, &model, picked);
+        self.write_draft_edits(cx, batch, edits);
+    }
+
+    /// Writes `edits` of the draft like [`Self::edit_draft_in`].
+    pub(crate) fn write_draft_edits(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: Option<DraftBatch>,
+        edits: Vec<ModelingTransaction>,
+    ) {
         if edits.is_empty() {
             return;
         }
-        let resume_preview = Self::end_preview_hold(cx)
-            && !self
-                .active_field
-                .is_some_and(|f| f.hides_preview(&operation));
+        let picks_model = Self::draft(&cx.read()).is_some_and(|draft| {
+            self.active_field
+                .is_some_and(|f| f.hides_preview(&draft.item.operation))
+        });
+        let resume_preview = Self::end_preview_hold(cx) && !picks_model;
         let writes = StepTool::edit(&mut self.dialog.batch, batch, edits, resume_preview);
         Self::commit_writes(cx, writes);
     }
@@ -136,7 +167,9 @@ impl PartWorkspace {
         let step = draft.item.id;
         let name = draft.item.name.clone();
         self.numbers_edited = false;
+        self.face_clicks = Vec::new();
         self.dialog = StepDialog::default();
+        self.size_list = None;
         self.number_target = None;
         self.number_edit = None;
         self.focused_number = None;
@@ -161,15 +194,34 @@ impl PartWorkspace {
         preset: Option<&Preset>,
     ) {
         let plane = crate::selection::plane_of(&operation).cloned();
-        let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset).took;
+        let Filled {
+            took: filled,
+            only_region,
+            faces,
+            ..
+        } = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset);
+        let clicked = crate::chamfer_sizes::FaceClick::at_first(&operation, faces);
+        self.only_region = only_region.map(|region| (id, region));
+        if matches!(
+            operation,
+            ModelingOperation::DeleteFace(_) | ModelingOperation::OffsetFace(_)
+        ) {
+            let built = Self::model_in_view(&cx.read());
+            crate::selection::bring_faces(&built, false, None, &mut operation);
+        }
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
+            Self::grow_to_body(&cx.read(), None, &mut operation);
         }
         // A datum whose other fields the selection filled still picks its base plane.
-        let plane_left = matches!(operation, ModelingOperation::Datum(_))
-            && crate::selection::plane_of(&operation) == plane.as_ref();
-        let picking = PickField::opening(&operation)
-            .or_else(|| (plane.is_some() && (!filled || plane_left)).then_some(PickField::Plane));
+        let reads_base =
+            matches!(&operation, ModelingOperation::Datum(datum) if datum.kind.reads_base());
+        let plane_left = reads_base && crate::selection::plane_of(&operation) == plane.as_ref();
+        let picking = PickField::opening(&operation).or_else(|| {
+            let without_plane = matches!(operation, ModelingOperation::Datum(_)) && !reads_base;
+            (plane.is_some() && !without_plane && (!filled || plane_left))
+                .then_some(PickField::Plane)
+        });
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         // Only a face picked before pressing Sketch gives a new sketch its plane up front.
         let preselected_plane = matches!(
@@ -180,10 +232,12 @@ impl PartWorkspace {
             .into_iter()
             .map(|(_, number)| number);
         let part_number = Self::tool(&cx.read()).part_number(&operation, before, shown);
-        self.open_draft(
-            cx,
-            StepTool::new_draft(id, name, operation, before, part_number),
-        );
+        let mut draft = StepTool::new_draft(id, name, operation, before, part_number);
+        let model = Self::model_in_view(&cx.read());
+        let marks = draft.item.operation.bodies();
+        draft.item.piece_marks = marks.iter().filter_map(|id| model.piece_mark(id)).collect();
+        self.open_draft(cx, draft);
+        self.face_clicks = vec![clicked];
         if is_sketch {
             if preselected_plane {
                 Self::commit_session(cx, SessionChange::EnterSketch(id));
@@ -207,39 +261,43 @@ impl PartWorkspace {
         if let Some(preset) = preset {
             preset.apply(operation);
         }
-        let filled = Self::preselect(cx, preselection, operation, id);
-        // A datum type chosen by name wins over the type its picks asked for.
-        if let Some(preset @ Preset::Datum(_)) = preset {
-            preset.apply(operation);
+        if let ModelingOperation::Sweep(Sweep {
+            round: Some(round), ..
+        }) = operation
+        {
+            *round = Self::new_round_profile(cx);
         }
-        Self::tool(cx).seed_only_region(operation);
+        // A datum type chosen by name wins over the type its picks ask for.
+        let typed = matches!(preset, Some(Preset::Datum(_)));
+        let mut filled = Self::preselect(cx, preselection, operation, id, typed);
+        filled.only_region = Self::tool(cx).seed_only_region(operation, |sketch_id, stored| {
+            Self::shown_sketch(cx, sketch_id, stored)
+        });
         filled
     }
 
-    /// Binds a new step to the latest unsuppressed sketch and sizes it from the last accepted step or the scene.
+    /// Binds a new step to the latest unsuppressed sketch before the rollback bar and sizes it from the last accepted step or the scene.
     fn start_values(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
-        let last_sketch = Self::steps(cx)
-            .into_iter()
+        let built = Self::tool(cx).built_steps();
+        let last_sketch = built
+            .iter()
             .rev()
-            .filter(|s| !s.suppressed)
-            .find_map(|s| match s.operation {
-                ModelingOperation::Sketch(sketch) => Some((s.id, sketch)),
-                _ => None,
-            });
+            .find(|s| !s.suppressed && matches!(s.operation, ModelingOperation::Sketch(_)))
+            .map(|s| s.id);
         let size = |fraction| Self::body_fraction(cx, fraction);
         match operation {
             ModelingOperation::Extrude(extrude) => {
-                modeling_module::tool::extrude::start(extrude, Self::tool(cx).steps());
+                modeling_module::tool::extrude::start(extrude, built);
             }
             ModelingOperation::Revolve(revolve) => {
-                if let Some((sketch_id, _)) = &last_sketch {
-                    revolve.sketch_id = *sketch_id;
+                if let Some(sketch) = last_sketch {
+                    revolve.sketch_id = sketch;
                 }
                 revolve.regions = RegionSelection::Regions(vec![]);
             }
             ModelingOperation::Sweep(sweep) => {
-                if let Some((sketch_id, _)) = &last_sketch {
-                    sweep.profile_sketch = *sketch_id;
+                if let Some(sketch) = last_sketch {
+                    sweep.profile_sketch = sketch;
                 }
                 sweep.regions = RegionSelection::Regions(vec![]);
             }
@@ -265,9 +323,21 @@ impl PartWorkspace {
                     .shell
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
             }
+            ModelingOperation::Thicken(thicken) => {
+                thicken.thickness = cx
+                    .shared
+                    .last_sizes
+                    .thicken
+                    .unwrap_or_else(|| size(0.05).unwrap_or(thicken.thickness));
+            }
+            ModelingOperation::OffsetFace(offset) => {
+                offset.offset = size(0.05).unwrap_or(offset.offset);
+            }
             ModelingOperation::Hole(hole) => {
-                if let Some(size) = cx.shared.last_sizes.hole {
-                    *hole = Hole::new(size);
+                if let Some(last) = &cx.shared.last_sizes.hole {
+                    *hole = Hole::new(last.diameter);
+                    hole.size.clone_from(&last.size);
+                    hole.thread.clone_from(&last.thread);
                 }
             }
             _ => {}
@@ -289,6 +359,15 @@ impl PartWorkspace {
             .filter(|side| *side > 0.0)
             .reduce(f64::min)?;
         Some(round_nice(side * fraction))
+    }
+
+    /// The round profile a sweep starts with, as wide as suits the scene.
+    pub(crate) fn new_round_profile(cx: &ViewCx<'_>) -> RoundProfile {
+        let default = RoundProfile::default();
+        RoundProfile {
+            diameter: Self::body_fraction(cx, 0.1).unwrap_or(default.diameter),
+            ..default
+        }
     }
 
     /// Opens `step` like a new one, picking into the field a new one would pick into.
@@ -316,7 +395,49 @@ impl PartWorkspace {
         }
     }
 
-    /// Commits the draft as one change batch and closes its dialog.
+    /// The side the drafted To next extrude landed on, `None` while the build of the draft runs
+    /// and for any other draft.
+    pub(crate) fn landed_side(&self, cx: &ViewCx<'_>) -> Option<NextSide> {
+        let step = Self::draft(cx)?.item.id;
+        self.cache
+            .landed(cx.view, cx.data, Self::placed(cx))?
+            .model()
+            .next_side(step)
+    }
+
+    /// Whether the part as the session shows it still builds.
+    fn awaits_build(&self, cx: &ViewCx<'_>) -> bool {
+        let landed = self.cache.landed(cx.view, cx.data, Self::placed(cx));
+        landed.is_none() && self.cache.building(cx.data)
+    }
+
+    /// Accepts the draft whose Accept waited for its build once that landed, unless the draft
+    /// changed meanwhile.
+    pub(crate) fn accept_landed(&mut self, cx: &mut Cx<'_>) {
+        if self.accept_on_land.is_none() || self.awaits_build(&cx.read()) {
+            return;
+        }
+        let waited = self.accept_on_land.take();
+        if Self::draft(&cx.read()).map(|d| &d.item.operation) == waited.as_ref() {
+            self.accept_draft(cx);
+        }
+    }
+
+    /// The info line of the drafted `step` when the last Flip left it on its side.
+    pub(crate) fn flip_note(&self, cx: &ViewCx<'_>, step: &Step) -> Option<&'static str> {
+        Self::drafting(cx, step.id)
+            .then(|| Self::tool(cx).flip_note(&self.dialog, self.landed_side(cx)))
+            .flatten()
+    }
+
+    /// Whether the dialog of the draft leaves `warning` out, as it says or shows it another way.
+    pub(crate) fn hides_warning(&self, cx: &ViewCx<'_>, warning: &StepWarning) -> bool {
+        Self::prompts_offset(cx, &warning.message)
+            || Self::tool(cx).chooses_side(warning, &self.dialog)
+    }
+
+    /// Commits the draft as one change batch and closes its dialog. A To next extrude waits for
+    /// its build, which says the side to store.
     pub(crate) fn accept_draft(&mut self, cx: &mut Cx<'_>) {
         if !self.finish_dimension_edit(cx) {
             return;
@@ -334,11 +455,26 @@ impl PartWorkspace {
         {
             return;
         }
+        // The build of a To next extrude says the side to store with it.
+        if matches!(&draft.item.operation, ModelingOperation::Extrude(e) if e.extent.ends_on_next())
+            && self.awaits_build(&cx.read())
+        {
+            self.accept_on_land = Some(draft.item.operation);
+            return;
+        }
+        let landed = self.landed_side(&cx.read());
+        self.settle_chamfer_sides(cx);
+        let Some(draft) = Self::draft(&cx.read()).cloned() else {
+            return;
+        };
         self.release_fields(&cx.read());
+        self.size_list = None;
         Self::end_preview_hold(cx);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
+        // Opened again, the step keeps its pick and the warning about it.
+        self.only_region = None;
         let picked_image = Self::picked_image_file(&cx.read());
-        let writes = Self::tool(&cx.read()).accept();
+        let writes = Self::tool(&cx.read()).accept_landed(landed);
         Self::commit(cx, |data, cb| {
             if let Some(bytes) = picked_image {
                 cb.add_attachment(bytes);
@@ -357,6 +493,7 @@ impl PartWorkspace {
     /// Drops the draft without touching the model or its history.
     pub(crate) fn cancel_draft(&mut self, cx: &mut Cx<'_>) {
         self.release_fields(&cx.read());
+        self.size_list = None;
         cx.shared.preview_guards.forget(cx.path, cx.data);
         self.drop_plane_pick(&cx.read());
         self.construction_armed = false;
@@ -415,19 +552,35 @@ impl PartWorkspace {
 /// Sizes of the last accepted step of each kind, which new steps of that kind start from.
 #[derive(Debug, Default)]
 pub struct LastSizes {
-    pub(crate) hole: Option<f64>,
+    pub(crate) hole: Option<LastHole>,
     pub(crate) fillet: Option<f64>,
     pub(crate) chamfer: Option<f64>,
     pub(crate) shell: Option<f64>,
+    pub(crate) thicken: Option<f64>,
+}
+
+/// The diameter of the last hole, with the screw size it was picked for and its thread.
+#[derive(Debug)]
+pub struct LastHole {
+    pub(crate) diameter: f64,
+    size: Option<HoleSize>,
+    thread: Option<Thread>,
 }
 
 impl LastSizes {
-    pub(crate) const fn remember(&mut self, operation: &ModelingOperation) {
+    pub(crate) fn remember(&mut self, operation: &ModelingOperation) {
         match operation {
-            ModelingOperation::Hole(hole) => self.hole = Some(hole.diameter()),
+            ModelingOperation::Hole(hole) => {
+                self.hole = Some(LastHole {
+                    diameter: hole.diameter(),
+                    size: hole.size.clone(),
+                    thread: hole.thread.clone(),
+                });
+            }
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
             ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
+            ModelingOperation::Thicken(thicken) => self.thicken = Some(thicken.thickness),
             _ => {}
         }
     }
