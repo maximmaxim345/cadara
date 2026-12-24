@@ -593,10 +593,12 @@ its Profiles (`msg field:profiles`, regions picked by clicks). Its numbers type 
 such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
 `msg emode:<add|subtract|newbody>` sets its Operation.
 A Gear's numbers type by label, such as `msg value:teeth=40` or
-`msg value:play=0.3`, `msg emode:<add|newbody>` sets its Operation and
+`msg value:play=0.3`, `msg geartype:<outside|ring|rack>` sets its Type,
+`msg emode:<add|newbody>` its Operation and
 `msg partnerteeth:<n>` types the teeth of the second gear. `dump` logs the
-width across its tips and the line about the second gear (`debug dump gear:
-outside=44 partner=Some("Put its center ...")`).
+width of the gear or ring or the length of the rack and the line about the
+second gear (`debug dump gear: outer diameter=44 partner=Some("Put its center
+...")`, `length=` for a rack).
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor

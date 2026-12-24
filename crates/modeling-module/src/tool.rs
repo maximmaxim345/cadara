@@ -402,15 +402,20 @@ impl<'a> StepTool<'a> {
     /// unknown parameter, or gives a value `number` does not take.
     pub fn evaluate(&self, number: Number, text: &str, outer: &[Parameter]) -> Result<f64, String> {
         let scope = self.persistent.parameters().scoped(outer);
+        let operation = self.resolved(outer);
+        let hint = || {
+            let operation = operation.as_ref();
+            operation.map_or_else(|| number.hint(), |operation| number.hint_in(operation))
+        };
         let value = Expression::new(text, self.persistent.units())
             .evaluate(number.unit(), &scope)
             .map_err(|e| match e {
-                ExpressionError::Invalid => number.hint().to_string(),
+                ExpressionError::Invalid => hint().to_string(),
                 e => e.to_string(),
             })?;
-        let refusal = self.resolved(outer).map_or_else(
-            || (!number.accepts(value)).then(|| number.hint()),
-            |operation| number.refusal(&operation, value),
+        let refusal = operation.as_ref().map_or_else(
+            || (!number.accepts(value)).then(hint),
+            |operation| number.refusal(operation, value),
         );
         refusal.map_or(Ok(value), |hint| Err(hint.to_string()))
     }

@@ -163,7 +163,7 @@ fn assert_whole(model: &BuiltModel, volume: f64) {
 #[test]
 fn a_new_gear_is_44_mm_across_and_10_mm_wide_on_the_origin() {
     let gear = Gear::default();
-    assert!((gear.outside() - 44.0).abs() < 1e-12);
+    assert!((gear.size() - 44.0).abs() < 1e-12);
     let area = outline_area(&gear.tooth());
     let model = built(gear);
     assert_whole(&model, area * 10.0);

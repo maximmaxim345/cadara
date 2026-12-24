@@ -142,21 +142,35 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
-    /// Face of a gear on `tooth`, counted counterclockwise from the one its turn points, seen
-    /// against the way it grows.
+    /// Face of a gear on `tooth`, seen against the way it grows.
+    ///
+    /// Teeth count leftwards as they stand pointing up: counterclockwise around a gear, clockwise
+    /// in a ring, each from the one its turn points at, and on a rack from its right end.
     GearTooth { tooth: u32, face: GearFace },
     /// Flat end of a gear, the start where it sits.
     GearEnd { side: CapSide },
+    /// Face of a ring or rack away from its teeth.
+    GearBack { side: GearSide },
 }
 
 /// The faces of one tooth of a gear, seen against the way the gear grows with the tooth pointing up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum GearFace {
-    /// The bottom of the gap on the tooth's right.
+    /// The bottom of the gap on the tooth's right. A rack has one more after its last tooth.
     Gap,
     Right,
     Tip,
     Left,
+}
+
+/// The faces of a ring or rack away from its teeth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum GearSide {
+    /// Behind the teeth: the outside of a ring, the underside of a rack.
+    Back,
+    /// The end of a rack at its first tooth.
+    First,
+    Last,
 }
 
 /// The sections of a drilled hole its face names tell apart.

@@ -687,6 +687,8 @@ pub enum GearError {
     StraightEdge,
     #[error("The sketch point at the center is gone. Pick another center.")]
     MissingPoint,
+    #[error("A ring needs 20 teeth or more. Enter more teeth.")]
+    FewTeeth,
     #[error("The play leaves the teeth no tip. Enter less play or a larger module.")]
     NoTip,
     #[error("The gear could not be built. Try other sizes.")]

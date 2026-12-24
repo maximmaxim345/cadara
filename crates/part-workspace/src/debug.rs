@@ -16,6 +16,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
     extrude::ExtrudeMode,
+    gear::GearType,
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
@@ -374,8 +375,9 @@ impl PartWorkspace {
             lines.push(format!("debug dump numbers: {}", numbers.join(" ")));
             if let Some(gear) = Self::resolved_gear(cx) {
                 lines.push(format!(
-                    "debug dump gear: outside={} partner={:?}",
-                    Self::value_text(cx, crate::numbers::Unit::Millimeter, gear.outside()),
+                    "debug dump gear: {}={} partner={:?}",
+                    crate::dialogs::gear_size_label(gear.kind).to_lowercase(),
+                    Self::value_text(cx, crate::numbers::Unit::Millimeter, gear.size()),
                     self.partner_line(cx, &gear)
                 ));
             }
@@ -1186,6 +1188,12 @@ impl PartWorkspace {
                 "circle" => CoilSection::Circle,
                 "square" => CoilSection::Square,
                 "sketch" => CoilSection::Sketch,
+                _ => return None,
+            })),
+            "geartype" => Message::Draft(DraftMessage::SetGearType(match arg {
+                "outside" => GearType::Outside,
+                "ring" => GearType::Ring,
+                "rack" => GearType::Rack,
                 _ => return None,
             })),
             "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {

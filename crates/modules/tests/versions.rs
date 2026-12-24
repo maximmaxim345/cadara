@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::io::Read;
 use std::marker::PhantomData;
 
-const MODELING: u32 = 3;
+const MODELING: u32 = 11;
 const ASSEMBLY: u32 = 2;
 
 /// `M` as a build at its version `V` registered it.

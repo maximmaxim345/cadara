@@ -17,6 +17,7 @@ use modeling_module::operation::{
     datum::{DatumKind, NEW_ANGLE},
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
+    gear::GearType,
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
@@ -158,6 +159,7 @@ pub enum DraftMessage {
     /// The coil's Size by, keeping the coil as it is.
     SetCoilSize(CoilSizeKind),
     SetCoilSection(CoilSection),
+    SetGearType(GearType),
 }
 
 impl PartWorkspace {
@@ -238,6 +240,14 @@ impl PartWorkspace {
                 } else if self.active_field == Some(PickField::Profiles) {
                     self.deactivate_field(cx);
                 }
+            }
+            DraftMessage::SetGearType(kind) => {
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Gear(gear) = op {
+                        gear.kind = *kind;
+                    }
+                });
+                self.load_numbers();
             }
             DraftMessage::SetAxis(world) => {
                 self.set_axis_field(cx, AxisRef::World(*world));

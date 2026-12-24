@@ -1508,7 +1508,7 @@ fn a_gear_on_an_empty_part_needs_no_pick() {
     assert!(fields.contains(r#"Center=Some("Origin")"#), "{fields}");
     let drafted = dump_line(&part, "debug dump gear:");
     assert!(
-        drafted.contains("outside=44")
+        drafted.contains("outer diameter=44")
             && drafted.contains(
                 "Put its center 40 mm from this one along the part's X and set its Turn to 9 deg."
             ),
@@ -1532,7 +1532,7 @@ fn the_gear_dialog_works_out_a_second_gear_from_typed_teeth_and_parameters() {
     part.msg("partnerteeth:40");
     let drafted = dump_line(&part, "debug dump gear:");
     assert!(
-        drafted.contains("outside=33")
+        drafted.contains("outer diameter=33")
             && drafted.contains(
                 "center 45 mm from this one along the part's X and set its Turn to 4.5 deg"
             ),
@@ -1550,6 +1550,89 @@ fn the_gear_dialog_works_out_a_second_gear_from_typed_teeth_and_parameters() {
         draft(&part).is_none(),
         "the calculator is no part of the step, so its text blocks nothing"
     );
+}
+
+/// The first error above the footer of the open dialog.
+fn status_error(part: &WorkspaceHarness) -> Option<String> {
+    part.dump()
+        .into_iter()
+        .find(|line| line.starts_with("debug dump status: error"))
+}
+
+#[test]
+fn a_ring_takes_a_smaller_gear_inside_and_a_rack_one_on_top() {
+    let mut part = WorkspaceHarness::part();
+    let line = |part: &WorkspaceHarness| dump_line(part, "debug dump gear:");
+    part.msg("add:gear");
+    part.msg("geartype:ring");
+    // The calculator still holds the 20 teeth it starts with.
+    assert!(
+        line(&part).contains("outer diameter=55")
+            && line(&part).contains("This ring takes a gear of 8 to 12 teeth. More jam in it."),
+        "{}",
+        line(&part)
+    );
+    assert_eq!(status_error(&part), None);
+    part.msg("value:teeth=40");
+    part.msg("partnerteeth:32");
+    assert!(
+        line(&part).contains("center 8 mm from this one"),
+        "{}",
+        line(&part)
+    );
+    part.msg("partnerteeth:20");
+    assert!(
+        line(&part)
+            .contains("center 20 mm from this one along the part's X and set its Turn to 9 deg"),
+        "{}",
+        line(&part)
+    );
+    let numbers = dump_line(&part, "debug dump numbers:");
+    assert!(numbers.contains(r#"Back="5""#), "{numbers}");
+
+    part.msg("geartype:rack");
+    part.msg("partnerteeth:33");
+    assert!(
+        line(&part).contains("length=251.3")
+            && line(&part).contains("center 33 mm from this one toward the tips of the teeth"),
+        "{}",
+        line(&part)
+    );
+    part.msg("geartype:outside");
+    let numbers = dump_line(&part, "debug dump numbers:");
+    assert!(!numbers.contains("Back"), "{numbers}");
+    part.msg("undo");
+    assert_eq!(
+        gear(&part).kind,
+        modeling_module::operation::gear::GearType::Rack,
+        "a change of the Type is one undo step"
+    );
+}
+
+#[test]
+fn a_ring_with_too_few_teeth_says_so_and_takes_no_fewer() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:gear");
+    part.msg("value:teeth=12");
+    part.msg("geartype:ring");
+    let status = dump_line(&part, "debug dump status:");
+    assert!(
+        status.contains("A ring needs 20 teeth or more. Enter more teeth."),
+        "{status}"
+    );
+    part.msg("value:teeth=24");
+    assert_eq!(status_error(&part), None);
+    for refused in ["19", "5", "300", "20.5", "2 +"] {
+        part.msg(&format!("value:teeth={refused}"));
+        assert_eq!(gear(&part).teeth, 12, "back to before the typing");
+        let dump = part.dump();
+        assert!(
+            dump.iter().any(|line| line.contains(
+                "status: error: Teeth: A ring takes a whole number from 20 to 200, like 40."
+            )),
+            "{refused}: {dump:?}"
+        );
+    }
 }
 
 #[test]

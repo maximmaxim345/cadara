@@ -19,7 +19,7 @@ use modeling_module::operation::{
     datum::DatumKind,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
-    gear::{Gear, GearCenter},
+    gear::{Gear, GearCenter, GearType},
     hole::{Hole, HoleKind, HoleTip},
     pattern::PatternSource,
     revolve::RevolveExtent,
@@ -36,7 +36,23 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// The teeth the Gear dialog's calculator starts with, as many as a new gear has.
 pub const PARTNER_TEETH: &str = "20";
-const PARTNER_LABEL: &str = "Teeth of a second gear";
+
+/// The calculator's field, by what a second gear does with one of `kind`.
+const fn partner_label(kind: GearType) -> &'static str {
+    match kind {
+        GearType::Outside => "Teeth of a second gear",
+        GearType::Ring => "Teeth of a gear inside",
+        GearType::Rack => "Teeth of a gear on it",
+    }
+}
+
+/// What a gear's [`Gear::size`] is called.
+pub const fn gear_size_label(kind: GearType) -> &'static str {
+    match kind {
+        GearType::Outside | GearType::Ring => "Outer diameter",
+        GearType::Rack => "Length",
+    }
+}
 
 impl PartWorkspace {
     /// Keeps the picks of the selected step's `n`-th warning with Looks right, as one undo step.
@@ -238,9 +254,12 @@ impl PartWorkspace {
                 )));
             }
         }
-        if matches!(step.operation, ModelingOperation::Gear(_)) {
+        if let ModelingOperation::Gear(gear) = &step.operation {
             if let Err(hint) = self.evaluate_field(cx, Field::PartnerTeeth, &self.partner_teeth) {
-                lines.push(icara::StatusLine::error(format!("{PARTNER_LABEL}: {hint}")));
+                lines.push(icara::StatusLine::error(format!(
+                    "{}: {hint}",
+                    partner_label(gear.kind)
+                )));
             }
         }
         lines.extend(self.note_lines(cx, step));
@@ -957,9 +976,17 @@ impl PartWorkspace {
         }
     }
 
-    /// Where a second gear with the typed teeth interlocks with `gear`, `None` while the text is no number of teeth.
+    /// Where a second gear with the typed teeth interlocks with `gear`, or that it is too large for a
+    /// ring. `None` while the text is no number of teeth or the ring is too small to build.
     pub(crate) fn partner_line(&self, cx: &ViewCx<'_>, gear: &Gear) -> Option<String> {
+        let most = gear.most_partner_teeth()?;
         let teeth = self.parse_field(cx, Field::PartnerTeeth, &self.partner_teeth)?;
+        if teeth > f64::from(most) {
+            return Some(format!(
+                "This ring takes a gear of {} to {most} teeth. More jam in it.",
+                Gear::FEWEST_TEETH
+            ));
+        }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let partner = gear.partner(teeth as u32);
         let shown = |unit, value| {
@@ -969,20 +996,21 @@ impl PartWorkspace {
                 Self::units(cx).suffix(unit)
             )
         };
-        let axis = match gear.center {
-            GearCenter::Origin => "the part's X",
-            GearCenter::Face(_) => "the X of a sketch on this face",
-            GearCenter::Edge(_) => "the X of a sketch in the plane of this edge",
-            GearCenter::Point { .. } => "the sketch's X",
+        let toward = match gear.center {
+            _ if gear.kind == GearType::Rack => "toward the tips of the teeth",
+            GearCenter::Origin => "along the part's X",
+            GearCenter::Face(_) => "along the X of a sketch on this face",
+            GearCenter::Edge(_) => "along the X of a sketch in the plane of this edge",
+            GearCenter::Point { .. } => "along the sketch's X",
         };
         Some(format!(
-            "Put its center {} from this one along {axis} and set its Turn to {}.",
+            "Put its center {} from this one {toward} and set its Turn to {}.",
             shown(Unit::Millimeter, partner.distance),
             shown(Unit::Degree, partner.turn.to_degrees()),
         ))
     }
 
-    /// The numbers, width across the tips and Operation row of a gear, with where a second gear interlocks with it.
+    /// The type, numbers, size and Operation row of a gear, with where a second gear interlocks with it.
     fn gear_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -998,15 +1026,27 @@ impl PartWorkspace {
                 Some(Message::Draft(DraftMessage::SetExtrudeMode(mode))),
             )
         };
+        let kind = |label, kind| {
+            icara::segment_button(
+                label,
+                gear.kind == kind,
+                Some(Message::Draft(DraftMessage::SetGearType(kind))),
+            )
+        };
         let partner = self.partner_line(cx, &gear).unwrap_or_else(|| " ".into());
         column![
+            caption(
+                "Type",
+                row![
+                    kind("Outside", GearType::Outside),
+                    kind("Ring", GearType::Ring),
+                    kind("Rack", GearType::Rack),
+                ],
+            ),
             self.number_fields(cx, operation),
             icara::value_field::<Message>(
-                "Outside",
-                format!(
-                    "= {}",
-                    Self::value_text(cx, Unit::Millimeter, gear.outside())
-                ),
+                gear_size_label(gear.kind),
+                format!("= {}", Self::value_text(cx, Unit::Millimeter, gear.size())),
                 Self::units(cx).suffix(Unit::Millimeter),
             ),
             caption(
@@ -1019,7 +1059,7 @@ impl PartWorkspace {
             self.number_field(
                 cx,
                 Field::PartnerTeeth,
-                PARTNER_LABEL,
+                partner_label(gear.kind),
                 self.partner_teeth.as_str(),
                 // Enter reads the answer below, where accepting the step would close it.
                 Some(Message::Number(

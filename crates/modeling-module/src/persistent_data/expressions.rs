@@ -174,7 +174,7 @@ fn resolve_input(
             if !number.accepts(value) {
                 return Err(InputError::OutOfRange {
                     label,
-                    hint: number.hint(),
+                    hint: number.hint_in(operation),
                 });
             }
             number.set(operation, value);

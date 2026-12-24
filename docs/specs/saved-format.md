@@ -105,6 +105,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     args and drafts read unchanged. An assembly joint can hold a gear's
     name too, but the project then holds the part's log, so an older build
     refuses it by its modeling version.
+  - Modeling 11: the Type and Back of a Gear (`kind`, `back`, `SetType`,
+    `SetBack`), its Back as an input an expression can set
+    (`Number::Back`) and the names of the faces away from its teeth
+    (`GearBack`). Args and drafts of older versions read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -475,7 +479,8 @@ promise covers more than the bytes:
   replays that (section 13), so only changes written before solve again.
   They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
   so a `libm` update changes how old changes replay and is a format change.
-- The teeth of a Gear: `gear_tooth.rs` works the outline out from the
+- The teeth of a Gear: `gear_tooth.rs`, `gear_ring.rs` and `gear_rack.rs`
+  work the outline out from the
   saved numbers with `libm` and a fixed number of steps, to the same bits
   on every platform (`gear.md`, The tooth). Another curve is another
   choice in the file. Its first tooth points along the X
@@ -568,7 +573,8 @@ message:
 - `crates/replay-check/tests/gear.rs`: the outlines of 40 gears have the
   bits recorded natively on every platform and on the web, and pairs of
   every number of teeth turn through a whole pitch without an overlap and
-  with the play asked for.
+  with the play asked for. `gear_types.rs` checks 20 rings and 20 racks and
+  the gears that run in and on them.
 - `crates/replay-check/tests/upgrade.rs`: a copy of `settled-sketch`
   upgraded on this platform and given new changes that solve writes the
   entries of the copy recorded natively, bit for bit, the old ones
