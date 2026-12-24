@@ -868,7 +868,8 @@ impl Project {
                 let document = match change {
                     Change::CreateDocument { id, .. }
                     | Change::RenameDocument { id, .. }
-                    | Change::MoveDocument { id, .. } => Some(*id),
+                    | Change::MoveDocument { id, .. }
+                    | Change::DuplicateDocument { document: id, .. } => Some(*id),
                     Change::CreateData { id, .. }
                     | Change::MoveData { id, .. }
                     | Change::Transaction { id, .. }
@@ -1115,14 +1116,44 @@ impl Project {
     /// The changes [`Project::undo_in`] on `scope` would cancel, or [`Project::redo_in`] restore for `redo`.
     #[must_use]
     pub fn history_changes_in(&self, scope: DataId, redo: bool) -> &[Change] {
+        self.next_changes(Some(scope), redo)
+    }
+
+    /// The changes [`Project::undo`] would cancel, or [`Project::redo`] restore for `redo`.
+    #[must_use]
+    pub fn history_changes(&self, redo: bool) -> &[Change] {
+        self.next_changes(None, redo)
+    }
+
+    fn next_changes(&self, scope: Option<DataId>, redo: bool) -> &[Change] {
         let Some(history) = self.session_history() else {
             return &[];
         };
         let next = if redo { &history.redo } else { &history.undo };
-        match next.get(&Some(scope)).map(|&i| &self.log[i].payload) {
+        match next.get(&scope).map(|&i| &self.log[i].payload) {
             Some(LogPayload::Changes(changes)) => changes,
             _ => &[],
         }
+    }
+
+    /// Whether a change of any session that is still in effect was made in the undo history of
+    /// one of `data`. User state counts not.
+    #[must_use]
+    pub fn edited_in(&self, data: &BTreeSet<DataId>) -> bool {
+        let mut sessions: HashMap<SessionId, Vec<&LogEntry>> = HashMap::new();
+        for entry in &self.log {
+            sessions.entry(entry.session).or_default().push(entry);
+        }
+        sessions.into_values().any(|mut entries| {
+            entries.sort_by_key(|entry| entry.lamport);
+            resolve::per_session_active_set(&entries)
+                .into_iter()
+                .map(|i| entries[i])
+                .any(|entry| {
+                    matches!(entry.payload, LogPayload::Changes(_))
+                        && entry.scope.is_some_and(|scope| data.contains(&scope))
+                })
+        })
     }
 
     /// The undo and redo state of this session, walked again only after the log grew.

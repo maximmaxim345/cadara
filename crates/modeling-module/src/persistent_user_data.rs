@@ -75,6 +75,35 @@ pub enum UserChange {
     SetPartHidden(PartId, bool),
 }
 
+impl PersistentUserData {
+    /// The changes that make this user state from none, as a copy of the document starts with it.
+    #[must_use]
+    pub fn changes(&self) -> Vec<UserChange> {
+        // Named field by field, so a new field can't be left out of the copy.
+        let Self {
+            view,
+            sections,
+            step_visibility,
+            hidden_parts,
+        } = self;
+        let view = view.map(UserChange::SetView);
+        let sections = sections
+            .iter()
+            .map(|section| UserChange::Section(SectionChange::Set(section.clone())));
+        let steps = step_visibility
+            .iter()
+            .map(|(step, shown)| UserChange::SetStepVisibility(*step, Some(*shown)));
+        let parts = hidden_parts
+            .iter()
+            .map(|part| UserChange::SetPartHidden(part.clone(), true));
+        view.into_iter()
+            .chain(sections)
+            .chain(steps)
+            .chain(parts)
+            .collect()
+    }
+}
+
 impl DataSection for PersistentUserData {
     type Args = UserChange;
 

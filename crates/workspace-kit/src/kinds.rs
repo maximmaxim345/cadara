@@ -28,7 +28,15 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
 
     /// What the tabs of the kind share, made once when the app starts with the app's `kinds`.
     fn shared(kinds: &Kinds, library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
+
+    /// The user changes that make `user` from none, which a copy of a document starts with.
+    fn user_changes(_user: &UserData<Self::Module>) -> Vec<UserArgs<Self::Module>> {
+        Vec::new()
+    }
 }
+
+type UserData<M> = <M as module::Module>::PersistentUserData;
+type UserArgs<M> = <UserData<M> as module::DataSection>::Args;
 
 /// What a document is, set by the module of its primary data, with everything the shell needs of it.
 #[derive(Clone, Copy)]
@@ -41,6 +49,7 @@ pub struct Kind {
     shared: fn(&Kinds, &LibraryState, &PreviewGuards) -> Box<dyn Any>,
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     has_draft: fn(&ProjectView, DataId) -> bool,
+    copy_user: fn(&ProjectView, DataId, DataId, &mut ChangeBuilder),
     kept_draft: fn(&ProjectView, DataId) -> Result<Option<serde_json::Value>, serde_json::Error>,
     restore_draft: fn(
         &ProjectView,
@@ -64,6 +73,7 @@ impl Kind {
             shared: shared::<W>,
             open: open::<W>,
             has_draft: W::has_draft,
+            copy_user: copy_user::<W>,
             kept_draft: W::kept_draft,
             restore_draft: W::restore_draft,
         }
@@ -128,6 +138,23 @@ fn create<M: module::Module>(
 ) -> (DocumentId, DataId) {
     let planned = view.create_document::<M>(cb, at);
     (planned.id, planned.primary)
+}
+
+fn copy_user<W: KindWorkspace>(
+    view: &ProjectView,
+    from: DataId,
+    to: DataId,
+    cb: &mut ChangeBuilder,
+) {
+    let (Some(from), Some(to)) = (
+        view.open_data_by_id::<W::Module>(from),
+        view.open_data_by_id::<W::Module>(to),
+    ) else {
+        return;
+    };
+    for change in W::user_changes(from.persistent_user) {
+        to.apply_persistent_user(change, cb);
+    }
 }
 
 fn shared<W: KindWorkspace>(
@@ -197,6 +224,19 @@ impl Kinds {
             workspace: (kind.open)(data, Arc::clone(cache)),
             read_only: false,
         })
+    }
+
+    /// Plans the user state of `from` for `to`, its copy, which starts with none.
+    pub fn copy_user_state(
+        &self,
+        view: &ProjectView,
+        from: DataId,
+        to: DataId,
+        cb: &mut ChangeBuilder,
+    ) {
+        if let Some(kind) = view.module_of(from).and_then(|module| self.of(module)) {
+            (kind.copy_user)(view, from, to, cb);
+        }
     }
 
     /// Whether `data` has an open draft the recovery file keeps, read without an open tab.

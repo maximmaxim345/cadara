@@ -1797,6 +1797,141 @@ impl ShellHarness {
         let _ = self.app.close_window(iced::window::Id::unique());
     }
 
+    /// Copies the project folder `folder` into Personal as `name`, starts the shell again and
+    /// shows its project page.
+    ///
+    /// # Panics
+    /// Panics when the folder can not be copied.
+    pub fn add_project_folder(&mut self, folder: &std::path::Path, name: &str) {
+        let to = storage::layout::collection_dir(&self.root, storage::layout::PERSONAL).join(name);
+        copy_folder(folder, &to);
+        self.restart();
+        let index = self
+            .app
+            .home_listing
+            .projects
+            .iter()
+            .position(|p| p.path == to)
+            .expect("the shell lists the copied project");
+        self.msg(&format!("openproject:{index}"));
+    }
+
+    /// Imports the STEP file `file` into the project the Projects page shows, like the debug
+    /// driver's `msg importstep:FILE`, then draws a frame.
+    pub fn import_step(&mut self, file: &std::path::Path) {
+        self.app.debug_import_step(file);
+        self.frame();
+    }
+
+    /// The project folder of the project `name` in Personal.
+    #[must_use]
+    pub fn project_folder(&self, name: &str) -> PathBuf {
+        storage::layout::collection_dir(&self.root, storage::layout::PERSONAL).join(name)
+    }
+
+    /// The line `dump` logs for the selected row of the Projects page or the document on screen.
+    #[must_use]
+    pub fn document_dump(&self) -> String {
+        self.app.document_dump().unwrap_or_default()
+    }
+
+    /// What the window says at the bottom: the error banner, else the notice of the page or of
+    /// the tab on screen.
+    #[must_use]
+    pub fn shown_notice(&self) -> Option<String> {
+        if let Some((error, false, _)) = &self.app.file_error {
+            return Some(error.clone());
+        }
+        if self.app.active_tab == crate::home::ActiveTab::Projects {
+            return self.app.home.notice.as_ref().map(|(text, _)| text.clone());
+        }
+        self.app
+            .shell_notice
+            .as_ref()
+            .filter(|(_, _, tab)| *tab == self.app.tab().map(|tab| tab.data))
+            .map(|(text, _, _)| text.clone())
+    }
+
+    /// Deletes the `n`-th document of the shown project, counted as `msg opendoc:<n>` counts,
+    /// the way a peer's deletion arrives: the page keeps its selection and open menu.
+    pub fn delete_behind(&mut self, n: usize) {
+        let document = self
+            .app
+            .debug_document(&n.to_string())
+            .expect("the shown project has that many documents");
+        let path = self
+            .app
+            .home_view
+            .project_path()
+            .expect("a project is shown")
+            .to_path_buf();
+        let _ = self.app.edit_project(&path, None, |view, cb| {
+            if let Some(document) = view.open_document(document) {
+                document.delete(cb);
+            }
+            Ok::<(), std::convert::Infallible>(())
+        });
+    }
+
+    /// Lets autosave see the changes, waits until they settle and lets it write them, as the
+    /// app does on its timer, then draws a frame.
+    pub fn autosave(&mut self) {
+        self.app.poll_autosave();
+        std::thread::sleep(storage::files::Autosave::QUIET * 2);
+        self.app.poll_autosave();
+        self.frame();
+    }
+
+    /// Whether the document `name` of the project of the tab on screen, else of the Projects
+    /// page, has a thumbnail to show.
+    ///
+    /// # Panics
+    /// Panics when that project holds no document `name`.
+    #[must_use]
+    pub fn has_thumbnail(&self, name: &str) -> bool {
+        let path = self
+            .app
+            .tab()
+            .map(|tab| tab.path.clone())
+            .or_else(|| self.app.home_view.project_path().map(PathBuf::from))
+            .expect("a project is open");
+        let view = self
+            .app
+            .project_view_of(&path)
+            .expect("the project is open");
+        let document = view
+            .documents()
+            .find(|d| d.name() == name)
+            .unwrap_or_else(|| panic!("the project holds no document `{name}`"));
+        self.app.thumbnails.handle(document.primary()).is_some()
+    }
+
+    /// How many tabs the tab bar holds.
+    #[must_use]
+    pub const fn tab_count(&self) -> usize {
+        self.app.tabs.len()
+    }
+
+    /// The names of the documents of the project the Projects page shows, sorted.
+    ///
+    /// # Panics
+    /// Panics when the page shows no open project.
+    #[must_use]
+    pub fn document_names(&self) -> Vec<String> {
+        let path = self
+            .app
+            .home_view
+            .project_path()
+            .expect("a project is shown");
+        let (_, view) = self
+            .app
+            .project_of(path)
+            .expect("the shown project is open");
+        let mut names: Vec<String> = view.documents().map(|d| d.name().to_string()).collect();
+        names.sort();
+        names
+    }
+
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
         self.app = crate::App::new(false);
@@ -2019,6 +2154,9 @@ impl ShellHarness {
         .into_iter()
         .flatten()
         {
+            let _ = self.app.update(message);
+        }
+        if let Some(message) = crate::home::event_message(event, iced::event::Status::Ignored) {
             let _ = self.app.update(message);
         }
         self.frame();
@@ -2474,6 +2612,28 @@ impl ShellHarness {
         let mut texts = Texts(Vec::new());
         ui.operate(&renderer, &mut texts);
         texts.0
+    }
+
+    /// Runs the debug driver's `msg NAME`, then the messages and widget operations its task
+    /// sends at once on the window's widgets, which keep their state, then draws a frame.
+    ///
+    /// # Panics
+    /// Panics when the shell has no message of that name.
+    pub fn ui_msg(&mut self, name: &str) {
+        let message = self
+            .app
+            .debug_message(name)
+            .unwrap_or_else(|| panic!("the shell has no message `{name}`"));
+        self.run(message);
+        self.frame();
+    }
+
+    /// How far the Projects page is scrolled down since [`Self::ui_msg`] first ran, and whether
+    /// its selected document row shows whole, `None` without a selected row.
+    pub fn page_scroll(&mut self) -> Option<(f32, bool)> {
+        let mut reveal = crate::duplicate::Reveal::default();
+        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut reveal));
+        reveal.shown()
     }
 
     /// Every icon the window draws with its color, bottom layer first.

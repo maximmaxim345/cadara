@@ -401,6 +401,12 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
     ) -> PartSession {
         PartSession::new(library, guards.clone())
     }
+
+    fn user_changes(
+        user: &modeling_module::persistent_user_data::PersistentUserData,
+    ) -> Vec<modeling_module::persistent_user_data::UserChange> {
+        user.changes()
+    }
 }
 
 impl Workspace for PartWorkspace {

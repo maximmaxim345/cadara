@@ -31,6 +31,8 @@ pub struct Tab {
     pub notice: Option<String>,
     /// The earlier state the tab shows in History, `None` in the present.
     pub history: Option<Box<crate::history_mode::HistoryMode>>,
+    /// Duplicate of the title menu opened it.
+    pub duplicated: bool,
 }
 
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
@@ -110,6 +112,7 @@ impl Tab {
             menu: None,
             notice: None,
             history: None,
+            duplicated: false,
         })
     }
 }
@@ -433,14 +436,44 @@ impl App {
                 host.document = owner;
             }
         }
-        while let Some(index) = (0..self.tabs.len()).find(|&i| {
-            let tab = &self.tabs[i];
-            let (document, data) = tab.home();
-            self.project_view_of(&tab.path).is_none_or(|view| {
-                view.open_document(document).is_none() || view.module_of(data).is_none()
+        let vanished: Vec<bool> = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                let (document, data) = tab.home();
+                self.project_view_of(&tab.path).is_none_or(|view| {
+                    view.open_document(document).is_none() || view.module_of(data).is_none()
+                })
             })
-        }) {
+            .collect();
+        // The workspace of a vanished tab can't read its data to leave, and has nothing to save.
+        let shown = self.active_doc.filter(|&active| vanished[active]);
+        if let Some(shown) = shown {
+            // Closes what History shows over the page while its tab still counts as shown.
+            self.close_history(shown);
+            self.active_doc = None;
+        }
+        for index in (0..vanished.len()).rev().filter(|&i| vanished[i]) {
             self.close_tab(index);
+        }
+        let Some(shown) = shown else {
+            return;
+        };
+        let before = vanished[..shown].iter().filter(|gone| !**gone).count();
+        let next = if before < self.tabs.len() {
+            Some(before)
+        } else {
+            before.checked_sub(1)
+        };
+        let was_showing = self.active_tab == home::ActiveTab::Document;
+        match next {
+            Some(next) => {
+                self.switch_tab(next);
+                if !was_showing {
+                    self.show_projects_page();
+                }
+            }
+            None => self.show_no_document(),
         }
     }
 

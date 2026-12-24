@@ -13,6 +13,7 @@ mod debug_commands;
 #[cfg(debug_driver)]
 mod debug_driver;
 mod document_page;
+mod duplicate;
 pub mod example;
 mod explorer;
 mod gallery;
@@ -565,7 +566,7 @@ impl App {
         subscriptions.push(builds::subscription());
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
-        if self.waits_on_time() || self.shell_notice.is_some() {
+        if self.waits_on_time() || self.shell_notice.is_some() || self.home.notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         } else if !self.model_cache.idle()
             || self.tab().is_some_and(|tab| tab.viewport.state.pending())

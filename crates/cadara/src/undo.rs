@@ -58,6 +58,26 @@ impl App {
         self.shell_notice = Some((text, until, self.tab().map(|tab| tab.data)));
     }
 
+    /// Shows `text` at the bottom of the Projects tab for a while.
+    pub(crate) fn show_page_notice(&mut self, text: String) {
+        let until = Instant::now() + notice_time(&text, NOTICE_TIME);
+        self.home.notice = Some((text, until));
+    }
+
+    /// The page's notice until its time runs out.
+    pub(crate) fn page_notice(&self) -> Option<iced::Element<'_, Message>> {
+        let (text, _) = self.home.notice.as_ref()?;
+        Some(
+            iced::widget::container(notice_box(text.clone(), true))
+                .width(iced::Length::Fill)
+                .height(iced::Length::Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Bottom)
+                .padding(16)
+                .into(),
+        )
+    }
+
     pub(crate) fn drop_expired_notice(&mut self) {
         if self
             .shell_notice
@@ -65,6 +85,14 @@ impl App {
             .is_some_and(|(_, until, _)| Instant::now() >= *until)
         {
             self.shell_notice = None;
+        }
+        if self
+            .home
+            .notice
+            .as_ref()
+            .is_some_and(|(_, until)| Instant::now() >= *until)
+        {
+            self.home.notice = None;
         }
     }
 
@@ -82,20 +110,7 @@ impl App {
             .filter(|(_, _, tab)| *tab == self.tab().map(|tab| tab.data))
             .map(|(text, _, _)| text.clone())
             .or(notice)
-            .map(|text| {
-                let text = iced::widget::container(
-                    iced::widget::text(text)
-                        .size(icara::theme::TEXT_BODY)
-                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                )
-                .style(icara::theme::panel_style)
-                .padding([6, 12]);
-                if shielded {
-                    icara::shield(text)
-                } else {
-                    text.into()
-                }
-            });
+            .map(|text| notice_box(text, shielded));
         match (text, self.build_notice(shielded)) {
             (Some(text), Some(building)) => Some(
                 iced::widget::column![text, building]
@@ -105,6 +120,22 @@ impl App {
             ),
             (text, building) => text.or(building),
         }
+    }
+}
+
+/// A notice reading `text` in its panel. A `shielded` one keeps presses from what lies under it.
+fn notice_box<'a>(text: String, shielded: bool) -> iced::Element<'a, Message> {
+    let notice = iced::widget::container(
+        iced::widget::text(text)
+            .size(icara::theme::TEXT_BODY)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+    )
+    .style(icara::theme::panel_style)
+    .padding([6, 12]);
+    if shielded {
+        icara::shield(notice)
+    } else {
+        notice.into()
     }
 }
 

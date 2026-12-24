@@ -16,6 +16,8 @@ pub enum TitleMessage {
     ShowAssembly,
     /// Moves the inline part on screen into a Part document of its own.
     MoveToOwnDocument,
+    /// Copies the document on screen into a new tab.
+    Duplicate,
     DocRenameDraft(String),
     CommitDocRename,
 }
@@ -100,6 +102,14 @@ impl App {
                 };
                 let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
                 self.open_data(&path, document, host);
+            }
+            TitleMessage::Duplicate => {
+                self.tabs[index].menu = None;
+                if self.inline_of(&self.tabs[index]).is_some() {
+                    return iced::Task::none();
+                }
+                let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
+                return self.duplicate(&path, document, true);
             }
             TitleMessage::MoveToOwnDocument => {
                 self.tabs[index].menu = None;
@@ -272,10 +282,17 @@ impl App {
             })
             .into_iter()
             .flatten();
+        let duplicate = (!inline).then(|| {
+            writes(menu_item(
+                "Duplicate",
+                Some(Message::Title(TitleMessage::Duplicate)),
+            ))
+        });
         std::iter::once(writes(menu_item(
             "Rename",
             Some(Message::Title(TitleMessage::StartDocRename)),
         )))
+        .chain(duplicate)
         .chain(inline_entries)
         .chain(entries)
         .chain(self.lesson_menu_item())

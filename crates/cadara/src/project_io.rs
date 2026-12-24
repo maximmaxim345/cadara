@@ -727,8 +727,15 @@ impl App {
         Ok(())
     }
 
-    /// Steps the project-level undo history of the open project at `path` and lists it anew on the Projects page.
+    /// Steps the project-level undo history of the open project at `path`, leaving a copy that
+    /// changed since it was made, and lists the project anew on the Projects page.
     pub(crate) fn undo_redo_project(&mut self, path: &std::path::Path, undo: bool) {
+        if let Some(name) = undo.then(|| self.kept_copy(path)).flatten() {
+            self.show_page_notice(format!(
+                "{name} was changed since it was made, so Undo can't take it back. Delete it instead."
+            ));
+            return;
+        }
         let (project, view) = if self.project_path() == Some(path) {
             (&mut self.project, &mut self.project_view)
         } else if let Some(open) = self
@@ -754,6 +761,14 @@ impl App {
         self.rescan();
         self.close_vanished_tabs();
         self.refresh_outdated(path, &before);
+        if let Some(crate::explorer::Item::Document(selected)) = self.home.selected {
+            let gone = self
+                .project_view_of(path)
+                .is_some_and(|view| view.open_document(selected).is_none());
+            if gone {
+                self.home.selected = None;
+            }
+        }
     }
 
     /// Writes and drops open projects that no tab and no page shows, except those holding user

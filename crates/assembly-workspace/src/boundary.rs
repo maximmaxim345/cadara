@@ -1285,6 +1285,12 @@ impl workspace_kit::kinds::KindWorkspace for AssemblyWorkspace {
             ..Shared::default()
         }
     }
+
+    fn user_changes(
+        user: &assembly_module::user_data::AssemblyUserData,
+    ) -> Vec<assembly_module::user_data::UserChange> {
+        user.changes()
+    }
 }
 
 impl Workspace for AssemblyWorkspace {
