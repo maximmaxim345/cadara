@@ -181,7 +181,9 @@ The hinge:
   look at the rest of the toolbar. A tool comes before a step or part the
   user gave the same name. The names in the suggestion bar and on the tabs
   never get a ring.
-- It takes no keys: Enter and Esc keep their meaning.
+- It takes no keys while the keyboard's ring is elsewhere: Enter and Esc keep
+  their meaning. F6 and Tab reach it as a part of the page (`ux-core.md` 6.5),
+  and Esc hides it while the ring is in it. The offer stays on Esc.
 - Its cross hides it. The title menu then has `Show lesson`.
 
 ## 5. The Learning Center

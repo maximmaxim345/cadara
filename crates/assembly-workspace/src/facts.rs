@@ -14,6 +14,8 @@ impl AssemblyWorkspace {
             (DraftItem::Joint(_), _) => "Joint",
             (DraftItem::Instance(_), DraftOrigin::New(())) => "Insert",
             (DraftItem::Instance(_), _) => "Move",
+            (DraftItem::Pattern(_), _) => "Pattern",
+            (DraftItem::Explosion(_), _) => "Explode",
         });
         let built = self.built(cx);
         let failed = |id| {

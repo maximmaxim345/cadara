@@ -38,6 +38,7 @@ pub(super) fn add(
             name,
             operation,
             part_number: None,
+            folder: None,
         }));
         id
     };

@@ -48,11 +48,9 @@ impl App {
         let footer = row![
             text(time).size(theme::TEXT_SMALL),
             space().width(Length::Fill),
-            text(action).size(theme::TEXT_BODY).font(iced::Font {
-                family: theme::SANS,
-                weight: iced::font::Weight::Semibold,
-                ..iced::Font::DEFAULT
-            }),
+            text(action)
+                .size(theme::TEXT_BODY)
+                .font(icara::fonts::SANS_SEMIBOLD),
         ]
         .align_y(iced::Alignment::End);
         let card = icara::card(
