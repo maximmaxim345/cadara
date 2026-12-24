@@ -29,7 +29,15 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
 
     /// What the tabs of the kind share, made once when the app starts with the app's `kinds`.
     fn shared(kinds: &Kinds, library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
+
+    /// The user changes that make `user` from none, which a copy of a document starts with.
+    fn user_changes(_user: &UserData<Self::Module>) -> Vec<UserArgs<Self::Module>> {
+        Vec::new()
+    }
 }
+
+type UserData<M> = <M as module::Module>::PersistentUserData;
+type UserArgs<M> = <UserData<M> as module::DataSection>::Args;
 
 /// What a document is, set by the module of its primary data, with everything the shell needs of it.
 #[derive(Clone, Copy)]
@@ -42,7 +50,8 @@ pub struct Kind {
     shared: fn(&Kinds, &LibraryState, &PreviewGuards) -> Box<dyn Any>,
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     has_draft: fn(&ProjectView, DataId) -> bool,
-    kept_draft: fn(&ProjectView, DataId) -> Result<Option<serde_json::Value>, serde_json::Error>,
+    copy_user: fn(&ProjectView, DataId, DataId, &mut ChangeBuilder),
+    kept_draft: fn(&ProjectView, DataId) -> Result<Option<String>, serde_json::Error>,
     restore_draft: fn(
         &ProjectView,
         DataId,
@@ -65,6 +74,7 @@ impl Kind {
             shared: shared::<W>,
             open: open::<W>,
             has_draft: W::has_draft,
+            copy_user: copy_user::<W>,
             kept_draft: W::kept_draft,
             restore_draft: W::restore_draft,
         }
@@ -129,6 +139,23 @@ fn create<M: module::Module>(
 ) -> (DocumentId, DataId) {
     let planned = view.create_document::<M>(cb, at);
     (planned.id, planned.primary)
+}
+
+fn copy_user<W: KindWorkspace>(
+    view: &ProjectView,
+    from: DataId,
+    to: DataId,
+    cb: &mut ChangeBuilder,
+) {
+    let (Some(from), Some(to)) = (
+        view.open_data_by_id::<W::Module>(from),
+        view.open_data_by_id::<W::Module>(to),
+    ) else {
+        return;
+    };
+    for change in W::user_changes(from.persistent_user) {
+        to.apply_persistent_user(change, cb);
+    }
 }
 
 fn shared<W: KindWorkspace>(
@@ -200,6 +227,19 @@ impl Kinds {
         })
     }
 
+    /// Plans the user state of `from` for `to`, its copy, which starts with none.
+    pub fn copy_user_state(
+        &self,
+        view: &ProjectView,
+        from: DataId,
+        to: DataId,
+        cb: &mut ChangeBuilder,
+    ) {
+        if let Some(kind) = view.module_of(from).and_then(|module| self.of(module)) {
+            (kind.copy_user)(view, from, to, cb);
+        }
+    }
+
     /// Whether `data` has an open draft the recovery file keeps, read without an open tab.
     #[must_use]
     pub fn has_draft(&self, view: &ProjectView, data: DataId) -> bool {
@@ -217,7 +257,7 @@ impl Kinds {
         module: ModuleId,
         view: &ProjectView,
         data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    ) -> Result<Option<String>, serde_json::Error> {
         self.of(module)
             .map_or(Ok(None), |kind| (kind.kept_draft)(view, data))
     }
@@ -407,15 +447,19 @@ trait Dispatch {
     ) -> Option<WorkspaceMessage>;
     fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage>;
     fn pointer(&self, viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>));
+    fn facts(&self, show: Show<'_>) -> workspace::Facts;
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
     fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
+    fn asks(&self) -> bool;
     fn side_panels_hidden(&mut self);
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
     fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String>;
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
     fn leave(&mut self, lend: Lend<'_>);
+    fn end(&mut self) -> Option<String>;
+    fn close(&mut self, lend: Lend<'_>);
     #[cfg(debug_driver)]
     fn debug_message(
         &mut self,
@@ -485,6 +529,10 @@ impl<W: KindWorkspace> Dispatch for W {
         Workspace::pointer(self, viewport, read);
     }
 
+    fn facts(&self, show: Show<'_>) -> workspace::Facts {
+        Workspace::facts(self, &show.context())
+    }
+
     fn undo(&mut self, mut lend: Lend<'_>, redo: bool) -> Option<String> {
         Workspace::undo(self, &mut lend.context(), redo)
     }
@@ -495,6 +543,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn close_menu(&mut self) -> bool {
         Workspace::close_menu(self)
+    }
+
+    fn asks(&self) -> bool {
+        Workspace::asks(self)
     }
 
     fn side_panels_hidden(&mut self) {
@@ -523,6 +575,14 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn leave(&mut self, mut lend: Lend<'_>) {
         Workspace::leave(self, &mut lend.context());
+    }
+
+    fn end(&mut self) -> Option<String> {
+        Workspace::end(self)
+    }
+
+    fn close(&mut self, mut lend: Lend<'_>) {
+        Workspace::close(self, &mut lend.context());
     }
 
     #[cfg(debug_driver)]
@@ -651,7 +711,7 @@ impl WorkspaceState {
                     .collect();
                 tool.search_entries = std::mem::take(&mut tool.search_entries)
                     .into_iter()
-                    .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                    .map(|entry| entry.greyed_unless(&keep, workspace::READ_ONLY))
                     .collect();
             }
         }
@@ -692,6 +752,7 @@ impl WorkspaceState {
                 .collect(),
             bar: None,
             strip: Vec::new(),
+            controls: None,
             ..panels
         }
     }
@@ -737,6 +798,12 @@ impl WorkspaceState {
         out
     }
 
+    /// What the shell's lessons ask about the data.
+    #[must_use]
+    pub fn facts(&self, show: Show<'_>) -> workspace::Facts {
+        self.workspace.facts(show)
+    }
+
     pub fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String> {
         self.workspace.undo(lend, redo)
     }
@@ -748,6 +815,11 @@ impl WorkspaceState {
 
     pub fn close_menu(&mut self) -> bool {
         self.workspace.close_menu()
+    }
+
+    #[must_use]
+    pub fn asks(&self) -> bool {
+        self.workspace.asks()
     }
 
     pub fn side_panels_hidden(&mut self) {
@@ -765,6 +837,15 @@ impl WorkspaceState {
 
     pub fn leave(&mut self, lend: Lend<'_>) {
         self.workspace.leave(lend);
+    }
+
+    /// Ends the workspace though its tab stays, returning what the notice of it adds.
+    pub fn end(&mut self) -> Option<String> {
+        self.workspace.end()
+    }
+
+    pub fn close(&mut self, lend: Lend<'_>) {
+        self.workspace.close(lend);
     }
 
     #[cfg(debug_driver)]
@@ -809,6 +890,10 @@ fn map_panels<'a, M: 'a>(
             .into_iter()
             .map(|tool| tool.map(wrap))
             .collect(),
+        controls: panels.controls.map(|controls| workspace::Controls {
+            content: map(controls.content),
+            height: controls.height,
+        }),
         notice: panels.notice,
     }
 }

@@ -1,6 +1,8 @@
 //! The files of an export that writes one per part: their names, and a folder or zip of them.
 
-use super::{Choices, ExportError};
+#[cfg(not(target_arch = "wasm32"))]
+use super::job::{write_until_stopped, Staged};
+use super::{Choices, ExportError, Progress};
 use occara::step::Product;
 
 /// Most bytes of a file name without its extension, which leaves room for a number and stays
@@ -13,11 +15,7 @@ const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
 /// `name` as a file name without its extension that Windows, macOS and Linux take.
 #[must_use]
 pub fn stem(name: &str) -> String {
-    let taken = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
-    let name: String = name
-        .chars()
-        .map(|c| if taken(c) { '_' } else { c })
-        .collect();
+    let name = super::without_refused(name);
     let name = name.trim().trim_start_matches('.');
     let name = &name[..name.floor_char_boundary(STEM_BYTES)];
     let name = name.trim_end_matches([' ', '.']);
@@ -98,16 +96,20 @@ fn named(parts: Vec<Product>, stamp: Option<&str>, choices: Choices) -> Vec<(Str
 }
 
 /// The contents of `files`, all made before the first is written.
-fn contents(
-    files: &[(String, Product)],
+fn contents<'a>(
+    files: &'a [(String, Product)],
     choices: Choices,
-) -> Result<Vec<(&str, Vec<u8>)>, ExportError> {
+    progress: &Progress,
+) -> Result<Vec<(&'a str, Vec<u8>)>, ExportError> {
     files
         .iter()
         .map(|(name, product)| {
-            let bytes = super::bytes(product, choices).map_err(|e| ExportError::Part {
-                part: product.name.clone(),
-                source: Box::new(e),
+            let bytes = super::bytes(product, choices, progress).map_err(|e| match e {
+                ExportError::Stopped => e,
+                e => ExportError::Part {
+                    part: product.name.clone(),
+                    source: Box::new(e),
+                },
             })?;
             Ok((name.as_str(), bytes))
         })
@@ -117,16 +119,18 @@ fn contents(
 /// A zip file holding one file per part, their names ending in `stamp`.
 ///
 /// # Errors
-/// Returns [`ExportError`] when a part can not be written in the format of `choices`.
+/// Returns [`ExportError`] when a part can not be written in the format of `choices` or
+/// `progress` was stopped.
 pub fn archive(
     parts: Vec<Product>,
     stamp: Option<&str>,
     choices: Choices,
+    progress: &Progress,
 ) -> Result<Vec<u8>, ExportError> {
     use std::io::Write;
     let files = named(parts, stamp, choices);
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (name, bytes) in contents(&files, choices)? {
+    for (name, bytes) in contents(&files, choices, progress)? {
         zip.start_file(name, zip::write::SimpleFileOptions::default())?;
         zip.write_all(&bytes)?;
     }
@@ -169,15 +173,132 @@ fn free_name(folder: &std::path::Path, name: &str) -> String {
     free
 }
 
+/// Where a file of an export goes, past the link at its path.
+#[cfg(not(target_arch = "wasm32"))]
+struct Place {
+    path: std::path::PathBuf,
+    /// What is there now.
+    old: Option<std::fs::Metadata>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Place {
+    /// The place at `path`, which fails when the file there takes no bytes.
+    fn of(path: &std::path::Path) -> std::io::Result<Self> {
+        let old = match path.metadata() {
+            Ok(old) => Some(old),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        let place = Self {
+            path: followed(path),
+            old,
+        };
+        if place
+            .old
+            .as_ref()
+            .is_some_and(|old| old.is_file() || old.is_dir())
+        {
+            // Fails where the old file may not be written, which a rename over it would not.
+            std::fs::OpenOptions::new().write(true).open(&place.path)?;
+        }
+        Ok(place)
+    }
+
+    /// Whether a pipe or a device is there, which takes the bytes itself.
+    fn is_special(&self) -> bool {
+        self.old.as_ref().is_some_and(|old| !old.is_file())
+    }
+
+    /// Writes `bytes` beside the place, `None` where only what is there can take them.
+    fn stage(
+        &self,
+        staged: &mut Staged<'_>,
+        bytes: &[u8],
+    ) -> Result<Option<std::path::PathBuf>, ExportError> {
+        use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+        if self.is_special() {
+            return Ok(None);
+        }
+        let folder = self.path.parent().unwrap_or(&self.path);
+        let mut file = match staged.create(folder) {
+            Ok(file) => file,
+            Err(e)
+                if self.old.is_some()
+                    && matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem) =>
+            {
+                return Ok(None);
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if let Some(old) = &self.old {
+            // Some file systems have no permissions to keep.
+            let _ = file.set_permissions(old.permissions());
+        }
+        staged.write(&mut file, bytes).map(Some)
+    }
+
+    /// Has the `staged` file take the place, or what is there the `bytes`.
+    fn take(&self, staged: Option<std::path::PathBuf>, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        if let Some(staged) = staged {
+            return std::fs::rename(staged, &self.path);
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&self.path)?;
+        file.write_all(bytes)?;
+        if self.is_special() {
+            return Ok(());
+        }
+        file.sync_all()
+    }
+}
+
+/// The path the link at `path` leads to, also when nothing is there.
+#[cfg(not(target_arch = "wasm32"))]
+fn followed(path: &std::path::Path) -> std::path::PathBuf {
+    if let Ok(path) = path.canonicalize() {
+        return path;
+    }
+    let mut path = path.to_owned();
+    while let Ok(target) = path.read_link() {
+        path = path.with_file_name("").join(target);
+    }
+    path
+}
+
+/// Puts a file of `bytes` at `path`, all of it or, when this fails or is stopped, nothing. A link
+/// keeps pointing to its file, which is replaced and keeps its permissions.
+///
+/// Only a file whose folder takes no other is written into, which nothing stops halfway.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn replace(
+    path: &std::path::Path,
+    bytes: &[u8],
+    progress: &Progress,
+) -> Result<(), ExportError> {
+    let place = Place::of(path)?;
+    if place.is_special() {
+        let mut file = std::fs::OpenOptions::new().write(true).open(&place.path)?;
+        return write_until_stopped(&mut file, bytes, progress);
+    }
+    let mut staged = Staged::new(progress);
+    let ready = place.stage(&mut staged, bytes)?;
+    progress.place_files()?;
+    Ok(place.take(ready, bytes)?)
+}
+
 /// Writes a file per part, their names ending in `stamp`, into `folder`, replacing only the files named in `agreed`. A file that
 /// came to the folder meanwhile stays, and the part gets a numbered name.
 ///
-/// Every file is written beside its place first, so an export that fails on the way, like on a
-/// full disk, leaves the folder as it was.
+/// Every file is written beside its place first, like a single one, so an export that fails on
+/// the way, like on a full disk, leaves the folder as it was.
 ///
 /// # Errors
-/// Returns [`ExportError`] when a part can not be written in the format of `choices` or the
-/// folder does not take the files.
+/// Returns [`ExportError`] when a part can not be written in the format of `choices`, the folder
+/// does not take the files or `progress` was stopped before the first took its place.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_each(
     parts: Vec<Product>,
@@ -185,6 +306,7 @@ pub fn write_each(
     choices: Choices,
     folder: &std::path::Path,
     agreed: &[String],
+    progress: &Progress,
 ) -> Result<Written, ExportError> {
     let files = named(parts, stamp, choices);
     let existing: Vec<String> = files
@@ -199,29 +321,36 @@ pub fn write_each(
             existing,
         }));
     }
-    let staged = |at: usize| folder.join(format!(".cadara-export-{}-{at}", std::process::id()));
-    let discard = |from: usize| {
-        for at in from..files.len() {
-            // A file that was never staged has nothing to remove.
-            let _ = std::fs::remove_file(staged(at));
-        }
-    };
-    let contents = contents(&files, choices)?;
-    for (at, (_, bytes)) in contents.iter().enumerate() {
-        if let Err(e) = std::fs::write(staged(at), bytes) {
-            discard(0);
-            return Err(e.into());
-        }
-    }
+    let contents = contents(&files, choices, progress)?;
+    let places = files
+        .iter()
+        .map(|(name, _)| {
+            let path = folder.join(name);
+            if !agreed.contains(name) {
+                return Ok(Place { path, old: None });
+            }
+            Place::of(&path).map_err(|e| ExportError::Part {
+                part: name.clone(),
+                source: Box::new(e.into()),
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut staged = Staged::new(progress);
+    let ready = places
+        .iter()
+        .zip(&contents)
+        .map(|(place, (_, bytes))| place.stage(&mut staged, bytes))
+        .collect::<Result<Vec<_>, _>>()?;
+    progress.place_files()?;
     let mut written = Vec::with_capacity(files.len());
-    for (at, (name, _)) in files.iter().enumerate() {
-        let name = if agreed.contains(name) {
-            name.clone()
-        } else {
-            free_name(folder, name)
-        };
-        if let Err(source) = std::fs::rename(staged(at), folder.join(&name)) {
-            discard(at);
+    let made = places.into_iter().zip(ready).zip(&contents);
+    for (at, ((mut place, ready), (name, bytes))) in made.enumerate() {
+        let mut name = (*name).to_owned();
+        if !agreed.contains(&name) {
+            name = free_name(folder, &name);
+            place.path = folder.join(&name);
+        }
+        if let Err(source) = place.take(ready, bytes) {
             return Err(if at == 0 {
                 source.into()
             } else {

@@ -35,6 +35,20 @@ pub fn first_dimension_scale(
         }),
         _ => None,
     });
+    let arms = sketch.entities.iter().flat_map(|(id, e)| {
+        let through = match e {
+            SketchEntity::Spline { through, .. } => through.as_slice(),
+            _ => &[],
+        };
+        through.iter().filter_map(|p| {
+            Some(SketchChange::SetSplineHandle {
+                entity: *id,
+                point: p.point,
+                handle: p.handle,
+                back: Some(p.back? * factor),
+            })
+        })
+    });
     let labels = sketch
         .dimension_labels
         .iter()
@@ -42,7 +56,10 @@ pub fn first_dimension_scale(
             id: *id,
             at: scaled(*at, factor),
         });
-    Some((factor, moves.chain(radii).chain(labels).collect()))
+    Some((
+        factor,
+        moves.chain(radii).chain(arms).chain(labels).collect(),
+    ))
 }
 
 /// Whether the part around the sketch `draft` edits fixes its size: the sketch lies on a face, an earlier step built a body, or a reference image lies on its plane.
@@ -78,11 +95,9 @@ const fn length(dimension: &SketchConstraint) -> Option<f64> {
 
 /// Whether a driving length, a projection, a fixed point, a linear pattern's spacing or an offset's distance sets the sketch's size.
 fn size_fixed(sketch: &Sketch) -> bool {
-    sketch
-        .constraints
-        .iter()
-        .any(|(id, c)| length(c).is_some() && !sketch.is_driven(*id))
-        || sketch.has_projections()
+    sketch.constraints.iter().any(|(id, c)| {
+        matches!(c, SketchConstraint::Fix { .. }) || (length(c).is_some() && !sketch.is_driven(*id))
+    }) || sketch.has_projections()
         || sketch.points.iter().any(|(_, p)| p.fixed)
         || sketch.patterns.iter().any(|(_, p)| {
             matches!(
