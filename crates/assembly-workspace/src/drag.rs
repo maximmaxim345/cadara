@@ -83,7 +83,7 @@ fn offset_dragged(joint: &Joint, offset: f64) -> Vec<AssemblyTransaction> {
 
 impl AssemblyWorkspace {
     /// Lets the view drag the parts that can move, and shows the joint handles of the selected part
-    /// placed by one joint, or the offset arrow of the open joint dialog.
+    /// that moves by a joint, or the offset arrow of the open joint dialog.
     pub(crate) fn sync_part_motions(&self, cx: &ViewCx<'_>) {
         // History moves nothing, so it offers no drag and no handle.
         let motions = if cx.read_only {
