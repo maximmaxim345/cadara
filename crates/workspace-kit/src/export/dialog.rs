@@ -14,6 +14,14 @@ pub struct Listed<Id> {
     pub hidden: bool,
 }
 
+/// What an open Export dialog can write and what it warns of.
+pub struct Exportable<'a, Id> {
+    pub document: &'a str,
+    pub parts: &'a [Listed<Id>],
+    /// What the files will lack of the checked parts because these fail, one line each.
+    pub lacking: &'a [String],
+}
+
 /// The choices of an open Export dialog. With one part it lists none and writes that part.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportDialog<Id> {
@@ -210,12 +218,11 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         }
     }
 
-    /// The modal dialog over `parts` of the `document`, laid out as `layout` says in a window of
-    /// the size `window`.
+    /// The modal dialog over what is `exportable`, laid out as `layout` says in a window of the
+    /// size `window`.
     pub fn view<'a, M: Clone + 'a>(
         &self,
-        document: &str,
-        parts: &[Listed<Id>],
+        exportable: &Exportable<'_, Id>,
         layout: &workspace::Layout,
         window: iced::Size,
         send: impl Fn(DialogMessage<Id>) -> M + Copy + 'a,
@@ -224,8 +231,18 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
     where
         Id: 'a,
     {
+        let Exportable {
+            document,
+            parts,
+            lacking,
+        } = *exportable;
         let choose = |choices| send(DialogMessage::Choose(choices));
         let mut body = format_rows(self.choices, choose);
+        if !lacking.is_empty() {
+            let lines = lacking.iter().cloned();
+            let lines = icara::status_block(lines.map(icara::StatusLine::warning));
+            body = iced::widget::column![lines, body].spacing(10);
+        }
         let ink = self.failed.as_ref().map(|_| icara::theme::DANGER);
         let hint = |line: String| {
             let line = iced::widget::text(line)
@@ -234,7 +251,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             iced::widget::container(line).padding(iced::Padding::ZERO.top(8))
         };
         if parts.len() < 2 {
-            let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", Some(save)));
+            let footer = icara::action_footer(("Cancel", Some(close)), ("Export", Some(save)));
             return workspace::Dialog::unmeasured(
                 icara::Dialog::new("Export", body)
                     .hint(self.failed.clone().map(hint))
@@ -246,7 +263,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             workspace::DialogPlace::Float { at, .. } => Some(window.height - at.y),
             _ => None,
         };
-        let list_height = floating.and_then(|room| self.list_height(room, parts.len()));
+        let list_height = floating.and_then(|room| self.list_height(room, exportable));
         let files = |label, files| {
             icara::segment_button(
                 label,
@@ -269,25 +286,14 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         let hint = hint(self.summary(document, parts));
         let writes = self.checks(parts).contains(&true);
         let footer = if self.replace.is_some() {
-            icara::dialog_footer(
+            icara::action_footer(
                 ("Back", Some(send(DialogMessage::KeepExisting))),
                 ("Replace", Some(save)),
             )
         } else {
-            icara::dialog_footer(("Cancel", Some(close)), ("Export", writes.then_some(save)))
+            icara::action_footer(("Cancel", Some(close)), ("Export", writes.then_some(save)))
         };
-        let content = if floating.is_some() {
-            let inputs: iced::Element<'a, M> = if list_height.is_some() {
-                body.into()
-            } else {
-                iced::widget::scrollable(body).spacing(4).into()
-            };
-            // The inputs give up height first, so the hint stays in view.
-            let body = icara::share_column(vec![inputs, hint.into()], 0, 0.0, 0.0, 0.0);
-            icara::Dialog::new("Export", body)
-        } else {
-            icara::Dialog::new("Export", body).hint(Some(hint))
-        };
+        let content = icara::Dialog::new("Export", body).hint(Some(hint));
         workspace::Dialog::unmeasured(content.footer(footer)).modal()
     }
 
@@ -337,9 +343,9 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         column![head, rows].spacing(2).into()
     }
 
-    /// Most height of the list of `parts` parts in a floating dialog with `room` from its top to
-    /// the bottom of the window, in whole rows. `None` when too few rows fit.
-    fn list_height(&self, room: f32, parts: usize) -> Option<f32> {
+    /// Most height of the list of what is `exportable` in a floating dialog with `room` from its
+    /// top to the bottom of the window, in whole rows. `None` when too few rows fit.
+    fn list_height(&self, room: f32, exportable: &Exportable<'_, Id>) -> Option<f32> {
         let row = icara::density::height(icara::CHECK_ROW_HEIGHT);
         let controls: f32 = if self.choices.format == Format::Step {
             2.0
@@ -353,10 +359,14 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         } else {
             25.0
         };
+        let lines = f32::from(u16::try_from(exportable.lacking.len()).unwrap_or(u16::MAX));
+        // A line about a failing part wraps to two or three.
+        let lacking = lines * 3.0 * icara::density::line(icara::theme::TEXT_SMALL);
         // The title, the footer and the margins.
         let frame = icara::density::height(32.0) + 71.0;
-        let rows = ((room - controls - caption - hint - frame) / row).floor();
-        let needed = f32::from(u16::try_from(parts).unwrap_or(u16::MAX)).min(FEWEST_ROWS);
+        let rows = ((room - controls - lacking - caption - hint - frame) / row).floor();
+        let needed =
+            f32::from(u16::try_from(exportable.parts.len()).unwrap_or(u16::MAX)).min(FEWEST_ROWS);
         (rows >= needed).then(|| rows.min(MOST_ROWS) * row)
     }
 

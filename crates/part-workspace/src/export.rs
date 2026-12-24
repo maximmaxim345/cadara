@@ -2,7 +2,7 @@
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
-use workspace_kit::export::{DialogMessage, ExportError, Listed, Output};
+use workspace_kit::export::{DialogMessage, ExportError, Exportable, Listed, Output};
 
 use modeling_module::body::PartId;
 use modeling_module::persistent_data::BuiltModel;
@@ -145,8 +145,8 @@ impl PartWorkspace {
             .is_some_and(|built| built.bodies.is_empty())
     }
 
-    /// Why the part has nothing to export.
-    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+    /// Why the part has no body yet.
+    pub(crate) fn body_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let built = self.cache.built_ready(cx.view, cx.data);
         if built.is_some_and(|built| !built.bodies.is_empty()) {
             return None;
@@ -158,13 +158,22 @@ impl PartWorkspace {
         })
     }
 
+    /// Why the part has nothing to export.
+    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        self.body_blocker(cx)
+    }
+
     pub(crate) fn export_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
+        let exportable = Exportable {
+            document: &Self::document_name(cx),
+            parts: &self.listed(cx),
+            lacking: &[],
+        };
         Some(self.export.as_ref()?.view(
-            &Self::document_name(cx),
-            &self.listed(cx),
+            &exportable,
             &cx.layout,
             cx.viewport.bounds().size(),
             |message| Message::Export(ExportMessage::Dialog(message)),
