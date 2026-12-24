@@ -191,18 +191,22 @@ impl WalkState<'_> {
                 step,
                 message: "The cut doesn't pass all the way through a body, so it stays whole."
                     .into(),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }
         // First of the parted names, so a piece is known by its cut face whatever else merges into that face.
         insert_told_apart(&mut names, &cuts);
         names.merge(parted);
-        names.add_pieces(known);
+        names.add_split_pieces(known);
         let model = compound_of(&solids);
         names.retain_in(&model);
         self.names = names;
-        self.body = unify_same_domain(&mut self.names, model, &self.body);
+        let before = self.body.clone();
+        // No material goes, whichever faces merge.
+        let whole = self.volume_of(&before);
+        let agrees = |volume: f64| (volume - whole).abs() <= whole * PIECES_TOLERANCE;
+        self.body = unify_same_domain(&mut self.names, model, &before, &self.volumes, agrees);
         self.heir = Some(Heir::Each(heirs));
     }
 
