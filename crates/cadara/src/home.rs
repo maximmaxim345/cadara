@@ -277,6 +277,15 @@ pub fn header_bottom(page: Page) -> f32 {
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
 
+/// What makes the new collection, project or folder being named, on a touch screen without its keys.
+pub fn draft_hint() -> &'static str {
+    if icara::density::touch() {
+        "Tap outside to create it."
+    } else {
+        "Enter creates it, Esc cancels."
+    }
+}
+
 impl App {
     /// Shows `view` on the Projects tab and records it in the history.
     pub(crate) fn navigate(&mut self, view: HomeView) {
@@ -1481,7 +1490,7 @@ impl App {
                     Message::Home(HomeMessage::LeaveDraft),
                     Message::Home(HomeMessage::DismissMenu),
                 ),
-                "Enter creates it, Esc cancels.",
+                draft_hint(),
                 iced::widget::space(),
                 iced::widget::space(),
                 None,

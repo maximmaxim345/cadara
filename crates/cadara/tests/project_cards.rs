@@ -86,3 +86,60 @@ fn delete_leaves_the_document_behind_the_question_of_its_project_alone() {
         "Delete asked about the document behind the question"
     );
 }
+
+#[test]
+fn the_card_has_its_pencil_as_soon_as_the_tab_with_an_open_dialog_closed() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("save");
+    shell.msg("tab:0");
+    shell.msg("nav:0");
+    let mark = |shell: &ShellHarness| {
+        let left = |text: &str| shell.text_bounds(text).expect("the card shows").x;
+        left("New project") - left("1 document")
+    };
+    let without = mark(&shell);
+    shell.msg("tab:1");
+    shell.workspace_msg("add:sketch");
+    shell.msg("closetab:1");
+    shell.msg("nav:0");
+    assert!(
+        mark(&shell) > without + 10.0,
+        "the pencil moves the name of the card to the right"
+    );
+}
+
+#[test]
+fn a_document_brought_back_by_undo_is_among_the_recent_ones_again() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("docname:Bracket");
+    shell.msg("doccommit");
+    shell.msg("tab:0");
+    let listed = |shell: &mut ShellHarness| {
+        shell.msg("recent");
+        let listed = shell.shows_text("Recent documents");
+        shell.msg("recent");
+        listed
+    };
+    assert!(listed(&mut shell));
+    shell.msg("deldoc:0");
+    shell.msg("confirmdel");
+    assert!(!listed(&mut shell), "a deleted document is no recent one");
+    shell.msg("undo");
+    assert!(listed(&mut shell), "the document is back where it was");
+}
+
+#[test]
+fn a_new_collection_on_a_phone_says_how_to_make_it_without_keys() {
+    let mut shell = ShellHarness::new();
+    shell.resize(390.0, 844.0);
+    shell.click_text("+ New collection");
+    let texts = shell.texts();
+    assert!(!texts.iter().any(|t| t.contains("Esc")), "{texts:?}");
+    assert!(shell.shows_text("Tap outside to create it."), "{texts:?}");
+}

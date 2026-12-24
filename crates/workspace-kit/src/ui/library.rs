@@ -454,6 +454,19 @@ pub fn forget_documents(
     save_state(root, &state)
 }
 
+/// Ends the lessons in `documents` of the project at `path`.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn forget_lessons(
+    root: &Path,
+    path: &Path,
+    documents: &[project::DocumentId],
+) -> Result<(), SaveStateError> {
+    let key = relative(root, path);
+    change_lessons(root, |lessons| lessons.forget(&key, documents)).map(|_| ())
+}
+
 /// Forgets that new lessons go into the project at `path`.
 ///
 /// # Errors

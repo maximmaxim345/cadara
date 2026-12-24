@@ -635,12 +635,17 @@ impl App {
             Ok::<(), std::convert::Infallible>(())
         });
         self.refresh_outdated(path, &view);
+        self.end_lessons_in(path, &doomed);
+        self.home.selected = None;
+    }
+
+    /// Ends the lessons in the deleted documents `doomed`, which stay among the recent ones for when Undo brings them back.
+    fn end_lessons_in(&mut self, path: &Path, doomed: &[project::DocumentId]) {
         let root = storage::layout::projects_root();
-        if let Err(e) = workspace_kit::ui::library::forget_documents(&root, path, &doomed) {
-            self.report_file_error(format!("Updating the recents failed. {e}"));
+        if let Err(e) = workspace_kit::ui::library::forget_lessons(&root, path, doomed) {
+            self.report_file_error(format!("Ending the lesson failed. {e}"));
         }
         self.reload_lessons();
-        self.home.selected = None;
     }
 
     /// Whether `document` of the shown project no longer holds its primary data.
@@ -1224,7 +1229,7 @@ impl Tree<'_> {
                 Message::Home(HomeMessage::LeaveDraft),
                 Message::Home(HomeMessage::DismissMenu),
             ),
-            meta: "Enter creates it, Esc cancels.".to_string(),
+            meta: crate::home::draft_hint().to_string(),
             selected: false,
             highlighted: true,
             drop_target: false,
