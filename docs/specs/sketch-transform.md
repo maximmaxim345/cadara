@@ -109,7 +109,7 @@ and Construction answer "Finish the move first." while the dialog is open.
   breaks them. A driven dimension stays and reads its new value.
 - The dialog names what goes before Accept ("Accept removes Horizontal and
   Distance 12 mm."), at most four and then how many more.
-- A scale multiplies the lengths, radii and labels of the dimensions whose
+- A scale multiplies the lengths, the lengths of spline arms, radii and labels of the dimensions whose
   geometry is all picked. Angles stay. When one of them follows an
   expression, the scale is refused with its name ("Distance 40 mm follows an
   expression. Cancel and type a plain value into it first, or tick Copy."),

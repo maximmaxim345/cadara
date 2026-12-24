@@ -589,7 +589,8 @@ fn rescaled(constraint: &SketchConstraint, transform: Transform) -> Option<Sketc
     let mut scaled = constraint.clone();
     let (SketchConstraint::Distance { value, .. }
     | SketchConstraint::PointLineDistance { value, .. }
-    | SketchConstraint::Radius { value, .. }) = &mut scaled
+    | SketchConstraint::Radius { value, .. }
+    | SketchConstraint::ArmLength { value, .. }) = &mut scaled
     else {
         return None;
     };

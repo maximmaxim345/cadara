@@ -1,5 +1,6 @@
 //! The dimension on the other side of a spline's arm: what it holds, when it goes and what stays free without it.
 
+use modeling_module::free_curve::Chain;
 use modeling_module::operation::sketch::{
     DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPoint,
@@ -9,6 +10,9 @@ use modeling_module::operation::sketch_freedom::Slide;
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::{sketch_definition, sketch_freedom, solve_sketch};
 use modeling_module::operation::sketch_spline::{back_end, SplinePoint};
+use modeling_module::operation::sketch_transform::{
+    copy_changes, move_changes, Transform, TransformError,
+};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::ConstraintKind;
 use sketch_solver::ConstraintState;
@@ -566,4 +570,39 @@ fn a_saved_arm_length_reads_back_as_written() {
     assert!(text.contains(r#""ArmLength":{"arm":"#), "{text}");
     let read: SketchChange = serde_json::from_str(&text).expect("it reads");
     assert_eq!(read, change);
+}
+
+/// Every curve of the spline runs `factor` times as far from the origin in `after`.
+fn assert_grown(before: &Sketch, after: &Sketch, spline: Uuid, factor: f64) {
+    let curve = |sketch: &Sketch, id: Uuid| Chain::of_spline(sketch, id).expect("a curve");
+    let (was, is) = (curve(before, SPLINE), curve(after, spline));
+    for step in 0..=40 {
+        let param = was.end() * f64::from(step) / 40.0;
+        let (p, q) = (was.at(param), is.at(param));
+        let gap = q.distance(Point2D::new(p.x * factor, p.y * factor));
+        assert!(gap < 1e-6, "the curve is {gap} off at {param}");
+    }
+}
+
+#[test]
+fn a_scale_takes_the_dimension_on_the_other_side_along() {
+    let sketch = applied(&wave(false), [holds(4.0)]);
+    let transform = Transform {
+        factor: 2.0,
+        ..Transform::default()
+    };
+    let dialog = id(0xd1a);
+    let moved = move_changes(&sketch, &[SPLINE], transform, &[], dialog).expect("it scales");
+    let after = applied(&sketch, moved.changes);
+    assert_eq!(after.constraints, [(LENGTH, length(8.0))]);
+    assert_grown(&sketch, &after, SPLINE, 2.0);
+    assert_eq!(
+        move_changes(&sketch, &[SPLINE], transform, &[LENGTH], dialog),
+        Err(TransformError::Expression(LENGTH))
+    );
+
+    let copied = copy_changes(&sketch, &[SPLINE], transform, dialog).expect("it copies");
+    let after = applied(&sketch, copied.changes);
+    assert_grown(&sketch, &after, SPLINE, 1.0);
+    assert_grown(&sketch, &after, copy_id(dialog, SPLINE, 1), 2.0);
 }
