@@ -1,0 +1,709 @@
+//! Sockets and connections of the desktop app, on a thread of their own.
+
+use crate::{ConnectionEvent, Ice, ServiceAddress};
+use bytes::BytesMut;
+use futures_util::future::{join3, select, Either};
+use futures_util::{SinkExt, StreamExt};
+use joining::{Control, Description};
+use rtc::ice::mdns::MulticastDnsMode;
+use rustls::{ClientConfig, RootCertStore};
+use signaling::{FromService, ToService, MAX_MESSAGE};
+use std::future::Future;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+use std::pin::pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use sync::{Channel, Disconnected, Transport};
+use tokio::runtime::{Builder, Handle};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
+use tokio::time::{sleep, timeout, Instant};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{connect_async_tls_with_config, Connector};
+use webrtc::data_channel::{DataChannel, DataChannelEvent, RTCDataChannelInit};
+use webrtc::peer_connection::turn_tls::{TurnTlsConfig, TurnTlsTrust};
+use webrtc::peer_connection::{
+    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
+    RTCIceGatheringState, RTCIceServer, RTCPeerConnectionState, RTCSessionDescription,
+    SettingEngineBuilder,
+};
+
+/// How long connecting to a service may take.
+const PATIENCE: Duration = Duration::from_secs(10);
+/// A service sends a ping every 30 s.
+const SILENT_FOR: Duration = Duration::from_secs(75);
+/// How long to look for addresses of this device. The rest are left out.
+const GATHERING: Duration = Duration::from_secs(2);
+/// How long a connection may take once both sides are described.
+const CONNECTING: Duration = Duration::from_secs(20);
+/// How long the other side may take to answer, as long as a service keeps an introduction.
+const ANSWERING: Duration = Duration::from_secs(120);
+/// How long the last messages may take when a connection is closed.
+const LAST_WORDS: Duration = Duration::from_secs(2);
+/// Without a sign of life for 5 s a connection counts as disturbed, and after 10 s more as lost.
+const DISTURBED: Duration = Duration::from_secs(5);
+const LOST: Duration = Duration::from_secs(10);
+/// Above this many unsent bytes a connection takes no more, half of them in `WebRTC`.
+const MOST_UNSENT: usize = 1024 * 1024;
+const READY_BELOW: usize = MOST_UNSENT / 2;
+/// Messages that wait for the app. `WebRTC` keeps about 500 more, and then the other side waits.
+const WAITING: usize = 16;
+
+/// Called when there is something to pump, from another thread.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// The thread all connections of this device run on. It ends with the last of them.
+#[derive(Clone)]
+pub struct Network(Arc<Running>);
+
+struct Running {
+    handle: Handle,
+    /// Dropped to end the thread.
+    _stop: oneshot::Sender<()>,
+    /// Held by everything that still has to finish.
+    busy: mpsc::WeakSender<()>,
+    wake: Wake,
+    /// The addresses connections start from.
+    from: Vec<IpAddr>,
+    tls: OnceLock<Arc<RootCertStore>>,
+}
+
+impl Network {
+    /// Starts the thread.
+    ///
+    /// # Errors
+    /// Returns the [`std::io::Error`] of a system that gives no thread.
+    pub fn new(wake: Wake) -> std::io::Result<Self> {
+        let any: [IpAddr; 2] = [Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()];
+        // Some systems have only one of the two, and `WebRTC` makes no connection without all.
+        let has = |ip: &IpAddr| UdpSocket::bind((*ip, 0)).is_ok();
+        Self::from(wake, any.into_iter().filter(has).collect())
+    }
+
+    /// One whose connections stay within this device, for tests.
+    ///
+    /// # Errors
+    /// Returns the [`std::io::Error`] of a system that gives no thread.
+    pub fn within_this_device(wake: Wake) -> std::io::Result<Self> {
+        Self::from(wake, vec![Ipv4Addr::LOCALHOST.into()])
+    }
+
+    fn from(wake: Wake, from: Vec<IpAddr>) -> std::io::Result<Self> {
+        let runtime = Builder::new_current_thread().enable_all().build()?;
+        let handle = runtime.handle().clone();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let (busy, mut all_done) = mpsc::channel::<()>(1);
+        let weak = busy.downgrade();
+        let thread = std::thread::Builder::new().name("connections".to_owned());
+        thread.spawn(move || {
+            runtime.block_on(async {
+                let _ = stopped.await;
+                drop(busy);
+                let _ = timeout(LAST_WORDS * 2, all_done.recv()).await;
+            });
+            // Not later for a host name that is still being looked up.
+            runtime.shutdown_background();
+        })?;
+        Ok(Self(Arc::new(Running {
+            handle,
+            _stop: stop,
+            busy: weak,
+            wake,
+            from,
+            tls: OnceLock::new(),
+        })))
+    }
+
+    /// Has the app pump again.
+    pub(crate) fn wake(&self) {
+        (self.0.wake)();
+    }
+
+    fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let busy = self.0.busy.upgrade();
+        self.0.handle.spawn(async move {
+            work.await;
+            drop(busy);
+        });
+    }
+
+    /// The certificates this system trusts.
+    fn trusted(&self) -> Arc<RootCertStore> {
+        let read = || {
+            let mut roots = RootCertStore::empty();
+            let found = rustls_native_certs::load_native_certs();
+            for error in &found.errors {
+                log::warn!("A certificate of the system can't be read: {error}");
+            }
+            roots.add_parsable_certificates(found.certs);
+            Arc::new(roots)
+        };
+        Arc::clone(self.0.tls.get_or_init(read))
+    }
+}
+
+/// A connection to a signaling service. Dropping it closes it.
+pub struct Socket {
+    incoming: mpsc::Receiver<FromService>,
+    outgoing: mpsc::UnboundedSender<ToService>,
+    _network: Network,
+}
+
+impl Socket {
+    #[must_use]
+    pub fn new(network: &Network, address: &ServiceAddress) -> Self {
+        let (to_app, incoming) = mpsc::channel(WAITING);
+        let (outgoing, from_app) = mpsc::unbounded_channel();
+        let (address, wake) = (address.clone(), Arc::clone(&network.0.wake));
+        // Reading the certificates takes a moment, so the thread does it.
+        let weak = Arc::downgrade(&network.0);
+        network.spawn(async move {
+            let Some(running) = weak.upgrade() else {
+                return;
+            };
+            let roots = Network(running).trusted();
+            socket(&address, roots, to_app, from_app, &wake).await;
+            wake();
+        });
+        Self {
+            incoming,
+            outgoing,
+            _network: network.clone(),
+        }
+    }
+
+    /// Sends a message, also while it is still connecting.
+    pub fn send(&self, message: ToService) {
+        // A closed one tells it with the next `receive`.
+        let _ = self.outgoing.send(message);
+    }
+
+    /// The next message that arrived, `None` when there is none now.
+    ///
+    /// # Errors
+    /// Returns [`Disconnected`] when the service can't be reached or the connection is lost.
+    pub fn receive(&mut self) -> Result<Option<FromService>, Disconnected> {
+        match self.incoming.try_recv() {
+            Ok(message) => Ok(Some(message)),
+            Err(mpsc::error::TryRecvError::Empty) => Ok(None),
+            Err(mpsc::error::TryRecvError::Disconnected) => Err(Disconnected),
+        }
+    }
+}
+
+// Its key exchange is no secret to a quantum computer of later days. What passes the service is
+// sealed by `joining`, and the alternatives need more C code than `ring`.
+#[allow(deprecated)]
+fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
+async fn socket(
+    address: &ServiceAddress,
+    roots: Arc<RootCertStore>,
+    to_app: mpsc::Sender<FromService>,
+    mut from_app: mpsc::UnboundedReceiver<ToService>,
+    wake: &Wake,
+) {
+    let tls = ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .expect("ring has the default versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let limits = WebSocketConfig::default()
+        .max_message_size(Some(MAX_MESSAGE))
+        .max_frame_size(Some(MAX_MESSAGE));
+    let tls = Some(Connector::Rustls(Arc::new(tls)));
+    let connect = connect_async_tls_with_config(address.as_str(), Some(limits), true, tls);
+    let connected = tokio::select! {
+        connected = timeout(PATIENCE, connect) => connected,
+        () = to_app.closed() => return,
+    };
+    let Ok(Ok((mut stream, _))) = connected else {
+        // Its error may name the address.
+        log::info!("The signaling service can't be reached.");
+        return;
+    };
+    // Another server may take the connection too, and then say anything or nothing.
+    let hello = async {
+        loop {
+            match stream.next().await {
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                Some(Ok(Message::Text(text))) => return FromService::parse(&text).ok(),
+                _ => return None,
+            }
+        }
+    };
+    let hello = tokio::select! {
+        hello = timeout(PATIENCE, hello) => hello.ok().flatten(),
+        () = to_app.closed() => return,
+    };
+    let Some(hello @ FromService::Hello { .. }) = hello else {
+        log::info!("What answers is no signaling service.");
+        return;
+    };
+    let _ = to_app.send(hello).await;
+    wake();
+    let mut silent_at = Instant::now() + SILENT_FOR;
+    loop {
+        tokio::select! {
+            message = stream.next() => {
+                silent_at = Instant::now() + SILENT_FOR;
+                match message {
+                    Some(Ok(Message::Text(text))) => {
+                        // One of a later version, which this one can do without.
+                        let Ok(message) = FromService::parse(&text) else { continue };
+                        if to_app.send(message).await.is_err() {
+                            break;
+                        }
+                        wake();
+                    }
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                    _ => break,
+                }
+            }
+            message = from_app.recv() => {
+                let Some(message) = message else { break };
+                let message = Message::text(message.to_json());
+                if !matches!(timeout(PATIENCE, stream.send(message)).await, Ok(Ok(()))) {
+                    break;
+                }
+            }
+            () = tokio::time::sleep_until(silent_at) => break,
+        }
+    }
+    let _ = timeout(LAST_WORDS, stream.close(None)).await;
+}
+
+/// A direct connection to another device. Dropping it sends what was given to it and closes it.
+pub struct Connection {
+    events: mpsc::Receiver<ConnectionEvent>,
+    incoming: mpsc::Receiver<(Channel, Vec<u8>)>,
+    /// Reliable, unsaved and control.
+    outgoing: [mpsc::UnboundedSender<Vec<u8>>; 3],
+    answer: Option<oneshot::Sender<Description>>,
+    unsent: Arc<AtomicUsize>,
+    /// An event that waits until the messages before it are read.
+    held: Option<ConnectionEvent>,
+    /// Whether `Closed` was taken.
+    told: bool,
+    network: Network,
+}
+
+/// What the task of a connection has of it.
+struct Ends {
+    events: mpsc::Sender<ConnectionEvent>,
+    incoming: mpsc::Sender<(Channel, Vec<u8>)>,
+    outgoing: [mpsc::UnboundedReceiver<Vec<u8>>; 3],
+    unsent: Arc<AtomicUsize>,
+    wake: Wake,
+}
+
+impl Connection {
+    /// Starts a connection. Its description goes to the other device, whose answer comes to
+    /// [`Connection::accept`].
+    #[must_use]
+    pub fn offer(network: &Network, ice: Ice) -> Self {
+        Self::start(network, ice, None)
+    }
+
+    /// Answers the `offer` of another device with a description of this side.
+    #[must_use]
+    pub fn answer(network: &Network, ice: Ice, offer: Description) -> Self {
+        Self::start(network, ice, Some(offer))
+    }
+
+    fn start(network: &Network, ice: Ice, offer: Option<Description>) -> Self {
+        let (to_events, events) = mpsc::channel(WAITING);
+        let (to_incoming, incoming) = mpsc::channel(WAITING);
+        let (reliable, from_reliable) = mpsc::unbounded_channel();
+        let (unsaved, from_unsaved) = mpsc::unbounded_channel();
+        let (control, from_control) = mpsc::unbounded_channel();
+        let (to_answer, answer) = oneshot::channel();
+        let unsent = Arc::new(AtomicUsize::new(0));
+        let wake = Arc::clone(&network.0.wake);
+        let ends = Ends {
+            events: to_events,
+            incoming: to_incoming,
+            outgoing: [from_reliable, from_unsaved, from_control],
+            unsent: Arc::clone(&unsent),
+            wake: Arc::clone(&wake),
+        };
+        let from = network.0.from.clone();
+        let weak = Arc::downgrade(&network.0);
+        network.spawn(async move {
+            // Only an encrypted relay needs the certificates.
+            let relay = ice.relay.as_ref();
+            let secure = relay.is_some_and(|relay| relay.address.starts_with("turns:"));
+            let roots = weak.upgrade().filter(|_| secure);
+            let roots = roots.map(|running| Network(running).trusted());
+            let work = Box::pin(connection(&from, &ice, roots, offer, answer, ends));
+            if work.await.is_err() {
+                // Its error may quote the description.
+                log::info!("A connection to another device was not made.");
+            }
+            // The queues of the app ended with it, which means `Closed`.
+            wake();
+        });
+        Self {
+            events,
+            incoming,
+            outgoing: [reliable, unsaved, control],
+            answer: Some(to_answer),
+            unsent,
+            held: None,
+            told: false,
+            network: network.clone(),
+        }
+    }
+
+    /// Takes the other side's answer to the description of this one.
+    pub fn accept(&mut self, answer: Description) {
+        if let Some(to) = self.answer.take() {
+            let _ = to.send(answer);
+        }
+    }
+
+    /// What happened, `None` when there is nothing new. `Control` and `Closed` come after every
+    /// message for the sync crate that arrived before them was read, since they may end it.
+    pub fn event(&mut self) -> Option<ConnectionEvent> {
+        self.next_event(true)
+    }
+
+    /// Like [`Connection::event`], but only waits for the messages when they are `wanted`.
+    pub(crate) fn next_event(&mut self, wanted: bool) -> Option<ConnectionEvent> {
+        let event = match self.held.take() {
+            Some(event) => event,
+            None => match self.events.try_recv() {
+                Ok(event) => event,
+                Err(mpsc::error::TryRecvError::Disconnected) if !self.told => {
+                    self.told = true;
+                    ConnectionEvent::Closed
+                }
+                Err(_) => return None,
+            },
+        };
+        let may_end = matches!(event, ConnectionEvent::Control(_) | ConnectionEvent::Closed);
+        if wanted && may_end && self.has_message() {
+            self.held = Some(event);
+            return None;
+        }
+        Some(event)
+    }
+
+    /// Sends a message of `joining`.
+    pub fn send_control(&self, message: &Control) {
+        // A closed one tells it with an event.
+        let _ = self.give(2, message.as_bytes().to_vec());
+    }
+
+    /// Whether a message for the sync crate waits.
+    pub(crate) fn has_message(&self) -> bool {
+        !self.incoming.is_empty()
+    }
+
+    fn give(&self, channel: usize, message: Vec<u8>) -> Result<(), Disconnected> {
+        let length = message.len();
+        self.unsent.fetch_add(length, Ordering::Relaxed);
+        self.outgoing[channel]
+            .send(message)
+            .map_err(|_| Disconnected)
+    }
+}
+
+impl Transport for Connection {
+    fn ready(&mut self) -> bool {
+        self.unsent.load(Ordering::Relaxed) < READY_BELOW
+    }
+
+    fn send(&mut self, channel: Channel, message: Vec<u8>) -> Result<(), Disconnected> {
+        match channel {
+            Channel::Reliable => self.give(0, message),
+            // It may get lost anyway, and a newer one follows.
+            Channel::Unsaved if !self.ready() => Ok(()),
+            Channel::Unsaved => self.give(1, message),
+        }
+    }
+
+    fn receive(&mut self) -> Result<Option<(Channel, Vec<u8>)>, Disconnected> {
+        match self.incoming.try_recv() {
+            Ok(message) => {
+                if self.held.is_some() && !self.has_message() {
+                    self.network.wake();
+                }
+                Ok(Some(message))
+            }
+            Err(mpsc::error::TryRecvError::Empty) => Ok(None),
+            Err(mpsc::error::TryRecvError::Disconnected) => Err(Disconnected),
+        }
+    }
+}
+
+type Failed = webrtc::error::Error;
+
+/// Tells what `WebRTC` does.
+struct Watcher {
+    gathered: watch::Sender<bool>,
+    state: watch::Sender<RTCPeerConnectionState>,
+}
+
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for Watcher {
+    async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        let gathered = state == RTCIceGatheringState::Complete;
+        self.gathered.send_replace(gathered);
+    }
+
+    async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        self.state.send_replace(state);
+    }
+}
+
+fn configuration(ice: &Ice) -> webrtc::peer_connection::RTCConfiguration {
+    let stun = ice.stun.iter().map(|stun| RTCIceServer {
+        urls: vec![stun.clone()],
+        ..Default::default()
+    });
+    let relay = ice.relay.iter().map(|relay| RTCIceServer {
+        urls: vec![relay.address.clone()],
+        username: relay.user.clone(),
+        credential: relay.password.clone(),
+    });
+    let servers = stun.chain(relay).collect();
+    let configuration = RTCConfigurationBuilder::new();
+    configuration.with_ice_servers(servers).build()
+}
+
+async fn build(
+    from: &[IpAddr],
+    ice: &Ice,
+    roots: Option<Arc<RootCertStore>>,
+    watcher: Watcher,
+) -> Result<impl PeerConnection, Failed> {
+    let within_this_device = from.iter().any(IpAddr::is_loopback);
+    let mut engine = SettingEngineBuilder::new()
+        .with_ice_timeouts(Some(DISTURBED), Some(LOST), None)
+        // The other side may start seconds later, once it has the answer.
+        .with_ice_connection_attempts(None, Some(100))
+        .with_include_loopback_candidate(within_this_device);
+    if within_this_device {
+        // It asks the local network for the `.local` names that browsers put in place of addresses.
+        engine = engine.with_multicast_dns_mode(MulticastDnsMode::Disabled);
+    }
+    if let Some(roots) = roots {
+        let trust = TurnTlsTrust::Roots(roots);
+        match TurnTlsConfig::with_crypto_provider(trust, provider()) {
+            Ok(tls) => engine = engine.with_turn_tls(tls),
+            Err(error) => log::warn!("No encrypted relay: {error}"),
+        }
+    }
+    let from = from.iter().map(|ip| SocketAddr::new(*ip, 0)).collect();
+    let builder = PeerConnectionBuilder::new()
+        .with_configuration(configuration(ice))
+        .with_setting_engine(engine.build())
+        .with_handler(Arc::new(watcher))
+        .with_udp_addrs(from)
+        .with_data_channel_send_buffer_limit(MOST_UNSENT / 2);
+    Box::pin(builder.build()).await
+}
+
+/// Runs one connection until either side ends it.
+async fn connection(
+    from: &[IpAddr],
+    ice: &Ice,
+    roots: Option<Arc<RootCertStore>>,
+    offer: Option<Description>,
+    answer: oneshot::Receiver<Description>,
+    ends: Ends,
+) -> Result<(), Failed> {
+    let (gathered, mut is_gathered) = watch::channel(false);
+    let (state, mut is_state) = watch::channel(RTCPeerConnectionState::New);
+    let peer = Box::pin(build(from, ice, roots, Watcher { gathered, state })).await?;
+    let events = ends.events.clone();
+    let work = async {
+        // Both sides know the channels, so none has to be announced.
+        let channel = |id, unreliable: bool| RTCDataChannelInit {
+            negotiated: Some(id),
+            ordered: !unreliable,
+            max_retransmits: unreliable.then_some(0),
+            ..Default::default()
+        };
+        let reliable = peer.create_data_channel("reliable", Some(channel(0, false)));
+        let channels = [
+            reliable.await?,
+            peer.create_data_channel("unsaved", Some(channel(1, true)))
+                .await?,
+            peer.create_data_channel("control", Some(channel(2, false)))
+                .await?,
+        ];
+        let offers = offer.is_none();
+        let own = if let Some(Description(offer)) = offer {
+            let offer = RTCSessionDescription::offer(offer)?;
+            peer.set_remote_description(offer).await?;
+            peer.create_answer(None).await?
+        } else {
+            peer.create_offer(None).await?
+        };
+        peer.set_local_description(own).await?;
+        let _ = timeout(GATHERING, is_gathered.wait_for(|gathered| *gathered)).await;
+        let own = peer.local_description().await;
+        let own = own.ok_or(Failed::ErrPeerConnLocalDescriptionNil)?;
+        let own = ConnectionEvent::Described(Description(own.sdp));
+        let _ = ends.events.send(own).await;
+        (ends.wake)();
+        if offers {
+            // Without an answer the other device is gone, or the user gave up.
+            let Ok(Ok(Description(answer))) = timeout(ANSWERING, answer).await else {
+                return Ok(());
+            };
+            let answer = RTCSessionDescription::answer(answer)?;
+            peer.set_remote_description(answer).await?;
+        }
+        talk(&channels, &mut is_state, ends).await;
+        Ok(())
+    };
+    // The app may drop the connection before it is open.
+    let result = match select(pin!(work), pin!(events.closed())).await {
+        Either::Left((result, _)) => result,
+        Either::Right(((), work)) => timeout(LAST_WORDS, work).await.unwrap_or(Ok(())),
+    };
+    let _ = peer.close().await;
+    result
+}
+
+/// Moves messages both ways until the connection is lost or the app dropped it.
+async fn talk(
+    channels: &[Arc<dyn DataChannel>; 3],
+    state: &mut watch::Receiver<RTCPeerConnectionState>,
+    ends: Ends,
+) {
+    let Ends {
+        events,
+        incoming,
+        outgoing: [reliable, unsaved, control],
+        unsent,
+        wake,
+    } = ends;
+    let lost = async {
+        let lost = |state: &RTCPeerConnectionState| {
+            use RTCPeerConnectionState::{Closed, Failed};
+            matches!(state, Closed | Failed)
+        };
+        let _ = state.wait_for(lost).await;
+    };
+    let opened = async {
+        for channel in channels {
+            loop {
+                match channel.poll().await {
+                    Some(DataChannelEvent::OnOpen) => break,
+                    Some(_) => {}
+                    None => return false,
+                }
+            }
+        }
+        true
+    };
+    let opened = timeout(CONNECTING, opened);
+    let mut lost = pin!(lost);
+    match select(pin!(opened), &mut lost).await {
+        Either::Left((Ok(true), _)) => {}
+        _ => return,
+    }
+    if events.send(ConnectionEvent::Open).await.is_err() {
+        return;
+    }
+    wake();
+
+    let [on_reliable, on_unsaved, on_control] = channels;
+    let ended = Notify::new();
+    // What arrived before one channel ended still reaches the app.
+    let over = async {
+        ended.notified().await;
+        sleep(LAST_WORDS).await;
+    };
+    let read = join3(
+        read(
+            on_reliable,
+            |bytes| incoming.send((Channel::Reliable, bytes)),
+            &wake,
+            &ended,
+        ),
+        read(
+            on_unsaved,
+            |bytes| incoming.send((Channel::Unsaved, bytes)),
+            &wake,
+            &ended,
+        ),
+        read(
+            on_control,
+            |bytes| events.send(ConnectionEvent::Control(bytes)),
+            &wake,
+            &ended,
+        ),
+    );
+    let write = join3(
+        write(on_reliable, reliable, &unsent, &wake, &ended),
+        write(on_unsaved, unsaved, &unsent, &wake, &ended),
+        write(on_control, control, &unsent, &wake, &ended),
+    );
+    let (read, write, over) = (pin!(read), pin!(write), pin!(over));
+    let _ = select(select(read, over), select(write, lost)).await;
+}
+
+/// Hands what arrives on `channel` to `to` until either of the two ends. `WebRTC` drops a message
+/// above 64 KiB, which is also the most a peer sends.
+async fn read<F, E>(
+    channel: &Arc<dyn DataChannel>,
+    to: impl Fn(Vec<u8>) -> F,
+    wake: &Wake,
+    ended: &Notify,
+) where
+    F: Future<Output = Result<(), E>>,
+{
+    while let Some(event) = channel.poll().await {
+        match event {
+            DataChannelEvent::OnMessage(message) => {
+                if to(message.data.to_vec()).await.is_err() {
+                    // The app is gone, but its last words may still be on the way.
+                    return std::future::pending().await;
+                }
+                wake();
+            }
+            DataChannelEvent::OnClose => break,
+            _ => {}
+        }
+    }
+    ended.notify_one();
+}
+
+/// Sends what comes from the app until it dropped the connection and everything arrived.
+async fn write(
+    channel: &Arc<dyn DataChannel>,
+    mut from_app: mpsc::UnboundedReceiver<Vec<u8>>,
+    unsent: &AtomicUsize,
+    wake: &Wake,
+    ended: &Notify,
+) {
+    while let Some(message) = from_app.recv().await {
+        let length = message.len();
+        if channel.send(BytesMut::from(&message[..])).await.is_err() {
+            // A connection without one of its channels is lost.
+            ended.notify_one();
+        }
+        let before = unsent.fetch_sub(length, Ordering::Relaxed);
+        if before >= READY_BELOW && before - length < READY_BELOW {
+            wake();
+        }
+    }
+    let _ = timeout(LAST_WORDS, async {
+        while channel
+            .outstanding_bytes()
+            .await
+            .is_ok_and(|bytes| bytes > 0)
+        {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+}
