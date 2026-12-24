@@ -190,6 +190,9 @@ impl RidgeProfile {
     }
 }
 
+/// How much of a full turn a wall must cover, above half so that the ends of a slot are none. Final.
+pub(crate) const MIN_COVER: f64 = 0.55;
+
 /// How far a lid's hole is wider than the neck it goes on, in pitches.
 const LID_ROOM: f64 = 0.6;
 

@@ -2,12 +2,19 @@
 
 use crate::numbers::Number;
 use crate::params::DraftMessage;
+use crate::selection::{fit_thread, PickField};
+use crate::step_kind::StepKind;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
+use modeling_module::operation::hole::Hole;
 use modeling_module::operation::thread_step::{
     ByHand, RoundWall, ThreadKind, ThreadLength, ThreadSize, ThreadStep,
 };
 use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::topo::name::TopoRef;
+use std::sync::{Arc, Weak};
+use uuid::Uuid;
 use workspace::Read;
 
 /// A change the Thread dialog makes besides its faces and numbers.
@@ -22,6 +29,27 @@ pub enum ThreadEdit {
     /// Starts the thread at the other end of its faces.
     Flip,
     LeftHand,
+}
+
+/// A model with a Hole step and how many of its walls have no thread there.
+pub type Unthreaded = Option<(Weak<BuiltModel>, Uuid, usize)>;
+
+/// The screw `hole` is threaded for, where `thread` was sized for another one. A thread with numbers of its
+/// own and a jar lid stay as chosen.
+fn other_size(thread: &ThreadStep, hole: &Hole) -> Option<ThreadSize> {
+    let marked = hole.thread.as_ref()?;
+    let size = ThreadSize {
+        standard: marked.standard,
+        designation: marked.designation.clone(),
+    };
+    let sized = thread.size.as_ref()?;
+    (thread.kind == ThreadKind::Screw && *sized != size && size.row().is_some()).then_some(size)
+}
+
+/// At how many places `hole` drills.
+fn places(hole: &Hole) -> usize {
+    let points = hole.points.as_ref();
+    points.map_or(hole.centers.len(), |on| on.points.len())
 }
 
 impl PartWorkspace {
@@ -107,6 +135,216 @@ impl PartWorkspace {
             ModelingOperation::Thread(thread) => Some(thread),
             _ => None,
         }
+    }
+
+    /// The Thread step after the hole `hole` that cuts its thread, but for a suppressed one.
+    fn thread_of_hole(cx: &ViewCx<'_>, hole: Uuid) -> Option<Step> {
+        let cuts = |step: &Step| match &step.operation {
+            ModelingOperation::Thread(thread) if !step.suppressed => {
+                let mut faces = thread.faces.iter();
+                faces.any(|face| face.name.bored_by() == Some(hole))
+            }
+            _ => false,
+        };
+        Self::steps(cx).into_iter().find(cuts)
+    }
+
+    /// The button under Threaded that leads to the real thread of a hole, with the line about it.
+    pub(crate) fn printable_rows<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+        hole: &Hole,
+    ) -> Vec<iced::Element<'a, Message>> {
+        let Some(id) = Self::draft(cx).map(|draft| draft.item.id) else {
+            return Vec::new();
+        };
+        if hole.thread.is_none() {
+            return Vec::new();
+        }
+        let thread = Self::thread_of_hole(cx, id);
+        let below_bar = thread.is_none() && Self::below_bar(cx, id);
+        let label = if thread.is_some() {
+            "Edit printable thread"
+        } else {
+            "Make printable"
+        };
+        let line = if below_bar {
+            Some("The tree is rolled back to before this hole. Roll to end first.".to_string())
+        } else {
+            thread.and_then(|thread| self.outdated_line(cx, hole, &thread))
+        };
+        let ready = !below_bar
+            && self.accept_blocker(operation).is_none()
+            && !self.has_invalid_number(cx, operation);
+        let press = ready.then_some(Message::Draft(DraftMessage::MakePrintable));
+        let line = line.map(|line| {
+            iced::widget::text(line)
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DISABLED_INK)
+                .into()
+        });
+        std::iter::once(icara::pill_button(label, press).into())
+            .chain(line)
+            .collect()
+    }
+
+    /// Whether a new step would go before `step`, which the rolled back tree leaves out.
+    fn below_bar(cx: &ViewCx<'_>, step: Uuid) -> bool {
+        let Some(next) = Self::new_step_position(cx) else {
+            return false;
+        };
+        let steps = Self::steps(cx);
+        let mut left_out = steps.iter().skip_while(|other| other.id != next);
+        left_out.any(|other| other.id == step)
+    }
+
+    /// The line for a hole `thread` no longer matches in its size or its walls.
+    fn outdated_line(&self, cx: &ViewCx<'_>, hole: &Hole, thread: &Step) -> Option<String> {
+        let ModelingOperation::Thread(cut) = &thread.operation else {
+            return None;
+        };
+        let size = other_size(cut, hole).and(cut.size.as_ref());
+        let size = size.map(|size| format!("is still {}", size.designation));
+        let draft = &Self::draft(cx)?.item;
+        let saved = Self::steps(cx).into_iter().find(|step| step.id == draft.id);
+        let added = saved.map_or(0, |saved| match &saved.operation {
+            ModelingOperation::Hole(saved) => places(hole).saturating_sub(places(saved)),
+            _ => 0,
+        });
+        let missing = match added + self.unthreaded_walls(cx, draft.id) {
+            0 => None,
+            1 => Some("leaves out a hole".to_string()),
+            more => Some(format!("leaves out {more} holes")),
+        };
+        let differs: Vec<String> = size.into_iter().chain(missing).collect();
+        let differs = (!differs.is_empty()).then(|| differs.join(" and "))?;
+        Some(format!("The printable thread {differs}. Edit it to match."))
+    }
+
+    /// How many walls of the hole `hole` have no thread in the model built to its end.
+    fn unthreaded_walls(&self, cx: &ViewCx<'_>, hole: Uuid) -> usize {
+        let Some(model) = self.cache.built_ready(cx.view, cx.data) else {
+            return 0;
+        };
+        let mut counted = self.unthreaded.borrow_mut();
+        if let Some((of, step, walls)) = &*counted {
+            if *step == hole && std::ptr::eq(of.as_ptr(), Arc::as_ptr(&model)) {
+                return *walls;
+            }
+        }
+        let walls = model.unthreaded_walls(hole);
+        *counted = Some((Arc::downgrade(&model), hole, walls));
+        walls
+    }
+
+    /// Accepts the open threaded hole and opens the Thread step that cuts its thread. The step takes the
+    /// walls and the size of the hole once the model holds them.
+    pub(crate) fn make_printable(&mut self, cx: &mut Cx<'_>) {
+        let hole = match Self::draft(&cx.read()).map(|draft| &draft.item) {
+            Some(step) if matches!(&step.operation, ModelingOperation::Hole(h) if h.thread.is_some()) => {
+                step.id
+            }
+            _ => return,
+        };
+        let thread = Self::thread_of_hole(&cx.read(), hole);
+        if thread.is_none() && Self::below_bar(&cx.read(), hole) {
+            return;
+        }
+        self.accept_draft(cx);
+        if Self::draft(&cx.read()).is_some() {
+            return;
+        }
+        if let Some(thread) = thread {
+            self.open_edit_draft(cx, thread);
+        } else {
+            (self.body_selected, self.tree_selected) = (None, None);
+            self.add_step(cx, StepKind::Thread, None);
+        }
+        self.printable = Self::draft(&cx.read()).map(|draft| (draft.item.id, hole));
+    }
+
+    /// Gives the Thread step [`Self::make_printable`] opened the walls and the size of its hole, unless it
+    /// was changed before they were built.
+    pub(crate) fn fill_printable(&mut self, cx: &mut Cx<'_>) {
+        let Some((step, hole)) = self.printable else {
+            return;
+        };
+        let edits = Self::steps(&cx.read()).iter().any(|other| other.id == step);
+        let changed = Self::draft(&cx.read())
+            .filter(|draft| draft.item.id == step)
+            .map(|draft| !draft.history.is_empty());
+        let thread = Self::drafted_thread(&cx.read()).filter(|thread| match changed {
+            Some(changed) if edits => !changed,
+            Some(_) => thread.faces.is_empty(),
+            None => false,
+        });
+        match thread {
+            Some(thread) if edits => self.match_printable(cx, hole, thread),
+            Some(thread) => self.fill_new_printable(cx, hole, thread),
+            None => self.printable = None,
+        }
+    }
+
+    /// Fills the new Thread step from the hole `hole`.
+    fn fill_new_printable(&mut self, cx: &mut Cx<'_>, hole: Uuid, mut thread: ThreadStep) {
+        // A thread without a face has no preview, so the view shows the model it starts from.
+        let shown = self.shown_ready(&cx.read());
+        let landed = match Self::placed(&cx.read()) {
+            Some(placed) => self.cache.placed_landed(cx.view, cx.data, placed),
+            None => self.cache.shown_landed(cx.view, cx.data),
+        };
+        let Some(shown) = shown.filter(|_| landed) else {
+            return;
+        };
+        let model = shown.model();
+        self.printable = None;
+        thread.faces = model.marked_walls(hole);
+        if thread.faces.is_empty() {
+            let line = "The hole left no wall to thread. Pick a round face.";
+            cx.request(workspace::Request::Notice(line.into()));
+            return;
+        }
+        let by_hand = self.thread_by_hand(&cx.read());
+        fit_thread(model, &mut thread, by_hand, &cx.shared.last_sizes);
+        self.write_printable(cx, thread);
+    }
+
+    /// Brings the Thread step opened to edit in line with the hole `hole` changed after it.
+    fn match_printable(&mut self, cx: &mut Cx<'_>, hole: Uuid, mut thread: ThreadStep) {
+        let placed = Self::placed(&cx.read());
+        let before = self
+            .cache
+            .before_draft_placed_ready(cx.view, cx.data, placed);
+        let Some(model) = before else { return };
+        self.printable = None;
+        let before = thread.clone();
+        let walls = model.marked_walls(hole);
+        let (own, mut faces): (Vec<TopoRef>, Vec<TopoRef>) =
+            (thread.faces.iter().cloned()).partition(|face| face.name.bored_by() == Some(hole));
+        let known = |wall: &TopoRef| own.iter().any(|face| face.name == wall.name);
+        let same = own.len() == walls.len() && walls.iter().all(known);
+        if !walls.is_empty() && !same {
+            faces.extend(walls);
+            thread.faces = faces;
+        }
+        if let Some(ModelingOperation::Hole(hole)) =
+            Self::step(&cx.read(), hole).map(|step| step.operation)
+        {
+            if let Some(size) = other_size(&thread, &hole) {
+                thread.pick_size(Some(size));
+            }
+        }
+        if thread != before {
+            self.write_printable(cx, thread);
+        }
+    }
+
+    /// Writes the filled in `thread` as one edit of the draft.
+    fn write_printable(&mut self, cx: &mut Cx<'_>, thread: ThreadStep) {
+        self.edit_draft(cx, |op| *op = ModelingOperation::Thread(thread));
+        self.load_numbers();
+        self.activate_field(cx, PickField::Faces);
     }
 
     /// The walls the faces of `thread` name, as they are without it. Empty while that model isn't built yet.

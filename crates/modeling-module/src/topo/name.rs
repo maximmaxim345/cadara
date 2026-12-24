@@ -272,6 +272,17 @@ impl TopoName {
         })
     }
 
+    /// The Hole step whose bore this names, also a copy or a piece of it.
+    #[must_use]
+    pub fn bored_by(&self) -> Option<Uuid> {
+        match self.tag {
+            NameTag::HoleWall { section, .. } => {
+                (section == hole_section::BORE).then_some(self.step)
+            }
+            _ => self.parents.first()?.bored_by(),
+        }
+    }
+
     /// Whether this names a subshape after the one it was copied or split from.
     const fn is_copy(&self) -> bool {
         matches!(

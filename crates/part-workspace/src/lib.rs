@@ -94,6 +94,8 @@ pub struct PartWorkspace {
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
+    /// The new Thread step and the Hole step whose walls it takes once the model holds them.
+    printable: Option<(Uuid, Uuid)>,
     /// The open list of the Hole or Thread dialog's Size field.
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
@@ -173,6 +175,8 @@ pub struct PartWorkspace {
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
+    /// The walls the end model leaves without the real thread of a Hole step.
+    unthreaded: std::cell::RefCell<crate::thread_dialog::Unthreaded>,
     /// The draft's number being typed into.
     number_edit: Option<crate::value_box::NumberEdit>,
     /// The number of the open step dialog Tab moved typing to.
@@ -267,8 +271,10 @@ impl PartWorkspace {
             suggestion_cache: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
+            unthreaded: std::cell::RefCell::default(),
             number_edit: None,
             size_list: None,
+            printable: None,
             number_target: None,
             timeline_hovered: false,
             hovered_row: None,

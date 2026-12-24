@@ -992,6 +992,7 @@ impl PartWorkspace {
                 "tap" => HoleFit::TapDrill,
                 _ => return None,
             })),
+            "hprint" => Message::Draft(DraftMessage::MakePrintable),
             "hthread" => Message::Draft(DraftMessage::SetHoleThreaded(match arg {
                 "on" => true,
                 "off" => false,
@@ -1053,6 +1054,7 @@ impl PartWorkspace {
             "suppress" | "unsuppress" => {
                 Message::Step(StepMessage::Suppress(nth_step(arg)?, head == "suppress"))
             }
+            "rollback" => Message::Step(StepMessage::CursorDrag(arg.parse().ok()?)),
             "rename" => Message::Step(StepMessage::StartRename(
                 crate::design_panel::RenameTarget::Step(nth_step(arg)?),
             )),

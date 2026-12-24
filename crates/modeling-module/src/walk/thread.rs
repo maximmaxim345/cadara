@@ -5,7 +5,9 @@
 //! saved thread, so they stay as they are (`docs/specs/thread.md`, What stays).
 
 use super::{kernel_direction, kernel_point, point3, Check, WalkState};
-use crate::operation::thread_step::{ThreadKind, ThreadLength, ThreadProfile, ThreadStep};
+use crate::operation::thread_step::{
+    ThreadKind, ThreadLength, ThreadProfile, ThreadStep, MIN_COVER,
+};
 use crate::step_error::{StepNote, ThreadError};
 use crate::topo::name::{CapSide, NameTag, SubshapeKind, ThreadFace, TopoName};
 use crate::topo::registry::NameRegistry;
@@ -29,8 +31,6 @@ const MANY_TURNS: f64 = 30.0;
 const FINEST: f64 = 6.0;
 /// The play that leaves two halves too little to hold on to, in pitches.
 const MOST_PLAY: f64 = 0.2;
-/// How much of a full turn a wall must cover, above half so that the ends of a slot are none. Final.
-const MIN_COVER: f64 = 0.55;
 /// Walls nearer to the crest than this, in mm, keep their diameter. Final.
 const SAME_RADIUS: f64 = 2e-3;
 /// Where the turned faces close around the axis, in radians from the groove's start. Final.

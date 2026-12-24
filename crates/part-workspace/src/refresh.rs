@@ -246,6 +246,7 @@ impl PartWorkspace {
         self.cache.retain(cx.view);
         self.settle_landed(cx);
         self.sync_field(cx);
+        self.fill_printable(cx);
         self.sync_preview(&cx.read());
         Self::sync_shown_axis(&cx.read());
         Self::sync_hole_guides(&cx.read());

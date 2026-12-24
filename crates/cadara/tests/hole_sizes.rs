@@ -313,3 +313,166 @@ fn a_selected_hole_row_names_the_thread_of_the_hole() {
     let bar = dumped(&part, "debug dump suggestions:");
     assert!(bar.contains("detail=Some(\"M5 x 0.8 thread\")"), "{bar}");
 }
+
+/// The plate with an M10 hole for a thread and its open dialog.
+fn plate_with_threaded_hole_dialog() -> WorkspaceHarness {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([20.0, 12.5, 20.0]);
+    part.msg("hsize:m10");
+    part.msg("hthread:on");
+    part
+}
+
+#[test]
+fn make_printable_opens_a_thread_with_the_wall_and_size_of_the_hole() {
+    let mut part = plate_with_hole_dialog();
+    assert!(part.ui_text("Make printable").is_none(), "no thread yet");
+    part.msg("hsize:m10");
+    part.msg("hthread:on");
+    let button = part.ui_text("Make printable").expect("the button shows");
+    part.ui_click(button.center());
+    assert!(
+        dumped(&part, "debug dump draft:").contains("Hole 1"),
+        "a hole without a place stays open"
+    );
+    part.click_world([20.0, 12.5, 20.0]);
+    click_text(&mut part, "Make printable");
+    assert!(part.ui_text("1 round face").is_some(), "{:#?}", part.dump());
+    assert_eq!(size(&part), "M10");
+    assert_eq!(thread(&part), "M10 x 1.5");
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+
+    // The hole leads back to its thread rather than to a second one.
+    part.msg("edit:2");
+    click_text(&mut part, "Edit printable thread");
+    assert!(part.ui_text("1 round face").is_some(), "{:#?}", part.dump());
+    part.msg("accept");
+    assert_eq!(part.history_names().0.as_deref(), Some("Thread 1"));
+}
+
+#[test]
+fn make_printable_takes_the_copies_of_a_pattern_too() {
+    let mut part = plate_with_threaded_hole_dialog();
+    part.msg("accept");
+    part.msg("row:2");
+    part.msg("add:pattern");
+    part.msg("value:count=3");
+    part.msg("value:spacing=12");
+    part.msg("accept");
+    part.msg("edit:2");
+    click_text(&mut part, "Make printable");
+    assert!(part.ui_text("2 round faces").is_some());
+}
+
+/// The plate with a printable M10 hole at x = 10 and the dialog of the hole open again.
+fn plate_with_printable_hole_dialog() -> WorkspaceHarness {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 12.5, 20.0]);
+    part.msg("hsize:m10");
+    part.msg("hthread:on");
+    click_text(&mut part, "Make printable");
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    part.msg("edit:2");
+    part
+}
+
+#[test]
+fn a_hole_of_another_size_says_what_its_thread_still_is() {
+    let mut part = plate_with_printable_hole_dialog();
+    let line = "The printable thread is still M10. Edit it to match.";
+    assert!(!shows(&mut part, line));
+    part.msg("hsize:m8");
+    assert!(shows(&mut part, line), "{:#?}", part.dump());
+    click_text(&mut part, "Edit printable thread");
+    assert_eq!(thread(&part), "M8 x 1.25");
+    assert!(shows(&mut part, "1 round face"));
+
+    // The step only changes when it is accepted.
+    part.msg("cancel");
+    part.msg("edit:2");
+    assert!(shows(&mut part, line));
+    click_text(&mut part, "Edit printable thread");
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    part.msg("edit:2");
+    assert!(!shows(&mut part, line));
+}
+
+#[test]
+fn a_hole_with_one_more_copy_says_so_and_its_thread_takes_it() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([9.0, 12.5, 20.0]);
+    part.msg("hsize:m10");
+    part.msg("hthread:on");
+    part.msg("accept");
+    part.msg("row:2");
+    part.msg("add:pattern");
+    part.msg("value:count=2");
+    part.msg("value:spacing=11");
+    part.msg("accept");
+    part.msg("edit:2");
+    click_text(&mut part, "Make printable");
+    assert!(shows(&mut part, "2 round faces"));
+    part.msg("accept");
+    // The pattern of the hole comes before its thread, which does not follow it.
+    part.msg("edit:3");
+    part.msg("value:count=3");
+    part.msg("accept");
+    part.msg("edit:2");
+    let line = "The printable thread leaves out a hole. Edit it to match.";
+    assert!(shows(&mut part, line), "{:#?}", part.dump());
+    click_text(&mut part, "Edit printable thread");
+    assert!(shows(&mut part, "3 round faces"), "{:#?}", part.dump());
+    part.msg("accept");
+    part.msg("edit:2");
+    assert!(!shows(&mut part, line));
+}
+
+#[test]
+fn a_suppressed_thread_is_no_thread_of_its_hole() {
+    let mut part = plate_with_printable_hole_dialog();
+    part.msg("cancel");
+    part.msg("suppress:3");
+    part.msg("edit:2");
+    assert!(shows(&mut part, "Make printable"));
+}
+
+#[test]
+fn a_shelled_hole_threads_its_bore_alone() {
+    let mut part = plate_with_threaded_hole_dialog();
+    part.msg("hextent:all");
+    part.msg("accept");
+    part.msg("add:shell");
+    part.msg("value:thickness=2");
+    part.wait(350);
+    part.click_world([5.0, 5.0, 20.0]);
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    part.msg("edit:2");
+    click_text(&mut part, "Make printable");
+    assert!(shows(&mut part, "1 round face"), "{:#?}", part.dump());
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+}
+
+#[test]
+fn undo_and_redo_step_through_make_printable() {
+    let mut part = plate_with_threaded_hole_dialog();
+    click_text(&mut part, "Make printable");
+    part.msg("accept");
+    let undone = |part: &WorkspaceHarness| part.history_names().0;
+    assert_eq!(undone(&part).as_deref(), Some("Thread 1"));
+    part.msg("undo");
+    part.msg("edit:2");
+    assert!(shows(&mut part, "Make printable"), "{:#?}", part.dump());
+    part.msg("cancel");
+    part.msg("undo");
+    assert_eq!(undone(&part).as_deref(), Some("Extrude 1"));
+    part.msg("redo");
+    part.msg("redo");
+    assert_eq!(undone(&part).as_deref(), Some("Thread 1"));
+    part.msg("edit:2");
+    assert!(shows(&mut part, "Edit printable thread"));
+}

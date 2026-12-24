@@ -159,6 +159,8 @@ pub enum DraftMessage {
     SetHoleFit(HoleFit),
     /// Gives the hole the thread of its screw, or takes it away.
     SetHoleThreaded(bool),
+    /// Accepts the threaded hole and opens the Thread step that cuts its thread.
+    MakePrintable,
     SetSweepOrientation(SweepOrientation),
     /// The sweep's Type: along the path alone, or with a guide rail.
     SetSweepGuided(bool),
@@ -360,6 +362,7 @@ impl PartWorkspace {
                 let edits = Self::tool(&cx.read()).thread_edits(*threaded);
                 self.size_hole(cx, edits);
             }
+            DraftMessage::MakePrintable => self.make_printable(cx),
             DraftMessage::Thread(edit) => self.edit_thread(cx, *edit),
             DraftMessage::SetSweepOrientation(orientation) => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {

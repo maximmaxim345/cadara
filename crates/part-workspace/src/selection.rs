@@ -2071,7 +2071,7 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
 
 /// Fits `thread` to its first face in `model`, but for what was chosen `by_hand`. A thread that becomes
 /// another kind takes the play that kind had last.
-fn fit_thread(
+pub fn fit_thread(
     model: &BuiltModel,
     thread: &mut ThreadStep,
     by_hand: ByHand,
@@ -2540,7 +2540,7 @@ impl PartWorkspace {
     }
 
     /// The model as the view shows it once built, with the overrides of its instance in place.
-    fn shown_ready(&self, cx: &ViewCx<'_>) -> Option<model_cache::Shown> {
+    pub(crate) fn shown_ready(&self, cx: &ViewCx<'_>) -> Option<model_cache::Shown> {
         Self::placed(cx).map_or_else(
             || self.cache.shown_ready(cx.view, cx.data),
             |placed| self.cache.placed_ready(cx.view, cx.data, placed),

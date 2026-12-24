@@ -77,6 +77,7 @@ impl PartWorkspace {
                     .then_some(|on| Message::Draft(DraftMessage::SetHoleThreaded(on))),
             ),
         ]
+        .extend(self.printable_rows(cx, operation, hole))
         .spacing(3)
         .into()
     }
