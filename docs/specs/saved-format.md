@@ -1431,6 +1431,9 @@ nothing of them reaches the log:
 - `join.state` lies with a guest: the service the session was joined over
   (`null` on the local network), the pass that brings it back and, once it
   doesn't come back any more, why.
+- On Unix only the account of the user can read the two (0600). On Windows
+  they have the rights of the projects root, which lies in the user's own
+  folder unless moved.
 - Both are written whole at once, before what they say counts: nobody gets a
   pass the host could forget. One that doesn't read is reported and kept as
   it is. The project opens without its session, as `Edit` or as whatever

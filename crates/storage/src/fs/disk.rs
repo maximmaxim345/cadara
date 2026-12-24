@@ -22,6 +22,19 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     through_temp(path, bytes, |temp| std::fs::rename(temp, path))
 }
 
+/// Creates the temp file for `path`, which only this account may read when it holds secrets.
+fn create_temp(temp: &Path, path: &Path) -> io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if crate::layout::is_secret(path) {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    options.open(temp)
+}
+
 /// Writes `bytes` to a hidden temp file beside `path` and has `place` put it there.
 fn through_temp(
     path: &Path,
@@ -40,7 +53,7 @@ fn through_temp(
         WRITES.fetch_add(1, Ordering::Relaxed)
     ));
     let temp = path.with_file_name(temp_name);
-    let written = std::fs::File::create(&temp).and_then(|mut file| {
+    let written = create_temp(&temp, path).and_then(|mut file| {
         file.write_all(bytes)?;
         file.sync_all()?;
         place(&temp)

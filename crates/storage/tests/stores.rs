@@ -142,3 +142,26 @@ fn files_folders_and_blobs_behave_alike() {
         assert!(store.poll_writes().is_none());
     });
 }
+
+#[test]
+#[cfg(unix)]
+fn only_this_account_reads_a_file_with_secrets() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("cadara-stores-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let host = storage::layout::host_state_path(&root);
+    DiskStore.create_file(&host, b"first", None).unwrap();
+    assert_eq!(mode(&host), 0o600);
+    let first = Some(Revision::of(b"first"));
+    assert!(DiskStore
+        .write_guarded(&host, b"second", first, None)
+        .unwrap());
+    assert_eq!(mode(&host), 0o600);
+    let join = storage::layout::join_state_path(&root);
+    // One an earlier build wrote for everybody.
+    std::fs::write(&join, b"old").unwrap();
+    DiskStore.write_atomic(&join, b"new").unwrap();
+    assert_eq!(mode(&join), 0o600);
+    std::fs::remove_dir_all(&root).unwrap();
+}

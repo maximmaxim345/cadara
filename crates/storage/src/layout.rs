@@ -30,6 +30,15 @@ pub const HOST_STATE: &str = "host.state";
 /// project is from. It is in no export and no copy of the project.
 pub const JOIN_STATE: &str = "join.state";
 
+/// Whether the file at `path` holds secrets, so other accounts of the computer may not read it.
+#[must_use]
+pub fn is_secret(path: &Path) -> bool {
+    let name = path.file_name();
+    [HOST_STATE, JOIN_STATE]
+        .iter()
+        .any(|secret| name == Some(secret.as_ref()))
+}
+
 /// Name of the folder inside a project folder holding its logs from before each upgrade.
 pub const BACKUPS: &str = "backups";
 
