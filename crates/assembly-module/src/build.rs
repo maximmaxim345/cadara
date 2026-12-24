@@ -1417,9 +1417,11 @@ impl BuildState {
         let Some(places) = places else {
             if held {
                 // Its own limits alone keep it from holding.
-                self.open.push((self.joint_errors.len(), closing));
-                self.joint_errors
-                    .push((joint.id, JointError::Conflict(String::new())));
+                let why = known.unwrap_or_else(|| {
+                    self.open.push((self.joint_errors.len(), closing));
+                    JointError::Conflict(String::new())
+                });
+                self.joint_errors.push((joint.id, why));
                 return;
             }
             let why = self.moves_followed(groups).or(known).unwrap_or_else(|| {
