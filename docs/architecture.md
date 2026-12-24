@@ -49,6 +49,7 @@ the browser.
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `materials` | The material library of a project, a data without a document at a fixed id, the built in materials, the material of each body of a built model and the draft of a Material dialog, without a UI |
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
+| `drawing-module` | Drawing data: sheets and their views. Nothing registers or opens it yet |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -185,6 +186,8 @@ flowchart TD
     materials --> module
     materials --> modeling-module
     assembly-module --> sketch-solver
+    drawing-module --> project
+    drawing-module --> module
     modeling-module --> project
     modeling-module --> render-setup
     modeling-module --> module
@@ -658,7 +661,10 @@ other's text along (`docs/specs/saved-format.md` section 17). `modules::registry
 setup modules with their field writes, and the app, its web worker and the
 tests that need them call it. The
 module crates' own tests register what they use, and `model-cache` takes
-the registry from its caller. What each keeps where:
+the registry from its caller. A third, `DrawingModule`
+(`crates/drawing-module/src/lib.rs`, `docs/specs/drawings.md`), is not
+registered yet, so no project the app opens holds its data. What the two
+registered ones keep where:
 
 - `PersistentData`: the steps, body names and materials, parameters and units of a part
   (`persistent_data.rs`), the instances, joints and inline parts of an
