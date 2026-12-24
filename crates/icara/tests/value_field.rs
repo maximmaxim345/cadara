@@ -45,3 +45,35 @@ fn a_box_starts_after_its_label_on_a_line_too_narrow_for_both() {
         boxed.x + boxed.width
     );
 }
+
+#[test]
+fn a_long_note_beside_the_box_wraps_before_it_reaches_the_label() {
+    let renderer = renderer();
+    let note = "In Plate: 0.315 in. Stored as 12 in, as older steps take a length here.";
+    let mut field: Element<'_, ()> = icara::value_field("thick", "12", "in")
+        .on_input(|_| ())
+        .note(Some(note))
+        .into();
+    let mut tree = Tree::new(&field);
+    let limits = layout::Limits::new(Size::ZERO, Size::new(290.0, 1000.0));
+    let node = field.as_widget_mut().layout(&mut tree, &renderer, &limits);
+    let line = line(&node).expect("a value field lays out a line");
+    let label = icara::text_width("thick", icara::theme::TEXT_SMALL);
+    let [_, note, boxed] = line.children() else {
+        panic!("a line has a label, a note and a box");
+    };
+    let (note, boxed) = (note.bounds(), boxed.bounds());
+    assert!(
+        note.x >= label,
+        "note at {} over a label {label} wide",
+        note.x
+    );
+    assert!(
+        note.x + note.width <= boxed.x,
+        "the note ends before the box"
+    );
+    assert!(
+        note.y + note.height <= line.bounds().height,
+        "the line is as tall as its note"
+    );
+}
