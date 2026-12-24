@@ -26,6 +26,36 @@ pub struct Occurrence {
     pub shown: bool,
 }
 
+/// A part a model places, itself or through the assemblies it places.
+#[derive(Debug, Clone)]
+pub struct Leaf<'a> {
+    /// The occurrences from the one the model places down to the one placing the part.
+    pub path: Vec<&'a Occurrence>,
+    /// From the part's frame to the model's.
+    pub placement: Isometry3<f64>,
+    /// Whether every occurrence of the path is shown.
+    pub shown: bool,
+}
+
+impl<'a> Leaf<'a> {
+    /// The occurrence placing the part in the innermost assembly.
+    ///
+    /// # Panics
+    /// Panics when the path is empty, which [`Occurrence::leaves`] never gives.
+    #[must_use]
+    pub fn occurrence(&self) -> &'a Occurrence {
+        self.path
+            .last()
+            .expect("a leaf has the occurrence placing it")
+    }
+
+    /// The ids of the instances from the model down to the part.
+    #[must_use]
+    pub fn ids(&self) -> Vec<Uuid> {
+        self.path.iter().map(|occurrence| occurrence.id).collect()
+    }
+}
+
 /// Rotations about the X, Y and Z axes through the origin, then the translation.
 #[must_use]
 pub fn isometry(placement: &Placement) -> Isometry3<f64> {
@@ -80,6 +110,26 @@ pub fn joined_names(placed: &[NameRegistry]) -> NameRegistry {
 }
 
 impl Occurrence {
+    /// The parts it places, itself when its source is one, hidden ones included, each assembly's
+    /// in the order it places them.
+    #[must_use]
+    pub fn leaves(&self) -> Vec<Leaf<'_>> {
+        if self.source.occurrences.is_empty() {
+            return vec![Leaf {
+                path: vec![self],
+                placement: self.placement,
+                shown: self.shown,
+            }];
+        }
+        let mut leaves = self.source.leaves();
+        for leaf in &mut leaves {
+            leaf.path.insert(0, self);
+            leaf.placement = self.placement * leaf.placement;
+            leaf.shown &= self.shown;
+        }
+        leaves
+    }
+
     /// The frame at `at` on the source model, placed. `on` is the face an
     /// edge, vertex or circle snap was picked from, and `normal` the normal its planar faces read.
     ///

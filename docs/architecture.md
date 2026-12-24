@@ -174,7 +174,6 @@ flowchart TD
     materials --> project
     materials --> module
     materials --> modeling-module
-    materials --> occara
     modeling-module --> project
     modeling-module --> render-setup
     modeling-module --> module
@@ -672,9 +671,12 @@ which the walk records for every new body (`Origins::came_from`,
 the built model. A Delete clears the material from every Part in the same
 change (`plan_clear_material`). `materials::of_bodies` and `of_solids`
 (`crates/materials/src/bodies.rs`) resolve the bodies of a built model
-against the library, in the order its mesh or its shape holds them, an
-assembly's through the part each `Occurrence` names (`data`). The view and
-the thumbnails draw with them. No build and no mesh reads a material, so a
+against the library, in the order its mesh or its shape holds them. An
+assembly numbers its bodies part by part at every depth
+(`BuiltModel::leaves`, `crates/modeling-module/src/occurrence.rs`), hidden
+ones included, so showing or hiding a part renumbers no body, and each
+part resolves through the data its `Occurrence` names. The view and the
+thumbnails draw with them. No build and no mesh reads a material, so a
 change of one walks and meshes nothing. The Material dialog
 (`crates/part-workspace/src/material_dialog.rs`, drawn by
 `material_view.rs`) holds what it changed as a `materials::MaterialDraft`

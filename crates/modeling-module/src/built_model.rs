@@ -1,4 +1,4 @@
-use crate::occurrence::Occurrence;
+use crate::occurrence::{Leaf, Occurrence};
 use crate::operation::coil::Coil;
 use crate::operation::draft::DraftFaces;
 use crate::operation::extrude::RegionSelection;
@@ -20,6 +20,7 @@ use occara::shape::{Edge, Shape, Vertex};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::any::Any;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use uuid::Uuid;
 
@@ -305,6 +306,56 @@ impl BuiltModel {
     #[must_use]
     pub fn shape_bodies(&self) -> &[crate::body::Body] {
         self.unpreviewed_bodies.as_deref().unwrap_or(&self.bodies)
+    }
+
+    /// The parts an assembly places at any depth, hidden ones included, see [`Occurrence::leaves`].
+    #[must_use]
+    pub fn leaves(&self) -> Vec<Leaf<'_>> {
+        self.occurrences
+            .iter()
+            .flat_map(Occurrence::leaves)
+            .collect()
+    }
+
+    /// How many bodies its mesh and materials number: those of [`Self::shape_bodies`], or those
+    /// of each of [`Self::leaves`] one part after another, so hiding one renumbers none.
+    #[must_use]
+    pub fn body_count(&self) -> usize {
+        if self.occurrences.is_empty() {
+            return self.shape_bodies().len();
+        }
+        let placed = self.occurrences.iter();
+        placed.map(|placed| placed.source.body_count()).sum()
+    }
+
+    /// The number of the body each solid of `shape` is, counted as [`Self::body_count`] does,
+    /// `None` for a solid that is no body.
+    #[must_use]
+    pub fn solid_bodies(&self) -> Vec<Option<usize>> {
+        if self.occurrences.is_empty() {
+            let numbers: HashMap<u64, usize> = self
+                .shape_bodies()
+                .iter()
+                .enumerate()
+                .map(|(number, body)| (body.shape.identity_hash(), number))
+                .collect();
+            let solids = self.shape.solids();
+            return solids
+                .iter()
+                .map(|solid| numbers.get(&solid.identity_hash()).copied())
+                .collect();
+        }
+        let mut solids = Vec::new();
+        let mut first = 0;
+        for placed in &self.occurrences {
+            // The shape holds what it shows one after another, moving a shape keeps its solids.
+            if placed.shown {
+                let bodies = placed.source.solid_bodies();
+                solids.extend(bodies.into_iter().map(|body| Some(first + body?)));
+            }
+            first += placed.source.body_count();
+        }
+        solids
     }
 
     /// The body with identity `id`, also after a reorder changed its id but kept its index.

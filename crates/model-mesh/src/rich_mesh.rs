@@ -600,34 +600,32 @@ pub(crate) fn placed_mesh(
 /// The body id of faces outside every solid.
 pub const LOOSE_FACE: u32 = u32::MAX;
 
-/// The solids a mesh of `built` tells apart: its bodies, hidden ones included, else the solids it places.
-fn solids(built: &BuiltModel) -> Vec<Shape> {
+/// The solids a mesh of `built` tells apart, each with the number of its body: a part's bodies,
+/// hidden ones included, else the solids it places.
+fn numbered_solids(built: &BuiltModel) -> Vec<(Shape, u32)> {
     if built.occurrences.is_empty() {
-        built
-            .shape_bodies()
-            .iter()
-            .map(|body| body.shape.clone())
-            .collect()
-    } else {
-        built.shape.solids()
+        let bodies = built.shape_bodies().iter().enumerate();
+        return bodies
+            .map(|(number, body)| (body.shape.clone(), body_id(number)))
+            .collect();
     }
+    let solids = built.shape.solids().into_iter();
+    solids
+        .zip(built.solid_bodies())
+        .filter_map(|(solid, body)| Some((solid, body_id(body?))))
+        .collect()
 }
 
-/// How many body ids a mesh of `built` counts: its bodies, hidden ones included, else the solids it places.
+/// How many body ids a mesh of `built` counts, see [`BuiltModel::body_count`].
 #[must_use]
 pub fn body_count(built: &BuiltModel) -> u32 {
-    body_id(if built.occurrences.is_empty() {
-        built.shape_bodies().len()
-    } else {
-        built.shape.solids().len()
-    })
+    body_id(built.body_count())
 }
 
-/// The index among [`solids`] of the solid holding each node, [`LOOSE_FACE`] outside every solid.
+/// The number of the body holding each node, [`LOOSE_FACE`] outside every body.
 fn node_bodies(built: &BuiltModel, spans: &[FaceSpan], indices: &[u32], nodes: usize) -> Vec<u32> {
     let mut body_of = std::collections::HashMap::new();
-    for (index, solid) in solids(built).iter().enumerate() {
-        let body = body_id(index);
+    for (solid, body) in numbered_solids(built) {
         for face in solid.faces() {
             body_of
                 .entry(Shape::from_face(&face).identity_hash())
@@ -667,7 +665,7 @@ pub struct SourceMesh {
     id: uuid::Uuid,
     nodes: Vec<Exact>,
     normals: Vec<glam::Vec3>,
-    /// The body of each node, its index among the model's solids or [`LOOSE_FACE`].
+    /// The body of each node, numbered as [`BuiltModel::body_count`] counts, or [`LOOSE_FACE`].
     bodies: Vec<u32>,
     indices: Vec<u32>,
     /// Each face without its snap, which its anchor gives where the face is placed.
@@ -715,7 +713,7 @@ impl SourceMesh {
         &self.indices
     }
 
-    /// The body of each node, its index among the model's solids, or [`LOOSE_FACE`].
+    /// The body of each node, numbered as [`BuiltModel::body_count`] counts, or [`LOOSE_FACE`].
     #[must_use]
     pub fn bodies(&self) -> &[u32] {
         &self.bodies
