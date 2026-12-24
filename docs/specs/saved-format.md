@@ -142,6 +142,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     older args and drafts read unchanged, but an older build drops such a
     source from its pattern when it replays the change. No older build
     stored one: each refused projected edges as sources.
+  - 9 of the Part module: the Rib step and its names. An assembly joint
+    can hold a rib's name too, but the project then holds the part's log,
+    so an older build refuses it by its version of the Part module.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -619,10 +622,12 @@ message:
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
   (`settled-angle`), sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`) and four assemblies whose
+  a parameter, a circle and a slot (`sketch-offset`), four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
-  that can't hold (`joint-conflict`), all in
+  that can't hold (`joint-conflict`), and ribs along a line, along two joined
+  lines and on one side of the sketch's plane with a thickness from a
+  parameter (`rib`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

@@ -39,6 +39,8 @@ impl ModelingOperation {
             Self::Loft(loft) => loft_sketches(loft),
             Self::Hole(hole) => hole.points.iter().map(|p| p.sketch).collect(),
             Self::Coil(coil) => coil_sketch(coil).into_iter().collect(),
+            // A cleared curve keeps its sketch in view to pick another one.
+            Self::Rib(rib) if !rib.curve.sketch.is_nil() => vec![rib.curve.sketch],
             _ => vec![],
         }
     }
@@ -143,8 +145,7 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
-            Self::Sweep(sweep) => refs.steps.extend(sweep_sketches(sweep)),
-            Self::Loft(loft) => refs.steps.extend(loft_sketches(loft)),
+            Self::Sweep(_) | Self::Loft(_) | Self::Rib(_) => refs.steps = self.consumed_sketches(),
             Self::Pattern(pattern) => {
                 match pattern.source() {
                     PatternSource::Features(steps) => refs.steps.extend(steps),
@@ -320,8 +321,12 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
-            Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {
-            }
+            Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::Import(_)
+            | Self::Move(_)
+            | Self::Combine(_)
+            | Self::Rib(_) => {}
         }
         refs
     }
@@ -330,7 +335,7 @@ impl ModelingOperation {
     fn acts_on_body(&self) -> bool {
         match self {
             Self::Fillet(fillet) => matches!(fillet.target, FilletTarget::WholeBody),
-            Self::Shell(_) | Self::Hole(_) => true,
+            Self::Shell(_) | Self::Hole(_) | Self::Rib(_) => true,
             _ => self.material_mode() == Some(ExtrudeMode::Subtract),
         }
     }

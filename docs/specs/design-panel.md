@@ -121,7 +121,7 @@ No outline, no rounded box, no pill around rows.
 - Rolled-back rows keep the eye but it is `DISABLED_INK` and inert.
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections, Coil
-  profile), like in
+  profile, Rib curve), like in
   Fusion. Its eye shows it again and that choice sticks, also when another
   step uses it later. Hiding it again returns it to that default.
 - A step dialog shows the sketches it reads while it is open without

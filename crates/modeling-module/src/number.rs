@@ -180,7 +180,7 @@ impl Number {
             },
             ModelingOperation::Fillet(_) => &[Self::Radius],
             ModelingOperation::Chamfer(_) => &[Self::Distance],
-            ModelingOperation::Shell(_) => &[Self::Thickness],
+            ModelingOperation::Shell(_) | ModelingOperation::Rib(_) => &[Self::Thickness],
             ModelingOperation::Hole(h) => Self::of_hole(h),
             ModelingOperation::Revolve(Revolve {
                 extent: RevolveExtent::TwoSides { .. },
@@ -249,6 +249,7 @@ impl Number {
             (Self::Radius, ModelingOperation::Fillet(f)) => Some(f.radius),
             (Self::Distance, ModelingOperation::Chamfer(c)) => Some(c.distance),
             (Self::Thickness, ModelingOperation::Shell(s)) => Some(s.thickness.abs()),
+            (Self::Thickness, ModelingOperation::Rib(r)) => Some(r.thickness),
             (_, ModelingOperation::Hole(h)) => self.get_hole(h),
             (Self::Angle, ModelingOperation::Revolve(r)) => Some(r.angle.to_degrees()),
             (
@@ -319,6 +320,7 @@ impl Number {
             (Self::Radius, ModelingOperation::Fillet(f)) => f.radius = value,
             (Self::Distance, ModelingOperation::Chamfer(c)) => c.distance = value,
             // The field shows the wall size, the sign keeps the direction.
+            (Self::Thickness, ModelingOperation::Rib(r)) => r.thickness = value,
             (Self::Thickness, ModelingOperation::Shell(s)) => {
                 s.thickness = value.copysign(s.thickness);
             }

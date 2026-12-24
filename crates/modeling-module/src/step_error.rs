@@ -73,6 +73,8 @@ pub enum WalkError {
     Coil(#[from] CoilError),
     #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
+    #[error(transparent)]
+    Rib(#[from] RibError),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
     InputFailed {
@@ -345,6 +347,8 @@ pub enum ProfileError {
     NoBody(ProfileFeature),
     #[error("This cut would remove the whole body. Make it smaller, or delete the body instead.")]
     RemovesBody,
+    #[error("The sketch or a curve of the rib was deleted. Pick the curve again.")]
+    MissingRibCurve,
 }
 
 /// A length the user can type, held in whole nanometres and shown rounded to two significant digits.
@@ -670,4 +674,41 @@ pub enum CombineError {
         "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
     )]
     NoCommonPart,
+}
+
+/// Why a rib could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum RibError {
+    #[error("The curves don't join end to end. Pick curves that form one chain without branches.")]
+    Gap,
+    #[error("The curve is closed. Pick an open curve, or extrude the closed shape.")]
+    Closed,
+    #[error("The curve crosses itself. Pick curves that don't cross.")]
+    MeetsItself,
+    #[error(
+        "An end of the curve runs on across the curve itself, in front of the body or behind it. Point both ends at each other, or turn them clear of the curve."
+    )]
+    EndMeetsCurve,
+    #[error(
+        "The ends of the curve cross before they reach the body. Turn them apart, or draw them up to the body."
+    )]
+    EndsCross,
+    #[error("Rib needs a body to grow to. Make a body first.")]
+    NoBody,
+    #[error("The body doesn't close the rib on this side of the curve. Press Flip to grow it the other way.")]
+    OtherSide,
+    #[error(
+        "An end of the curve runs past the body. Turn it toward the body, or draw it up to the body."
+    )]
+    EndPastBody,
+    #[error("The body doesn't close the rib on either side of the curve. Move the curve so the body lies all along one side of it.")]
+    Open,
+    #[error("The rib is thicker than the body it grows to. Enter a smaller thickness, or change its side.")]
+    TooThick,
+    #[error("The curve lies in the body, so the rib adds nothing. Draw it beside the body.")]
+    InsideBody,
+    #[error(
+        "The rib could not be combined with the body. Try a slightly different thickness or curve."
+    )]
+    Kernel,
 }

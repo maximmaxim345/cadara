@@ -22,6 +22,7 @@ use modeling_module::operation::{
     hole::{Hole, HoleKind, HoleTip},
     pattern::PatternSource,
     revolve::RevolveExtent,
+    rib::{Rib, RibSide},
     sweep::SweepOrientation,
     ModelingOperation,
 };
@@ -338,6 +339,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
+            modeling_module::operation::ModelingOperation::Rib(_) => "Rib",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -469,6 +471,11 @@ impl PartWorkspace {
             }
             ModelingOperation::Shell(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::Rib(rib) => {
+                panel = panel.push(self.pick_field(cx, PickField::Curve, &step.operation));
+                panel = panel.push(rib_rows(rib));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Revolve(revolve) => {
@@ -1068,6 +1075,7 @@ impl PartWorkspace {
             {
                 Some(PickField::Profiles)
             }
+            ModelingOperation::Rib(r) if r.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
                 DatumKind::Midway { second: None } => Some(PickField::SecondPlane),
@@ -1133,6 +1141,35 @@ fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message
             seg("Chamfer", StepKind::Chamfer, !fillet, convertible),
         ],
     )
+}
+
+/// The Direction and Side rows of the rib dialog.
+fn rib_rows<'a>(rib: &Rib) -> iced::Element<'a, Message> {
+    use iced::widget::{column, row};
+    let side = |label, side| {
+        icara::segment_button(
+            label,
+            rib.side == side,
+            Some(Message::Draft(DraftMessage::SetRibSide(side))),
+        )
+    };
+    column![
+        caption(
+            "Direction",
+            // Never lit, since the rib starts on whichever side the body lies nearer on.
+            icara::segment_button("Flip", false, Some(Message::Draft(DraftMessage::FlipRib))),
+        ),
+        caption(
+            "Side",
+            row![
+                side("Both sides", RibSide::Both),
+                side("One side", RibSide::One),
+                side("Other side", RibSide::Other),
+            ],
+        ),
+    ]
+    .spacing(3)
+    .into()
 }
 
 /// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face.

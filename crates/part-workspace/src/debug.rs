@@ -17,6 +17,7 @@ use modeling_module::operation::{
     coil::CoilSection,
     extrude::ExtrudeMode,
     pattern::WorldAxis,
+    rib::RibSide,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
     ModelingOperation,
@@ -867,6 +868,7 @@ impl PartWorkspace {
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
+                "rib" => StepKind::Rib,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -941,6 +943,18 @@ impl PartWorkspace {
             {
                 Message::Draft(DraftMessage::FlipHole)
             }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Rib(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipRib)
+            }
+            "ribside" => Message::Draft(DraftMessage::SetRibSide(match arg {
+                "both" => RibSide::Both,
+                "one" => RibSide::One,
+                "other" => RibSide::Other,
+                _ => return None,
+            })),
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
                 "simple" => HoleType::Simple,
                 "counterbore" => HoleType::Counterbore,
@@ -1167,6 +1181,7 @@ impl PartWorkspace {
                     "body" => PickField::MoveBody,
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
+                    "curve" => PickField::Curve,
                     _ => return None,
                 };
                 if head == "field" {

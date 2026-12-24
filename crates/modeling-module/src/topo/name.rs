@@ -142,6 +142,12 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
+    /// Free face of a rib along one curve of its chain.
+    RibEdge { entity: Uuid },
+    /// Free face of a rib where its chain's start or end runs on to the body.
+    RibEnd { side: CapSide },
+    /// Flat side of a rib at the lower or upper end of its thickness along the sketch's normal.
+    RibFlank { side: CapSide },
 }
 
 /// The sections of a drilled hole its face names tell apart.

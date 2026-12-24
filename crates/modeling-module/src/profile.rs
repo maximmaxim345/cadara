@@ -738,6 +738,36 @@ pub(crate) fn chain_crosses_itself(sketch: &Sketch) -> bool {
     })
 }
 
+/// Whether the `curves` of `sketch` and the straight `tails` joined to them meet anywhere but where they join.
+#[must_use]
+pub(crate) fn path_meets_itself(
+    sketch: &Sketch,
+    curves: &[Uuid],
+    tails: &[(Point2D, Point2D)],
+) -> bool {
+    /// Well above how far a tangent solved to the solver's tolerance crosses its circle from the joint.
+    const JOINT: f64 = 1e-4;
+    let geoms: Vec<EntityGeom> = curves
+        .iter()
+        .filter_map(|id| entity_geom(sketch, &sketch.entity(*id)?))
+        .chain(tails.iter().map(|&(a, b)| EntityGeom::Line { a, b }))
+        .collect();
+    let near_joint = |p: Point2D, a: &EntityGeom, b: &EntityGeom| {
+        a.ends().iter().any(|(end, _)| {
+            end.distance(p) < JOINT && b.ends().iter().any(|(e, _)| e.distance(*end) < 1e-6)
+        })
+    };
+    geoms.iter().enumerate().any(|(i, a)| {
+        geoms[i + 1..].iter().any(|b| {
+            intersections(a, b).into_iter().any(|p| {
+                a.param_of(p, POINT_TOLERANCE).is_some()
+                    && b.param_of(p, POINT_TOLERANCE).is_some()
+                    && !near_joint(p, a, b)
+            })
+        })
+    })
+}
+
 /// Whether two curves meet anywhere but at an end they share.
 fn meet_apart(a: &EntityGeom, b: &EntityGeom) -> bool {
     let shared = |p: Point2D| {

@@ -234,6 +234,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a
   press elsewhere or Esc ends it).
+- Selected sketch curves seed the Curve field of Rib with the chain of the
+  last one (`rib.md`).
 - With nothing selected Extrude, Revolve and Sweep start on the newest
   sketch and take its region when it has only one and no step uses the
   sketch yet. While the tree is rolled back only the steps above the
