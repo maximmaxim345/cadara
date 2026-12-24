@@ -52,6 +52,7 @@ fn axis(reference: AxisRef) -> Axis {
     Axis {
         reference,
         flip: false,
+        oriented: true,
     }
 }
 

@@ -86,6 +86,7 @@ fn ring(radii: &[f64]) -> BuiltModel {
     let around = circle_sketch(SketchPlane::World(Plane::XY), CENTERLINE, origin, RING);
     add(&mut pd, CENTERLINE, ModelingOperation::Sketch(around));
     let loft = Loft {
+        owns_faces: false,
         sections: (1..)
             .take(radii.len())
             .map(|id: u128| Uuid::from_u128(100 + id))

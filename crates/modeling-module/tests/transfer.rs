@@ -43,10 +43,12 @@ fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![Occurrence {
             id: Uuid::new_v4(),
+            data: project::DataId::from_uuid(Uuid::nil()),
             source: Arc::clone(&sent),
             placement: Isometry3::identity(),
             grounded: false,
             shown: true,
+            copy: None,
         }],
         ..(*sent).clone()
     });
@@ -198,10 +200,12 @@ fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
     let held = two_cubes();
     let place = |x: f64, shown: bool| Occurrence {
         id: Uuid::new_v4(),
+        data: project::DataId::from_uuid(Uuid::nil()),
         source: Arc::clone(&source),
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown,
+        copy: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0.0, true), place(10.0, true), place(50.0, false)],
