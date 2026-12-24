@@ -4,7 +4,7 @@ use crate::candidates::{Candidate, Exact};
 use crate::cut::Piece;
 use crate::math::{atan2, sin_cos};
 use crate::vector::{dot2, length2, lerp2, sub2, V2};
-use crate::{Curve2, LineKind, Source, ViewLine};
+use crate::{Curve2, Item, LineKind, Source, ViewLine};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
@@ -232,7 +232,7 @@ fn together([a, wide]: [f64; 2], [b, broad]: [f64; 2]) -> Option<[f64; 2]> {
 
 /// The points of the polyline `other` that go on after the last of `points`, when one of its ends lies
 /// next to it and it leaves from there without a corner. The two can overlap a little, so its
-/// points before the last of `points` are left out, since the line would go back to them.
+/// points next to the last of `points` but before it are left out, since the line would go back to them.
 fn going_on(points: &[V2], other: &ViewLine) -> Option<Vec<V2>> {
     let Curve2::Polyline(other) = &other.curve else {
         return None;
@@ -243,7 +243,11 @@ fn going_on(points: &[V2], other: &ViewLine) -> Option<Vec<V2>> {
         let away = sub2(next, at);
         length2(sub2(at, end)) < CLOSE && dot2(into, away) > 0.8 * length2(into) * length2(away)
     };
-    let behind = |p: &V2| dot2(into, sub2(*p, end)) <= 0.0;
+    // Farther away the line has turned, and its points show where.
+    let behind = |p: &V2| {
+        let from = sub2(*p, end);
+        length2(from) < 2.0 * CLOSE && dot2(into, from) <= 0.0
+    };
     let last = other.len() - 1;
     let rest: Vec<V2> = if goes_on(other[0], other[1]) {
         other[1..].iter().copied().skip_while(behind).collect()
@@ -254,4 +258,29 @@ fn going_on(points: &[V2], other: &ViewLine) -> Option<Vec<V2>> {
         return None;
     };
     (!rest.is_empty()).then_some(rest)
+}
+
+/// The polylines that `parts` of one line make when they are added in turn, for tests of how they join.
+#[must_use]
+pub fn joined(parts: Vec<Vec<V2>>) -> Vec<Vec<V2>> {
+    let mut lines = Lines::default();
+    for part in parts {
+        lines.add_polyline(ViewLine {
+            curve: Curve2::Polyline(part),
+            kind: LineKind::Outline,
+            hidden: false,
+            from: Source {
+                solid: 0,
+                item: Item::Face(0),
+            },
+        });
+    }
+    lines
+        .finish()
+        .into_iter()
+        .filter_map(|line| match line.curve {
+            Curve2::Polyline(points) => Some(points),
+            _ => None,
+        })
+        .collect()
 }
