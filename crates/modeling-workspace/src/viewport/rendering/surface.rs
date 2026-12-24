@@ -20,12 +20,12 @@ use iced::wgpu;
 ///   the veil of sketch mode draw the same triangles again, and shown ghosts and reference
 ///   images draw triangles that may lie on the surface, all with `LessEqual` and a constant
 ///   depth bias of -2, two of the smallest steps `Depth32Float` resolves at that depth
-///   (together 2^-23 for depths from 0.5 to 1). Lines on faces move toward the eye by
-///   `LINE_DEPTH_OFFSET`, 2.384e-7 of their depth, and strokes such as the model's edges by the
-///   depth of 3 pixels at their distance. A surface nearer than the rasterizer's depth of the
-///   same triangles by more than that hides tints and lines in speckles. The rasterizer meets
-///   it by writing exactly that depth, through the same positions with an `@invariant` clip
-///   position.
+///   (together 2^-23 for depths from 0.5 to 1). Lines on faces move toward the eye by the depth
+///   of 3 physical pixels at their distance, and strokes such as the model's edges by that of 3
+///   logical pixels. The grid moves away from it by `LINE_DEPTH_OFFSET`, 2.384e-7 of its depth.
+///   A surface nearer than the rasterizer's depth of the same triangles by more than that hides
+///   tints and lines in speckles. The rasterizer meets it by writing exactly that depth, through
+///   the same positions with an `@invariant` clip position.
 ///
 /// Each renderer prepares its resources in an update of its own, which `RenderPipeline` calls
 /// by name while the primitive updates. Work needing a separate queue submission, such as

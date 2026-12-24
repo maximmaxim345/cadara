@@ -1,5 +1,5 @@
-//! Lines wider than the one physical pixel line topologies rasterize at,
-//! expanded to screen-space quads in the vertex shader.
+//! Lines some logical pixels wide, expanded to screen-space quads in the vertex shader. Lines one
+//! physical pixel wide draw in `overlay.wgsl`.
 
 use crate::viewport::camera::Projection;
 use iced::wgpu::{self, util::DeviceExt};

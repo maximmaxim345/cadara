@@ -1,5 +1,5 @@
 use super::colors::{HALO_COLOR, MANIPULATOR_ACTIVE_COLOR, VALUE_HANDLE_COLOR};
-use super::manipulator_mesh::HandleTriangles;
+use super::soft_shapes::SoftShapes;
 use super::ColorVertex;
 use crate::viewport::pattern_handles;
 use crate::viewport::value_handle::{HandleShape, ValueHandle, KNOB_PX};
@@ -67,30 +67,40 @@ fn handle_triangles(
     let scale = if state.inbox.touch_density { 1.5 } else { 1.0 };
     let unit = camera.world_per_pixel_at(at, bounds.height) * scale;
     let width = if highlighted { 5.0 } else { 3.0 } * unit;
-    let mut shapes = HandleTriangles::new(camera.front());
+    let mut shapes = SoftShapes::new(camera.front(), unit / scale);
     for (grow, color) in [(HALO_PX * unit, HALO_COLOR), (0.0, color)] {
         match handle.shape {
             HandleShape::Arrow { .. } => {
-                shapes.strip(
-                    &reach_back(&line[..2], grow),
-                    2.0f32.mul_add(grow, width),
-                    color,
-                );
-                if let [_, base, tip] = line.as_slice() {
-                    let (base, tip) = widen_head(*base, *tip, grow);
-                    shapes.arrowhead(base, tip, 5.0f32.mul_add(unit, 2.0 * grow), color);
+                if let &[start, base, tip] = line.as_slice() {
+                    shapes.arrow(
+                        [reach_back(start, base, grow), base],
+                        2.0f32.mul_add(grow, width),
+                        widen_head(base, tip, grow),
+                        5.0f32.mul_add(unit, 2.0 * grow),
+                        color,
+                    );
                 }
             }
             HandleShape::Arc { .. } => {
                 shapes.strip(&line, 0.6f32.mul_add(width, 2.0 * grow), color);
                 let knob = KNOB_PX.mul_add(unit, grow);
-                shapes.square(at, camera.right() * knob, camera.up() * knob, color);
+                shapes.rectangle(
+                    at,
+                    camera.right() * knob,
+                    camera.up() * knob,
+                    [true; 2],
+                    color,
+                );
             }
             HandleShape::Knob { .. } | HandleShape::Steps { .. } => {
-                shapes.strip(&line[..2], 0.6f32.mul_add(width, 2.0 * grow), color);
-                if let [_, base, tip] = line.as_slice() {
-                    let (base, tip) = widen_head(*base, *tip, grow);
-                    shapes.arrowhead(base, tip, 4.0f32.mul_add(unit, 2.0 * grow), color);
+                if let &[start, base, tip] = line.as_slice() {
+                    shapes.arrow(
+                        [start, base],
+                        0.6f32.mul_add(width, 2.0 * grow),
+                        widen_head(base, tip, grow),
+                        4.0f32.mul_add(unit, 2.0 * grow),
+                        color,
+                    );
                 }
                 shapes.disc(at, KNOB_PX.mul_add(unit, grow), color);
             }
@@ -99,17 +109,13 @@ fn handle_triangles(
     shapes.triangles
 }
 
-/// `line` reaching `grow` further back at its start, so a halo wraps its end.
-fn reach_back(line: &[Vec3], grow: f32) -> Vec<Vec3> {
-    let mut line = line.to_vec();
-    if let [start, next, ..] = line.as_mut_slice() {
-        *start -= (*next - *start).normalize_or_zero() * grow;
-    }
-    line
+/// `start` moved `grow` further away from `next`, so a halo wraps the end there.
+fn reach_back(start: Vec3, next: Vec3, grow: f32) -> Vec3 {
+    start - (next - start).normalize_or_zero() * grow
 }
 
 /// The base and tip of an arrowhead grown by `grow` all round, for its halo.
-fn widen_head(base: Vec3, tip: Vec3, grow: f32) -> (Vec3, Vec3) {
+fn widen_head(base: Vec3, tip: Vec3, grow: f32) -> [Vec3; 2] {
     let along = (tip - base).normalize_or_zero();
-    (base - along * grow, tip + along * 2.0 * grow)
+    [base - along * grow, tip + along * 2.0 * grow]
 }
