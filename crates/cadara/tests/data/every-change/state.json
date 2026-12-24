@@ -916,6 +916,45 @@
                         "y": 2.25
                       }
                     ],
+                    "concentric": {
+                      "adjacency": [
+                        {
+                          "kind": "Edge",
+                          "parents": [],
+                          "step": "d8c20450-27ed-d8b5-b821-1f29db4a8e44",
+                          "tag": "CombineTool"
+                        }
+                      ],
+                      "fingerprint": {
+                        "centroid": [
+                          7.75,
+                          8.5,
+                          8.25
+                        ],
+                        "geometry": {
+                          "Circle": {
+                            "axis": [
+                              8.5,
+                              7.25,
+                              5.0
+                            ],
+                            "radius": 9.0
+                          }
+                        },
+                        "size": 2.75
+                      },
+                      "name": {
+                        "kind": "Edge",
+                        "parents": [],
+                        "step": "642fa366-ad78-e3b3-712b-b4fd1f049eb4",
+                        "tag": {
+                          "FaceExtrudeCap": {
+                            "side": "End"
+                          }
+                        }
+                      },
+                      "selector": "All"
+                    },
                     "drill": {
                       "flipped": false,
                       "tip": "Flat"

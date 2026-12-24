@@ -5,6 +5,7 @@ use crate::operation::coil::{Coil, CoilSection};
 use crate::operation::datum::{DatumKind, DatumPlane};
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
+use crate::operation::hole::Hole;
 use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::point::PointRef;
@@ -121,16 +122,7 @@ impl ModelingOperation {
             }
             Self::Datum(datum) => datum_refs(datum, &mut refs),
             Self::ReferenceImage(image) => plane_refs(&image.plane, &mut refs),
-            Self::Hole(hole) => {
-                match &hole.points {
-                    None => plane_refs(&hole.plane, &mut refs),
-                    Some(points) => refs.steps.push(points.sketch),
-                }
-                for reference in &hole.references {
-                    topo_refs(&reference.edge, &mut refs);
-                }
-                extent_refs(&hole.extent, &mut refs);
-            }
+            Self::Hole(hole) => hole_refs(hole, &mut refs),
             Self::Shell(shell) => {
                 for face in &shell.faces {
                     topo_refs(face, &mut refs);
@@ -281,6 +273,9 @@ impl ModelingOperation {
             },
             Self::ReferenceImage(_) => PlaneError::MissingFace.into(),
             Self::Hole(hole) if on(&hole.plane) => HoleError::Plane(PlaneError::MissingFace).into(),
+            Self::Hole(hole) if hole.followed() == Some(reference) => {
+                HoleError::MissingRound.into()
+            }
             Self::Hole(hole) if hole.references.iter().any(|r| r.edge == *reference) => {
                 HoleError::MissingEdge.into()
             }
@@ -368,8 +363,12 @@ impl ModelingOperation {
             }
             Self::ReferenceImage(image) => plane_refs_mut(&mut image.plane, &mut refs),
             Self::Hole(hole) => {
+                let follows = hole.followed().is_some();
                 if hole.points.is_none() {
                     plane_refs_mut(&mut hole.plane, &mut refs);
+                }
+                if follows {
+                    refs.extend(hole.concentric.as_deref_mut());
                 }
                 refs.extend(hole.references.iter_mut().map(|r| &mut r.edge));
                 if let ExtrudeExtent::UpToFace(face) = &mut hole.extent {
@@ -561,6 +560,20 @@ fn plane_refs<'a>(plane: &'a SketchPlane, refs: &mut Refs<'a>) {
         SketchPlane::Datum(id) => refs.steps.push(*id),
         SketchPlane::Face { reference, .. } => topo_refs(reference, refs),
     }
+}
+
+fn hole_refs<'a>(hole: &'a Hole, refs: &mut Refs<'a>) {
+    match &hole.points {
+        None => plane_refs(&hole.plane, refs),
+        Some(points) => refs.steps.push(points.sketch),
+    }
+    if let Some(round) = hole.followed() {
+        topo_refs(round, refs);
+    }
+    for reference in &hole.references {
+        topo_refs(&reference.edge, refs);
+    }
+    extent_refs(&hole.extent, refs);
 }
 
 fn extent_refs<'a>(extent: &'a ExtrudeExtent, refs: &mut Refs<'a>) {

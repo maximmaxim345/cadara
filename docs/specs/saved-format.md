@@ -158,6 +158,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 16 of the Part module: the further sets of a Fillet, each with its own
     radius.
   - 17 of the Part module: a Fillet radius that changes along its edge.
+  - 18 of the Part module: the round edge a Hole follows (`hole.md`).
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

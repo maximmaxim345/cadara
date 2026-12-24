@@ -1641,6 +1641,8 @@ pub enum PointPick {
     Face {
         face: Box<SelectedPick>,
         at: [f64; 3],
+        /// The round edge whose center `at` is.
+        round: Option<Box<SelectedPick>>,
     },
     /// A corner or the center of a circular edge.
     Model {

@@ -132,10 +132,25 @@ pub fn pick_within(
     clip: Clip,
     radius: f32,
 ) -> Option<PickHit> {
+    let face = face_hit(mesh, &screen_ray(camera, cursor, bounds), clip);
+    edge_beside(mesh, camera, cursor, bounds, clip, radius, face.as_ref())
+        .map(|edge| edge.hit)
+        .or(face)
+}
+
+/// The nearest visible edge within `radius` logical pixels, `None` in the middle half of a
+/// narrow `face` under the cursor.
+pub(super) fn edge_beside(
+    mesh: &RichMesh,
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+    clip: Clip,
+    radius: f32,
+    face: Option<&PickHit>,
+) -> Option<NearEdge> {
     let probe = Probe::new(mesh, camera, cursor, bounds, clip);
-    let face_hit = face_hit(mesh, &probe.ray, clip);
-    let bounding = face_hit
-        .as_ref()
+    let bounding = face
         .and_then(|hit| {
             let mut faces = mesh.faces.iter();
             faces.find(|f| f.fingerprint == hit.fingerprint && f.name == hit.name)
@@ -149,12 +164,11 @@ pub fn pick_within(
     // along most of the edge.
     near.first()
         .filter(|edge| width.is_none_or(|width| edge.distance <= width * STRIP_EDGE_SHARE))
-        .map(Near::hit)
-        .or(face_hit)
+        .map(Near::named)
 }
 
 /// Share of a narrow face's screen width next to each of its edges where the edge wins.
-const STRIP_EDGE_SHARE: f32 = 0.25;
+pub(super) const STRIP_EDGE_SHARE: f32 = 0.25;
 
 /// Screen width of the face under the cursor, which the edges `bounding` bound, when under four pick radii: from
 /// its own edge nearest the cursor to the nearer of its own edges on the other
@@ -214,11 +228,7 @@ pub fn near_edges(
     let probe = Probe::new(mesh, camera, cursor, bounds, clip);
     near_edges_of(&probe, radius, |_| true)
         .into_iter()
-        .map(|near| NearEdge {
-            hit: near.hit(),
-            distance: near.distance,
-            toward: near.toward,
-        })
+        .map(|near| near.named())
         .collect()
 }
 
@@ -232,6 +242,14 @@ struct Near<'a> {
 }
 
 impl Near<'_> {
+    fn named(&self) -> NearEdge {
+        NearEdge {
+            hit: self.hit(),
+            distance: self.distance,
+            toward: self.toward,
+        }
+    }
+
     fn hit(&self) -> PickHit {
         PickHit {
             name: self.edge.name.clone(),

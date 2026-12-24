@@ -32,23 +32,39 @@ frames (sketch.md).
    before the hole like Fillet's Edges, without the handle and its value
    box, which could cover the next point. Editing a placed hole opens with
    no field picking. References is optional and never picks on its own.
-   A circular edge selected before Hole opens places the hole at its center
-   on the flat face it bounds, and selected sketch circles or arcs place a
-   hole at each of their centers (`Preselection`). The suggestion bar
-   offers "Hole at center" for one circular edge.
+   A click on or right beside a circular edge places the hole at its center
+   on the flat face it bounds, and so does a circular edge selected before
+   Hole opens, for which the suggestion bar offers "Hole at center"
+   (`picking.md`, Pick modes, says which clicks take the edge). That
+   hole follows the edge (`Hole::concentric`): when its boss moves or grows,
+   the hole stays at its center, and so do the copies of a pattern. The
+   Centers field then reads "Center of a round edge" and the edge draws
+   picked while the dialog is open. A click on the face or a sketch point
+   lets go of it. The rim of a hole that drills at sketch points stands for
+   its sketch point: the field takes that point, reads "1 point" and the
+   hole follows the point, since the rim would pass to the next hole once a
+   point before it is taken away (`BuiltModel::round_seat`). Where a hole at
+   the point would not drill into the clicked face from there, like on the
+   far side of a through hole, and on the rim of a patterned copy of such a
+   hole, the hole is placed at the center and stays there, reading "1 point
+   on a face". Selected sketch circles or arcs place a hole at each of
+   their centers (`Preselection`).
 3. A hole on a face shows a References field under Centers. It takes up to
    two straight edges, picked in the view, and each adds a number, "From
    edge 1" and "From edge 2": the distance from the edge to the hole
    center, across the face, starting at the distance the center has. With
    one edge the center keeps its place along the edge, with two it sits
    where both distances meet. A click on a picked edge removes it, a third
-   edge replaces the second. A new click on the same face keeps the
-   references at the distances the new point has, a click on another face
-   drops them. A sketch point as the center takes the field away, and its
-   place stays free so Type and the rows below keep theirs. A distance
-   typed as an expression stays with its edge: when edge 1 is removed,
-   edge 2's expression moves to "From edge 1", and the expression of a
-   removed or replaced edge is dropped. Distances are above
+   edge replaces the second. The first edge picked for a hole that follows
+   a round edge lets go of that one, and the distance counts from where the
+   hole is. A new click elsewhere on the same face keeps the references at
+   the distances the new point has. A click that takes a round edge drops
+   them, also on the same face, and so does a click on another face. A
+   sketch point as the center takes the field away, and its place stays
+   free so Type and the rows below keep theirs. A distance typed as an
+   expression stays with its edge: when edge 1 is removed, edge 2's
+   expression moves to "From edge 1", and the expression of a removed or
+   replaced edge is dropped. Distances are above
    0, so the center keeps its side of each edge (`held_center`). The edges
    pick with the preview on and on the model before the hole, like
    Fillet's Edges, and while the dialog is open they draw picked with a
@@ -216,6 +232,21 @@ frames (sketch.md).
   with Pick again on Centers, when some of its points are gone: the step
   drills at the points that are left, like a Fillet that lost some of its
   edges.
+- "The round edge the hole follows is gone, so the hole stays where it was
+  placed." and "The edge the hole follows is no longer round, so the hole
+  stays where it was placed." as warnings, with Pick again on Centers and
+  Looks right, which lets go of the edge. The hole then drills where the
+  edge had its center when it was picked. While the step the edge is on is
+  suppressed the warning names it instead: "The round edge the hole follows
+  is on Hole 1, which is suppressed, so the hole stays where it was
+  placed.", without Looks right, since the edge comes back with its step.
+  "The hole whose edge this one follows now drills at sketch points, so this
+  hole stays where it was placed." is the same warning, with both buttons,
+  once that hole moved from its face to sketch points, also when the edge is
+  on a patterned copy of it or was cut anew by a later step.
+  When the face the hole sits on is gone
+  too, like the top of a round boss drawn anew as a slot, the step fails
+  on the face instead.
 - "The hole would remove the whole body. Enter a smaller diameter or move
   the hole."
 - "The hole could not be cut into the body. Try another size or position."
@@ -251,6 +282,8 @@ pub struct Hole {
     pub size: Option<HoleSize>,         // None: Custom, left out of the file
     #[serde(default)]
     pub thread: Option<Thread>,         // None: no thread, left out of the file
+    #[serde(default)]
+    pub concentric: Option<Box<TopoRef>>, // the round edge it follows, left out when None
 }
 
 pub struct SketchPoints { pub sketch: Uuid, pub points: Vec<Uuid> }
@@ -273,13 +306,20 @@ HoleChange::SetReferences(Vec<EdgeDistance>)
 HoleChange::SetDrill(Option<Drill>)
 HoleChange::SetSize(Option<HoleSize>)
 HoleChange::SetThread(Option<Thread>)
+HoleChange::SetConcentric(Option<Box<TopoRef>>)
 ```
 
 Lengths are in mm, angles in radians as full cone angles, and the
 counterbore depth runs from the plane. `centers` keeps the side of each
 edge and, with one edge, the place along it, and the references move the
 first center to where their distances meet. While `points` is set,
-`plane`, `centers` and `references` are left unused.
+`plane`, `centers`, `references` and `concentric` are left unused.
+
+`concentric` moves the center to where the axis of that circle or arc meets
+the plane, and `centers` keeps the place it was picked at for the day the
+edge is gone or its hole drills at `points`. A step with several `centers`,
+which the app no longer makes, ignores it. A hole saved without it, also one
+placed by "Hole at center" before, stays where it was placed.
 
 `size` only names the screw the numbers were filled for: a hole builds from
 `kind` alone, and the tables (`hole_size::ISO_METRIC`) are read when a size
@@ -355,8 +395,9 @@ has no floor.
    like Fusion. Rejected: positions copied from the sketch.
 3. Depth runs to the shoulder of the tip, like Fusion. Through all goes one
    way only, from the face through the bodies behind it.
-4. References take straight edges, measured across the face plane. Fusion
-   also snaps a hole onto circle centers and vertices, left out here.
+4. References take straight edges, measured across the face plane, and a
+   round edge is a pick of Centers, where Fusion has one field for both.
+   Fusion also snaps a hole onto vertices, left out here.
 5. To face takes flat and curved faces and datum planes, like Extrude's To
    face, and the hole ends there without a tip. Fusion's To also takes
    bodies and keeps the drill point (unchecked against Fusion), left out
@@ -410,7 +451,7 @@ and M18.
 - Modeled threads, a thread depth, threads in a STEP file, fine pitches,
   inch sizes and counterbores for a washer or a hexagon head.
 - To a body, an offset from the To face, holes on curved faces, placement
-  on vertices or circle centers by a click, or by a drag of the center.
+  on vertices by a click, or by a drag of the center.
 - Angle handles for the countersink and the tip.
 - Hole from the suggestion bar for a selected face, which holds no point to
   drill at.

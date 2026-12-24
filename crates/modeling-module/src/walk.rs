@@ -35,7 +35,7 @@ mod edge_sets;
 mod extrude;
 mod hole;
 mod overlaps;
-pub use drill::edge_line;
+pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
 mod import;
 mod loft;
 mod move_body;
@@ -390,6 +390,8 @@ struct SketchOutput {
 #[derive(Clone)]
 struct WalkState<'a> {
     sources: &'a dyn ProjectInputs,
+    /// All steps of the model, also those the walk leaves out.
+    steps: &'a [Step],
     body: Shape,
     names: NameRegistry,
     errors: Vec<StepError>,
@@ -428,9 +430,10 @@ struct WalkState<'a> {
 }
 
 impl<'a> WalkState<'a> {
-    fn new(sources: &'a dyn ProjectInputs, steps: &[Step]) -> Self {
+    fn new(sources: &'a dyn ProjectInputs, steps: &'a [Step]) -> Self {
         Self {
             sources,
+            steps,
             body: Compound::builder().build(),
             names: NameRegistry::default(),
             errors: Vec::new(),
@@ -1779,7 +1782,7 @@ fn body_is_empty(shape: &Shape) -> bool {
     shape.faces().next().is_none()
 }
 
-fn point3(p: &Point) -> Point3<f64> {
+pub fn point3(p: &Point) -> Point3<f64> {
     Point3::new(p.x(), p.y(), p.z())
 }
 
