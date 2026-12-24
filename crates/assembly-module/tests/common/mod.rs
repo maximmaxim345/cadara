@@ -244,13 +244,10 @@ pub fn source_turned_pin(radius: f64, height: f64) -> Arc<BuiltModel> {
         2,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(1),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(1),
-                    entity: Uuid::from_u128(113),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(1),
+                entity: Uuid::from_u128(113),
+            })),
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
             owns_faces: false,

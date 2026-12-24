@@ -594,13 +594,10 @@ fn drum_with_hole_under_its_rim() -> PersistentData {
         2,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(1),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(1),
-                    entity: Uuid::from_u128(200 + count - 1),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(1),
+                entity: Uuid::from_u128(200 + count - 1),
+            })),
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
             owns_faces: false,

@@ -194,13 +194,10 @@ impl Fixture {
             step + 1,
             ModelingOperation::Revolve(Revolve {
                 sketch_id: Uuid::from_u128(step),
-                axis: Some(Axis {
-                    reference: AxisRef::SketchLine {
-                        sketch: Uuid::from_u128(step),
-                        entity: Uuid::from_u128(ids + 11),
-                    },
-                    flip: false,
-                }),
+                axis: Some(Axis::picked(AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(step),
+                    entity: Uuid::from_u128(ids + 11),
+                })),
                 angle: std::f64::consts::PI,
                 mode: ExtrudeMode::Add,
                 owns_faces: false,

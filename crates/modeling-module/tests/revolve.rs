@@ -98,13 +98,10 @@ fn revolved_ring_with(angle: f64, extent: RevolveExtent) -> PersistentData {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(SKETCH),
-                    entity: Uuid::from_u128(AXIS_LINE),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(SKETCH),
+                entity: Uuid::from_u128(AXIS_LINE),
+            })),
             angle,
             mode: ExtrudeMode::Add,
             owns_faces: false,
@@ -218,13 +215,10 @@ fn revolve_with_missing_axis_reports_error() {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(SKETCH),
-                    entity: Uuid::from_u128(999),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(SKETCH),
+                entity: Uuid::from_u128(999),
+            })),
             angle: TAU,
             mode: ExtrudeMode::Add,
             owns_faces: false,
@@ -297,13 +291,10 @@ fn missing_revolve_region_names_the_revolve() {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(SKETCH),
-                    entity: Uuid::from_u128(AXIS_LINE),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(SKETCH),
+                entity: Uuid::from_u128(AXIS_LINE),
+            })),
             regions: RegionSelection::Regions(vec![RegionRef {
                 key: gone,
                 probe: Point2D::new(-5.0, -5.0),
@@ -425,13 +416,10 @@ fn axis_across_the_profile_plane_is_refused() {
 
 #[test]
 fn axis_parallel_to_the_profile_plane_builds() {
-    let pd = box_and_revolve_around(Axis {
-        reference: AxisRef::SketchLine {
-            sketch: Uuid::from_u128(1),
-            entity: Uuid::from_u128(110),
-        },
-        flip: false,
-    });
+    let pd = box_and_revolve_around(Axis::picked(AxisRef::SketchLine {
+        sketch: Uuid::from_u128(1),
+        entity: Uuid::from_u128(110),
+    }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(

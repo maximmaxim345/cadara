@@ -414,13 +414,10 @@ fn a_step_built_from_a_sketch_with_errors_says_so() {
         600,
         ModelingOperation::Revolve(Revolve {
             sketch_id: id(500),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: id(SKETCH),
-                    entity: id(72),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: id(SKETCH),
+                entity: id(72),
+            })),
             angle: PI,
             mode: ExtrudeMode::NewBody,
             owns_faces: false,
@@ -1237,13 +1234,10 @@ fn an_edge_projecting_to_an_ellipse_is_refused() {
         BASE_EXTRUDE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: id(BASE_SKETCH),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: id(BASE_SKETCH),
-                    entity: id(14),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: id(BASE_SKETCH),
+                entity: id(14),
+            })),
             angle: PI / 2.0,
             mode: ExtrudeMode::Add,
             owns_faces: false,

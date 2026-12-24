@@ -190,13 +190,10 @@ pub fn bottle(sketch_id: u128, revolve_id: u128) -> PersistentData {
         revolve_id,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(sketch_id),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(sketch_id),
-                    entity: Uuid::from_u128(200 + count - 1),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(sketch_id),
+                entity: Uuid::from_u128(200 + count - 1),
+            })),
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
             owns_faces: false,

@@ -80,13 +80,10 @@ impl Preset {
             }
             (Self::RevolveAbout { sketch, line }, ModelingOperation::Revolve(revolve)) => {
                 revolve.sketch_id = *sketch;
-                revolve.axis = Some(Axis {
-                    reference: AxisRef::SketchLine {
-                        sketch: *sketch,
-                        entity: *line,
-                    },
-                    flip: false,
-                });
+                revolve.axis = Some(Axis::picked(AxisRef::SketchLine {
+                    sketch: *sketch,
+                    entity: *line,
+                }));
             }
             (Self::Regions { sketch, regions }, ModelingOperation::Extrude(extrude)) => {
                 extrude.sketch_id = *sketch;

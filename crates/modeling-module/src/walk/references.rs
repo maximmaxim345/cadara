@@ -72,12 +72,11 @@ impl WalkState<'_> {
             Ok((point3(&output.frame.lift(a)), point3(&output.frame.lift(b))))
         };
         let (origin, direction) = axis_line(
-            &axis.reference,
+            axis,
             &self.names,
             |id| self.datum_frames.get(id).cloned(),
             sketch_line,
         )?;
-        let direction = if axis.flip { -direction } else { direction };
         Ok(geom::Axis::new(
             &kernel_point(&origin),
             &kernel_direction(&direction).map_err(|_| AxisError::DegenerateLine)?,
@@ -85,13 +84,26 @@ impl WalkState<'_> {
     }
 }
 
-/// A point on the line `reference` names and the line's direction.
+/// A point on `axis` and the direction it runs.
 ///
 /// # Errors
 /// Returns [`AxisError`] when the referenced geometry is gone or gives no line.
 pub fn axis_line(
+    axis: &Axis,
+    names: &NameRegistry,
+    datum: impl Fn(&Uuid) -> Option<ResolvedFrame>,
+    sketch_line: impl Fn(&Uuid, &Uuid) -> Result<(Point3<f64>, Point3<f64>), AxisError>,
+) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
+    let normal = FaceNormal::new(axis.oriented);
+    let (origin, direction) = reference_line(&axis.reference, names, normal, datum, sketch_line)?;
+    Ok((origin, if axis.flip { -direction } else { direction }))
+}
+
+/// A point on the line `reference` names and the line's direction, `face_normal` on a flat face.
+fn reference_line(
     reference: &AxisRef,
     names: &NameRegistry,
+    face_normal: FaceNormal,
     datum: impl Fn(&Uuid) -> Option<ResolvedFrame>,
     sketch_line: impl Fn(&Uuid, &Uuid) -> Result<(Point3<f64>, Point3<f64>), AxisError>,
 ) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
@@ -131,8 +143,7 @@ pub fn axis_line(
                 .resolve_single(reference)
                 .and_then(Shape::as_face)
                 .ok_or(AxisError::MissingFace)?;
-            // An axis keeps the plane axis saved axes read, and Flip turns it.
-            if let Some(normal) = FaceNormal::Axis.of(&face) {
+            if let Some(normal) = face_normal.of(&face) {
                 let center = crate::snap::face_center(&face).ok_or(AxisError::MissingFace)?;
                 return Ok((center, normal));
             }

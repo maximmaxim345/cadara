@@ -83,10 +83,7 @@ fn face(pd: &PersistentData, at: [f64; 3]) -> SketchPlane {
 }
 
 fn edge_axis(pd: &PersistentData, at: [f64; 3]) -> Axis {
-    Axis {
-        reference: AxisRef::Edge(Box::new(reference_at(pd, true, at))),
-        flip: false,
-    }
+    Axis::picked(AxisRef::Edge(Box::new(reference_at(pd, true, at))))
 }
 
 fn frame(built: &BuiltModel) -> ResolvedFrame {

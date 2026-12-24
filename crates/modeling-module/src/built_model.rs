@@ -1,11 +1,11 @@
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
-use crate::operation::pattern::Axis;
+use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
-use crate::topo::name::{TopoName, TopoRef};
+use crate::topo::name::{GeometryKey, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
@@ -319,14 +319,43 @@ impl BuiltModel {
             Ok((lift(at(start)?), lift(at(end)?)))
         };
         let (origin, direction) = axis_line(
-            &axis.reference,
+            axis,
             &self.names,
             |id| frame(&self.datum_frames, id),
             sketch_line,
         )
         .ok()?;
-        let direction = direction.normalize() * if axis.flip { -1.0 } else { 1.0 };
-        Some((origin.into(), direction.into()))
+        Some((origin.into(), direction.normalize().into()))
+    }
+
+    /// `held` once `reference` is picked into its field. Another axis drops the flip, and the
+    /// face it holds, by whatever name, keeps running the way it did. An axis saved before
+    /// [`Axis::oriented`] whose face is gone keeps the way it ran when that face was picked, and
+    /// a face that doesn't resolve leaves `held` as it is.
+    #[must_use]
+    pub fn repicked_axis(&self, held: &Axis, reference: AxisRef) -> Axis {
+        let (old, new) = match (&held.reference, &reference) {
+            (AxisRef::Face(old), AxisRef::Face(new)) => (old, new),
+            (old, new) if old == new => return held.clone(),
+            _ => return Axis::picked(reference),
+        };
+        let Some(face) = self.names.resolve_single(new) else {
+            return held.clone();
+        };
+        let direction = |axis: &Axis| Some(Vector3::from(self.axis_line(axis)?.1));
+        let before = match self.names.resolve_single(old) {
+            Some(held_face) if held_face.is_same(face) => direction(held),
+            None if !held.oriented => stored_direction(old).map(|d| if held.flip { -d } else { d }),
+            _ => None,
+        };
+        let picked = Axis::picked(reference);
+        let turned = before
+            .zip(direction(&picked))
+            .is_some_and(|(before, now)| before.dot(&now) < -1e-9);
+        Axis {
+            flip: turned,
+            ..picked
+        }
     }
 
     /// How far the picked regions of a coil's profile reach along its axis, `None` before both are picked.
@@ -623,5 +652,16 @@ impl BuiltModel {
                     std::array::from_fn(|i| max[i].max(hi[i])),
                 )
             })
+    }
+}
+
+/// The way an axis saved before [`Axis::oriented`] ran along `face` when it was picked, before its flip.
+fn stored_direction(face: &TopoRef) -> Option<Vector3<f64>> {
+    match face.fingerprint.geometry {
+        GeometryKey::Plane { normal } => Some(normal.into()),
+        GeometryKey::Cylinder { axis, .. } | GeometryKey::Cone { axis, .. } => {
+            Some(crate::snap::upward(axis.into()))
+        }
+        _ => None,
     }
 }
