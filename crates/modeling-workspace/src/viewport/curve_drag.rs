@@ -1,15 +1,13 @@
-//! A curve drag: a line moved whole or a circle or arc resized by its rim, and the automatic constraints it breaks.
+//! A curve drag: a line or spline moved whole or a circle or arc resized by its rim, and the automatic constraints it breaks.
 
 use modeling_module::operation::sketch::{
     projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_module::operation::sketch_solve::{
-    detached, rim_turned, solve_curve_drag, DragSolve, Turn,
-};
+use modeling_module::operation::sketch_solve::{detached, rim_turned, DragSolve, DragSolver, Turn};
 use modeling_module::operation::Operation;
 use uuid::Uuid;
 
-use super::inference::{hold_px, is_fixed, rests_on};
+use super::inference::{hold_px, rests_on};
 use super::point_drag::{judged_frozen, moved_apart, BREAK_CANDIDATES, TETHER_PX};
 use super::sketch_mode::{drag_release_changes, Cursor};
 
@@ -41,6 +39,7 @@ pub struct CurveDrag {
     holder: Option<Holder>,
     /// The rim attachments a rim drag turns around, found on its first move.
     turn: Option<Turn>,
+    solver: DragSolver,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,14 +79,17 @@ impl CurveDrag {
             return None;
         }
         let (_, entity) = sketch.entities.iter().find(|(id, _)| *id == curve)?;
-        let free = |point: &Uuid| !is_fixed(sketch, *point);
+        if sketch.has_equivalent(&SketchConstraint::Fix { geometry: curve }) {
+            return None;
+        }
+        let free = |point: &Uuid| !sketch.holds_still(*point);
         let rim = match entity {
-            SketchEntity::Line { .. } | SketchEntity::Arc { .. }
+            SketchEntity::Line { .. } | SketchEntity::Arc { .. } | SketchEntity::Spline { .. }
                 if !entity.points().iter().any(free) =>
             {
                 return None;
             }
-            SketchEntity::Line { .. } => None,
+            SketchEntity::Line { .. } | SketchEntity::Spline { .. } => None,
             SketchEntity::Circle { center, radius } => {
                 if *center == projected_point_ids(curve)[2] {
                     return None;
@@ -120,6 +122,7 @@ impl CurveDrag {
             moves: vec![],
             holder: None,
             turn: None,
+            solver: DragSolver::default(),
         })
     }
 
@@ -212,11 +215,15 @@ impl CurveDrag {
 
     /// Resizes the curve toward the pulls, else moves it when that gets closer.
     fn solve_on(&self, base: &Sketch, frozen: &[Uuid]) -> Option<DragSolve> {
-        let resized = solve_curve_drag(base, &self.pulls, &self.guides, frozen);
+        let resized = self
+            .solver
+            .solve_curve_drag(base, &self.pulls, &self.guides, frozen);
         if self.moves.is_empty() || resized.as_ref().is_some_and(|s| s.gap <= 1e-9) {
             return resized;
         }
-        let moved = solve_curve_drag(base, &self.pulls, &self.moves, frozen);
+        let moved = self
+            .solver
+            .solve_curve_drag(base, &self.pulls, &self.moves, frozen);
         match (resized, moved) {
             (Some(resized), Some(moved)) if moved.gap < resized.gap => Some(moved),
             (resized, moved) => resized.or(moved),
@@ -254,7 +261,7 @@ impl CurveDrag {
             .map_or_else(|| self.points(sketch), |rim| vec![rim.point]);
         self.pulls = pulled
             .into_iter()
-            .filter(|point| !is_fixed(&rigged, *point))
+            .filter(|point| !rigged.holds_still(*point))
             .filter_map(|point| {
                 let at = rigged.point_position(point)?;
                 Some((point, Point2D::new(at.x + dx, at.y + dy)))

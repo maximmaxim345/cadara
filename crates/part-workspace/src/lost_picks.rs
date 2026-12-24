@@ -5,12 +5,13 @@ use crate::selection::{pick_snapshot, PickField};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     chamfer::ChamferTarget, extrude::RegionSelection, fillet::FilletTarget, pattern::PatternSource,
-    ModelingOperation,
+    sweep::PathCurve, ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::session_data::Draft;
 use modeling_module::step_error::{
-    ChamferError, CombineError, FilletError, HoleError, ListPick, LostPick, PatternError,
-    ProfileError, ShellError, WalkError,
+    ChamferError, CombineError, DeleteFaceError, DraftFacesError, FilletError, HoleError, ListPick,
+    LostPick, OffsetFaceError, PatternError, ProfileError, ShellError, ThickenError, WalkError,
 };
 use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
@@ -106,14 +107,41 @@ const fn regions_of_mut(operation: &mut ModelingOperation) -> Option<&mut Region
     }
 }
 
+/// The faces of a step that picks a list of them.
+const fn faces_mut(operation: &mut ModelingOperation) -> Option<&mut Vec<TopoRef>> {
+    match operation {
+        ModelingOperation::Shell(s) => Some(&mut s.faces),
+        ModelingOperation::Draft(d) => Some(&mut d.faces),
+        ModelingOperation::DeleteFace(d) => Some(&mut d.faces),
+        ModelingOperation::OffsetFace(o) => Some(&mut o.faces),
+        ModelingOperation::Thicken(t) => Some(&mut t.faces),
+        _ => None,
+    }
+}
+
+fn path_pick(curve: &PathCurve) -> ListPick {
+    match curve {
+        PathCurve::Sketch { curve, .. } => ListPick::SketchItem(*curve),
+        PathCurve::Edge { reference, .. } => ListPick::Subshape(reference.clone()),
+    }
+}
+
 impl PickField {
     /// Whether `error` says that a pick of its field is gone, not that the picks do not build.
     const fn says_lost(error: &WalkError) -> bool {
         matches!(
             error,
             WalkError::Fillet(FilletError::MissingTarget)
+                | WalkError::FilletSet {
+                    error: FilletError::MissingTarget,
+                    ..
+                }
                 | WalkError::Chamfer(ChamferError::MissingTarget)
                 | WalkError::Shell(ShellError::MissingFace)
+                | WalkError::Draft(DraftFacesError::MissingFace)
+                | WalkError::DeleteFace(DeleteFaceError::MissingFace)
+                | WalkError::OffsetFace(OffsetFaceError::MissingFace)
+                | WalkError::Thicken(ThickenError::MissingFace)
                 | WalkError::Pattern(
                     PatternError::MissingSource
                         | PatternError::DeletedSource
@@ -126,6 +154,7 @@ impl PickField {
                         | ProfileError::MissingRegion(_)
                         | ProfileError::MissingSketch(_)
                         | ProfileError::MissingPath
+                        | ProfileError::MissingPathEdges { .. }
                         | ProfileError::MissingGuide
                         | ProfileError::MissingCenterline
                 )
@@ -155,9 +184,11 @@ impl PickField {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.iter().map(subshape).collect()
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => {
-                s.faces.iter().map(subshape).collect()
-            }
+            (Self::SetEdges(set), ModelingOperation::Fillet(f)) => f
+                .set(set)
+                .map_or_default(|set| set.edges.iter().map(subshape).collect()),
+            (Self::OpenFaces, operation) => faces_mut(&mut operation.clone())
+                .map_or_default(|faces| faces.iter().map(subshape).collect()),
             (Self::Features, ModelingOperation::Pattern(p)) => steps(p.source_steps()),
             (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
                 PatternSource::Bodies { bodies, .. } => {
@@ -168,7 +199,8 @@ impl PickField {
             (Self::Tools, ModelingOperation::Combine(c)) => {
                 c.tools.iter().cloned().map(ListPick::Body).collect()
             }
-            (Self::Path, ModelingOperation::Sweep(s)) => items(&s.path),
+            (Self::Path, ModelingOperation::Sweep(s)) if s.along.is_empty() => items(&s.path),
+            (Self::Path, ModelingOperation::Sweep(s)) => s.along.iter().map(path_pick).collect(),
             (Self::GuideRail, ModelingOperation::Sweep(s)) => s
                 .guide
                 .as_ref()
@@ -186,7 +218,8 @@ impl PickField {
         }
     }
 
-    /// Makes `picks` what the list field holds. Regions and reference edges are only dropped.
+    /// Makes `picks` what the list field holds. Regions, reference edges and the curves of a path
+    /// not all in one sketch are only dropped.
     fn set_entries(self, operation: &mut ModelingOperation, picks: Vec<ListPick>) {
         let bodies = |picks: Vec<ListPick>| {
             picks
@@ -212,7 +245,16 @@ impl PickField {
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 c.target = ChamferTarget::Edges(subshapes(picks));
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces = subshapes(picks),
+            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
+                if let Some(set) = f.more_sets.iter_mut().find(|set| set.id == id) {
+                    set.edges = subshapes(picks);
+                }
+            }
+            (Self::OpenFaces, operation) => {
+                if let Some(faces) = faces_mut(operation) {
+                    *faces = subshapes(picks);
+                }
+            }
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 *p.source_mut() = PatternSource::Features(ids(picks));
             }
@@ -222,7 +264,12 @@ impl PickField {
                 }
             }
             (Self::Tools, ModelingOperation::Combine(c)) => c.tools = bodies(picks),
-            (Self::Path, ModelingOperation::Sweep(s)) => s.path = ids(picks),
+            (Self::Path, ModelingOperation::Sweep(s)) if s.along.is_empty() => s.path = ids(picks),
+            (Self::Path, ModelingOperation::Sweep(s)) => {
+                let mut curves = s.along.clone();
+                curves.retain(|curve| holds(&picks, &path_pick(curve)));
+                s.set_path_curves(curves);
+            }
             (Self::GuideRail, ModelingOperation::Sweep(s)) => {
                 if let Some(guide) = &mut s.guide {
                     guide.rail.curves = ids(picks);
@@ -247,6 +294,7 @@ impl PickField {
         match (self, before, after) {
             (
                 Self::Edges
+                | Self::SetEdges(_)
                 | Self::OpenFaces
                 | Self::Features
                 | Self::Bodies
@@ -258,7 +306,10 @@ impl PickField {
                 !b.faces.is_empty() && !a.faces.is_empty()
             }
             (Self::Path, ModelingOperation::Sweep(b), ModelingOperation::Sweep(a)) => {
-                !a.chain && b.path_sketch == a.path_sketch
+                !a.chain
+                    && b.along.is_empty()
+                    && a.along.is_empty()
+                    && b.path_sketch == a.path_sketch
             }
             (Self::GuideRail, ModelingOperation::Sweep(b), ModelingOperation::Sweep(a)) => {
                 let rail = |s: &modeling_module::operation::sweep::Sweep| {
@@ -324,24 +375,33 @@ impl PickField {
         let mut picks = self.entries(operation);
         picks.retain(|pick| found(lost, pick).is_none());
         self.set_entries(operation, picks);
+        if let ModelingOperation::Chamfer(c) = operation {
+            let ChamferTarget::Edges(edges) = &c.target;
+            if let Some(uneven) = &mut c.uneven {
+                uneven.sides.retain(|side| edges.contains(&side.edge));
+            }
+        }
     }
 
     /// One pick of the field, as a notice names it.
     const fn one_pick(self, operation: &ModelingOperation) -> &'static str {
         match self {
-            Self::Edges | Self::References => "an edge",
+            Self::Edges | Self::SetEdges(_) | Self::References | Self::SecondAxis => "an edge",
             Self::Features => "a feature",
-            Self::Path | Self::GuideRail | Self::Centerline => "a curve",
+            Self::Path | Self::GuideRail | Self::Centerline | Self::Curve => "a curve",
             Self::Sections => "a sketch",
-            Self::Centers => "a point",
+            Self::Centers | Self::Points | Self::Point => "a point",
             Self::Bodies | Self::MoveBody | Self::Target | Self::Tools => "a body",
             Self::Profiles => match operation {
                 ModelingOperation::Extrude(e) if !e.faces.is_empty() => "a face",
                 _ => "a region",
             },
-            Self::OpenFaces | Self::EndFace | Self::Plane | Self::SecondPlane | Self::Axis => {
-                "a face"
-            }
+            Self::OpenFaces
+            | Self::EndFace
+            | Self::Plane
+            | Self::SecondPlane
+            | Self::Axis
+            | Self::Cylinder => "a face",
         }
     }
 }
@@ -405,15 +465,22 @@ impl PartWorkspace {
         }
     }
 
-    /// Picks into `field`, saying what a click does.
+    /// Picks into `field`, saying what a click does when it takes the place of a lost pick.
     pub(crate) fn pick_again(&mut self, cx: &mut Cx<'_>, field: PickField) {
-        let Some(pick) = Self::draft(&cx.read()).map(|draft| field.one_pick(&draft.item.operation))
+        let Some((step, operation)) =
+            Self::draft(&cx.read()).map(|draft| (draft.item.id, draft.item.operation.clone()))
         else {
             return;
         };
         if self.active_field != Some(field) {
             self.activate_field(cx, field);
         }
+        self.picks_again = true;
+        let lost = lost_in(&Self::model_in_view(&cx.read()), step);
+        if !(field.entries(&operation).iter()).any(|pick| found(&lost, pick).is_some()) {
+            return;
+        }
+        let pick = field.one_pick(&operation);
         self.notify(format!("Click {pick} in the view to use it instead."));
     }
 
@@ -423,7 +490,12 @@ impl PartWorkspace {
             return;
         };
         let lost = lost_in(&Self::model_in_view(&cx.read()), step);
-        self.edit_draft(cx, |op| field.drop_lost(op, &lost));
+        let picked_on = self.edges_picked_on(&cx.read());
+        self.edit_draft(cx, |op| {
+            let before = op.clone();
+            field.drop_lost(op, &lost);
+            crate::fillet_sets::follow_ends(op, &before, picked_on.as_deref());
+        });
         if self.active_field == Some(field) {
             self.activate_field(cx, field);
         }
@@ -454,10 +526,10 @@ impl PartWorkspace {
         let entries = field.entries(&draft.item.operation);
         let mut lost = lost_in(&model, draft.item.id);
         lost.retain(|l| holds(&entries, &l.pick));
-        let mut unshown = Self::unshown(&cx.read(), field, &draft.item);
+        let mut unshown = self.unshown(&cx.read(), field, &draft);
         if unshown.iter().any(|pick| found(&lost, pick).is_none()) {
-            Self::show_picks(&cx.read(), field, &draft.item.operation);
-            unshown = Self::unshown(&cx.read(), field, &draft.item);
+            self.show_picks(&cx.read(), field, &draft.item);
+            unshown = self.unshown(&cx.read(), field, &draft);
         }
         self.read_picks =
             cx.viewport
@@ -472,15 +544,21 @@ impl PartWorkspace {
         self.picks_shown_in = Some(model);
     }
 
-    /// The picks `field` of the drafted `step` holds that the picks in the view don't stand for.
-    fn unshown(cx: &ViewCx<'_>, field: PickField, step: &Step) -> Vec<ListPick> {
+    /// The picks `field` of `draft` holds that the picks in the view don't stand for, a body under
+    /// the id its mark finds it under.
+    fn unshown(&self, cx: &ViewCx<'_>, field: PickField, draft: &Draft) -> Vec<ListPick> {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
-        let (mut operation, mut state) = (step.operation.clone(), (*state).clone());
-        Self::read_picks_into(cx, field, step, &mut operation, &mut state);
+        let mut state = (*state).clone();
+        let mut operation = draft.item.operation.clone();
+        if field.picks_bodies() {
+            let (built, marks) = (self.model_picked_on(cx, field), &draft.item.piece_marks);
+            operation.replace_bodies(|id| built.marked_body(id, marks).map(|b| b.id.clone()));
+        }
+        let mut held = field.entries(&operation);
+        self.read_picks_into(cx, field, draft, &mut operation, &mut state);
         let shown = field.entries(&operation);
-        let mut held = field.entries(&step.operation);
         held.retain(|pick| !holds(&shown, pick));
         held
     }
