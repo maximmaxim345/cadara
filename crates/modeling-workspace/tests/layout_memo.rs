@@ -84,6 +84,10 @@ fn a_layout_follows_every_input() {
     };
     let far = Point2D::new(40.0, 40.0);
     let middle = (Point2D::new(3.0, -2.0), Point2D::new(7.0, 4.0));
+    let kept = (0..100)
+        .map(|spot| [(id(24), spot)])
+        .find(|spots| fresh(Inputs { spots, ..base }) != fresh(base));
+    let kept = kept.expect("the value has a second free spot");
     let changed = [
         Inputs {
             sketch: &longer,
@@ -118,7 +122,7 @@ fn a_layout_follows_every_input() {
             ..base
         },
         Inputs {
-            spots: &[(id(24), 19)],
+            spots: &kept,
             ..base
         },
     ];

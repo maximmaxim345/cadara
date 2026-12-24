@@ -415,6 +415,8 @@ fn a_press_on_a_line_takes_the_line_not_its_glyphs() {
         let _density = density(touch);
         for angle in [0.0, 20.0, 45.0, 90.0] {
             let mut part = sketch();
+            // Clear of the Sketch dialog, which reaches over the middle of the window.
+            part.frame_sketch(Point2D::new(-25.0, 0.0), PX_PER_MM);
             lines(&mut part, angle, 30.0);
             let (sin, cos) = angle.to_radians().sin_cos();
             part.ui_click(part.sketch_on_screen(-sin * 9.0, cos * 9.0));
