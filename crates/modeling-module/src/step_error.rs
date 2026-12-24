@@ -686,4 +686,18 @@ pub enum LidError {
     InTheWay,
     #[error("The app can't build a lid on this rim. Try another gap or lip thickness.")]
     Kernel,
+    #[error("The snap only holds when it is larger than the gap. Make it larger.")]
+    SnapTooSmall,
+    #[error("The lip is too low for this snap. Make the lip higher or the snap smaller.")]
+    SnapTooTall,
+    #[error("No side of the opening is long and straight enough for a snap. Turn Snap fit off.")]
+    SnapNoSide,
+    #[error("The snap would not reach into the wall. Make it larger.")]
+    SnapNoHold,
+    #[error(
+        "The wall is too thin for the groove of this snap. Make the snap smaller or the wall thicker."
+    )]
+    SnapThinWall,
+    #[error("The app can't make this snap. Try another snap size or lip height.")]
+    SnapKernel,
 }

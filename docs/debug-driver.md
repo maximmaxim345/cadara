@@ -594,8 +594,8 @@ such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
 axis, the axis drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
 `msg field:rim` picks the Rim of a Lid, `msg gap:<tight|sliding|loose>` presses a
-button under its Gap, and its numbers type by label, such as
-`msg value:lip_height=6`.
+button under its Gap, `msg snapfit` toggles its Snap fit, and its numbers type
+by label, such as `msg value:lip_height=6` or `msg value:snap_size=0.6`.
 `msg dtype:<offset|angle|midway>` sets the Datum type (and picks into its
 first empty field), `msg axis:<x|y|z>` and `msg flip` set an Angle datum's
 Axis, `msg value:angle=<deg>` its Angle, `msg field:secondplane` picks a

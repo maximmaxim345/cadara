@@ -161,6 +161,42 @@ pub enum LidPart {
     LipEnd,
     /// The plate's lower face within a lip.
     Ceiling,
+    /// A face of a ridge the snap adds to the lip.
+    Ridge(SnapFace),
+    /// A face of a groove the snap cuts into the body, across from the ridge's.
+    Groove(SnapFace),
+}
+
+/// A face of a snap and where it is. The places are counted before any is left out for want of
+/// room, so a ridge that goes away changes the name of no other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct SnapFace {
+    /// Which of the lip's edges beside the same face of the body, by their middles.
+    pub side: OneOf,
+    /// Which place along that edge, looking at the rim with the opening to the right.
+    pub place: OneOf,
+    pub part: SnapPart,
+}
+
+/// One of several in an order. With more or fewer of them the same number may be another one, so
+/// the name holds how many there are and is lost instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct OneOf {
+    /// Counted from 0.
+    pub nth: u32,
+    pub of: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SnapPart {
+    /// The slope next to the plate.
+    Top,
+    Crest,
+    /// The slope next to the end of the lip.
+    Bottom,
+    /// The end the places along the edge are counted from.
+    Start,
+    End,
 }
 
 /// The sections of a drilled hole its face names tell apart.

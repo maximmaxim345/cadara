@@ -138,6 +138,8 @@ pub enum DraftMessage {
     ToggleKeepTools,
     /// Puts a plain Gap in mm into the draft, in place of an expression.
     SetGap(f64),
+    /// The Snap fit checkbox of the Lid dialog.
+    ToggleSnapFit,
     /// The Chain selection checkbox of the Sweep dialog's Path field.
     ToggleSweepChain,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
@@ -365,6 +367,14 @@ impl PartWorkspace {
                 }
             }),
             DraftMessage::SetGap(gap) => self.set_gap(cx, *gap),
+            DraftMessage::ToggleSnapFit => {
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Lid(l) = op {
+                        l.snap = !l.snap;
+                    }
+                });
+                self.load_numbers();
+            }
             DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {
                     s.chain = !s.chain;

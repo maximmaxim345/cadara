@@ -7,6 +7,7 @@ use crate::operation::{
     datum::DatumKind,
     extrude::ExtrudeExtent,
     hole::{Drill, Hole, HoleKind, HoleTip},
+    lid::Lid,
     move_body::MoveBody,
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
@@ -21,6 +22,10 @@ use uuid::Uuid;
 pub const TIGHT_GAP: f64 = 0.1;
 pub const SLIDING_GAP: f64 = 0.2;
 pub const LOOSE_GAP: f64 = 0.4;
+
+/// How far a new lid's snap sticks out in mm. A first guess, to be set by the test print of
+/// 0.4, 0.5 and 0.6 mm. A side has to give the size less the gap to let go.
+pub const SNAP_SIZE: f64 = 0.5;
 
 /// One numeric input of a step dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -78,6 +83,8 @@ pub enum Number {
     LipThickness,
     /// How far a lid's lip stays from the edge of the opening.
     Gap,
+    /// How far a lid's snap sticks out of its lip.
+    SnapSize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,6 +138,7 @@ impl Number {
             Self::LipHeight => "Lip height",
             Self::LipThickness => "Lip thickness",
             Self::Gap => "Gap",
+            Self::SnapSize => "Snap size",
         }
     }
 
@@ -184,7 +192,8 @@ impl Number {
             | Self::SectionSize
             | Self::LipHeight
             | Self::LipThickness
-            | Self::Gap => Unit::Millimeter,
+            | Self::Gap
+            | Self::SnapSize => Unit::Millimeter,
         }
     }
 
@@ -199,6 +208,13 @@ impl Number {
             ModelingOperation::Fillet(_) => &[Self::Radius],
             ModelingOperation::Chamfer(_) => &[Self::Distance],
             ModelingOperation::Shell(_) => &[Self::Thickness],
+            ModelingOperation::Lid(Lid { snap: true, .. }) => &[
+                Self::Thickness,
+                Self::LipHeight,
+                Self::LipThickness,
+                Self::Gap,
+                Self::SnapSize,
+            ],
             ModelingOperation::Lid(_) => &[
                 Self::Thickness,
                 Self::LipHeight,
@@ -316,6 +332,7 @@ impl Number {
             (Self::LipHeight, ModelingOperation::Lid(l)) => Some(l.lip_height),
             (Self::LipThickness, ModelingOperation::Lid(l)) => Some(l.lip_thickness),
             (Self::Gap, ModelingOperation::Lid(l)) => Some(l.gap),
+            (Self::SnapSize, ModelingOperation::Lid(l)) => Some(l.snap_size),
             (Self::Pitch, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
@@ -393,6 +410,7 @@ impl Number {
             (Self::LipHeight, ModelingOperation::Lid(l)) => l.lip_height = value,
             (Self::LipThickness, ModelingOperation::Lid(l)) => l.lip_thickness = value,
             (Self::Gap, ModelingOperation::Lid(l)) => l.gap = value,
+            (Self::SnapSize, ModelingOperation::Lid(l)) => l.snap_size = value,
             (Self::Pitch, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Pitch { pitch } = &mut c.size {
                     *pitch = value;
@@ -628,7 +646,8 @@ impl Number {
             | Self::Height
             | Self::SectionSize
             | Self::LipHeight
-            | Self::LipThickness => value > 1e-12,
+            | Self::LipThickness
+            | Self::SnapSize => value > 1e-12,
             // The kernel takes a gap of less than 1e-4 for none.
             Self::Gap => value == 0.0 || value >= 1e-3,
             Self::Revolutions => value > 1e-12 && value <= 100.0,
@@ -687,7 +706,8 @@ impl Number {
             | Self::Height
             | Self::SectionSize
             | Self::LipHeight
-            | Self::LipThickness => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::LipThickness
+            | Self::SnapSize => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::Gap => "Enter 0 for no gap, or a length from 0.001 mm up, like 0.2 mm.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
             Self::CountersinkAngle | Self::TipAngle => {

@@ -102,6 +102,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3, modeling only: the Lid step (`lid.md`).
+  - 4, modeling only: the snap of a Lid with the names of its faces
+    (`lid.md`). An older build would drop the fields without a word.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

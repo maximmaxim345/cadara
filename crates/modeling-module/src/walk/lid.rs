@@ -13,6 +13,8 @@ use occara::shape::{
 };
 use uuid::Uuid;
 
+mod snap;
+
 /// Openings below this share of the largest one get no lip, like screw holes in the rim.
 const SMALL: f64 = 0.1;
 /// How wide in mm a piece of an opening is that is worth a word. The pocket behind a screw post
@@ -67,6 +69,8 @@ struct LeftOut {
     covered: usize,
     /// Whether a part of an opening gets no lip.
     part: bool,
+    /// Sides without room for the snap.
+    sides: usize,
 }
 
 /// The part of a lid that reaches into an opening.
@@ -78,6 +82,15 @@ struct Lip {
 
 /// The faces of a lid with their names.
 type Claims = Vec<(TopoName, (), Shape)>;
+
+/// What a Lid step makes.
+struct Made {
+    lid: Shape,
+    claims: Claims,
+    /// The body with the grooves of the snap.
+    grooved: Option<snap::Grooved>,
+    left_out: LeftOut,
+}
 
 impl WalkState<'_> {
     pub(super) fn apply_lid(&mut self, step: Uuid, lid: &Lid) {
@@ -106,13 +119,16 @@ impl WalkState<'_> {
             self.preview_depth(step, &extent, &center, &up);
         }
         let left_out = match self.lid_on(step, &solid, &rim, lid) {
-            Ok((made, claims, left_out)) => {
+            Ok(made) => {
+                if let Some(grooved) = &made.grooved {
+                    self.cut_grooves(step, &solid, grooved);
+                }
                 let mut names = NameRegistry::default();
-                insert_told_apart(&mut names, &claims);
-                if self.add_bodies(step, made, names).is_err() {
+                insert_told_apart(&mut names, &made.claims);
+                if self.add_bodies(step, made.lid, names).is_err() {
                     self.fail(step, LidError::Kernel);
                 }
-                left_out
+                made.left_out
             }
             Err(error) => {
                 self.fail(step, error);
@@ -127,9 +143,34 @@ impl WalkState<'_> {
         let part = left_out
             .part
             .then(|| "A part of the opening gets no lip.".into());
-        for message in covered.into_iter().chain(part) {
+        let sides = match left_out.sides {
+            0 => None,
+            1 => Some("One side has no room for the snap.".into()),
+            n => Some(format!("{n} sides have no room for the snap.")),
+        };
+        for message in covered.into_iter().chain(part).chain(sides) {
             self.notes.push(StepNote { step, message });
         }
+    }
+
+    /// Puts `solid` of the body back with the grooves of a snap.
+    fn cut_grooves(&mut self, step: Uuid, solid: &Shape, grooved: &snap::Grooved) {
+        if !grooved.exact {
+            self.preview_cuts(step, &grooved.tools);
+        } else if self.preview_step == Some(step) {
+            self.preview.removed.extend(grooved.tools.iter().cloned());
+        }
+        let mut body = Compound::builder();
+        for other in self.body.solids() {
+            body.add(if other.is_same(solid) {
+                &grooved.solid
+            } else {
+                &other
+            });
+        }
+        self.body = body.build();
+        self.names.apply_history(&grooved.history, &self.body);
+        insert_told_apart(&mut self.names, &grooved.claims);
     }
 
     /// The rim that `picked` is or bounds, with the solid it belongs to.
@@ -213,14 +254,8 @@ impl WalkState<'_> {
         })
     }
 
-    /// The lid on `rim` with its names, and what it leaves out.
-    fn lid_on(
-        &self,
-        step: Uuid,
-        solid: &Shape,
-        rim: &Rim,
-        lid: &Lid,
-    ) -> Result<(Shape, Claims, LeftOut), LidError> {
+    /// The lid on `rim` with its names, what it leaves out, and the body with the grooves of its snap.
+    fn lid_on(&self, step: Uuid, solid: &Shape, rim: &Rim, lid: &Lid) -> Result<Made, LidError> {
         let faces: Vec<Face> = solid.faces().collect();
         let plate = self.outline(&faces, rim, &rim.outer)?;
         let openings: Vec<(Outline, f64)> = rim
@@ -250,7 +285,23 @@ impl WalkState<'_> {
         }
         let (made, claims) =
             assembled(step, rim, &plate, &lips, lid).map_err(|_| LidError::Kernel)?;
-        Ok((made, claims, left_out))
+        // The snap takes too long for every frame of a drag, so it waits for the release.
+        if !lid.snap || (self.handle_drag && self.preview_step == Some(step)) {
+            return Ok(Made {
+                lid: made,
+                claims,
+                grooved: None,
+                left_out,
+            });
+        }
+        let snapped = snap::snapped(step, solid, rim, &lips, (&made, claims), lid)?;
+        left_out.sides = snapped.left_out;
+        Ok(Made {
+            lid: snapped.lid,
+            claims: snapped.claims,
+            grooved: Some(snapped.body),
+            left_out,
+        })
     }
 
     /// The face inside `wire`, a loop of `rim`, sharing nothing with the body.

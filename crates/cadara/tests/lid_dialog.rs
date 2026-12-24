@@ -170,6 +170,7 @@ fn a_new_lid_starts_with_the_sizes_accepted_last_and_no_rim() {
         lip_height: 6.0,
         lip_thickness: 2.0,
         gap: 0.4,
+        ..Lid::default()
     };
     assert_eq!(draft(&part), expected);
 }
@@ -201,4 +202,55 @@ fn a_curved_face_is_no_rim() {
     let on_side = 20.0 / f64::sqrt(2.0);
     part.click_world([on_side, -on_side, 15.0]);
     assert_eq!(draft(&part).rim, None);
+}
+
+#[test]
+fn snap_fit_shows_its_size_changes_both_parts_and_is_kept_for_the_next_lid() {
+    let mut part = hollow("8");
+    part.click_world(RIM);
+    part.msg("add:lid");
+    let plain = Lid::default();
+    assert!(!draft(&part).snap);
+    part.msg("snapfit");
+    part.msg("value:snap_size=0.3*2");
+    assert!(draft(&part).snap);
+    assert_close(draft(&part).snap_size, 0.6);
+    part.msg("undo");
+    assert_close(draft(&part).snap_size, plain.snap_size);
+    part.msg("redo");
+    part.msg("accept");
+    let made = volumes(&part);
+    let lid = lid_volume(8.0, 0.2);
+    assert_eq!(made.len(), 2);
+    assert!(made[1] > lid + 10.0, "{made:?}");
+    part.msg("undo");
+    let before = volumes(&part);
+    assert_eq!(before.len(), 1);
+    assert!(before[0] > made[0] + 10.0, "{before:?} {made:?}");
+    part.msg("escape");
+    part.msg("add:lid");
+    assert!(draft(&part).snap);
+    assert_close(draft(&part).snap_size, 0.6);
+    // Off, the size is kept but has no part in the lid.
+    part.msg("snapfit");
+    part.msg("field:rim");
+    part.click_world(RIM);
+    part.msg("accept");
+    assert_close(volumes(&part)[1], lid);
+}
+
+#[test]
+fn a_snap_the_wall_is_too_thin_for_says_so() {
+    let mut part = hollow("0.8");
+    part.msg("add:lid");
+    part.click_world(EDGE);
+    part.msg("snapfit");
+    let status = line(&part, "debug dump status:");
+    assert!(
+        status.contains("The wall is too thin for the groove of this snap."),
+        "{status}"
+    );
+    part.msg("value:snap_size=0.3");
+    part.msg("accept");
+    assert_eq!(volumes(&part).len(), 2);
 }
