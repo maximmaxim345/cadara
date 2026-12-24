@@ -43,10 +43,12 @@ fn block(pd: &mut PersistentData, base: u128, min: (f64, f64), max: (f64, f64), 
             sketch_id: Uuid::from_u128(base),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(ExtrudeMode::NewBody),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -254,10 +256,7 @@ fn a_fillet_on_an_edge_the_combine_made_survives_a_size_change() {
     add(
         &mut pd,
         30,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![reference]))),
     );
     set_depth(&mut pd, 4, 3.5);
     let built = pd.build();
@@ -378,11 +377,16 @@ fn the_combine_reorders_only_below_the_steps_making_its_bodies() {
             .expect("the step is in the timeline")
     };
     let combine_at = index(&pd, COMBINE);
-    assert!(pd.order_blocker(combine_at, index(&pd, 4)).is_some());
-    assert!(pd.order_blocker(combine_at, index(&pd, 5)).is_none());
+    assert!(pd
+        .order_blocker(combine_at..combine_at + 1, index(&pd, 4))
+        .is_some());
+    assert!(pd
+        .order_blocker(combine_at..combine_at + 1, index(&pd, 5))
+        .is_none());
     pd.apply(ModelingTransaction::Reorder(Reorder {
         id: Uuid::from_u128(COMBINE),
         before: Some(Uuid::from_u128(5)),
+        folder: None,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -662,4 +666,36 @@ fn imported_bodies_combine_as_target_and_as_tool() {
     assert!(cut.shape.volume() < plate.shape.volume() - 1e-3);
     assert!(built.bodies.iter().any(|b| b.id == native));
     assert!(built.bodies.iter().all(|b| !pins.contains(&b.id)));
+}
+
+#[test]
+fn every_piece_a_combine_cut_makes_came_from_the_target() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, 9.0), (1.0, 10.0), 1.0);
+    block(&mut pd, 3, (0.0, 0.0), (5.0, 1.0), 1.0);
+    block(&mut pd, 5, (1.0, -1.0), (1.2, 2.0), 1.0);
+    block(&mut pd, 7, (3.0, -1.0), (3.2, 2.0), 1.0);
+    let whole = pd.build();
+    let target = body_at(&whole, 0.0, 0.0);
+    add(
+        &mut pd,
+        COMBINE,
+        ModelingOperation::Combine(Combine {
+            target: Some(target.clone()),
+            tools: vec![body_at(&whole, 1.0, -1.0), body_at(&whole, 3.0, -1.0)],
+            mode: CombineMode::Cut,
+            keep_tools: true,
+        }),
+    );
+    let built = pd.build();
+    let pieces: Vec<&BodyId> = built
+        .bodies
+        .iter()
+        .map(|b| &b.id)
+        .filter(|id| id.step == Uuid::from_u128(COMBINE))
+        .collect();
+    assert_eq!(pieces.len(), 2);
+    for piece in pieces {
+        assert_eq!(built.came_from(piece), Some(&target));
+    }
 }

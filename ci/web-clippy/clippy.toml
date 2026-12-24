@@ -1,0 +1,7 @@
+# Read by ci/check-web-clock.sh only, which checks the crates as the web build compiles them. Natively
+# `web_time` and `iced::time` are std's own types, so clippy can't tell the calls apart there.
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "it panics in the browser, use `web_time::Instant` or, in a UI crate, `iced::time::Instant`" },
+    { path = "std::time::SystemTime::now", reason = "it panics in the browser, use `web_time::SystemTime`" },
+    { path = "std::time::SystemTime::elapsed", reason = "it panics in the browser, compare with `web_time::SystemTime::now`" },
+]
