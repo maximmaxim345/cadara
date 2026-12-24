@@ -1,4 +1,4 @@
-//! Keeping an inserted part at the version it has (`docs/specs/assembly.md` section 12), in the
+//! Keeping an inserted part at the version it has (`docs/specs/assembly.md` section 14), in the
 //! project `tests/data/edit-in-place-values`: the Assembly places the Part `Untitled 1`, a block
 //! extruded by its parameter `length` of 60 mm, as its first and fourth instance without overrides.
 #![cfg(debug_driver)]

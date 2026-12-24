@@ -10,6 +10,7 @@ use module::Module;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
+use std::sync::Arc;
 
 /// A read-only snapshot of a [`crate::Project`] at a specific point in time.
 ///
@@ -20,8 +21,8 @@ use std::fmt::Debug;
 pub struct ProjectView {
     /// The user currently interacting with the project.
     pub(crate) user: UserId,
-    /// A map containing all [`crate::module_data::Data`]
-    pub(crate) data: HashMap<DataId, ErasedData>,
+    /// A map containing all [`crate::module_data::Data`], each shared with the views it is alike in
+    pub(crate) data: HashMap<DataId, Arc<ErasedData>>,
     /// A map of all documents found in this project
     pub(crate) documents: HashMap<DocumentId, Document>,
     /// Folders created explicitly, also when empty.
@@ -34,9 +35,10 @@ pub struct ProjectView {
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     #[serde(skip)]
     pub(crate) uuid: uuid::Uuid,
-    /// Whether it is a view of a copy made by [`crate::Project::read_only_at`].
+    /// The id of the project a copy was made of by [`crate::Project::read_only_at`], `None` for a
+    /// view of the project itself.
     #[serde(skip)]
-    pub(crate) read_only_copy: bool,
+    pub(crate) copy_of: Option<uuid::Uuid>,
     /// What the replay could not apply as the entries wrote it.
     #[serde(skip)]
     pub(crate) reports: Vec<crate::ViewReport>,
@@ -64,7 +66,12 @@ impl ProjectView {
     /// Whether this is a view of a copy made by [`crate::Project::read_only_at`].
     #[must_use]
     pub const fn is_read_only_copy(&self) -> bool {
-        self.read_only_copy
+        self.copy_of.is_some()
+    }
+
+    /// The id of the project it is a view of, for a view of a read only copy the project copied.
+    pub(crate) fn origin(&self) -> uuid::Uuid {
+        self.copy_of.unwrap_or(self.uuid)
     }
 
     /// What the replay could not apply as the entries of the log wrote it, in replay order.

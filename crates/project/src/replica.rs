@@ -24,9 +24,10 @@ type Purpose = (Option<DocumentId>, String);
 #[derive(Debug, Serialize, Deserialize)]
 struct Head {
     uuid: uuid::Uuid,
+    copy_of: Option<uuid::Uuid>,
     user: UserId,
     /// Every data some section of which changed, whole.
-    data: Vec<(DataId, ErasedData)>,
+    data: Vec<(DataId, Arc<ErasedData>)>,
     removed: Vec<DataId>,
     documents: Option<HashMap<DocumentId, Document>>,
     folders: Option<BTreeSet<Path>>,
@@ -60,6 +61,9 @@ impl ProjectView {
             .iter()
             .filter(|(id, data)| {
                 old.and_then(|old| old.data.get(id)).is_none_or(|old| {
+                    if Arc::ptr_eq(old, data) {
+                        return false;
+                    }
                     old.module != data.module
                         || !old.data.persistent_eq(data.data.as_ref())
                         || !old.data.persistent_user_eq(data.data.as_ref())
@@ -67,7 +71,7 @@ impl ProjectView {
                         || !old.data.shared_eq(data.data.as_ref())
                 })
             })
-            .map(|(id, data)| (*id, data.clone()))
+            .map(|(id, data)| (*id, Arc::clone(data)))
             .collect();
         let removed = old.map_or_default(|old| gone(&old.data, &self.data));
         let kept_data = added(&self.kept.data, old.map(|old| &old.kept.data));
@@ -87,6 +91,7 @@ impl ProjectView {
         ViewChanges {
             head: Head {
                 uuid: self.uuid,
+                copy_of: self.copy_of,
                 user: self.user,
                 data,
                 removed,
@@ -189,13 +194,14 @@ impl ViewChanges {
             attachments: Arc::default(),
             references: reg.reference_fns(),
             uuid: head.uuid,
-            read_only_copy: false,
+            copy_of: head.copy_of,
             reports: Vec::new(),
             fixed: HashMap::new(),
             kept: crate::kept::Kept::default(),
         });
         view.user = head.user;
         view.uuid = head.uuid;
+        view.copy_of = head.copy_of;
         for id in &head.removed {
             view.data.remove(id);
         }

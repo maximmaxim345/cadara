@@ -33,6 +33,7 @@ impl AssemblyWorkspace {
         if Self::draft(&cx.read()).is_some() || Self::in_place_blocker(&cx.read(), id).is_some() {
             return;
         }
+        Self::put_together(cx, "place parts");
         cx.request(workspace::Request::EditInPlace { instance: id });
     }
 }

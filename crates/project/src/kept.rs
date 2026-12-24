@@ -200,7 +200,7 @@ impl Project {
         reg: &ModuleRegistry,
         view: &mut ProjectView,
     ) -> Result<(), ProjectViewError> {
-        let kept = |data: &ErasedData| {
+        let kept = |data: &Arc<ErasedData>| {
             let kept = reg.hooks(data.module).kept;
             kept.map_or_else(Vec::new, |kept| kept(data))
         };
@@ -267,7 +267,8 @@ impl ProjectView {
     pub(crate) fn erased(&self, id: DataId) -> Option<&ErasedData> {
         self.data
             .get(&id)
-            .or_else(|| self.kept.data.get(&id).map(Arc::as_ref))
+            .or_else(|| self.kept.data.get(&id))
+            .map(Arc::as_ref)
     }
 
     /// The document `id`, live or of a kept version.
