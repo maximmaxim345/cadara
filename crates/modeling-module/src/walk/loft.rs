@@ -7,7 +7,7 @@ use crate::step_error::{ListPick, ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::pipe_shell::PipeShell;
-use occara::shape::{Edge, Face, Shape};
+use occara::shape::{Edge, Face, Shape, Wire};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -75,9 +75,13 @@ impl WalkState<'_> {
                                 .collect()
                         })
                         .collect();
-                    pipe.shape()
-                        .map(|solid| (solid, pipe.first_shape(), pipe.last_shape(), swept))
-                        .map_err(|_| ProfileError::LoftCenterline)
+                    match pipe.shape() {
+                        Err(_) => Err(ProfileError::LoftCenterline),
+                        Ok(solid) if broken_ring(&solid, &spine) => {
+                            Err(ProfileError::LoftClosedCenterline)
+                        }
+                        Ok(solid) => Ok((solid, pipe.first_shape(), pipe.last_shape(), swept)),
+                    }
                 }
                 Err(ChainError::Missing) => Err(ProfileError::MissingCenterline),
                 Err(ChainError::Wire) => Err(ProfileError::CenterlineWire),
@@ -138,15 +142,18 @@ impl WalkState<'_> {
             sides = centerline_sides(step, &sections[0], &swept);
         }
         insert_told_apart(&mut names, &sides);
-        self.merge_feature_tool(
-            step,
-            vec![(solid, names)],
-            l.mode,
-            ProfileFeature::Loft,
-            None,
-            None,
-        );
+        let Ok(parts) = self.owned_parts(step, vec![(solid, names)]) else {
+            self.fail(step, ProfileError::LoftSections);
+            return;
+        };
+        self.merge_feature_tool(step, parts, l.mode, ProfileFeature::Loft, None, None);
     }
+}
+
+/// Whether a loft closed around `spine` came out without volume or with an edge that leaves its faces, which meshes for over a minute and with gaps.
+fn broken_ring(solid: &Shape, spine: &Wire) -> bool {
+    // The kernel's checks can crash on a solid without volume.
+    Shape::from_wire(spine).is_closed() && (solid.volume() <= 0.0 || !solid.is_valid())
 }
 
 /// Side faces along a centerline, one per first-section fragment and centerline curve in curve order.

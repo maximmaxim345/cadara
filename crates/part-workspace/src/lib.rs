@@ -6,6 +6,7 @@
 //! The Part workspace: models one part step by step, with dialogs, drafts,
 //! sketch tools, the Design tree and its panels.
 
+mod chamfer_sizes;
 mod constraint_tool;
 #[cfg(debug_driver)]
 mod debug;
@@ -17,12 +18,18 @@ mod draft;
 mod draw_size;
 mod draw_tools;
 mod export;
+mod facts;
+mod fillet_sets;
+mod folders;
+mod glyph_rows;
 mod glyphs;
 mod history;
 mod in_place;
 mod keys;
 mod lost_picks;
 mod manipulator;
+mod material_dialog;
+mod material_view;
 mod numbers;
 mod parameters;
 mod params;
@@ -30,20 +37,27 @@ mod parts_panel;
 mod pattern_boxes;
 mod pick_list;
 mod reference_images;
+mod row_selection;
 mod selection;
 mod selection_handle;
+mod size_field;
 mod sketch;
 mod sketch_dialog;
 mod sketch_fillets;
+mod sketch_losses;
 mod sketch_patterns;
 mod sketch_plane;
 mod sketch_polygons;
+mod sketch_transforms;
 mod step_kind;
 mod suggestions;
 mod tool_fit;
+mod tool_help;
 mod toolbar;
+mod tree_rows;
 mod value_box;
 mod view_controls;
+mod views;
 
 mod boundary;
 mod refresh;
@@ -70,6 +84,10 @@ pub struct PartWorkspace {
     menu: Option<(design_panel::MenuTarget, iced::Point)>,
     /// Entry of the open menu whose submenu shows.
     menu_submenu: Option<usize>,
+    /// The open Material dialog.
+    material: Option<material_dialog::MaterialDialog>,
+    /// The material of each body the Parts panel shows.
+    body_materials: std::cell::RefCell<material_dialog::BodyMaterials>,
     /// The open Export dialog.
     export: Option<export::ExportDialog>,
     /// Constraint selected via its viewport glyph.
@@ -82,10 +100,14 @@ pub struct PartWorkspace {
     value_input: String,
     /// Draft input that viewport picks go to.
     active_field: Option<crate::selection::PickField>,
+    /// The active field was opened by Pick again, so a click on a body it holds may confirm it.
+    picks_again: bool,
     /// Viewport picks the active field last read.
     read_picks: Option<crate::selection::PickSnapshot>,
     /// The picks of the active field the view doesn't show, since the model lost them.
     unshown_picks: Vec<modeling_module::step_error::ListPick>,
+    /// The clicks on faces for their edges since the draft opened, in the order of its undo steps.
+    face_clicks: Vec<crate::chamfer_sizes::FaceClick>,
     /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
@@ -95,10 +117,16 @@ pub struct PartWorkspace {
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
+    /// The To next extrude whose Accept waits for its build.
+    accept_on_land: Option<modeling_module::operation::ModelingOperation>,
+    /// The open list of the Hole dialog's Size field.
+    size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
-    /// Row selected in the Design panel.
-    tree_selected: Option<Uuid>,
+    /// Rows selected in the Design panel.
+    rows: crate::row_selection::RowSelection,
+    /// Folders the rollback marker held open when its drag started, which stay open until it ends.
+    kept_open: Option<Vec<Uuid>>,
     /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
     /// The view offers the origin planes of an empty part without a tool.
@@ -109,6 +137,8 @@ pub struct PartWorkspace {
     renaming: Option<crate::design_panel::Renaming>,
     /// The Section and Measure tools.
     analysis: workspace_kit::analysis::Analysis,
+    /// The Views panel: its row menu and the name being typed.
+    views: workspace_kit::views::Views,
     /// Sketch draft waiting for a plane picked in the view.
     plane_pick: Option<crate::sketch_plane::PlanePick>,
     /// Typed text of the sketch dialog's offset field.
@@ -141,10 +171,23 @@ pub struct PartWorkspace {
     )>,
     /// The fillet dialog number Tab moved typing to.
     fillet_target: Option<modeling_module::operation::sketch_fillet::FilletValue>,
+    /// The field of the open move dialog that clicks go to.
+    transform_field: Option<crate::sketch_transforms::TransformField>,
+    /// The move dialog number being typed into, with the dialog as typing found it.
+    transform_typing: Option<(
+        modeling_module::operation::sketch_transform::TransformValue,
+        modeling_module::session_data::TransformDraft,
+    )>,
+    /// The move dialog number Tab moved typing to.
+    transform_target: Option<modeling_module::operation::sketch_transform::TransformValue>,
+    /// The sketch the open move dialog started from.
+    move_start: Option<crate::sketch_transforms::MoveStart>,
     /// Constraint glyph under the cursor.
     hovered_glyph: Option<Uuid>,
-    /// Step waiting for the confirmation to delete it.
-    confirm_delete_step: Option<Uuid>,
+    /// The sketch element last under the cursor, while the cursor is on it or near the glyphs it shows.
+    held_glyphs: Option<modeling_workspace::viewport::sketch_mode::SketchPick>,
+    /// Steps waiting for the confirmation to delete them.
+    confirm_delete_steps: Option<Vec<Uuid>>,
     params: crate::parameters::ParamsUi,
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     restore_pending: bool,
@@ -159,6 +202,8 @@ pub struct PartWorkspace {
     reopened: Option<modeling_module::session_data::Draft>,
     /// Picks were last checked against a model standing in for one still building.
     recheck_picks: bool,
+    /// The new step whose sketch was not read as walked yet, with the region it picked by itself.
+    only_region: Option<(Uuid, modeling_module::profile::RegionRef)>,
     /// The active field seeds its picks once the model without the draft's preview lands.
     seed_on_land: bool,
     /// A finished step whose sizes new steps start from once its model lands without its error.
@@ -168,16 +213,25 @@ pub struct PartWorkspace {
     /// How the shown document and selection fit each tool, see `tool_fit`.
     tool_fits: std::cell::RefCell<crate::tool_fit::FitCache>,
     suggestion_cache: std::cell::RefCell<crate::suggestions::SuggestionCache>,
+    /// Where the constraint glyphs of the active sketch lie.
+    glyph_rows: std::cell::RefCell<crate::glyphs::GlyphRows>,
+    /// The closed shapes of each sketch as a lesson last counted them.
+    lesson_shapes: std::cell::RefCell<Vec<(Uuid, crate::facts::Shapes)>>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
+    /// The sketch and pattern the pattern dialog last judged, with its answers.
+    judged_pattern: std::cell::RefCell<Option<crate::sketch_patterns::JudgedPattern>>,
+    transform_built: std::cell::RefCell<crate::sketch_transforms::TransformState>,
     /// The draft's number being typed into.
     number_edit: Option<crate::value_box::NumberEdit>,
     /// The number of the open step dialog Tab moved typing to.
     number_target: Option<crate::numbers::Number>,
     /// The pointer rests on the Design timeline.
     timeline_hovered: bool,
+    /// What the Design tree last scrolled to.
+    shown_rows: crate::design_panel::ShownRows,
     /// The step whose Design tree row the pointer rests on, with the place of that row in the
     /// timeline when the pointer entered it.
     hovered_row: Option<(Uuid, usize)>,
@@ -221,25 +275,32 @@ impl PartWorkspace {
             cache,
             menu: None,
             menu_submenu: None,
+            material: None,
+            body_materials: std::cell::RefCell::default(),
             export: None,
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
             value_input: String::new(),
             active_field: None,
+            picks_again: false,
             read_picks: None,
             unshown_picks: Vec::new(),
+            face_clicks: Vec::new(),
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
+            accept_on_land: None,
             calibration: None,
-            tree_selected: None,
+            rows: crate::row_selection::RowSelection::default(),
+            kept_open: None,
             body_selected: None,
             origin_planes: false,
             tree_focused: false,
             renaming: None,
             analysis: workspace_kit::analysis::Analysis::default(),
+            views: workspace_kit::views::Views::default(),
             plane_pick: None,
             offset_input: String::new(),
             construction_armed: false,
@@ -253,23 +314,35 @@ impl PartWorkspace {
             fillet_curve: None,
             fillet_typing: None,
             fillet_target: None,
+            transform_field: None,
+            transform_typing: None,
+            transform_target: None,
+            move_start: None,
             hovered_glyph: None,
-            confirm_delete_step: None,
+            held_glyphs: None,
+            confirm_delete_steps: None,
             params: crate::parameters::ParamsUi::default(),
             restore_pending: true,
             cancelled: None,
             reopened: None,
             recheck_picks: false,
+            only_region: None,
             seed_on_land: false,
             sizes_to_remember: None,
             dialog_frame: workspace_kit::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),
+            glyph_rows: std::cell::RefCell::default(),
+            lesson_shapes: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
+            judged_pattern: std::cell::RefCell::default(),
+            transform_built: std::cell::RefCell::default(),
             number_edit: None,
+            size_list: None,
             number_target: None,
             timeline_hovered: false,
+            shown_rows: crate::design_panel::ShownRows::default(),
             hovered_row: None,
             hovered_part: None,
             finish_tip_held: false,
