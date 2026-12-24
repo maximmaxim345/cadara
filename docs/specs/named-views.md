@@ -37,14 +37,13 @@ section 4), the camera convention of the compatibility promise
 
 ### Saving
 
-- The `View ▾` menu under the view cube gains `Save view` after the
-  standard views. It saves what the user sees now as "View 1" (then 2 and
-  on) and opens its name for typing in the Views panel, opening the drawer
-  on Compact and Phone and scrolling a long list to its row so the name
-  shows. Esc ends the typing and leaves the drawer open. A number is not
-  taken again after its view is deleted or renamed, only Undo of a save
-  frees it. Two users saving offline may take the same number (Two users
-  below).
+- The `View ▾` menu under the view cube has `Save view`. It saves what the
+  user sees now as "View 1" (then 2 and on) and opens its name for typing
+  in the Views panel, opening the drawer on Compact and Phone and scrolling
+  a long list to its row so the name shows. Esc ends the typing and leaves
+  the drawer open. A number is not taken again after its view is deleted or
+  renamed, only Undo of a save frees it. Two users saving offline may take
+  the same number (Two users below).
 - A view holds the camera (where it looks from, the projection, the lens),
   the shape and free area of the view it was saved in, which steps and
   parts or instances show, and the sections that cut. While the Section
@@ -72,9 +71,9 @@ section 4), the camera convention of the compatibility promise
   `Update to this view` saves what the user sees now into the view.
   Update, rename and delete are each one undo step ("Undo updating Front
   assembly").
-- The `View ▾` menu lists the document's views by name too, so a view
-  recalls on Phone without opening the drawer. A recall from the drawer
-  closes it, so the view shows.
+- The panel is the only list of the views: the `View ▾` menu doesn't grow
+  with them. A recall from the drawer closes it, so the view shows, two
+  taps on Phone.
 - A name too long for its row ends in an ellipsis, and its tip shows it
   whole.
 
@@ -117,9 +116,9 @@ section 4), the camera convention of the compatibility promise
 - The view follows the live design: it shows the model as it is now, not
   as it was when saved (plan open question 13). Pinning a view to a
   history point comes later (section 4).
-- In History (`history.md`) the Views panel and the `View ▾` menu list the
-  views the document had at the shown point. Recalling one changes only
-  the temporary view, and what writes a view is greyed.
+- In History (`history.md`) the Views panel lists the views the document
+  had at the shown point. Recalling one changes only the temporary view,
+  and what writes a view is greyed.
 
 ### The same window and another screen shape
 
@@ -491,8 +490,8 @@ this convention). It matches the rasterizer exactly:
 
 ## 6. Changes to other specs
 
-- `ux-core.md` section 4: the `View ▾` menu gains `Save view` and the
-  views.
+- `ux-core.md` section 4: the `View ▾` menu gains `Save view`, section
+  5.1: the Views panel.
 - `saved-format.md`: the Render setup module, data a document holds
   beside its primary data, and the camera convention covering views.
 - `section-measure.md` Sections: what a recall does to the user's
@@ -554,10 +553,12 @@ camera, eyes and sections.
 
 Taken on 2026-12-20 with the pick of each question of the draft:
 
-1. Views live in the `View ▾` menu, which offers `Save view` and lists the
-   views, and in a Views panel after Sections that manages them (1A).
-   Lost: the menu alone with rename and delete in a submenu, and a folder
-   in the Design tree like Fusion's Named Views.
+1. The `View ▾` menu offers `Save view`, and a Views panel lists and
+   manages the views (1A). Lost: the menu alone with rename and delete in
+   a submenu, and a folder in the Design tree like Fusion's Named Views.
+   Changed on 2026-12-24: the panel holds the sections too, in place of a
+   Sections panel of their own, and the menu no longer lists the views, so
+   neither the side bar nor the menu grows by a feature (issue #919).
 2. A recall puts copies of the view's sections into the user's list and
    shows them, hiding the user's other sections (2A). Lost: sections that
    cut only while the view is "active" and come back on the next camera

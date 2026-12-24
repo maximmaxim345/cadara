@@ -237,7 +237,7 @@ and `up` in one command file, since a press held for 0.5 s becomes a long
 press. A long press is `down`, a `sleep` of at least 0.6 s, then `move`
 lines or `up`.
 
-`msg density:on` turns the touch density setting of the `View` menu on,
+`msg density:on` turns `Touch-sized controls` of the `View` menu on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size
 class, the orientation, the window size, whether touch density is on, the
@@ -314,7 +314,7 @@ a second, so wait before a `shot`. A face (`msg cube:front`, `msg view:top`)
 ends orthographic until the next orbit. `msg projection` (or key `o`)
 switches to the other projection than the one on screen and makes it the
 choice, outside sketch mode, and `msg perspective` and `msg orthographic`
-pick one like the `View ▾` menu. `msg viewmenu` opens or closes that menu.
+pick one. `msg viewmenu` opens or closes the `View ▾` menu.
 `msg scrollinput:<auto|wheel|touchpad>` sets the Scroll input setting,
 saved in the library state of the projects root.
 

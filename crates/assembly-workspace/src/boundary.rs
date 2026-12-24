@@ -1549,7 +1549,7 @@ const fn stops_animation(message: &Message) -> bool {
                     | AnalysisMessage::Studio(_)
                     | AnalysisMessage::Guides(_)
                     | AnalysisMessage::ToggleViewMenu
-                    | AnalysisMessage::HoverViewMenu
+                    | AnalysisMessage::HoverViewMenu(_)
             )
     )
 }

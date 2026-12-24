@@ -365,27 +365,19 @@ impl Views {
         false
     }
 
-    /// The `View` menu's entries for views: `Save view` and a row per view, greyed with
-    /// `blocker` as their detail while it is set.
+    /// The `View` menu's `Save view`, greyed with `blocker` as its detail while that is set.
     #[must_use]
     pub fn menu_items<S>(
         cx: &workspace::ViewContext<'_, S>,
-        setup: Option<&RenderSetup>,
         blocker: Option<&'static str>,
     ) -> Vec<icara::MenuItem<ViewsMessage>> {
         let free = blocker.is_none();
-        let mut save = icara::menu_item("Save view", free.then_some(ViewsMessage::Save));
+        let mut save = icara::menu_item("Save view", free.then_some(ViewsMessage::Save))
+            .icon(icara::Icon::LookAt);
         if let Some(blocker) = blocker {
             save = save.detail(blocker);
         }
-        let mut items = vec![icara::menu_separator(), save];
-        if let Some(setup) = setup {
-            items.extend(setup.shown_names().into_iter().map(|(id, name)| {
-                icara::menu_item(name, free.then_some(ViewsMessage::Recall(id)))
-                    .icon(icara::Icon::LookAt)
-            }));
-        }
-        cx.guard_menu(items, ViewsMessage::reads)
+        cx.guard_menu(vec![icara::menu_separator(), save], ViewsMessage::reads)
     }
 
     /// One row per view, `None` while the document has none. Rows recall only while `blocker` is

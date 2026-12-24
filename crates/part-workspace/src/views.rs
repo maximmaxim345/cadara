@@ -65,7 +65,7 @@ impl PartWorkspace {
         if !views::owns_views(cx.view, cx.document, cx.data) {
             return Vec::new();
         }
-        views::Views::menu_items(cx, Self::views_setup(cx), Self::views_blocker(cx))
+        views::Views::menu_items(cx, Self::views_blocker(cx))
             .into_iter()
             .map(|item| item.map(&Message::Views))
             .collect()

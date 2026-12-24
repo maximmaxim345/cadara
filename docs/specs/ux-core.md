@@ -607,26 +607,29 @@ One `tool_fits` answer drives four things, so they never disagree:
   orthographic, and the first orbit afterwards returns to the chosen
   projection. Edge and corner clicks end in the chosen projection.
 - One small button under it (`View ▾`, a toolbar group of one) opens a
-  menu:
-  - Home view
+  menu of six rows, which fits a phone held upright without scrolling:
+  - Home view, Look at sketch in its place in sketch mode
   - Fit (F)
-  - Perspective, Orthographic (radio pair, O toggles)
-  - Look at sketch (only in sketch mode, in place of Home)
-  - Modeling and Ray traced, with Studio floor, Edges and grid and
-    Preview finish in Ray traced (see [the live view](ray-traced-view.md))
-  - Top, Front, Right, Iso (standard views, for touch where the cube's
-    edges and corners are small targets)
-  - Save view and the document's named views by name, greyed in sketch
-    mode and left out in an inline part's tab
+  - Orthographic (O), checked while it is on
+  - Ray traced, checked while it is on, then with Studio floor, Edges and
+    grid and the submenu Preview finish below it (see
+    [the live view](ray-traced-view.md))
+  - Save view, greyed in sketch mode and left out in an inline part's tab
     ([named views](named-views.md) section 1)
-  - the Scroll input choices (Automatic, Mouse wheel, Touchpad, 1.3), saved
-    for the user in the library state and applied to every tab
+  - Mouse and touch, a submenu of settings saved for the user in the
+    library state and applied to every tab: the Scroll input choices
+    (Automatic, Mouse wheel, Touchpad, 1.3) and Touch-sized controls (6.2)
+- The menu holds what changes the picture. The directions are on the cube,
+  the named views in the Views panel (5.1), and a setting goes into the
+  submenu.
+- A submenu opens to the right of its menu, to the left where the right
+  has no room, and moves to stay inside the window.
 - Home view animates back to the iso view.
-- Perspective and Orthographic (or `O`) switch the projection, remembered
-  per document tab for the session. The menu checks the projection on
-  screen, and picking one after a face click makes it the choice. Sketch
-  mode always views its plane orthographically, leaves them out of the menu
-  and restores the choice when it ends.
+- Orthographic (or `O`) switches the projection, remembered per document
+  tab for the session. Its check follows the projection on screen, so
+  after a face click it is checked and a press goes back to perspective.
+  Sketch mode always views its plane orthographically, leaves it out of
+  the menu and restores the choice when it ends.
 - On touch the cube takes taps on its faces, edges and corners like clicks,
   and one finger dragging on the cube orbits. On phones it is 64 px wide
   instead of 96 px.
