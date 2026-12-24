@@ -15,7 +15,7 @@ const ARROW_PX: f32 = 14.0;
 /// Half length of the shown axis in an empty scene.
 const SHOWN_HALF_MIN: f32 = 10.0;
 
-/// The shown axis, the hole's guide lines, and the origin axes offered while an axis field picks.
+/// The shown axes, the hole's guide lines, and the origin axes offered while an axis field picks.
 pub(super) fn axis_strokes(
     device: &wgpu::Device,
     state: &ModelingViewportState,
@@ -45,10 +45,10 @@ pub(super) fn axis_strokes(
                 }],
             )
         });
-    let shown = state.inbox.shown_axis.map(|axis| {
+    let shown = state.inbox.shown_axes.iter().map(|axis| {
         (
             Stroke::Selected,
-            shown_segments(state, &axis, camera, bounds),
+            shown_segments(state, axis, camera, bounds),
         )
     });
     let guides = (!state.inbox.guide_lines.is_empty()).then(|| {

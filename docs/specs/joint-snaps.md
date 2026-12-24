@@ -157,12 +157,12 @@ pub enum SnapGeometry {
   like other snaps ("The edge this joint used is no longer in the part.
   Pick the snap again.").
   On the side a hole was not drilled from, the longer wall comes out as two
-  faces with the old rim between them. A snap picked from assembly version 3
+  faces with the old rim between them. A snap picked from assembly version 10
   on knows that the wall ended there, so it goes on over every such seam to
   the end of the last face, with the same warning. The wall ends at a real
   step: a counterbore, a wider or narrower bore, a chamfer or a rounding. A
   rim picked between two such faces stays where it is. A joint saved before
-  version 3 doesn't know how the wall lay, so it stays at the old rim as it
+  version 10 doesn't know how the wall lay, so it stays at the old rim as it
   did, and follows the wall only once its snap is picked again. When its rim
   is gone, it first tries the nearest rim, however far away.
   A face that isn't a cylinder fails with "A cylinder end needs a

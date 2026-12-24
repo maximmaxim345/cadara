@@ -43,10 +43,13 @@ impl Break {
     fn of(self, edges: Vec<TopoRef>) -> ModelingOperation {
         match self {
             Self::Fillet(radius) => ModelingOperation::Fillet(Fillet {
+                end: None,
+                more_sets: Vec::new(),
                 radius,
                 target: FilletTarget::Edges(edges),
             }),
             Self::Chamfer(distance) => ModelingOperation::Chamfer(Chamfer {
+                uneven: None,
                 distance,
                 target: ChamferTarget::Edges(edges),
             }),

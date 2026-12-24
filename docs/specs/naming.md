@@ -137,6 +137,24 @@ After every boolean whose result becomes the body (`fuse_into_body`,
 on the solids the boolean produced, never on other bodies, and remap names through its history. occara gains the call with its history,
 never throwing.
 
+OCCT's merge writes into the edges it gets and, where it can't build a
+merged face, leaves what it wrote on the faces it keeps. The result shares
+those edges with the body before the step, so the merge runs on a copy, and
+the body takes only the merged faces and edges from it, each merged face on
+a surface of its own. Every other face, edge and vertex stays the one the
+boolean made. The merged body has to pass the checks of a boolean's body
+(`docs/specs/steps.md`), else the boolean's result stays unmerged, and its
+edges get back the tolerances and curves they had before the merge. The
+kernel's checks refuse some merged round bodies that are fine and whose
+merged faces and edges saved picks name. When they refuse the merged body
+and pass the unmerged one, the merged one still stands if both hold the same
+volume, the unmerged one passes the checks of a boolean's body too and every
+merged face draws whole. A Combine's merged body also has to draw its merged
+faces whole when the kernel's checks pass it, and to keep the volume within
+0.1 %. A Join or Cut whose merged body doesn't keep it measures what its bodies
+share, since the unmerged body can be the broken one, and the merged one stands
+when it holds the volume that leaves.
+
 When two named faces merge, the merged face carries both names. `name_of`
 returns the older one (registration order), so new picks store the older
 name and old picks of either name still resolve. Seam edges between them are
@@ -145,6 +163,12 @@ deleted with their names.
 - Saved format: none.
 - User sees: extruding a whole top face gives 6 faces, not 10, and no seam
   ring to pick or to fail a fillet on.
+
+A boolean compares its arguments with each other, not the solids inside one
+argument, so bodies that touch keep the faces they meet by inside the solid
+an Add joins them into. Where one of them is a New body with `owns_faces`
+(section 15), `without_seams` makes that solid again from each body apart,
+and those faces go.
 
 ## 5. Two-sided and symmetric extrudes as one prism
 
@@ -171,6 +195,8 @@ A sweep names the cap on the profile's plane the start, since the direction
 of the path wire follows the order its curves were drawn in. A sweep saved
 without `Sweep::start_on_profile` keeps naming the cap where the path wire
 starts the start.
+A round profile has no plane, so its start is picked by what the path's
+ends are (`EndRank` in `walk/sweep_path.rs`, sweep-loft.md).
 
 - Saved format: same type, different meaning (no compatibility needed).
 - User sees: a notch or any outline edit in the base sketch no longer renames
@@ -183,7 +209,28 @@ starts the start.
 an uncut full circle). `Cut { by, nth }` starts where entity `by` crosses it,
 the `nth` crossing by `by` counted from the entity's start. Several entities
 crossing at one point: `by` is the smallest id. A cut full circle has only
-`Cut` fragments. Sketch pattern families map `by` through the pattern like
+`Cut` fragments, and so has a cut closed spline. Where both curves are closed
+neither has a start to count from. Two circles go by the side of the line
+through their centers. A closed spline and another closed curve that cross
+twice go by the way: `nth` is `1 << 30` where the cut curve runs into the
+other and one more where it runs out, numbers no count reaches. So when one of
+the two is trimmed or closed later, its cuts get new names and none is passed
+on. For more crossings, and where one of the two crosses itself and so has no
+fixed inside, `nth` holds a hash and the count along the spline, with the
+highest bit set. The hash is of the spline points the crossings lie behind and
+of the way in or out at each, left out where the other curve crosses itself.
+So a name stays while the crossings keep to their gaps, and is gone once a
+point added, deleted or passed changes that. The repair then finds the piece
+by place.
+
+A name of more than two crossings goes to another piece in two rare cases. One
+is a change that takes every crossing past so many points that the same list
+comes out, at least two crossings on, as when an oval across a spline of four
+points makes half a turn. Where a spline crosses itself one crossing on is
+enough. The other is chance: 20 bits of the hash are kept, so a changed list
+gets the old number about once in a million edits.
+
+Sketch pattern families map `by` through the pattern like
 `entity` (a copy's cut by a copied entity maps to the source's cut).
 Fragments a region joins into one edge (collinear lines, arcs on one circle)
 key it by the fragment it starts with along its entity, `Own` when it is a
@@ -265,8 +312,9 @@ whether a cylinder face is a boss or the wall of a hole. An arc and a part
 of a cylinder also store the way from their axis to their centroid, any
 other curved face its normal at its middle (`Place::bulge`). The Part
 workspace adds this place to every pick a step did not hold before
-(`ModelingOperation::place_new_picks`). A pick saved without one, and every
-snap of a joint, has `RefSelector::Single`.
+(`ModelingOperation::place_new_picks`), and Looks right to every face, edge
+or corner it stores (`Neighbors::placed_reference`). A pick saved without
+one, and every snap of a joint, has `RefSelector::Single`.
 
 When the name resolves to nothing, `resolve_all` repairs the pick, but only
 while the step that made the name is part of the walk: a name of a
@@ -307,10 +355,10 @@ A field that takes one plane, line or edge reads the nearest piece
 (`NameRegistry::resolve_nearest`), of equally near ones the first in the
 order of `sort_by_fingerprint`. Its warning says "A picked edge was cut and
 its nearest piece is used, check it." (or "face"), and Looks right stores
-that piece. Fillet, Chamfer, Shell and Extrude on faces take every piece.
-A joint snap takes one piece of each pick, the first of its edge, face and
-corner that touch each other, and is lost when none do
-(`joint-alignment.md` section 1).
+that piece. Fillet, Chamfer, Shell, Extrude on faces, Draft, Delete face,
+Offset face and Thicken take every piece. A joint snap takes one piece of
+each pick, the first of its edge, face and corner that touch each other,
+and is lost when none do (`joint-alignment.md` section 1).
 Two picks lying on one edge, the halves of a side drawn whole again, are
 both found.
 
@@ -322,7 +370,7 @@ in (`NameRegistry::rounded_rim`). It has the center and the plane of the old
 one, so nothing warns and the pick is left as it is stored: without the
 fillet it finds its own circle again. Joint snaps on a circle and on the end
 of a cylinder read it, and the axis of a Revolve, a Pattern, a Coil and a
-Datum Plane at an angle. A fillet, a chamfer or a projection of the circle
+Datum, and a Datum on the center of a circle. A fillet, a chamfer or a projection of the circle
 itself does not, nor does a pick stored without a place. A circle whose
 rounding was rounded again on the flat face, or cut off there, is lost, only
 the end of a cylinder then goes to where its wall ends (`joint-snaps.md`,
@@ -346,14 +394,47 @@ were stored, however far away the candidate is:
 3. Several left, or no adjacency stored: fingerprint v2 among them, with the
    margin.
 
+A name can also still be there but on another subshape. A cut names the
+pieces it leaves on several bodies by the order of their oldest faces, and
+twins (section 13) are numbered by their keys, so both may trade names when a
+curve is drawn again. When what the name leads to does not have the stored
+fingerprint and there are other pieces or twins of the same name, the walk
+looks among them (`NameRegistry::other_piece`):
+1. The only one with the stored fingerprint is what was picked. The named one
+   stays, with the warning, when it still touches every stored neighbor and
+   the one with the fingerprint does not: a resize put that one there.
+2. Else, when the size changed too, the one that touches every stored
+   neighbor the named one touches and more of the others than any other
+   piece. When several touch as many, the named one stays, with the warning.
+   It also stays with the warning when a stored neighbor is gone and another
+   piece touches as many of the rest, since the gone one may have told them
+   apart, but not when it is clearly the nearest to the stored fingerprint. A
+   neighbor a fillet separates from the named one says nothing.
+3. Else the named one stays, without a warning: a resized part keeps its
+   names.
+The step warns and offers Looks right as for a repair, and an open dialog
+highlights the subshape the pick leads to.
+
+So a resize alone can move a right pick, always with the warning. A tube has
+an outer and an inner wall that touch the same two caps, so only their
+position tells them apart. When the tube is resized so that its inner wall
+gets the radius the outer one had, a pick on the outer wall goes to the inner
+one. An edge of the outer rim stays, since the two rims run in opposite
+directions.
+
 `dependencies.rs` stops counting adjacency steps: the neighbors are a repair
 hint, and counting them would block reordering and deleting the steps next
 to every pick.
 
-- Saved format: the variant `RefSelector::Near` (modeling version 3).
+- Saved format: the variant `RefSelector::Near` (modeling version 31).
 - User sees: picks survive edits that move or resize the picked face, and
   one drawn again as long as its neighbors are still there. A pick never
-  moves to another side of the part: the step says it is lost.
+  moves to another side of the part: the step says it is lost. A pick on one half of a cut body, or
+  on one wall of a tube, stays there when a line or a circle is drawn again.
+- Not covered: the plane of a Section put on a face, which stores the name
+  alone.
+- Tests: `tests/other_half_picks.rs`, and `tests/twin_selection.rs` in
+  `modeling-workspace`.
 
 ## 11. Trim keeps the id and the constraints
 
@@ -389,8 +470,12 @@ is until the user re-picks. The step warns that the pick changed and the shape m
 unless it found one region with the stored outline: the same curves, cut at
 more points, with pieces whose key names another curve crossing where they
 start, or a full circle cut at one point standing for itself uncut, as where a
-line touches the region or is drawn from a crossing on it. A stored circle
-whose pieces in the key are each uncut or start at a cut by a curve with an id
+line touches the region or is drawn from a crossing on it. A piece also stands
+for the pieces of other curves lying on it, as a projected edge does for the
+line drawn on it. Two lines lying on each other differ in their last bits, so
+rounding decides whether they also cross somewhere on the way. Such a cut may
+come, go and renumber the other cuts by that line without a warning.
+A stored circle whose pieces in the key are each uncut or start at a cut by a curve with an id
 above those of all other curves of the region bounded the region whole, since
 a key names the curve with the smallest id cutting where it starts. Its stored
 pieces then also match when the circle still has pieces and every one of them
@@ -437,7 +522,8 @@ selects both.
   fragments order by the true pair, then by which end of the first
   fragment's edge they sit at. Lofted faces order by the fragment they run
   along, then by their centroids, since a loft into a circle splits a lens
-  arc in two. A name no other subshape held stays as it was.
+  arc in two. Faces a Thicken grows from the pieces of one face order by their
+  centroids. A name no other subshape held stays as it was.
 - A stored name that no longer resolves finds the subshapes whose names hold
   it as a twin parent (`NameRegistry::twins_of`, `TopoName::untwins_to`),
   and chooses among them as it did when they shared it: neighbors, then the
@@ -472,6 +558,75 @@ selects both.
   in `modeling-workspace` `tests/twin_selection.rs` (each such reference
   highlights only its subshape).
 
+### What a step does with a split face
+
+An earlier step can split a face that a step picked while it was whole. A
+piece is one of the faces the split left: they share the name inside one
+body, and `SplitPiece` names the ones on other bodies (`NameRegistry::pieces`,
+which compares names without their `SplitPiece`). A step never drops a piece
+without saying so. Shell and Extrude of faces follow these rules
+(`walk/split_face.rs`):
+
+- **The pick fits no single piece** (several pieces in one body, none much
+  nearer to the pick than the others): the step takes all of them and warns
+  "An earlier step split a picked face, so its 2 pieces are open. Check
+  them.". It failed before.
+- **The pick stands for one piece** (always when the split left several
+  bodies): the step takes that piece, as before, and warns "An earlier step
+  split a picked face, and its piece on Part 2 stays closed. Pick that piece
+  to open it too.". The parts have the names the Parts panel shows. With one
+  body it says "its other piece". Extrude says "are extruded" and "is left
+  out".
+- Looks right stores the pieces the step took as they are now, Pick again
+  goes to the field, and picking the pieces left out ends the warning too.
+- The warnings come once the step has built. A step that fails shows only
+  its error.
+- **A pick made on one piece doesn't warn.** A pick stores the names of the
+  faces around it, and one made after the split holds the wall that parted
+  the pieces. For each other piece the first of these that applies decides
+  (`covers`):
+  - The pick stores a face that now touches only the other piece: it was made
+    on the whole face.
+  - The pick stores a face of a step, other than the one that made the split
+    face, that also made a face around the other piece: it was made after the
+    split. A hole beside the split says nothing, as it touches one piece only.
+    Where every such face touches both pieces, as a chamfer around the whole
+    face or the wall of a round pocket does, the pick was made on the whole
+    face when a step it stores no face of made faces around both.
+  - The piece has a neighbor the pick doesn't store: whole face.
+  - Nothing around changed (a round plate whose outline is edited): the
+    stored size, nearer to all pieces than to one.
+- In rare cases these are wrong. Two halves that touch one wall of a pocket
+  warn once a later step cuts into both. A pattern with more copies than when
+  the face was picked can hide a piece. Either way the shape is the one built
+  before, and Looks right or picking the piece ends a warning.
+- A face that joined the picked one later, as of a block set flush beside
+  it, counts as a piece of it once a cut parts them again.
+- An **End face** of an Extrude (`walk/end_face.rs`) that is flat gives the one
+  plane all its pieces lie on, without a warning. On a curved one the
+  extrude ends on the piece the pick stands for, as before. It would have
+  ended on the first piece it meets had nothing split the face, so when it
+  passes a nearer one it warns "An earlier step split the end face, and this
+  passes its nearer piece and ends on the farther one. Pick the nearer piece
+  to end there.". When the piece lies on the other side than the one it met
+  before, it warns "An earlier step split the end face, so this now runs the
+  other way. Pick the other piece to turn it back.". When it can't end on
+  the picked piece, or the pick fits none best, both of which failed before,
+  it ends on the pieces it meets first and warns "An earlier step split the
+  end face, so this ends on its piece on Part 2. Check it.". It says "one of
+  its pieces" when that part holds another piece too, and "2 of its pieces"
+  when it ends on several.
+- An Extrude of several faces gives one warning for its End face, which says
+  "part of this" when only some of them pass a piece or turn round. Looks
+  right stores the piece it ends on. It is offered only when every face or
+  region ends on that one piece, since one pick can't store several.
+- The **End face** of a Hole, which must be flat, gives the same plane without
+  a warning. A pick that fits none best fails as if the face were gone when its
+  pieces lie on different planes, as after a Move of one part.
+- Saved format: none.
+- Tests: `tests/shell_split_face.rs`, `tests/extrude_split_face.rs`,
+  `tests/hole_split_face.rs`.
+
 ## 14. Extrude ends on a curved face
 
 To next, and To face on a curved End face, extrude a long prism and cut it
@@ -486,10 +641,172 @@ where a side face meets the target takes the side face's end edge name
 Several faces or edges under one name become twins (section 13). A flat
 target gives the names and volume of a Distance extrude to it.
 
+The bore of a Hole with To face on a curved End face is cut the same way.
+Its wall keeps `HoleWall` and its end takes `HoleFloor` (`hole.md`, Face
+names), as twins when it ends on several faces.
+
 - Saved format: none.
 - User sees: the end of such an extrude and its rim edges are named like
   the end of a Distance extrude, so picks on them work the same.
-- Tests: `tests/extrude_up_to_surface.rs`.
+- Tests: `tests/extrude_up_to_surface.rs` and, for the bore of a Hole,
+  `tests/hole_to_curved_face.rs`.
+
+## 15. A New body next to the body it was made from
+
+A New body made from a face of another body, up to one, or from a sketch
+region another body was made from holds the same kernel face, edges and
+corners as that body. One subshape has one name, the older one, so the new
+body had no name of its own there and the older body claimed it. With
+`owns_faces` (`Extrude`, `Revolve`, `Loft`) `owned_parts` copies such a
+solid, and the copy carries only the names its own step gives it:
+
+- The face it was extruded from is `FaceExtrudeCap { Start }` with that
+  face's name as its parent, its edges are `FaceExtrudeCapEdge { Start,
+  index }` with the face and the neighbor face as parents.
+- From a region, the caps and their edges are named as for every Extrude and
+  Revolve (section 6), by the step that made them, and a Loft's caps by
+  their sections.
+- What stays unnamed takes a fallback name (section 2).
+
+The older body keeps its shapes and names, and so do the picks on them.
+Sweep and Coil build their own caps and share nothing.
+
+- Saved format: `owns_faces` (`saved-format.md` section 11).
+- User sees: a new body stays the same part after later steps, and the
+  edges where the two bodies meet can be rounded on either.
+- Tests: `tests/new_body_identity.rs`.
+
+## 16. A body whose name is gone
+
+A step, a part name, the eye of a part and an instance of one body store a
+`BodyId`: the step that made the body, its seed (the smallest name among its
+faces then) and an index among bodies with one seed. An extrude, a partial
+revolve, an open sweep and a loft have caps, which sort first and carry the
+stored region key (section 6), so drawing a curve of the profile again keeps
+the id. A full revolve and a sweep around a closed path have no caps: a side
+face names them, and drawing its curve again loses the id. Picking the
+region again renames the caps and loses the id of the others.
+
+When no body the step made has the seed face any more, `Origins::redrawn`
+looks for the body made from the same region:
+
+- A cap seed holds the outline its region had. The body with the cap of a
+  region the step picks now fits when the two outlines share more than half
+  the curves of each and no region left unpicked is that alike or shares as
+  many curves with the old outline.
+- A side seed holds one curve. The region the step stores with that curve in
+  its picked outline fits when the curve is gone from it and the outline
+  picked and the one drawn now share more than half the curves of each.
+- A copy (`PatternInstance`) of such a body is found by its source's face
+  the same way.
+
+Outlines count the pieces crossing curves cut their curves into, like region
+keys do.
+
+It resolves only when exactly one body fits and no step since split it.
+After a split the piece whose faces were named first keeps the body's id,
+and a curve drawn again comes last in its sketch, so the id may be on
+another piece than the one picked. A step above the split still finds the
+whole body. So these stay an error with Pick again: a body a cut split, half
+of the outline or more drawn again, a body whose region is gone while an
+equal one stays, the region beside the one that was picked, and a full
+revolve or closed sweep whose region was picked again after the curve that
+named it was drawn again, since the project no longer holds which curves lay
+around it. A body made from adjoining regions picked together mostly stays
+an error too: only the outline of the first of them is compared with the
+outline around all of them, and the two rarely share more than half of their
+curves.
+
+A Pattern, Mirror, Move or Combine that finds its body this way warns "A
+picked body was repaired from its profile, check it.", once per field, with
+Pick again. Looks right stores the id the body has now. A part keeps its
+name, number and eye, and an instance of one body keeps placing it, without
+a warning, as after a reorder. A click in a field of bodies stores the
+current ids of the ones that field holds, and leaves the other field of a
+Combine to its own warning. A Pattern holding a body under its old and its
+new id copies it once. A project saved with both had two copies in the same
+place and now has one, so a later step that picked the second copy fails and
+asks for its body again.
+
+An id that is still there may be on another piece too. So a step stores with
+each piece of a cut body it picks a mark of that piece (`Step::piece_marks`,
+one `PieceMark` per body): faces that not every other piece holds, named as
+before any cut, enough of them to tell it from each other piece, up to four
+per piece where it has them, and the center of the piece. The marks are taken
+from the model in view when the body is picked. A body that no cut split has
+none. Among the pieces of the same body the walk looks in this order
+(`Pieces::marked`):
+
+1. The only piece holding all marked faces that are still there. The faces win
+   over the center: when a hole is all that tells two pieces apart and it is
+   moved to the other piece, the step follows the hole, with a warning.
+2. When several pieces hold them all, the one of those at the marked center.
+   When none does, the one at the marked center among those holding marked
+   faces of the most steps. That is how a half is found whose only own face
+   was drawn again.
+3. The piece with the stored id.
+
+What the user sees:
+
+- It is the piece with the stored id: the step builds without a warning.
+- It is another piece: the step takes that one and warns "A picked body was
+  repaired from its faces, check it."
+- No piece or several fit, for example because the only face telling two
+  halves apart was drawn again and the part was resized too: the step takes
+  the piece with the stored id and warns "A picked body may be another piece
+  of a cut, check it."
+- The step takes the piece with the stored id, and its mark does not speak
+  against it: the step has no mark, since it was saved before modeling version
+  26 or its body was whole when it was picked. Or all marked faces are there
+  and several pieces hold them, none at the marked center, like the two equal
+  pieces of a ring between two slots after a resize. Or no piece holds all of
+  them, and the one with the stored id holds faces of more steps than any
+  other, like a half whose boss was moved to the other half. It warns "A
+  region of Revolve 1 changed, so a picked body may be the other half of a
+  cut, check it." when a curve picked around a region of an Extrude, Revolve
+  or Sweep is gone since, that region made the body or a cut through it, and
+  the pieces may have traded their ids for that.
+
+Two pieces of a body can't have traded ids when the first face name only one
+of them holds is older than every side face of the changed region, like the
+start cap of an extrude cut across its height, or when as many curves are new
+as are gone and none of the new ones made a face only the piece named later
+holds. Two pieces with the same face names always may have. Pieces cut from
+two bodies by one step share the names of the faces the cut made, so they may
+have traded ids too, unless a face older than the step with the changed region
+tells them apart. A step whose piece can't have traded its id does not warn.
+
+Each warning shows once per field, with Pick again and Looks right, and none
+when the field holds every piece. Looks right stores the ids and the marks of
+the pieces the step takes now, as one undo step. When two pieces traded their
+ids and another field of the step holds the other one, like the Target and the
+Tools of a Combine, that field is stored along with it, so each keeps its
+piece. Picking the body again stores its mark as it is now, also when its id
+stays the same. In a field taking several bodies, a click on a held piece
+takes it out, but after Pick again the first click on one whose mark is old
+keeps it and marks it as it is now. The region picked again does not end the
+warning of a step with a mark, and ends that of one without. Two pieces with
+the same faces are the exception: once the part is resized their centers match
+no more and they count as unmarked, so picking the region again ends their
+warning, and a piece picked after the redraw may warn.
+
+Still without a warning: the name and the eye of a part and an instance of
+one body, which hold no mark, and a step without a mark when the region was
+picked again since, when the step that made the body or the cut swept all
+regions of its sketch, or when it is a Loft or a Coil with a profile, whose
+changed curves are not looked at. With a mark too when the region was picked
+again and the other half got faces of more steps than the picked one kept. A
+piece whose stored id is gone fails its step with Pick again, with a mark too.
+Picked faces and edges are told apart by their position and neighbors
+(section 10).
+
+- Saved format: `Step::piece_marks` and `ModelingTransaction::MarkPieces`,
+  modeling version 3 (`saved-format.md` section 2). A body whose id is gone
+  is found without it, so for picks saved before too.
+- User sees: a step that copies, moves or combines a body, and the body's
+  name and eye, survive drawing a line of its profile again.
+- Tests: `tests/redrawn_bodies.rs`, `tests/instances.rs` in
+  `assembly-module` and `tests/redrawn_body_picks.rs` in `cadara`.
 
 ## Tests
 

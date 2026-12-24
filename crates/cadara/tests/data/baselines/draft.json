@@ -1,0 +1,99 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "9491176f-fc8a-478b-b653-2298d6276ce4",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            40.0,
+            25.0,
+            15.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 15000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -8.881784197001252e-16,
+            -8.881784197001252e-16,
+            0.0,
+            40.0,
+            25.0,
+            15.0
+          ],
+          "edges": 21,
+          "error": null,
+          "faces": 9,
+          "name": "Fillet 1",
+          "solids": 1,
+          "vertices": 14,
+          "volume": 14758.572933822128,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -3.863203472267556e-15,
+            -8.969070575291998e-16,
+            0.0,
+            40.0,
+            25.0,
+            15.000000000000002
+          ],
+          "edges": 21,
+          "error": null,
+          "faces": 9,
+          "name": "Draft 1",
+          "solids": 1,
+          "vertices": 14,
+          "volume": 12879.531274546727,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -3.863203472267556e-15,
+            -8.969070575291998e-16,
+            0.0,
+            40.0,
+            25.0,
+            15.0
+          ],
+          "edges": 35,
+          "error": null,
+          "faces": 16,
+          "name": "Fillet 2",
+          "solids": 1,
+          "vertices": 21,
+          "volume": 12813.617316276954,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

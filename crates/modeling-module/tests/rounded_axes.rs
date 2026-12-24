@@ -3,9 +3,12 @@
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::datum::{DatumKind, DatumPlane};
+use modeling_module::operation::datum_axis::DatumAxis;
+use modeling_module::operation::datum_point::DatumPoint;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource};
+use modeling_module::operation::point::PointRef;
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -53,6 +56,8 @@ fn pillar(pd: &mut PersistentData, id: u128, x: f64, radius: f64) {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     };
     add(pd, id + 1, ModelingOperation::Extrude(extrude));
 }
@@ -85,12 +90,20 @@ fn hub(saved: bool) -> (PersistentData, Axis) {
     let axis = Axis {
         reference: AxisRef::Edge(Box::new(rim(&pd.build(), saved))),
         flip: false,
+        oriented: true,
     };
     (pd, axis)
 }
 
-/// Every step that turns about an edge, turning about `axis`.
-fn turning(axis: &Axis) -> [ModelingOperation; 4] {
+/// Every step that turns about an edge, turning about `axis`, and the datums on its line and center.
+fn turning(axis: &Axis) -> [ModelingOperation; 6] {
+    let datum = |kind| {
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XZ),
+            kind,
+            ..DatumPlane::default()
+        })
+    };
     [
         ModelingOperation::Pattern(Pattern::Circular {
             source: PatternSource::Features(vec![Uuid::from_u128(3), Uuid::from_u128(4)]),
@@ -103,6 +116,7 @@ fn turning(axis: &Axis) -> [ModelingOperation; 4] {
             axis: Some(axis.clone()),
             angle: 2.0,
             mode: ExtrudeMode::NewBody,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::default(),
         }),
@@ -116,14 +130,17 @@ fn turning(axis: &Axis) -> [ModelingOperation; 4] {
             mode: ExtrudeMode::NewBody,
             profile: None,
         }),
-        ModelingOperation::Datum(DatumPlane {
-            base: SketchPlane::World(Plane::XZ),
-            kind: DatumKind::Angle {
-                axis: Some(axis.clone()),
-                angle: 0.5,
-            },
-            ..DatumPlane::default()
+        datum(DatumKind::Angle {
+            axis: Some(axis.clone()),
+            angle: 0.5,
         }),
+        datum(DatumKind::Axis(DatumAxis::Line {
+            line: Some(axis.clone()),
+            along: None,
+        })),
+        datum(DatumKind::Point(DatumPoint::At {
+            point: Some(PointRef::CircleCenter(Box::new(edge_of(axis).clone()))),
+        })),
     ]
 }
 
@@ -144,6 +161,7 @@ fn rounded(mut pd: PersistentData, operation: ModelingOperation) -> BuiltModel {
         name: "Round".into(),
         operation,
         part_number: None,
+        folder: None,
     }));
     pd.build()
 }
@@ -153,10 +171,13 @@ fn breaks(rim: &TopoRef) -> [ModelingOperation; 2] {
         ModelingOperation::Fillet(Fillet {
             radius: 2.0,
             target: FilletTarget::Edges(vec![rim.clone()]),
+            end: None,
+            more_sets: Vec::new(),
         }),
         ModelingOperation::Chamfer(Chamfer {
             distance: 2.0,
             target: ChamferTarget::Edges(vec![rim.clone()]),
+            uneven: None,
         }),
     ]
 }
@@ -173,7 +194,7 @@ fn edge_of(axis: &Axis) -> &TopoRef {
     rim
 }
 
-/// The middle of the boxes of the bodies `built` has after the pillars, and its datum planes.
+/// The middle of the boxes of the bodies `built` has after the pillars, and its datums.
 fn made(built: &BuiltModel) -> Vec<[f64; 3]> {
     let solids = built.shape.solids();
     let others = solids.iter().filter(|s| {
@@ -189,12 +210,15 @@ fn made(built: &BuiltModel) -> Vec<[f64; 3]> {
         let (at, normal) = (frame.origin, frame.normal);
         [[at.x, at.y, at.z], [normal.x, normal.y, normal.z]]
     });
-    boxes.chain(planes).collect()
+    let axes = built.datum_axes.iter();
+    let axes = axes.flat_map(|(_, line)| [line.origin.into(), line.direction.into()]);
+    let points = built.datum_points.iter().map(|(_, at)| (*at).into());
+    boxes.chain(planes).chain(axes).chain(points).collect()
 }
 
 #[test]
 fn a_step_turning_about_a_rim_stays_when_the_rim_is_rounded() {
-    for step in 0..4 {
+    for step in 0..6 {
         let (pd, axis) = turned(false, |axis| turning(axis)[step].clone());
         let was = pd.build();
         assert!(was.errors.is_empty(), "{:?}", was.errors);
