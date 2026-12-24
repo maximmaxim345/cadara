@@ -514,6 +514,7 @@ fn axis_of(built: &BuiltModel, wall: &TopoRef) -> Option<([f64; 3], [f64; 3])> {
     let axis = Axis {
         reference: AxisRef::Face(Box::new(wall.clone())),
         flip: false,
+        oriented: false,
     };
     let (at, along) = built.axis_line(&axis)?;
     let snap = SnapGeometry::CylinderAxis(wall.clone());
@@ -565,6 +566,7 @@ fn a_thread_on_one_piece_of_a_wall_leaves_the_other_alone() {
             axis: Some(Axis {
                 reference: AxisRef::Face(Box::new(pieces[1].clone())),
                 flip: false,
+                oriented: false,
             }),
             mode: ExtrudeMode::NewBody,
             ..Coil::default()
@@ -630,7 +632,7 @@ impl HalvedRod {
         let part = half(1.0).fuse(&half(-1.0)).unwrap();
         let bytes = occara::step::write(&occara::step::Product {
             name: "Rod".into(),
-            content: occara::step::Content::Part(part),
+            content: occara::step::Content::Part(part, None),
         });
         let registry = project::ModuleRegistry::new();
         let mut project = project::Project::new();
@@ -722,10 +724,12 @@ fn a_cut_across_a_thread_leaves_a_thread_on_each_piece() {
         sketch_id: Uuid::from_u128(140),
         extent: ExtrudeExtent::Symmetric { depth: 20.0 },
         picked_mode: Some(ExtrudeMode::Subtract),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     add(&mut pd, 240, ModelingOperation::Extrude(cut));
     let built = pd.build();
@@ -961,6 +965,7 @@ fn a_countersunk_hole_runs_out_through_its_cone() {
         ModelingOperation::Chamfer(Chamfer {
             target: ChamferTarget::Edges(vec![rim.expect("the rim has a name")]),
             distance: 1.6,
+            uneven: None,
         }),
     );
     let sunk = pd.build();
@@ -1094,6 +1099,8 @@ fn the_edges_of_a_thread_and_of_its_copy_take_no_fillet() {
             950,
             ModelingOperation::Fillet(Fillet {
                 target: FilletTarget::Edges(vec![edge.expect("the edge has a name")]),
+                more_sets: vec![],
+                end: None,
                 radius: 0.1,
             }),
         );
@@ -1444,6 +1451,8 @@ fn the_edges_of_a_ridge_take_no_fillet() {
         let fillet = Fillet {
             radius: 0.1,
             target: FilletTarget::Edges(vec![edge]),
+            more_sets: vec![],
+            end: None,
         };
         add(&mut pd, 950, ModelingOperation::Fillet(fillet));
         assert_eq!(

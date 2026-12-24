@@ -66,6 +66,7 @@ impl Fixture {
                 name: format!("Step {step}"),
                 operation,
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
@@ -111,10 +112,12 @@ impl Fixture {
                 sketch_id: Uuid::from_u128(step),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }
@@ -787,10 +790,12 @@ fn a_hole_near_its_face_center_wins_over_it() {
                 sketch_id: Uuid::from_u128(3),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(ExtrudeMode::Subtract),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
         let state = snap_hover(

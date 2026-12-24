@@ -125,11 +125,7 @@ impl WalkState<'_> {
                 Err(e) => return self.fail(step, e),
             }
         }
-        let before = (
-            self.names.clone(),
-            self.body.clone(),
-            self.measured_volume.clone(),
-        );
+        let before = (self.names.clone(), self.body.clone());
         // Each solid only meets the tools of its own walls, so a screw and its nut stay apart.
         let mut left: Vec<&Wall> = walls.iter().collect();
         while let Some(first) = left.first().copied() {
@@ -141,7 +137,7 @@ impl WalkState<'_> {
                 ThreadKind::JarLid => self.raise_ridges(step, thread, &own),
             };
             if let Err(e) = made {
-                (self.names, self.body, self.measured_volume) = before;
+                (self.names, self.body) = before;
                 return self.fail(step, e);
             }
             left = others;
@@ -177,7 +173,7 @@ impl WalkState<'_> {
                     }
                 }
             }
-            check.add(tool.volume(), cut.samples(&frame));
+            check.add(self.volume_of(&tool), cut.samples(&frame));
             tools.push(tool);
         }
         let solids: Vec<Shape> = walls.iter().map(|wall| wall.solid.clone()).collect();

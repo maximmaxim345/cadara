@@ -76,6 +76,7 @@ pub(super) fn offered(state: &ModelingViewportState) -> bool {
                 | PickMode::FacesOrDatums
                 | PickMode::Regions
                 | PickMode::Curves
+                | PickMode::CurvesAndEdges
                 | PickMode::Profiles
                 | PickMode::Plane
                 | PickMode::Measure
@@ -125,6 +126,7 @@ fn clear_hover(state: &mut ModelingViewportState) {
 /// body, regions and curves of shown sketches, then planes (only shown datums
 /// in plain selection, Measure and [`PickMode::FacesOrDatums`]).
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn candidates(
     state: &ModelingViewportState,
     sketches: &[VisibleSketch],
@@ -139,7 +141,10 @@ pub fn candidates(
     let whole = |hit| state.whole_thread(mesh, hit);
     let mut out = Vec::new();
     let mut thread = None;
-    if matches!(mode, PickMode::Normal | PickMode::Edges | PickMode::Measure) {
+    if matches!(
+        mode,
+        PickMode::Normal | PickMode::Edges | PickMode::CurvesAndEdges | PickMode::Measure
+    ) {
         let edges = near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius());
         let hits = edges.into_iter().map(|edge| whole(edge.hit));
         let (edges, threads): (Vec<_>, Vec<_>) =
@@ -194,7 +199,10 @@ pub fn candidates(
                 .map(|(_, sketch, region)| PickCandidate::Region(sketch, region)),
         );
     }
-    if matches!(mode, PickMode::Normal | PickMode::Curves) {
+    if matches!(
+        mode,
+        PickMode::Normal | PickMode::Curves | PickMode::CurvesAndEdges
+    ) {
         out.extend(
             curves_near(sketches, camera, at, bounds, CURVE_PICK_PX, |_| true)
                 .into_iter()

@@ -176,7 +176,7 @@ impl PartWorkspace {
                 list.marked = (list.marked + 1).min(ISO_METRIC.len());
                 list.typed.clear();
             }
-            Message::Number(NumberMessage::TabKey)
+            Message::Number(NumberMessage::TabKey(_))
             | Message::Step(StepMessage::TreeKey(_))
             | Message::DimensionKey
             | Message::Sketch(

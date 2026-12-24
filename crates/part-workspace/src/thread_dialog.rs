@@ -258,7 +258,8 @@ impl PartWorkspace {
         if let Some(thread) = thread {
             self.open_edit_draft(cx, thread);
         } else {
-            (self.body_selected, self.tree_selected) = (None, None);
+            self.body_selected = None;
+            self.rows = crate::row_selection::RowSelection::default();
             self.add_step(cx, StepKind::Thread, None);
         }
         self.printable = Self::draft(&cx.read()).map(|draft| (draft.item.id, hole));

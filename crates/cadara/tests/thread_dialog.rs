@@ -556,6 +556,22 @@ fn a_joint_takes_the_rim_of_the_lead_in_of_a_thread() {
     assert!(line.starts_with("CylinderAxis"), "{line}");
 }
 
+/// The dump line of Measure once the kernel answered, which it does off the drawing thread.
+///
+/// # Panics
+/// Panics when it takes longer than 30 s.
+fn measured(part: &WorkspaceHarness) -> String {
+    let start = std::time::Instant::now();
+    loop {
+        let line = dumped(part, "debug dump measure:");
+        if !line.contains("computing=true") {
+            return line;
+        }
+        assert!(start.elapsed().as_secs() < 30, "still measuring: {line}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 /// The first distance in the dump line `measured` of Measure.
 fn distance(measured: &str) -> f64 {
     let rest = measured.split("[Distance(").nth(1).unwrap();
@@ -567,7 +583,7 @@ fn measure_takes_the_thread_as_one() {
     let mut part = stud();
     part.msg("measure");
     click_rod(&mut part, 9.0, 27.0);
-    let line = dumped(&part, "debug dump measure:");
+    let line = measured(&part);
     assert!(
         !line.contains("Area") && line.contains("Diameter(9.7"),
         "{line}"
@@ -576,7 +592,7 @@ fn measure_takes_the_thread_as_one() {
     // The middle of the top. Only the uppermost turn begins within 1 mm of it, 4.85 mm to the side.
     part.wait(350);
     part.click_world([0.0, 0.0, 40.0]);
-    let line = dumped(&part, "debug dump measure:");
+    let line = measured(&part);
     assert!((4.85..4.96).contains(&distance(&line)), "{line}");
 }
 
@@ -643,11 +659,11 @@ fn an_assembly_picks_each_placed_thread_as_one() {
     part.msg("escape");
     part.msg("measure");
     part.click_world([33.18, -3.18, 27.0]);
-    let line = dumped(&part, "debug dump measure:");
+    let line = measured(&part);
     assert!(line.contains("[Radius(4.8"), "{line}");
     part.wait(350);
     part.click_world([3.18, -3.18, 27.0]);
-    let line = dumped(&part, "debug dump measure:");
+    let line = measured(&part);
     assert!((distance(&line) - 20.3).abs() < 1e-6, "{line}");
     assert!(line.contains("AxisDistance(30"), "{line}");
 }

@@ -50,6 +50,7 @@ fn square(low: f64, high: f64, ids: u128) -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -76,6 +77,7 @@ fn cube_with_post() -> RichMesh {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     rich_mesh(&pd.build_session(&SessionData::default()))
