@@ -403,6 +403,7 @@ type DraggedJoint = (
 
 impl AssemblyWorkspace {
     /// The hovered snap's triad, the joint's snaps and axis, and the hovered joint row's snaps.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn snap_overlay<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let model = state.view.model.as_ref()?.0.clone();
@@ -436,7 +437,14 @@ impl AssemblyWorkspace {
                 }
             }
             let second = joint.second.as_deref().and_then(|snap| snap.frame(&model));
-            if let (Some(_), Some(second)) = (&joint.first, second) {
+            // The joint stays where the parts really stand, away from parts shown apart.
+            let apart = self.built(cx).is_some_and(|built| {
+                [joint.first.as_deref(), joint.second.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|snap| built.is_apart(snap.instance))
+            });
+            if let (Some(_), Some(second), false) = (&joint.first, second, apart) {
                 let frame = self
                     .built(cx)
                     .and_then(|built| built.joint_axis(joint.id))
@@ -659,7 +667,7 @@ impl AssemblyWorkspace {
     /// The selected part while it shows a lock mark, and what holds it. A part a joint turns or
     /// slides, or whose group a drag moves, shows none.
     pub(crate) fn held_selection(&self, cx: &ViewCx<'_>) -> Option<(Uuid, String)> {
-        let id = Self::selected_instance(cx)?;
+        let id = Self::selected_part(cx)?;
         let built = self.built(cx)?;
         let moves = match built.freedom(id) {
             Freedom::Joint { .. } | Freedom::Linkage { .. } => true,

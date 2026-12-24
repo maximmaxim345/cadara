@@ -37,10 +37,12 @@ fn check_runs_on_another_thread_while_this_one_reads_it() {
         .enumerate()
         .map(|(i, x)| Occurrence {
             id: Uuid::from_u128(i as u128),
+            data: common::data_id(),
             source: Arc::clone(&cube),
             placement: Isometry3::translation(x, 0.0, 0.0),
             grounded: false,
             shown: true,
+            copy: None,
         })
         .collect();
     let check = Arc::new(Check::new(parts, None, &mut Kept::default()));

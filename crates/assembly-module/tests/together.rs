@@ -2,6 +2,7 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::BuiltAssembly;
+use assembly_module::held::HeldNumber;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::Number;
@@ -17,7 +18,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-use common::{assembly_of, data_id, face_at, source_cube, Fixed};
+use common::{assembly_of, data_id, exploded, face_at, source_cube, Fixed};
 
 const GROUND: u128 = 900;
 const CRANK: u128 = 901;
@@ -785,6 +786,86 @@ fn an_angle_with_an_expression_stays_while_the_others_can_follow() {
     let built = assembly.build(None, &bars.sources());
     assert_built(&built);
     assert!((turned(&built, CRANK) - 45.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_number_the_others_stop_says_where_it_is_held() {
+    let mut bars = closed_bars(104.2).limit(ROCKER_JOINT, 104.5, 180.0);
+    let change = JointChange::SetExpression(
+        Number::Angle,
+        Some(Expression::new("lean", Units::default())),
+    );
+    bars.joint(CRANK_JOINT).apply_change(change);
+    let (mut assembly, sources) = (bars.assembly(), bars.sources());
+    let mut held = |lean: &str| {
+        assembly.apply(AssemblyTransaction::SetParameter(Parameter::new(
+            "lean", lean,
+        )));
+        let built = assembly.build(None, &sources);
+        assert_built(&built);
+        (built.held_numbers().to_vec(), stands(&built, CRANK_JOINT))
+    };
+    assert_eq!(held("104.2 deg").0, []);
+    let (numbers, at) = held("84.2 deg");
+    assert!((at - 94.4).abs() < 0.1, "{at}");
+    let joint = Uuid::from_u128(CRANK_JOINT);
+    let number = Number::Angle;
+    assert_eq!(numbers, [HeldNumber { joint, number, at }]);
+}
+
+#[test]
+fn every_number_the_others_stop_is_named() {
+    let crank = |bars: Fixture| bars.limit(CRANK_JOINT, 50.0, 70.0);
+    let slider = slider_crank();
+    let mut across = slider.clone();
+    across.joint(ROCKER_JOINT).kind = JointKind::Planar;
+    across.joint(ROCKER_JOINT).axis = JointAxis::Z;
+    // The bars reach farthest at 50 degrees, straight on or as high as the slider holds them.
+    let [x, y] = [
+        40.0 * 50f64.to_radians().cos(),
+        40.0 * 50f64.to_radians().sin(),
+    ];
+    let slid = x + (90.0 * 90.0 - y * y).sqrt();
+    let tilted = (40.0_f64 / 131.0).asin().to_degrees();
+    for (bars, joint, number, to, expected) in [
+        (crank(slider), ROCKER_JOINT, Number::Offset, "200", slid),
+        (
+            crank(across),
+            ROCKER_JOINT,
+            Number::Across(0),
+            "200",
+            x + 90.0,
+        ),
+        (lift(), COUPLER_JOINT, Number::Tilt, "5 deg", tilted),
+    ] {
+        let (mut assembly, sources) = (bars.assembly(), bars.sources());
+        accept(&mut assembly, &sources, joint);
+        for change in [
+            AssemblyTransaction::SetParameter(Parameter::new("to", to)),
+            AssemblyTransaction::EditJoint {
+                id: Uuid::from_u128(joint),
+                change: JointChange::SetExpression(
+                    number,
+                    Some(Expression::new("to", Units::default())),
+                ),
+            },
+        ] {
+            assembly.apply(change);
+        }
+        let built = assembly.build(None, &sources);
+        assert_built(&built);
+        let [held] = built.held_numbers() else {
+            panic!("{number:?}: {:?}", built.held_numbers());
+        };
+        assert_eq!((held.joint, held.number), (Uuid::from_u128(joint), number));
+        assert!((held.at - expected).abs() < 0.01, "{held:?} {expected}");
+        // Shown apart the joints hold the same.
+        let steps = vec![exploded::step(1, &[ROCKER, COUPLER], exploded::X, 30.0)];
+        let view = AssemblyTransaction::AddExplosion(exploded::explosion(steps));
+        assembly.apply(view);
+        let apart = assembly.build(Some(&exploded::apart(None)), &sources);
+        assert_eq!(apart.held_numbers(), built.held_numbers());
+    }
 }
 
 /// Applies what accepting `joint` stores of the build of `assembly`, and how many changes.

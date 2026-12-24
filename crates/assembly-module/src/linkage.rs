@@ -325,6 +325,29 @@ fn measured(joint: &AppliedJoint, poses: [Isometry3<f64>; 2]) -> [f64; 6] {
     ]
 }
 
+/// Where the numbers of [`Number::JOINT`] stand at `joint` with its parts at `poses`, in degrees
+/// and millimeters, those it does not leave free as stored.
+fn values(joint: &AppliedJoint, poses: [Isometry3<f64>; 2]) -> [f64; 6] {
+    if joint.kind().swings() {
+        return with_turn(joint.stored(), turned(joint, poses));
+    }
+    let measured = measured(joint, poses);
+    let mut values = joint.stored();
+    for (index, number) in free_numbers(joint) {
+        values[index] = if number == Number::Angle {
+            measured[index].to_degrees()
+        } else {
+            measured[index]
+        };
+    }
+    values
+}
+
+/// Where `joint` stands with its parts at `poses`.
+pub(crate) fn standing(joint: &AppliedJoint, poses: [Isometry3<f64>; 2]) -> JointValue {
+    JointValue::of(joint.id, values(joint, poses))
+}
+
 impl<'a> Bodies<'a> {
     pub fn of(parts: Jointed<'a>) -> Self {
         let occurrences = parts.occurrences;
@@ -452,27 +475,14 @@ impl<'a> Bodies<'a> {
         values.all(|(at, stored)| (at - stored).abs() < STORED)
     }
 
-    /// Where the numbers of [`Number::JOINT`] stand at `joint`, in degrees and millimeters, those
-    /// it does not leave free as stored.
+    /// See [`values`].
     fn values(&self, joint: &AppliedJoint) -> [f64; 6] {
-        if joint.kind().swings() {
-            return with_turn(joint.stored(), turned(joint, self.poses(joint)));
-        }
-        let measured = measured(joint, self.poses(joint));
-        let mut values = joint.stored();
-        for (index, number) in free_numbers(joint) {
-            values[index] = if number == Number::Angle {
-                measured[index].to_degrees()
-            } else {
-                measured[index]
-            };
-        }
-        values
+        values(joint, self.poses(joint))
     }
 
     /// Where `joint` stands.
     pub fn value(&self, joint: &AppliedJoint) -> JointValue {
-        JointValue::of(joint.id, self.values(joint))
+        standing(joint, self.poses(joint))
     }
 
     /// The joints a drag of the body the applied joint `own` places moves, `None` when that joint
