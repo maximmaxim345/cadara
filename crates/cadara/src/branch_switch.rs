@@ -199,7 +199,7 @@ impl App {
                 .map_err(|e| e.to_string())
         })?;
         self.forget_deleted_branches(path, &[]);
-        crate::thumbnails::remove_of_branch(branch);
+        crate::thumbnails::remove_of_branch(path, branch);
         Ok(())
     }
 
@@ -572,8 +572,7 @@ impl App {
             }
         }
         self.sync_retained_images();
-        self.thumbnails
-            .forget(|data| view.module_of(data).is_some());
+        self.thumbnails.forget(|project| project == path);
         if let Some(data) = self
             .active_doc
             .map(|index| &self.tabs[index])

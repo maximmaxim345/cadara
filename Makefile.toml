@@ -706,15 +706,33 @@ cd crates/occara
 rustup run nightly wasm-pack test --node
 cd ../replay-check
 rustup run nightly wasm-pack test --node
+cd ../sketch-solver
+rustup run nightly wasm-pack test --node --test recorded_bits
 cd ../project
 rustup run nightly wasm-pack test --node --test history_semantics
 rustup run nightly wasm-pack test --node --test format_2
 cd ../model-io
 rustup run nightly wasm-pack test --node --test step_import
+cd ../view-lines
+rustup run nightly wasm-pack test --node --test platforms
 cd ../storage
 if command -v chromedriver >/dev/null 2>&1; then rustup run nightly wasm-pack test --headless --chrome --chromedriver "$(command -v chromedriver)" --test browser_store && cd ../web-check && WASM_BINDGEN_TEST_TIMEOUT=120 rustup run nightly wasm-pack test --headless --chrome --chromedriver "$(command -v chromedriver)"; elif [ -n "$CI" ]; then echo "The tests in a browser need chromedriver in PATH."; exit 1; else echo "Skipping the tests in a browser: no chromedriver in PATH."; fi # shell2batch:
 '''
 install_crate = { crate_name = "wasm-pack", binary = "wasm-pack", test_arg = "--version" }
+
+[tasks.check-web-clock]
+description = "Check that the web build doesn't read std's clock, which panics in the browser"
+workspace = false
+dependencies = ["setup-wasm"]
+script_runner = "@shell"
+script = '''
+WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR="$(pwd)/target/wasm-libcxx/wasm32-unknown-unknown-libcxx" # shell2batch:
+export CADARA_OCCT_PREBUILT="${CADARA_OCCT_PREBUILT:-$(cat .cargo/occt-prebuilt-wasm 2> /dev/null)}" # shell2batch: if not defined CADARA_OCCT_PREBUILT if exist .cargo\occt-prebuilt-wasm set /p CADARA_OCCT_PREBUILT=<.cargo\occt-prebuilt-wasm
+. $WASM32_UNKNOWN_UNKNOWN_STDLIB_DIR/env.sh # shell2batch: call target\wasm-libcxx\wasm32-unknown-unknown-libcxx\env.bat
+if [ -z "$CC_wasm32_unknown_unknown" ]; then for cc in "$WASM_CC" /opt/homebrew/opt/llvm/bin/clang /usr/local/opt/llvm/bin/clang clang; do if [ -n "$cc" ] && command -v "$cc" >/dev/null 2>&1 && "$cc" -print-targets 2>/dev/null | grep -q wasm32; then ar_dir="$(dirname "$(command -v "$cc")")"; ar="$ar_dir/llvm-ar"; [ -x "$ar" ] || ar="llvm-ar"; export CC_wasm32_unknown_unknown="$cc" CXX_wasm32_unknown_unknown="${cc}++" AR_wasm32_unknown_unknown="$ar"; echo "Using wasm clang: $cc"; break; fi; done; fi # shell2batch:
+rustup component add clippy --toolchain nightly
+bash ci/check-web-clock.sh
+'''
 
 [tasks.help]
 description = "Display help information about available tasks"
@@ -763,6 +781,7 @@ fn main() {
     println!("  build-wasm-debug   - Build WASM target (with debug info)");
     println!("  build-wasm-release - Build WASM target (production)");
     println!("  test-wasm          - Run WASM-specific tests");
+    println!("  check-web-clock    - Check that the web build doesn't read std's clock");
     println!("  serve              - Start local web server (port 8080)\n");
 }
 '''
