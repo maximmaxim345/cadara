@@ -201,6 +201,7 @@ impl PersistentData {
         let mut state = WalkState::new(&recorder, steps);
         state.preview_step = plan.preview;
         state.handle_drag = plan.handle_drag;
+        state.dragged = plan.dragged;
         state.part_names = self.body_names().to_vec();
         let outer = sources.outer_parameters(&self.outer_names(steps));
         let parameters = self.parameters().scoped(&outer);
@@ -299,6 +300,7 @@ impl PersistentData {
                 .collect(),
             preview: None,
             handle_drag: false,
+            dragged: None,
         };
         self.walk(&self.steps, &plan, sources, before.hidden_parts, cache)
     }
@@ -336,6 +338,8 @@ struct Plan<'s> {
     /// The draft step shown as a preview.
     preview: Option<Uuid>,
     handle_drag: bool,
+    /// The draft step whose handle is dragged, shown or not.
+    dragged: Option<Uuid>,
 }
 
 impl<'s> Plan<'s> {
@@ -357,6 +361,7 @@ impl<'s> Plan<'s> {
             steps: planned,
             preview: None,
             handle_drag: false,
+            dragged: None,
         }
     }
 
@@ -386,6 +391,7 @@ impl<'s> Plan<'s> {
             steps: planned,
             preview: draft.preview.then_some(draft.step.id),
             handle_drag,
+            dragged: handle_drag.then_some(draft.step.id),
         }
     }
 }
@@ -441,6 +447,9 @@ struct WalkState<'a> {
     preview_step: Option<Uuid>,
     /// Whether a drag handle of the draft is being dragged, which skips the preview's body difference.
     handle_drag: bool,
+    /// The draft step whose handle is dragged, also while its preview is off. A fillet or chamfer before it builds as without
+    /// the drag, since the cache keeps it for after the release.
+    dragged: Option<Uuid>,
     preview: ToolPreview,
     preview_model: PreviewModel,
     /// The bodies of [`PreviewModel::Made`], which the Parts panel lists while the draft is open.
@@ -488,6 +497,7 @@ impl<'a> WalkState<'a> {
             heir: None,
             preview_step: None,
             handle_drag: false,
+            dragged: None,
             preview: ToolPreview::default(),
             preview_model: PreviewModel::None,
             preview_bodies: None,

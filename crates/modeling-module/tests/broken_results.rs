@@ -202,6 +202,44 @@ fn a_later_fillet_is_not_blamed_for_a_solid_broken_before_it() {
     assert_eq!(warnings(&pd.build()), [(id(FEATURE), FILLET_WARNING)]);
 }
 
+/// The T `steps` build up to `draft`, the last of them, which is open and dragged by a handle with its preview on or off.
+fn dragging(steps: &PersistentData, preview: bool) -> BuiltModel {
+    let (draft, before) = steps.steps().split_last().expect("the T has steps");
+    let mut pd = PersistentData::default();
+    for step in before {
+        add(&mut pd, step.id.as_u128(), step.operation.clone());
+    }
+    pd.build_session(&SessionData {
+        draft: Some(Draft {
+            item: draft.clone(),
+            origin: DraftOrigin::New(None),
+            preview,
+            history: vec![],
+            redo: vec![],
+        }),
+        handle_drag: true,
+        ..SessionData::default()
+    })
+}
+
+/// The next walk takes the steps before the dragged one from the cache, so they build as without the drag.
+#[test]
+fn a_fillet_before_the_dragged_step_still_warns() {
+    let mut pd = on_the_stem(fillet, 4.0);
+    let edge = edge_at(&pd, BAR);
+    add(&mut pd, LATER, fillet(edge, 0.5));
+    assert_eq!(
+        warnings(&dragging(&pd, true)),
+        [(id(FEATURE), FILLET_WARNING)]
+    );
+}
+
+#[test]
+fn a_dragged_fillet_without_its_preview_waits_for_the_release_too() {
+    let pd = on_the_stem(fillet, 4.0);
+    assert_eq!(warnings(&dragging(&pd, false)), []);
+}
+
 #[test]
 fn a_handle_drag_warns_on_its_release() {
     let step = on_the_stem(fillet, 4.0).steps()[2].clone();
