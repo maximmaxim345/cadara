@@ -1,12 +1,14 @@
-//! Lines wider than the one physical pixel line topologies rasterize at,
-//! expanded to screen-space quads in the vertex shader.
+//! Lines some logical pixels wide, expanded to screen-space quads in the vertex shader. Lines one
+//! physical pixel wide draw in `overlay.wgsl`.
 
 use crate::viewport::camera::Projection;
 use iced::wgpu::{self, util::DeviceExt};
 
-/// How far strokes move toward the camera, in stroke-width pixels, so
+/// How far toward the camera strokes are tested against the model, in stroke-width pixels, so
 /// faces meeting the stroked edge do not cover its outer half.
 const DEPTH_OFFSET_PX: f32 = 3.0;
+/// The dash and the dot of a chain line, in parts of the length after which they repeat.
+const CHAIN: [(f32, f32); 2] = [(0.0, 0.54), (0.73, 0.81)];
 
 /// Flat color class of a stroke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +28,8 @@ pub enum Stroke {
     /// A dimension's line.
     Dimension,
     Idle,
+    /// A datum axis or point.
+    Datum,
     /// A model edge.
     Edge,
     Hovered,
@@ -43,13 +47,15 @@ pub enum Stroke {
     Cut,
     /// Where the sketch plane slices the model.
     Slice,
+    /// The way a part of an exploded view took.
+    Trail,
 }
 
 impl Stroke {
     /// Curve width in logical pixels.
     pub const fn width(self) -> f32 {
         match self {
-            Self::Ruler | Self::Dimension | Self::Slice | Self::Edge => 1.5,
+            Self::Ruler | Self::Dimension | Self::Slice | Self::Edge | Self::Trail => 1.5,
             Self::Cut => 2.25,
             Self::Sketch
             | Self::Free
@@ -57,6 +63,7 @@ impl Stroke {
             | Self::Faded
             | Self::Projected
             | Self::Idle
+            | Self::Datum
             | Self::AxisX
             | Self::AxisY
             | Self::AxisZ => 2.0,
@@ -121,9 +128,26 @@ impl Segment {
     /// Dashes of length `dash` along a polyline, with equal gaps. Solid when that takes too many pieces to see.
     #[must_use]
     pub fn dashed(points: &[glam::Vec3], width: f32, dash: f32) -> Vec<Self> {
+        Self::patterned(points, width, 2.0 * dash, &[(0.0, dash)])
+    }
+
+    /// A long dash and a dot in turn along a polyline, `period` apart.
+    #[must_use]
+    pub fn chained(points: &[glam::Vec3], width: f32, period: f32) -> Vec<Self> {
+        let marks = CHAIN.map(|(from, to)| (from * period, to * period));
+        Self::patterned(points, width, period, &marks)
+    }
+
+    /// `marks` along a polyline, each from and to a length in a pattern that repeats after `period`.
+    fn patterned(
+        points: &[glam::Vec3],
+        width: f32,
+        period: f32,
+        marks: &[(f32, f32)],
+    ) -> Vec<Self> {
         let length: f32 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
-        let dashes = length / dash;
-        if dash <= 0.0 || dashes > MAX_DASHES || dashes.is_nan() {
+        let dashes = 2.0 * length / period;
+        if period <= 0.0 || dashes > MAX_DASHES || dashes.is_nan() {
             return Self::polyline(points, width).collect();
         }
         let mut out = Vec::new();
@@ -132,15 +156,15 @@ impl Segment {
         for pair in points.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let length = a.distance(b);
-            let first = (at / dash).floor() as i64;
-            let last = ((at + length) / dash).ceil() as i64;
-            for k in (first..last).filter(|k| k % 2 == 0) {
+            let first = (at / period).floor() as i64;
+            let last = ((at + length) / period).ceil() as i64;
+            for (k, (from, to)) in (first..last).flat_map(|k| marks.iter().map(move |m| (k, m))) {
                 #[allow(
                     clippy::cast_precision_loss,
                     reason = "dash counts stay far below f32 precision"
                 )]
-                let (from, to) = (k as f32 * dash, (k + 1) as f32 * dash);
-                let (from, to) = ((from - at).max(0.0), (to - at).min(length));
+                let start = (k as f32).mul_add(period, -at);
+                let (from, to) = ((start + from).max(0.0), (start + to).min(length));
                 if to > from {
                     out.push(Self {
                         a: a.lerp(b, from / length),
@@ -205,7 +229,7 @@ impl StrokeBuffer {
 #[repr(C)]
 struct StrokeUniform {
     viewport: [f32; 2],
-    /// Clip-space depth offset: `z -= relative * (w - z) + constant * w`.
+    /// Offset of the tested depth: `depth -= relative * (1 - depth) + constant`.
     depth_offset: [f32; 2],
 }
 
@@ -257,7 +281,7 @@ impl StrokeRenderer {
             label: Some("stroke_bind_group_layout"),
             entries: &[
                 entry(0, wgpu::ShaderStages::VERTEX),
-                entry(1, wgpu::ShaderStages::VERTEX),
+                entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 entry(2, wgpu::ShaderStages::FRAGMENT),
             ],
         });
@@ -305,10 +329,10 @@ impl StrokeRenderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(if depth_compare == wgpu::CompareFunction::Greater {
-                        "fs_stroke_hidden"
-                    } else {
-                        "fs_stroke"
+                    entry_point: Some(match depth_compare {
+                        wgpu::CompareFunction::Always => "fs_stroke",
+                        wgpu::CompareFunction::Greater => "fs_stroke_hidden",
+                        _ => "fs_stroke_tested",
                     }),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
