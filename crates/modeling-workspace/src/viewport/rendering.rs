@@ -191,13 +191,13 @@ impl RenderPipeline {
 
     fn new(
         device: &wgpu::Device,
-        _queue: &wgpu::Queue,
+        queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         target_size: iced::Size<u32>,
     ) -> Self {
         let (depth_texture, depth_texture_view) = create_depth_texture(device, target_size);
         Self {
-            rasterizer: Rasterizer::new(device, format),
+            rasterizer: Rasterizer::new(device, queue, format),
             tracer: None,
             pending: tracer::Pending::default(),
             can_trace: tracer::supported(device),
@@ -319,8 +319,6 @@ impl RenderPipeline {
         surface.draw(&mut render_pass);
         self.rasterizer.draw_backdrop(&mut render_pass);
         self.overlays.draw(&mut render_pass);
-        drop(render_pass);
-        self.overlays
-            .draw_view_cube(encoder, target, &self.depth_texture_view, viewport);
+        self.overlays.draw_view_cube(&mut render_pass);
     }
 }

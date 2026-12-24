@@ -80,6 +80,30 @@ fn create_file(path: &Path, bytes: &[u8], unusable: Option<(&[u8], &Path)>) -> i
     Ok(bytes.to_vec())
 }
 
+/// Writes like [`write_atomic`] and returns once the new name is on the disk as well, so what is
+/// written or removed afterwards never outlives a power cut without it.
+///
+/// # Errors
+/// Returns the [`io::Error`] of the failed file operation.
+fn write_durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic(path, bytes)?;
+    if let Some(folder) = path.parent() {
+        sync_folder(folder);
+    }
+    Ok(())
+}
+
+/// Brings the names in `folder` to the disk. The files are in place already, so a file system
+/// that can't sync a folder is only logged.
+fn sync_folder(folder: &Path) {
+    #[cfg(unix)]
+    if let Err(e) = std::fs::File::open(folder).and_then(|folder| folder.sync_all()) {
+        log::warn!("syncing the folder {} failed: {e}", folder.display());
+    }
+    #[cfg(not(unix))]
+    let _ = folder;
+}
+
 /// How long a write waits for another window holding the lock of the same project.
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -268,10 +292,13 @@ fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if std::fs::read(path).is_ok_and(|stored| stored == bytes) && touch(path).is_ok() {
         return Ok(());
     }
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent().filter(|parent| !parent.is_dir()) {
         std::fs::create_dir_all(parent)?;
+        if let Some(above) = parent.parent() {
+            sync_folder(above);
+        }
     }
-    write_atomic(path, bytes)
+    write_durable(path, bytes)
 }
 
 thread_local! {
@@ -317,10 +344,10 @@ fn write_guarded(
         let kept = backup
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| write_atomic(backup, stored));
+            .and_then(|()| write_durable(backup, stored));
         kept.map_err(GuardedWriteError::Backup)?;
     }
-    write_atomic(path, bytes)?;
+    write_durable(path, bytes)?;
     Ok(true)
 }
 

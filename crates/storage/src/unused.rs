@@ -5,7 +5,7 @@
 
 use crate::fs::Store;
 use crate::layout::{attachment_path, attachments_dir, reads_dir, thumbnails_dir, unused_dir};
-use crate::layout::{BACKUPS, PROJECT_LOG, RECOVERY};
+use crate::layout::{BACKUPS, PROJECT_LOG, RECOVERY, WAITING};
 use project::format::DecodeError;
 use project::AttachmentId;
 use std::collections::HashSet;
@@ -184,11 +184,12 @@ fn collect(
     Ok(())
 }
 
-/// Whether the file at `path` is a project log, a copy of one or kept drafts.
+/// Whether the file at `path` is a project log, a copy of one, kept drafts or the entries that wait
+/// beside a log.
 pub(crate) fn is_saved(path: &Path) -> bool {
     let copy = path.parent().and_then(Path::file_name) == Some(BACKUPS.as_ref())
         && path.extension() == Some("log".as_ref());
-    copy || [PROJECT_LOG, RECOVERY]
+    copy || [PROJECT_LOG, RECOVERY, WAITING]
         .iter()
         .any(|name| path.file_name() == Some(name.as_ref()))
 }

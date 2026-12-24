@@ -40,7 +40,7 @@ fn a_step_file_imports_as_a_document_that_builds_its_solids() {
     wasm_libc::init();
     let file = occara::step::write(&Product {
         name: "Cube".into(),
-        content: Content::Part(common::cube(10.0)),
+        content: Content::Part(common::cube(10.0), None),
     })
     .unwrap();
     let reg = modules::registry();

@@ -110,6 +110,7 @@ fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
     let unnamed = |shape: &Shape| StepSolid {
         shape: shape.clone(),
         name: None,
+        color: None,
     };
     StepTree {
         roots: vec![Occurrence {

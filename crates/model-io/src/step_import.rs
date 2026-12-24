@@ -80,6 +80,7 @@ fn import_step(
             format,
         }),
         part_number: None,
+        folder: None,
     })
 }
 
@@ -451,6 +452,7 @@ impl Importer<'_> {
                 format: FileFormat::Step,
             }),
             part_number: None,
+            folder: None,
         }));
         Ok(data.into())
     }

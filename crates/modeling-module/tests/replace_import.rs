@@ -121,7 +121,7 @@ impl Part {
         add(
             &mut self.steps,
             FILLET,
-            ModelingOperation::Fillet(Fillet { radius, target }),
+            ModelingOperation::Fillet(rounding(radius, target)),
         );
         self.assert_silent();
     }
@@ -216,6 +216,15 @@ fn prism(min: [f64; 3], max: [f64; 3], first: usize, down: bool) -> Shape {
     outline.extrude(&Vector::new(0.0, 0.0, height)).unwrap()
 }
 
+fn rounding(radius: f64, target: FilletTarget) -> Fillet {
+    Fillet {
+        radius,
+        target,
+        more_sets: Vec::new(),
+        end: None,
+    }
+}
+
 /// `shape` with a hole of radius 2 down through it at `x`, `y`.
 fn drilled(shape: &Shape, x: f64, y: f64) -> Shape {
     let axis = Point::new(x, y, -50.0).plane_axis_with(&Direction::z());
@@ -226,7 +235,7 @@ fn drilled(shape: &Shape, x: f64, y: f64) -> Shape {
 fn part(name: &str, shape: Shape) -> Product {
     Product {
         name: name.into(),
-        content: Content::Part(shape),
+        content: Content::Part(shape, None),
     }
 }
 
@@ -621,7 +630,7 @@ impl Shared {
         let mut this = Self::importing(step("Slab", slab()), true);
         let target = edge_at(&this.built(), FRONT_EDGE);
         let radius = 0.5;
-        this.commit(|_| create(FILLET, ModelingOperation::Fillet(Fillet { radius, target })));
+        this.commit(|_| create(FILLET, ModelingOperation::Fillet(rounding(radius, target))));
         this
     }
 
@@ -715,6 +724,7 @@ fn create(id: u128, operation: ModelingOperation) -> ModelingTransaction {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        folder: None,
     })
 }
 

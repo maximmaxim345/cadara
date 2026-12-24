@@ -33,7 +33,7 @@ fn drilled() -> Shape {
 fn part(name: &str, shape: Shape) -> Product {
     Product {
         name: name.into(),
-        content: Content::Part(shape),
+        content: Content::Part(shape, None),
     }
 }
 
