@@ -101,6 +101,39 @@ fn vertical_on_a_line_at_an_angle_names_only_the_angle() {
     assert_eq!(sys.conflicts(&[0, 1], &[]), [1]);
 }
 
+#[test]
+fn vertical_on_a_line_at_an_angle_leaves_a_tangent_circle_unnamed() {
+    let mut sys = System::new();
+    let axis = (sys.add_fixed_point(0.0, 0.0), sys.add_fixed_point(0.0, 1.0));
+    let a = (
+        sys.add_point(-43.449, 23.381),
+        sys.add_point(-14.021, 28.571),
+    );
+    let b = (
+        sys.add_point(-42.065, -15.142),
+        sys.add_point(-14.935, -10.358),
+    );
+    let center = sys.add_point(21.970, 27.298);
+    let radius = sys.add_scalar(7.505);
+    sys.constrain(Constraint::Parallel { a, b });
+    sys.constrain(Constraint::Angle {
+        a,
+        b: axis,
+        radians: 80_f64.to_radians(),
+    });
+    sys.constrain(Constraint::TangentLineCircle {
+        a: a.0,
+        b: a.1,
+        center,
+        radius,
+    });
+    assert_eq!(sys.solve().status, SolveStatus::Converged);
+    sys.constrain(Constraint::Vertical(a.0, a.1));
+    let named = sys.conflicts(&[0, 1, 2], &[]);
+    assert!(!named.contains(&2), "the Tangent takes no part: {named:?}");
+    assert!(named.contains(&1), "the Angle conflicts: {named:?}");
+}
+
 /// A sketch to build again without some of its constraints, its points and radii added in the same order each time.
 struct Generated {
     points: Vec<(f64, f64, bool)>,

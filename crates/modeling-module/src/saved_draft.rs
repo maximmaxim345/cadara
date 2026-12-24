@@ -1,5 +1,6 @@
 //! The serialized form of a step draft, which recovery files keep, for `#[serde(with)]`.
 
+use crate::body::PieceMark;
 use crate::expression::Expression;
 use crate::number::Input;
 use crate::operation::ModelingOperation;
@@ -33,6 +34,8 @@ struct SavedCheckpoint<'a> {
     operation: Cow<'a, ModelingOperation>,
     name: Cow<'a, str>,
     expressions: Cow<'a, [(Input, Expression)]>,
+    #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+    piece_marks: Cow<'a, [PieceMark]>,
     edits: Cow<'a, [ModelingTransaction]>,
 }
 
@@ -56,6 +59,7 @@ fn saved_checkpoint(checkpoint: &DraftCheckpoint) -> SavedCheckpoint<'_> {
         operation: Cow::Borrowed(&checkpoint.snapshot.operation),
         name: Cow::Borrowed(&checkpoint.snapshot.name),
         expressions: Cow::Borrowed(&checkpoint.snapshot.expressions),
+        piece_marks: Cow::Borrowed(&checkpoint.snapshot.piece_marks),
         edits: Cow::Borrowed(&checkpoint.edits),
     }
 }
@@ -81,6 +85,7 @@ fn loaded_checkpoint(saved: SavedCheckpoint<'_>) -> DraftCheckpoint {
             operation: saved.operation.into_owned(),
             name: saved.name.into_owned(),
             expressions: saved.expressions.into_owned(),
+            piece_marks: saved.piece_marks.into_owned(),
         },
         edits: saved.edits.into_owned(),
     }
