@@ -16,6 +16,7 @@ use modeling_module::operation::sketch_pattern::{AngleSpread, PatternKind, Sketc
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
+use module::Module;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project};
 use serde_json::Value;
 use std::io::Read;
@@ -255,7 +256,7 @@ fn an_upgraded_copy_writes_the_entries_of_the_recorded_copy() {
         .as_object()
         .expect("module versions")
         .values()
-        .all(|version| version == 2));
+        .all(|version| *version == ModelingModule::version()));
 
     let (copy, other, old) = (entries(&copy), entries(&other), entries(&baseline));
     assert_eq!(copy.len(), other.len());
