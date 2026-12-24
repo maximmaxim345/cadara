@@ -1436,6 +1436,93 @@ fn a_move_without_a_body_among_several_waits_for_one() {
     assert_eq!(steps(&part), before);
 }
 
+/// What the open dialog waits for before Accept, `None` when Accept works.
+fn accept_waits_for(part: &WorkspaceHarness) -> Option<String> {
+    let dump = part.dump();
+    let blocked = dump
+        .iter()
+        .find_map(|line| line.strip_prefix("debug dump accept: blocked="))
+        .expect("a dialog is open");
+    blocked
+        .strip_prefix("Some(\"")
+        .and_then(|rest| rest.strip_suffix("\")"))
+        .map(ToOwned::to_owned)
+}
+
+#[test]
+fn a_shell_without_a_face_waits_for_one() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+
+    part.msg("add:shell");
+    assert_eq!(
+        accept_waits_for(&part).as_deref(),
+        Some("Pick the faces to remove.")
+    );
+    part.msg("accept");
+    assert!(
+        draft(&part).is_some(),
+        "the Shell stays open without a face"
+    );
+
+    part.msg("fit");
+    part.click_world([20.0, 12.5, 10.0]);
+    assert_eq!(accept_waits_for(&part), None);
+    part.msg("clear:faces");
+    assert_eq!(
+        accept_waits_for(&part).as_deref(),
+        Some("Pick the faces to remove."),
+        "a cleared field waits again"
+    );
+}
+
+#[test]
+fn no_dialog_accepts_an_empty_field_it_needs() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    let variants: [(&str, &[&str]); 12] = [
+        ("extrude", &[]),
+        ("revolve", &[]),
+        ("sweep", &["sweeptype:guide"]),
+        ("loft", &[]),
+        ("coil", &["coilsection:sketch"]),
+        ("hole", &["hextent:toface"]),
+        ("fillet", &[]),
+        ("chamfer", &[]),
+        ("shell", &[]),
+        ("combine", &[]),
+        (
+            "pattern",
+            &["ptype:linear", "ptype:circular", "psource:bodies"],
+        ),
+        ("datum", &["dtype:angle", "dtype:midway"]),
+    ];
+    for (tool, options) in variants {
+        part.msg(&format!("add:{tool}"));
+        for option in std::iter::once(None).chain(options.iter().map(Some)) {
+            if let Some(option) = option {
+                part.msg(option);
+            }
+            let dump = part.dump();
+            let fields = dump
+                .iter()
+                .find_map(|line| line.strip_prefix("debug dump fields: "))
+                .unwrap_or_else(|| panic!("the {tool} dialog is open"));
+            let needs = fields.split(' ').any(|field| {
+                field
+                    .strip_suffix("=None")
+                    .is_some_and(|name| !["References", "Centerline"].contains(&name))
+            });
+            assert_eq!(
+                needs,
+                accept_waits_for(&part).is_some(),
+                "{tool} with {option:?} and {fields}"
+            );
+        }
+        part.msg("cancel");
+    }
+}
+
 #[test]
 fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
     use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent};

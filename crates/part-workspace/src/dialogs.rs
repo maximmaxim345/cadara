@@ -1042,6 +1042,7 @@ impl PartWorkspace {
                     None
                 }
             }
+            ModelingOperation::Shell(s) if s.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Loft(l) if l.sections.len() < 2 => Some(PickField::Sections),
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
