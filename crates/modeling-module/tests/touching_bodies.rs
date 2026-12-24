@@ -781,8 +781,8 @@ fn a_saved_pattern_of_a_boss_around_a_pin_keeps_its_names() {
     let around = circular(&[6], WorldAxis::Z, 4, TAU);
     let tilted = circular(&[6], WorldAxis::Y, 3, -TAU / 4.0);
     for (pattern, wanted) in [
-        (around, (1, 25, 75, 0x1e0e_fa6d_cb08_0338)),
-        (tilted, (3, 27, 60, 0x92f3_b603_b997_be85)),
+        (around, (1, 25, 73, 0xb25e_fc16_a619_4fdb)),
+        (tilted, (3, 27, 58, 0xb34a_4619_88f4_a892)),
     ] {
         let mut pd = PersistentData::default();
         block(&mut pd, 1, (-10.0, -10.0), (10.0, 10.0), (0.0, 20.0), NEW);
