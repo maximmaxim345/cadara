@@ -2,8 +2,8 @@
 
 Scope: what is particular to CADara running in a browser: the page and its
 canvas, the safe area, the on-screen keyboard, tools the web lacks, leaving
-the page, browsers that can't run it, the loading line and the one file
-build. Builds in the browser run in a Web Worker (`background-rebuild.md`),
+the page, browsers that can't run it, the loading line, the notice when
+the app stopped and the one file build. Builds in the browser run in a Web Worker (`background-rebuild.md`),
 the keyboard bridge is in `ux-core.md` section 6.3 and what leaving the
 page writes in `saved-format.md` section 10.
 
@@ -97,3 +97,20 @@ the served app.
 - Until the app draws, the page shows a loading line, which says the app
   could not start when a download or the start fails, and that it takes
   long after 2 minutes, both with reload or another browser to try.
+
+## When the app stopped
+
+- When the app on the page stops for good, after a crash or an error it
+  can't go on from, a notice opens over the last picture: "CADara stopped",
+  "Your project is saved, except for what you did in the last second." and
+  a Reload button. The page never reloads on its own. The reason is in the
+  browser's console.
+- It also opens when the browser takes the WebGL context away, because the
+  app can't draw again without a reload, even when the context comes back.
+- The page finds out by asking. After an uncaught error or rejected promise
+  it asks the app twice, one second apart, and opens the notice when both
+  questions stay without an answer. An error the app survives, a failed
+  build worker or a page that was busy for long opens nothing.
+- The notice is a modal dialog of `index.html`, so the one file build has it
+  too. Reload has the keyboard focus and is at least 44 px high, Esc does
+  not close the notice, and it fits a phone.
