@@ -4,7 +4,11 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{
-    add_constraints, drive_dimension, solve_edit, AddError, Adding, EditError,
+    add_constraints, drive_dimension, solve_edit, with_lost_polygons, AddError, Adding, EditError,
+};
+use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_polygon::{
+    polygon_part, PolygonFit, PolygonPart, SketchPolygon,
 };
 use modeling_module::operation::Operation;
 use modeling_module::session_data::ConstraintKind;
@@ -263,4 +267,147 @@ fn a_driven_dimension_drives_once_nothing_else_defines_it() {
             },
         ])
     );
+}
+
+/// Mirrors `sources` about line `axis` as pattern `n`.
+fn mirror(n: u128, sources: Vec<Uuid>, axis: u128) -> SketchChange {
+    SketchChange::SetPattern {
+        id: id(n),
+        pattern: SketchPattern {
+            sources,
+            kind: PatternKind::Mirror { axis: id(axis) },
+            mixed_ids: false,
+        },
+    }
+}
+
+/// The changes drawing hexagon `n` of radius 3 around the point `center` at (`x`, `y`).
+fn hexagon(n: u128, center: Uuid, (x, y): (f64, f64)) -> Vec<SketchChange> {
+    let polygon = SketchPolygon {
+        center,
+        sides: 6,
+        fit: PolygonFit::Inscribed,
+    };
+    let corner = polygon_part(id(n), PolygonPart::Corner(0));
+    vec![
+        SketchChange::AddPoint {
+            id: corner,
+            point: SketchPoint {
+                pos: Point2D::new(x + 3.0, y),
+                fixed: false,
+            },
+        },
+        SketchChange::SetPolygon { id: id(n), polygon },
+    ]
+}
+
+/// Line 12 from (10, 0) to (10, 5) mirrored about the vertical line 11 as pattern 21, and
+/// hexagon 31 around the copy of its lower end at (-10, 0).
+fn hexagon_on_a_copy() -> Sketch {
+    let drawn = Sketch {
+        points: vec![
+            point(1, 0.0, -10.0),
+            point(2, 0.0, 30.0),
+            point(3, 10.0, 0.0),
+            point(4, 10.0, 5.0),
+        ],
+        entities: vec![line(11, 1, 2), line(12, 3, 4)],
+        ..Sketch::default()
+    };
+    let mirrored = with(drawn, [mirror(21, vec![id(12)], 11)]);
+    let center = copy_id(id(21), id(3), 1);
+    let sketch = with(mirrored, hexagon(31, center, (-10.0, 0.0)));
+    assert_eq!(sketch.entities.len(), 2 + 1 + 6 + 1);
+    sketch
+}
+
+const DROP: SketchChange = SketchChange::DeletePattern {
+    id: Uuid::from_u128(21),
+};
+
+#[test]
+fn an_edit_dropping_the_copy_under_a_polygon_deletes_the_polygon_with_it() {
+    let sketch = hexagon_on_a_copy();
+    let changes = solve_edit(&sketch, None, vec![DROP], false).expect("nothing collapses");
+    assert!(
+        changes.contains(&SketchChange::DeletePolygon { id: id(31) }),
+        "{changes:?}"
+    );
+    let after = with(sketch, changes);
+    assert_eq!(after.polygons, []);
+    let left: Vec<Uuid> = after.entities.iter().map(|(i, _)| *i).collect();
+    assert_eq!(left, [id(11), id(12)]);
+    assert_eq!(after.points.len(), 4);
+}
+
+#[test]
+fn a_saved_edit_without_the_delete_replays_with_the_sides_until_the_next_change() {
+    let replayed = with(hexagon_on_a_copy(), [DROP]);
+    assert_eq!(replayed.polygons.len(), 1);
+    assert_eq!(
+        replayed.entities.len(),
+        2 + 6,
+        "the sides without the circle"
+    );
+
+    let marked = SketchChange::SetConstruction {
+        id: id(12),
+        construction: true,
+    };
+    let kept = with_lost_polygons(&replayed, vec![marked.clone()]);
+    assert_eq!(
+        kept,
+        std::slice::from_ref(&marked),
+        "an edit of today adds nothing"
+    );
+    let next = with(replayed, [marked]);
+    assert_eq!(next.polygons, []);
+    assert_eq!(next.entities.len(), 2);
+}
+
+#[test]
+fn a_mirror_of_the_lost_polygon_and_a_polygon_on_its_copy_go_too() {
+    let sketch = hexagon_on_a_copy();
+    let sides = sketch.polygon_curves(id(31));
+    let corner = polygon_part(id(31), PolygonPart::Corner(0));
+    let with_axis = with(
+        sketch,
+        [
+            SketchChange::AddPoint {
+                id: id(5),
+                point: point(5, -30.0, -20.0).1,
+            },
+            SketchChange::AddPoint {
+                id: id(6),
+                point: point(6, 10.0, -20.0).1,
+            },
+            SketchChange::AddEntity {
+                id: id(13),
+                entity: line(13, 5, 6).1,
+            },
+            mirror(22, sides, 13),
+        ],
+    );
+    let on_corner = copy_id(id(22), corner, 1);
+    let sketch = with(with_axis, hexagon(32, on_corner, (-7.0, -40.0)));
+    assert_eq!((sketch.polygons.len(), sketch.patterns.len()), (2, 2));
+
+    let after = with(
+        sketch.clone(),
+        solve_edit(&sketch, None, vec![DROP], false).expect("nothing collapses"),
+    );
+    assert_eq!(after.polygons, []);
+    assert_eq!(after.patterns, []);
+    let left: Vec<Uuid> = after.entities.iter().map(|(i, _)| *i).collect();
+    assert_eq!(left, [id(11), id(12), id(13)]);
+}
+
+#[test]
+fn an_edit_keeping_the_copy_adds_no_delete() {
+    let sketch = hexagon_on_a_copy();
+    let changes = vec![SketchChange::SetConstruction {
+        id: id(12),
+        construction: true,
+    }];
+    assert_eq!(with_lost_polygons(&sketch, changes.clone()), changes);
 }

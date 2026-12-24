@@ -97,8 +97,8 @@ impl ModelSnaps {
                     },
                 )
             }));
-            out.entities
-                .extend(projection.curve.clone().map(|curve| (projection.id, curve)));
+            let resolved = projection.curve.as_ref().unwrap_or(&projection.entity);
+            out.entities.push((projection.id, resolved.clone()));
         }
         out
     }

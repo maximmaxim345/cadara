@@ -62,6 +62,8 @@ fn extrude(sketch: u128, depth: f64, regions: RegionSelection) -> ModelingOperat
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     })
 }
 
@@ -156,7 +158,11 @@ fn stored(pd: &PersistentData) -> &Sketch {
 /// Stores `kind` of `sources`, picked in the sketch as it is shown.
 fn pattern(pd: &mut PersistentData, sources: Vec<Uuid>, kind: PatternKind) {
     let built = pd.build();
-    let mut pattern = SketchPattern { sources, kind };
+    let mut pattern = SketchPattern {
+        sources,
+        kind,
+        mixed_ids: false,
+    };
     for source in &pattern.sources {
         assert!(pattern.can_copy(walked(&built), *source));
     }
@@ -369,6 +375,7 @@ fn a_projected_curve_that_turns_from_circle_to_arc_or_back_keeps_its_offset_on_i
                 distance: 1.0,
                 right: Vec::new(),
             },
+            mixed_ids: false,
         };
         pattern.resolve_offset_sides(picked, None);
         let copied = |sketch: &Sketch| {
@@ -416,6 +423,7 @@ fn a_projected_line_that_becomes_an_arc_keeps_the_offset_outside_its_outline() {
             distance: 1.0,
             right: Vec::new(),
         },
+        mixed_ids: false,
     };
     pattern.resolve_offset_sides(&outline, None);
     // The right side bulges out by half a circle.
@@ -485,6 +493,7 @@ fn a_projected_line_the_kernel_turned_around_keeps_the_offset_of_its_chain() {
                 distance: 1.0,
                 right: Vec::new(),
             },
+            mixed_ids: false,
         };
         pattern.resolve_offset_sides(&outline(None, closed), None);
         let far_corner = |turned: Option<usize>| {
