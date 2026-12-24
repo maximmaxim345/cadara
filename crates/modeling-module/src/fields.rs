@@ -137,6 +137,41 @@ fn setting(operation: &ModelingOperation, field: &str, written: &Value) -> Optio
     )
 }
 
+/// The field `name` of the step `step`, or of the further set `set` of a fillet.
+fn setting_of(step: &Uuid, name: &str, set: Option<Uuid>) -> Value {
+    let mut target = json!({ "step": step, "field": name });
+    if let Some(set) = set {
+        target["set"] = json!(set);
+    }
+    target
+}
+
+/// The field that says whether a chamfer has a second size, and of which kind.
+const CHAMFER_TYPE: &str = "Chamfer.SetUneven";
+/// The field that says whether the radius of a set of edges changes along them.
+const FILLET_END: &str = "Fillet.SetEnd";
+
+/// Whether `value` of [`CHAMFER_TYPE`] or [`FILLET_END`] has the part, null for a change of it.
+fn has_part(value: &Value) -> bool {
+    value.is_null()
+        || matches!(
+            read(value),
+            Some(
+                ModelingChange::Chamfer(ChamferChange::SetUneven(Some(_)))
+                    | ModelingChange::Fillet(FilletChange::SetEnd { end: Some(_), .. })
+            )
+        )
+}
+
+/// The numbers `change` sets.
+fn numbers_of(change: &ModelingChange) -> Vec<Input> {
+    let mut numbers = Vec::new();
+    each_number(&mut change.clone(), &mut |number, _| {
+        numbers.push(named(Input::Number(number)));
+    });
+    numbers
+}
+
 /// Reads or changes one number of a change, as its field shows it.
 type Visit<'f> = &'f mut dyn FnMut(Number, &mut f64);
 
@@ -706,10 +741,7 @@ impl FieldWrites for ModelingModule {
                 }
                 if let (Some(field), Ok(value)) = (field_name(change), serde_json::to_value(change))
                 {
-                    let mut target = json!({ "step": step_id, "field": field });
-                    if let Some(set) = set_of(change) {
-                        target["set"] = json!(set);
-                    }
+                    let target = setting_of(step_id, &field, set_of(change));
                     writes.push(FieldWrite { target, value });
                 }
                 return writes;
@@ -773,6 +805,76 @@ impl FieldWrites for ModelingModule {
                         | SketchChange::SetPolygon { .. }
                 )
         )
+    }
+
+    fn touches(args: &ModelingTransaction) -> Vec<Value> {
+        let (step_id, name, set) = match args {
+            ModelingTransaction::SetExpression {
+                step_id,
+                input: Input::Number(number),
+                ..
+            } => match number {
+                Number::SecondDistance | Number::ChamferAngle => (step_id, CHAMFER_TYPE, None),
+                Number::EndRadius => (step_id, FILLET_END, None),
+                Number::EndRadiusOf(set) => (step_id, FILLET_END, Some(*set)),
+                _ => return Vec::new(),
+            },
+            ModelingTransaction::Edit { step_id, change } => match change {
+                ModelingChange::Chamfer(
+                    ChamferChange::SetSecondSize(_)
+                    | ChamferChange::SetSides(_)
+                    | ChamferChange::SetFlip(_),
+                ) => (step_id, CHAMFER_TYPE, None),
+                ModelingChange::Fillet(FilletChange::SetEndRadius { set, .. }) => {
+                    (step_id, FILLET_END, *set)
+                }
+                _ => return Vec::new(),
+            },
+            _ => return Vec::new(),
+        };
+        vec![setting_of(step_id, name, set)]
+    }
+
+    fn goes_along(target: &Value, args: &ModelingTransaction) -> bool {
+        let field = target.get("field").and_then(Value::as_str);
+        if !field.is_some_and(|field| field.contains('.')) {
+            return false;
+        }
+        let number = match args {
+            ModelingTransaction::Edit { step_id, change } if is_only_numbers(change) => step_id,
+            ModelingTransaction::SetExpression {
+                step_id,
+                input: Input::Number(_),
+                ..
+            } => step_id,
+            _ => return Self::touches(args).contains(target),
+        };
+        uuid_at(target, "step") == Some(*number)
+    }
+
+    fn write_rest(
+        data: &PersistentData,
+        target: &Value,
+        value: &Value,
+        along: &[ModelingTransaction],
+    ) -> Vec<ModelingTransaction> {
+        let Some((step, change)) = step_of(data, target).zip(read(value)) else {
+            return Vec::new();
+        };
+        let mut lacks = numbers_of(&change);
+        lacks.retain(|number| !held_as(&step.operation, *number).is_in(&step.operation));
+        if lacks.is_empty() {
+            return Vec::new();
+        }
+        let goes = |args: &&ModelingTransaction| match args {
+            ModelingTransaction::SetExpression { input, .. } => lacks.contains(&named(*input)),
+            ModelingTransaction::Edit { change, .. } => {
+                let numbers = numbers_of(change);
+                numbers.iter().all(|number| lacks.contains(number))
+            }
+            _ => false,
+        };
+        along.iter().filter(goes).cloned().collect()
     }
 
     fn write_field(
@@ -888,6 +990,21 @@ impl FieldWrites for ModelingModule {
             ("name", _) => Some(json!(step.name)),
             ("suppressed", _) => Some(json!(step.suppressed)),
             (SKETCH_PLANE, ModelingOperation::Sketch(sketch)) => Some(plane_value(&sketch.plane)),
+            (CHAMFER_TYPE, ModelingOperation::Chamfer(chamfer)) => {
+                let kind = ChamferChange::SetUneven(chamfer.uneven.clone());
+                Some(json!(ModelingChange::Chamfer(kind)))
+            }
+            (FILLET_END, ModelingOperation::Fillet(fillet)) => {
+                let set = uuid_at(target, "set");
+                if let Some(set) = set {
+                    fillet.set(set)?;
+                }
+                let end = fillet.end_of(set).cloned().map(Box::new);
+                Some(json!(ModelingChange::Fillet(FilletChange::SetEnd {
+                    set,
+                    end
+                })))
+            }
             (field, _) => setting(&step.operation, field, written),
         }
     }
@@ -905,6 +1022,10 @@ impl FieldWrites for ModelingModule {
             return shown(a)
                 .zip(shown(b))
                 .is_some_and(|(a, b)| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()));
+        }
+        if a.is_null() || b.is_null() {
+            let field = target.get("field").and_then(Value::as_str);
+            return matches!(field, Some(CHAMFER_TYPE | FILLET_END)) && has_part(a) == has_part(b);
         }
         if target.get("sketch").is_some() {
             // Each branch solved the sketch for itself.
