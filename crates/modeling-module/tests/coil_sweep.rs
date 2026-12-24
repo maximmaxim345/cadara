@@ -85,10 +85,12 @@ fn extrude(
                 depth,
             }),
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -148,12 +150,9 @@ fn model(body: Body) -> (PersistentData, Axis, Point3<f64>) {
                         && (b.point().y() - 3.0).abs() < 1e-9
                 })
                 .expect("the box has an upright edge at x 3, y 3");
-            let axis = Axis {
-                reference: AxisRef::Edge(Box::new(
-                    built.names.reference(&edge, &built.shape).unwrap(),
-                )),
-                flip: false,
-            };
+            let axis = Axis::picked(AxisRef::Edge(Box::new(
+                built.names.reference(&edge, &built.shape).unwrap(),
+            )));
             (pd, axis, Point3::new(3.0, 3.0, 0.0))
         }
     }

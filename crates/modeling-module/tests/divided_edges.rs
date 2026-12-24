@@ -6,7 +6,7 @@ use common::{add, rect_sketch};
 use modeling_module::inputs::NoProject;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
-use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
+use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget, RadiusSet};
 use modeling_module::operation::sketch::{Plane, Sketch, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
@@ -92,17 +92,13 @@ fn fillet(pd: PersistentData, edges: Vec<TopoRef>) -> PersistentData {
 }
 
 fn fillet_of(mut pd: PersistentData, id: u128, radius: f64, edges: Vec<TopoRef>) -> PersistentData {
-    let target = FilletTarget::Edges(edges);
-    let fillet = Fillet { radius, target };
+    let fillet = Fillet::new(radius, FilletTarget::Edges(edges));
     add(&mut pd, id, ModelingOperation::Fillet(fillet));
     pd
 }
 
 fn chamfer(mut pd: PersistentData, edges: Vec<TopoRef>) -> PersistentData {
-    let chamfer = Chamfer {
-        distance: RADIUS,
-        target: ChamferTarget::Edges(edges),
-    };
+    let chamfer = Chamfer::new(RADIUS, ChamferTarget::Edges(edges));
     add(&mut pd, EDGE_STEP, ModelingOperation::Chamfer(chamfer));
     pd
 }
@@ -233,7 +229,7 @@ fn two_of_three_pieces_offer_no_looks_right() {
     let rounded = fillet(cut.clone(), vec![front_edge()]);
     assert_removes(&cut, &rounded, 30.0 * PER_MM, "two pieces");
     assert_warns(&rounded, "two pieces");
-    assert_eq!(rounded.build().warnings[0].accept, None);
+    assert_eq!(rounded.build().warnings[0].accept, []);
 }
 
 /// Rounding both the whole back edge and the pieces fails, since the notch is less deep than the
@@ -257,7 +253,10 @@ fn a_cut_through_the_body_warns_until_the_piece_is_kept() {
     assert_removes(&cut, &rounded, 25.0 * PER_MM, "one piece");
     assert_warns(&rounded, "one piece");
     let accept = rounded.build().warnings[0].accept.clone();
-    rounded.apply(accept.expect("Looks right keeps the piece"));
+    let [accept] = &accept[..] else {
+        panic!("Looks right keeps the piece");
+    };
+    rounded.apply(accept.clone());
     for pd in [&rounded, &reopened(&rounded)] {
         assert_eq!(messages(pd), [""; 0]);
         assert_removes(&cut, pd, 25.0 * PER_MM, "kept");
@@ -318,15 +317,37 @@ fn pieces_a_later_step_picks_stay_with_it() {
         assert_eq!(messages(&suppressed), notes, "{case}, suppressed");
     }
     let mut chamfered = chamfer(cut.clone(), vec![front_edge(), back]);
-    let target = ChamferTarget::Edges(halves);
-    let small = Chamfer {
-        distance: 2.0,
-        target,
-    };
+    let small = Chamfer::new(2.0, ChamferTarget::Edges(halves));
     add(&mut chamfered, LATER, ModelingOperation::Chamfer(small));
     assert_eq!(messages(&chamfered), [LOST]);
     let expected = (60.0 + 50.0 / 4.0) * CHAMFER_PER_MM;
     assert_removes(&cut, &chamfered, expected, "chamfers");
+}
+
+#[test]
+fn a_set_takes_every_piece_no_other_set_picks() {
+    let (cut, back, halves) = halves();
+    let small = PER_MM / 4.0;
+    let sets = |first: Vec<TopoRef>, second: Vec<TopoRef>| {
+        let mut fillet = Fillet::new(RADIUS, FilletTarget::Edges(first));
+        fillet.more_sets.push(RadiusSet {
+            id: Uuid::from_u128(70),
+            radius: 2.0,
+            edges: second,
+            end: None,
+        });
+        let mut pd = cut.clone();
+        add(&mut pd, EDGE_STEP, ModelingOperation::Fillet(fillet));
+        pd
+    };
+    let apart = sets(vec![front_edge()], vec![back.clone()]);
+    assert_eq!(messages(&apart), [""; 0]);
+    let expected = 50.0 * PER_MM + 60.0 * small;
+    assert_removes(&cut, &apart, expected, "another edge");
+    let shared = sets(vec![front_edge(), back], halves);
+    assert_eq!(messages(&shared), [format!("In set 1, {LOST}")]);
+    let expected = 60.0 * PER_MM + 50.0 * small;
+    assert_removes(&cut, &shared, expected, "the pieces");
 }
 
 /// A pick of an edge no step of the box made.
@@ -561,7 +582,7 @@ fn a_piece_off_the_line_of_the_pick_is_not_taken() {
     for piece in halves.iter().chain([&beside]) {
         names.insert(pick.name.clone(), piece.clone());
     }
-    let pieces = names.edge_pieces(&pick, &[]);
+    let pieces = names.pick_pieces(&pick, &[]);
     assert_eq!(pieces.taken.len(), 2);
     let is_half = |p: &&Shape| halves.iter().any(|half| half.is_same(p));
     assert!(pieces.taken.iter().all(is_half));
@@ -607,10 +628,7 @@ fn both_edges_of_a_cut_bend_are_rounded() {
     let cut = bracket(&[((-5.0, -5.0), (5.0, 10.0))]);
     let mut rounded = cut.clone();
     for (id, radius, edge) in [(90, 2.0, inner), (91, 6.0, outer)] {
-        let fillet = Fillet {
-            radius,
-            target: FilletTarget::Edges(vec![edge]),
-        };
+        let fillet = Fillet::new(radius, FilletTarget::Edges(vec![edge]));
         add(&mut rounded, id, ModelingOperation::Fillet(fillet));
     }
     assert_eq!(messages(&rounded), [""; 0]);

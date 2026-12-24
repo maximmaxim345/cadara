@@ -31,7 +31,7 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
   click on another piece adds it. Hover lights only the piece under the
   cursor too. The Edges field of a Fillet or Chamfer lights every piece its
-  step takes of an edge that was cut (`naming.md` section 15).
+  step takes of an edge that was cut (`naming.md` section 17).
 - Outside sketch mode, regions and curves of visible sketches are pickable
   too, a curve within 5 px wins over the region it bounds, and the nearest
   one under the cursor wins over a face it is not behind.
@@ -76,7 +76,7 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   features mirrored about it) and Measure for two faces, edges or datums.
 - A selected datum seeds the tools that take a plane
   (`selection::Preselection`): the Plane field of Sketch, Datum (Base
-  plane, First and Second plane), Mirror and Image, the Axis field of
+  plane, First and Second plane), Mirror, Image and Draft (Neutral plane), the Axis field of
   Revolve, Coil, Pattern (Direction of a Linear one) and an Angle Datum
   (as the datum's normal), and Section's Plane. Two planes picked before
   Datum, faces and datums alike, make it Midway. Measure takes it as a
@@ -97,11 +97,31 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - The active selection field of a dialog sets `PickMode` (`Edges`,
   `Faces`, `Regions`, ...) to restrict what clicks toggle, and a dialog
   without one sets `Off`.
+- A Sweep's Path picks sketch curves and edges at once (`CurvesAndEdges`):
+  the nearer one on screen wins, a curve drawn over an edge wins over it,
+  and a face never stands for its edges (`sweep-path.md`).
+- While `Parts` picks, in the Explode dialog of an Assembly, a click takes
+  the whole placed part under the cursor, or drops it when it is taken,
+  and an arrow in front of a part takes the press.
 - While `Edges` picks the nearest edge within the edge zone wins, a face
   standing for its edges only where no edge is near or from the pick list.
+- While `Parts` picks (the Parts field of an Assembly's Pattern) a click or
+  a box takes whole placed parts, and a second click takes one out again.
 - While `Faces` picks the face under the cursor wins also inside its
   edges' zones, so both rims and the face of a ring under 1 mm wide take
   clicks.
+- While `Points` picks, for a Hole's Centers, a sketch point wins, then the
+  center of a round edge (a circle or an arc) near the cursor, then the
+  flat face under it (`round_edges::center_of`). The edge counts within its
+  usual zone, which shrinks on a narrow flat face as above. Beside a flat
+  face the edge does not bound, like on the plate next to a boss seen from
+  above, it counts only within a quarter of its zone. The hover lights the
+  edge when a click takes its center.
+- An edge only gives its center to a flat face it bounds, and only where
+  the center lies on that face or inside the hole, slot or outline the edge
+  is part of. The foot of a boss gives none, since its center lies under
+  the boss, and neither does an arc whose center lies off the part. A click
+  there places a point on the face, also right on the edge.
 
 ## In a sketch
 
@@ -148,8 +168,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   front (in an Edges field standing for its edges) and in plain selection
   and Measure its body and the shown datums, regions and curves of shown
   sketches and, while a Plane field picks, every plane.
-- Hovering an entry shows it in the view (the body entry by all its edges
-  in the hover color), choosing it picks it like a click
+- Hovering an entry, or reaching it with Up and Down (`steps.md`, Menus),
+  shows it in the view (the body entry by all its edges in the hover color),
+  choosing it picks it like a click
   (the body entry selects its Parts row, in Measure it picks the body),
   and the release of the held press picks the entry it lands on, like
   Fusion, else nothing.
@@ -163,7 +184,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 
 ## Plane fields
 
-- The Plane fields of Datum (First and Second plane for a Midway one),
+- The Plane fields of Datum (First and Second plane for a Midway one and
+  an axis of 2 planes),
   Mirror and Image pick like the sketch plane picker: the origin planes
   show and sit as XY, XZ and YZ buttons under the field (the Sketch dialog
   has none, its origin planes pick in the view), datum planes and flat
@@ -183,28 +205,70 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   A datum selected in the view seeds these fields too (Datum planes
   above).
   While a plane picks, a click on a Datum row picks that datum
-  (`PartWorkspace::picks_plane_row`).
+  (`PartWorkspace::picks_datum_row`).
 
 ## Axis fields
 
 - The Axis field of Revolve, Pattern (Direction for a linear one) and an
-  Angle Datum takes a sketch line (construction lines too), a straight or
+  Angle Datum, and the Line, First line and Second line of the other ones,
+  takes a sketch line (construction lines too), a straight or
   circular edge, a face (a flat face's normal through its center, a
-  cylinder's or cone's axis), a datum plane's normal or an origin axis,
-  which show in the view while it picks and sit as X, Y and Z buttons
-  under it.
+  cylinder's or cone's axis), a datum axis, a datum plane's normal or an
+  origin axis, which show in the view while it picks and sit as X, Y and Z
+  buttons under it.
+- A datum axis picks within the same distance of the cursor as an origin
+  axis and wins over one at the same place. While an Axis field picks, a
+  click on the Design tree row of a datum axis picks it, on that of a datum
+  plane its normal, shown or hidden.
+- A selected Design tree row of a datum axis fills the Axis field of a tool
+  opened with it. For Datum that is one with a Line or Axis field, so of
+  the methods the tool search opens.
+- The Along field of an exploded view's step takes the edges and faces of
+  placed parts (`assembly.md` section 12).
+- In an Assembly's Pattern it takes the edges and faces of placed parts and
+  the origin axes.
 - The axis under the cursor names itself, one pick fills the field and
   ends picking, and Flip runs the axis the other way until another axis is
-  picked.
-- While the dialog is open its axis draws as a dashed line with an arrow
-  where it points.
+  picked. A Datum keeps the way its line ran for the next one instead
+  (`steps.md`, Datum planes, axes and points).
+- While the dialog is open its axis, the axis a Datum makes or both lines of
+  a datum point draw as a dashed line with an arrow where it points.
+- Before Flip the arrow of a flat face points out of the part, also on
+  revolve caps, mirrored copies and chamfers. A step saved before
+  `Axis::oriented` keeps the way its axis ran, into the part on some of
+  those faces, until another axis is picked (`saved-format.md` section 11).
+  Picking the face it already holds turns nothing round, also after the
+  sketch line that made the face was drawn again: the arrow and the model
+  stay, and Flip then shows pressed where the arrow points into the part.
+  When the face such a step held is gone, the next face picked keeps the
+  way its axis ran as well. Any other face, also another piece of the same
+  split face, starts with Flip off.
+
+## Point fields
+
+- The Points and Point fields of a Datum (`PickMode::ExactPoints`) take
+  corners of the part, points of its shown sketches, shown datum points
+  and the centers of round edges and sketch circles. A click on the Design
+  tree row of a datum point picks it too, shown or hidden.
+- While one picks, the points of the face under the cursor show as rings,
+  the one a click takes fills and names itself ("Corner of Extrude 1",
+  "Circle center of Hole 1", "Point of Sketch 1"), and the points the open
+  dialog holds stay filled.
+- The nearest point within the zone of a sketch point pick wins, a sketch
+  point over a corner at the same place. Away from every point a click on
+  a round edge takes its center, so a hole needs no aim at empty space.
+  Points the model or a section hides never pick, and a corner covers a
+  datum point exactly behind it.
+- A click on nothing picks nothing and drops nothing.
+- A selected round edge or sketch circle stands for its center when the
+  tool opens.
 
 ## Fields that take one pick
 
-- The End face field of a To face Extrude takes flat and curved faces
-  and shown datum planes. A Hole's takes flat faces and datum planes only,
-  and a click on a curved face says so in a notice.
-- The End face field of a To face Extrude and the Body field of Move
+- The End face field of a To face Extrude or Hole takes flat and curved
+  faces and shown datum planes.
+- The End face field of a To face Extrude or Hole and the Body field of
+  Move and the Point and Cylinder fields of a Datum
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking
   hides shows again.
@@ -221,15 +285,27 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   when a face has any), also when clicked while the Edges field picks (a
   click on a face whose edges are all picked drops them), and a Fillet or
   Chamfer keeps the size its open dialog shows when edges are picked into
-  it, like Fusion.
+  it, like Fusion. A Chamfer of two sizes puts its Distance on a face picked
+  this way, and of two picked edges on one chain the first says where the
+  Distance lies (`edge-pick-preview.md`).
+- One selected face brings the faces of its hole, pocket, boss or run of
+  fillets into Delete face (`delete-face.md`). Every selected face brings
+  those it runs smoothly into to Offset face (`offset-face.md`).
 - A selected Parts row stands for its body in Pattern (which then copies
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a
   press elsewhere or Esc ends it).
+- Selected sketch curves seed the Curve field of Rib with the chain of the
+  last one (`rib.md`).
+- With nothing selected Extrude, Revolve and Sweep start on the newest
+  sketch and take its region when it has only one and no step uses the
+  sketch yet. While the tree is rolled back only the steps above the
+  rollback marker count, also for the tools greyed for want of a sketch or
+  a body.
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
-- Datum picks its Type from the selection before filling its fields
-  (`steps.md`, Datum planes), and Coil turns its Section to Sketch when
+- Datum picks its Method from the selection before filling its fields
+  (`steps.md`, Datum planes, axes and points), and Coil turns its Section to Sketch when
   sketch regions are selected (`coil.md`, A section drawn in a sketch).
 - Extrude turns to To face when one datum is selected with sketch
   regions or flat faces, the datum ending it (Datum planes above).
@@ -249,12 +325,24 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   of the drawn curves alone (`Profile::drawn_filled_regions`), so ribs
   drawn on a projected edge or a circle drawn in a projected face extrude
   alone and a rectangle drawn around a projected face extrudes whole. A
-  sketch whose drawn curves close nothing picks every filled region.
+  projected edge an Offset copies counts as drawn, so the wall beside it
+  extrudes with what is drawn elsewhere. A sketch whose drawn curves close
+  nothing picks every filled region.
 - An Offset copy draws a wall beside its source
   (`Profile::offset_filled_regions`, also for a tool opened by hand), as
   `ux-core.md` section 3.2 describes.
-- A tool opened by hand reads the stored sketch, where projections have no
-  curves, so it never picks theirs.
+- A tool opened by hand counts only the regions the drawn curves close, so
+  it never picks one that only projected edges close. When projected edges
+  cut that one region, the step still picks it as one profile and builds it
+  whole, without the warning that a picked region changed. Once other
+  geometry cuts it, the step warns as for any pick.
+- Such a tool opened before the first build of its sketch lands, like right
+  after opening a project, picks the region as drawn and takes the cuts of
+  the projected edges when the build lands, without an undo step. A pick
+  changed before that stays as the user left it. A step accepted before
+  that keeps the region as drawn and warns about the cuts until Looks right
+  is pressed or its regions are picked again, and so does a draft from the
+  recovery file.
 
 ## Tool fits
 

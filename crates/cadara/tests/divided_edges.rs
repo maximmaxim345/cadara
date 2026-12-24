@@ -9,7 +9,7 @@ use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent};
+use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent, OverlayInput};
 use modeling_workspace::viewport::scene_nodes::rich_mesh;
 use occara::shape::Shape;
 use std::f64::consts::FRAC_PI_4;
@@ -95,7 +95,13 @@ fn lit(part: &WorkspaceHarness) -> Vec<f64> {
         sketch: Arc::default(),
         images: Default::default(),
     };
-    let mut middles: Vec<f64> = (Highlights::of(&content).edges.into_iter())
+    let input = OverlayInput {
+        view: &content.state.view.camera.view(),
+        clip: &scene::Clip::default(),
+        materials: &[],
+        content: &content,
+    };
+    let mut middles: Vec<f64> = (Highlights::of(&input).edges.into_iter())
         .filter(|(_, look)| *look == EdgeLook::Selected)
         .map(|(index, _)| mesh.edges[index].fingerprint.centroid[0])
         .map(|x| (x * 100.0).round() / 100.0)

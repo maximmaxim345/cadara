@@ -1,6 +1,6 @@
 //! What a fillet or chamfer takes of a picked edge an earlier step cut into pieces.
 
-use super::name::{Fingerprint, GeometryKey, NameTag, SubshapeKind, TopoName, TopoRef, NOISE};
+use super::name::{Fingerprint, GeometryKey, SubshapeKind, TopoName, TopoRef, NOISE};
 use super::registry::{LiveSubshape, NameRegistry};
 use nalgebra::Vector3;
 use occara::shape::Shape;
@@ -10,7 +10,7 @@ use std::f64::consts::{PI, TAU};
 /// How far off one line or circle pieces of one edge may lie, for each mm of the longer one.
 const ON_CURVE: f64 = 1e-4;
 
-/// The pieces of a picked edge, see [`NameRegistry::edge_pieces`].
+/// The pieces of a picked edge, see [`NameRegistry::pick_pieces`].
 #[derive(Debug, Clone, Default)]
 pub struct EdgePieces<'a> {
     /// What the pick stands for.
@@ -28,7 +28,7 @@ impl NameRegistry {
     /// cut, every piece lying where the picked edge lay. A piece one of the `later` picks of other
     /// steps stands for stays with that step.
     #[must_use]
-    pub fn edge_pieces(&self, r: &TopoRef, later: &[TopoRef]) -> EdgePieces<'_> {
+    pub fn pick_pieces(&self, r: &TopoRef, later: &[TopoRef]) -> EdgePieces<'_> {
         let found = self.resolve_all(r);
         let as_found = |found| EdgePieces {
             taken: found,
@@ -39,7 +39,11 @@ impl NameRegistry {
         {
             return as_found(found);
         }
-        let mut pieces = self.pieces_named(&r.name);
+        let mut pieces: Vec<&LiveSubshape> = self
+            .pieces(&r.name)
+            .into_iter()
+            .map(|(_, live)| live)
+            .collect();
         let old = &r.fingerprint;
         let held: Vec<Vec<&Shape>> = later
             .iter()
@@ -146,25 +150,6 @@ impl NameRegistry {
         let within = |p: &&LiveSubshape| (0.0..=length).contains(&ahead(start, p));
         Some(pieces.iter().copied().filter(within).collect())
     }
-
-    /// Every piece of the edge `name` is or is a piece of, on all bodies.
-    fn pieces_named(&self, name: &TopoName) -> Vec<&LiveSubshape> {
-        let whole = name.whole();
-        let mut pieces: Vec<&LiveSubshape> = Vec::new();
-        let split = self.entries().iter().filter(|(other, _)| {
-            matches!(other.tag, NameTag::SplitPiece { .. }) && other.whole() == whole
-        });
-        for live in self
-            .resolve(whole)
-            .iter()
-            .chain(split.flat_map(|(_, live)| live))
-        {
-            if pieces.iter().all(|p| !p.shape.is_same(&live.shape)) {
-                pieces.push(live);
-            }
-        }
-        pieces
-    }
 }
 
 fn shapes(pieces: Vec<&LiveSubshape>) -> Vec<&Shape> {
@@ -175,15 +160,7 @@ impl TopoName {
     /// Whether this names the same subshape as `other` once did, before a cut put its pieces on several bodies.
     #[must_use]
     pub fn is_piece_of_same(&self, other: &Self) -> bool {
-        self.whole() == other.whole()
-    }
-
-    /// The name of the subshape before a cut put its pieces on several bodies.
-    pub(crate) fn whole(&self) -> &Self {
-        match (&self.tag, self.parents.first()) {
-            (NameTag::SplitPiece { .. }, Some(parent)) => parent.whole(),
-            _ => self,
-        }
+        self.uncut() == other.uncut()
     }
 }
 
