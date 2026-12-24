@@ -44,7 +44,9 @@ fn part_with_a_draft() -> ShellHarness {
     shell.workspace_msg("add:datum");
     shell.workspace_msg("plane:xy");
     assert!(has(&shell.dump(), "draft: Some("), "{:?}", shell.dump());
-    // Leaving the tab once saves its camera, so leaving it again writes nothing.
+    // Leaving the tab once saves its camera, so leaving it again writes nothing. Before the first
+    // model landed the view is the one an empty Part opens with, which is not saved.
+    shell.settle();
     shell.msg("home");
     shell.msg("tab:1");
     shell
@@ -967,6 +969,7 @@ fn look_down(shell: &mut ShellHarness) {
 fn two_parts() -> ShellHarness {
     let mut shell = part_with_a_draft();
     shell.msg("newdoc");
+    shell.settle();
     shell.msg("tab:1");
     shell.msg("tab:2");
     shell.msg("tab:1");
