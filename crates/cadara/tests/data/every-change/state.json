@@ -4936,6 +4936,152 @@
                 },
                 "part_number": 1,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "12c5ceb7-9df5-7fd8-9ca3-5ba7e6246327",
+                "name": "310e3fb209cff4a9536ed4ec574eb4f8ea9e3b0035f1ad85d6db14cd33c3499b",
+                "operation": {
+                  "Chamfer": {
+                    "distance": 10.0,
+                    "target": {
+                      "Edges": [
+                        {
+                          "adjacency": [
+                            {
+                              "kind": "Face",
+                              "parents": [],
+                              "step": "11ed3680-3bda-edc5-2162-6ac58212895e",
+                              "tag": {
+                                "Thread": {
+                                  "face": "Tip",
+                                  "turn": 1
+                                }
+                              }
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              1.25,
+                              5.25,
+                              3.75
+                            ],
+                            "geometry": {
+                              "Cylinder": {
+                                "axis": [
+                                  7.0,
+                                  4.5,
+                                  8.75
+                                ],
+                                "radius": 9.25
+                              }
+                            },
+                            "size": 0.75
+                          },
+                          "name": {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "ee7460f9-b136-6b30-624a-05235564cbe6",
+                            "tag": {
+                              "FaceAmong": {
+                                "index": 2
+                              }
+                            }
+                          },
+                          "selector": "All"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "00c4d81a-70aa-3a25-a8b6-4a21a7a34711",
+                "name": "83c07653268b8896c6abf2a6533840b7d88f780394d87de1f63c418b1af6c3b1",
+                "operation": {
+                  "Thread": {
+                    "diameter": 5.25,
+                    "faces": [
+                      {
+                        "adjacency": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "cbb731d4-62c4-114b-6039-54aeae7eaba9",
+                            "tag": "ShellInnerFace"
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            1.5,
+                            8.5,
+                            5.5
+                          ],
+                          "geometry": {
+                            "Line": {
+                              "direction": [
+                                9.0,
+                                5.0,
+                                2.0
+                              ]
+                            }
+                          },
+                          "size": 9.0
+                        },
+                        "name": {
+                          "kind": "Vertex",
+                          "parents": [
+                            {
+                              "kind": "Vertex",
+                              "parents": [],
+                              "step": "f4eeadd1-1eb3-5f91-6f20-d04c8177fd6e",
+                              "tag": {
+                                "ExtrudeCapEdge": {
+                                  "boundary": {
+                                    "entity": "166c7290-aa28-7420-af3a-04d056752cc8",
+                                    "start": {
+                                      "Cut": {
+                                        "by": "2453f50c-bff8-a338-562b-1fa774349c7e",
+                                        "nth": 2
+                                      }
+                                    }
+                                  },
+                                  "side": "End"
+                                }
+                              }
+                            }
+                          ],
+                          "step": "b6d4159c-a94f-f542-ab67-3524c9187a28",
+                          "tag": {
+                            "FaceExtrudeSide": {
+                              "index": 2
+                            }
+                          }
+                        },
+                        "selector": "Single"
+                      }
+                    ],
+                    "flipped": false,
+                    "kind": "JarLid",
+                    "left_handed": true,
+                    "length": {
+                      "Distance": {
+                        "length": 6.75
+                      }
+                    },
+                    "pitch": 3.25,
+                    "play": 8.75,
+                    "size": {
+                      "designation": "dbe3501dbb3affa65ec108768055bfe8d9662853bdebb0a8114cd1503e058eaf",
+                      "standard": "IsoMetric"
+                    }
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
               }
             ],
             "units": {
