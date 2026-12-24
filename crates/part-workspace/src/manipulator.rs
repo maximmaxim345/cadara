@@ -7,7 +7,8 @@ use crate::draft::DraftBatch;
 use crate::numbers::{Input, Number};
 
 use modeling_module::operation::ModelingOperation;
-use modeling_workspace::viewport::manipulator::{Handle, Manipulator};
+use modeling_module::session_data::SessionChange;
+use modeling_workspace::viewport::manipulator::{Handle, Manipulator, Moved};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -66,6 +67,65 @@ impl PartWorkspace {
 
     /// Moves the drafted body, image or path point where the manipulator was dragged, one draft undo step per drag.
     pub(crate) fn apply_manipulator_moves(&mut self, cx: &mut Cx<'_>) {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+        let (dropped, dragging) = state.map_or((false, false), |s| {
+            let mut requests = s.outbox.iter();
+            (
+                requests.any(|r| matches!(r, ViewRequest::ManipulatorDropped)),
+                s.tools.manipulator_drag.is_some(),
+            )
+        });
+        if dropped && self.cancel_manipulator_drag(cx) {
+            return;
+        }
+        self.apply_manipulator_move(cx);
+        if !dragging {
+            self.manipulator_drag_history = None;
+        }
+    }
+
+    /// Esc or a lost finger on a manipulator drag: puts the draft back as the drag found it.
+    pub(crate) fn cancel_manipulator_drag(&mut self, cx: &mut Cx<'_>) -> bool {
+        let cancelled = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                let dropped = s
+                    .outbox
+                    .withdraw(|r| matches!(r, ViewRequest::ManipulatorDropped));
+                s.outbox
+                    .withdraw(|r| dropped && matches!(r, ViewRequest::ManipulatorMoved(_)));
+                let cancelled = s.cancel_manipulator_drag().is_some() || dropped;
+                if cancelled {
+                    s.view.point_hover = None;
+                }
+                cancelled
+            })
+            .unwrap_or(false);
+        if !cancelled {
+            return false;
+        }
+        let history = self.manipulator_drag_history.take();
+        let moved = |history: &usize| {
+            Self::draft(&cx.read()).is_some_and(|draft| draft.history.len() > *history)
+        };
+        if let Some(history) = history.filter(moved) {
+            Self::commit_session(cx, SessionChange::RevertDraft(history));
+            self.dialog.batch.end();
+            self.load_numbers();
+        }
+        true
+    }
+
+    /// Notes what the first move of a drag finds, so that Esc can put it back.
+    pub(crate) fn begin_manipulator_drag(&mut self, cx: &ViewCx<'_>, moved: &Moved) {
+        if moved.first {
+            self.dialog.batch.end();
+            self.manipulator_drag_history = Self::draft(cx).map(|draft| draft.history.len());
+        }
+    }
+
+    fn apply_manipulator_move(&mut self, cx: &mut Cx<'_>) {
         let Some(moved) = cx
             .viewport
             .state
@@ -89,8 +149,8 @@ impl PartWorkspace {
             self.drag_path_point(cx, &moved);
             return;
         }
+        self.begin_manipulator_drag(&cx.read(), &moved);
         if moved.first {
-            self.dialog.batch.end();
             self.load_numbers();
         }
         let before = Self::draft(&cx.read())

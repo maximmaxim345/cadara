@@ -202,7 +202,7 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
+    /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a handle or manipulator drag, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if Self::close_pick_list(cx.viewport) {
             return true;
@@ -218,7 +218,7 @@ impl PartWorkspace {
         if self.cancel_draw_size(&cx.read()) {
             return true;
         }
-        if self.cancel_value_drag(cx) {
+        if self.cancel_value_drag(cx) || self.cancel_manipulator_drag(cx) {
             return true;
         }
         let cancelled = cx

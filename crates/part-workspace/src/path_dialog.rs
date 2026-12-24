@@ -291,8 +291,8 @@ impl PartWorkspace {
     pub(crate) fn drag_path_point(&mut self, cx: &mut Cx<'_>, moved: &Moved) {
         if moved.first {
             self.end_typing(cx);
-            self.dialog.batch.end();
         }
+        self.begin_manipulator_drag(&cx.read(), moved);
         let read = cx.read();
         let Some(open) = Self::path_draft(&read)
             .and_then(|path| self.open_point(path))

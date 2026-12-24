@@ -2,13 +2,15 @@
 //! of the model and picking the point one is measured from.
 #![cfg(debug_driver)]
 
+mod common;
+
 use cadara_lib::harness::WorkspaceHarness;
+use common::arrows::arrow;
 use iced::Point;
 use modeling_module::operation::path::{Path3d, PathBase};
 use modeling_module::operation::point::PointRef;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::manipulator::{handles, Handle};
 
 /// Adds a body 10 mm high on a sketch of `tool` drawn from `from` to `to`.
 fn add_body(part: &mut WorkspaceHarness, tool: &str, from: [f64; 2], to: [f64; 2]) {
@@ -79,21 +81,6 @@ fn line(part: &WorkspaceHarness, name: &str) -> String {
     (part.dump().into_iter())
         .find(|line| line.starts_with(&start))
         .unwrap_or_else(|| panic!("no {name} in the dump"))
-}
-
-/// The middle of the shaft and the tip of the arrow along axis `i` of the open point.
-fn arrow(part: &WorkspaceHarness, i: usize) -> [Point; 2] {
-    let state = part.view_state();
-    let manipulator = state.inbox.manipulator.expect("a point shows its arrows");
-    let scale = state.manipulator_scale(&manipulator);
-    let bounds = iced::Rectangle::new(Point::ORIGIN, iced::Size::new(1280.0, 800.0));
-    let drawn = handles(&state.view.camera, bounds, &manipulator, scale);
-    let (_, line) = drawn
-        .iter()
-        .find(|(handle, _)| *handle == Handle::Arrow(i))
-        .expect("the arrow shows");
-    let on_screen = |at: glam::Vec3| part.on_screen(at.to_array().map(f64::from));
-    [on_screen((line[0] + line[1]) / 2.0), on_screen(line[2])]
 }
 
 /// Drags the arrow along axis `i` as far on screen as from the world point `from` to `to`.

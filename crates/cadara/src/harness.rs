@@ -144,6 +144,14 @@ struct Ui {
     cursor: iced::Point,
 }
 
+/// What a finger does in [`WorkspaceHarness::view_touch`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchPhase {
+    Down,
+    Move,
+    Up,
+}
+
 impl WorkspaceHarness {
     /// Opens an empty Part.
     #[must_use]
@@ -692,6 +700,19 @@ impl WorkspaceHarness {
         ] {
             self.ui_event(&iced::Event::Touch(event));
         }
+        self.settle();
+    }
+
+    /// Feeds the view what `finger` does at the window point `at`, like `touch`.
+    pub fn view_touch(&mut self, finger: u64, phase: TouchPhase, at: iced::Point) {
+        use iced::touch::{Event, Finger};
+        let (id, position) = (Finger(finger), at);
+        let event = match phase {
+            TouchPhase::Down => Event::FingerPressed { id, position },
+            TouchPhase::Move => Event::FingerMoved { id, position },
+            TouchPhase::Up => Event::FingerLifted { id, position },
+        };
+        self.event(&iced::Event::Touch(event), at);
         self.settle();
     }
 

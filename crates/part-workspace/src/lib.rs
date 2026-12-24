@@ -206,6 +206,8 @@ pub struct PartWorkspace {
     selection_drag: Option<crate::selection_handle::SelectionDrag>,
     /// How many undo steps the open draft had when the handle drag in progress first moved.
     value_drag_history: Option<usize>,
+    /// How many undo steps the open draft had when the manipulator drag in progress first moved.
+    manipulator_drag_history: Option<usize>,
     /// The number a handle drag rests at zero on, and whether that turned the draft's preview off.
     zero_rest: Option<(crate::numbers::Number, bool)>,
     /// A typed draft number changed the model, which frames into the free view.
@@ -289,6 +291,7 @@ impl PartWorkspace {
             pattern_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
             value_drag_history: None,
+            manipulator_drag_history: None,
         }
     }
 }
