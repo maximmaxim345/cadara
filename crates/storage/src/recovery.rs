@@ -166,6 +166,8 @@ impl OpenDrafts {
         let kept: Arc<[KeptDraft]> = kept.into();
         Self {
             read_back: kept.clone(),
+            // The first write may find the log still on its way to storage.
+            written: vec![kept.clone()],
             kept,
             ..Self::default()
         }
