@@ -2,6 +2,9 @@
 //!
 //! They are written as version R2000, the oldest whose header says the unit of the drawing.
 
+pub mod read;
+pub mod sketched;
+
 use crate::path2::{bounds, Curve2, Path2};
 use std::fmt::Write;
 
@@ -18,6 +21,8 @@ pub enum LayerColor {
     Plain,
     Blue,
     Gray,
+    Green,
+    Red,
 }
 
 impl LayerColor {
@@ -27,6 +32,8 @@ impl LayerColor {
             Self::Plain => 7,
             Self::Blue => 5,
             Self::Gray => 8,
+            Self::Green => 3,
+            Self::Red => 1,
         }
     }
 }

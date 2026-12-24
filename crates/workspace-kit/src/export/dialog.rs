@@ -2,6 +2,7 @@
 
 use super::drawing::{side_name, DrawingCache, SIDES};
 use super::files::{self, Replace};
+use super::job::{failed_line, made_line, Job};
 use super::outline::size_line;
 use super::{
     Choices, Contents, DrawingChoices, ExportError, Files, Format, Outline, OutlineError, Picked,
@@ -23,19 +24,43 @@ pub struct Listed<Id> {
     pub hidden: bool,
 }
 
+/// What an open Export dialog can write and what it warns of.
+pub struct Exportable<'a, Id> {
+    pub document: &'a str,
+    pub parts: &'a [Listed<Id>],
+    /// What the files will lack of the picked parts because these fail, one line each.
+    pub lacking: &'a [String],
+    /// Why the view shows something else than the files get.
+    pub note: Option<String>,
+    /// The rollback marker leaves steps out.
+    pub rolled_back: bool,
+    /// What a DXF file holds, read while DXF is chosen.
+    pub dxf: Option<Dxf>,
+}
+
+/// What a DXF file of the open dialog holds.
+pub enum Dxf {
+    /// What [`ExportDialog::picked`] looks like.
+    Outline(Result<Outline, ExportError>),
+    /// The picked parts from a side, `None` while their lines are worked out.
+    View(Result<Option<Arc<ViewDrawing>>, ExportError>),
+}
+
 /// The choices of an open Export dialog. With one part it lists none and writes that part.
 #[derive(Debug)]
 pub struct ExportDialog<Id> {
     pub choices: Choices,
-    /// The parts selected before it opened, which alone start checked while the model has one
+    /// The parts selected before it opened, which alone start picked while the model has one
     /// of them, else the shown ones do.
     selected: Vec<Id>,
     /// The face or sketch selected before it opened, which DXF writes, else what to select.
     picked: Result<Picked, OutlineError>,
-    /// The parts checked or unchecked by hand.
+    /// The parts picked or dropped since.
     toggled: Vec<(Id, bool)>,
-    /// The part whose row the pointer rests on.
-    hovered: Option<Id>,
+    /// The list of formats is open.
+    formats: bool,
+    /// The list of sides a view is drawn from is open.
+    sides: bool,
     /// Files of the last chosen folder waiting for the user to let them go.
     replace: Option<Replace>,
     /// Why the last export made no file, until the next one or a changed choice.
@@ -43,14 +68,19 @@ pub struct ExportDialog<Id> {
     /// What file names end in, the date and time of an earlier state shown in History.
     stamp: Option<String>,
     drawing: DrawingCache,
+    /// The export it started, until that lands or Cancel stops it.
+    job: Option<Job>,
 }
 
 #[derive(Debug, Clone)]
 pub enum DialogMessage<Id> {
     Choose(Choices),
-    Check(Vec<Id>, bool),
-    /// The pointer entered or left the row of a part.
-    Hover(Id, bool),
+    /// Picks the parts, or drops them.
+    Pick(Vec<Id>, bool),
+    /// Opens or closes the list of formats.
+    ToggleFormats,
+    /// Opens or closes the list of sides.
+    ToggleSides,
     /// Leaves the files the chosen folder has alone.
     KeepExisting,
 }
@@ -65,33 +95,13 @@ pub enum Output {
     Dxf { name: String, text: String },
 }
 
-/// What the open dialog can write.
-pub struct Exportable<'a, Id> {
-    /// The name of the document.
-    pub document: &'a str,
-    pub parts: &'a [Listed<Id>],
-    /// What a DXF file holds, read while DXF is chosen.
-    pub dxf: Option<Dxf>,
-}
-
-/// What a DXF file of the open dialog holds.
-pub enum Dxf {
-    /// What [`ExportDialog::picked`] looks like.
-    Outline(Result<Outline, ExportError>),
-    /// The checked parts from a side, `None` while their lines are worked out.
-    View(Result<Option<Arc<ViewDrawing>>, ExportError>),
-}
-
-/// Most rows of the part list a floating dialog shows before it scrolls.
-const MOST_ROWS: f32 = 10.0;
-/// Fewest rows a part list scrolls in, below which all inputs of a floating dialog scroll.
-const FEWEST_ROWS: f32 = 3.0;
+/// What the dialog says while [`Exportable::rolled_back`].
+const ROLLED_BACK: &str = "The model is rolled back. Steps below the marker are not in the file.";
 /// What a program opening an OBJ file has to be told, since the file cannot say it.
 const OBJ_NOTE: &str = "OBJ has no unit. The numbers are millimeters, with Z up.";
 /// How long an export without a dialog, as the debug driver asks for, waits for the lines of a view.
 const LINES_WAIT: Duration = Duration::from_secs(5);
 const BUILDING: &str = "The model is still building.";
-const NONE_CHECKED: &str = "Check at least one part to export.";
 /// What Export does with a file.
 const WRITES: &str = if cfg!(target_arch = "wasm32") {
     "Downloads"
@@ -116,17 +126,28 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             selected,
             picked,
             toggled: Vec::new(),
-            hovered: None,
+            formats: false,
+            sides: false,
             replace: None,
             failed: None,
             drawing: DrawingCache::default(),
+            job: None,
         }
     }
 
+    /// Takes a choice, none while an export runs.
     pub fn update(&mut self, message: DialogMessage<Id>) {
-        if !matches!(message, DialogMessage::Hover(..)) {
+        if self.job.is_some() {
+            return;
+        }
+        if !matches!(
+            message,
+            DialogMessage::ToggleFormats | DialogMessage::ToggleSides
+        ) {
             self.failed = None;
         }
+        let formats = std::mem::take(&mut self.formats);
+        let sides = std::mem::take(&mut self.sides);
         match message {
             DialogMessage::Choose(choices) => {
                 // Hidden lines are worked out with the others, so showing them starts nothing over.
@@ -138,16 +159,14 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 self.choices = choices;
                 self.replace = None;
             }
-            DialogMessage::Check(ids, checked) => {
+            DialogMessage::Pick(ids, picked) => {
                 self.toggled.retain(|(id, _)| !ids.contains(id));
-                self.toggled.extend(ids.into_iter().map(|id| (id, checked)));
+                self.toggled.extend(ids.into_iter().map(|id| (id, picked)));
                 self.drawing.clear();
                 self.replace = None;
             }
-            DialogMessage::Hover(id, true) => self.hovered = Some(id),
-            DialogMessage::Hover(id, false) => {
-                self.hovered.take_if(|hovered| *hovered == id);
-            }
+            DialogMessage::ToggleFormats => self.formats = !formats,
+            DialogMessage::ToggleSides => self.sides = !sides,
             DialogMessage::KeepExisting => self.replace = None,
         }
     }
@@ -215,16 +234,43 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         format!("{name} {}", side_name(self.choices.drawing.from))
     }
 
-    /// Why the last export made no file.
+    /// Whether the user picks what the export writes out of `parts`. The outline in a DXF is the
+    /// one face or sketch selected before, and a document with one part always exports it.
     #[must_use]
-    pub fn failed(&self) -> Option<&str> {
-        self.failed.as_deref()
+    pub fn picks_parts(&self, parts: &[Listed<Id>]) -> bool {
+        parts.len() > 1 && (self.choices.format != Format::Dxf || self.writes_view(parts))
     }
 
-    /// The part whose row the pointer rests on.
+    /// Picks `id` out of `parts`, or drops it when it is picked, while the export
+    /// [picks parts](Self::picks_parts).
+    pub fn toggle(&mut self, id: Id, parts: &[Listed<Id>]) {
+        let picked = parts
+            .iter()
+            .zip(self.checks(parts))
+            .find_map(|(part, picked)| (part.id == id).then_some(picked));
+        if let Some(picked) = picked.filter(|_| self.picks_parts(parts)) {
+            self.update(DialogMessage::Pick(vec![id], !picked));
+        }
+    }
+
+    /// The ones of `parts` the export writes.
     #[must_use]
-    pub const fn hovered(&self) -> Option<&Id> {
-        self.hovered.as_ref()
+    pub fn picked_parts(&self, parts: &[Listed<Id>]) -> Vec<Id> {
+        if self.choices.format == Format::Dxf && !self.writes_view(parts) {
+            return Vec::new();
+        }
+        parts
+            .iter()
+            .zip(self.checks(parts))
+            .filter(|(_, picked)| *picked)
+            .map(|(part, _)| part.id.clone())
+            .collect()
+    }
+
+    /// Whether an export it started runs.
+    #[must_use]
+    pub const fn running(&self) -> bool {
+        self.job.is_some()
     }
 
     /// For each of `parts`, whether the export writes it.
@@ -259,7 +305,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
     #[must_use]
     pub fn file_name(&self, document: &str, parts: &[Listed<Id>]) -> String {
         let checks = self.checks(parts);
-        let mut checked = parts.iter().zip(checks).filter(|(_, checked)| *checked);
+        let mut checked = parts.iter().zip(checks).filter(|(_, picked)| *picked);
         match (checked.next(), checked.next()) {
             (Some((part, _)), None) if parts.len() > 1 || self.selected.contains(&part.id) => {
                 part.name.clone()
@@ -273,337 +319,372 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
     pub fn per_part(&self, parts: &[Listed<Id>]) -> bool {
         self.choices.files == Files::PerPart
             && self.choices.format != Format::Dxf
-            && self
-                .checks(parts)
-                .into_iter()
-                .filter(|checked| *checked)
-                .count()
-                > 1
+            && self.picked_parts(parts).len() > 1
     }
 
-    /// Esc: answers the question about files a folder already has like `Back`, else closes the
-    /// dialog. Returns whether `open` held one.
+    /// Cancel: stops the export that runs, else closes the dialog.
+    pub fn cancel(open: &mut Option<Self>) {
+        let Some(dialog) = open else {
+            return;
+        };
+        match &dialog.job {
+            Some(job) if job.stop() => dialog.job = None,
+            Some(_) => {}
+            None => *open = None,
+        }
+    }
+
+    /// Esc: closes an open list, answers the question about files a folder already has like
+    /// `Back`, else does what Cancel does. Returns whether `open` held one.
     pub fn escape(open: &mut Option<Self>) -> bool {
         let Some(dialog) = open else {
             return false;
         };
-        if dialog.replace.take().is_none() {
-            *open = None;
+        let formats = std::mem::take(&mut dialog.formats);
+        let sides = std::mem::take(&mut dialog.sides);
+        if !formats && !sides && dialog.replace.take().is_none() {
+            Self::cancel(open);
         }
         true
     }
 
-    /// Writes `output`, asking where to unless `to` says, or downloads it in the browser. Gives
-    /// back the dialog unless it made a file, saying why it made none, and the notice to show.
+    /// Starts to write `output`, asking where to unless `to` says, or to download it in the
+    /// browser. [`Self::land`] says how it ended. An export `alone` had no open dialog before.
     pub fn save(
-        mut self,
+        &mut self,
         output: Result<Output, ExportError>,
         to: Option<std::path::PathBuf>,
-    ) -> (Option<Self>, Option<workspace::Request>) {
+        alone: bool,
+    ) {
         let replace = self.replace.take();
         self.failed = None;
-        let stamp = self.stamp.as_deref();
-        let written = output
-            .and_then(|output| write_output(output, stamp, self.choices, to, replace.as_ref()));
-        match written {
-            Ok(Saved::Cancelled) => (Some(self), None),
+        self.job = match output {
+            Ok(output) => start(output, self.stamp.as_deref(), self.choices, to, replace),
+            Err(e) => Some(Job::ended(Err(e))),
+        };
+        if let Some(job) = &mut self.job {
+            job.alone = alone;
+        }
+    }
+
+    /// Takes the end of the export `open` runs: closes the dialog once it made its files, else
+    /// has it say why it made none. Returns what the shell shows.
+    pub fn land(open: &mut Option<Self>) -> Option<workspace::Request> {
+        let dialog = open.as_mut()?;
+        let result = dialog.job.as_ref()?.landed()?;
+        let alone = dialog.job.take().is_some_and(|job| job.alone);
+        match result {
+            Ok(Saved::Made(made)) => {
+                *open = None;
+                Some(workspace::Request::Notice(made_line(&made)))
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Ok(Saved::Exists(replace)) => {
-                self.replace = Some(replace);
-                (Some(self), None)
+                dialog.replace = Some(replace);
+                open.take_if(|_| alone);
+                None
             }
-            Ok(Saved::Made(made)) => {
-                let verb = if cfg!(target_arch = "wasm32") {
-                    "Downloading"
-                } else {
-                    "Exported"
-                };
-                (
-                    None,
-                    Some(workspace::Request::Notice(format!("{verb} {made}"))),
-                )
-            }
+            Err(ExportError::Stopped) => None,
             Err(e) => {
-                self.failed = Some(format!("Export failed. {e}"));
-                (Some(self), None)
+                let failed = failed_line(&e);
+                if alone {
+                    *open = None;
+                    return Some(workspace::Request::FileError(failed));
+                }
+                dialog.failed = Some(failed);
+                None
             }
         }
     }
 
-    /// The modal dialog over what is `exportable`, laid out as `layout` says in a window of the
-    /// size `window`.
+    /// Closes `open` with its workspace, saying how the export it runs ended.
+    pub fn end(open: &mut Option<Self>) -> Option<String> {
+        Some(open.take()?.job?.end())
+    }
+
+    /// The dialog over what is `exportable`.
+    #[allow(clippy::too_many_lines)]
     pub fn view<'a, M: Clone + 'a>(
         &self,
         exportable: &Exportable<'_, Id>,
-        layout: &workspace::Layout,
-        window: iced::Size,
         send: impl Fn(DialogMessage<Id>) -> M + Copy + 'a,
         (save, close): (M, M),
-    ) -> workspace::Dialog<'a, M>
+    ) -> icara::Dialog<'a, M>
     where
         Id: 'a,
     {
         let Exportable {
             document,
             parts,
+            lacking,
+            ref note,
             ref dxf,
+            rolled_back,
         } = *exportable;
-        let choose = |choices| send(DialogMessage::Choose(choices));
-        let mut body = format_rows(self.choices, choose);
-        let ink = self.failed.as_ref().map(|_| icara::theme::DANGER);
-        let hint = |line: String| {
-            let line = iced::widget::text(line)
-                .size(icara::theme::TEXT_SMALL)
-                .color_maybe(ink);
-            iced::widget::container(line).padding(iced::Padding::ZERO.top(8))
+        let (outline, drawing) = match dxf {
+            Some(Dxf::Outline(outline)) => (Some(outline), None),
+            Some(Dxf::View(drawing)) => (None, Some(drawing)),
+            None => (None, None),
         };
-        let floating = match layout.dialog {
-            workspace::DialogPlace::Float { at, .. } => Some(window.height - at.y),
-            _ => None,
-        };
-        // The inputs give up height first, so the hint stays in view.
-        let over_hint = |inputs: iced::Element<'a, M>, hint: iced::Element<'a, M>| {
-            icara::share_column(vec![inputs, hint], 0, 0.0, 0.0, 0.0)
-        };
-        let scrolled = |body: iced::widget::Column<'a, M>, line, save| {
-            let content = if floating.is_some() {
-                let inputs = iced::widget::scrollable(body).spacing(4).into();
-                icara::Dialog::new("Export", over_hint(inputs, hint(line).into()))
-            } else {
-                icara::Dialog::new("Export", body).hint(Some(hint(line)))
-            };
-            let footer = icara::dialog_footer(("Cancel", Some(close.clone())), ("Export", save));
-            workspace::Dialog::unmeasured(content.footer(footer)).modal()
-        };
-        if dxf.is_some() && !parts.is_empty() {
-            let view = matches!(dxf, Some(Dxf::View(_)));
-            body = body.extend(self.drawing_rows(view, choose));
-        }
-        if let Some(Dxf::Outline(outline)) = dxf {
-            if let Ok(outline) = outline {
-                body = body.push(outline_rows(outline));
-            }
-            let save = outline.is_ok().then_some(save);
-            return scrolled(body, self.outline_line(outline), save);
-        }
-        if let (Some(Dxf::View(drawing)), true) = (dxf, parts.len() < 2) {
-            let (line, ready) = self.view_line(drawing, document, parts);
-            return scrolled(body, line, ready.then_some(save));
-        }
-        if parts.len() < 2 {
-            let line = self.failed.clone().or_else(|| {
-                let format = self.choices.format.label();
-                let missing = format!("Make a body first to export it as {format}.");
-                parts.is_empty().then_some(missing)
-            });
-            let save = (!parts.is_empty()).then_some(save);
-            let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", save));
-            return workspace::Dialog::unmeasured(
-                icara::Dialog::new("Export", body)
-                    .hint(line.map(hint))
-                    .footer(footer),
+        let picked = outline.map_or_else(
+            || self.picked_parts(parts).len(),
+            |outline| usize::from(outline.is_ok()),
+        );
+        let ready = picked > 0 && drawing.is_none_or(|drawing| matches!(drawing, Ok(Some(_))));
+        let choices = self.choices;
+        let progress = self.job.as_ref().and_then(Job::line);
+        let runs = progress.is_some();
+        let choose = move |choices| (!runs).then(|| send(DialogMessage::Choose(choices)));
+        let lacking = lacking.iter().filter(|_| outline.is_none()).cloned();
+        let status: Vec<_> = (lacking.map(icara::StatusLine::warning))
+            .chain(rolled_back.then(|| icara::StatusLine::info(ROLLED_BACK)))
+            .collect();
+        let mut body = iced::widget::Column::new()
+            .spacing(8)
+            .push((!status.is_empty()).then(|| icara::status_block(status)))
+            .push(
+                self.picks_parts(parts)
+                    .then(|| self.part_field(parts, runs, send)),
             )
-            .modal();
+            .push(icara::menu_row(
+                "Format",
+                Format::ALL
+                    .map(|format| icara::RowChoice {
+                        label: format.label(),
+                        detail: Some(format.purpose()),
+                        active: choices.format == format,
+                        on_press: choose(Choices { format, ..choices }),
+                    })
+                    .into(),
+                self.formats && !runs,
+                send(DialogMessage::ToggleFormats),
+            ));
+        // The options of one format come right below it.
+        if dxf.is_some() && !parts.is_empty() {
+            body = body.extend(self.drawing_rows(drawing.is_some(), runs, send));
         }
-        let view = match dxf {
-            Some(Dxf::View(drawing)) => Some(self.view_line(drawing, document, parts)),
-            _ => None,
+        if let Some(Ok(outline)) = outline {
+            body = body.push(outline_rows(outline));
+        }
+        if !matches!(choices.format, Format::Step | Format::Dxf) {
+            let quality = |label, refinement| icara::RowChoice {
+                label,
+                detail: None,
+                active: choices.refinement == refinement,
+                on_press: choose(Choices {
+                    refinement,
+                    ..choices
+                }),
+            };
+            body = body.push(icara::choice_row(
+                "Quality",
+                [
+                    quality("Low", Refinement::Low),
+                    quality("Medium", Refinement::Medium),
+                    quality("High", Refinement::High),
+                ],
+            ));
+        }
+        if choices.format == Format::Obj {
+            body = body.push(
+                iced::widget::text(OBJ_NOTE)
+                    .size(icara::theme::TEXT_SMALL)
+                    .width(iced::Length::Fill),
+            );
+        }
+        if picked > 1 && choices.format != Format::Dxf {
+            let files = |label, files| icara::RowChoice {
+                label,
+                detail: None,
+                active: choices.files == files,
+                on_press: choose(Choices { files, ..choices }),
+            };
+            body = body.push(icara::choice_row(
+                "Files",
+                [
+                    files("One file", Files::One),
+                    files("One per part", Files::PerPart),
+                ],
+            ));
+        }
+        let writes = ready && self.failed.is_none() && self.replace.is_none();
+        let mut line = match (outline, drawing) {
+            (Some(outline), _) if self.failed.is_none() => {
+                outline_line(outline.as_ref(), self.stamp.as_deref())
+            }
+            (_, Some(drawing)) if self.failed.is_none() && picked > 0 => {
+                self.view_line(drawing.as_ref(), document, parts)
+            }
+            _ => self.summary(document, parts),
         };
-        let list_height = floating.and_then(|room| self.list_height(room, parts));
-        if view.is_none() {
-            body = body.push(files_row(self.choices, choose));
+        if let Some(note) = note.as_ref().filter(|_| writes && outline.is_none()) {
+            line = format!("{line} {note}");
         }
-        body = body.push(self.part_list(parts, send, list_height));
-        let (line, writes) = view.unwrap_or_else(|| {
-            let writes = self.checks(parts).contains(&true);
-            (self.summary(document, parts), writes)
-        });
-        let hint = hint(line);
+        let line = iced::widget::text(progress.unwrap_or(line))
+            .size(icara::theme::TEXT_SMALL)
+            .color(if self.failed.is_some() {
+                icara::theme::DANGER
+            } else {
+                icara::theme::DIMMED_INK
+            });
         let footer = if self.replace.is_some() {
-            icara::dialog_footer(
+            icara::action_footer(
                 ("Back", Some(send(DialogMessage::KeepExisting))),
                 ("Replace", Some(save)),
             )
         } else {
-            icara::dialog_footer(("Cancel", Some(close)), ("Export", writes.then_some(save)))
-        };
-        let content = if floating.is_some() {
-            let inputs: iced::Element<'a, M> = if list_height.is_some() {
-                body.into()
-            } else {
-                iced::widget::scrollable(body).spacing(4).into()
+            let action: std::borrow::Cow<'a, str> = match picked {
+                0 => "Export".into(),
+                files if self.per_part(parts) => format!("Export {files} files").into(),
+                _ => "Export 1 file".into(),
             };
-            icara::Dialog::new("Export", over_hint(inputs, hint.into()))
-        } else {
-            icara::Dialog::new("Export", body).hint(Some(hint))
+            icara::action_footer(
+                ("Cancel", Some(close)),
+                (action, (ready && !runs).then_some(save)),
+            )
         };
-        workspace::Dialog::unmeasured(content.footer(footer)).modal()
+        let line = iced::widget::container(line).padding(iced::Padding::ZERO.top(8));
+        icara::Dialog::new("Export", icara::short_end(body))
+            .hint(Some(line))
+            .footer(footer)
     }
 
-    /// What Export writes of `outline`, what it needs first or why it just failed.
-    fn outline_line(&self, outline: &Result<Outline, ExportError>) -> String {
-        match (&self.failed, outline) {
-            (Some(failed), _) => failed.clone(),
-            (None, Ok(outline)) => {
-                let file = files::stamped(&outline.file, self.stamp.as_deref());
-                format!("{WRITES} {file}.dxf in millimeters at full size.")
-            }
-            (None, Err(ExportError::Building)) => BUILDING.into(),
-            (None, Err(e)) => e.to_string(),
-        }
-    }
-
-    /// What a DXF file holds and, for a `view`, its side and hidden lines.
+    /// What a DXF file holds and, for a `view`, its side and hidden lines, grey while an export
+    /// `runs`.
     fn drawing_rows<'a, M: Clone + 'a>(
         &self,
         view: bool,
-        choose: impl Fn(Choices) -> M,
+        runs: bool,
+        send: impl Fn(DialogMessage<Id>) -> M,
     ) -> Vec<iced::Element<'a, M>> {
         let drawing = self.choices.drawing;
-        let segment = |label, active, drawing| {
-            let choices = Choices {
-                drawing,
-                ..self.choices
-            };
-            icara::segment_button(label, active, Some(choose(choices))).into()
-        };
-        let row = |caption, segments: Vec<iced::Element<'a, M>>| {
-            icara::caption(caption, iced::widget::Row::from_vec(segments))
+        let choice = |label, active, drawing| icara::RowChoice {
+            label,
+            detail: None,
+            active,
+            on_press: (!runs).then(|| {
+                send(DialogMessage::Choose(Choices {
+                    drawing,
+                    ..self.choices
+                }))
+            }),
         };
         let contents = |label, contents, active| {
             let contents = Some(contents);
-            segment(
-                label,
-                active,
-                DrawingChoices {
-                    contents,
-                    ..drawing
-                },
-            )
+            let drawing = DrawingChoices {
+                contents,
+                ..drawing
+            };
+            choice(label, active, drawing)
         };
-        let mut rows = vec![row(
+        let mut rows = vec![icara::choice_row(
             "Contents",
-            vec![
+            [
                 contents("Selection", Contents::Selection, !view),
                 contents("View", Contents::View, view),
             ],
         )];
         if view {
             let sides = SIDES.map(|(label, from)| {
-                segment(
-                    label,
-                    drawing.from == from,
-                    DrawingChoices { from, ..drawing },
-                )
+                let active = drawing.from == from;
+                choice(label, active, DrawingChoices { from, ..drawing })
             });
-            rows.push(row("View from", sides.into()));
+            rows.push(icara::menu_row(
+                "View from",
+                sides.into(),
+                self.sides && !runs,
+                send(DialogMessage::ToggleSides),
+            ));
             let hidden = [("Off", false), ("On", true)].map(|(label, hidden)| {
                 let active = drawing.hidden == hidden;
-                segment(label, active, DrawingChoices { hidden, ..drawing })
+                choice(label, active, DrawingChoices { hidden, ..drawing })
             });
-            rows.push(row("Hidden lines", hidden.into()));
+            rows.push(icara::choice_row("Hidden lines", hidden));
         }
         rows
     }
 
-    /// What Export writes of the view `drawing`, what it waits for or why it just failed, and
-    /// whether it can write now.
+    /// What Export writes of the view `drawing` of `parts`, or what it waits for.
     fn view_line(
         &self,
-        drawing: &Result<Option<Arc<ViewDrawing>>, ExportError>,
+        drawing: Result<&Option<Arc<ViewDrawing>>, &ExportError>,
         document: &str,
         parts: &[Listed<Id>],
-    ) -> (String, bool) {
-        if !self.checks(parts).contains(&true) {
-            return (NONE_CHECKED.into(), false);
-        }
-        let ready = matches!(drawing, Ok(Some(_)));
-        let line = match (&self.failed, drawing) {
-            (Some(failed), _) => failed.clone(),
-            (None, Err(ExportError::Building)) => BUILDING.into(),
-            (None, Err(e)) => e.to_string(),
-            (None, Ok(None)) => "Working out the lines…".into(),
-            (None, Ok(Some(drawing))) => format!(
+    ) -> String {
+        match drawing {
+            Err(ExportError::Building) => BUILDING.into(),
+            Err(e) => e.to_string(),
+            Ok(None) => "Working out the lines…".into(),
+            Ok(Some(drawing)) => format!(
                 "{WRITES} {}.dxf, {} at full size.",
                 files::stamped(&self.view_name(document, parts), self.stamp.as_deref()),
                 size_line(drawing.size())
             ),
-        };
-        (line, ready)
+        }
     }
 
-    /// The caption over the list with how many of `parts` are checked, and a row for each, which
-    /// scroll past `height`.
-    fn part_list<'a, M: Clone + 'a>(
+    /// The field the picks go into, with a link for the parts no click in the view reaches.
+    fn part_field<'a, M: Clone + 'a>(
         &self,
         parts: &[Listed<Id>],
-        send: impl Fn(DialogMessage<Id>) -> M + Copy + 'a,
-        height: Option<f32>,
+        runs: bool,
+        send: impl Fn(DialogMessage<Id>) -> M + 'a,
     ) -> iced::Element<'a, M>
     where
         Id: 'a,
     {
-        use iced::widget::{column, container, mouse_area, row, scrollable, space, text};
-        let checks = self.checks(parts);
-        let count = checks.iter().filter(|checked| **checked).count();
-        let all = |label, checked, on: bool| {
-            let ids = parts.iter().map(|part| part.id.clone()).collect();
-            icara::link_button(label, on.then(|| send(DialogMessage::Check(ids, checked))))
+        use iced::widget::{column, row, text};
+        let picked = self.picked_parts(parts);
+        let (count, total) = (picked.len(), parts.len());
+        let summary = match picked.as_slice() {
+            [] => None,
+            [one] => parts
+                .iter()
+                .find(|part| part.id == *one)
+                .map(|part| part.name.clone()),
+            _ if count == total => Some(format!("All {total} parts")),
+            _ => Some(format!("{count} of {total} parts")),
         };
-        let head = row![
-            text(format!("Parts, {count} of {}", parts.len())).size(icara::theme::TEXT_SMALL),
-            space().width(iced::Length::Fill),
-            all("All", true, count < parts.len()),
-            all("None", false, count > 0),
+        let left_out = |hidden: bool| -> Vec<Id> {
+            parts
+                .iter()
+                .filter(|part| part.hidden == hidden && !picked.contains(&part.id))
+                .map(|part| part.id.clone())
+                .collect()
+        };
+        let (shown, hidden) = (left_out(false), left_out(true));
+        let (label, add) = if count == 0 && !shown.is_empty() {
+            (format!("Add all {}", shown.len()), shown)
+        } else {
+            let noun = if hidden.len() == 1 { "part" } else { "parts" };
+            (format!("Add {} hidden {noun}", hidden.len()), hidden)
+        };
+        let more = (!add.is_empty()).then(|| {
+            let add = (!runs).then(|| send(DialogMessage::Pick(add, true)));
+            icara::link_button(label, add)
+        });
+        let clickable = parts.iter().any(|part| !part.hidden);
+        let hint = if clickable {
+            "Click parts to add or remove them"
+        } else {
+            ""
+        };
+        let hint = text(icara::pointer::tap_word(hint))
+            .size(icara::theme::TEXT_CAPTION)
+            .color(icara::theme::DIMMED_INK)
+            .width(iced::Length::Fill);
+        let field = icara::selection_field("Parts", summary, "Pick parts").active(!runs);
+        let field = if runs {
+            field
+        } else {
+            field.on_clear(send(DialogMessage::Pick(picked, false)))
+        };
+        column![
+            iced::Element::from(field),
+            row![hint].push(more).align_y(iced::Alignment::Center)
         ]
-        .align_y(iced::Alignment::Center);
-        let rows = column(parts.iter().zip(checks).map(|(part, checked)| {
-            let row = icara::check_row(
-                part.name.clone(),
-                checked,
-                part.hidden.then_some("hidden"),
-                send(DialogMessage::Check(vec![part.id.clone()], !checked)),
-            );
-            mouse_area(row)
-                .on_enter(send(DialogMessage::Hover(part.id.clone(), true)))
-                .on_exit(send(DialogMessage::Hover(part.id.clone(), false)))
-                .into()
-        }));
-        let rows: iced::Element<'a, M> = match height {
-            Some(height) => container(scrollable(rows).spacing(4))
-                .max_height(height)
-                .into(),
-            None => rows.into(),
-        };
-        column![head, rows].spacing(2).into()
-    }
-
-    /// Most height of the list of `parts` in a floating dialog with `room` from its top to
-    /// the bottom of the window, in whole rows. `None` when too few rows fit.
-    fn list_height(&self, room: f32, parts: &[Listed<Id>]) -> Option<f32> {
-        let row = icara::density::height(icara::CHECK_ROW_HEIGHT);
-        let controls: f32 = match self.choices.format {
-            Format::Step => 2.0,
-            Format::Dxf => 4.0,
-            Format::Stl | Format::ThreeMf | Format::Obj => 3.0,
-        };
-        let controls = controls * (icara::density::height(25.0) + 28.0);
-        let note = if self.choices.format == Format::Obj {
-            icara::density::line(icara::theme::TEXT_SMALL) + 10.0
-        } else {
-            0.0
-        };
-        let caption = icara::density::height(24.0) + 2.0;
-        let hint = if self.replace.is_some() || self.failed.is_some() {
-            42.0
-        } else {
-            25.0
-        };
-        // The title, the footer and the margins.
-        let frame = icara::density::height(32.0) + 71.0;
-        let rows = ((room - controls - note - caption - hint - frame) / row).floor();
-        let needed = f32::from(u16::try_from(parts.len()).unwrap_or(u16::MAX)).min(FEWEST_ROWS);
-        (rows >= needed).then(|| rows.min(MOST_ROWS) * row)
+        .spacing(2)
+        .into()
     }
 
     /// What Export writes, what it needs first or why it just failed.
@@ -619,25 +700,30 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             };
             return format!(
                 "The folder {} already has {}. Replace {them}?",
-                folder_name(&replace.folder),
+                file_label(&replace.folder),
                 some_files(&replace.existing)
             );
         }
-        let checks = self.checks(parts);
-        let count = checks.iter().filter(|checked| **checked).count();
+        let count = self.picked_parts(parts).len();
         let verb = WRITES;
         let format = self.choices.format;
         let stamp = self.stamp.as_deref();
+        if parts.is_empty() {
+            return format!("Make a body first to export it as {}.", format.label());
+        }
         if count == 0 {
-            return NONE_CHECKED.into();
+            return "Pick at least one part to export.".into();
         }
         if self.per_part(parts) {
             if cfg!(target_arch = "wasm32") {
                 let zip = files::stamped(document, stamp);
                 return format!("{verb} {zip}.zip with {count} {} files.", format.label());
             }
-            let checked = parts.iter().zip(checks).filter(|(_, checked)| *checked);
-            let stems = files::stems(checked.map(|(part, _)| part.name.as_str()), stamp);
+            let picked = parts
+                .iter()
+                .zip(self.checks(parts))
+                .filter(|(_, picked)| *picked);
+            let stems = files::stems(picked.map(|(part, _)| part.name.as_str()), stamp);
             let first = stems.first().map_or("", String::as_str);
             return format!(
                 "{verb} {count} files into a folder, such as {first}.{}.",
@@ -705,112 +791,158 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 files: Files::PerPart,
                 ..choices
             }),
-            ("exportparts", "all") => DialogMessage::Check(all(), true),
-            ("exportparts", "none") => DialogMessage::Check(all(), false),
+            ("exportformats", _) => DialogMessage::ToggleFormats,
+            ("exportviews", _) => DialogMessage::ToggleSides,
+            ("exportparts", "all") => DialogMessage::Pick(all(), true),
+            ("exportparts", "none") => DialogMessage::Pick(all(), false),
             ("exportpart", n) => {
                 let n: usize = n.parse().ok()?;
                 let checked = *self.checks(parts).get(n)?;
-                DialogMessage::Check(vec![parts[n].id.clone()], !checked)
+                DialogMessage::Pick(vec![parts[n].id.clone()], !checked)
             }
             _ => return None,
         })
     }
 }
 
-/// How writing an export ended.
-enum Saved {
-    /// The user closed the file or folder picker.
-    Cancelled,
+#[cfg(not(target_arch = "wasm32"))]
+impl Output {
+    /// How many of what an export in `format` makes one after another.
+    fn steps(&self, format: Format) -> (usize, &'static str) {
+        let products = match self {
+            Self::One { product, .. } => std::slice::from_ref(product),
+            Self::PerPart { parts, .. } => parts,
+            Self::Dxf { .. } => return (1, "file"),
+        };
+        if format == Format::Step {
+            return (products.len(), "file");
+        }
+        let bodies = products.iter().map(|product| product.parts().len()).sum();
+        (bodies, "body")
+    }
+}
+
+/// What an export made.
+#[derive(Debug)]
+pub(super) enum Saved {
     /// What was made, after "Exported" or "Downloading".
     Made(String),
     #[cfg(not(target_arch = "wasm32"))]
     Exists(Replace),
 }
 
+/// Starts to write `output` to `to` or where the user says, `None` when they close the picker.
 #[cfg(not(target_arch = "wasm32"))]
-fn write_output(
+fn start(
     output: Output,
     stamp: Option<&str>,
     choices: Choices,
     to: Option<std::path::PathBuf>,
-    replace: Option<&Replace>,
-) -> Result<Saved, ExportError> {
+    replace: Option<Replace>,
+) -> Option<Job> {
     use super::files::Written;
+    let steps = output.steps(choices.format);
     match output {
         Output::One { name, product } => {
-            let file = match to {
-                Some(path) => Some(super::write(&product, choices, &path)?),
-                None => super::save(&files::stamped(&name, stamp), choices.format, || {
-                    super::bytes(&product, choices)
-                })?,
-            };
-            Ok(file.map_or(Saved::Cancelled, Saved::Made))
+            let path =
+                to.or_else(|| super::ask_file(&files::stamped(&name, stamp), choices.format))?;
+            Some(Job::start(file_label(&path), steps, move |progress| {
+                super::write(&product, choices, &path, progress).map(Saved::Made)
+            }))
         }
         Output::Dxf { name, text } => {
-            let file = match to {
-                Some(path) => Some(super::write_file(&path, text.as_bytes())?),
-                None => super::save(&files::stamped(&name, stamp), Format::Dxf, || {
-                    Ok(text.into_bytes())
-                })?,
-            };
-            Ok(file.map_or(Saved::Cancelled, Saved::Made))
+            let stem = files::stamped(&name, stamp);
+            let path = to.or_else(|| super::ask_file(&stem, Format::Dxf))?;
+            Some(Job::start(file_label(&path), steps, move |progress| {
+                super::write_file(&path, text.as_bytes(), progress).map(Saved::Made)
+            }))
         }
         Output::PerPart { parts, .. } => {
-            let agreed = replace.map_or(&[][..], |r| &r.existing);
+            let (asked, agreed) = replace.map(|r| (r.folder, r.existing)).unzip();
             let folder = to
-                .or_else(|| replace.map(|r| r.folder.clone()))
-                .or_else(|| rfd::FileDialog::new().pick_folder());
-            let Some(folder) = folder else {
-                return Ok(Saved::Cancelled);
-            };
-            Ok(
-                match files::write_each(parts, stamp, choices, &folder, agreed)? {
+                .or(asked)
+                .or_else(|| rfd::FileDialog::new().pick_folder())?;
+            let files = format!("{} files to {}", parts.len(), file_label(&folder));
+            let stamp = stamp.map(str::to_owned);
+            Some(Job::start(files, steps, move |progress| {
+                let agreed = agreed.unwrap_or_default();
+                let written = files::write_each(
+                    parts,
+                    stamp.as_deref(),
+                    choices,
+                    &folder,
+                    &agreed,
+                    progress,
+                )?;
+                Ok(match written {
                     Written::Exists(replace) => Saved::Exists(replace),
-                    Written::Files(files) => Saved::Made(format!(
-                        "{} to {}",
-                        some_files(&files),
-                        folder_name(&folder)
-                    )),
-                },
-            )
+                    Written::Files(files) => {
+                        Saved::Made(format!("{} to {}", some_files(&files), file_label(&folder)))
+                    }
+                })
+            }))
         }
     }
 }
 
+/// Starts to make `output` as one download, a zip of the files of several parts, since a browser
+/// asks before it lets a page start several.
 #[cfg(target_arch = "wasm32")]
-fn write_output(
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the desktop asks for a place first"
+)]
+fn start(
     output: Output,
     stamp: Option<&str>,
     choices: Choices,
     _to: Option<std::path::PathBuf>,
-    _replace: Option<&Replace>,
-) -> Result<Saved, ExportError> {
-    match output {
+    _replace: Option<Replace>,
+) -> Option<Job> {
+    use super::remote::request;
+    let (file, made, request) = match output {
         Output::One { name, product } => {
-            let make = || super::bytes(&product, choices);
-            Ok(
-                super::save(&files::stamped(&name, stamp), choices.format, make)?
-                    .map_or(Saved::Cancelled, Saved::Made),
-            )
+            let file = format!(
+                "{}.{}",
+                files::stamped(&name, stamp),
+                choices.format.extension()
+            );
+            let request = request(&[product], false, stamp, choices);
+            (file.clone(), file, request)
         }
         Output::Dxf { name, text } => {
-            let make = || Ok(text.into_bytes());
-            Ok(
-                super::save(&files::stamped(&name, stamp), Format::Dxf, make)?
-                    .map_or(Saved::Cancelled, Saved::Made),
-            )
+            let file = format!("{}.dxf", files::stamped(&name, stamp));
+            let offered = crate::ui::download::offer(&file, text.as_bytes());
+            return Some(Job::ended(
+                offered.map(|()| Saved::Made(file)).map_err(Into::into),
+            ));
         }
-        // One download, since a browser asks before it lets a page start several.
         Output::PerPart { name, parts } => {
-            let count = parts.len();
             let file = format!("{}.zip", files::stamped(&name, stamp));
-            crate::ui::download::offer(&file, &files::archive(parts, stamp, choices)?)?;
-            Ok(Saved::Made(format!(
-                "{file} with {count} {} files",
+            let made = format!(
+                "{file} with {} {} files",
+                parts.len(),
                 choices.format.label()
-            )))
+            );
+            (file, made, request(&parts, true, stamp, choices))
         }
-    }
+    };
+    let offered = file.clone();
+    Some(Job::start(file, request, move |bytes| {
+        crate::ui::download::offer_array(&offered, bytes)?;
+        Ok(Saved::Made(made))
+    }))
+}
+
+/// What Export writes of `outline`, its file name ending in `stamp`, or what it needs first.
+fn outline_line(outline: Result<&Outline, &ExportError>, stamp: Option<&str>) -> String {
+    let outline = match outline {
+        Ok(outline) => outline,
+        Err(ExportError::Building) => return BUILDING.into(),
+        Err(e) => return e.to_string(),
+    };
+    let file = files::stamped(&outline.file, stamp);
+    format!("{WRITES} {file}.dxf in millimeters at full size.")
 }
 
 /// The face or sketch a DXF file holds, with what its lines don't show.
@@ -840,81 +972,10 @@ fn some_files(names: &[String]) -> String {
     format!("{} and {} more files", first.join(", "), rest.len())
 }
 
-fn folder_name(folder: &std::path::Path) -> String {
-    folder.file_name().map_or_else(
-        || folder.display().to_string(),
+/// The last part of `path`, as the dialog names a file or folder.
+fn file_label(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     )
-}
-
-fn files_row<'a, M: Clone + 'a>(
-    choices: Choices,
-    choose: impl Fn(Choices) -> M,
-) -> iced::Element<'a, M> {
-    let files = |label, files| {
-        let chosen = Some(choose(Choices { files, ..choices }));
-        icara::segment_button(label, choices.files == files, chosen)
-    };
-    icara::caption(
-        "Save as",
-        iced::widget::row![
-            files("One file", Files::One),
-            files("One file per part", Files::PerPart),
-        ],
-    )
-}
-
-/// The format and, for a mesh, the refinement.
-fn format_rows<'a, M: Clone + 'a>(
-    choices: Choices,
-    choose: impl Fn(Choices) -> M,
-) -> iced::widget::Column<'a, M> {
-    use icara::caption;
-    use iced::widget::{column, row};
-    let format = |format: Format| {
-        icara::segment_button(
-            format.label(),
-            choices.format == format,
-            Some(choose(Choices { format, ..choices })),
-        )
-    };
-    let mut body = column![caption(
-        "Format",
-        row![
-            format(Format::Step),
-            format(Format::Stl),
-            format(Format::ThreeMf),
-            format(Format::Obj),
-            format(Format::Dxf)
-        ]
-    )]
-    .spacing(10);
-    if !matches!(choices.format, Format::Step | Format::Dxf) {
-        let refinement = |label, refinement: Refinement| {
-            icara::segment_button(
-                label,
-                choices.refinement == refinement,
-                Some(choose(Choices {
-                    refinement,
-                    ..choices
-                })),
-            )
-        };
-        body = body.push(caption(
-            "Refinement",
-            row![
-                refinement("Low", Refinement::Low),
-                refinement("Medium", Refinement::Medium),
-                refinement("High", Refinement::High),
-            ],
-        ));
-    }
-    if choices.format == Format::Obj {
-        body = body.push(
-            iced::widget::text(OBJ_NOTE)
-                .size(icara::theme::TEXT_SMALL)
-                .width(iced::Length::Fill),
-        );
-    }
-    body
 }

@@ -633,6 +633,7 @@ fn add_failing_hole(shell: &mut ShellHarness, data: DataId) {
                 ..Hole::new(5.0)
             }),
             part_number: None,
+            folder: None,
         };
         (part.expect("the project holds the part"))
             .apply_persistent(ModelingTransaction::Create(create), cb);

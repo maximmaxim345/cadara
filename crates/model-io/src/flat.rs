@@ -1,9 +1,11 @@
 //! A flat face or a sketch as closed outlines in its own plane, for a file that cuts or draws it.
 
 mod sheet;
+pub mod unfold;
 
 use crate::dxf::{self, Layer, LayerColor, NotFinite};
-use crate::path2::{angle, apart, chained, Curve2, Path2, JOIN, LEVEL};
+use crate::path2::{angle, apart, chained, Curve2, Path2, CURVE_TOLERANCE, JOIN, LEVEL};
+use modeling_module::free_curve::{flattened, Chain};
 use modeling_module::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::snap::FaceNormal;
 use nalgebra::Point3;
@@ -15,6 +17,10 @@ const CUT: &str = "CUT";
 
 /// Layer of the openings that keep material behind them.
 const POCKET: &str = "POCKET";
+
+/// Layers of the lines to bend a sheet at, towards the viewer and away.
+const BEND_UP: &str = "BEND_UP";
+const BEND_DOWN: &str = "BEND_DOWN";
 
 /// What the lines of a [`Flat`] don't show about the part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +114,10 @@ impl Flat {
     /// # Errors
     /// Returns [`NotFinite`] when a number of a curve is not finite.
     pub fn dxf(&self) -> Result<String, NotFinite> {
+        dxf::write(&self.layers())
+    }
+
+    fn layers(&self) -> Vec<Layer<'_>> {
         let mut layers = vec![Layer {
             name: CUT,
             color: LayerColor::Plain,
@@ -122,7 +132,7 @@ impl Flat {
                 paths: &self.pockets,
             });
         }
-        dxf::write(&layers)
+        layers
     }
 
     /// Curves that are neither lines nor arcs.
@@ -147,7 +157,13 @@ impl Flat {
             .into_iter()
             .find(|solid| solid.faces().any(|f| Shape::from_face(&f).is_same(&own)))
             .unwrap_or_else(|| shape.clone());
-        sheet::Sheet::read(&solid, face, frame)?.flat()
+        sheet::Sheet::read(
+            &solid,
+            std::slice::from_ref(face),
+            frame,
+            sheet::Exact::FACE,
+        )?
+        .flat()
     }
 
     /// The curves of `sketch` in its own coordinates without construction geometry, one of each
@@ -221,6 +237,11 @@ fn sketch_curve(sketch: &Sketch, entity: &SketchEntity) -> Option<Curve2> {
                 start,
                 sweep,
             })
+        }
+        SketchEntity::Spline { .. } => {
+            let points = flattened(Chain::of(sketch, entity)?.pieces(), CURVE_TOLERANCE);
+            (points.len() > 1)
+                .then(|| Curve2::Polyline(points.into_iter().map(|p| [p.x, p.y]).collect()))
         }
         // A projected point. Projected edges are plain curves in the sketch of a built model.
         SketchEntity::Projected { .. } => None,
