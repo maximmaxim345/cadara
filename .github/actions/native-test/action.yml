@@ -9,6 +9,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # The test programs of the workspace fill the disk next to the tools the runner comes with.
+    - name: Make room on the disk
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        df -h .
+        sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/local/lib/android /usr/local/.ghcup /usr/share/dotnet /usr/share/swift
+        df -h .
     - name: Set up Rust
       uses: dtolnay/rust-toolchain@stable
       with:

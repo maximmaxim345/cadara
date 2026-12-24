@@ -1,0 +1,134 @@
+{
+  "offer": {
+    "title": "New here?",
+    "text": "Make a key tag in about 5 minutes.",
+    "accept": "Show me",
+    "decline": "No thanks"
+  },
+  "list": {
+    "title": "Learning Center",
+    "time": "About {minutes} minutes",
+    "done": "Finished",
+    "start": "Start",
+    "go_on": "Continue at {step}",
+    "again": "Start again"
+  },
+  "skip": "Skip",
+  "show_me": "Show me",
+  "done": "Done",
+  "hints": {
+    "reopen-sketch": {
+      "mouse": "Open the sketch again first: double click [{sketch}] in the Design list on the left.",
+      "touch": "Open the sketch again first: tap [{sketch}] twice in the Design list."
+    },
+    "gap": {
+      "mouse": "The shape has a gap. Every line must end where the next one starts."
+    },
+    "leave-sketch": {
+      "mouse": "Click [Finish] first to leave the sketch.",
+      "touch": "Tap [Finish] first to leave the sketch."
+    },
+    "deselect": {
+      "mouse": "Click an empty spot of the view first. The button is there once nothing is selected.",
+      "touch": "Tap an empty spot of the view first. The button is there once nothing is selected."
+    },
+    "again": {
+      "mouse": "This step is still open. Do it now, or skip it."
+    },
+    "panel-top": {
+      "mouse": "The button at the top left opens the Design list."
+    },
+    "panel-bottom": {
+      "mouse": "The button at the bottom left opens the Design list."
+    }
+  },
+  "lessons": {
+    "key-tag": {
+      "title": "Key tag",
+      "summary": "Your first part: draw it, make it solid, change it.",
+      "minutes": 5,
+      "steps": {
+        "start-sketch": {
+          "title": "Start a sketch",
+          "mouse": "A part starts as a flat drawing, called a sketch. Click the flat blue square just below the spot where the red and green lines cross. It turns orange once the pointer leaves it. Then click [Sketch on it] at the bottom.",
+          "touch": "A part starts as a flat drawing, called a sketch. Tap the flat blue square just below the spot where the red and green lines cross. It turns orange. Then tap [Sketch on it]."
+        },
+        "outline": {
+          "title": "Draw the outline",
+          "mouse": "Click [Rect] in the toolbar. Click in the lower left of the view, then move up and to the right. Type 60, press Tab, type 30 and press Enter. The numbers are millimeters.",
+          "touch": "Tap [Rect], then tap in the lower left of the view. Tap the first 0 beside the corner, type 60 and press Enter. Type 30 and press Enter. The numbers are millimeters."
+        },
+        "hole": {
+          "title": "Add a hole",
+          "mouse": "Click [Circle] in the toolbar. Click inside the shape, near its right end. Type 6 and press Enter.",
+          "touch": "Tap [Circle]. Tap inside the shape, near its right end. Tap the size, type 6 and press Enter.",
+          "when": {
+            "solid": {
+              "mouse": "The part is solid now, so drill it. Click [Hole] in the toolbar, then the top of the part near its right end. Type 6, press Enter, then Enter again.",
+              "touch": "The part is solid now, so drill it. Tap [Hole], then the top of the part near its right end. Tap the number beside Diameter, type 6 and press Enter. Then tap [Accept]."
+            },
+            "solid-phone": {
+              "mouse": "The part is solid now, so drill it. Click [More], then [Hole], then the top of the part near its right end. Type 6, press Enter, then Enter again.",
+              "touch": "The part is solid now, so drill it. Tap [More], then [Hole], then the top of the part near its right end. Tap the number beside Diameter, type 6 and press Enter. Then tap [Accept]."
+            }
+          }
+        },
+        "solid": {
+          "title": "Make it solid",
+          "mouse": "Click [Finish and extrude] at the bottom. To extrude is to pull a flat shape into a solid. Type 4 for the thickness, press Enter, then Enter again.",
+          "touch": "Tap [Finish and extrude]. To extrude is to pull a flat shape into a solid. Tap the number beside Depth, type 4 for the thickness and press Enter. Then tap [Accept].",
+          "when": {
+            "dialog": {
+              "mouse": "To extrude is to pull a flat shape into a solid. Type 4 for the thickness, press Enter, then Enter again.",
+              "touch": "To extrude is to pull a flat shape into a solid. Tap the number beside Depth, type 4 for the thickness and press Enter. Then tap [Accept]."
+            },
+            "finished": {
+              "mouse": "Click inside the shape, then [Extrude] in the toolbar. To extrude is to pull a flat shape into a solid. Type 4 for the thickness, press Enter, then Enter again.",
+              "touch": "Tap inside the shape, then [Extrude]. To extrude is to pull a flat shape into a solid. Tap the number beside Depth, type 4 for the thickness and press Enter. Then tap [Accept]."
+            }
+          }
+        },
+        "look-around": {
+          "title": "Look around",
+          "mouse": "Hold Shift and drag beside the part to turn it. With a mouse, the right button does the same without Shift. Zoom with the wheel, or pinch on a touchpad. Press F to see all of it again.",
+          "touch": "Drag with two fingers to turn the part. Pinch to zoom. Tap an empty spot twice to see all of it again."
+        },
+        "round": {
+          "title": "Round two corners",
+          "mouse": "Open [View] under the cube and pick [Home view]. Click the two short upright edges beside the hole, they turn orange. Click [Fillet], type 8, or less on a small part, and press Enter, then Enter again.",
+          "touch": "Open [View] under the cube and pick [Home view]. Zoom in on the end with the hole and tap its two short upright edges, they turn orange. Tap [Fillet], tap the number beside Radius, type 8, or less on a small part, and press Enter. Then tap [Accept]."
+        },
+        "resize": {
+          "title": "Change the width",
+          "mouse": "You can change every step later. In the Design list, double click [{sketch}]. Click the number {size}, type {wider} and press Enter. Then click [Finish] and watch the part follow.",
+          "touch": "You can change every step later. In the Design list, tap [{sketch}] twice. Tap the number {size}, type {wider} and press Enter. Then tap [Finish] and watch the part follow.",
+          "when": {
+            "open": {
+              "mouse": "Click the number {size}, type {wider} and press Enter. Then click [Finish] and watch the part follow.",
+              "touch": "Tap the number {size}, type {wider} and press Enter. Then tap [Finish] and watch the part follow."
+            },
+            "open-free": {
+              "mouse": "Drag a side of the shape outwards. Then click [Finish] and watch the part follow.",
+              "touch": "Drag a side of the shape outwards with one finger. Then tap [Finish] and watch the part follow."
+            },
+            "free": {
+              "mouse": "You can change every step later. In the Design list, double click [{sketch}]. Drag a side of the shape outwards. Then click [Finish] and watch the part follow.",
+              "touch": "You can change every step later. In the Design list, tap [{sketch}] twice. Drag a side of the shape outwards with one finger. Then tap [Finish] and watch the part follow."
+            }
+          }
+        }
+      },
+      "end": {
+        "title": "You made a real part",
+        "mouse": "Most parts are made this way: draw, extrude, round, change. It is already saved. To print it, click [Export] in the toolbar.",
+        "touch": "Most parts are made this way: draw, extrude, round, change. It is already saved. To print it, tap [Export] in the toolbar.",
+        "when": {
+          "small": {
+            "mouse": "Most parts are made this way: draw, extrude, round, change. It is already saved. To print it, open the panel with the button at the bottom left, click the name at its top and pick [Export].",
+            "touch": "Most parts are made this way: draw, extrude, round, change. It is already saved. To print it, open the panel with the button at the bottom left, tap the name at its top and pick [Export]."
+          }
+        }
+      }
+    }
+  }
+}

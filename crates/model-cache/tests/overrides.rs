@@ -2,6 +2,14 @@ use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use model_cache::ModelCache;
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::sketch::{
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    ORIGIN, X_AXIS,
+};
+use modeling_module::operation::sketch_pattern::{
+    mixed_copy_id, PatternKind, PatternRow, SketchPattern,
+};
+use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -126,5 +134,115 @@ fn the_assembly_build_names_the_step_only_an_override_fails() {
     assert_eq!(
         built.override_failures,
         vec![(Uuid::from_u128(2), Uuid::from_u128(EXTRUDE))]
+    );
+}
+
+/// A sketch of a line from the origin, `length` long as the parameter says, and a row of it 50
+/// along another line, which ends on the copy (`docs/specs/sketch-patterns.md` section 1).
+fn row_along_its_own_copy() -> (Sketch, Uuid) {
+    let id = |n: u128| Uuid::from_u128(n << 100);
+    let point = |n, x, y| SketchChange::AddPoint {
+        id: id(n),
+        point: SketchPoint {
+            pos: Point2D::new(x, y),
+            fixed: false,
+        },
+    };
+    let line = |n, start, end| SketchChange::AddEntity {
+        id: id(n),
+        entity: SketchEntity::Line { start, end },
+    };
+    let row = |direction| SketchChange::SetPattern {
+        id: id(21),
+        pattern: SketchPattern::new(
+            vec![id(11)],
+            PatternKind::Linear {
+                first: PatternRow {
+                    direction,
+                    count: 2,
+                    spacing: 50.0,
+                },
+                second: None,
+            },
+        ),
+    };
+    let hold = |n, constraint| SketchChange::AddConstraint {
+        id: id(n),
+        constraint,
+    };
+    let copied = mixed_copy_id(id(21), id(2), 1);
+    let changes = [
+        SketchChange::SettleCopies,
+        point(1, 0.0, 0.0),
+        point(2, 20.0, 0.0),
+        line(11, id(1), id(2)),
+        point(5, -20.0, 0.0),
+        row(X_AXIS),
+        line(14, id(5), copied),
+        row(id(14)),
+        hold(
+            40,
+            SketchConstraint::Coincident {
+                a: ORIGIN,
+                b: id(1),
+            },
+        ),
+        hold(41, SketchConstraint::Horizontal { line: id(11) }),
+        hold(
+            42,
+            SketchConstraint::Distance {
+                a: id(1),
+                b: id(2),
+                value: 20.0,
+                axis: DistanceAxis::Aligned,
+            },
+        ),
+    ];
+    let mut sketch = Sketch::default();
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    (sketch, copied)
+}
+
+#[test]
+fn an_override_moves_the_copies_a_pattern_is_measured_from() {
+    let sketch_step = 3;
+    let mut f = Fixture::new();
+    let leg = f.part(0.0).1;
+    let length = Parameter::new("length", "20 mm");
+    f.modeling(leg, ModelingTransaction::SetParameter(length.clone()));
+    let (sketch, copied) = row_along_its_own_copy();
+    f.step(leg, sketch_step, ModelingOperation::Sketch(sketch));
+    f.modeling(
+        leg,
+        ModelingTransaction::SetExpression {
+            step_id: Uuid::from_u128(sketch_step),
+            input: Input::Dimension(Uuid::from_u128(42 << 100)),
+            expression: Some(Expression::new("length", Units::default())),
+            settled: None,
+        },
+    );
+    let table = f.assembly();
+    for id in [1, 2, 3] {
+        f.place(table, id, leg, 0.0);
+    }
+    set_depth(&mut f, table, 2, &length, "25 mm");
+    set_depth(&mut f, table, 3, &length, "40 mm");
+    let ends: Vec<f64> = sources(&ModelCache::new(modules::kinds()), &f, table)
+        .iter()
+        .map(|model| {
+            let drawn = model.sketches.iter().map(|(_, sketch)| sketch);
+            let end = drawn.filter_map(|sketch| sketch.point_position(copied));
+            end.map(|end| end.x).next().expect("the copy is built")
+        })
+        .collect();
+    let off = |(end, want): (&f64, f64)| (end - want).abs();
+    assert!(
+        ends.iter()
+            .zip([70.0, 75.0, 90.0])
+            .map(off)
+            .all(|d| d < 1e-6),
+        "{ends:?}"
     );
 }

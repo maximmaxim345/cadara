@@ -22,78 +22,72 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 /// `Undo` and `Redo` only reach entries with the same `scope` as themselves.
 /// A new entry clears the redo buffer of its `scope`.
 pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
-    per_session_walk(entries).0
+    per_session_reached(entries).0
 }
 
 /// The active set of [`per_session_active_set`], and the entry each `Undo` and `Redo` reached by its index.
 pub fn per_session_reached(entries: &[&LogEntry]) -> (BTreeSet<usize>, HashMap<usize, usize>) {
-    let (active, _, reached) = per_session_walk(entries);
-    (active, reached)
+    let mut walk = Walk::default();
+    let reached = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, entry)| Some((i, walk.push(i, entry)?)))
+        .collect();
+    let active = walk.scopes.into_values().flat_map(|scope| scope.active);
+    (active.collect(), reached)
 }
 
-/// The entries an `Undo` and a `Redo` of each scope after `entries` would reach.
-pub fn per_session_history(entries: &[&LogEntry]) -> ScopeHistory {
-    let (active, redo_bufs, _) = per_session_walk(entries);
-    ScopeHistory {
-        undo: active.iter().map(|&i| (entries[i].scope, i)).collect(),
-        redo: redo_bufs
-            .into_iter()
-            .filter_map(|(scope, buffer)| Some((scope, *buffer.last()?)))
-            .collect(),
-    }
-}
-
-/// The index of the entry each scope of one session would undo or redo next.
+/// The walk of one session so far, which goes on as the session writes more entries.
 #[derive(Debug, Default)]
-pub struct ScopeHistory {
-    pub undo: HashMap<Option<DataId>, usize>,
-    pub redo: HashMap<Option<DataId>, usize>,
+pub struct Walk {
+    scopes: HashMap<Option<DataId>, Scope>,
 }
 
-/// The active set of [`per_session_active_set`], the redo buffer of each scope and the entry each
-/// `Undo` and `Redo` reached.
-#[allow(clippy::type_complexity)]
-fn per_session_walk(
-    entries: &[&LogEntry],
-) -> (
-    BTreeSet<usize>,
-    HashMap<Option<DataId>, Vec<usize>>,
-    HashMap<usize, usize>,
-) {
-    let mut active: BTreeSet<usize> = BTreeSet::new();
-    let mut redo_bufs: HashMap<Option<DataId>, Vec<usize>> = HashMap::new();
-    let mut reached: HashMap<usize, usize> = HashMap::new();
+/// The entries of one scope of a session an `Undo` or a `Redo` can reach.
+#[derive(Debug, Default)]
+struct Scope {
+    active: BTreeSet<usize>,
+    redo: Vec<usize>,
+}
 
-    for (i, entry) in entries.iter().enumerate() {
+impl Walk {
+    /// Takes the next entry of the session, numbered `i` above every one before it, and gives the
+    /// entry an `Undo` or a `Redo` reaches.
+    pub fn push(&mut self, i: usize, entry: &LogEntry) -> Option<usize> {
         match entry.payload {
             LogPayload::Changes(_) | LogPayload::MergeBranch { .. } => {
-                active.insert(i);
-                redo_bufs.remove(&entry.scope);
+                let scope = self.scopes.entry(entry.scope).or_default();
+                scope.active.insert(i);
+                scope.redo.clear();
+                None
             }
             LogPayload::Undo => {
-                if let Some(&j) = active
-                    .iter()
-                    .rev()
-                    .find(|&&j| entries[j].scope == entry.scope)
-                {
-                    active.remove(&j);
-                    redo_bufs.entry(entry.scope).or_default().push(j);
-                    reached.insert(i, j);
-                }
+                let scope = self.scopes.get_mut(&entry.scope)?;
+                let reached = scope.active.pop_last()?;
+                scope.redo.push(reached);
+                Some(reached)
             }
             LogPayload::Redo => {
-                if let Some(j) = redo_bufs.get_mut(&entry.scope).and_then(Vec::pop) {
-                    active.insert(j);
-                    reached.insert(i, j);
-                }
+                let scope = self.scopes.get_mut(&entry.scope)?;
+                let reached = scope.redo.pop()?;
+                scope.active.insert(reached);
+                Some(reached)
             }
             LogPayload::NewSession { .. }
             | LogPayload::Checkpoint(_)
-            | LogPayload::UserState(_) => {}
+            | LogPayload::UserState(_) => None,
         }
     }
 
-    (active, redo_bufs, reached)
+    /// The entry an `Undo` of `scope` would reach next, or a `Redo` for `redo`.
+    pub fn next(&self, scope: Option<DataId>, redo: bool) -> Option<usize> {
+        let scope = self.scopes.get(&scope)?;
+        if redo {
+            scope.redo.last().copied()
+        } else {
+            scope.active.last().copied()
+        }
+    }
 }
 
 /// Returns true if op `(op_lamport, op_branch)` is visible from `view_branch`
