@@ -18,6 +18,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
+    hole_size::{HoleFit, HoleSize},
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
     rib::RibSide,
@@ -25,6 +26,7 @@ use modeling_module::operation::{
     sweep::{SweepGuide, SweepOrientation},
     ModelingOperation,
 };
+use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::tool::extrude::ExtentChoice;
@@ -175,6 +177,9 @@ pub enum DraftMessage {
     /// Gives the hole an angled drill tip, or a flat one.
     SetHoleAngledTip(bool),
     FlipHole,
+    /// Sizes the hole for the metric screw, keeping its fit, or makes it a custom one.
+    SetHoleSize(Option<&'static str>),
+    SetHoleFit(HoleFit),
     SetSweepOrientation(SweepOrientation),
     /// The sweep's Type: along the path alone, or with a guide rail.
     SetSweepGuided(bool),
@@ -299,12 +304,18 @@ impl PartWorkspace {
             }
             DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
             DraftMessage::SetHoleType(kind) => {
+                let size = Self::drafted_hole(&cx.read()).and_then(|hole| hole.size);
+                // Numbers held for another screw don't fit the head of this one.
+                let same = |hole: &Hole| match (&hole.size, &size) {
+                    (Some(a), Some(b)) => a.same_screw(b),
+                    (a, b) => a.is_none() && b.is_none(),
+                };
                 let bore = Self::drafted_before(&cx.read(), |hole| match hole.kind {
                     HoleKind::Counterbore {
                         bore_diameter,
                         bore_depth,
                         ..
-                    } => Some((bore_diameter, bore_depth)),
+                    } if same(hole) => Some((bore_diameter, bore_depth)),
                     _ => None,
                 });
                 let sink = Self::drafted_before(&cx.read(), |hole| match hole.kind {
@@ -312,9 +323,10 @@ impl PartWorkspace {
                         sink_diameter,
                         angle,
                         ..
-                    } => Some((sink_diameter, angle)),
+                    } if same(hole) => Some((sink_diameter, angle)),
                     _ => None,
                 });
+                let depth = Self::tool(&cx.read()).unchosen_depth();
                 self.edit_hole(cx, |hole| {
                     let diameter = hole.diameter();
                     hole.kind = match (kind, hole.kind, bore, sink) {
@@ -338,6 +350,9 @@ impl PartWorkspace {
                         (HoleType::Counterbore, ..) => hole.counterbore(),
                         (HoleType::Countersink, ..) => hole.countersink(),
                     };
+                    if let Some(depth) = depth {
+                        hole.seat_recess(depth);
+                    }
                 });
             }
             DraftMessage::SetHoleExtent(kind) => self.set_hole_extent(cx, *kind),
@@ -362,6 +377,18 @@ impl PartWorkspace {
                     *flipped = !*flipped;
                 }
             }),
+            DraftMessage::SetHoleSize(designation) => {
+                let fit = Self::drafted_hole(&cx.read())
+                    .and_then(|hole| hole.size)
+                    .map_or(HoleFit::Normal, |size| size.fit);
+                let size = designation.map(|name| HoleSize::metric(name, fit));
+                let edits = Self::tool(&cx.read()).size_edits(size);
+                self.size_hole(cx, edits);
+            }
+            DraftMessage::SetHoleFit(fit) => {
+                let edits = Self::tool(&cx.read()).fit_edits(*fit);
+                self.size_hole(cx, edits);
+            }
             DraftMessage::SetSweepOrientation(orientation) => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {
                     s.orientation = *orientation;
@@ -503,6 +530,20 @@ impl PartWorkspace {
                 ModelingOperation::Hole(hole) => read(hole),
                 _ => None,
             })
+    }
+
+    pub(crate) fn drafted_hole(cx: &ViewCx<'_>) -> Option<Hole> {
+        match &Self::draft(cx)?.item.operation {
+            ModelingOperation::Hole(hole) => Some(hole.clone()),
+            _ => None,
+        }
+    }
+
+    /// Sizes the drafted hole with `edits` as one undo step.
+    fn size_hole(&mut self, cx: &mut Cx<'_>, edits: Vec<ModelingTransaction>) {
+        self.size_list = None;
+        self.write_draft_edits(cx, None, edits);
+        self.load_numbers();
     }
 
     /// Edits the drafted hole with `edit`.

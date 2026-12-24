@@ -209,6 +209,7 @@ pub fn drill(pd: &mut PersistentData, step: u128, kind: HoleKind, extent: Extrud
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
 }

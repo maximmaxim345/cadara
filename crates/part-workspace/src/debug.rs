@@ -17,6 +17,7 @@ use modeling_module::operation::{
     coil::CoilSection,
     datum::DatumKind,
     extrude::ExtrudeMode,
+    hole_size::{HoleFit, ISO_METRIC},
     pattern::WorldAxis,
     rib::RibSide,
     sketch::{Plane, SketchConstraint, SketchPlane},
@@ -374,6 +375,12 @@ impl PartWorkspace {
                 })
                 .collect();
             lines.push(format!("debug dump numbers: {}", numbers.join(" ")));
+            if let ModelingOperation::Hole(hole) = &draft.item.operation {
+                lines.push(hole.size.as_ref().map_or_else(
+                    || "debug dump size: custom".into(),
+                    |size| format!("debug dump size: {} {:?}", size.designation, size.fit),
+                ));
+            }
         }
         let fits: Vec<String> = self
             .tool_fits(cx)
@@ -995,6 +1002,23 @@ impl PartWorkspace {
             "htip" => Message::Draft(DraftMessage::SetHoleAngledTip(match arg {
                 "flat" => false,
                 "angle" => true,
+                _ => return None,
+            })),
+            "hsize" if arg == "list" => Message::ToggleSizeList,
+            "hsize" => Message::Draft(DraftMessage::SetHoleSize(match arg {
+                "custom" => None,
+                _ => Some(
+                    ISO_METRIC
+                        .iter()
+                        .find(|row| row.designation.eq_ignore_ascii_case(arg))?
+                        .designation,
+                ),
+            })),
+            "hfit" => Message::Draft(DraftMessage::SetHoleFit(match arg {
+                "close" => HoleFit::Close,
+                "normal" => HoleFit::Normal,
+                "loose" => HoleFit::Loose,
+                "tap" => HoleFit::TapDrill,
                 _ => return None,
             })),
             "looksright" => Message::AcceptRepair(arg.parse().unwrap_or(0)),

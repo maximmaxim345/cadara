@@ -116,6 +116,8 @@ pub enum Message {
     /// A press some widget captured.
     PointerPressed,
     Draft(params::DraftMessage),
+    /// Opens or closes the list of the Hole dialog's Size field.
+    ToggleSizeList,
     ReferenceImage(reference_images::ImageMessage),
     Analysis(workspace_kit::analysis::AnalysisMessage),
     Number(numbers::NumberMessage),
@@ -262,6 +264,7 @@ impl PartWorkspace {
             Message::Draft(DraftMessage::AddStep(StepKind::Image)) => {
                 return self.pick_reference_image(cx);
             }
+            Message::ToggleSizeList => return self.toggle_size_list(cx),
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
             Message::Draft(message) => self.update_params(cx, &message),
             Message::AcceptRepair(n) => self.accept_repair(cx, n),

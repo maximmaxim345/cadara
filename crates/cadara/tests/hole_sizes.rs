@@ -1,0 +1,251 @@
+//! The Size and Fit of the Hole dialog, driven like a user: the numbers they fill, what makes a
+//! hole a custom one and the size a new hole starts with.
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::WorkspaceHarness;
+
+/// The `dump` line starting with `start`, without it.
+fn dumped(part: &WorkspaceHarness, start: &str) -> String {
+    let lines = part.dump();
+    lines
+        .iter()
+        .find_map(|line| line.strip_prefix(start))
+        .unwrap_or_else(|| panic!("no `{start}` line in {lines:#?}"))
+        .trim()
+        .to_owned()
+}
+
+fn size(part: &WorkspaceHarness) -> String {
+    dumped(part, "debug dump size:")
+}
+
+fn numbers(part: &WorkspaceHarness) -> String {
+    dumped(part, "debug dump numbers:")
+}
+
+/// A Part with a 40 x 25 x 20 mm plate and an open Hole dialog, its hole 6 mm wide.
+fn plate_with_hole_dialog() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:20");
+    part.msg("accept");
+    part.msg("add:hole");
+    part.msg("value:diameter=6");
+    part
+}
+
+fn click_text(part: &mut WorkspaceHarness, text: &str) {
+    let at = part
+        .ui_text(text)
+        .unwrap_or_else(|| panic!("`{text}` shows"))
+        .center();
+    part.ui_click(at);
+}
+
+#[test]
+fn a_size_picked_from_the_list_fills_the_diameter() {
+    let mut part = plate_with_hole_dialog();
+    click_text(&mut part, "Custom");
+    click_text(&mut part, "M4");
+    assert_eq!(size(&part), "M4 Normal");
+    assert!(
+        numbers(&part).contains("Diameter=\"4.5\""),
+        "{}",
+        numbers(&part)
+    );
+    assert!(part.ui_text("M6").is_none(), "the list is closed");
+}
+
+#[test]
+fn a_finger_picks_a_size() {
+    let mut part = plate_with_hole_dialog();
+    let field = part.ui_text("Custom").expect("the Size field shows");
+    part.ui_tap(field.center());
+    let row = part.ui_text("M4").expect("the list is open");
+    part.ui_tap(row.center());
+    assert_eq!(size(&part), "M4 Normal");
+}
+
+#[test]
+fn a_typed_diameter_makes_the_hole_a_custom_one() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.msg("value:diameter=5.6");
+    assert_eq!(size(&part), "custom");
+}
+
+#[test]
+fn escape_closes_the_open_list_and_keeps_the_dialog() {
+    let mut part = plate_with_hole_dialog();
+    click_text(&mut part, "Custom");
+    assert!(part.ui_text("M5").is_some(), "the list is open");
+    part.msg("escape");
+    assert!(part.ui_text("M5").is_none(), "the list is closed");
+    assert!(part.has_dialog());
+}
+
+#[test]
+fn digits_and_enter_pick_from_the_open_list() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hsize:m5");
+    part.msg("hsize:list");
+    part.ui_key("8");
+    assert_eq!(size(&part), "M5 Normal", "a digit only marks a size");
+    part.ui_key("Enter");
+    assert_eq!(size(&part), "M8 Normal");
+    assert!(part.has_dialog(), "Enter does not accept the hole");
+    assert!(part.ui_text("M7").is_none(), "the list is closed");
+}
+
+#[test]
+fn more_digits_find_a_longer_size() {
+    let mut part = plate_with_hole_dialog();
+    for (keys, found) in [
+        (["1", "2"], "M12 Normal"),
+        (["5", "3"], "M3 Normal"),
+        (["ArrowDown", "ArrowDown"], "M4 Normal"),
+        (["8", "ArrowUp"], "M7 Normal"),
+    ] {
+        part.msg("hsize:list");
+        for key in keys {
+            part.ui_key(key);
+        }
+        part.ui_key("Enter");
+        assert_eq!(size(&part), found, "{keys:?}");
+    }
+}
+
+#[test]
+fn a_typed_number_ends_when_the_list_opens() {
+    let mut part = plate_with_hole_dialog();
+    // Goes on typing the 6 of the setup.
+    part.ui_key("7");
+    part.msg("hsize:list");
+    part.ui_key("8");
+    part.ui_key("Escape");
+    assert!(part.has_dialog());
+    assert_eq!(size(&part), "custom");
+    assert!(
+        numbers(&part).contains("Diameter=\"67\""),
+        "{}",
+        numbers(&part)
+    );
+}
+
+#[test]
+fn accept_closes_the_list_for_the_next_hole() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hsize:list");
+    part.msg("accept");
+    part.msg("add:hole");
+    assert!(part.has_dialog());
+    assert!(part.ui_text("M7").is_none(), "the list is closed");
+}
+
+/// Whether the dialog shows `text`.
+fn shows(part: &mut WorkspaceHarness, text: &str) -> bool {
+    part.ui_text(text).is_some()
+}
+
+#[test]
+fn the_line_under_size_names_a_standard_only_for_its_numbers() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("htype:counterbore");
+    part.msg("hsize:m5");
+    let standard = "ISO 273, counterbore from DIN 974-1 for ISO 4762 screws.";
+    let changed = "ISO 273. Counterbore changed by hand.";
+    assert!(shows(&mut part, standard));
+    part.msg("value:counterbore diameter=12");
+    assert!(shows(&mut part, changed));
+    part.msg("hfit:loose");
+    assert!(shows(&mut part, changed), "another fit keeps the recess");
+    part.msg("hsize:m5");
+    assert!(shows(&mut part, standard));
+    part.msg("htype:countersink");
+    part.msg("value:countersink angle=82");
+    assert!(shows(&mut part, "ISO 273. Countersink changed by hand."));
+}
+
+#[test]
+fn the_first_counterbored_m10_hole_builds() {
+    for steps in [
+        ["htype:counterbore", "hsize:m10"],
+        ["hsize:m10", "htype:counterbore"],
+    ] {
+        let mut part = plate_with_hole_dialog();
+        part.msg("cancel");
+        part.msg("add:hole");
+        for step in steps {
+            part.msg(step);
+        }
+        part.click_world([20.0, 12.0, 20.0]);
+        assert!(
+            numbers(&part).contains("=\"21.2\""),
+            "{steps:?} {}",
+            numbers(&part)
+        );
+        let dump = part.dump();
+        let error = dump.iter().find(|l| l.contains("dump status: error"));
+        assert_eq!(error, None, "{steps:?}");
+    }
+}
+
+#[test]
+fn one_undo_takes_back_every_number_of_a_size() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("htype:counterbore");
+    let before = numbers(&part);
+    part.msg("hsize:m8");
+    assert_ne!(numbers(&part), before);
+    part.msg("undo");
+    assert_eq!(numbers(&part), before);
+    assert_eq!(size(&part), "custom");
+}
+
+#[test]
+fn a_counterbore_after_another_size_takes_the_new_screws_head() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.msg("htype:counterbore");
+    part.msg("htype:simple");
+    part.msg("hsize:m8");
+    part.msg("htype:counterbore");
+    let numbers = numbers(&part);
+    assert!(numbers.contains("=\"15\""), "{numbers}");
+    assert!(numbers.contains("=\"8.6\""), "{numbers}");
+}
+
+#[test]
+fn a_new_hole_starts_with_the_size_of_the_last_one() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.msg("hfit:tap");
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("accept");
+    part.msg("add:hole");
+    assert_eq!(size(&part), "M5 TapDrill");
+    assert!(
+        numbers(&part).contains("Diameter=\"4.2\""),
+        "{}",
+        numbers(&part)
+    );
+}
+
+#[test]
+fn a_selected_hole_row_names_the_size_of_the_hole() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("accept");
+    part.msg("row:2");
+    let bar = dumped(&part, "debug dump suggestions:");
+    assert!(bar.contains("detail=Some(\"M5, normal fit\")"), "{bar}");
+}

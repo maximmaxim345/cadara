@@ -75,6 +75,7 @@ fn drilled_top(centers: Vec<Point2D>) -> (BuiltModel, TopoRef) {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     (pd.build(), top)
@@ -239,6 +240,7 @@ fn a_vertex_snap_on_an_arc_points_across_the_arc_into_its_face() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let model = pd.build();
@@ -326,6 +328,7 @@ fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let blind = blind.build();

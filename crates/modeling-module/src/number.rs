@@ -320,7 +320,7 @@ impl Number {
     }
 
     /// Writes a parsed value into the operation.
-    pub const fn set(self, operation: &mut ModelingOperation, value: f64) {
+    pub fn set(self, operation: &mut ModelingOperation, value: f64) {
         match (self, operation) {
             (Self::Depth, ModelingOperation::Extrude(e)) => match &mut e.extent {
                 ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } => {
@@ -519,7 +519,7 @@ impl Number {
         }
     }
 
-    const fn set_hole(self, hole: &mut Hole, value: f64) {
+    fn set_hole(self, hole: &mut Hole, value: f64) {
         if self.get_hole(hole).is_none() {
             return;
         }

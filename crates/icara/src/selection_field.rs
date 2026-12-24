@@ -8,6 +8,9 @@ use crate::theme::{
 use iced::widget::{column, container, row, text};
 use iced::{Background, Border, Element, Length};
 
+/// Width of the chip showing what is picked.
+pub(crate) const CHIP_WIDTH: f32 = 180.0;
+
 /// A labelled chip showing what a dialog input holds, built with [`selection_field`].
 pub struct SelectionField<'a, Message> {
     label: text::Fragment<'a>,

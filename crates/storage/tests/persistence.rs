@@ -168,6 +168,7 @@ fn small_part_round_trips_through_cadara_format() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
         part_number: None,
     }));

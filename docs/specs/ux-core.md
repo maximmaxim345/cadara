@@ -402,7 +402,8 @@ suggestion bar can never disagree with the toolbar.
   the view kept it, so a close-up on a small edge stays while its fillet
   changes.
 - While a menu, the pick list or a confirm question (the Delete parameter
-  confirm) is open, digits and Enter do nothing to the dialog behind it.
+  confirm) is open, digits and Enter do nothing to the dialog behind it. The
+  open list of a Hole's Size takes them itself (`hole.md`).
 - In sketch mode a digit nothing takes shows what to do ("Pick what to
   dimension first", `PartWorkspace::drop_sketch_typing`). Sketch notices
   like this float above the suggestion bar (`Panels::notice`), so the
@@ -465,7 +466,8 @@ suggestion bar can never disagree with the toolbar.
   is greyed and takes no presses.
 - The label names the selection (`1 face`, `2 points`, `Extrude 1`), or the
   state while nothing is selected (`Empty part`, `Nothing selected`, in
-  sketch mode the sketch's name with its free count).
+  sketch mode the sketch's name with its free count). Under the name of a
+  selected Hole row stands its screw size, if it has one (`hole.md`).
 - While a tool is armed (a sketch tool, or Sketch while it picks a plane)
   the label is the tool's name with its prompt under it
   (`sketch_mode::next_click`, `constrain::prompt`), and the first tile is
@@ -886,8 +888,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   same, then a name and last a search name holding it inside a word, each
   in gallery order. The search names are:
   - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
-    Sweep by swept. Hole by drill, counterbore, countersink. Fillet by
-    round. Chamfer by bevel. Shell by hollow. Draft by taper, tilt, slope.
+    Sweep by swept. Hole by drill, counterbore, countersink, clearance,
+    tap, screw. Fillet by round. Chamfer by bevel. Shell by hollow. Draft
+    by taper, tilt, slope.
     Combine by boolean, union, subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane, reference plane. Image by canvas, picture, photo, reference

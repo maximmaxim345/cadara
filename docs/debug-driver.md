@@ -584,7 +584,9 @@ presses its Flip and `msg value:taper_angle=<deg>` types its Taper angle.
 options (`toface` then picks its End face), `msg flip` presses its Flip,
 `msg field:centers` takes the face or sketch points clicked next,
 `msg field:references` its edges and `msg field:endface` the face it drills
-to. Its numbers type by label, such as
+to. `msg hsize:<m5|...|custom>` picks its Size, `msg hsize:list` opens or
+closes the list of sizes, and `msg hfit:<close|normal|loose|tap>` sets its
+Fit. `dump` logs both (`debug dump size: M5 Normal`, `custom`). Its numbers type by label, such as
 `msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
 picking its Guide rail), `msg orientation:<perpendicular|parallel>` its

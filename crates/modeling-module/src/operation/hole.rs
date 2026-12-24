@@ -1,6 +1,7 @@
 //! Hole steps: drilled holes without manual sketch + cut-extrude pairs.
 
 use super::extrude::ExtrudeExtent;
+use super::hole_size::HoleSize;
 use super::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use crate::step_error::HoleError;
 use crate::topo::name::{GeometryKey, TopoRef};
@@ -33,6 +34,9 @@ pub struct Hole {
     pub references: Vec<EdgeDistance>,
     #[serde(default)]
     pub drill: Option<Drill>,
+    /// The screw size the numbers were filled for, dropped once the diameter changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<HoleSize>,
 }
 
 impl Default for Hole {
@@ -69,6 +73,7 @@ impl Hole {
                 flipped: false,
                 oriented: true,
             }),
+            size: None,
         }
     }
 
@@ -81,7 +86,11 @@ impl Hole {
         }
     }
 
-    pub const fn set_diameter(&mut self, value: f64) {
+    /// Sets the diameter, which makes a hole sized for a screw a custom one unless it stays.
+    pub fn set_diameter(&mut self, value: f64) {
+        if self.diameter().to_bits() != value.to_bits() {
+            self.size = None;
+        }
         match &mut self.kind {
             HoleKind::Simple { diameter }
             | HoleKind::Counterbore { diameter, .. }
@@ -89,10 +98,18 @@ impl Hole {
         }
     }
 
-    /// A counterbore sized from the hole: as deep as the hole is wide, at most half its depth.
+    /// The counterbore of the screw the hole is sized for, else one sized from the hole: as deep
+    /// as the hole is wide, at most half its depth.
     #[must_use]
     pub fn counterbore(&self) -> HoleKind {
         let diameter = self.diameter();
+        if let Some(head) = self.standard_counterbore() {
+            return HoleKind::Counterbore {
+                diameter,
+                bore_diameter: head.diameter,
+                bore_depth: head.depth,
+            };
+        }
         let bore_depth = match self.extent {
             ExtrudeExtent::Blind { depth } => diameter.min(depth.abs() / 2.0),
             _ => diameter,
@@ -104,14 +121,42 @@ impl Hole {
         }
     }
 
-    /// A countersink sized from the hole's diameter.
+    /// The countersink of the screw the hole is sized for, else one sized from the hole's diameter.
     #[must_use]
     pub fn countersink(&self) -> HoleKind {
         let diameter = self.diameter();
         HoleKind::Countersink {
             diameter,
-            sink_diameter: diameter * Self::WIDER,
+            sink_diameter: self
+                .standard_countersink()
+                .unwrap_or(diameter * Self::WIDER),
             angle: Self::SINK_ANGLE,
+        }
+    }
+
+    /// How deep the counterbore or countersink reaches from the plane.
+    #[must_use]
+    pub fn recess_depth(&self) -> f64 {
+        match self.kind {
+            HoleKind::Simple { .. } => 0.0,
+            HoleKind::Counterbore { bore_depth, .. } => bore_depth,
+            HoleKind::Countersink {
+                diameter,
+                sink_diameter,
+                angle,
+            } => {
+                let (sin, cos) = math::sin_cos(angle / 2.0);
+                (sink_diameter - diameter) / 2.0 * cos / sin
+            }
+        }
+    }
+
+    /// Makes a hole to a depth `depth` deep, or twice as deep as its recess where that is
+    /// deeper than `depth`.
+    pub fn seat_recess(&mut self, depth: f64) {
+        let recess = self.recess_depth();
+        if let ExtrudeExtent::Blind { depth: end } = &mut self.extent {
+            *end = if recess < depth { depth } else { 2.0 * recess };
         }
     }
 
@@ -364,6 +409,7 @@ pub enum HoleChange {
     SetPoints(Option<SketchPoints>),
     SetReferences(Vec<EdgeDistance>),
     SetDrill(Option<Drill>),
+    SetSize(Option<HoleSize>),
 }
 
 impl crate::operation::Operation for Hole {
@@ -378,6 +424,7 @@ impl crate::operation::Operation for Hole {
             HoleChange::SetPoints(p) => self.points = p,
             HoleChange::SetReferences(r) => self.references = r,
             HoleChange::SetDrill(d) => self.drill = d,
+            HoleChange::SetSize(s) => self.size = s,
         }
     }
 
@@ -404,6 +451,9 @@ impl crate::operation::Operation for Hole {
         if self.drill != target.drill {
             changes.push(HoleChange::SetDrill(target.drill));
         }
+        if self.size != target.size {
+            changes.push(HoleChange::SetSize(target.size.clone()));
+        }
         changes
     }
 }
@@ -419,6 +469,7 @@ impl HoleChange {
             Self::SetPoints(_) => "Place hole",
             Self::SetReferences(_) => "Set references",
             Self::SetDrill(_) => "Set drill",
+            Self::SetSize(_) => "Set size",
         }
     }
 }

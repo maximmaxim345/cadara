@@ -169,6 +169,7 @@ fn mounting_plate() -> PersistentData {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     add(

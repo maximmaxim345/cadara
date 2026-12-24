@@ -32,6 +32,7 @@ mod pick_list;
 mod reference_images;
 mod selection;
 mod selection_handle;
+mod size_field;
 mod sketch;
 mod sketch_dialog;
 mod sketch_fillets;
@@ -96,6 +97,8 @@ pub struct PartWorkspace {
     dialog: modeling_module::tool::StepDialog,
     /// The To next extrude whose Accept waits for its build.
     accept_on_land: Option<modeling_module::operation::ModelingOperation>,
+    /// The open list of the Hole dialog's Size field.
+    size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
     /// Row selected in the Design panel.
@@ -278,6 +281,7 @@ impl PartWorkspace {
             solved_sketch: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
             number_edit: None,
+            size_list: None,
             number_target: None,
             timeline_hovered: false,
             hovered_row: None,

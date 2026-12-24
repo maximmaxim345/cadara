@@ -419,6 +419,7 @@ fn a_flat_face_offers_the_end_of_a_small_hole_at_its_center() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
@@ -446,6 +447,7 @@ fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);

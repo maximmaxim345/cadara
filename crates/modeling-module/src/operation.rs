@@ -9,6 +9,7 @@ pub mod draft;
 pub mod extrude;
 pub mod fillet;
 pub mod hole;
+pub mod hole_size;
 pub mod import;
 pub mod loft;
 pub mod move_body;

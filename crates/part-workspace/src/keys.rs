@@ -39,12 +39,15 @@ const fn reads_selection(message: &Message) -> bool {
 }
 
 impl PartWorkspace {
-    /// Handles the keys the delete confirm, the pattern dialog or a focused panel takes, `None` for the rest.
+    /// Handles the keys the list of the Size field, the delete confirm, the pattern dialog or a focused panel takes, `None` for the rest.
     pub(crate) fn gate(
         &mut self,
         cx: &mut Cx<'_>,
         message: &Message,
     ) -> Option<iced::Task<Message>> {
+        if let Some(task) = self.size_list_key(cx, message) {
+            return Some(task);
+        }
         let confirming_delete = self.confirm_delete_step.is_some();
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
@@ -239,9 +242,10 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// Whether a menu or the pick list is open over the draft.
+    /// Whether a menu, the pick list or the list of the Size field is open over the draft.
     pub(crate) fn overlay_open(&self, cx: &crate::ViewCx<'_>) -> bool {
         self.menu.is_some()
+            || self.size_list.is_some()
             || cx
                 .viewport
                 .state
@@ -262,7 +266,7 @@ impl PartWorkspace {
 
     /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
-        if Self::close_pick_list(cx.viewport) {
+        if Self::close_pick_list(cx.viewport) || self.size_list.take().is_some() {
             return true;
         }
         if workspace_kit::box_select::cancel_box(cx.viewport) || self.export.take().is_some() {

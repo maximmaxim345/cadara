@@ -585,13 +585,13 @@ pub enum HoleError {
     EndPlaneParallel,
     #[error("The counterbore must be wider than the hole. Enter a larger counterbore diameter.")]
     BoreTooNarrow,
-    #[error("The counterbore must be shallower than the hole. Enter a smaller counterbore depth.")]
+    #[error("The counterbore must be shallower than the hole. Make the hole deeper.")]
     BoreTooDeep,
     #[error("The countersink must be wider than the hole. Enter a larger countersink diameter.")]
     SinkTooNarrow,
     #[error("The hole would remove the whole body. Enter a smaller diameter or move the hole.")]
     RemovesBody,
-    #[error("The countersink must be shallower than the hole. Enter a smaller countersink diameter or a larger angle.")]
+    #[error("The countersink must be shallower than the hole. Make the hole deeper or enter a smaller countersink diameter.")]
     SinkTooDeep,
 }
 

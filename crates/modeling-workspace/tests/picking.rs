@@ -2570,6 +2570,7 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
         part_number: None,
     }));
@@ -2612,6 +2613,7 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
         part_number: None,
     }));
@@ -2678,6 +2680,7 @@ fn axis_click_beside_a_bore_takes_its_rim() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
         part_number: None,
     }));

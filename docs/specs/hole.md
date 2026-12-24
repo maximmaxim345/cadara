@@ -62,7 +62,8 @@ frames (sketch.md).
    countersink 90 degrees). A To face or All hole's depth is known only
    once it builds, so its counterbore starts as deep as the hole is wide,
    and a short To face hole may show "The counterbore must be shallower
-   than the hole." until a shallower counterbore depth is typed.
+   than the hole." until a face further off is picked or a shallower
+   counterbore depth is typed.
 5. Extent: Distance, To face or All (through all), like Fusion's Distance,
    To and All. Distance shows "Depth", measured from the face to where the
    drill's tip starts, like Fusion, with a drag handle along the hole's axis
@@ -97,7 +98,38 @@ frames (sketch.md).
    (`PartWorkspace::drafted_before`).
 7. The hole drills into the face, or against the sketch plane's normal.
    Flip drills the other way, along the face normal (`Hole::drill`).
-8. Every number has its label and unit in the dialog. Diameter takes
+8. Size, above Diameter, sizes the hole for a metric screw. Its list opens
+   under the field at the size the hole has, with Custom first and then M1.6
+   to M36, each with the diameter it gives. Fit under it chooses the
+   clearance, Close, Normal or Loose, or Tap drill for the hole a coarse
+   thread is cut into, and is greyed while the size is Custom. A size picked
+   first is Normal. Picking a size fills Diameter, and for a Counterbore or
+   Countersink the recess that takes the head of a socket head or a socket
+   countersunk screw flush, dropping the expressions of the numbers it fills
+   (`StepTool::size_edits`), also when the size it has is picked again. Another
+   fit changes only Diameter, so a typed recess stays. The type switched to
+   Counterbore or Countersink later starts at the recess of the size. Another
+   diameter, typed or dragged, or an expression for it turns the size back
+   into Custom (`Hole::set_diameter`), while the other numbers never do.
+   The line under Size names the standards the numbers come from, and only
+   for numbers that have the value of the table: "ISO 273. Counterbore
+   changed by hand." after another counterbore diameter, "Diameter differs
+   from ISO 273." for a hole saved before a table was corrected. A size whose
+   head has no standard recess starts it from the hole diameter like a custom
+   hole, and the line says so.
+   In a new hole whose Depth nobody typed or dragged, a size or type whose
+   recess is as deep as the hole or deeper makes the hole twice as deep as
+   the recess, 21.2 mm for a counterbored M10, and a smaller recess later
+   brings the first Depth back (`StepTool::unchosen_depth`). A Depth typed,
+   dragged or saved before stays.
+   While the list is open it takes the keys: digits mark the first size they
+   start, so `8` finds M8 and `1` `2` M12, the arrows move the mark, Enter
+   picks the marked size, and Esc closes the list and nothing else, like a
+   press outside. The next new hole starts with the size and fit of the last
+   one. While the hole's Design tree row is
+   selected the suggestion bar names its size under the step's name, like
+   "M5, normal fit".
+9. Every number has its label and unit in the dialog. Diameter takes
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
    typing (or is typed into, `ToolPreview::number_handles`,
@@ -111,8 +143,8 @@ frames (sketch.md).
    hole), so a drag can go back. The angles have no handle. They are typed, from 30 to 170
    degrees, and another value shows "Enter an angle from 30 to 170, like 90
    or 118 deg."
-9. The preview draws what the hole removes in red, like a cut extrude.
-10. Errors show in the dialog's status block. A missing face, sketch point
+10. The preview draws what the hole removes in red, like a cut extrude.
+11. Errors show in the dialog's status block. A missing face, sketch point
    or edge offers Pick again on its field.
 
 ## What the user sees, in errors and warnings
@@ -120,13 +152,14 @@ frames (sketch.md).
 - "Pick a face or sketch points for the hole." while nothing is placed.
 - "The counterbore must be wider than the hole. Enter a larger counterbore
   diameter." and the same for the countersink.
-- "The counterbore must be shallower than the hole. Enter a smaller
-  counterbore depth." for a Distance or To face hole. A hole ending on a
-  curved face is as deep here as the nearest point of its bottom. The
-  counterbore is wider than that bottom, so one just above the limit can
-  break into a tunnel beside the hole.
-- "The countersink must be shallower than the hole. Enter a smaller
-  countersink diameter or a larger angle." for a Distance or To face hole.
+- "The counterbore must be shallower than the hole. Make the hole deeper."
+  for a Distance or To face hole. A hole ending on a curved face is as
+  deep here as the nearest point of its bottom. The counterbore is wider
+  than that bottom, so one just above the limit can break into a tunnel
+  beside the hole.
+- "The countersink must be shallower than the hole. Make the hole deeper
+  or enter a smaller countersink diameter." for a Distance or To face
+  hole.
 - "The hole depth must be above 0."
 - "The end face is no longer in the model. Pick it again." (Pick again on
   End face).
@@ -193,12 +226,17 @@ pub struct Hole {
     pub references: Vec<EdgeDistance>,  // at most two, holding the first center
     #[serde(default)]
     pub drill: Option<Drill>,           // None: a hole saved before drilling
+    #[serde(default)]
+    pub size: Option<HoleSize>,         // None: Custom, left out of the file
 }
 
 pub struct SketchPoints { pub sketch: Uuid, pub points: Vec<Uuid> }
 pub struct EdgeDistance { pub edge: TopoRef, pub distance: f64 }
 pub struct Drill { pub tip: HoleTip, pub flipped: bool, #[serde(default)] pub oriented: bool }
 pub enum HoleTip { Flat, Angle { angle: f64 } }
+pub struct HoleSize { pub standard: HoleStandard, pub designation: String, pub fit: HoleFit }
+pub enum HoleStandard { IsoMetric }
+pub enum HoleFit { Close, Normal, Loose, TapDrill }
 
 pub enum HoleKind {              // unchanged
     Simple { diameter: f64 },
@@ -209,6 +247,7 @@ pub enum HoleKind {              // unchanged
 HoleChange::SetPoints(Option<SketchPoints>)  // appended after SetExtent
 HoleChange::SetReferences(Vec<EdgeDistance>)
 HoleChange::SetDrill(Option<Drill>)
+HoleChange::SetSize(Option<HoleSize>)
 ```
 
 Lengths are in mm, angles in radians as full cone angles, and the
@@ -216,6 +255,11 @@ counterbore depth runs from the plane. `centers` keeps the side of each
 edge and, with one edge, the place along it, and the references move the
 first center to where their distances meet. While `points` is set,
 `plane`, `centers` and `references` are left unused.
+
+`size` only names the screw the numbers were filled for: a hole builds from
+`kind` alone, and the tables (`hole_size::ISO_METRIC`) are read when a size
+is picked, so a corrected table never moves a saved hole. A designation this
+version doesn't list shows as Custom.
 
 A hole with a `drill` drills against its plane's normal, into the face, or
 along it when `flipped`. On a face, the plane's normal points out of the
@@ -309,10 +353,33 @@ has no floor.
     Fusion's own bounds are unchecked. Rejected: anything between 0 and 180,
     where a typo makes a needle through every body or a cone too flat to fuse.
 
+11. Size is one list of screws with the fit beside it, where Fusion asks
+    for the hole's tap type, a standard, a fastener type and a size first.
+    Tap drill is a fourth fit, since it fills the same number.
+12. The countersink takes socket countersunk screws (ISO 10642), whose heads
+    are wider than those of slotted and cross recessed screws (ISO 7046) at
+    M3 and from M5 up. The largest M4 cross recessed head sits 0.1 mm high
+    in it.
+
+## Size tables
+
+| Numbers | Standard |
+|---|---|
+| Close, Normal, Loose | ISO 273:1979, series fine, medium and coarse |
+| Tap drill | ISO 2306:1972, table 1, coarse pitch |
+| Counterbore | DIN 974-1:2008-02, row 1, for ISO 4762 screws without a washer |
+| Countersink | DIN 74:2003-04, form F, for ISO 10642 screws |
+
+A number is listed only when two independent sources agree on it. That
+leaves out the counterbore below M3, for M3.5, M7, M18 and M22 and from M27
+up, and the countersink of M2 and M2.5, which the 2020 edition of DIN 74
+adds. Form F lists the other countersinks from M3 to M20, without M3.5, M7
+and M18.
+
 ## Left out
 
-- Tapped and clearance holes, thread standards and sizes (Fusion's Hole tap
-  type and the standard size lists).
+- Threads (Fusion's Tapped), fine pitches, inch sizes and counterbores for
+  a washer or a hexagon head.
 - To a body, an offset from the To face, holes on curved faces, placement
   on vertices or circle centers by a click, or by a drag of the center.
 - Angle handles for the countersink and the tip.
@@ -321,9 +388,8 @@ has no floor.
 
 ## Adding to it later
 
-Thread standards and sizes fit as new optional fields with defaults, such
-as `thread: Option<Thread>` or a `size: Option<HoleSize>` naming a
-standard and a designation, while the numbers stay stored as they are, so
-a table change never moves a saved hole. A hole on a curved face or across
+A thread fits as a new optional field with a default, such as
+`thread: Option<Thread>`, and another standard as a variant at the end of
+`HoleStandard`. A hole on a curved face or across
 several faces would need a placement other than `plane` and its frame,
 added the same way.

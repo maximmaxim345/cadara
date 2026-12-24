@@ -150,6 +150,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     section 7).
   - 12 of the Part module: Datum planes through three points, through a
     line and a point and along a cylinder.
+  - 13 of the Part module: the screw size of a Hole (`hole.md`).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

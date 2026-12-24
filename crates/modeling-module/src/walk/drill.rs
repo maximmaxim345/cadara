@@ -423,15 +423,7 @@ impl WalkState<'_> {
             origin: coordinates(top),
             direction: vector(direction),
         };
-        let shoulder = match hole.kind {
-            HoleKind::Simple { .. } => 0.0,
-            HoleKind::Counterbore { bore_depth, .. } => bore_depth,
-            HoleKind::Countersink {
-                diameter,
-                sink_diameter,
-                angle,
-            } => sink_depth(diameter, sink_diameter, angle).max(0.0),
-        };
+        let shoulder = hole.recess_depth().max(0.0);
         self.preview.handle = Some(across(top + direction * shoulder));
         let mut handles = vec![(Number::HoleDepth, down)];
         match hole.kind {
@@ -503,11 +495,6 @@ fn disc(center: Point3<f64>, axis: Vector3<f64>, radius: f64) -> Option<Face> {
     Face::from_wires(&Wire::new(&[&rim as &dyn AddableToWire]).ok()?, &[]).ok()
 }
 
-/// How deep a countersink of `sink` across reaches before it narrows to the hole's `diameter`.
-fn sink_depth(diameter: f64, sink: f64, angle: f64) -> f64 {
-    ((sink - diameter) / 2.0) / (angle / 2.0).tan()
-}
-
 /// Checks the sizes of `hole`, whose holes drill `bores`.
 fn check_sizes(hole: &Hole, bores: &[Bore]) -> Result<(), HoleError> {
     if let ExtrudeExtent::Blind { depth } = hole.extent {
@@ -521,31 +508,30 @@ fn check_sizes(hole: &Hole, bores: &[Bore]) -> Result<(), HoleError> {
             .map(|bore| bore.length)
             .fold(f64::INFINITY, f64::min)
     });
+    let too_deep = shortest.is_some_and(|shortest| hole.recess_depth() >= shortest);
     match hole.kind {
         HoleKind::Simple { .. } => {}
         HoleKind::Counterbore {
             diameter,
             bore_diameter,
-            bore_depth,
+            ..
         } => {
             if bore_diameter <= diameter {
                 return Err(HoleError::BoreTooNarrow);
             }
-            if shortest.is_some_and(|shortest| bore_depth >= shortest) {
+            if too_deep {
                 return Err(HoleError::BoreTooDeep);
             }
         }
         HoleKind::Countersink {
             diameter,
             sink_diameter,
-            angle,
+            ..
         } => {
             if sink_diameter <= diameter {
                 return Err(HoleError::SinkTooNarrow);
             }
-            if shortest
-                .is_some_and(|shortest| sink_depth(diameter, sink_diameter, angle) >= shortest)
-            {
+            if too_deep {
                 return Err(HoleError::SinkTooDeep);
             }
         }
@@ -665,11 +651,11 @@ fn tool_sections(
             ));
         }
         HoleKind::Countersink {
-            diameter,
             sink_diameter,
             angle,
+            ..
         } => {
-            let depth = sink_depth(diameter, sink_diameter, angle).min(length);
+            let depth = hole.recess_depth().min(length);
             if depth > 1e-9 {
                 let narrow = (angle / 2.0).tan().mul_add(-depth, sink_diameter / 2.0);
                 sections.push((

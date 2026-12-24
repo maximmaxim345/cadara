@@ -101,6 +101,7 @@ fn plate_with_hole(corners: [(f64, f64); 4]) -> PersistentData {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     pd
@@ -630,6 +631,7 @@ fn fitted_linear_spreads_copies_to_the_far_margin() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let built = pd.build();
@@ -729,6 +731,7 @@ fn circular_pattern_turns_about_a_cylindrical_face() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let built = pd.build();
@@ -890,6 +893,7 @@ fn linear_pattern_of_a_hole_leaves_a_touching_body_alone() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     add(
