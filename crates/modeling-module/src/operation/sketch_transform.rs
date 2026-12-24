@@ -514,43 +514,21 @@ const fn corner_points(corner: &FilletCorner) -> [Uuid; 3] {
     [corner.sharp, corner.sides[0].was, corner.sides[1].was]
 }
 
-/// `sketch` after `changes`, with the copies of copies and of polygons where the walk places them.
+/// `sketch` after `changes`, with every copy where committing them leaves it.
 fn applied(sketch: &Sketch, changes: &[SketchChange]) -> Sketch {
-    let mut after = sketch.clone();
-    for change in changes {
-        after.apply_change(change.clone());
-    }
-    // Twice, since a polygon can be centered on a copy.
-    let patterns: Vec<Uuid> = after.patterns.iter().map(|(id, _)| *id).collect();
-    for _ in 0..2 {
-        after.place_polygons();
-        after.place_copies(&patterns);
-    }
-    after
-}
-
-/// Writes a pattern of `sketch` again as it is when `changes` leave copies behind their sources, which places every copy.
-///
-/// Moving a point places the copies of what is drawn on it, but not the copies of these copies.
-fn place_all_copies(sketch: &Sketch, changes: &mut Vec<SketchChange>) {
-    let placed = applied(sketch, changes);
-    let mut stored = sketch.clone();
-    for change in changes.iter() {
-        stored.apply_change(change.clone());
-    }
-    // Twice, since a polygon can be centered on a copy.
-    for _ in 0..2 {
-        let behind = stored
-            .points
-            .iter()
-            .any(|(id, p)| placed.point_position(*id).is_some_and(|to| p.pos != to));
-        let Some((id, pattern)) = stored.patterns.first().filter(|_| behind).cloned() else {
-            return;
-        };
-        let change = SketchChange::SetPattern { id, pattern };
-        stored.apply_change(change.clone());
-        changes.push(change);
-    }
+    let applied = |mut after: Sketch| {
+        for change in changes {
+            after.apply_change(change.clone());
+        }
+        after
+    };
+    let after = applied(sketch.clone());
+    let Some(settling) = after.settling_change(Some(sketch)) else {
+        return after;
+    };
+    let mut settled = sketch.clone();
+    settled.apply_change(settling);
+    applied(settled)
 }
 
 /// `constraint` as the scaling of `transform` leaves it, `None` when it stays the same.
@@ -700,11 +678,14 @@ impl Edit {
                 };
                 let instances = pattern.kind.instances();
                 pattern.sources.push(bridge);
-                self.push(SketchChange::SetPattern { id, pattern });
+                self.push(SketchChange::SetPattern {
+                    id,
+                    pattern: pattern.clone(),
+                });
                 for index in instances {
-                    let copy = copy_id(id, from, index);
+                    let copy = pattern.copy_id(id, from, index);
                     if referred.contains(&copy) {
-                        self.carry_over(copy, copy_id(id, to, index));
+                        self.carry_over(copy, pattern.copy_id(id, to, index));
                     }
                 }
             }
@@ -994,7 +975,6 @@ pub fn move_changes(
     if let Some(held) = lost(sketch, &after, &removed) {
         return Err(TransformError::HeldByCopy(held));
     }
-    place_all_copies(sketch, &mut changes);
     Ok(Transformed {
         changes,
         removed,

@@ -130,6 +130,7 @@ fn circle_sketch(center: (f64, f64), radius: f64, id_base: u128) -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -582,6 +583,7 @@ fn polygon_sketch(corners: &[(f64, f64)]) -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 

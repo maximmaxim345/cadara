@@ -71,6 +71,7 @@ fn construction_rectangle_constrains_but_forms_no_region() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     sketch.points.push((Uuid::from_u128(5), point(0.0, 0.0)));
     sketch.entities.push((
@@ -119,6 +120,7 @@ fn projected_slab_model() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     add_step(&mut pd, SKETCH_A, ModelingOperation::Sketch(base));
@@ -181,6 +183,7 @@ fn projected_slab_model() -> PersistentData {
             patterns: vec![],
             polygons: vec![],
             fillets: vec![],
+            settles: false,
         }),
     );
     add_step(
@@ -266,6 +269,7 @@ fn grid_sketch() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -368,6 +372,7 @@ fn extend_moves_endpoint_to_first_hit() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let changes = extend_changes(&sketch, Uuid::from_u128(11), Uuid::from_u128(2))
         .expect("the extended line hits the vertical line");

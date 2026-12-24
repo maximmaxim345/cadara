@@ -129,12 +129,12 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     for _ in 0..=opened_at {
         session(&mut project, &reg, data, SessionChange::CheckpointDraft);
     }
-    let mirror = SketchPattern {
-        sources: vec![Uuid::new_v4()],
-        kind: PatternKind::Mirror {
+    let mirror = SketchPattern::new(
+        vec![Uuid::new_v4()],
+        PatternKind::Mirror {
             axis: Uuid::new_v4(),
         },
-    };
+    );
     let dialog = PatternDraft {
         id: Uuid::new_v4(),
         pattern: mirror.clone(),

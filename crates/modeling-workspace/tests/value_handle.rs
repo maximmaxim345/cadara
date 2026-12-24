@@ -60,6 +60,7 @@ fn unit_square() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 

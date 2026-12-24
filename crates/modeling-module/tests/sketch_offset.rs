@@ -6,7 +6,9 @@ use modeling_module::operation::sketch::{
     Y_AXIS,
 };
 use modeling_module::operation::sketch_edit::{extend_changes, trim_changes};
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRow, SketchPattern};
+use modeling_module::operation::sketch_pattern::{
+    mixed_copy_id, PatternKind, PatternRow, SketchPattern,
+};
 use modeling_module::operation::sketch_polygon::{
     polygon_part, PolygonFit, PolygonPart, SketchPolygon,
 };
@@ -63,13 +65,13 @@ fn offset(sketch: &mut Sketch, sources: Vec<Uuid>, distance: f64) {
 }
 
 fn offset_as(sketch: &mut Sketch, pattern_id: u128, sources: Vec<Uuid>, distance: f64) {
-    let mut pattern = SketchPattern {
+    let mut pattern = SketchPattern::new(
         sources,
-        kind: PatternKind::Offset {
+        PatternKind::Offset {
             distance,
             right: Vec::new(),
         },
-    };
+    );
     pattern.resolve_offset_sides(sketch, None);
     sketch.apply_change(SketchChange::SetPattern {
         id: id(pattern_id),
@@ -79,7 +81,7 @@ fn offset_as(sketch: &mut Sketch, pattern_id: u128, sources: Vec<Uuid>, distance
 
 fn copy_of(sketch: &Sketch, point: u128) -> Point2D {
     sketch
-        .point_position(copy_id(id(OFFSET), id(point), 1))
+        .point_position(mixed_copy_id(id(OFFSET), id(point), 1))
         .expect("the offset copies every end point")
 }
 
@@ -129,8 +131,8 @@ fn a_dimension_on_a_copy_resizes_the_source() {
     sketch.apply_change(SketchChange::AddConstraint {
         id: id(50),
         constraint: SketchConstraint::Distance {
-            a: copy_id(id(OFFSET), id(1), 1),
-            b: copy_id(id(OFFSET), id(2), 1),
+            a: mixed_copy_id(id(OFFSET), id(1), 1),
+            b: mixed_copy_id(id(OFFSET), id(2), 1),
             value: 20.0,
             axis: DistanceAxis::Horizontal,
         },
@@ -159,7 +161,7 @@ fn a_circle_copy_follows_its_source_radius() {
         radius: 3.0,
     });
     let Some(SketchEntity::Circle { center, radius }) =
-        sketch.entity(copy_id(id(OFFSET), id(11), 1))
+        sketch.entity(mixed_copy_id(id(OFFSET), id(11), 1))
     else {
         panic!("the offset copies the circle");
     };
@@ -210,12 +212,11 @@ fn a_mirror_has_no_offset_span() {
     let mut sketch = rectangle(true);
     sketch.apply_change(SketchChange::SetPattern {
         id: id(OFFSET),
-        pattern: SketchPattern {
-            sources: vec![id(12)],
-            kind: PatternKind::Mirror { axis: Y_AXIS },
-        },
+        pattern: SketchPattern::new(vec![id(12)], PatternKind::Mirror { axis: Y_AXIS }),
     });
-    assert!(sketch.entity(copy_id(id(OFFSET), id(12), 1)).is_some());
+    assert!(sketch
+        .entity(mixed_copy_id(id(OFFSET), id(12), 1))
+        .is_some());
     assert_eq!(sketch.offset_span(id(OFFSET)), None);
 }
 
@@ -262,7 +263,7 @@ fn trim(sketch: &mut Sketch, entity: u128, x: f64, y: f64) {
 /// The distances from `center` of both ends of the copy of `source`.
 fn copy_radii(sketch: &Sketch, source: u128, center: Point2D) -> Vec<f64> {
     let copy = sketch
-        .entity(copy_id(id(OFFSET), id(source), 1))
+        .entity(mixed_copy_id(id(OFFSET), id(source), 1))
         .expect("the offset copies the curve");
     copy.points()
         .into_iter()
@@ -317,7 +318,8 @@ fn trimming_and_extending_a_source_line_keeps_its_copy_side() {
     trim(&mut sketch, 11, 8.0, 0.0);
     let changes = extend_changes(&sketch, id(11), id(1));
     edit(&mut sketch, changes);
-    let Some(SketchEntity::Line { start, end }) = sketch.entity(copy_id(id(OFFSET), id(11), 1))
+    let Some(SketchEntity::Line { start, end }) =
+        sketch.entity(mixed_copy_id(id(OFFSET), id(11), 1))
     else {
         panic!("the offset copies the line");
     };
@@ -383,7 +385,7 @@ fn hexagon_offset(distance: f64) -> Sketch {
 /// How far the copy of corner `k` of the polygon lies from `center`.
 fn polygon_copy_radius(sketch: &Sketch, k: u32, center: Point2D) -> f64 {
     sketch
-        .point_position(copy_id(
+        .point_position(mixed_copy_id(
             id(OFFSET),
             polygon_part(id(POLYGON), PolygonPart::Corner(k)),
             1,
@@ -429,13 +431,13 @@ fn moving_a_polygon_center_carries_the_copies_of_its_sides() {
 fn resolving_sides_again_keeps_the_side_of_curves_picked_before() {
     let mut sketch = rectangle(true);
     sketch.apply_change(SketchChange::DeleteEntity { id: id(14) });
-    let mut first = SketchPattern {
-        sources: vec![id(11), id(12), id(13)],
-        kind: PatternKind::Offset {
+    let mut first = SketchPattern::new(
+        vec![id(11), id(12), id(13)],
+        PatternKind::Offset {
             distance: 1.0,
             right: Vec::new(),
         },
-    };
+    );
     first.resolve_offset_sides(&sketch, None);
     let mut more = first.clone();
     add_line(&mut sketch, 15, 4, 1);
@@ -495,13 +497,13 @@ fn a_second_click_in_a_region_drops_it_past_the_strips_its_copies_bound() {
     add_point(&mut sketch, 5, 5.0, 0.0);
     add_point(&mut sketch, 6, 5.0, 6.0);
     add_line(&mut sketch, 15, 5, 6);
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Offset {
+    let mut pattern = SketchPattern::new(
+        Vec::new(),
+        PatternKind::Offset {
             distance: 1.0,
             right: Vec::new(),
         },
-    };
+    );
     toggle_at(&mut pattern, &sketch, 2.0, 3.0);
     assert_eq!(pattern.sources.len(), 4);
     offset(&mut sketch, pattern.sources.clone(), -1.0);
@@ -526,13 +528,13 @@ fn dropping_the_right_half_keeps_the_left_half_whole() {
     add_point(&mut sketch, 5, 5.0, 0.0);
     add_point(&mut sketch, 6, 5.0, 6.0);
     add_line(&mut sketch, 15, 5, 6);
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Offset {
+    let mut pattern = SketchPattern::new(
+        Vec::new(),
+        PatternKind::Offset {
             distance: -1.0,
             right: Vec::new(),
         },
-    };
+    );
     click_stored(&mut pattern, &mut sketch, 8.0, 3.0);
     click_stored(&mut pattern, &mut sketch, 1.0, 3.0);
     click_stored(&mut pattern, &mut sketch, 8.0, 3.0);
@@ -739,6 +741,7 @@ fn copyable_lists_the_curves_each_kind_can_copy() {
         let pattern = SketchPattern {
             sources: Vec::new(),
             kind,
+            mixed_ids: false,
         };
         let copyable = pattern.copyable(&sketch);
         assert_eq!(copyable, curves.into_iter().map(id).collect::<Vec<_>>());

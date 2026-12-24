@@ -276,6 +276,7 @@ fn mirror(n: u128, sources: Vec<Uuid>, axis: u128) -> SketchChange {
         pattern: SketchPattern {
             sources,
             kind: PatternKind::Mirror { axis: id(axis) },
+            mixed_ids: false,
         },
     }
 }

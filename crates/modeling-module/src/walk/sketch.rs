@@ -3,7 +3,7 @@ use crate::operation::sketch::{
     compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
 use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
-use crate::operation::sketch_solve::{apply_solution, solve_typed};
+use crate::operation::sketch_solve::{apply_solution_from, solve_typed};
 use crate::step_error::{ProjectionError, SketchError, StepWarning};
 use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
@@ -162,8 +162,8 @@ impl WalkState<'_> {
             }
         }
         // Copies of projected geometry get their positions once the projections resolve.
-        out.place_on_projections();
-        if solve && !out.constraints.is_empty() && !solve_moved(&mut out) {
+        out.place_derived(sketch);
+        if solve && !out.constraints.is_empty() && !solve_moved(&mut out, sketch) {
             self.fail(
                 step,
                 if sketch.has_projections() {
@@ -178,13 +178,14 @@ impl WalkState<'_> {
 }
 
 /// Solves `sketch` after its projections or values moved, `false` when its constraints don't converge.
-fn solve_moved(sketch: &mut Sketch) -> bool {
+/// `stored` is the sketch as saved.
+fn solve_moved(sketch: &mut Sketch, stored: &Sketch) -> bool {
     let joins = sketch.projected_offset_plans();
     let mut solve = || {
         let solved = solve_typed(sketch);
         let converged = solved.status == SolveStatus::Converged;
         if converged {
-            apply_solution(sketch, &solved);
+            apply_solution_from(sketch, &solved, stored);
         }
         converged.then(|| sketch.projected_offset_plans())
     };

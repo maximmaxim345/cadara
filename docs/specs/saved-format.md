@@ -184,6 +184,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     before.
   - 27 of the Part module: the open Move dialog of a sketch in a kept draft
     (`sketch-transform.md`). Older args and drafts read unchanged.
+  - 28 of the Part module: `Sketch::settles` with the change that sets it,
+    `SketchChange::SettleCopies`, and `SketchPattern::mixed_ids` (both
+    section 11). Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -688,6 +691,19 @@ promise covers more than the bytes:
   at the other end in more than a number given by position, which an edit
   can swap, since only then the name tells the ends apart. Which end the
   kernel calls first is never stored.
+- Copies of copies: a sketch without `Sketch::settles` places its polygons
+  and pattern copies as the builds before it did, which can leave copies of
+  copies and polygons on copies behind, until a `SettleCopies` sets the flag.
+  With it they are placed in the order they depend on each other, and what is
+  placed from itself once for each change that sets it or moves a point or
+  radius it is placed from (`sketch-patterns.md` section 1). Nothing takes the
+  flag back but Undo. When one window undoes the edit that set it after another
+  window made an edit relying on it, that later edit replays without the flag
+  and can leave a copy behind, until the next edit that needs the flag sets it
+  again.
+- Ids of copies: a pattern without `SketchPattern::mixed_ids` derives them
+  with `copy_id`, one with it with `mixed_copy_id`, and editing a pattern
+  never changes which (`sketch-patterns.md` section 3).
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -764,7 +780,13 @@ message:
   a parameter, a circle and a slot (`sketch-offset`), bodies on datum
   planes through three points, an edge and a point and along a cylinder
   after the plate under them grew (`datum-planes`), datum axes and points
-  that a pattern and a datum plane pick (`datum-axes`), four assemblies
+  that a pattern and a datum plane pick (`datum-axes`), copies of a triangle
+  drawn on a copied corner that stayed behind it (`copies-of-copies`),
+  lines between copied corners whose copies share an id
+  (`shared-copy-ids`), copies of copies that follow and have ids of their
+  own, with a fillet on one, a row placed from itself and a drag of the first
+  curves after the fillet (`settled-copies`),
+  four assemblies
   whose joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), ribs along a line, along two joined
@@ -809,6 +831,16 @@ message:
 - `crates/modeling-module/tests/saved_defaults.rs`: fields added after
   that build and before the every-change log read as recorded when a saved
   change leaves them out.
+- `crates/modeling-module/tests/copies_of_copies.rs`: sketches without
+  `settles` read, write back and leave their copies behind as before, and the
+  first edit that would leave one behind sets the flag once, keeping what
+  another window changed in the patterns. Patterns that are placed from
+  themselves are built where the sketch stores them, and placed once from there
+  when a parameter moves what they are placed from. Patterns without
+  `mixed_ids` keep their ids when they are edited, and one id of each kind is
+  as recorded.
+  `crates/cadara/tests/copies_of_copies.rs` does the same with the project
+  `copies-of-copies`, whose picks stay.
 - `crates/project/tests/float_round_trip.rs`: numbers read back bit for
   bit.
 - `crates/cadara/tests/to_face_saved_before.rs`: a To face extrude up to

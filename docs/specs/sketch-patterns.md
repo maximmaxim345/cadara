@@ -52,6 +52,8 @@ pub struct SketchPattern {
     /// Lines, circles, arcs and projected edges to copy.
     pub sources: Vec<Uuid>,
     pub kind: PatternKind,
+    /// Copies of copies have ids of their own. On in every new pattern.
+    pub mixed_ids: bool,
 }
 
 pub enum PatternKind {
@@ -105,10 +107,58 @@ all directions together.
 
 Copies are placed from their sources, so only structural changes (adding or
 deleting curves, construction, patterns) reconcile in full. A `MovePoint` or
-`SetCircleRadius` only re-places the copies of the patterns that copy or
-measure from that point, solver results that become changes leave copies
-out, and the walk writes a solve back at once and places the copies once,
-also after it resolves projected edges and points.
+`SetCircleRadius` only re-places what follows from that point, solver
+results that become changes leave copies out, and the walk writes a solve
+back at once and places the copies, also after it resolves projected edges
+and points.
+
+A curve drawn on a copy can be copied again, a polygon can sit on a copy, and
+a mirror line, a direction or a center can be drawn on one. So the polygons
+and patterns of a sketch are placed in the order they depend on each other
+(`Sketch::placement_order`), those that do not depend on each other in the
+order they were made. A pattern can also copy a line that starts on one of its
+own copies, which takes a second round for the copies of that line.
+
+A direction, mirror line or center can't move with the pattern's own copies,
+also not by way of a polygon or another pattern, since placing the copies
+would move what they are placed from. The dialog refuses such a pick:
+"Direction can't move with the copies this pattern makes."
+(`Sketch::follows_copies_of`). An Offset refuses such a curve in Curves for
+the same reason, also in a box or a region, since the copy of a corner lies on
+the offsets of both its curves. Trim ends such a line on a point of its own,
+held on the curve that cut it, and not on a copy that moves with the line.
+
+A sketch from before this rule, or the joined edits of two windows, can still
+hold one. Its copies are placed once for each change that sets the pattern or
+moves a point or radius they are placed from, so a drag that moves both ends
+of a line places them twice. The solver holds them still. The walk takes them
+from the stored sketch and places them once when its own solve moved what they
+are placed from by more than 1e-6 mm, as a parameter does. So a sketch is built
+where it is drawn, and building it again ends in the same place.
+
+`Sketch::settles` turns this placing on, for the whole sketch and for good.
+The change `SketchChange::SettleCopies` sets it and carries nothing else, so
+it never undoes what another window did to a pattern. It comes with the first
+edit that needs it, before the other changes of that edit and in the same undo
+step (`Sketch::settling_change`), when
+something in the sketch is placed from a polygon or a copy and the edit
+- sets a pattern or polygon,
+- would leave a copy behind,
+- or is any edit of a sketch with a pattern measured from its own copies.
+
+A sketch without the flag is placed as the builds before version 4 of the Part
+module did (saved-format.md section 11): each change places the polygons and
+then each pattern once in the order they were made, and `MovePoint` only the
+patterns that copy or measure from that point, so copies of copies can stay
+behind.
+
+Setting a parameter also brings the flag to each sketch that is solved for it,
+directly or through other parameters, since the stored sketch does not show
+what stays behind there (`PersistentData::settled`). A parameter of an
+assembly does the same for its inline parts that read it, in the same undo
+step (`PersistentData::settled_for_outer`). Two things wait for the next edit
+of an old sketch: copies left behind by a projected edge that moved, and by
+the parameter values of a single instance.
 
 Pattern values take expressions: `Input` gains
 `SketchPattern { pattern: Uuid, value: PatternValue }` with `PatternValue`
@@ -145,13 +195,13 @@ it.
   and end, since mirroring reverses its counterclockwise direction.
 
 Copy circles and arcs reuse their source's radius scalar and get no
-`PointAtRadius` constraints of their own. The dependent corners of every
-polygon are added before the copy points of each pattern, since copies of
-a polygon copy its corners and a polygon may be centered on an earlier
-pattern's copy, and once more after the last pattern, for a polygon
-centered on its copies. `solve_sketch` still reports copy
-positions and radii for previews, while the changes committed from a solve
-leave copies out. The transforms live once in `sketch_solver::transform`,
+`PointAtRadius` constraints of their own. The dependent points of polygons
+and patterns are added in the order they are placed (section 1), and copies
+that move what they are placed from are fixed points. In a sketch without
+`settles` the corners of every polygon come before the copy points of each
+pattern, and once more after the last pattern. `solve_sketch` still reports
+copy positions and radii for previews, while the changes committed from a
+solve leave copies out. The transforms live once in `sketch_solver::transform`,
 shared by the solver and by placing copies outside a solve.
 
 A pattern alone never over defines a sketch, since copies add no freedom and
@@ -163,12 +213,24 @@ conflict prompt and disables Accept.
 ## 3. Identities and references
 
 A copy's id is derived, never random:
-`copy_id(pattern, source, instance) = mix(pattern, source) XOR index`, where
-`mix` is a fixed salted combination of both ids (the same idiom as
-`projected_point_ids`) and `index` packs the instance, `i | j << 16` for linear
-patterns, `k` for circular ones, `1` for a mirror. Copy points derive from
+`mixed_copy_id(pattern, source, instance) = pattern XOR mix(source) XOR salt
+XOR index`, where `index` packs the instance, `i | j << 16` for linear
+patterns, `k` for circular ones, `1` for a mirror, and `mix` is a fixed
+function of 128 bit integers that can be undone (odd factors and shifts),
+the same on every platform. Mixing the source keeps the number of a polygon's
+corner or side in it apart from the instance. Copy points derive from
 their source point ids the same way, so copies of curves that share a point
 share the copied point, and a copied rectangle stays one closed loop.
+
+Patterns saved before version 4 of the Part module lack `mixed_ids` and turn
+the source by 64 bits in place of mixing it (`copy_id`). A copy of a copy is
+turned twice, which puts the source's own low bits back where the instance
+goes. So instance `j`
+of a line drawn on the copy of a polygon's corner `k` ends on the same point
+as instance `m` of one on corner `n` when `k XOR j = n XOR m`, and the copied
+lines come out torn. Picks and constraints hold these ids, so such a
+pattern keeps them for good, also when it is edited. Deleting the pattern and
+making it again repairs a torn sketch.
 
 Consequences:
 - Instances that survive a count change, a value change or a source edit keep

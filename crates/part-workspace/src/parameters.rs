@@ -221,9 +221,7 @@ impl PartWorkspace {
             });
         }
         Self::commit(cx, |data, cb| {
-            for tx in transactions {
-                data.apply_persistent(tx, cb);
-            }
+            crate::draft::record_persistent(data, cb, transactions);
         });
         self.drop_vanished_picks(&cx.read());
         let parameters = Self::persistent(&cx.read()).parameters();

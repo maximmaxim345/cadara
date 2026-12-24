@@ -201,10 +201,7 @@ type Setup<'a> = Box<dyn Fn(&mut Sketch, &mut Vec<Step>) + 'a>;
 
 #[test]
 fn what_sets_the_size_outside_dimensions_keeps_it() {
-    let pattern = |kind| SketchPattern {
-        sources: vec![id(15)],
-        kind,
-    };
+    let pattern = |kind| SketchPattern::new(vec![id(15)], kind);
     let mut cube = PersistentData::default();
     common::cube(&mut cube, 0.0, 1);
     let cases: [(&str, Setup<'_>, bool); 7] = [

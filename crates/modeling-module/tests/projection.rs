@@ -81,6 +81,7 @@ fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) ->
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -506,10 +507,7 @@ fn a_region_pick_on_a_shown_face_sketch_takes_its_projected_edges() {
         .key
         .boundary
         .clone();
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    };
+    let mut pattern = SketchPattern::new(Vec::new(), PatternKind::Mirror { axis: Y_AXIS });
     assert!(pattern.toggle_region(&shown, &profile, &around));
     pattern.sources.sort();
     assert_eq!(pattern.sources, [id(50), id(51), id(52), id(53), id(61)]);
@@ -554,10 +552,7 @@ fn a_region_pick_takes_a_drawn_line_lying_on_a_projected_edge() {
         around.iter().any(|key| key.entity == id(50)),
         "the projected edge bounds the rib's region"
     );
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    };
+    let mut pattern = SketchPattern::new(Vec::new(), PatternKind::Mirror { axis: Y_AXIS });
     assert!(pattern.toggle_region(&shown, &profile, &around));
     pattern.sources.sort();
     assert_eq!(pattern.sources, [id(70), id(71), id(72)]);
@@ -601,10 +596,7 @@ fn clicks_in_both_halves_a_line_splits_a_projected_face_into_pick_each_edge_once
             .boundary
             .clone()
     };
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    };
+    let mut pattern = SketchPattern::new(Vec::new(), PatternKind::Mirror { axis: Y_AXIS });
     assert!(pattern.toggle_region(&shown, &profile, &half(0.25)));
     let sorted = |pattern: &SketchPattern| {
         let mut sources = pattern.sources.clone();
@@ -917,10 +909,7 @@ fn a_projected_edge_between_shared_corners_is_a_pattern_source() {
         ],
         |_| vec![],
     );
-    let pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    };
+    let pattern = SketchPattern::new(Vec::new(), PatternKind::Mirror { axis: Y_AXIS });
     assert_eq!(walked.points.len(), 4);
     assert!(pattern.can_copy(&walked, ids[3]));
 }
@@ -1002,15 +991,15 @@ fn an_edge_end_a_pattern_turns_about_keeps_its_point_at_a_projected_vertex() {
                 },
                 SketchChange::SetPattern {
                     id: id(70),
-                    pattern: SketchPattern {
-                        sources: vec![id(61)],
-                        kind: PatternKind::Circular {
+                    pattern: SketchPattern::new(
+                        vec![id(61)],
+                        PatternKind::Circular {
                             center: own,
                             count: 3,
                             angle: 2.0 * PI,
                             spread: AngleSpread::Total,
                         },
-                    },
+                    ),
                 },
             ]
         });
@@ -1054,17 +1043,17 @@ fn a_center_pick_on_a_source_center_takes_the_projected_corner_under_it() {
         .find(|(p, at)| *p != id(60) && at.pos.distance(Point2D::new(1.0, 0.0)) < 1e-9)
         .expect("the edges put a point on the corner")
         .0;
-    let pattern = SketchPattern {
-        sources: vec![id(61)],
-        kind: PatternKind::Circular {
+    let pattern = SketchPattern::new(
+        vec![id(61)],
+        PatternKind::Circular {
             center: ORIGIN,
             count: 3,
             angle: 2.0 * PI,
             spread: AngleSpread::Total,
         },
-    };
-    assert_eq!(pattern.center_pick(&walked, id(60)), Some(corner));
-    assert_eq!(pattern.center_pick(&walked, corner), Some(corner));
+    );
+    assert_eq!(pattern.center_pick(&walked, id(70), id(60)), Some(corner));
+    assert_eq!(pattern.center_pick(&walked, id(70), corner), Some(corner));
 }
 
 /// A reference to `edge` of `built`, as a click on it stores.

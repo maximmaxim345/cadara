@@ -12,7 +12,7 @@ use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchEn
 use modeling_module::operation::sketch_commit::followed_changes;
 use modeling_module::operation::sketch_pattern::copy_id;
 use modeling_module::operation::sketch_polygon::{polygon_part, PolygonPart};
-use modeling_module::operation::sketch_solve::{apply_solution, solve_typed};
+use modeling_module::operation::sketch_solve::{apply_solution_from, solve_typed};
 use modeling_module::operation::sketch_transform::{
     copy_changes, move_changes, PickError, TransformCenter, TransformError, TransformValue,
     TransformValues, Transformed,
@@ -449,7 +449,7 @@ impl PartWorkspace {
         if opened.solves_in_walk() {
             let solved = solve_typed(&sketch);
             if solved.status == SolveStatus::Converged {
-                apply_solution(&mut sketch, &solved);
+                apply_solution_from(&mut sketch, &solved, stored);
             }
         }
         let start = MoveStart {

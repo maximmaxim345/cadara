@@ -1,7 +1,7 @@
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{mixed_copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::DragSolve;
 use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;
@@ -495,16 +495,16 @@ fn projected_and_copied_curves_never_drag() {
     let pattern = Uuid::from_u128(50);
     patterned.apply_change(SketchChange::SetPattern {
         id: pattern,
-        pattern: SketchPattern {
-            sources: vec![source],
-            kind: PatternKind::Mirror {
+        pattern: SketchPattern::new(
+            vec![source],
+            PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::X_AXIS,
             },
-        },
+        ),
     });
     assert!(CurveDrag::new(
         &patterned,
-        copy_id(pattern, source, 1),
+        mixed_copy_id(pattern, source, 1),
         Point2D::new(1.0, -0.5)
     )
     .is_none());

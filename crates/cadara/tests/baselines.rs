@@ -662,3 +662,18 @@ fn draft_project_builds_as_recorded() {
 fn taper_project_builds_as_recorded() {
     check("taper");
 }
+
+#[test]
+fn copies_of_copies_saved_left_behind_build_as_recorded() {
+    check("copies-of-copies");
+}
+
+#[test]
+fn copies_of_copies_sharing_an_id_build_as_recorded() {
+    check("shared-copy-ids");
+}
+
+#[test]
+fn copies_of_copies_that_follow_build_as_recorded() {
+    check("settled-copies");
+}

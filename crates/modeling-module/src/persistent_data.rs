@@ -3,7 +3,7 @@ use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::ChamferTarget, coil::CoilChange, fillet::FilletChange, hole::HoleChange,
-    ModelingOperation, Operation,
+    sketch::SketchChange, ModelingChange, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
@@ -86,6 +86,14 @@ impl BodyMaterial {
             Self::Own(material) | Self::Inherited { material, .. } => *material,
             Self::None => None,
         }
+    }
+}
+
+/// The transaction recording `change` of the sketch in step `step_id`.
+fn settle((step_id, change): (Uuid, SketchChange)) -> ModelingTransaction {
+    ModelingTransaction::Edit {
+        step_id,
+        change: ModelingChange::Sketch(change),
     }
 }
 
@@ -369,14 +377,89 @@ impl PersistentData {
 
     /// `transactions` as they go into the log on top of this data, in order: each that solves a
     /// sketch stores what the solve settled on, so replay applies that instead of solving
-    /// (`docs/specs/saved-format.md` section 13).
+    /// (`docs/specs/saved-format.md` section 13), and a sketch without [`Sketch::settles`] that
+    /// needs it gets it in a change of its own.
+    ///
+    /// [`Sketch::settles`]: crate::operation::sketch::Sketch::settles
     #[must_use]
     pub fn settled(&self, transactions: Vec<ModelingTransaction>) -> Vec<ModelingTransaction> {
-        if !transactions.iter().any(ModelingTransaction::may_solve) {
+        let set: Vec<String> = transactions
+            .iter()
+            .filter_map(|tx| match tx {
+                ModelingTransaction::SetParameter(set) => Some(set),
+                _ => None,
+            })
+            .filter(|set| {
+                let mut same = self.parameters.iter().filter(|p| p.name == set.name);
+                same.all(|p| p.expression != set.expression)
+            })
+            .map(|set| set.name.clone())
+            .collect();
+        if set.is_empty() && !transactions.iter().any(ModelingTransaction::may_solve) {
             return transactions;
         }
         let mut data = self.clone();
-        transactions.into_iter().map(|tx| data.record(tx)).collect()
+        let mut recorded: Vec<_> = transactions.into_iter().map(|tx| data.record(tx)).collect();
+        let mut settling = data.settling_readers(&set);
+        for step in &data.steps {
+            let ModelingOperation::Sketch(sketch) = &step.operation else {
+                continue;
+            };
+            if settling.iter().any(|(id, _)| *id == step.id) {
+                continue;
+            }
+            let before = self.steps.iter().find(|s| s.id == step.id);
+            let before = before.map(|before| &before.operation);
+            if before == Some(&step.operation) {
+                continue;
+            }
+            let before = match before {
+                Some(ModelingOperation::Sketch(before)) => Some(before),
+                _ => None,
+            };
+            settling.extend(
+                sketch
+                    .settling_change(before)
+                    .map(|change| (step.id, change)),
+            );
+        }
+        recorded.extend(settling.into_iter().map(settle));
+        recorded
+    }
+
+    /// The changes that let the copies of this part follow when parameters `names` of the assembly
+    /// around it change, in each sketch that reads one of them and needs it.
+    #[must_use]
+    pub fn settled_for_outer(&self, names: &[String]) -> Vec<ModelingTransaction> {
+        let own = |name: &String| self.parameters.iter().any(|p| p.name == *name);
+        let read: Vec<String> = names.iter().filter(|name| !own(name)).cloned().collect();
+        self.settling_readers(&read)
+            .into_iter()
+            .map(settle)
+            .collect()
+    }
+
+    /// The sketches with geometry placed from polygons or copies that the walk solves for parameters
+    /// `names`, and does not let follow yet. What it leaves behind there does not show in the stored
+    /// sketch.
+    fn settling_readers(&self, names: &[String]) -> Vec<(Uuid, SketchChange)> {
+        let read: Vec<String> = names
+            .iter()
+            .flat_map(|name| self.parameters.readers(name))
+            .collect();
+        if read.is_empty() {
+            return vec![];
+        }
+        self.steps
+            .iter()
+            .filter(|step| step.solves_for(&read))
+            .filter_map(|step| {
+                let ModelingOperation::Sketch(sketch) = &step.operation else {
+                    return None;
+                };
+                Some((step.id, sketch.settling_nested()?))
+            })
+            .collect()
     }
 
     /// Applies `tx`, giving it back with what its sketch solves settled on.

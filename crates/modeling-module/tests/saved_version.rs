@@ -78,6 +78,7 @@ fn saved() -> (Vec<u8>, Uuid) {
             pattern: SketchPattern {
                 sources: vec![edge.id],
                 kind: PatternKind::Mirror { axis: Y_AXIS },
+                mixed_ids: false,
             },
         },
     ] {

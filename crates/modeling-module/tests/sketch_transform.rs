@@ -9,7 +9,7 @@ use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::solve_edit;
 use modeling_module::operation::sketch_fillet::{fillet_changes, CornerSize};
 use modeling_module::operation::sketch_pattern::{
-    copy_id, AngleSpread, PatternKind, PatternRow, SketchPattern,
+    copy_id, mixed_copy_id, AngleSpread, PatternKind, PatternRow, SketchPattern,
 };
 use modeling_module::operation::sketch_polygon::{
     polygon_part, PolygonFit, PolygonPart, SketchPolygon,
@@ -531,16 +531,13 @@ fn a_mirror_copy_follows_its_moved_source() {
         rectangle(),
         [SketchChange::SetPattern {
             id: mirror,
-            pattern: SketchPattern {
-                sources: SIDES.to_vec(),
-                kind: PatternKind::Mirror { axis: X_AXIS },
-            },
+            pattern: SketchPattern::new(SIDES.to_vec(), PatternKind::Mirror { axis: X_AXIS }),
         }],
     );
 
     let (after, _) = moved(&sketch, &SIDES, shift(0.0, 5.0));
 
-    assert_at(&after, copy_id(mirror, id(1), 1), 10.0, -15.0);
+    assert_at(&after, mixed_copy_id(mirror, id(1), 1), 10.0, -15.0);
 }
 
 #[test]
@@ -671,10 +668,7 @@ fn projected_edges_copies_and_the_axes_take_no_move() {
             line(40, start, end),
             SketchChange::SetPattern {
                 id: mirror,
-                pattern: SketchPattern {
-                    sources: vec![id(11)],
-                    kind: PatternKind::Mirror { axis: X_AXIS },
-                },
+                pattern: SketchPattern::new(vec![id(11)], PatternKind::Mirror { axis: X_AXIS }),
             },
         ],
     );
@@ -684,7 +678,7 @@ fn projected_edges_copies_and_the_axes_take_no_move() {
     assert_eq!(sketch.takes_transform(projected), Err(PickError::Projected));
     assert_eq!(sketch.takes_transform(start), Err(PickError::Projected));
     assert_eq!(
-        sketch.takes_transform(copy_id(mirror, id(11), 1)),
+        sketch.takes_transform(mixed_copy_id(mirror, id(11), 1)),
         Err(PickError::Copy)
     );
     assert_eq!(sketch.takes_transform(id(11)), Ok(()));
@@ -902,9 +896,9 @@ fn a_line_without_length_copies_like_any_other() {
 }
 
 const fn row(sources: Vec<Uuid>, spacing: f64) -> SketchPattern {
-    SketchPattern {
+    SketchPattern::new(
         sources,
-        kind: PatternKind::Linear {
+        PatternKind::Linear {
             first: PatternRow {
                 direction: X_AXIS,
                 count: 2,
@@ -912,7 +906,7 @@ const fn row(sources: Vec<Uuid>, spacing: f64) -> SketchPattern {
             },
             second: None,
         },
-    }
+    )
 }
 
 const fn pattern(pattern: SketchPattern) -> SketchChange {
@@ -921,7 +915,7 @@ const fn pattern(pattern: SketchPattern) -> SketchChange {
 
 /// The copy of `source` in [`ROW`].
 fn patterned(source: Uuid) -> Uuid {
-    copy_id(ROW, source, 1)
+    mixed_copy_id(ROW, source, 1)
 }
 
 /// How far the start and the end of arc `arc` lie from its center.
@@ -946,10 +940,7 @@ fn arc_on_a_copy(kind: PatternKind, center: (f64, f64), end: (f64, f64)) -> Sket
             point(1, 0.0, 10.0),
             point(2, 30.0, 10.0),
             line(11, id(1), id(2)),
-            pattern(SketchPattern {
-                sources: vec![id(11)],
-                kind,
-            }),
+            pattern(SketchPattern::new(vec![id(11)], kind)),
             point(5, center.0, center.1),
             point(6, end.0, end.1),
             arc(31, id(5), patterned(id(2)), id(6)),
@@ -1008,7 +999,7 @@ fn an_arc_on_a_copy_of_a_copy_follows_it_round() {
             },
             point(5, 180.0, 20.0),
             point(6, 190.0, 20.0),
-            arc(31, id(5), copy_id(second, patterned(id(2)), 1), id(6)),
+            arc(31, id(5), mixed_copy_id(second, patterned(id(2)), 1), id(6)),
         ],
     );
 
@@ -1017,7 +1008,12 @@ fn an_arc_on_a_copy_of_a_copy_follows_it_round() {
     // The stored copy of a copy waits for the walk to place it.
     let walked = after.with_projections(&after);
     assert_at(&walked, id(2), 30.0, 15.0);
-    assert_at(&walked, copy_id(second, patterned(id(2)), 1), 180.0, 15.0);
+    assert_at(
+        &walked,
+        mixed_copy_id(second, patterned(id(2)), 1),
+        180.0,
+        15.0,
+    );
     let (start, end) = radii(&walked, id(31));
     assert!((start - end).abs() < 1e-7, "{start} and {end}");
 }
@@ -1173,7 +1169,7 @@ fn letting_go_of_a_corner_carries_shapes_and_patterns_on_its_copy() {
                 pattern: row(vec![id(12)], 100.0),
             },
             point(7, 160.0, -20.0),
-            line(13, copy_id(second, start, 1), id(7)),
+            line(13, mixed_copy_id(second, start, 1), id(7)),
             SketchChange::AddPoint {
                 id: on_square,
                 point: SketchPoint {
@@ -1203,7 +1199,7 @@ fn letting_go_of_a_corner_carries_shapes_and_patterns_on_its_copy() {
     let Some(SketchEntity::Line { start: hung, end }) = after.entity(id(13)) else {
         panic!("line 13 stays");
     };
-    assert_eq!(hung, copy_id(second, start, 1));
+    assert_eq!(hung, mixed_copy_id(second, start, 1));
     assert_at(&after, hung, 160.0, 5.0);
     assert_at(&after, end, 160.0, -20.0);
 }
@@ -1283,15 +1279,15 @@ fn a_pattern_about_a_copied_corner_goes_on_about_the_new_copy() {
             },
             SketchChange::SetPattern {
                 id: around,
-                pattern: SketchPattern {
-                    sources: vec![id(13)],
-                    kind: PatternKind::Circular {
+                pattern: SketchPattern::new(
+                    vec![id(13)],
+                    PatternKind::Circular {
                         center: patterned(CORNER),
                         count: 4,
                         angle: std::f64::consts::TAU,
                         spread: AngleSpread::Total,
                     },
-                },
+                ),
             },
         ],
     );
@@ -1302,7 +1298,7 @@ fn a_pattern_about_a_copied_corner_goes_on_about_the_new_copy() {
     let kind = &after.pattern(around).expect("the pattern stays").kind;
     assert!(matches!(kind, PatternKind::Circular { center: c, .. } if *c == center));
     // A quarter turn about (60, 5).
-    assert_at(&after, copy_id(around, id(7), 1), 65.0, 10.0);
+    assert_at(&after, mixed_copy_id(around, id(7), 1), 65.0, 10.0);
 }
 
 #[test]
