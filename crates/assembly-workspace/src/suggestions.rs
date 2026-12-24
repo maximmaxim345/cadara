@@ -5,6 +5,7 @@ use crate::boundary::{PickerMessage, RowMessage};
 use crate::panels::joint_icon;
 use crate::{AssemblyWorkspace, Message, ViewCx};
 use assembly_module::joint::Joint;
+use assembly_module::pattern::PlacedCopy;
 use icara::Icon;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace::{Suggestion, SuggestionBar};
@@ -34,11 +35,28 @@ impl AssemblyWorkspace {
         let assembly = Self::assembly(cx);
         let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
         let parts = state.view.selected_parts.len();
-        let (label, suggestions) = match (joint, Self::selected_instance(cx)) {
-            (Some(joint), _) => (joint.name.clone(), joint_suggestions(joint)),
-            (None, Some(id)) => (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
-            (None, None) if parts > 1 => (format!("{parts} parts"), parts_suggestions(parts)),
-            (None, None) => ("Nothing selected".to_owned(), Self::empty_suggestions(cx)),
+        let part = Self::selected_part(cx);
+        let instance = part.filter(|id| assembly.instance(*id).is_some());
+        let copy = self.selected_copy(cx);
+        let pattern = self.selected_pattern(cx);
+        let (label, suggestions) = match (joint, instance, copy, pattern) {
+            (Some(joint), ..) => (joint.name.clone(), joint_suggestions(joint)),
+            (None, Some(id), ..) => (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
+            (None, None, Some(copy), _) => (
+                Self::instance_name(cx, copy.id),
+                self.copy_suggestions(cx, &copy),
+            ),
+            (None, None, None, Some(id)) => {
+                (Self::pattern_name(cx, id), self.pattern_suggestions(cx, id))
+            }
+            (None, None, None, None) if parts > 1 => {
+                let selected = &state.view.selected_parts;
+                let joinable = selected.iter().all(|id| assembly.instance(*id).is_some());
+                (format!("{parts} parts"), parts_suggestions(parts, joinable))
+            }
+            (None, None, None, None) => {
+                ("Nothing selected".to_owned(), Self::empty_suggestions(cx))
+            }
         };
         Some(SuggestionBar {
             label,
@@ -76,8 +94,8 @@ impl AssemblyWorkspace {
         suggestions
     }
 
-    /// Joint, Move or Edit joint, Ground or Unground, Open, Hide or Show, and Edit in place, each in its own
-    /// slot whatever the part's state, so a second press never lands on another action.
+    /// Joint, Move or Edit joint, Pattern or Edit pattern, Open, Hide or Show, Ground or Unground,
+    /// and Edit in place, each in its own slot whatever the part's state, so a second press never lands on another action.
     fn part_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
         let assembly = Self::assembly(cx);
         let grounded = assembly.instance(id).is_some_and(|i| i.grounded);
@@ -121,30 +139,88 @@ impl AssemblyWorkspace {
                 ..greyed("Edit in place", Icon::Sketch)
             },
         );
-        let (label, icon) = if hidden {
-            ("Show", Icon::Eye)
-        } else {
-            ("Hide", Icon::EyeHidden)
-        };
-        let hide = tile(label, icon, Message::Row(RowMessage::ToggleHidden(id)));
-        // Edit in place goes last, so it is the tile a short row moves behind More.
-        vec![joint, moves, ground, open, hide, in_place]
+        let hide = hide_tile(hidden, "Hide", "Show", RowMessage::ToggleHidden(id));
+        let pattern = Self::pattern_of(cx, id).map_or_else(
+            || tile("Pattern", Icon::Pattern, Message::AddPattern),
+            |pattern| {
+                tile(
+                    "Edit pattern",
+                    Icon::Pattern,
+                    Message::Row(RowMessage::EditPattern(pattern)),
+                )
+            },
+        );
+        // The last ones are the tiles a short row moves behind More.
+        vec![joint, moves, pattern, open, hide, ground, in_place]
+    }
+
+    /// Edit pattern, Move with what holds the copy, Open and Hide or Show.
+    fn copy_suggestions(&self, cx: &ViewCx<'_>, copy: &PlacedCopy) -> Vec<Suggestion<Message>> {
+        let hidden = Self::session(cx).hidden.contains(&copy.id);
+        vec![
+            tile(
+                "Edit pattern",
+                Icon::Pattern,
+                Message::Row(RowMessage::EditPattern(copy.pattern)),
+            ),
+            Suggestion {
+                reason: self.move_blocker(cx, copy.id),
+                ..greyed("Move", Icon::Move)
+            },
+            tile("Open", Icon::Part, Message::Row(RowMessage::Open(copy.of))),
+            hide_tile(hidden, "Hide", "Show", RowMessage::ToggleHidden(copy.id)),
+        ]
+    }
+
+    /// Edit pattern, Hide or Show copies and Delete.
+    fn pattern_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
+        vec![
+            tile(
+                "Edit pattern",
+                Icon::Pattern,
+                Message::Row(RowMessage::EditPattern(id)),
+            ),
+            hide_tile(
+                self.copies_hidden(cx, id),
+                "Hide copies",
+                "Show copies",
+                RowMessage::ToggleCopies(id),
+            ),
+            tile(
+                "Delete",
+                Icon::Delete,
+                Message::Row(RowMessage::DeletePattern(id)),
+            ),
+        ]
     }
 }
 
-/// Joint between the origins of two selected parts and Measure between them.
-fn parts_suggestions(parts: usize) -> Vec<Suggestion<Message>> {
-    if parts != 2 {
-        return Vec::new();
-    }
-    vec![
-        tile("Joint", Icon::Joint, Message::AddJoint),
-        tile(
+/// Joint between the origins of two selected parts and Measure between them, and Pattern of any
+/// number of them. Copies are not `joinable`.
+fn parts_suggestions(parts: usize, joinable: bool) -> Vec<Suggestion<Message>> {
+    let mut tiles = Vec::new();
+    if parts == 2 {
+        if joinable {
+            tiles.push(tile("Joint", Icon::Joint, Message::AddJoint));
+        }
+        tiles.push(tile(
             "Measure",
             Icon::Measure,
             Message::Analysis(AnalysisMessage::ToggleMeasure),
-        ),
-    ]
+        ));
+    }
+    tiles.push(tile("Pattern", Icon::Pattern, Message::AddPattern));
+    tiles
+}
+
+/// The tile hiding what shows, or showing it again while `hidden`.
+fn hide_tile(hidden: bool, hide: &str, show: &str, message: RowMessage) -> Suggestion<Message> {
+    let (label, icon) = if hidden {
+        (show, Icon::Eye)
+    } else {
+        (hide, Icon::EyeHidden)
+    };
+    tile(label, icon, Message::Row(message))
 }
 
 /// What the joint row's menu offers: Edit and Delete.

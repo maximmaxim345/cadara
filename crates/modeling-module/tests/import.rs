@@ -2,13 +2,21 @@ mod common;
 use common::{add, cube};
 use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::extrude::ExtrudeMode;
 use modeling_module::operation::import::Import;
+use modeling_module::operation::sketch::{
+    PlaneFrame, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::sweep::{PathCurve, Sweep};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
-use modeling_module::step_error::{ImportError, WalkError};
+use modeling_module::step_error::{ImportError, PathError, ProfileError, WalkError};
 use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
-use occara::geom::{Point, Vector};
-use occara::shape::{Edge, Wire};
+use nalgebra::{Point3, Vector3};
+use occara::geom::{Axis, Direction, Point, Transformation, Vector};
+use occara::shape::{Edge, Shape, Wire};
+use occara::step::{Content, Product};
+use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -75,15 +83,15 @@ fn later_steps_reference_imported_edges() {
     add(
         &mut pd,
         2,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 1.0,
-            target: ChamferTarget::Edges(vec![TopoRef {
+        ModelingOperation::Chamfer(Chamfer::new(
+            1.0,
+            ChamferTarget::Edges(vec![TopoRef {
                 name: edge,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     let built = pd.build_with(&files);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -123,7 +131,7 @@ fn split_box_step() -> Vec<u8> {
     assert_eq!(split.faces().count(), 10);
     occara::step::write(&occara::step::Product {
         name: "Split box".into(),
-        content: occara::step::Content::Part(split),
+        content: occara::step::Content::Part(split, None),
     })
     .unwrap()
 }
@@ -144,4 +152,163 @@ fn an_unrelated_extrude_keeps_the_split_faces_of_an_import() {
     let built = pd.build_with(&files);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert_eq!(built.shape.faces().count(), 10 + 6);
+}
+
+/// The STEP file with every decimal number rounded to `digits` places, like a program writing fewer.
+fn rounded_numbers(step: &[u8], digits: usize) -> Vec<u8> {
+    let text = std::str::from_utf8(step).unwrap();
+    let mut out = String::new();
+    let mut number = String::new();
+    for c in text.chars().chain([' ']) {
+        // Names such as `.PCURVE_S1.` hold digits and dots too.
+        let named =
+            number.is_empty() && out.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        if !named && (c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'E')) {
+            number.push(c);
+            continue;
+        }
+        match number.parse::<f64>() {
+            Ok(value) if number.contains('.') => out.push_str(&format!("{value:.digits$}")),
+            _ => out.push_str(&number),
+        }
+        number.clear();
+        out.push(c);
+    }
+    out.into_bytes()
+}
+
+/// A 60 x 40 x 20 box with rounded upright edges, turned so that no number in its file is round.
+fn turned_box_step() -> Vec<u8> {
+    let corners = [(0.0, 0.0), (60.0, 0.0), (60.0, 40.0), (0.0, 40.0)];
+    let point = |i: usize| {
+        let (x, y) = corners[i % 4];
+        Point::new(x, y, 0.0)
+    };
+    let sides = [0, 1, 2, 3].map(|i| Edge::line(&point(i), &point(i + 1)).unwrap());
+    let sharp = Wire::new(&[&sides[0], &sides[1], &sides[2], &sides[3]])
+        .unwrap()
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, 20.0))
+        .unwrap();
+    let mut fillet = sharp.fillet().unwrap();
+    for edge in sharp.edges() {
+        let [a, b] = edge.ends().unwrap();
+        if (a.point[2] - b.point[2]).abs() > 1.0 {
+            fillet.add(5.0, &edge).unwrap();
+        }
+    }
+    let axis = Axis::new(
+        &Point::new(3.3, -7.1, 11.7),
+        &Direction::new(1.0, 2.0, 3.0).unwrap(),
+    );
+    let turned = fillet
+        .build()
+        .unwrap()
+        .moved_op(&Transformation::rotation(&axis, 0.7))
+        .shape()
+        .unwrap();
+    occara::step::write(&Product {
+        name: "Box".into(),
+        content: Content::Part(turned.copy_op().shape().unwrap(), None),
+    })
+    .unwrap()
+}
+
+/// A file with four decimal places sweeps along a rim, one with three holds its corners too loosely.
+#[test]
+fn a_sweep_runs_along_an_imported_rim_unless_its_edges_meet_loosely() {
+    let step = turned_box_step();
+    for (digits, error) in [(4, None), (3, Some(PathError::Loose))] {
+        let (files, attachment) = attached(rounded_numbers(&step, digits));
+        let mut pd = imported(attachment);
+        let first = pd.build_with(&files);
+        assert!(first.errors.is_empty(), "{:?}", first.errors);
+        let straight = first
+            .shape
+            .edges()
+            .find(|e| e.is_line() && (e.length().unwrap() - 50.0).abs() < 0.1)
+            .unwrap();
+        let edge = first
+            .names
+            .reference(&Shape::from_edge(&straight), &first.shape)
+            .unwrap();
+        let rim = first.edge_chain(&edge);
+        assert_eq!(rim.len(), 8, "{digits} digits");
+        // A disc across the middle of the straight edge, on a plane beside the box's end.
+        let [a, b] = straight.ends().unwrap();
+        let middle = Point3::from(a.point) + (Point3::from(b.point) - Point3::from(a.point)) / 2.0;
+        let hint = PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]);
+        let end = first
+            .shape
+            .faces()
+            .filter_map(|f| first.names.reference(&Shape::from_face(&f), &first.shape))
+            .find(|face| {
+                first
+                    .face_frame(face, &hint)
+                    .is_some_and(|frame| frame.normal.dot(&Vector3::from(a.direction)).abs() > 0.99)
+            })
+            .unwrap();
+        let frame = first.face_frame(&end, &hint).unwrap();
+        let distance = (middle - frame.origin).dot(&frame.normal);
+        let profile = Sketch {
+            plane: SketchPlane::Offset {
+                base: Box::new(SketchPlane::Face {
+                    reference: Box::new(end),
+                    frame_hint: hint,
+                }),
+                distance,
+            },
+            points: vec![(
+                Uuid::from_u128(20),
+                SketchPoint {
+                    pos: frame.project(middle),
+                    fixed: false,
+                },
+            )],
+            entities: vec![(
+                Uuid::from_u128(21),
+                SketchEntity::Circle {
+                    center: Uuid::from_u128(20),
+                    radius: 1.0,
+                },
+            )],
+            ..Sketch::default()
+        };
+        add(&mut pd, 2, ModelingOperation::Sketch(profile));
+        let mut sweep = Sweep {
+            profile_sketch: Uuid::from_u128(2),
+            mode: ExtrudeMode::NewBody,
+            ..Sweep::default()
+        };
+        sweep.set_path_curves(
+            rim.into_iter()
+                .zip(100..)
+                .map(|(edge, id)| PathCurve::Edge {
+                    id: Uuid::from_u128(id),
+                    reference: Box::new(edge),
+                })
+                .collect(),
+        );
+        add(&mut pd, 3, ModelingOperation::Sweep(sweep));
+        let built = pd.build_with(&files);
+        let errors: Vec<WalkError> = built.errors.iter().map(|e| e.error.clone()).collect();
+        assert_eq!(
+            errors,
+            error
+                .map(|e| WalkError::Profile(ProfileError::Path(e)))
+                .into_iter()
+                .collect::<Vec<_>>()
+        );
+        if error.is_none() {
+            let ring = built
+                .shape
+                .solids()
+                .iter()
+                .map(Shape::volume)
+                .fold(f64::MAX, f64::min);
+            let expected = PI * (160.0 + TAU * 5.0);
+            assert!((ring - expected).abs() < 1e-3 * expected, "{ring}");
+        }
+    }
 }
