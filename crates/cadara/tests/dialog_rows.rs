@@ -61,7 +61,7 @@ fn a_short_name_picked_after_a_long_one_keeps_the_rows_and_accept_in_place() {
     let name = "Edge of Bracket that holds the left rail to the frame";
     assert!(part.ui_text(name).is_some(), "the long name is picked");
     let long = rows(&mut part);
-    assert!(long.1 > empty.1, "the long name takes two lines");
+    assert_eq!(long, empty, "the long name is cut to its line");
 
     part.click_world([30.0, -10.0, 10.0]);
     part.msg("field:axis");
