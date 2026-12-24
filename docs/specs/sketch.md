@@ -441,7 +441,10 @@ moved leave the free part of the view, the view zooms out until they fit,
 holding the point that moved least still on screen, or zooming about the
 free part's center when that point lies so near its edge that holding it
 would zoom out more than 1.5 times as far. It never zooms in and
-never moves for a change that stays in view. A parameter never moves the
+never moves for a change that stays in view. A point the value moves by
+less than half a pixel counts as unchanged, so accepting a measured value
+as it is leaves the view alone even when the curves it holds already
+reach past the free part of the view. A parameter never moves the
 view.
 
 Placing values (`dimension_layout::layout`), the dimension values first

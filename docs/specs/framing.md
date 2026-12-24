@@ -96,7 +96,8 @@ the saved view in `saved-format.md` section 6.
   first point of a typed shape, else the changed point that moved least.
   It zooms about the free area's center instead when that point lies near
   or outside the free area's edge, so that holding it would zoom out more
-  than 1.5 times as far (`sketch_follow.rs`).
+  than 1.5 times as far (`sketch_follow.rs`). Curves that moved by less
+  than half a pixel count as unchanged.
 - Show free (`sketch.md` section 2) pans the free points and curves, with
   the marks around the points, into the free area when they reach under a
   panel or the suggestion bar or out of the view, zooming out only when
