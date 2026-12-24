@@ -338,6 +338,8 @@ pub enum ProfileError {
         "The {0} could not be combined with the body. Try a slightly different size or position."
     )]
     Boolean(ProfileFeature),
+    #[error("This can't be joined where it touches the body only along a line. Move it into the body or away from it.")]
+    LineContact,
     #[error("Subtract needs a body to cut from. Pick Add or New body.")]
     NoBody(ProfileFeature),
     #[error("This cut would remove the whole body. Make it smaller, or delete the body instead.")]

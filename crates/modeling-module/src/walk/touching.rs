@@ -45,7 +45,7 @@ pub(super) fn pieces_apart(tools: &[Shape]) -> Option<Vec<Shape>> {
 }
 
 /// Whether two boxes come within [`TOUCHING`] of each other, `true` when either is missing.
-fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
+pub(super) fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
     let (Some(a), Some(b)) = (a, b) else {
         return true;
     };
@@ -171,7 +171,7 @@ pub(super) struct Judge<'a> {
 
 impl Judge<'_> {
     /// `None` when only the volume speaks against `body` and the kernel can't measure it.
-    fn sound(&self, body: &Shape) -> Option<bool> {
+    pub(super) fn sound(&self, body: &Shape) -> Option<bool> {
         let solids = changed_solids(body, self.untouched);
         // The kernel's checks can crash on a solid without volume.
         let filled = |solids: &[Shape]| solids.iter().all(|solid| solid.volume() > 0.0);
@@ -188,7 +188,7 @@ impl Judge<'_> {
     }
 
     /// Whether the volume of `body` tells that not even a small piece is missing.
-    fn complete(&self, body: &Shape) -> bool {
+    pub(super) fn complete(&self, body: &Shape) -> bool {
         self.expected
             .as_ref()
             .is_none_or(|expected| expected.shows_least(&changed_solids(body, self.untouched)))

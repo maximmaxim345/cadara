@@ -184,6 +184,36 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   release, so a body only the other joins hollow shows the shell's error
   while the handle is held.
 
+## Adds that touch the body only along a line
+
+- The flat end of a handle that lies against a round neck touches it only
+  along a line, as do two round posts side by side. Such an Extrude,
+  Revolve, Sweep, Loft or Pattern isn't joined along that line.
+- When the kernel's own result there is wrong, as it is for most handles
+  that reach past the rim of the neck, the added solid is moved about
+  0.000001 mm off the line and joined where else it reaches the body. The
+  step warns "This touches the body only along a line, so it isn't joined
+  there. Move it into the body." What reaches the body nowhere else stays
+  a part of its own.
+- The move never opens or shifts a face lying flat on a face of the body.
+  Where it would, or where the moved solid gives a wrong result as well,
+  the step fails with "This can't be joined where it touches the body only
+  along a line. Move it into the body or away from it." and the model
+  stays as it was before the step. A Pattern fails with its usual message
+  for a copy that can't be combined.
+- A result counts as wrong when the kernel finds it invalid, its volume
+  isn't that of the body and the added solid together, or it crosses
+  itself near the added solid and the body didn't before. When that volume
+  can't be computed, a valid result stays. While a handle of the step is
+  dragged, this check waits for the release, and the step says nothing
+  about what it adds.
+- A saved step whose result was right builds as before. One whose result
+  was wrong builds the new one or fails.
+- An Add that reaches two bodies touching each other, and a Coil, have
+  their own checks and don't move. Combine has none of this: a Join of
+  bodies that touch only along a line keeps what the kernel makes of it,
+  right or wrong.
+
 ## Bodies that overlap or touch each other
 
 - Extrude, Revolve, Sweep, Loft, Coil, Hole and Pattern take bodies that

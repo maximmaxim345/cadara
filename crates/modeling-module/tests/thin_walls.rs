@@ -2,9 +2,11 @@ use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::shell::Shell;
-use modeling_module::operation::sketch::{Plane, SketchPlane};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::PersistentData;
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::TopoRef;
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -130,4 +132,63 @@ fn a_chamfer_that_stays_in_the_wall_does_not_warn() {
     assert!(warnings(0.4, chamfer, 0.5).is_empty());
     assert!(warnings(0.4, fillet, 0.5).is_empty());
     assert!(warnings(4.0, chamfer, 2.0).is_empty());
+}
+
+/// An L-shaped guard along the box's edge at y = -30, flat against the wall and the bottom past both ends of a fillet.
+fn corner_guard() -> Sketch {
+    let corners = [
+        (-32.0, -2.0),
+        (-20.0, -2.0),
+        (-20.0, 0.0),
+        (-30.0, 0.0),
+        (-30.0, 12.0),
+        (-32.0, 12.0),
+    ];
+    let id = |n: usize| Uuid::from_u128(500 + n as u128);
+    let count = corners.len();
+    let points = corners.iter().enumerate().map(|(i, (y, z))| {
+        let pos = Point2D::new(*y, *z);
+        (id(i), SketchPoint { pos, fixed: false })
+    });
+    let lines = (0..count).map(|i| {
+        let (start, end) = (id(i), id((i + 1) % count));
+        (id(10 + i), SketchEntity::Line { start, end })
+    });
+    Sketch {
+        plane: SketchPlane::Offset {
+            base: Box::new(SketchPlane::World(Plane::YZ)),
+            distance: -20.0,
+        },
+        points: points.collect(),
+        entities: lines.collect(),
+        ..Sketch::default()
+    }
+}
+
+/// The guard touches the fillet along both its ends, and the crossing near it was there before.
+#[test]
+fn a_guard_joins_a_box_that_already_crosses_itself() {
+    let mut pd = open_box(0.4);
+    let edges = bottom_edges(&pd);
+    add(&mut pd, FEATURE, fillet(edges, 2.0));
+    let before = pd.build();
+    assert!(before.shape.self_intersects());
+    add(&mut pd, 5, ModelingOperation::Sketch(corner_guard()));
+    add(
+        &mut pd,
+        6,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(5),
+            extent: ExtrudeExtent::Blind { depth: 40.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            ..Extrude::default()
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.warnings, before.warnings);
+    assert_eq!(built.bodies.len(), 1);
+    let volume = |model: &BuiltModel| model.shape.measures().expect("a measured body").volume;
+    let added = volume(&built) - volume(&before);
+    assert!((added - 48.0 * 40.0).abs() < 0.01, "{added}");
 }

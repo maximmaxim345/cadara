@@ -31,6 +31,7 @@ mod hole;
 mod overlaps;
 pub use drill::edge_line;
 mod import;
+mod line_contact;
 mod loft;
 mod move_body;
 mod naming;
@@ -395,8 +396,7 @@ struct WalkState<'a> {
     joins_touching: bool,
     /// Whether a drag handle of the draft is being dragged, which skips the preview's body difference.
     handle_drag: bool,
-    /// Whether the last fuse left its check to the release of a handle, so its volume tells nothing.
-    unchecked_fuse: bool,
+    last_fuse: LastFuse,
     preview: ToolPreview,
     preview_model: PreviewModel,
     /// The bodies of [`PreviewModel::Made`], which the Parts panel lists while the draft is open.
@@ -434,7 +434,7 @@ impl<'a> WalkState<'a> {
             preview_step: None,
             joins_touching: false,
             handle_drag: false,
-            unchecked_fuse: false,
+            last_fuse: LastFuse::Plain,
             preview: ToolPreview::default(),
             preview_model: PreviewModel::None,
             preview_bodies: None,
@@ -555,8 +555,8 @@ impl<'a> WalkState<'a> {
         tool: Shape,
         names: NameRegistry,
         check: Option<Check>,
-    ) -> Result<Shape, OperationError> {
-        self.unchecked_fuse = false;
+    ) -> Result<Shape, FuseError> {
+        self.last_fuse = LastFuse::Plain;
         if body_is_empty(&self.body) {
             if self.preview_adds(step, &tool) {
                 self.keep_preview_model(&tool, names, &[]);
@@ -588,9 +588,12 @@ impl<'a> WalkState<'a> {
         };
         let arguments = self.overlaps.arguments(&reached);
         let touching = touching::share_argument(&reached, arguments.as_ref());
-        let fuse_as = |arguments: Option<&overlaps::Arguments>, fuzzy: Option<f64>| {
-            let (op, fused) = fuse_solids(&target, arguments, &tool, fuzzy)?;
+        let fuse_tool = |tool: &Shape, arguments: Option<&overlaps::Arguments>, fuzzy| {
+            let (op, fused) = fuse_solids(&target, arguments, tool, fuzzy)?;
             Ok((op, with_untouched(fused, &untouched)))
+        };
+        let fuse_as = |arguments: Option<&overlaps::Arguments>, fuzzy: Option<f64>| {
+            fuse_tool(&tool, arguments, fuzzy)
         };
         let fuse = |fuzzy| fuse_as(arguments.as_ref(), fuzzy);
         if let Some(check) = check {
@@ -615,32 +618,36 @@ impl<'a> WalkState<'a> {
             self.measured_volume = Some((self.body.clone(), volume));
             return Ok(self.body.clone());
         }
+        let judge = || touching::Judge {
+            reached: &reached,
+            untouched: &untouched,
+            expected: touching::Expected::new(&reached, arguments.is_some(), &pieces),
+            refuses_walls: false,
+        };
         // Dragging a handle shows only the tool, so the release checks the fuse.
-        self.unchecked_fuse = touching && self.handle_drag && self.preview_step == Some(step);
-        if touching && !self.unchecked_fuse {
-            let judge = touching::Judge {
-                reached: &reached,
-                untouched: &untouched,
-                expected: touching::Expected::new(&reached, arguments.is_some(), &pieces),
-                refuses_walls: false,
-            };
+        let dragged = self.handle_drag && self.preview_step == Some(step);
+        if touching && !dragged {
             let alone = overlaps::Arguments::alone(&reached, self.joins_touching);
             let (made, sound) = touching::Ways {
                 plain: || fuse(None),
                 alone: || fuse_as(Some(&alone), None),
                 alone_first: self.joins_touching,
             }
-            .sound(&self.body, &judge)?;
+            .sound(&self.body, &judge())?;
             if !sound {
                 self.warn_of_unsound(step);
             }
-            if self.preview_adds(step, &tool) {
-                let history: [(&dyn ShapeHistory, &Shape); 1] = [(&made.op, &made.result)];
-                self.keep_preview_model(&made.result, names, &history);
-                return Ok(made.result);
-            }
-            self.take_made(names, made);
-            return Ok(self.body.clone());
+            return Ok(self.keep_or_preview(step, &tool, names, made));
+        }
+        let contact = (!touching)
+            .then(|| line_contact::LineContact::find(&reached, &tool))
+            .flatten();
+        if dragged && (touching || contact.is_some()) {
+            self.last_fuse = LastFuse::Unchecked;
+        }
+        if let Some(contact) = contact.filter(|_| !dragged) {
+            let fuse = |tool: &Shape| fuse_tool(tool, arguments.as_ref(), None);
+            return self.fuse_at_line(step, (tool, names), &contact, &judge(), fuse);
         }
         let (op, result) = fuse(None)?;
         if self.preview_adds(step, &tool) {
@@ -651,6 +658,44 @@ impl<'a> WalkState<'a> {
         self.names.apply_history(&op, &result);
         self.body = unify_same_domain(&mut self.names, result, &self.body);
         Ok(self.body.clone())
+    }
+
+    /// The body `fuse` joins `tool` into, which touches it as `contact` says, stepped aside with a warning
+    /// when the first result isn't sound.
+    fn fuse_at_line(
+        &mut self,
+        step: Uuid,
+        (mut tool, mut names): (Shape, NameRegistry),
+        contact: &line_contact::LineContact,
+        judge: &touching::Judge<'_>,
+        fuse: impl Fn(&Shape) -> Result<(ShapeOperation, Shape), OperationError>,
+    ) -> Result<Shape, FuseError> {
+        let fuse = |tool: &Shape| fuse(tool).map(|made| Made::new(made, &self.body));
+        let (made, aside) = contact.fuse(judge, &tool, fuse)?;
+        if let Some((op, aside)) = aside {
+            names.apply_history(&op, &aside);
+            tool = aside;
+            self.last_fuse = LastFuse::SteppedAside;
+            self.warn_once(step, LINE_CONTACT);
+        }
+        Ok(self.keep_or_preview(step, &tool, names, made))
+    }
+
+    /// The model with `tool` as `made`, kept only as the preview's while `step` is a draft.
+    fn keep_or_preview(
+        &mut self,
+        step: Uuid,
+        tool: &Shape,
+        names: NameRegistry,
+        made: Made,
+    ) -> Shape {
+        if self.preview_adds(step, tool) {
+            let history: [(&dyn ShapeHistory, &Shape); 1] = [(&made.op, &made.result)];
+            self.keep_preview_model(&made.result, names, &history);
+            return made.result;
+        }
+        self.take_made(names, made);
+        self.body.clone()
     }
 
     /// The body `fuse` joins `tool` into through [`checked_boolean`], where the reached solids are the `target`
@@ -705,7 +750,7 @@ impl<'a> WalkState<'a> {
         step: Uuid,
         tool: Shape,
         names: NameRegistry,
-    ) -> Result<(), OperationError> {
+    ) -> Result<(), FuseError> {
         if body_is_empty(&self.body) {
             return self.fuse_into_body(step, tool, names, None).map(drop);
         }
@@ -895,7 +940,13 @@ impl<'a> WalkState<'a> {
 
     /// Warns once that `step` leaves a solid the kernel's checks refuse or with the wrong volume.
     fn warn_of_unsound(&mut self, step: Uuid) {
-        let message = "The result isn't a sound solid, so later steps and exports may fail.";
+        self.warn_once(
+            step,
+            "The result isn't a sound solid, so later steps and exports may fail.",
+        );
+    }
+
+    fn warn_once(&mut self, step: Uuid, message: &str) {
         if !self
             .warnings
             .iter()
@@ -1034,6 +1085,34 @@ enum PreviewModel {
 
 /// Gaps and overlaps up to this size count as touching when a checked boolean is tried again.
 const BOOLEAN_FUZZY: f64 = 1e-4;
+
+/// The warning of an Add that stepped aside from a [`line_contact::LineContact`].
+const LINE_CONTACT: &str =
+    "This touches the body only along a line, so it isn't joined there. Move it into the body.";
+
+/// How the last fuse went, for what its step says about the volume and the parts it adds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LastFuse {
+    Plain,
+    /// It left its check to the release of a handle, so its volume tells nothing.
+    Unchecked,
+    /// It moved its tool off a line the tool touched the body along, with the [`LINE_CONTACT`] warning.
+    SteppedAside,
+}
+
+/// Why a tool can't be added to the body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FuseError {
+    Kernel,
+    /// The tool touches the body along a line, where the kernel gives no sound result.
+    LineContact,
+}
+
+impl From<OperationError> for FuseError {
+    fn from(_: OperationError) -> Self {
+        Self::Kernel
+    }
+}
 
 /// Gaps and skins up to this size, well inside [`BOOLEAN_FUZZY`], count as a tool's side lying on a face.
 const FLUSH: f64 = BOOLEAN_FUZZY / 4.0;

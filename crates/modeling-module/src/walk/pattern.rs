@@ -1,5 +1,5 @@
 use super::touching::{self, Changes};
-use super::{body_is_empty, kernel_point, touches, united, WalkState};
+use super::{body_is_empty, kernel_point, touches, united, LastFuse, WalkState};
 use crate::body::BodyId;
 use crate::operation::pattern::{Pattern, PatternSource};
 use crate::step_error::{PatternError, StepNote, StepWarning};
@@ -474,7 +474,8 @@ impl WalkState<'_> {
                 };
                 let after = before.map(|before| {
                     let after = fused.solids().len();
-                    fit.touches &= after <= before
+                    fit.touches &= self.last_fuse == LastFuse::SteppedAside
+                        || after <= before
                         || body
                             .previewed
                             .iter()
