@@ -39,6 +39,7 @@ mod step_import;
 mod tabs;
 mod thumbnails;
 mod title;
+pub mod tool_places;
 mod tool_search;
 mod toolbar;
 mod undo;

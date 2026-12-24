@@ -44,8 +44,8 @@ pub mod scroll_lock;
 pub mod search;
 mod select_on_focus;
 pub mod selection_field;
+mod share;
 pub mod share_column;
-pub mod share_row;
 pub mod shield;
 pub mod side_scroll;
 pub mod status;
@@ -117,8 +117,8 @@ pub use tap_area::{tap_area, TapArea};
 pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{
-    captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, Tool, ToolGroup,
-    TOOL_STRIP_HEIGHT,
+    captioned_group, fitting_toolbar, hidden_tools, more_id, more_menu, tool_strip, toolbar_group,
+    Dropdown, Fit, Tool, ToolGroup, TOOL_STRIP_HEIGHT,
 };
 pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip, TipOf};
 pub use touch_hover::touch_hover;

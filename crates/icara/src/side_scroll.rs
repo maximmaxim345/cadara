@@ -26,24 +26,11 @@ pub fn side_scroll<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     Element::new(SideScroll {
         content: content.into(),
-        fill: false,
-    })
-}
-
-/// Fills the width it gets and lays `content` out within it, scrolling
-/// sideways when `content` still grows wider.
-pub fn side_scroll_fill<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-) -> Element<'a, Message> {
-    Element::new(SideScroll {
-        content: content.into(),
-        fill: true,
     })
 }
 
 struct SideScroll<'a, Message> {
     content: Element<'a, Message>,
-    fill: bool,
 }
 
 #[derive(Default)]
@@ -191,14 +178,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(
-            if self.fill {
-                Length::Fill
-            } else {
-                Length::Shrink
-            },
-            Length::Shrink,
-        )
+        Size::new(Length::Shrink, Length::Shrink)
     }
 
     fn layout(
@@ -207,14 +187,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        let width = if self.fill {
-            limits.max().width
-        } else {
-            f32::INFINITY
-        };
         let content_limits = layout::Limits::new(
             Size::new(0.0, limits.min().height),
-            Size::new(width, limits.max().height),
+            Size::new(f32::INFINITY, limits.max().height),
         );
         let node =
             self.content

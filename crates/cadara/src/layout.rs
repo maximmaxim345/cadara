@@ -482,6 +482,13 @@ impl App {
             (size.height - safe.top - safe.bottom).max(0.0),
         );
         let was_small = (self.window != iced::Size::ZERO).then(|| self.page().small());
+        // Another width moves the buttons that menus hang from and the tools they list.
+        if (self.window.width - size.width).abs() > 0.5 {
+            self.menu_submenu = None;
+            for tab in &mut self.tabs {
+                tab.menu = None;
+            }
+        }
         self.window = size;
         icara::density::set_small_window(
             size.width > 0.0 && SizeClass::of(size) <= SizeClass::Compact,

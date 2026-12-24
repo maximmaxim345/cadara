@@ -54,7 +54,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Overflow<'_, Mess
         let unbounded =
             layout::Limits::new(limits.min(), Size::new(f32::INFINITY, limits.max().height));
         // Measures in a scratch tree, since text shaped against unbounded width keeps its offsets.
-        let scratch = crate::share_row::scratch_tree(
+        let scratch = crate::share::scratch_tree(
             &mut tree.state.downcast_mut::<Scratch>().0,
             &self.children[0],
         );

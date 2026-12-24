@@ -770,7 +770,8 @@ armed tool, also a running Line chain), `msg toolbutton:<tool>` presses
 that tool's toolbar button (the `tool:` names or a constraint name, two in
 one command file lock it), `msg toolmenu:<rect|circle|arc|polygon>` opens that button's
 variant menu at the top left of the panels (a real one opens from its
-chevron with `uipress`),
+chevron with `uipress`, and the menu of the tools that left a narrow toolbar
+from its group's `more` button with `uimove`, `uipress` and `uirelease`),
 `msg constraint:<name>` presses a Constrain button (e.g.
 `constraint:parallel`, `constraint:collinear`, `constraint:concentric`, `constraint:fix`), `msg dim:<n>` opens the n-th dimension's value,
 `msg dimval:<value>` and `msg dimcommit` type and commit it, `msg dimdrag:<n>:<x>:<y>`

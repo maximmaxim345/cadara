@@ -46,7 +46,7 @@ impl App {
             );
             row![search, all_tools].spacing(TOOLBAR_SPACING).into()
         };
-        let band = icara::scrolling_toolbar(&groups, inert_unless_free(end), on_open);
+        let band = icara::fitting_toolbar(groups, inert_unless_free(end), on_open);
         let band = container(band)
             .width(iced::Length::Fill)
             .padding(8)
@@ -135,14 +135,16 @@ impl App {
                 .tip(history.export_tip),
             );
         }
-        std::iter::once(ToolGroup::new(history.label, tools).narrows_last())
+        let mut groups: Vec<_> = std::iter::once(ToolGroup::new(history.label, tools))
             .chain(
                 workspace
                     .toolbar(show)
                     .into_iter()
                     .map(|group| group.map(Message::Workspace)),
             )
-            .collect()
+            .collect();
+        crate::tool_places::set(&mut groups[1..]);
+        groups
     }
 
     /// The open title, toolbar or tool `strip` menu as a full-window layer, the title menu with
@@ -154,7 +156,9 @@ impl App {
     ) -> Option<iced::Element<'_, Message>> {
         let tab = self.tab()?;
         let (target, position) = tab.menu?;
-        let items = match target {
+        let picked =
+            |item: &icara::MenuItem<Message>| item.clone().map(&|m| Message::MenuPick(Box::new(m)));
+        let items: Vec<_> = match target {
             ShellMenu::Title => self.title_menu_items(title_entries),
             ShellMenu::Toolbar(icara::Dropdown::Variants { group, tool }) => self
                 .toolbar_groups(false)
@@ -163,17 +167,24 @@ impl App {
                 .get(tool)?
                 .variants
                 .iter()
-                .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
+                .map(picked)
                 .collect(),
-            ShellMenu::Strip(tool) => strip
-                .get(tool)?
-                .variants
-                .iter()
-                .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
-                .collect(),
+            ShellMenu::Toolbar(icara::Dropdown::More { group, kept }) => {
+                icara::more_menu(&self.toolbar_groups(false), group, kept)
+                    .iter()
+                    .map(picked)
+                    .collect()
+            }
+            ShellMenu::Strip(tool) => strip.get(tool)?.variants.iter().map(picked).collect(),
         };
         let window = tab.viewport.bounds();
-        let height = icara::menu::menu_height(&items);
+        // A long menu of the toolbar scrolls under its button instead of covering it.
+        let more = matches!(target, ShellMenu::Toolbar(icara::Dropdown::More { .. }));
+        let height = if more {
+            icara::menu::menu_height(&items).min(window.height - position.y - FLOAT_MARGIN)
+        } else {
+            icara::menu::menu_height(&items)
+        };
         let (position, margin) = match target {
             ShellMenu::Strip(_) => (
                 iced::Point::new(position.x, position.y - STRIP_GAP - height),
@@ -181,17 +192,19 @@ impl App {
             ),
             _ => (position, 0.0),
         };
+        let submenus = items.iter().any(icara::MenuItem::has_submenu);
+        let width = icara::menu::MENU_WIDTH * if more && submenus { 2.0 } else { 1.0 };
         let position = iced::Point::new(
-            position.x.clamp(
-                margin,
-                (window.width - icara::menu::MENU_WIDTH - margin).max(margin),
-            ),
+            position
+                .x
+                .clamp(margin, (window.width - width - margin).max(margin)),
             position
                 .y
                 .clamp(margin, (window.height - height - margin).max(margin)),
         );
-        Some(icara::context_menu(
+        Some(icara::bounded_context_menu(
             position,
+            if more { height } else { f32::INFINITY },
             &items,
             self.menu_submenu,
             Message::HoverMenu,

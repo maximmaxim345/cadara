@@ -31,7 +31,8 @@ something far away lies under the cursor, and the sheet's grab bar
 misleads. From a second look: a grab bar may stay when it
 really drags and keeps its label, a phone held upright needs no top bar
 either, the drawer button belongs to the view, a group that doesn't fit
-scrolls sideways inside its border and fades out the tool cut at its edge, the tool gallery's look carries over to the suggestions, and
+scrolls sideways inside its border and fades out the tool cut at its edge
+(replaced by the `more` buttons of 5.3), the tool gallery's look carries over to the suggestions, and
 navigation is one pattern on Wide and Medium and another on Compact and
 Phone, the Projects page included. From the answers of the same day: a
 ring at the middle reads like a bug, so only a grabbed pivot shows a mark,
@@ -594,8 +595,8 @@ One `tool_fits` answer drives four things, so they never disagree:
 | Fit | Toolbar (wide) | Toolbar (small screens) | Handle | Suggestion bar |
 |---|---|---|---|---|
 | `Invalid` | Greyed, tip says why | Greyed, tip says why | none | never |
-| `Partial` | Enabled, tip names dropped picks | Shown, its group scrolls (5.3) | none | in the gallery behind `More` |
-| `Complete` | Enabled, tip names dropped picks | Shown | when listed in 2.1 | candidate |
+| `Partial` | Enabled, tip names dropped picks | Enabled, in the row or its group's menu (5.3) | none | in the gallery behind `More` |
+| `Complete` | Enabled, tip names dropped picks | Enabled, in the row or its group's menu | when listed in 2.1 | candidate |
 
 - On every size a press on a greyed tool shows its reason in a callout
   under the button for 3 seconds or until the next press anywhere or another
@@ -669,7 +670,7 @@ What changes per class:
 | Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
+| Toolbar | `Invalid` tools greyed, those that don't fit in a menu of their group | same, then `All tools` | same | None, `More` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
 | History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
@@ -807,28 +808,39 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ### 5.3 Hidden tools
 
-- Wide, Medium and Compact show every tool in toolbar order and grey the
-  ones that can't run with their reason. Only width hides tools, and no
-  group folds into a menu.
-  The History group stays put at the left and `All tools`, a button
+- Wide, Medium and Compact show the tools in toolbar order and grey the
+  ones that can't run with their reason. Nothing in the toolbar scrolls.
+  The history group stays put at the left and `All tools`, a button
   of its own, at the right, since it opens every group, not more of one.
   It shows on Medium and Compact even when every tool fits, and Wide has
   Search there alone. Phone shows no toolbar.
-- A group that doesn't fit scrolls its own tools sideways inside its
-  border (`icara::side_scroll`): a swipe on touch, a sideways swipe on a
-  touchpad, the wheel with a mouse. Groups give up width in proportion to
-  their size (`icara::share_row`), and none narrows below three tools, so a short group like Inspect stays whole.
-  The sketch's Draw group narrows only once the others show three tools,
-  so a 1000 px window shows three of Modify and Constrain beside it.
-  When even three tools of each don't fit, the groups after the history
-  group scroll sideways as a whole the same ways (`side_scroll_fill`), a
-  group's own tools first, while Undo and Redo stay at the left and `All
-  tools` stays whole at the right. A tool armed while less than half of it
-  shows, by its key, the gallery or the suggestion bar, scrolls into view
-  (`side_scroll::armed`), in the Phone tool strip too.
-  The tool cut at an edge with more fades out, the border stays solid, so
-  it shows there is more without a label. The order never changes, with
-  the selection or the width.
+- When the tools don't all fit, some leave the row, and their group ends in
+  a `more` button that opens a menu of them (`icara::fitting_toolbar`). It
+  reads `4 more`, or `3 tools` for a group that shows none, and its tip
+  names the group. A group doesn't hide a single tool, whose button needs no
+  more room than the `more` button, unless that button is there anyway for
+  the kinds of its tools.
+- Which tools leave is a fixed list for each toolbar (`TOOL_PLACES` in
+  `crates/cadara/src/tool_places.rs`), so the row changes with the width
+  and once with touch density (5.5), whose buttons are larger, but never
+  with the selection, the tool that runs or what was used before. A test fails for a tool that is in no list. The constraints of a
+  sketch leave early, as the suggestion bar offers those that fit the
+  selection, and Dimension stays longest after Select.
+- The menu lists the tools in toolbar order, each with its icon and key, a
+  greyed one with its reason below its name. In every menu such a reason is
+  cut to one line, and hovering or pressing the entry shows it whole while
+  the menu stays open. A tool with other kinds opens them in a submenu. A
+  long menu scrolls and stays below its button. A resize to another width
+  closes the menu.
+- A tool picked in the menu, by its key, the gallery or the suggestion bar
+  stays in the menu. While it runs, the `more` button of its group draws
+  armed with the tool's icon, and a press there ends the tool like a press
+  on its own button. Right after the pick a press there locks the tool,
+  like a double press on its button.
+- Under touch density the toolbar has no `▾`, which is too narrow for a
+  finger. The other kinds of a tool in the row are in the group's menu
+  (`Kinds of Rect`, greyed with the reason of a greyed tool), whose button
+  reads `More` where no tool left the row.
 - `All tools` in the toolbar and the suggestion bar's `More` open the
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export), so a desktop user finds Export where the toolbar
@@ -840,8 +852,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   `Complete` ones are marked with a dot. On Compact and Phone the gallery
   is a bottom sheet of one height, also while its field lists tools, on
   Wide and Medium a panel under `All tools` or above the suggestion bar.
-- Sketch mode follows the same rule with the sketch tools (Line,
-  Rectangle, Circle, Arc first, the rest scrolled to) and the
+- Sketch mode follows the same rule with the sketch tools and the
   constraint tools greyed by `constrain::evaluate` as today.
 
 ### 5.3.1 Finding a tool by name
@@ -1158,9 +1169,9 @@ Each step in its own command file with a short sleep, as the other specs.
 12. `resize 1024 768`: the drawer is open over the viewport with the panel
     button in its title box, Invalid tools are greyed. `resize 768 1024`: the
     drawer is closed, no tab strip, the panel button and the switcher at the bottom
-    left, Create fades out at its right edge inside its border, Inspect
-    shows whole, then `All tools`. The wheel over Create scrolls it
-    sideways. Opening Extrude shows a bottom
+    left, Create ends in a `more` button, then `All tools`. A press on
+    the `more` button opens a menu of the tools that left the row. Opening
+    Extrude shows a bottom
     sheet at its short height with `All inputs` and a grab bar. Dragging
     the grab bar up 100 px shows every input, down again the short height.
 13. `resize 390 844`: no header, the panel button and the switcher at the bottom left,

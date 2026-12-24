@@ -2476,6 +2476,18 @@ impl ShellHarness {
         ui.operate(&renderer, operation);
     }
 
+    /// The groups of the toolbar after the shell's own by their caption, each with its tools by their label.
+    #[must_use]
+    pub fn toolbar(&self) -> Vec<(String, Vec<String>)> {
+        let groups = self.app.toolbar_groups(false).into_iter().skip(1);
+        groups
+            .map(|group| {
+                let tools = group.tools.into_iter().map(|tool| tool.label);
+                (group.caption, tools.collect())
+            })
+            .collect()
+    }
+
     /// The tools the tool search lists for `text`, each with whether it takes a press.
     #[must_use]
     pub fn found_tools(&self, text: &str) -> Vec<(String, bool)> {
@@ -2955,9 +2967,23 @@ impl ShellHarness {
     }
 }
 
+static APP_FONTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Lays out every window of this process with the app's fonts instead of an installed one, for
+/// tests of widths the app measures.
+pub fn use_app_fonts() {
+    icara::fonts::load();
+    APP_FONTS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn headless_renderer() -> iced::Renderer {
+    let font = if APP_FONTS.load(std::sync::atomic::Ordering::Relaxed) {
+        icara::fonts::SANS
+    } else {
+        iced::Font::DEFAULT
+    };
     iced::futures::executor::block_on(<iced::Renderer as iced::advanced::renderer::Headless>::new(
-        iced::Font::DEFAULT,
+        font,
         iced::Pixels(16.0),
         Some("tiny-skia"),
     ))
