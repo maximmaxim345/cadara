@@ -31,10 +31,10 @@ pub fn backdrop<'a, Message: 'a>(
     })
 }
 
-/// `content` drawn as it is, with no press or hover reaching it.
+/// `content` drawn as it is, with no press, hover or key reaching it.
 pub fn inert<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     iced::widget::stack![
-        content.into(),
+        crate::focus::unreachable(content),
         iced::widget::opaque(
             iced::widget::space()
                 .width(Length::Fill)
@@ -42,6 +42,39 @@ pub fn inert<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Eleme
         ),
     ]
     .into()
+}
+
+/// The panel `content`, faded with no press or hover reaching it while `waiting`. It keeps what
+/// it scrolled to either way.
+pub fn waiting_panel<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    waiting: bool,
+) -> Element<'a, Message> {
+    veiled(content, waiting, crate::theme::RADIUS_XL)
+}
+
+/// Like [`waiting_panel`], for one floating button.
+pub fn waiting_button<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    waiting: bool,
+) -> Element<'a, Message> {
+    veiled(content, waiting, crate::floating::FLOATING_HEIGHT / 2.0)
+}
+
+fn veiled<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    waiting: bool,
+    radius: f32,
+) -> Element<'a, Message> {
+    let cover = waiting.then(|| {
+        iced::widget::opaque(
+            iced::widget::container(iced::widget::space())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| crate::theme::waiting_style(radius)),
+        )
+    });
+    iced::widget::stack![content.into(), iced::widget::container(cover)].into()
 }
 
 struct Shield<'a, Message> {

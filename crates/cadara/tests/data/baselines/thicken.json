@@ -1,0 +1,156 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "a20247e2-08de-4b20-93d6-65406e5f37ed",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -15.0,
+            -15.0,
+            0.0,
+            15.0,
+            15.0,
+            30.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 21205.750411731104,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -15.0,
+            -15.0,
+            0.0,
+            15.0,
+            15.0,
+            30.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 21205.750411731104,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -15.0,
+            -15.0,
+            0.0,
+            70.0,
+            15.0,
+            30.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 9,
+          "name": "Extrude 2",
+          "solids": 2,
+          "vertices": 10,
+          "volume": 39205.750411731104,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -17.0,
+            -17.0,
+            0.0,
+            70.0,
+            17.0,
+            30.0
+          ],
+          "edges": 21,
+          "error": null,
+          "faces": 13,
+          "name": "Thicken 1",
+          "solids": 3,
+          "vertices": 14,
+          "volume": 45237.6083066235,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -17.0,
+            -17.0,
+            0.0,
+            70.0,
+            17.0,
+            30.0
+          ],
+          "edges": 23,
+          "error": null,
+          "faces": 14,
+          "name": "Chamfer 1",
+          "solids": 3,
+          "vertices": 15,
+          "volume": 45224.387437539655,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -17.0,
+            -18.0,
+            0.0,
+            70.0,
+            17.0,
+            30.0
+          ],
+          "edges": 23,
+          "error": null,
+          "faces": 14,
+          "name": "Thicken 2",
+          "solids": 3,
+          "vertices": 15,
+          "volume": 49994.387437539655,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -17.0,
+            -18.0,
+            0.0,
+            66.0,
+            17.0,
+            30.0
+          ],
+          "edges": 23,
+          "error": null,
+          "faces": 14,
+          "name": "Thicken 3",
+          "solids": 3,
+          "vertices": 15,
+          "volume": 46958.387437539655,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}
