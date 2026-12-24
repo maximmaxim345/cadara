@@ -17,20 +17,86 @@
 
     <script>
       const loading = document.getElementById("loading");
+      let started = false;
       new MutationObserver(function (_, observer) {
         if (document.querySelector("canvas")) {
+          started = true;
           loading.remove();
           observer.disconnect();
         }
       }).observe(document.body, { childList: true, subtree: true });
       let failed = false;
       function fail() {
+        if (started) {
+          askApp();
+          return;
+        }
         failed = true;
         loading.textContent = "CADara could not start. Reload the page to try again, or open it in another browser.";
       }
       // Capturing also catches a script that fails to load, whose error event doesn't bubble.
       window.addEventListener("error", fail, true);
       window.addEventListener("unhandledrejection", fail);
+      // The app can't draw again after losing its WebGL context, not even once it is restored.
+      window.addEventListener("webglcontextlost", showStopped, true);
+      let asking = false;
+      let failedAgain = false;
+      // The app survives some errors, so only one that answers neither of two questions stopped.
+      function askApp() {
+        if (asking) {
+          failedAgain = true;
+          return;
+        }
+        asking = true;
+        failedAgain = false;
+        let answered = false;
+        const answer = function () { answered = true; };
+        window.addEventListener("cadara-answer", answer);
+        let questions = 2;
+        (function ask() {
+          if (!answered && questions > 0) {
+            questions -= 1;
+            window.dispatchEvent(new Event("cadara-question"));
+            setTimeout(ask, 1000);
+            return;
+          }
+          window.removeEventListener("cadara-answer", answer);
+          if (!answered) {
+            showStopped();
+            return;
+          }
+          asking = false;
+          if (failedAgain) {
+            askApp();
+          }
+        })();
+      }
+      function showStopped() {
+        if (document.querySelector("dialog")) {
+          return;
+        }
+        const notice = document.createElement("dialog");
+        notice.setAttribute("aria-labelledby", "stopped-title");
+        notice.setAttribute("aria-describedby", "stopped-text");
+        notice.style.cssText = "box-sizing: border-box; max-width: min(26em, calc(100% - 32px)); padding: 20px; border: 2px solid #141414; border-radius: 14px; background: #efeeeb; color: #141414; font: 17px/1.5 system-ui, sans-serif";
+        const title = document.createElement("h1");
+        title.id = "stopped-title";
+        title.style.cssText = "font: 600 24px/1.25 Georgia, serif; margin: 0 0 8px";
+        title.textContent = "CADara stopped";
+        const text = document.createElement("p");
+        text.id = "stopped-text";
+        text.style.margin = "0 0 16px";
+        text.textContent = "Your project is saved, except for what you did in the last second.";
+        const reload = document.createElement("button");
+        reload.style.cssText = "min-height: 44px; padding: 0 24px; border: 2px solid #141414; border-radius: 10px; background: #fff; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation";
+        reload.textContent = "Reload";
+        reload.addEventListener("click", function () { location.reload(); });
+        notice.append(title, text, reload);
+        document.body.appendChild(notice);
+        // Esc closes a dialog, and the page behind this one no longer works.
+        notice.addEventListener("close", function () { notice.showModal(); });
+        notice.showModal();
+      }
       // The line still goes once the app draws, so a slow connection only reads it early.
       setTimeout(function () {
         if (!failed) {

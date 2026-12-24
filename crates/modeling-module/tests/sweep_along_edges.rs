@@ -49,6 +49,8 @@ fn sharp_box(width: f64) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
     pd
@@ -85,6 +87,8 @@ fn rounded_box(width: f64) -> PersistentData {
         ModelingOperation::Fillet(Fillet {
             radius: ROUND,
             target: FilletTarget::Edges(upright),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     pd
@@ -267,6 +271,8 @@ fn the_chain_of_a_circle_is_the_circle() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
     let edges = rim(&pd.build());
@@ -425,6 +431,8 @@ fn prism(
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
 }
@@ -532,6 +540,8 @@ fn a_groove_and_a_fillet_on_it_follow_a_wider_box() {
         ModelingOperation::Fillet(Fillet {
             radius: 0.2,
             target: FilletTarget::Edges(lip),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     let built = wider.build();
@@ -717,6 +727,8 @@ fn a_disc_runs_around_a_curved_rim() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
     let built = pd.build();

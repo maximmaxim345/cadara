@@ -467,6 +467,7 @@ fn preview(pd: &PersistentData, sweep: Sweep) -> ToolPreview {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -543,7 +544,12 @@ fn a_fillet_before_the_sweep_leaves_its_part_at_the_same_end() {
                 let mut pd = pd.clone();
                 let target = FilletTarget::Edges(vec![edge_at([corner, 0.0, 10.0])]);
                 let radius = 5.0;
-                let rounding = ModelingOperation::Fillet(Fillet { radius, target });
+                let rounding = ModelingOperation::Fillet(Fillet {
+                    radius,
+                    target,
+                    more_sets: vec![],
+                    end: None,
+                });
                 add(&mut pd, fillet, rounding);
                 add(&mut pd, SWEEP, ModelingOperation::Sweep(along.clone()));
                 let start = if (from - corner).abs() < 1.0 {

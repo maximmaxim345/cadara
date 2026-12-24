@@ -229,7 +229,7 @@ impl WalkState<'_> {
         for curve in along {
             let mut live = Vec::new();
             if let PathCurve::Edge { reference, .. } = curve {
-                live = self.names.pieces(reference, |sub| around.of(sub));
+                live = self.names.edge_pieces(reference, |sub| around.of(sub));
                 lost += usize::from(live.is_empty());
                 if live.len() > 1 && !joined(&live) {
                     return Err((PathError::EdgeSplit.into(), None));
