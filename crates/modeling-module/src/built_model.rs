@@ -47,6 +47,8 @@ pub struct BuiltModel {
     pub datum_reach: Vec<(Uuid, Vec<Point3<f64>>)>,
     /// Every walked reference image step, in step order.
     pub images: Vec<(Uuid, PlacedImage)>,
+    /// The thread of every walked hole step with one, which `shape` doesn't show.
+    pub threads: Vec<(Uuid, WallThread)>,
     /// The connected solids of the own body with their identities, oldest
     /// first. Placed instances are in `occurrences` instead.
     pub bodies: Vec<crate::body::Body>,
@@ -254,6 +256,18 @@ pub struct ToolPreview {
     pub handle: Option<HandleAnchor>,
     /// Where the handles on the step's other numbers sit, for the steps that place them.
     pub number_handles: Vec<(crate::number::Number, HandleAnchor)>,
+    /// The thread of the holes the step cuts out of the shape.
+    pub thread: Option<WallThread>,
+}
+
+/// The thread a viewer draws on the walls of a hole step, in mm.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WallThread {
+    /// The diameter of the walls it is cut into.
+    pub bore: f64,
+    /// The outer diameter of the thread.
+    pub diameter: f64,
+    pub pitch: f64,
 }
 
 /// Where a previewed step's first number ends in the world, for its drag handle.

@@ -65,6 +65,16 @@ impl WalkState<'_> {
             self.fail(step, e);
             return;
         }
+        let misfit = hole
+            .thread
+            .as_ref()
+            .and_then(|thread| thread.misfit(hole.diameter()));
+        self.warnings.extend(misfit.map(|message| StepWarning {
+            step,
+            message,
+            accept: None,
+            pick_again: None,
+        }));
         let Ok(tool_and_names) =
             hole_tool(step, hole, drill.tip, &frame, &centers, &bores, direction)
         else {

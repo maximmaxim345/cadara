@@ -768,6 +768,7 @@ impl BuildState {
                 datum_frames: Vec::new(),
                 datum_reach: Vec::new(),
                 images: Vec::new(),
+                threads: Vec::new(),
                 bodies: Vec::new(),
                 unpreviewed_bodies: None,
                 origins: modeling_module::body::Origins::default(),

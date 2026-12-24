@@ -41,7 +41,7 @@ impl SizeList {
 }
 
 impl PartWorkspace {
-    /// The Size and Fit rows of the hole dialog, the fit greyed for a hole of no standard size.
+    /// The Size, Fit and Threaded rows of the hole dialog, the fit greyed for a hole of no standard size.
     pub(crate) fn hole_size_rows<'a>(
         &self,
         cx: &ViewCx<'_>,
@@ -92,6 +92,12 @@ impl PartWorkspace {
                     segment("Loose", HoleFit::Loose),
                     segment("Tap drill", HoleFit::TapDrill),
                 ],
+            ),
+            icara::checkbox_maybe(
+                "Threaded",
+                hole.thread.is_some(),
+                (fit.is_some() || hole.thread.is_some())
+                    .then_some(|on| Message::Draft(DraftMessage::SetHoleThreaded(on))),
             ),
         ]
         .spacing(3)
@@ -188,7 +194,10 @@ fn chosen_size(hole: &Hole) -> usize {
 /// Where the numbers of a sized hole come from: the standard only of those that have its value.
 fn size_hint(hole: &Hole) -> String {
     let Some((size, row)) = hole.size.as_ref().and_then(|s| Some((s, s.row()?))) else {
-        return "Pick a screw size to fill the numbers below.".into();
+        return hole.thread.as_ref().map_or_else(
+            || "Pick a screw size to fill the numbers below.".into(),
+            |thread| format!("{thread} thread in a hole of its own diameter."),
+        );
     };
     let standard = match size.fit {
         HoleFit::Close | HoleFit::Normal | HoleFit::Loose => "ISO 273",
@@ -197,9 +206,13 @@ fn size_hint(hole: &Hole) -> String {
     // Only a table corrected after the hole was saved gives another diameter.
     let of_table = near(hole.diameter(), row.diameter(size.fit));
     let screw = &size.designation;
+    let thread = hole.thread.as_ref().map(ToString::to_string);
     let ([recess, name], head, standard_kind) = match hole.kind {
-        HoleKind::Simple { .. } if of_table => return format!("Diameter from {standard}."),
-        HoleKind::Simple { .. } => return format!("Diameter differs from {standard}."),
+        HoleKind::Simple { .. } => {
+            let thread = thread.map_or_else(String::new, |thread| format!("{thread} thread. "));
+            let relation = if of_table { "from" } else { "differs from" };
+            return format!("{thread}Diameter {relation} {standard}.");
+        }
         HoleKind::Counterbore { .. } => (
             ["counterbore", "Counterbore"],
             row.counterbore.map(|_| "DIN 974-1 for ISO 4762 screws"),
@@ -212,7 +225,7 @@ fn size_hint(hole: &Hole) -> String {
         ),
     };
     let diameter = if of_table {
-        standard.to_owned()
+        thread.unwrap_or_else(|| standard.to_owned())
     } else {
         format!("Diameter differs from {standard}")
     };

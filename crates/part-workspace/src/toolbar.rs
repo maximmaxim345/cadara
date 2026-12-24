@@ -54,6 +54,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
             "clearance",
             "tap",
             "screw",
+            "thread",
         ],
         StepKind::Fillet => &["round"],
         StepKind::Chamfer => &["bevel"],

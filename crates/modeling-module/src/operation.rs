@@ -34,6 +34,7 @@ mod sketch_projection;
 pub mod sketch_scale;
 pub mod sketch_solve;
 pub mod sweep;
+pub mod thread;
 
 pub trait Operation:
     Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync

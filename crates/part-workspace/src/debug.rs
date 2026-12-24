@@ -62,10 +62,11 @@ impl PartWorkspace {
             .build_with(&**cx.view);
         let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(&built);
         lines.push(format!(
-            "meshdump: faces={} edges={} unnamed_edges={} unnamed={}",
+            "meshdump: faces={} edges={} unnamed_edges={} thread_lines={} unnamed={}",
             mesh.faces.len(),
             mesh.edges.len(),
             mesh.unnamed_edges.len(),
+            mesh.thread_lines.len(),
             mesh.unnamed
         ));
         for edge in &mesh.edges {
@@ -379,6 +380,12 @@ impl PartWorkspace {
                 lines.push(hole.size.as_ref().map_or_else(
                     || "debug dump size: custom".into(),
                     |size| format!("debug dump size: {} {:?}", size.designation, size.fit),
+                ));
+                lines.push(format!(
+                    "debug dump thread: {}",
+                    hole.thread
+                        .as_ref()
+                        .map_or_else(|| "none".into(), ToString::to_string)
                 ));
             }
         }
@@ -1019,6 +1026,11 @@ impl PartWorkspace {
                 "normal" => HoleFit::Normal,
                 "loose" => HoleFit::Loose,
                 "tap" => HoleFit::TapDrill,
+                _ => return None,
+            })),
+            "hthread" => Message::Draft(DraftMessage::SetHoleThreaded(match arg {
+                "on" => true,
+                "off" => false,
                 _ => return None,
             })),
             "looksright" => Message::AcceptRepair(arg.parse().unwrap_or(0)),

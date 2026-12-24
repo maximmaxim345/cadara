@@ -397,6 +397,18 @@ impl<'a> StepTool<'a> {
         self.sizing_edits(hole, 1)
     }
 
+    /// The edits that give the drafted hole the thread of its screw, or take its thread away.
+    #[must_use]
+    pub fn thread_edits(&self, threaded: bool) -> Vec<ModelingTransaction> {
+        let Some(ModelingOperation::Hole(before)) = self.draft().map(|d| &d.item.operation) else {
+            return vec![];
+        };
+        let mut hole = before.clone();
+        hole.set_threaded(threaded);
+        let filled = usize::from(threaded && hole.size.is_some());
+        self.sizing_edits(hole, filled)
+    }
+
     /// The depth the drafted hole started with, while nobody chose one for it since.
     #[must_use]
     pub fn unchosen_depth(&self) -> Option<f64> {

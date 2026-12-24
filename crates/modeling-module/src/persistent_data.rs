@@ -17,7 +17,7 @@ mod transaction;
 
 pub use crate::built_model::{
     BuiltModel, Derive, Derived, HandleAnchor, ModelProjection, NextSide, PlacedImage, ToolPreview,
-    Turned,
+    Turned, WallThread,
 };
 pub use crate::step_error::{StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};

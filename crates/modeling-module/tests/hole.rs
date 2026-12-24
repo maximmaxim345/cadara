@@ -2,10 +2,12 @@
 #![allow(clippy::disallowed_methods)]
 
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::hole::{Drill, Hole, HoleKind, HoleTip};
+use modeling_module::operation::hole_size::HoleStandard;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::thread::Thread;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::topo::name::NameTag;
@@ -280,4 +282,51 @@ fn counterbore_and_countersink_start_from_the_hole_not_from_each_other() {
         angle: Hole::SINK_ANGLE,
     };
     assert_eq!(sunk.counterbore(), plain.counterbore());
+}
+
+#[test]
+fn a_hole_too_wide_or_too_narrow_for_its_thread_warns_and_is_still_drilled() {
+    let warnings = |diameter| {
+        let ModelingOperation::Hole(hole) =
+            hole_step(HoleKind::Simple { diameter }, ExtrudeExtent::ThroughAll)
+        else {
+            unreachable!("`hole_step` makes a hole");
+        };
+        let mut pd = box_model();
+        let thread = Thread {
+            standard: HoleStandard::IsoMetric,
+            designation: "M0.2".into(),
+            diameter: 0.2,
+            pitch: 0.05,
+        };
+        add(
+            &mut pd,
+            HOLE,
+            ModelingOperation::Hole(Hole {
+                thread: Some(thread),
+                drill: Some(Drill {
+                    tip: HoleTip::Flat,
+                    flipped: true,
+                    oriented: true,
+                }),
+                ..hole
+            }),
+        );
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(built.shape.volume() < 0.5 - 1e-3);
+        let messages = built.warnings.iter().map(|w| w.message.clone());
+        messages.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        warnings(0.2),
+        ["The hole is too wide for its M0.2 x 0.05 thread. Enter a smaller diameter or turn Threaded off."]
+    );
+    assert!(warnings(0.15).is_empty());
+    // The crests of the thread are 0.1459 apart.
+    assert!(warnings(0.146).is_empty());
+    assert_eq!(
+        warnings(0.145),
+        ["The hole is too narrow for its M0.2 x 0.05 thread. Enter a larger diameter or turn Threaded off."]
+    );
 }

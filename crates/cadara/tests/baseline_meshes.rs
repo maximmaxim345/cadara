@@ -409,13 +409,14 @@ fn assert_normals_face_out(name: &str, mesh: &RichMesh) {
 /// Checks that the pieces of `mesh` follow one another over all of its vertices, triangles
 /// and edges, each triangle within its piece's vertices and each face within one piece.
 fn assert_pieces_tile(name: &str, mesh: &RichMesh) {
-    let mut at = [0; 4];
+    let mut at = [0; 5];
     for (index, piece) in mesh.pieces.iter().enumerate() {
         let ranges = [
             &piece.vertices,
             &piece.indices,
             &piece.edges,
             &piece.unnamed_edges,
+            &piece.thread_lines,
         ];
         assert_eq!(
             ranges.map(|range| range.start),
@@ -445,7 +446,8 @@ fn assert_pieces_tile(name: &str, mesh: &RichMesh) {
             mesh.mesh.vertices.len(),
             mesh.mesh.indices.len(),
             mesh.edges.len(),
-            mesh.unnamed_edges.len()
+            mesh.unnamed_edges.len(),
+            mesh.thread_lines.len()
         ],
         "{name}: the pieces cover the whole mesh"
     );
@@ -469,6 +471,7 @@ fn assert_sent_unchanged(name: &str, mesh: &RichMesh) {
     assert_eq!(sent.faces, mesh.faces, "{name}");
     assert_eq!(sent.edges, mesh.edges, "{name}");
     assert_eq!(sent.unnamed_edges, mesh.unnamed_edges, "{name}");
+    assert_eq!(sent.thread_lines, mesh.thread_lines, "{name}");
     assert_eq!(sent.pieces, mesh.pieces, "{name}");
     assert_eq!(sent.notes, mesh.notes, "{name}");
 }

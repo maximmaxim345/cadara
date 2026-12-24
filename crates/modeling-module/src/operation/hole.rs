@@ -3,6 +3,7 @@
 use super::extrude::ExtrudeExtent;
 use super::hole_size::HoleSize;
 use super::sketch::{Point2D, ResolvedFrame, SketchPlane};
+use super::thread::Thread;
 use crate::step_error::HoleError;
 use crate::topo::name::{GeometryKey, TopoRef};
 use nalgebra::{Point3, Vector2, Vector3};
@@ -37,6 +38,9 @@ pub struct Hole {
     /// The screw size the numbers were filled for, dropped once the diameter changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<HoleSize>,
+    /// The thread cut into the hole, which its shape doesn't show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<Thread>,
 }
 
 impl Default for Hole {
@@ -74,6 +78,7 @@ impl Hole {
                 oriented: true,
             }),
             size: None,
+            thread: None,
         }
     }
 
@@ -410,6 +415,7 @@ pub enum HoleChange {
     SetReferences(Vec<EdgeDistance>),
     SetDrill(Option<Drill>),
     SetSize(Option<HoleSize>),
+    SetThread(Option<Thread>),
 }
 
 impl crate::operation::Operation for Hole {
@@ -425,6 +431,7 @@ impl crate::operation::Operation for Hole {
             HoleChange::SetReferences(r) => self.references = r,
             HoleChange::SetDrill(d) => self.drill = d,
             HoleChange::SetSize(s) => self.size = s,
+            HoleChange::SetThread(t) => self.thread = t,
         }
     }
 
@@ -454,6 +461,9 @@ impl crate::operation::Operation for Hole {
         if self.size != target.size {
             changes.push(HoleChange::SetSize(target.size.clone()));
         }
+        if self.thread != target.thread {
+            changes.push(HoleChange::SetThread(target.thread.clone()));
+        }
         changes
     }
 }
@@ -470,6 +480,7 @@ impl HoleChange {
             Self::SetReferences(_) => "Set references",
             Self::SetDrill(_) => "Set drill",
             Self::SetSize(_) => "Set size",
+            Self::SetThread(_) => "Set thread",
         }
     }
 }

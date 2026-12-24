@@ -180,6 +180,8 @@ pub enum DraftMessage {
     /// Sizes the hole for the metric screw, keeping its fit, or makes it a custom one.
     SetHoleSize(Option<&'static str>),
     SetHoleFit(HoleFit),
+    /// Gives the hole the thread of its screw, or takes it away.
+    SetHoleThreaded(bool),
     SetSweepOrientation(SweepOrientation),
     /// The sweep's Type: along the path alone, or with a guide rail.
     SetSweepGuided(bool),
@@ -378,15 +380,24 @@ impl PartWorkspace {
                 }
             }),
             DraftMessage::SetHoleSize(designation) => {
-                let fit = Self::drafted_hole(&cx.read())
-                    .and_then(|hole| hole.size)
-                    .map_or(HoleFit::Normal, |size| size.fit);
+                let fit = Self::drafted_hole(&cx.read()).map_or(HoleFit::Normal, |hole| {
+                    let unsized_fit = if hole.thread.is_some() {
+                        HoleFit::TapDrill
+                    } else {
+                        HoleFit::Normal
+                    };
+                    hole.size.map_or(unsized_fit, |size| size.fit)
+                });
                 let size = designation.map(|name| HoleSize::metric(name, fit));
                 let edits = Self::tool(&cx.read()).size_edits(size);
                 self.size_hole(cx, edits);
             }
             DraftMessage::SetHoleFit(fit) => {
                 let edits = Self::tool(&cx.read()).fit_edits(*fit);
+                self.size_hole(cx, edits);
+            }
+            DraftMessage::SetHoleThreaded(threaded) => {
+                let edits = Self::tool(&cx.read()).thread_edits(*threaded);
                 self.size_hole(cx, edits);
             }
             DraftMessage::SetSweepOrientation(orientation) => self.edit_draft(cx, |op| {

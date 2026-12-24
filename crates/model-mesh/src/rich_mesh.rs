@@ -3,7 +3,7 @@ use modeling_module::number::Number;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::persistent_data::{
-    BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning,
+    BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning, WallThread,
 };
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -48,6 +48,8 @@ pub struct RichMesh {
     pub edges: Vec<PickableEdge>,
     /// Polylines of edges without a semantic name, drawn but never pickable.
     pub unnamed_edges: Vec<Vec<glam::Vec3>>,
+    /// Polylines of cosmetic threads, drawn but never pickable. They run along no triangle side.
+    pub thread_lines: Vec<Vec<glam::Vec3>>,
     /// Subshapes that had no semantic name and are therefore not pickable.
     /// Zero for supported feature chains.
     pub unnamed: usize,
@@ -89,6 +91,7 @@ pub struct MeshPiece {
     pub faces: Range<usize>,
     pub edges: Range<usize>,
     pub unnamed_edges: Range<usize>,
+    pub thread_lines: Range<usize>,
 }
 
 /// Two pieces are equal whether or not they carry their source mesh, which `source` names. The
@@ -102,6 +105,7 @@ impl PartialEq for MeshPiece {
             && self.faces == other.faces
             && self.edges == other.edges
             && self.unnamed_edges == other.unnamed_edges
+            && self.thread_lines == other.thread_lines
     }
 }
 
@@ -124,6 +128,19 @@ pub struct GhostMesh {
 }
 
 impl GhostMesh {
+    /// The mesh of material a hole cuts out, with the lines of its thread.
+    fn cut(shapes: &[Shape], thread: Option<&WallThread>) -> Self {
+        let mut mesh = Self::of(shapes);
+        if let Some(thread) = thread {
+            for shape in shapes {
+                let lines = crate::thread::cut_lines(shape, thread);
+                mesh.edges
+                    .extend(lines.iter().map(|line| line.iter().map(point).collect()));
+            }
+        }
+        mesh
+    }
+
     #[must_use]
     pub fn of(shapes: &[Shape]) -> Self {
         let mut vertices: Vec<glam::Vec3> = Vec::new();
@@ -344,6 +361,7 @@ struct Sent {
     faces: Vec<PickableFace>,
     edges: Vec<PickableEdge>,
     unnamed_edges: Vec<Vec<glam::Vec3>>,
+    thread_lines: Vec<Vec<glam::Vec3>>,
     unnamed: usize,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
@@ -375,6 +393,7 @@ impl Derive for RichMesh {
             faces: self.faces.clone(),
             edges: self.edges.clone(),
             unnamed_edges: self.unnamed_edges.clone(),
+            thread_lines: self.thread_lines.clone(),
             unnamed: self.unnamed,
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
@@ -432,6 +451,7 @@ impl Derive for RichMesh {
             + size_of_val(&self.normals[..])
             + size_of_val(&self.bodies[..])
             + points(&self.unnamed_edges)
+            + points(&self.thread_lines)
             + faces.chain(edges).sum::<usize>()
             + ghosts
                 .map(|g| mesh(&g.mesh) + points(&g.edges))
@@ -488,6 +508,7 @@ impl RichMesh {
             faces: sent.faces,
             edges: sent.edges,
             unnamed_edges: sent.unnamed_edges,
+            thread_lines: sent.thread_lines,
             unnamed: sent.unnamed,
             errors: sent.errors,
             warnings: sent.warnings,
@@ -557,6 +578,7 @@ pub(crate) fn placed_mesh(
         faces: Vec::with_capacity(count(|m| m.faces.len())),
         edges: Vec::with_capacity(count(|m| m.edges.len())),
         unnamed_edges: Vec::new(),
+        thread_lines: Vec::new(),
         unnamed: 0,
         errors: built.errors.clone(),
         warnings: built.warnings.clone(),
@@ -653,6 +675,7 @@ pub struct SourceMesh {
     /// Each edge without its polyline and snaps, which follow from these where the edge is placed.
     edges: Vec<(PickableEdge, Vec<Exact>, Option<Anchor>)>,
     unnamed_edges: Vec<Vec<Exact>>,
+    thread_lines: Vec<Vec<Exact>>,
     unnamed: usize,
     /// Shared by the pick index of every mesh placing this one, made on first use.
     boxes: OnceLock<Arc<PieceBoxes>>,
@@ -798,6 +821,7 @@ impl SourceMesh {
         }
         Self {
             id: uuid::Uuid::new_v4(),
+            thread_lines: crate::thread::lines(built, &nodes, &indices, &spans),
             nodes,
             normals: bytemuck::cast_slice(mapped.map_or(&[][..], MappedMesh::normals)).to_vec(),
             bodies,
@@ -838,6 +862,7 @@ impl SourceMesh {
             faces: Vec::new(),
             edges: Vec::new(),
             unnamed_edges: Vec::new(),
+            thread_lines: Vec::new(),
             unnamed: 0,
             errors: built.errors.clone(),
             warnings: built.warnings.clone(),
@@ -848,7 +873,7 @@ impl SourceMesh {
             model: None,
             preview: built.preview.as_ref().map(|preview| PreviewMesh {
                 added: GhostMesh::of(&preview.added),
-                removed: GhostMesh::of(&preview.removed),
+                removed: GhostMesh::cut(&preview.removed, preview.thread.as_ref()),
                 handle: preview.handle,
                 number_handles: preview.number_handles.clone(),
             }),
@@ -913,6 +938,7 @@ impl SourceMesh {
         let (vertices, indices) = (into.mesh.vertices.len(), into.mesh.indices.len());
         let (faces, edges) = (into.faces.len(), into.edges.len());
         let unnamed_edges = into.unnamed_edges.len();
+        let thread_lines = into.thread_lines.len();
         let offset = u32::try_from(vertices).expect("a mesh holds fewer than 2^32 vertices");
         into.mesh.vertices.extend(self.nodes.iter().map(moved));
         if let Some((_, placement)) = at {
@@ -954,11 +980,16 @@ impl SourceMesh {
                     smooth: edge.smooth,
                 }),
         );
-        into.unnamed_edges.extend(
-            self.unnamed_edges
-                .iter()
-                .map(|polyline| polyline.iter().map(moved).collect()),
-        );
+        for (lines, into) in [
+            (&self.unnamed_edges, &mut into.unnamed_edges),
+            (&self.thread_lines, &mut into.thread_lines),
+        ] {
+            into.extend(
+                lines
+                    .iter()
+                    .map(|polyline| polyline.iter().map(moved).collect()),
+            );
+        }
         into.unnamed += self.unnamed;
         into.pieces.push(MeshPiece {
             key,
@@ -970,6 +1001,7 @@ impl SourceMesh {
             faces: faces..into.faces.len(),
             edges: edges..into.edges.len(),
             unnamed_edges: unnamed_edges..into.unnamed_edges.len(),
+            thread_lines: thread_lines..into.thread_lines.len(),
         });
     }
 }
