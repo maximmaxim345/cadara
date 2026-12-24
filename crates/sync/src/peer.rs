@@ -5,7 +5,7 @@ use crate::frame::{split, Joined, ROOM};
 use crate::keys::Keys;
 use crate::link::{Link, LinkId, Other, WINDOW};
 use crate::message::{self, Message, ReadError, Step, Summary, Want, Welcome, CHUNK, MAX_JSON};
-use crate::report::Progress;
+use crate::report::{Progress, Waited};
 use crate::transport::{Channel, Disconnected, FileRead, Files, Transport};
 use crate::unsaved::{Origin, Share, SlotKey, Slots, Unsaved, UnsavedTooLarge, Update};
 use crate::versions::{VersionMismatch, Versions};
@@ -125,7 +125,8 @@ pub struct Peer {
     /// What it is called towards the peers it connects to.
     name: Uuid,
     links: BTreeMap<LinkId, Link>,
-    /// The connection that ended last, with what [`Peer::waiting`] reads of it.
+    /// The connection that ended last of those whose peer had said what it holds, with what
+    /// [`Peer::waiting`] and [`Peer::waited`] read of it.
     ended: Option<(LinkId, Link)>,
     connected: u64,
     now: u64,
@@ -235,7 +236,9 @@ impl Peer {
     /// Ends the connection `link`. Files that arrived in part stay a while for the next one of the
     /// same peer. Returns whether something others show without saving it went with it.
     pub fn disconnect(&mut self, link: LinkId) -> bool {
-        if let Some(ended) = self.links.remove(&link) {
+        // One that ended before its summary would forget what the peer said on the one before.
+        let told = self.links.remove(&link);
+        if let Some(ended) = told.filter(|link| link.opening.got_summary) {
             let told = Link {
                 other: ended.other,
                 grant: ended.grant,
@@ -1267,8 +1270,8 @@ impl Peer {
     /// The entries of `project` the peer on `link` has neither stored nor refused, in key order.
     /// From a host who removed this guest only their own are, since it says nothing of the others.
     ///
-    /// The connection that ended last still tells what the peer had said until then. Of one before
-    /// that every entry waits.
+    /// The connection that ended last still tells what the peer had said until then, one that ended
+    /// before the peer said what it holds aside. Of any other every entry waits.
     #[must_use]
     pub fn waiting(&self, link: LinkId, project: &Project) -> Vec<LogKey> {
         let mut keys: Vec<LogKey> = project.log().iter().map(LogEntry::key).collect();
@@ -1278,13 +1281,35 @@ impl Peer {
             .get(&link)
             .or_else(|| ended.map(|(_, told)| told));
         if let Some(link) = link {
-            let (theirs, talked) = (&link.theirs, self.talked_of(link, project.user()));
-            keys.retain(|key| {
-                talked(key) && !theirs.stored.contains(key) && !theirs.refused.contains(key)
-            });
+            self.keep_waiting(&mut keys, link, project);
         }
         keys.sort_unstable();
         keys
+    }
+
+    /// What of `project` waits, by what the peer said last on the connection that ended last,
+    /// also of entries written since. `None` before a connection ended whose peer had said what
+    /// it holds.
+    #[must_use]
+    pub fn waited(&self, project: &Project) -> Option<Waited> {
+        let (_, link) = self.ended.as_ref()?;
+        let mut keys: Vec<LogKey> = project.log().iter().map(LogEntry::key).collect();
+        self.keep_waiting(&mut keys, link, project);
+        keys.sort_unstable();
+        let (held, missing) = keys
+            .into_iter()
+            .partition(|key| link.theirs.held.contains(key));
+        Some(Waited { missing, held })
+    }
+
+    /// Leaves of `keys` what the peer on `link` has neither stored nor refused.
+    fn keep_waiting(&self, keys: &mut Vec<LogKey>, link: &Link, project: &Project) {
+        let (theirs, talked) = (&link.theirs, self.talked_of(link, project.user()));
+        keys.retain(|key| {
+            // A session this peer has not read yet was written here since.
+            let ours = talked(key) || !self.writers.contains_key(&key.session);
+            ours && !theirs.stored.contains(key) && !theirs.refused.contains(key)
+        });
     }
 
     /// How much of what the peer on `link` has arrived here.

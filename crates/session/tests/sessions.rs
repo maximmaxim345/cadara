@@ -9,8 +9,14 @@ use joining::{Code, Refusal};
 use project::{Access, AdmitError, BranchId, ProjectSource};
 use session::{
     GuestNews, GuestSession, HostNews, HostSession, NotLetIn, NotStarted, Over, Relay, Stage,
+    Waited,
 };
 use std::time::{Duration, Instant};
+
+/// What of Alex's project the host never said to have.
+fn waited(table: &Table) -> Waited {
+    table.guest.waited(table.alex.project()).unwrap()
+}
 
 fn is_away(table: &Table) -> bool {
     matches!(table.guest.stage(), Stage::Away(Some(_)))
@@ -201,7 +207,7 @@ fn the_last_changes_of_a_guest_are_in_when_the_session_ends() {
     table.until("the end", |table| {
         matches!(table.guest.stage(), Stage::Over(Over::Ended))
     });
-    assert_eq!(table.guest.waited(), Some(&[][..]));
+    assert_eq!(waited(&table).missing, []);
     assert!(!table.host.participants()[0].can_return);
     // A new code lets it run again, but not those from before come back.
     table.host.replace_code();
@@ -228,8 +234,7 @@ fn what_arrives_as_a_session_ends_is_told_to_nobody() {
         });
         assert_eq!(table.robin.parts().len(), 1);
         // No file of the host has it, so the guest still does.
-        let waited = table.guest.waited().unwrap();
-        assert!(!waited.is_empty(), "{removes}");
+        assert_ne!(waited(&table).missing, [], "{removes}");
     }
 }
 
@@ -266,6 +271,34 @@ fn who_was_away_hears_later_that_the_session_ended() {
         matches!(table.guest.stage(), Stage::Over(Over::Ended))
     });
     assert_eq!(table.alex.parts().len(), 1);
+}
+
+#[test]
+fn what_was_drawn_offline_is_named_once_the_session_is_over() {
+    let mut table = Table::joined("offline-ended", Access::Edit);
+    table.until("all to be stored", |table| {
+        let (peer, link) = table.guest.peer();
+        peer.waiting(link.unwrap(), table.alex.project()).is_empty()
+    });
+    assert_eq!(table.guest.waited(table.alex.project()), None);
+    table.guest.disconnect();
+    assert_eq!(waited(&table), Waited::default());
+    table.until("the guest to leave", |table| {
+        !table.host.participants()[0].is_connected
+    });
+    let before = table.alex.project().log_len();
+    table.alex.draw("/Lid");
+    let drawn = table.alex.project().log()[before..].iter();
+    let mut drawn: Vec<_> = drawn.map(project::LogEntry::key).collect();
+    drawn.sort_unstable();
+    assert_eq!(waited(&table).missing, drawn);
+    let host = &mut table.host;
+    table.robin.lend(|_, local| host.end(local.unwrap()));
+    table.guest.connect();
+    table.until("the end", |table| {
+        matches!(table.guest.stage(), Stage::Over(Over::Ended))
+    });
+    assert_eq!(waited(&table).missing, drawn);
 }
 
 #[test]

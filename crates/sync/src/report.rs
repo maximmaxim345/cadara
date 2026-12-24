@@ -10,6 +10,16 @@ pub struct Progress {
     pub files: (u64, u64),
 }
 
+/// What the other peer has not said to have stored or refused, in key order
+/// ([`Peer::waited`](crate::Peer::waited)).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Waited {
+    /// What may never have arrived there.
+    pub missing: Vec<LogKey>,
+    /// What it said it holds aside, which joins its log later.
+    pub held: Vec<LogKey>,
+}
+
 /// Why an entry waits aside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {

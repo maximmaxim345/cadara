@@ -3,12 +3,12 @@
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{GuestEvent, NotJoined, ServiceAddress, Visiting};
 use joining::{Code, Name, Pass, Person, Refusal, Way};
-use project::{Access, LogKey, ModuleRegistry};
+use project::{Access, ModuleRegistry, Project};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 use storage::layout::now_secs;
-use sync::{Disconnected, Event, LinkError, LinkId, Local, Peer, Progress};
+use sync::{Disconnected, Event, LinkError, LinkId, Local, Peer, Progress, Waited};
 use uuid::Uuid;
 use web_time::{Duration, Instant};
 
@@ -118,7 +118,6 @@ pub struct GuestSession {
     not_stored: Option<io::Error>,
     visiting: Option<Visiting>,
     peer: Peer,
-    waited: Option<Vec<LogKey>>,
     link: Option<LinkId>,
     /// Whether everything the host had arrived once.
     arrived: bool,
@@ -178,7 +177,6 @@ impl GuestSession {
             store_again: None,
             not_stored: None,
             visiting: None,
-            waited: None,
             peer: Peer::new(reg),
             link: None,
             arrived: false,
@@ -250,11 +248,12 @@ impl GuestSession {
         &mut self.peer
     }
 
-    /// What of the project the host had not said to have stored or refused when the last
-    /// connection to it ended ([`Peer::waiting`]), `None` before one did.
+    /// What of `project` never arrived at the host, as far as it said on the last connection that
+    /// ended, with what was drawn since ([`Peer::waited`]). `None` when it said nothing since this
+    /// session is there.
     #[must_use]
-    pub fn waited(&self) -> Option<&[LogKey]> {
-        self.waited.as_deref()
+    pub fn waited(&self, project: &Project) -> Option<Waited> {
+        self.peer.waited(project)
     }
 
     /// Whether it has something to do as time passes, which one that is over never has again.
@@ -358,9 +357,6 @@ impl GuestSession {
         let visiting = self.visiting.as_mut();
         let events = visiting.map_or_else(Vec::new, |visiting| visiting.pump(now_secs()));
         for event in events {
-            if let (GuestEvent::Ended(_), Some(link), Some(local)) = (&event, self.link, &local) {
-                self.waited = Some(self.peer.waiting(link, local.project));
-            }
             self.take(event);
         }
         self.exchange(local, &mut news);

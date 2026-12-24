@@ -30,6 +30,7 @@ pub use host::{
 };
 pub use joining::{Caller, Code, Name, Person, Refusal};
 pub use settings::Settings;
+pub use sync::Waited;
 
 /// The code both screens show for one request, such as "HNC PG5".
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -102,7 +102,8 @@ fn what_a_guest_sent_just_before_the_end_stays() {
         both.until("the end", |shell, _, guest| {
             documents(shell) == 2 && matches!(guest.stage(), Stage::Over(_))
         });
-        assert_eq!(both.guest.waited(), Some(&[][..]), "{end}");
+        let waited = both.guest.waited(both.alex.project()).unwrap();
+        assert_eq!(waited.missing, [], "{end}");
     }
 }
 

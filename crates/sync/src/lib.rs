@@ -85,7 +85,7 @@ pub use keys::Keys;
 pub use link::LinkId;
 pub use message::ReadError;
 pub use peer::{Event, LinkError, Local, Peer};
-pub use report::{stuck, Cause, Progress, Stuck};
+pub use report::{stuck, Cause, Progress, Stuck, Waited};
 pub use transport::{Channel, Disconnected, FileRead, Files, NoFiles, Transport, MAX_FRAME};
 pub use unsaved::{Origin, Unsaved, UnsavedTooLarge};
 pub use versions::{VersionMismatch, Versions, PROTOCOL_VERSION, UNSAVED_VERSION};

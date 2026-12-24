@@ -5,6 +5,7 @@ mod common;
 
 use common::peers::depth;
 use common::{Rng, World};
+use sync::Waited;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 /// Alex and Robin wrote apart, and Robin's second of three changes adds a file of several pieces.
@@ -65,6 +66,50 @@ fn what_the_other_said_right_before_the_end_still_counts() {
     assert_eq!(robin.peer.waiting(link, robin.project()).len(), all);
     let link = world.cables[second].links[1];
     assert_eq!(robin.peer.waiting(link, robin.project()), []);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_connection_that_told_nothing_makes_nobody_forget_the_one_before() {
+    let mut world = World::new(2);
+    let reg = modules::registry();
+    let first = world.connect(0, 1);
+    world.run();
+    let robin = &world.devices[1];
+    assert_eq!(robin.peer.waited(robin.project()), None);
+    world.cut(first);
+    let offline = world.devices[1].part.commit(&reg, depth(14.0));
+    let waits = Waited {
+        missing: vec![offline],
+        held: vec![],
+    };
+    for messages in 0..=2 {
+        let cable = world.connect(0, 1);
+        world.cables[cable].wire.borrow_mut().left = Some(messages);
+        run_until_cut(&mut world, cable);
+        world.cut(cable);
+        let robin = &world.devices[1];
+        let waited = robin.peer.waited(robin.project());
+        assert_eq!(waited.as_ref(), Some(&waits), "{messages}");
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn what_the_other_holds_aside_is_told_apart() {
+    let mut world = World::new(2);
+    let reg = modules::registry();
+    let cable = world.connect(0, 1);
+    world.run();
+    let held = world.devices[1].part.commit(&reg, depth(14.0));
+    world.devices[1].save(&reg);
+    world.pump(cable, 1);
+    // The other one reads it, says so and stores nothing any more.
+    world.pump(cable, 0);
+    world.pump(cable, 1);
+    world.cut(cable);
+    let late = world.devices[1].part.commit(&reg, depth(16.0));
+    let robin = &world.devices[1];
+    let waited = robin.peer.waited(robin.project()).unwrap();
+    assert_eq!((waited.missing, waited.held), (vec![late], vec![held]));
 }
 
 #[wasm_bindgen_test(unsupported = test)]
