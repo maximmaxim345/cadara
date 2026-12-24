@@ -9,7 +9,10 @@ use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
+use modeling_module::operation::loft::Loft;
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::snap::SnapError;
@@ -17,7 +20,8 @@ use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
 use module::DataSection;
 use nalgebra::{Isometry3, Point3, Unit, UnitQuaternion, Vector3};
-use occara::shape::Shape;
+use occara::geom::Point;
+use occara::shape::{Shape, Vertex};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -1552,5 +1556,105 @@ fn a_joint_on_a_new_body_holds_once_a_later_step_rounds_it_except_in_a_saved_par
             let failed = (Uuid::from_u128(JOINT), JointError::MissingPart);
             assert_eq!(after.joint_errors, [failed]);
         }
+    }
+}
+
+/// A rectangle, a triangle, a rectangle and a hexagon 15 mm above each other joined in `order`, and
+/// a cube beside them. The sections differ in their number of corners, so the sides are numbered.
+fn numbered_loft(order: [u128; 4]) -> PersistentData {
+    let sections: [&[(f64, f64)]; 4] = [
+        &[(-10.0, -8.0), (10.0, -8.0), (10.0, 8.0), (-10.0, 8.0)],
+        &[(9.55, 2.96), (-7.34, 6.8), (-2.22, -9.75)],
+        &[(-5.0, -7.0), (5.0, -7.0), (5.0, 7.0), (-5.0, 7.0)],
+        &[
+            (8.955, 0.898),
+            (3.699, 8.205),
+            (-5.256, 7.306),
+            (-8.955, -0.898),
+            (-3.699, -8.205),
+            (5.256, -7.306),
+        ],
+    ];
+    let mut part = PersistentData::default();
+    for (i, corners) in (1u128..).zip(sections) {
+        let (ids, count) = (i * 1000, corners.len() as u128);
+        let point = |(k, (x, y)): (u128, &(f64, f64))| {
+            let pos = Point2D::new(*x, *y);
+            (Uuid::from_u128(ids + k), SketchPoint { pos, fixed: false })
+        };
+        let line = |k| {
+            let start = Uuid::from_u128(ids + k);
+            let end = Uuid::from_u128(ids + (k + 1) % count);
+            (
+                Uuid::from_u128(ids + 10 + k),
+                SketchEntity::Line { start, end },
+            )
+        };
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XY).with_offset(15.0 * (i - 1) as f64),
+            points: (0..).zip(corners).map(point).collect(),
+            entities: (0..count).map(line).collect(),
+            ..Sketch::default()
+        };
+        add(&mut part, i, ModelingOperation::Sketch(sketch));
+    }
+    let loft = Loft {
+        sections: order.map(Uuid::from_u128).to_vec(),
+        ..Loft::new()
+    };
+    add(&mut part, 10, ModelingOperation::Loft(loft));
+    cube(&mut part, 40.0, 50);
+    part
+}
+
+/// A corner on the front of the bottom, along the seam that rises from it, on a side next to the
+/// seam. Only the number of the seam tells it from others, and another order gives it to another.
+fn on_a_seam(source: &BuiltModel) -> Snap {
+    let corner = Shape::from_vertex(&Vertex::from_point(&Point::new(-5.714, -8.0, 0.0)));
+    let near = |sub: &Shape| sub.distance(&corner).is_some_and(|d| d.value < 0.01);
+    let mut vertices = source.shape.vertices().map(|v| Shape::from_vertex(&v));
+    let vertex = vertices.find(near).expect("the bottom has a corner there");
+    let rises = |named: &TopoRef| named.fingerprint.centroid[2] > 1.0;
+    let edges = source.shape.edges().map(|e| Shape::from_edge(&e));
+    let mut edges = edges.filter(near).map(|e| reference(source, &e));
+    let edge = edges.find(rises).expect("a seam rises from the corner");
+    let faces = source.shape.faces().map(|f| Shape::from_face(&f));
+    let mut faces = faces.filter(near).map(|f| reference(source, &f));
+    let side = faces.find(rises).expect("a side touches the seam");
+    let vertex = Box::new(reference(source, &vertex));
+    let at = SnapGeometry::Vertex { vertex, edge };
+    Snap::new(Uuid::from_u128(B), at, Some(side))
+}
+
+#[test]
+fn a_joint_on_a_loft_whose_sections_moved_warns_also_on_one_body_of_the_part() {
+    let source = Arc::new(numbered_loft([1, 2, 3, 4]).build());
+    let moved = Arc::new(numbered_loft([1, 3, 2, 4]).build());
+    assert!(moved.errors.is_empty(), "{:?}", moved.errors);
+    assert_eq!(moved.bodies.len(), 2);
+    let loft = source.bodies.iter().find(|b| b.shape.volume() > 2.0);
+    let loft = loft.expect("the loft is a body").id.clone();
+    for target in [InstanceTarget::Whole, InstanceTarget::Body(loft)] {
+        let mut f = Fixture::new(Arc::clone(&source), &[(A, 0.0, true)]);
+        f.assembly.apply(AssemblyTransaction::AddInstance(Instance {
+            target: target.clone(),
+            ..instance(B, f.data, 100.0, false)
+        }));
+        let joint = Joint {
+            first: Some(Box::new(on_a_seam(&source))),
+            second: snap(A, face_at(&source, [40.5, 0.5, 1.0])),
+            ..Joint::default()
+        };
+        f.join(JOINT, joint);
+        let before = f.build();
+        assert!(before.joint_errors.is_empty(), "{:?}", before.joint_errors);
+        assert!(before.joint_warnings.is_empty(), "{target:?}");
+
+        f.sources = Fixed::of(&[(f.data, Arc::clone(&moved))]);
+        let after = f.build();
+        assert!(after.instance_errors.is_empty(), "{target:?}");
+        assert!(after.joint_errors.is_empty(), "{:?}", after.joint_errors);
+        let warned = [(Uuid::from_u128(JOINT), 0)];
+        assert_eq!(after.joint_warnings, warned, "{target:?}");
     }
 }

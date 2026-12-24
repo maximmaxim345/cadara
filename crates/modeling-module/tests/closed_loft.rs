@@ -4,7 +4,7 @@
 use modeling_module::operation::datum::{DatumKind, DatumPlane};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::loft::{Loft, LoftPoint};
+use modeling_module::operation::loft::{Loft, LoftChange, LoftPoint};
 use modeling_module::operation::pattern::{Axis, WorldAxis};
 use modeling_module::operation::sketch::{
     Plane, Point2D, ResolvedFrame, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -163,6 +163,34 @@ fn a_closed_loft_through_circles_comes_close_to_a_torus() {
     let off = (built.shape.volume() / torus - 1.0).abs();
     assert!(off < 3e-4, "{off}");
     assert!(face_names(&built).iter().all(is_side));
+}
+
+#[test]
+fn moving_a_section_of_a_ring_of_three_keeps_it_closed_and_its_shape() {
+    let (wide, narrow, flat) = (
+        square(4.0),
+        square(3.0),
+        [(-4.0, -2.0), (4.0, -2.0), (4.0, 2.0), (-4.0, 2.0)],
+    );
+    let mut pd = lofted(sketched(&[&wide[..], &narrow, &flat]), closed(3));
+    let before = build(&pd).shape.volume();
+    for (from, to) in [(0, 1), (2, 0), (0, 2)] {
+        let ModelingOperation::Loft(loft) = &pd.steps().last().unwrap().operation else {
+            panic!("the last step is the loft");
+        };
+        let order = loft.reordered(from, to).unwrap();
+        pd.apply(ModelingTransaction::Edit {
+            step_id: id(LOFT),
+            change: ModelingChange::Loft(LoftChange::SetSections(order.clone())),
+        });
+        let ModelingOperation::Loft(loft) = &pd.steps().last().unwrap().operation else {
+            panic!("the last step is the loft");
+        };
+        assert!(loft.closed);
+        assert_eq!(loft.sections, order);
+        let off = build(&pd).shape.volume() / before - 1.0;
+        assert!(off.abs() < 1e-3, "{from} to {to}: {off}");
+    }
 }
 
 #[test]

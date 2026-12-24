@@ -506,6 +506,11 @@ while the name still exists.
   edge, of the loft. So the shape of a saved project never changes by this, it
   only gains the warning.
 - Looks right stores what the pick resolves to now, as for every repaired pick.
+- A loft that moves as a whole, like one on a block that got higher, also warns
+  once it moves further than that third, though the pick is on the right side.
+  Each further change can warn again. Keeping quiet where the side has kept its
+  size and no other has it would hide a wrong one: after a move of sections
+  another piece of a straight section can be exactly as long.
 - It holds for picks of later steps and for joints on the loft, also after a
   later step has cut or joined it.
 - The third is measured, not derived. It compares with every side of the loft,
