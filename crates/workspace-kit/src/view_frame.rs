@@ -64,6 +64,14 @@ fn safe_size(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced:
     )
 }
 
+/// Whether `layout` lays the panels out for the size the view has. A resized window draws the
+/// view at its new size before the shell hears of it.
+fn laid_out(viewport: &viewport::Viewport, layout: &workspace::Layout) -> bool {
+    let size = safe_size(viewport, layout);
+    (size.width - layout.window.width).abs() <= 1.0
+        && (size.height - layout.window.height).abs() <= 1.0
+}
+
 /// Margins beside the view cube, or below it and its buttons when that leaves more of the view,
 /// as in a window held upright. The same goes for a card opened on a phone.
 fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
@@ -610,7 +618,7 @@ pub fn request_moved_fit(
         .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
-/// The dialog on screen, framing the scene beside it once its height is known and when it closes.
+/// The dialog on screen, framing the scene beside it once its height is known, when it closes and when the window's size changes.
 #[derive(Debug, Default)]
 pub struct DialogFrame<K> {
     shown: K,
@@ -618,6 +626,8 @@ pub struct DialogFrame<K> {
     pending: bool,
     framing: bool,
     closed: bool,
+    /// The view's size the last request saw.
+    size: iced::Size,
 }
 
 impl<K: PartialEq> DialogFrame<K> {
@@ -680,7 +690,47 @@ impl<K: PartialEq> DialogFrame<K> {
         if dialog_height > 0.0 && std::mem::take(&mut self.pending) {
             request_fit(viewport, layout, draft, dialog_height);
         }
+        if laid_out(viewport, layout) && self.resized(viewport.bounds().size()) && !self.pending {
+            let covers = if self.framing {
+                let bar = bar.then(|| suggestion_bar_cover(viewport, layout, Some(dialog_height)));
+                let mut covers = covers(viewport, layout, dialog_height);
+                covers.extend(bar);
+                covers
+            } else {
+                idle_covers(viewport, layout, bar)
+            };
+            request_resized_fit(viewport, covers);
+        }
     }
+
+    /// Whether the view has another `size` than at the last call. A change of the height alone
+    /// after a touch is the on-screen keyboard of a browser, which comes and goes.
+    fn resized(&mut self, size: iced::Size) -> bool {
+        let was = std::mem::replace(&mut self.size, size);
+        let keyboard = was.width.total_cmp(&size.width).is_eq()
+            && icara::pointer::last_kind() == icara::pointer::Kind::Touch;
+        was != size && was != iced::Size::ZERO && !keyboard
+    }
+}
+
+/// Asks the viewport to bring the scene out from under `covers` in a resized window, unless the
+/// user placed the view. A request still waiting only learns the new `covers`.
+fn request_resized_fit(viewport: &viewport::Viewport, covers: Vec<iced::Rectangle>) {
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            if let Some(waiting) = &mut s.inbox.fit_if_covered {
+                waiting.covers = covers;
+                return;
+            }
+            s.inbox.fit_if_covered = Some(FitIfCovered {
+                covers,
+                zoom_out: true,
+                pan_first: true,
+                resized: true,
+                ..FitIfCovered::default()
+            });
+        });
 }
 
 /// Saves the camera of the data on screen for this user when it moved

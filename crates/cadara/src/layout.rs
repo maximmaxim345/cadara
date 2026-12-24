@@ -317,6 +317,7 @@ impl Page {
             _ => 0.0,
         };
         workspace::Layout {
+            window: self.window,
             safe_area: self.safe_area,
             opened_card: self.opened_card,
             top: self.top(),
