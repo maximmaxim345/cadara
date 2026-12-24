@@ -234,7 +234,8 @@ impl MergeReview {
             .center();
         let label = column![].push(side).push(value).width(Fill);
         let choice = Box::new((field.item.clone(), offer.value.clone()));
-        let tall = icara::density::line(TEXT_SMALL) + icara::density::line(TEXT_BODY);
+        let above = offer.side.map_or(0.0, |_| icara::density::line(TEXT_SMALL));
+        let tall = above + icara::density::line(TEXT_BODY);
         icara::button::button(label.align_x(iced::Alignment::Center))
             .style(move |_theme, status| {
                 if chosen {

@@ -814,6 +814,29 @@ fn a_phone_reviews_the_items_left_in_a_sheet() {
     assert!(review(&shell).is_empty());
 }
 
+#[test]
+fn a_finger_beside_the_words_of_keep_still_presses_it() {
+    let _serial = serial();
+    let mut shell = left_open();
+    set_offset(&mut shell, 0, 25);
+    shell.resize(390.0, 844.0);
+    shell.msg("history");
+    shell.settle_view();
+    shell.msg("reviewleft");
+    shell.settle_review();
+    assert!(shell.comes_to_rest());
+    shell.click_text("All items");
+    assert!(shell.comes_to_rest());
+    let keep = shell.text_bounds("Keep 25 mm").expect("the button shows");
+    shell.click_at(keep.center() - iced::Vector::new(0.0, 20.0));
+    shell.settle_review();
+    assert!(
+        shell.shows_text("Nothing is left to review."),
+        "{:?}",
+        shell.texts()
+    );
+}
+
 /// What the views of the document on screen hold.
 fn views(shell: &ShellHarness) -> Vec<String> {
     let mut dump = shell.dump();
