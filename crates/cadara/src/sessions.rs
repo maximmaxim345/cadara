@@ -1215,6 +1215,10 @@ impl App {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn leave_sessions(&mut self) {
         self.pump_sessions();
+        for guest in self.sessions.guests.values_mut() {
+            // Writes what the host said last.
+            guest.disconnect();
+        }
         self.sessions.finish();
     }
 

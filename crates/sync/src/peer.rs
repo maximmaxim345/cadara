@@ -5,7 +5,7 @@ use crate::frame::{split, Joined, ROOM};
 use crate::keys::Keys;
 use crate::link::{Link, LinkId, Other, WINDOW};
 use crate::message::{self, Message, ReadError, Step, Summary, Want, Welcome, CHUNK, MAX_JSON};
-use crate::report::{Progress, Waited};
+use crate::report::{Progress, Told, Waited};
 use crate::transport::{Channel, Disconnected, FileRead, Files, Transport};
 use crate::unsaved::{Origin, Share, SlotKey, Slots, Unsaved, UnsavedTooLarge, Update};
 use crate::versions::{VersionMismatch, Versions};
@@ -126,8 +126,8 @@ pub struct Peer {
     name: Uuid,
     links: BTreeMap<LinkId, Link>,
     /// The connection that ended last of those whose peer had said what it holds, with what
-    /// [`Peer::waiting`] and [`Peer::waited`] read of it.
-    ended: Option<(LinkId, Link)>,
+    /// [`Peer::waiting`] and [`Peer::waited`] read of it. A host keeps none of its guests'.
+    ended: Option<(LinkId, Told)>,
     connected: u64,
     now: u64,
     /// The entries of the log by key, as far as it was read.
@@ -238,14 +238,9 @@ impl Peer {
     pub fn disconnect(&mut self, link: LinkId) -> bool {
         // One that ended before its summary would forget what the peer said on the one before.
         let told = self.links.remove(&link);
-        if let Some(ended) = told.filter(|link| link.opening.got_summary) {
-            let told = Link {
-                other: ended.other,
-                grant: ended.grant,
-                theirs: ended.theirs,
-                ..Link::default()
-            };
-            self.ended = Some((link, told));
+        let told = told.filter(|link| link.opening.got_summary && !link.is_guest());
+        if let Some(told) = told {
+            self.ended = Some((link, told.told()));
         }
         self.files.leave(link, self.now);
         let newest = LinkId(self.connected);
@@ -1274,42 +1269,43 @@ impl Peer {
     /// before the peer said what it holds aside. Of any other every entry waits.
     #[must_use]
     pub fn waiting(&self, link: LinkId, project: &Project) -> Vec<LogKey> {
-        let mut keys: Vec<LogKey> = project.log().iter().map(LogEntry::key).collect();
         let ended = self.ended.as_ref().filter(|(ended, _)| *ended == link);
-        let link = self
-            .links
-            .get(&link)
-            .or_else(|| ended.map(|(_, told)| told));
-        if let Some(link) = link {
-            self.keep_waiting(&mut keys, link, project);
+        if let (None, Some((_, told))) = (self.links.get(&link), ended) {
+            return told.leaves(project);
+        }
+        let mut keys: Vec<LogKey> = project.log().iter().map(LogEntry::key).collect();
+        if let Some(link) = self.links.get(&link) {
+            let (theirs, talked) = (&link.theirs, self.talked_of(link, project.user()));
+            keys.retain(|key| {
+                talked(key) && !theirs.stored.contains(key) && !theirs.refused.contains(key)
+            });
         }
         keys.sort_unstable();
         keys
     }
 
-    /// What of `project` waits, by what the peer said last on the connection that ended last,
-    /// also of entries written since. `None` before a connection ended whose peer had said what
-    /// it holds.
+    /// What the peer said of the entries of the project, on the newest connection on which it
+    /// said what it holds. `None` when it never did.
     #[must_use]
-    pub fn waited(&self, project: &Project) -> Option<Waited> {
-        let (_, link) = self.ended.as_ref()?;
-        let mut keys: Vec<LogKey> = project.log().iter().map(LogEntry::key).collect();
-        self.keep_waiting(&mut keys, link, project);
-        keys.sort_unstable();
-        let (held, missing) = keys
-            .into_iter()
-            .partition(|key| link.theirs.held.contains(key));
-        Some(Waited { missing, held })
+    pub fn told(&self) -> Option<Told> {
+        let mut links = self.links.values().rev();
+        let told = links.find(|link| link.opening.got_summary).map(Link::told);
+        told.or_else(|| self.ended.as_ref().map(|(_, told)| told.clone()))
     }
 
-    /// Leaves of `keys` what the peer on `link` has neither stored nor refused.
-    fn keep_waiting(&self, keys: &mut Vec<LogKey>, link: &Link, project: &Project) {
-        let (theirs, talked) = (&link.theirs, self.talked_of(link, project.user()));
-        keys.retain(|key| {
-            // A session this peer has not read yet was written here since.
-            let ours = talked(key) || !self.writers.contains_key(&key.session);
-            ours && !theirs.stored.contains(key) && !theirs.refused.contains(key)
-        });
+    /// Goes on from what the peer said before a restart ([`Peer::told`]), until it says more.
+    pub fn remember(&mut self, told: Told) {
+        self.ended = Some((LinkId(0), told));
+    }
+
+    /// What of `project` waits, by what the peer said last ([`Peer::told`]), also of entries
+    /// written since. `None` when it never said what it holds.
+    #[must_use]
+    pub fn waited(&self, project: &Project) -> Option<Waited> {
+        let told = self.told()?;
+        let keys = told.leaves(project).into_iter();
+        let (held, missing) = keys.partition(|key| told.held.contains(key));
+        Some(Waited { missing, held })
     }
 
     /// How much of what the peer on `link` has arrived here.

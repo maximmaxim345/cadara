@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 use storage::layout::now_secs;
-use sync::{Disconnected, Event, LinkError, LinkId, Local, Peer, Progress, Waited};
+use sync::{Disconnected, Event, LinkError, LinkId, Local, Peer, Progress, Told, Waited};
 use uuid::Uuid;
 use web_time::{Duration, Instant};
 
@@ -17,6 +17,9 @@ const VERSION: u32 = 1;
 
 /// How long to wait before the file is written again after that failed.
 const STORE_AGAIN: Duration = Duration::from_secs(5);
+
+/// How often what the host said is written while it says more.
+const TOLD_AGAIN: Duration = Duration::from_secs(1);
 
 /// The longest pause between two tries to reach the host.
 const MOST_BETWEEN: Duration = Duration::from_secs(60);
@@ -35,6 +38,9 @@ struct File {
     /// Why it doesn't come back any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     over: Option<Over>,
+    /// What the host said to hold of the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    told: Option<Told>,
 }
 
 /// Why a guest does not try again.
@@ -118,6 +124,8 @@ pub struct GuestSession {
     not_stored: Option<io::Error>,
     visiting: Option<Visiting>,
     peer: Peer,
+    /// What the host had said when the file was written last, and when that was.
+    kept: (Option<Told>, Option<Instant>),
     link: Option<LinkId>,
     /// Whether everything the host had arrived once.
     arrived: bool,
@@ -153,7 +161,13 @@ impl GuestSession {
         let service = service.transpose().map_err(|_| ReadStateError::Damaged)?;
         let stage = file.over.map_or(Stage::Looking, Stage::Over);
         let again = file.over.is_none().then(Instant::now);
+        let mut peer = Peer::new(reg);
+        if let Some(told) = file.told.clone() {
+            peer.remember(told);
+        }
         Ok(Some(Self {
+            peer,
+            kept: (file.told, None),
             host: Some(file.host),
             code: file.code,
             folder: Some(folder.to_path_buf()),
@@ -178,6 +192,7 @@ impl GuestSession {
             not_stored: None,
             visiting: None,
             peer: Peer::new(reg),
+            kept: (None, None),
             link: None,
             arrived: false,
             other_version: None,
@@ -248,9 +263,8 @@ impl GuestSession {
         &mut self.peer
     }
 
-    /// What of `project` never arrived at the host, as far as it said on the last connection that
-    /// ended, with what was drawn since ([`Peer::waited`]). `None` when it said nothing since this
-    /// session is there.
+    /// What of `project` has not arrived at the host as far as it said, also before a restart and
+    /// with what was drawn since ([`Peer::waited`]). `None` when it never said what it holds.
     #[must_use]
     pub fn waited(&self, project: &Project) -> Option<Waited> {
         self.peer.waited(project)
@@ -290,7 +304,9 @@ impl GuestSession {
                 Stage::Over(over) => Some(over),
                 _ => None,
             },
+            told: self.peer.told(),
         };
+        self.kept = (file.told.clone(), Some(Instant::now()));
         let path = storage::layout::join_state_path(folder);
         let bytes = serde_json::to_vec(&file).map_err(io::Error::from);
         let stored = bytes.and_then(|bytes| storage::fs::store().write_atomic(&path, &bytes));
@@ -327,6 +343,14 @@ impl GuestSession {
         self.visiting = None;
         if let Some(link) = self.link.take() {
             self.peer.disconnect(link);
+            self.keep_told();
+        }
+    }
+
+    /// Writes what the host said, for after a restart, unless the file has that.
+    fn keep_told(&mut self) {
+        if self.peer.told() != self.kept.0 {
+            self.store();
         }
     }
 
@@ -360,6 +384,9 @@ impl GuestSession {
             self.take(event);
         }
         self.exchange(local, &mut news);
+        if self.kept.1.is_none_or(|kept| kept.elapsed() >= TOLD_AGAIN) {
+            self.keep_told();
+        }
         news.extend(self.not_stored.take().map(GuestNews::WayNotStored));
         news
     }

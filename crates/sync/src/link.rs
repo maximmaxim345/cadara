@@ -3,6 +3,7 @@
 use crate::frame::Joined;
 use crate::keys::{Keys, KeysError};
 use crate::message::{Status, Step, Want, Welcome};
+use crate::report::Told;
 use crate::transport::Channel;
 use crate::unsaved::SlotKey;
 use project::{Access, AttachmentId, Denial, Grant, Judged, LogEntry, LogKey, ParticipantId};
@@ -154,6 +155,20 @@ impl Link {
     /// Whether the other peer is a guest the host removed, who gets nothing of the project.
     pub fn is_removed(&self) -> bool {
         matches!(self.other, Other::Guest(_)) && self.grant.is_none_or(|grant| grant.removed)
+    }
+
+    pub const fn is_guest(&self) -> bool {
+        matches!(self.other, Other::Guest(_))
+    }
+
+    /// What the other peer said of the entries of the project.
+    pub fn told(&self) -> Told {
+        Told {
+            stored: self.theirs.stored.clone(),
+            held: self.theirs.held.clone(),
+            refused: self.theirs.refused.clone(),
+            own_only: self.grant.is_some_and(|grant| grant.removed),
+        }
     }
 
     /// Whether the other peer is a guest who may write nothing now.

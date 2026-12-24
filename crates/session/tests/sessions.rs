@@ -280,7 +280,6 @@ fn what_was_drawn_offline_is_named_once_the_session_is_over() {
         let (peer, link) = table.guest.peer();
         peer.waiting(link.unwrap(), table.alex.project()).is_empty()
     });
-    assert_eq!(table.guest.waited(table.alex.project()), None);
     table.guest.disconnect();
     assert_eq!(waited(&table), Waited::default());
     table.until("the guest to leave", |table| {
@@ -291,6 +290,11 @@ fn what_was_drawn_offline_is_named_once_the_session_is_over() {
     let drawn = table.alex.project().log()[before..].iter();
     let mut drawn: Vec<_> = drawn.map(project::LogEntry::key).collect();
     drawn.sort_unstable();
+    assert_eq!(waited(&table).missing, drawn);
+    // Also in an app started later.
+    table.alex.restart();
+    let resumed = GuestSession::resume(&table.alex.folder, table.alex.me.clone(), &table.alex.reg);
+    table.guest = resumed.unwrap().unwrap();
     assert_eq!(waited(&table).missing, drawn);
     let host = &mut table.host;
     table.robin.lend(|_, local| host.end(local.unwrap()));

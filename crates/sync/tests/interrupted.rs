@@ -75,7 +75,7 @@ fn a_connection_that_told_nothing_makes_nobody_forget_the_one_before() {
     let first = world.connect(0, 1);
     world.run();
     let robin = &world.devices[1];
-    assert_eq!(robin.peer.waited(robin.project()), None);
+    assert_eq!(robin.peer.waited(robin.project()), Some(Waited::default()));
     world.cut(first);
     let offline = world.devices[1].part.commit(&reg, depth(14.0));
     let waits = Waited {

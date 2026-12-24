@@ -1,6 +1,8 @@
 //! What a peer can tell its user about an exchange.
 
-use project::{LogEntry, LogKey, Project};
+use crate::keys::Keys;
+use project::{LogEntry, LogKey, LogPayload, Project, SessionId};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 /// How much of what another peer has is here, each as what is here and how much there is.
@@ -8,6 +10,39 @@ use std::collections::{HashMap, HashSet};
 pub struct Progress {
     pub entries: (u64, u64),
     pub files: (u64, u64),
+}
+
+/// What the other peer said of the entries of the project, for a caller to keep over a restart
+/// ([`Peer::told`](crate::Peer::told)).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Told {
+    pub stored: Keys,
+    pub held: Keys,
+    pub refused: Keys,
+    /// Whether it speaks of the entries of this peer's user only, as a host does to a guest it
+    /// removed.
+    pub own_only: bool,
+}
+
+impl Told {
+    /// The entries of `project` the peer neither stored nor refused, in key order.
+    pub(crate) fn leaves(&self, project: &Project) -> Vec<LogKey> {
+        let log = project.log().iter();
+        let own: HashSet<SessionId> = log
+            .clone()
+            .filter(|entry| {
+                matches!(entry.payload(), LogPayload::NewSession { user, .. } if *user == project.user())
+            })
+            .map(|entry| entry.key().session)
+            .collect();
+        let mut keys: Vec<LogKey> = log
+            .map(LogEntry::key)
+            .filter(|key| !self.own_only || own.contains(&key.session))
+            .filter(|key| !self.stored.contains(key) && !self.refused.contains(key))
+            .collect();
+        keys.sort_unstable();
+        keys
+    }
 }
 
 /// What the other peer has not said to have stored or refused, in key order
