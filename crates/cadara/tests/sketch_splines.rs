@@ -654,3 +654,22 @@ fn a_pull_on_a_held_side_leaves_its_length() {
     assert!(after.distance(back) < 0.1, "{after:?} is not {back:?}");
     assert!((back_length(&part) - 6.5).abs() < 1e-9);
 }
+
+#[test]
+fn deleting_the_point_of_an_arm_names_the_dimension_of_its_other_side() {
+    let mut part = start();
+    dimensioning(&mut part);
+    hold_back(&mut part, "6.5");
+    part.msg("tool:select");
+    assert_eq!(arm_lengths(&part), [6.5]);
+    // The first dimension scaled the sketch.
+    let at = sketch(&part).points[1].1.pos;
+    click(&mut part, (at.x, at.y));
+    press_tile(&mut part, "Remove point");
+    assert_eq!(arm_lengths(&part), [0.0; 0]);
+    let notice = part.notice().expect("it says what went");
+    assert!(
+        notice.starts_with("Deleting Point 2 removed Arm length"),
+        "{notice}"
+    );
+}
