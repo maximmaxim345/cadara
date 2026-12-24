@@ -350,6 +350,11 @@ impl<'a> Bodies<'a> {
         self.merged.get(&part).copied().flatten()
     }
 
+    /// The body of each part, see [`Self::body`].
+    pub fn into_merged(self) -> HashMap<Uuid, Body> {
+        self.merged
+    }
+
     /// The applied joint that places the body of `part`.
     pub fn placed_by(&self, part: Uuid) -> Option<usize> {
         self.placed_by.get(&self.body(part)?).copied()

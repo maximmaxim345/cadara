@@ -27,7 +27,7 @@ struct JointGear {
     gear: Gear,
     frame: ResolvedFrame,
     part: Uuid,
-    /// The body it turns on, see [`Bodies::body`].
+    /// The body it turns on, see [`BuiltAssembly::body`].
     on: Option<Uuid>,
     /// The axis it turns about against the clock as the joint's angle grows.
     turns: Vector3<f64>,
@@ -205,13 +205,18 @@ impl BuiltAssembly {
             return None;
         }
         let [first, second] = [self.gear_of(sides[0].joint)?, self.gear_of(sides[1].joint)?];
-        let bodies = Bodies::of(self.jointed());
         let pair = GearPair([first, second].map(|gear| JointGear {
-            on: gear.on.and_then(|on| bodies.body(on)),
+            on: gear.on.and_then(|on| self.body(on)),
             ..gear
         }));
         let [first, second] = &pair.0;
         (first.part != second.part && first.on == second.on).then_some(pair)
+    }
+
+    /// The body of `part`, `None` when it is fixed to a grounded part.
+    fn body(&self, part: Uuid) -> Option<Uuid> {
+        let bodies = (self.bodies).get_or_init(|| Bodies::of(self.jointed()).into_merged());
+        bodies.get(&part).copied().flatten()
     }
 
     /// The gear the applied `joint` turns: the one of the part it moves, else of its other part,

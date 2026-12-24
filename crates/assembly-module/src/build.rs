@@ -116,6 +116,8 @@ pub struct BuiltAssembly {
     pub(crate) flexible: Vec<(Uuid, Arc<Self>)>,
     /// How far each instance can move, found when a view first asks.
     pub(crate) freedoms: OnceLock<HashMap<Uuid, Freedom>>,
+    /// The body of each part, found when a view first asks for the gears of a link.
+    pub(crate) bodies: OnceLock<HashMap<Uuid, Option<Uuid>>>,
 }
 
 /// A joint as it holds the built placements.
@@ -306,6 +308,7 @@ impl WrittenAssembly {
                 .map(|(id, inner)| Some((id, Arc::new(inner.read(reader)?))))
                 .collect::<Option<_>>()?,
             freedoms: OnceLock::new(),
+            bodies: OnceLock::new(),
         })
     }
 }
@@ -1218,6 +1221,7 @@ impl BuildState {
             motion_links: self.motion_links,
             flexible: self.flexible,
             freedoms: OnceLock::new(),
+            bodies: OnceLock::new(),
         };
         built.find_axes();
         built
@@ -1282,6 +1286,7 @@ impl BuiltAssembly {
             applied,
             flexible,
             freedoms: OnceLock::new(),
+            bodies: OnceLock::new(),
             ..self.clone()
         };
         built.find_axes();
