@@ -655,7 +655,8 @@ generic part. The inputs of the other kinds still live in
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
 (`src/built_model.rs`): the shape, named subshapes (`NameRegistry`),
 errors, warnings and notes per step, sketch frames and solved sketches, datum
-frames, images, bodies and a draft preview. A `Plan` lists the steps to
+frames, images, the side each To next extrude landed on, bodies and a draft
+preview. A `Plan` lists the steps to
 apply (`Plan::until` stops at the rollback bar, `Plan::drafted` splices the
 draft in and stops after it, `Role::Trial` builds a hidden draft aside only
 for its errors). One `WalkState` holds the whole model as one compound

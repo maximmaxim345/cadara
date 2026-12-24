@@ -474,6 +474,20 @@ impl ModelCache {
         self.ready_shown(view, data, build).map(|(found, _)| found)
     }
 
+    /// Like [`Self::shown_ready`], or [`Self::placed_ready`] with `placed`, but `None` while
+    /// another build stands in.
+    #[must_use]
+    pub fn landed(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        placed: Option<Placed>,
+    ) -> Option<Shown> {
+        let build = placed.and_then(|placed| placed_build(view, data, placed, false));
+        let (found, reads) = self.ready_shown(view, data, build)?;
+        reads.map(|_| found)
+    }
+
     /// The assembly `host` drawn behind its `instance` of `edited` edited in place as it was last
     /// built, `None` before its first build lands. Starts no build.
     #[must_use]

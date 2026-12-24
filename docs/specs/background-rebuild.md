@@ -39,6 +39,9 @@ Worker and stopping a build.
   After Finish or Cancel, and on opening a draft, the model last built to
   the end stands in, so a closed draft's preview never shows again. Cancel
   drops the draft's running build, so the next change builds at once.
+- Accept of an Extrude with To next needs the side its build finds, so one
+  pressed while that build runs closes the dialog when it lands. A change of
+  the draft before that keeps the dialog open.
 - A dialog or typed value that frames the scene frames it once the new model
   lands, against that model.
 - A background build that fails unexpectedly keeps the model on screen and

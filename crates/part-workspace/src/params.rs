@@ -982,10 +982,11 @@ impl PartWorkspace {
         let read = cx.read();
         let (Some(step_id), Some((extrude, negated))) = (
             Self::draft(&read).map(|d| d.item.id),
-            Self::tool(&read).flipped(),
+            Self::tool(&read).flipped(self.landed_side(&read)),
         ) else {
             return;
         };
+        self.dialog.flipped = Some(extrude.clone());
         self.edit_draft(cx, |op| *op = ModelingOperation::Extrude(extrude));
         if negated.is_some() {
             Self::set_step_expression(cx, step_id, Input::Number(Number::Depth), negated);

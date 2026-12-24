@@ -7,6 +7,7 @@ use super::{
     body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, sound_boolean,
     united, Check, CutError, WalkState,
 };
+use crate::built_model::{NextSide, Turned};
 use crate::operation::coil::{CoilChange, CoilProfile};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
@@ -110,9 +111,7 @@ impl WalkState<'_> {
                     let landed = up_to_target(selected, &target, |region, length| {
                         extrude_region_to(region, step, &normal, length, &target)
                     })?;
-                    if landed.flip_idle {
-                        state.note_idle_flip(step);
-                    }
+                    state.note_next_side(step, e, &[landed.turned]);
                     landed.parts
                 }
             };
@@ -146,7 +145,7 @@ impl WalkState<'_> {
             }
         }
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
-        let mut flip_idle = !profiles.is_empty();
+        let mut turned = Vec::new();
         for profile in &profiles {
             let reach = match self.resolve_reach(e, &profile.frame, &[], &[&profile.face]) {
                 Ok(reach) => reach,
@@ -163,7 +162,7 @@ impl WalkState<'_> {
                 Reach::Span(span) => extrude_face_profile(profile, step, &normal, span)
                     .map(|part| Landed {
                         parts: vec![part],
-                        flip_idle: false,
+                        turned: None,
                     })
                     .map_err(kernel_error),
                 Reach::Target(target) => {
@@ -173,7 +172,7 @@ impl WalkState<'_> {
                 }
             };
             let built = built.and_then(|built| {
-                flip_idle &= built.flip_idle;
+                turned.push(built.turned);
                 let mut parts = built.parts;
                 if self.own_body_steps.contains(&step) {
                     for (solid, names) in &mut parts {
@@ -190,9 +189,7 @@ impl WalkState<'_> {
                 }
             }
         }
-        if flip_idle {
-            self.note_idle_flip(step);
-        }
+        self.note_next_side(step, e, &turned);
         self.merge_feature_tool(
             step,
             parts,
@@ -229,11 +226,59 @@ impl WalkState<'_> {
             .collect()
     }
 
-    /// Says that a flipped To next ends where it would without Flip.
-    fn note_idle_flip(&mut self, step: Uuid) {
-        self.notes.push(StepNote {
+    /// Keeps the side the To next extrude `e` landed on, `turned` saying for each of its profiles
+    /// why it runs the other way than its extent. Warns when that moves a step off the side it
+    /// was made for: one that stores its side, or one that failed before the other way was tried.
+    fn note_next_side(&mut self, step: Uuid, e: &Extrude, turned: &[Option<Turned>]) {
+        if !e.extent.ends_on_next() || turned.is_empty() {
+            return;
+        }
+        let stored_backward = e.extent == ExtrudeExtent::UpToNextBackward;
+        let whole = turned.iter().all(Option::is_some);
+        let Some(why) = turned.iter().flatten().copied().max() else {
+            self.next_sides.push(NextSide {
+                step,
+                backward: stored_backward,
+                turned: None,
+            });
+            return;
+        };
+        if whole {
+            self.next_sides.push(NextSide {
+                step,
+                backward: !stored_backward,
+                turned: Some(why),
+            });
+        }
+        if !stored_backward && why == Turned::NoBody {
+            return;
+        }
+        let runs = if e.mode() == ExtrudeMode::Subtract {
+            "cuts on"
+        } else {
+            "runs to"
+        };
+        let message = match why {
+            _ if !whole => format!(
+                "Part of the profile misses the body on the side this was made for, so that part {runs} the other side."
+            ),
+            Turned::PartMisses => format!(
+                "Part of the profile misses the body on the side this was made for, so it now {runs} the other side."
+            ),
+            Turned::NoBody => format!(
+                "The profile meets no body on the side this was made for, so it now {runs} the other side."
+            ),
+        };
+        let mut other = e.clone();
+        other.flip();
+        self.warnings.push(StepWarning {
             step,
-            message: "The profile meets no body the other way, so Flip changes nothing.".into(),
+            message,
+            accept: whole.then_some(ModelingTransaction::Edit {
+                step_id: step,
+                change: ModelingChange::Extrude(ExtrudeChange::SetExtent(other.extent)),
+            }),
+            pick_again: None,
         });
     }
 
@@ -548,6 +593,7 @@ impl WalkState<'_> {
                 unmet,
                 through_wall,
                 backward: *extent == ExtrudeExtent::UpToNextBackward,
+                turns_from_part: extent.ends_on_next(),
             }))
         };
         match extent {
@@ -816,6 +862,9 @@ pub(super) struct Target {
     through_wall: bool,
     /// Whether the profiles look for `shape` against the normal first.
     backward: bool,
+    /// Whether profiles that miss part of `shape` on the first side land on the other one when
+    /// they lie whole on it.
+    turns_from_part: bool,
 }
 
 impl Target {
@@ -850,9 +899,8 @@ pub(super) enum Meeting {
 /// What profiles build up to a target.
 struct Landed {
     parts: Vec<(Shape, NameRegistry)>,
-    /// Whether a `backward` target lies on one side of the profiles only, so they end where
-    /// they would looking along the normal first.
-    flip_idle: bool,
+    /// Why the profiles run the other way than they looked first, `None` when they don't.
+    turned: Option<Turned>,
 }
 
 /// Each profile's piece up to `target`, along the normal when any profile meets `target`
@@ -874,16 +922,21 @@ fn up_to_target<P>(
     } else {
         target.reach
     };
+    let whole = |meetings: &[Meeting]| meetings.iter().all(|m| matches!(m, Meeting::Lands(_)));
     let mut meetings = toward(first)?;
-    let one_sided = if unmet(&meetings) {
+    let mut turned = None;
+    if unmet(&meetings) {
         meetings = toward(-first)?;
         if unmet(&meetings) {
             return Err(ProfileError::Extent(target.unmet));
         }
-        true
-    } else {
-        target.backward && toward(-first).is_ok_and(|other| unmet(&other))
-    };
+        turned = Some(Turned::NoBody);
+    } else if target.turns_from_part && !whole(&meetings) {
+        if let Some(other) = toward(-first).ok().filter(|other| whole(other)) {
+            meetings = other;
+            turned = Some(Turned::PartMisses);
+        }
+    }
     let parts = meetings
         .into_iter()
         .map(|meeting| match meeting {
@@ -891,10 +944,7 @@ fn up_to_target<P>(
             Meeting::Partly | Meeting::Not => Err(ProfileError::Extent(target.misses)),
         })
         .collect::<Result<_, _>>()?;
-    Ok(Landed {
-        parts,
-        flip_idle: target.backward && one_sided,
-    })
+    Ok(Landed { parts, turned })
 }
 
 fn kernel_error(_: OperationError) -> ProfileError {
@@ -1434,6 +1484,7 @@ fn plane_reach(
         unmet: errors.never_meets,
         through_wall: false,
         backward: false,
+        turns_from_part: false,
     }))
 }
 

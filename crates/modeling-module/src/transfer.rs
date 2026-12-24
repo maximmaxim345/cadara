@@ -6,7 +6,7 @@
 //! and what a viewer derived from each model as bytes of their own.
 
 use crate::body::{Body, BodyId};
-use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
+use crate::built_model::{BuiltModel, Derived, HandleAnchor, NextSide, PlacedImage, ToolPreview};
 use crate::number::Number;
 use crate::occurrence::Occurrence;
 use crate::operation::sketch::{ResolvedFrame, Sketch};
@@ -84,6 +84,7 @@ impl Writer {
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
+            next_sides: model.next_sides.clone(),
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
@@ -308,6 +309,7 @@ impl Reader {
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
+            next_sides: model.next_sides,
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
             datum_frames: model.datum_frames,
@@ -338,6 +340,7 @@ struct Model {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    next_sides: Vec<NextSide>,
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,

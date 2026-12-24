@@ -762,12 +762,15 @@ Extrude flow B, tool first:
   the other way. Until a mode is picked, the mode follows the new sign like
   in Fusion, so a Flip into the body cuts and a Flip out of it adds.
   Picking Add or Subtract keeps the depth's direction.
-- Flip on To next looks for the body against the profile normal first, so a
-  sketch between two walls reaches either, and leaves Operation as it is.
-  Pressing To next again keeps it, and choosing another extent drops it.
-  When the profile meets the body on one side only, the extrude runs there
-  with and without Flip, and a flipped one says so in an info line, "The
-  profile meets no body the other way, so Flip changes nothing."
+- Flip on To next is pressed while the extrude runs against the profile
+  normal, also when it found the body there without a press. A press looks
+  the other way first, so a sketch between two walls reaches either, and
+  leaves Operation as it is. Pressing To next again keeps the side, and
+  choosing another extent drops it. When the other way has no body, or only
+  part of the profile meets it, a press leaves the extrude where it is and
+  an info line says so until the next change, "The profile meets no body the
+  other way, so Flip changes nothing." or "Part of the profile misses the
+  body the other way, so Flip changes nothing."
 - To face ends on the plane of a flat End face or of a datum plane picked
   into the End face field, and on the face itself when it is curved. A
   flat End face's plane and a datum's plane are unbounded, so the profile
@@ -805,15 +808,34 @@ Extrude flow B, tool first:
   Clearing the End face picks All, so a face picked after that, the same
   one too, ends on its plane. To next ends each part of the profile where
   it first meets the body, on flat and curved faces alike, for sketch
-  regions and picked faces. To next and a curved To face run along the
-  profile normal when the profile meets the body or End face that way, and
-  the other way only when it meets nothing there, so a pillar sketched on
-  a block's top runs up to a plate above rather than down through the
-  block. A flipped To next takes the two ways in the other order. A
-  profile that misses part of a curved End face or of the body on that
-  side fails with "Part of the profile misses the end face. Pick a face
-  the whole profile meets, or pick Distance." or "Part of the profile
-  misses the body. Move the profile over the body, or pick Distance."
+  regions and picked faces. A new To next and a curved To face run along
+  the profile normal when the profile meets the body or End face that way,
+  and the other way only when it meets nothing there, so a pillar sketched
+  on a block's top runs up to a plate above rather than down through the
+  block. A To next also runs the other way when only part of the profile
+  meets the body along the normal and all of it does the other way. A
+  curved To face that part of the profile misses fails with "Part of the
+  profile misses the end face. Pick a face the whole profile meets, or pick
+  Distance." and a To next that neither way takes the whole profile with
+  "Part of the profile misses the body. Move the profile over the body, or
+  pick Distance.", which Flip can't help.
+- Accept of a new or edited To next stores the side the preview shows, once
+  the build of the preview is there, which an Accept pressed before waits
+  for. The step then looks there first, so a wall that grows or shrinks on
+  the other side later doesn't move it. When its own wall is gone, or part
+  of the profile no longer meets it while all of it meets the body the other
+  way, the step runs the other way and warns, "The profile meets no body on
+  the side this was made for, so it now cuts on the other side." or "Part of
+  the profile misses the body on the side this was made for, so it now cuts
+  on the other side." ("runs to" for Add and New body). Looks right or
+  Accept stores the new side. Several faces that run different ways store no
+  side, and their warning has no Looks right.
+- A To next saved before this keeps the rule of a new one on every build, so
+  a wall that grows into the way along the normal still takes it, without a
+  warning. It stores its side once its dialog is accepted, also unchanged.
+- A new step that runs along the normal is stored like those older ones.
+  It stays on its wall while that is there, and turns without a warning
+  when the wall is gone.
 - A Subtract To next whose profile starts outside the body, beside it or
   in one of its cavities, cuts through the first stretch of material it
   meets and ends where the profile leaves the body again, on flat and

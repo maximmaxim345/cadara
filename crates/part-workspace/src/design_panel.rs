@@ -823,7 +823,7 @@ impl PartWorkspace {
                 });
             let warning = step_warnings
                 .iter()
-                .find(|w| w.step == step.id && !stale && !Self::hides_warning(cx, &w.message))
+                .find(|w| w.step == step.id && !stale && !self.hides_warning(cx, w))
                 .map(|w| w.message.clone());
             rows.push((
                 self.step_row(

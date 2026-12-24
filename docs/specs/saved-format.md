@@ -567,7 +567,10 @@ promise covers more than the bytes:
   nothing and have no flag.
 - To next: `ExtrudeExtent::UpToNext` looks for the body along the profile
   normal first, as every To next saved before Flip took it does, and
-  `UpToNextBackward` against it (modeling version 5).
+  `UpToNextBackward` against it (modeling version 5). Both look the other
+  way when the profile meets nothing there, or only partly while all of it
+  meets the body the other way. Accept writes the variant of the side the
+  extrude landed on, and no build or load changes a saved one.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,

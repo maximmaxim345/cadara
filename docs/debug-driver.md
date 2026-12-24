@@ -114,7 +114,8 @@ those lines drawn):
   While a step dialog is open it logs what blocks its Accept
   (`debug dump accept: blocked=Some("Pick the face or plane to extrude up
   to.")`, `Some("")` for a number field whose text it does not take,
-  `None` when Accept works).
+  `None` when Accept works), and for an Extrude how its Flip shows (`debug
+  dump flip: pressed`, `off` or `greyed`).
 - `wait [S]`: wait until no build runs, the view draws its mesh, the
   camera stands still and a ray traced view stopped refining, at most S
   seconds (10 without S), then log how long

@@ -10,7 +10,7 @@ use crate::suggestions::Preset;
 use modeling_module::operation::{
     extrude::RegionSelection, hole::Hole, sketch::SketchPlane, ModelingOperation, Operation,
 };
-use modeling_module::persistent_data::{ModelingTransaction, Step};
+use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{Draft, SessionChange};
 pub use modeling_module::tool::sizes::{default_depth, default_radius, round_nice, DEFAULT_RADIUS};
 use modeling_module::tool::{StepDialog, StepTool};
@@ -330,7 +330,49 @@ impl PartWorkspace {
         }
     }
 
-    /// Commits the draft as one change batch and closes its dialog.
+    /// The side the drafted To next extrude landed on, `None` while the build of the draft runs
+    /// and for any other draft.
+    pub(crate) fn landed_side(&self, cx: &ViewCx<'_>) -> Option<NextSide> {
+        let step = Self::draft(cx)?.item.id;
+        self.cache
+            .landed(cx.view, cx.data, Self::placed(cx))?
+            .model()
+            .next_side(step)
+    }
+
+    /// Whether the part as the session shows it still builds.
+    fn awaits_build(&self, cx: &ViewCx<'_>) -> bool {
+        let landed = self.cache.landed(cx.view, cx.data, Self::placed(cx));
+        landed.is_none() && self.cache.building(cx.data)
+    }
+
+    /// Accepts the draft whose Accept waited for its build once that landed, unless the draft
+    /// changed meanwhile.
+    pub(crate) fn accept_landed(&mut self, cx: &mut Cx<'_>) {
+        if self.accept_on_land.is_none() || self.awaits_build(&cx.read()) {
+            return;
+        }
+        let waited = self.accept_on_land.take();
+        if Self::draft(&cx.read()).map(|d| &d.item.operation) == waited.as_ref() {
+            self.accept_draft(cx);
+        }
+    }
+
+    /// The info line of the drafted `step` when the last Flip left it on its side.
+    pub(crate) fn flip_note(&self, cx: &ViewCx<'_>, step: &Step) -> Option<&'static str> {
+        Self::drafting(cx, step.id)
+            .then(|| Self::tool(cx).flip_note(&self.dialog, self.landed_side(cx)))
+            .flatten()
+    }
+
+    /// Whether the dialog of the draft leaves `warning` out, as it says or shows it another way.
+    pub(crate) fn hides_warning(&self, cx: &ViewCx<'_>, warning: &StepWarning) -> bool {
+        Self::prompts_offset(cx, &warning.message)
+            || Self::tool(cx).chooses_side(warning, &self.dialog)
+    }
+
+    /// Commits the draft as one change batch and closes its dialog. A To next extrude waits for
+    /// its build, which says the side to store.
     pub(crate) fn accept_draft(&mut self, cx: &mut Cx<'_>) {
         if !self.finish_dimension_edit(cx) {
             return;
@@ -348,13 +390,21 @@ impl PartWorkspace {
         {
             return;
         }
+        // The build of a To next extrude says the side to store with it.
+        if matches!(&draft.item.operation, ModelingOperation::Extrude(e) if e.extent.ends_on_next())
+            && self.awaits_build(&cx.read())
+        {
+            self.accept_on_land = Some(draft.item.operation);
+            return;
+        }
+        let landed = self.landed_side(&cx.read());
         self.release_fields(&cx.read());
         Self::end_preview_hold(cx);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         // Opened again, the step keeps its pick and the warning about it.
         self.only_region = None;
         let picked_image = Self::picked_image_file(&cx.read());
-        let writes = Self::tool(&cx.read()).accept();
+        let writes = Self::tool(&cx.read()).accept_landed(landed);
         Self::commit(cx, |data, cb| {
             if let Some(bytes) = picked_image {
                 cb.add_attachment(bytes);
