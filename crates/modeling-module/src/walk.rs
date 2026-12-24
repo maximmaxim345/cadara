@@ -25,6 +25,7 @@ mod cache;
 mod coil;
 mod combine;
 mod crossing;
+mod datum;
 mod draft;
 mod drill;
 mod edge_feature;
@@ -47,7 +48,7 @@ mod sketch;
 mod sweep;
 
 pub use cache::{WalkCache, Walking};
-pub use references::{axis_line, face_frame};
+pub use references::{axis_line, face_frame, point_at};
 pub use sketch::{project_edge, project_vertex};
 
 impl PersistentData {
@@ -367,6 +368,8 @@ struct WalkState<'a> {
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
+    /// What [`BuiltModel::datum_reach`] holds, for the steps walked so far.
+    datum_reach: HashMap<Uuid, Vec<Point3<f64>>>,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
@@ -406,6 +409,7 @@ impl<'a> WalkState<'a> {
             next_sides: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
+            datum_reach: HashMap::new(),
             images: Vec::new(),
             snapshots: Vec::new(),
             suppressed: steps
@@ -542,6 +546,7 @@ impl<'a> WalkState<'a> {
                     .iter()
                     .map(|(id, frame)| (*id, frame.clone())),
             ),
+            datum_reach: by_step(self.datum_reach),
             images: self.images,
             bodies,
             unpreviewed_bodies,

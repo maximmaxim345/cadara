@@ -219,7 +219,8 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
-of a Revolve, Pattern, Coil or Angle datum), `centers`, `references`, `plane` (the Plane field of a Datum,
+of a Revolve, Pattern, Coil or Angle datum, the Line of an Edge + point
+one), `points`, `point` and `cylinder` (of the Datum types of those names), `centers`, `references`, `plane` (the Plane field of a Datum,
 Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
 `tools` and `curve` (a rib's Curve).
@@ -606,11 +607,15 @@ with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip an
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
-`msg dtype:<offset|angle|midway>` sets the Datum type (and picks into its
+`msg dtype:<offset|angle|midway|points|edgepoint|tangent>` sets the Datum type (and picks into its
 first empty field), `msg axis:<x|y|z>` and `msg flip` set an Angle datum's
 Axis, `msg value:angle=<deg>` its Angle, `msg field:secondplane` picks a
 Midway datum's Second plane and `msg plane2:<xy|yz|xz>` puts it on that
-origin plane.
+origin plane. `msg field:points`, `msg field:point` and
+`msg field:cylinder` pick into the fields of the other types, `msg flip`
+presses their Flip, and `dump` logs the points the dialog holds
+(`debug dump held points:`) and the one a click takes
+(`debug dump point under cursor:`).
 `msg ptype:<mirror|linear|circular>` sets the Pattern type,
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.

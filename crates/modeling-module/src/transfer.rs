@@ -88,6 +88,7 @@ impl Writer {
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
+            datum_reach: model.datum_reach.clone(),
             images: model.images.clone(),
             bodies: self.bodies(&model.bodies),
             unpreviewed_bodies: model
@@ -313,6 +314,7 @@ impl Reader {
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
             datum_frames: model.datum_frames,
+            datum_reach: model.datum_reach,
             images: model.images,
             bodies,
             unpreviewed_bodies,
@@ -344,6 +346,7 @@ struct Model {
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    datum_reach: Vec<(Uuid, Vec<nalgebra::Point3<f64>>)>,
     images: Vec<(Uuid, PlacedImage)>,
     bodies: Vec<WrittenBody>,
     unpreviewed_bodies: Option<Vec<WrittenBody>>,
@@ -404,6 +407,7 @@ impl Model {
             && self.sketch_frames == built.sketch_frames
             && self.sketches == built.sketches
             && self.datum_frames == built.datum_frames
+            && self.datum_reach == built.datum_reach
             && self.images == built.images
             && self.occurrences.len() == built.occurrences.len()
             && self

@@ -198,8 +198,10 @@ impl Number {
             },
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => &[Self::Offset],
-                DatumKind::Angle { .. } => &[Self::DatumAngle],
-                DatumKind::Midway { .. } => &[],
+                DatumKind::Angle { .. } | DatumKind::Tangent { .. } => &[Self::DatumAngle],
+                DatumKind::Midway { .. }
+                | DatumKind::Points { .. }
+                | DatumKind::LineAndPoint { .. } => &[],
             },
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
@@ -272,7 +274,9 @@ impl Number {
                 _ => None,
             },
             (Self::DatumAngle, ModelingOperation::Datum(d)) => match d.kind {
-                DatumKind::Angle { angle, .. } => Some(angle.to_degrees()),
+                DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } => {
+                    Some(angle.to_degrees())
+                }
                 _ => None,
             },
             (
@@ -345,7 +349,9 @@ impl Number {
             (Self::Twist, ModelingOperation::Sweep(s)) => s.twist = value.to_radians(),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
             (Self::DatumAngle, ModelingOperation::Datum(d)) => {
-                if let DatumKind::Angle { angle, .. } = &mut d.kind {
+                if let DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } =
+                    &mut d.kind
+                {
                     *angle = value.to_radians();
                 }
             }

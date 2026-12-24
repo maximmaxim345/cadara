@@ -14,6 +14,7 @@ pub mod loft;
 pub mod move_body;
 pub mod open_chain;
 pub mod pattern;
+pub mod point;
 pub mod reference_image;
 pub mod revolve;
 pub mod rib;

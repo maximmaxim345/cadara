@@ -1,13 +1,14 @@
 use super::{kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
+use crate::operation::point::PointRef;
 use crate::operation::sketch::{
     PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane, SketchRegion,
 };
 use crate::operation::sketch_pattern::PatternRegion;
 use crate::profile::{build_profile, Profile, RegionRef};
 use crate::snap::FaceNormal;
-use crate::step_error::{AxisError, PlaneError, ProfileError, WalkError};
+use crate::step_error::{AxisError, PlaneError, PointError, ProfileError, WalkError};
 use crate::topo::name::{FragmentStart, RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -55,6 +56,21 @@ impl WalkState<'_> {
             }
             _ => self.fail(step, wrap(error)),
         }
+    }
+
+    /// Resolves a [`PointRef`] against the model walked so far.
+    pub(super) fn resolve_point(&self, point: &PointRef) -> Result<Point3<f64>, PointError> {
+        point_at(point, &self.names, |sketch, point| {
+            let output = self
+                .sketch_outputs
+                .get(sketch)
+                .ok_or(PointError::MissingSketch)?;
+            let at = output
+                .sketch
+                .point_position(*point)
+                .ok_or(PointError::MissingPoint)?;
+            Ok(point3(&output.frame.lift(at)))
+        })
     }
 
     /// Resolves an [`Axis`] against the model walked so far.
@@ -149,6 +165,33 @@ fn reference_line(
             }
             let axis = face.revolution_axis().ok_or(AxisError::NoFaceAxis)?;
             Ok((point3(&axis.location()), upward(&axis.direction())))
+        }
+    }
+}
+
+/// Where the point `reference` names lies.
+///
+/// # Errors
+/// Returns [`PointError`] when the referenced geometry is gone or has no such point.
+pub fn point_at(
+    reference: &PointRef,
+    names: &NameRegistry,
+    sketch_point: impl Fn(&Uuid, &Uuid) -> Result<Point3<f64>, PointError>,
+) -> Result<Point3<f64>, PointError> {
+    match reference {
+        PointRef::Vertex(reference) => names
+            .resolve_single(reference)
+            .and_then(Shape::as_vertex)
+            .map(|vertex| point3(&vertex.point()))
+            .ok_or(PointError::MissingVertex),
+        PointRef::SketchPoint { sketch, point } => sketch_point(sketch, point),
+        PointRef::CircleCenter(reference) => {
+            let edge = names
+                .resolve_single(reference)
+                .and_then(Shape::as_edge)
+                .ok_or(PointError::MissingCircle)?;
+            let axis = edge.circle_axis().ok_or(PointError::NotCircular)?;
+            Ok(point3(&axis.location()))
         }
     }
 }

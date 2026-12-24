@@ -613,6 +613,50 @@ pub(super) fn point_segment_distance_3d(p: Vec3, a: Vec3, b: Vec3) -> f32 {
     p.distance(a + ab * along)
 }
 
+/// Whether neither the model nor `clip` hides the world point `at`.
+pub(super) fn point_visible(
+    mesh: &RichMesh,
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    at: Vec3,
+    clip: Clip,
+) -> bool {
+    let Some(px) = super::sketch_picks::to_screen(camera, bounds, at) else {
+        return false;
+    };
+    if !clip.keeps(at) {
+        return false;
+    }
+    let origin = screen_ray(camera, iced::Point::new(px.x, px.y), bounds).origin;
+    let distance = (at - origin).length();
+    if distance < 1e-6 {
+        return true;
+    }
+    let ray = Ray {
+        origin,
+        dir: (at - origin) / distance,
+    };
+    // Faces meeting at the point hide nothing.
+    let limit = distance - (distance * 1e-3).max(MESH_SLACK);
+    let boxes = BoxRay::new(mesh, &ray);
+    let mut visible = true;
+    mesh.pick_index().visit_triangles(
+        |min, max| boxes.enter(min, max, limit),
+        |_, start| {
+            let [a, b, c] = corners(mesh, start);
+            let hides = ray_triangle(&ray, a, b, c)
+                .is_some_and(|t| t < limit && clip.keeps(ray.origin + ray.dir * t));
+            if hides {
+                visible = false;
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        },
+    );
+    visible
+}
+
+/// Distance from a point to a segment plus the normalized position along it.
 /// Distance from a point to a segment plus the normalized position along it.
 #[must_use]
 pub fn point_segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> (f32, f32) {

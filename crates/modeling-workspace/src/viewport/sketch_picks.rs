@@ -16,7 +16,7 @@ pub(super) const CURVE_PICK_PX: f32 = 12.0;
 /// Cursor-to-curve pick radius in plain selection, small so faces right behind a curve stay clickable.
 pub(super) const PLAIN_CURVE_PICK_PX: f32 = 5.0;
 /// Cursor-to-point pick radius in logical pixels.
-const POINT_PICK_PX: f32 = 10.0;
+pub(super) const POINT_PICK_PX: f32 = 10.0;
 
 /// A sketch step drawn in the 3D view, with its resolved frame.
 #[derive(Debug, Clone)]
@@ -283,18 +283,31 @@ pub fn point_hit(
     cursor: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<(Uuid, Uuid)> {
+    point_hit_within(sketches, camera, cursor, bounds, POINT_PICK_PX)
+        .map(|(_, sketch, point, _)| (sketch, point))
+}
+
+/// The sketch point nearest to the cursor within `radius` logical pixels, with its distance on screen and where it lies.
+pub(super) fn point_hit_within(
+    sketches: &[VisibleSketch],
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+    radius: f32,
+) -> Option<(f32, Uuid, Uuid, glam::Vec3)> {
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
-    let mut best: Option<(f32, (Uuid, Uuid))> = None;
+    let mut best: Option<(f32, Uuid, Uuid, glam::Vec3)> = None;
     for visible in sketches {
         for (id, point) in &visible.sketch.points {
-            let Some(screen) = to_screen(camera, bounds, world(&visible.frame, point.pos)) else {
+            let at = world(&visible.frame, point.pos);
+            let Some(screen) = to_screen(camera, bounds, at) else {
                 continue;
             };
             let distance = (screen - cursor).length();
-            if distance <= POINT_PICK_PX && best.is_none_or(|(d, _)| distance < d) {
-                best = Some((distance, (visible.step_id, *id)));
+            if distance <= radius && best.is_none_or(|(d, ..)| distance < d) {
+                best = Some((distance, visible.step_id, *id, at));
             }
         }
     }
-    best.map(|(_, hit)| hit)
+    best
 }

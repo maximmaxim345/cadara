@@ -4,15 +4,16 @@ use crate::operation::draft::DraftFaces;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::open_chain::OpenChain;
 use crate::operation::pattern::{Axis, AxisRef};
+use crate::operation::point::PointRef;
 use crate::operation::sketch::{
     PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane,
 };
 use crate::operation::sweep::CurveChain;
 use crate::profile::ProfileRegion;
-use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
+use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{GeometryKey, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
-use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
+use crate::walk::{axis_line, face_frame, point_at, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Shape, Vertex};
@@ -41,6 +42,9 @@ pub struct BuiltModel {
     pub sketches: Vec<(Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Points on the datum planes made through some or along a cylinder, which a view draws them
+    /// out to.
+    pub datum_reach: Vec<(Uuid, Vec<Point3<f64>>)>,
     /// Every walked reference image step, in step order.
     pub images: Vec<(Uuid, PlacedImage)>,
     /// The connected solids of the own body with their identities, oldest
@@ -396,6 +400,42 @@ impl BuiltModel {
             flip: turned,
             ..picked
         }
+    }
+
+    /// Where `point` lies in this model, `None` when it doesn't resolve.
+    #[must_use]
+    pub fn point_at(&self, point: &PointRef) -> Option<Point3<f64>> {
+        point_at(point, &self.names, |sketch, point| {
+            let of = |id: &Uuid| id == sketch;
+            let (_, frame) = self
+                .sketch_frames
+                .iter()
+                .find(|(id, _)| of(id))
+                .ok_or(PointError::MissingSketch)?;
+            let (_, sketch) = self
+                .sketches
+                .iter()
+                .find(|(id, _)| of(id))
+                .ok_or(PointError::MissingSketch)?;
+            let at = sketch
+                .point_position(*point)
+                .ok_or(PointError::MissingPoint)?;
+            let at = frame.lift(at);
+            Ok(Point3::new(at.x(), at.y(), at.z()))
+        })
+        .ok()
+    }
+
+    /// `point` with the faces around its corner now, which find it again once its name is gone.
+    #[must_use]
+    pub fn with_neighbors(&self, point: &PointRef) -> PointRef {
+        let PointRef::Vertex(reference) = point else {
+            return point.clone();
+        };
+        self.names
+            .resolve_single(reference)
+            .and_then(|vertex| self.names.reference(vertex, &self.shape))
+            .map_or_else(|| point.clone(), |found| PointRef::Vertex(Box::new(found)))
     }
 
     /// How far the picked regions of a coil's profile reach along its axis, `None` before both are picked.

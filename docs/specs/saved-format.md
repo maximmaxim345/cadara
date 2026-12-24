@@ -148,6 +148,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 10 of the Part module: the Draft step (`draft.md`).
   - 11 of the Part module: the Taper angle of an Extrude (`sketch.md`
     section 7).
+  - 12 of the Part module: Datum planes through three points, through a
+    line and a point and along a cylinder.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -630,7 +632,9 @@ message:
   (`settled-angle`), a tilted side with a fillet after it (`draft`), a
   profile with a hole tapered by a parameter and a tapered face on top
   (`taper`), sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`), four assemblies whose
+  a parameter, a circle and a slot (`sketch-offset`), bodies on datum
+  planes through three points, an edge and a point and along a cylinder
+  after the plate under them grew (`datum-planes`), four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), and ribs along a line, along two joined

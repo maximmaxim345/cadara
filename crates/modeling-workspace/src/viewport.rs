@@ -24,6 +24,7 @@ pub mod pick_list;
 pub mod picking;
 pub mod plane_pick;
 pub mod point_drag;
+pub mod point_pick;
 pub mod reference_images;
 mod rendering;
 pub use overlay_layer::{dimension_lines, AXIS_COLORS};

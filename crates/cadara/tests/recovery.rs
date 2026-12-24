@@ -1,4 +1,3 @@
-use assembly_module::AssemblyModule;
 use cadara_lib::workspaces::kinds;
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;

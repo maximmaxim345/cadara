@@ -187,7 +187,7 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 ## Axis fields
 
 - The Axis field of Revolve, Pattern (Direction for a linear one) and an
-  Angle Datum takes a sketch line (construction lines too), a straight or
+  Angle Datum, and the Line of an Edge + point one, takes a sketch line (construction lines too), a straight or
   circular edge, a face (a flat face's normal through its center, a
   cylinder's or cone's axis), a datum plane's normal or an origin axis,
   which show in the view while it picks and sit as X, Y and Z buttons
@@ -208,11 +208,29 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   way its axis ran as well. Any other face, also another piece of the same
   split face, starts with Flip off.
 
+## Point fields
+
+- The Points and Point fields of a Datum (`PickMode::ExactPoints`) take
+  corners of the part, points of its shown sketches and the centers of
+  round edges and sketch circles.
+- While one picks, the points of the face under the cursor show as rings,
+  the one a click takes fills and names itself ("Corner of Extrude 1",
+  "Circle center of Hole 1", "Point of Sketch 1"), and the points the open
+  dialog holds stay filled.
+- The nearest point within the zone of a sketch point pick wins, a sketch
+  point over a corner at the same place. Away from every point a click on
+  a round edge takes its center, so a hole needs no aim at empty space.
+  Points the model hides never pick.
+- A click on nothing picks nothing and drops nothing.
+- A selected round edge or sketch circle stands for its center when the
+  tool opens.
+
 ## Fields that take one pick
 
 - The End face field of a To face Extrude or Hole takes flat and curved
   faces and shown datum planes.
-- The End face field of a To face Extrude or Hole and the Body field of Move
+- The End face field of a To face Extrude or Hole and the Body field of
+  Move and the Point and Cylinder fields of a Datum
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking
   hides shows again.

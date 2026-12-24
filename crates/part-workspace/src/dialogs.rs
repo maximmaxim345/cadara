@@ -29,6 +29,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::tool::datum::{self, DatumInput};
 use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
 use modeling_module::topo::name::TopoName;
@@ -652,17 +653,48 @@ impl PartWorkspace {
                         kind("Midway", DatumType::Midway),
                     ],
                 ));
-                panel = panel.push(self.plane_field(cx, &step.operation));
-                match current {
-                    DatumType::Offset => {}
-                    DatumType::Angle => panel = panel.push(self.axis_field(cx, &step.operation)),
-                    DatumType::Midway => {
-                        panel = panel.push(icara::short_end(
+                panel = panel.push(row![
+                    kind("3 points", DatumType::Points),
+                    kind("Edge + point", DatumType::EdgeAndPoint),
+                    kind("Tangent", DatumType::Tangent),
+                ]);
+                let field = |field| self.pick_field(cx, field, &step.operation);
+                let flip = |flipped| {
+                    icara::segment_button(
+                        "Flip",
+                        flipped,
+                        Some(Message::Draft(DraftMessage::FlipDatum)),
+                    )
+                };
+                panel = match &datum.kind {
+                    DatumKind::Offset => panel
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(self.number_fields(cx, &step.operation)),
+                    DatumKind::Angle { .. } => panel
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(self.axis_field(cx, &step.operation))
+                        .push(self.number_fields(cx, &step.operation)),
+                    DatumKind::Midway { .. } => panel
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(icara::short_end(
                             self.second_plane_field(cx, &step.operation),
-                        ));
-                    }
-                }
-                panel = panel.push(self.number_fields(cx, &step.operation));
+                        )),
+                    // The third pick may set the flip, so it never reads as pressed.
+                    DatumKind::Points { .. } => panel
+                        .push(icara::short_end(field(PickField::Points)))
+                        .push(flip(false)),
+                    DatumKind::LineAndPoint { .. } => panel
+                        .push(self.axis_field(cx, &step.operation))
+                        .push(icara::short_end(field(PickField::Point))),
+                    DatumKind::Tangent { flip: flipped, .. } => panel
+                        .push(field(PickField::Cylinder))
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(
+                            row![self.number_fields(cx, &step.operation), flip(*flipped)]
+                                .spacing(8)
+                                .align_y(iced::alignment::Vertical::Center),
+                        ),
+                };
             }
             ModelingOperation::Extrude(extrude) => {
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
@@ -816,6 +848,8 @@ impl PartWorkspace {
     ) -> iced::Element<'a, Message> {
         use modeling_module::operation::pattern::{AxisRef, WorldAxis};
         let axis = crate::selection::axis_of(operation);
+        let through_line_and_point = matches!(operation, ModelingOperation::Datum(datum)
+            if matches!(datum.kind, DatumKind::LineAndPoint { .. }));
         let origin = |label, world| {
             icara::segment_button(
                 label,
@@ -835,7 +869,8 @@ impl PartWorkspace {
                     ],
                     icara::segment_button(
                         "Flip",
-                        axis.is_some_and(|axis| axis.flip),
+                        // The point beside a line may set the flip, so it never reads as pressed.
+                        axis.is_some_and(|axis| axis.flip) && !through_line_and_point,
                         axis.is_some()
                             .then_some(Message::Draft(DraftMessage::FlipAxis)),
                     ),
@@ -1104,11 +1139,13 @@ impl PartWorkspace {
                 Some(PickField::Profiles)
             }
             ModelingOperation::Rib(r) if r.curve.is_empty() => Some(PickField::Curve),
-            ModelingOperation::Datum(d) => match d.kind {
-                DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
-                DatumKind::Midway { second: None } => Some(PickField::SecondPlane),
-                _ => None,
-            },
+            ModelingOperation::Datum(d) => datum::missing(d).map(|input| match input {
+                DatumInput::Axis => PickField::Axis,
+                DatumInput::SecondPlane => PickField::SecondPlane,
+                DatumInput::Points => PickField::Points,
+                DatumInput::Point => PickField::Point,
+                DatumInput::Cylinder => PickField::Cylinder,
+            }),
             _ => None,
         }
     }

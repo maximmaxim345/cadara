@@ -386,6 +386,7 @@ baselines!(
     "Drybox-1",
     "Drybox",
     "coil",
+    "datum-planes",
     "door-on-two-hinges",
     "draft",
     "example-desk-lamp",
