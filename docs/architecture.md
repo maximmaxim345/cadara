@@ -448,11 +448,14 @@ the file format.
   `Replay` of the whole log, replay snapshots, and the undo state of the
   current session.
 - `LogEntry` (`oplog.rs`) carries a Lamport key, a wall clock for display
-  only, an optional `scope` (the data whose undo history holds it) and a
+  only, an optional `scope` (the data whose undo history holds it), from
+  format version 2 the keys its writer had seen (`seen`), and a
   `LogPayload`: `Changes`, `UserState`, `Undo`, `Redo`, `NewSession`,
   `Checkpoint`, `MergeBranch`. A `Change` creates, moves or deletes
   documents, folders and data, or carries a module `Transaction` or
-  `UserTransaction` as type erased args.
+  `UserTransaction` as type erased args, creates data at a fixed id on
+  first use (`EnsureData`, ids from `fixed.rs`), settles a review item
+  (`Resolve`) or copies a document (`DuplicateDocument`).
 - `ProjectView` is the replayed state. `Replay::full` sorts the log by key,
   resolves which entries undo and redo cancel per session (`resolve.rs`,
   `compute_active_keys` in `replay.rs`), filters by branch, and applies
@@ -460,7 +463,14 @@ the file format.
   newest replay snapshot (`snapshots.rs`) whose entries it applies alike.
   `Replay::extend` replays only appended entries when `Replay::continues`
   says they cannot change what was replayed, which excludes Undo and Redo
-  (section 2).
+  (section 2). A log with any entry carrying `seen` replays by the rules
+  of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`):
+  `rules.rs` reads each branch's history from what the entries name, the
+  imports it routes and the entries in effect.
+- `graph.rs` reads what the entries name: the heads of a log, what a list
+  of keys reaches and the root it records. `branches.rs` is the module of
+  the project wide branch list, and `hooks.rs` holds the optional module
+  hooks replay reads, such as the remap of references in a copy.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -482,8 +492,20 @@ the file format.
   a module with references (every Assembly edit), from the newest snapshot
   of a line of its own. That line is never shared with views, since the
   light registry keeps the module ids a snapshot's fingerprint checks. It
-  is built whole and not cached, and nothing in the app calls it yet
-  (section 5).
+  is built whole and not cached. The History timeline of the shell builds
+  it when History opens and again when the log grew (section 3.9).
+- `Project::read_only_at` (`read_only.rs`) copies the project right after
+  one entry, a full `LogKey`: the entries up to it in key order, with
+  `UserStateAt::Present` the per user state entries after it, and no
+  session or shared data, so no open draft. The copy has a project id of
+  its own, so nothing planned on one applies to the other, and
+  `carry_view_state` hands what one copy kept for the user to the next,
+  without its session data, where a draft opened in History would live. It
+  replays from a snapshot line kept for copies (`Snapshots::browsing`, by
+  `Upto::Key` in `replay.rs`), so stepping replays the entries between two
+  points and never drops the snapshots the project's own views start from.
+  `ChangeBuilder::writes_log` tells changes that only touch session and
+  shared data from those that write the log.
 - `ChangeBuilder` records changes against a view and is applied with
   `apply_changes` (project scope), `apply_changes_in` (one data's undo
   history) or `apply_user_state` (no undo, `UserState` payload).
@@ -502,9 +524,9 @@ the file format.
   args through a thread local raw pointer set by `saved::with_registry`
   (`MODULE_REGISTRY`, `module_data.rs`).
 - Collaboration scaffolding: `merge.rs` (`merge_remote`, a set union of two
-  logs by key, no transport, no caller in the app), `merge_branch` and
-  `switch_branch` (no caller outside `project`). `fork_replica` is reached,
-  through `Project::as_new_project`, which `crates/cadara/src/example.rs`
+  logs by key, no transport, called only to join a log another window
+  saved), `merge_branch`, `switch_branch` and `resume_branch` (no caller
+  outside `project`). `fork_replica` is reached, through `Project::as_new_project`, which `crates/cadara/src/example.rs`
   calls for the example project. The format carries branches
   (`NewSession` holds a `BranchId`, `Replay` filters by branch).
   `resolve.rs` is real and runs on every replay and undo. `replica.rs` is
@@ -825,7 +847,10 @@ assembly through `ProjectInputs::outer_parameters`, and its entry keeps
 the names and values it read (`OuterRead`, `src/inputs.rs`), so changing
 an assembly parameter rebuilds only the inline parts that read it. Besides the build of each data used last, the eight older
 builds used most recently across the whole cache stay, so undo finds them
-(`OLDER`, `drop_oldest`). The shown model a view got stays the answer
+(`OLDER`, `drop_oldest`). The build the project itself used last stays
+too when read only copies of it (`ProjectView::is_read_only_copy`) used
+later ones, and stands in for the project's next build (`last_used`), so
+browsing History never leaves an earlier model in the present. The shown model a view got stays the answer
 for that view while the kept and running builds stay as they were
 (`answers`, `generation`), so the places of one frame that ask for it,
 each row of the Parts panel among them, check the kept builds once. The
@@ -869,6 +894,8 @@ started, or was given up, builds and triangulates on the page this way.
 `src/background.rs` runs builds through a `Background` (native
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).
+A stopped build of a read only copy fails instead of leaving a step out,
+which would leave it out of the project's builds too.
 Natively a panicking build is caught (`catch_unwind` in `background.rs`)
 and remembered as a failure that never reruns while its inputs hold. On
 wasm a panic aborts the instance: the worker's death is caught by
@@ -917,9 +944,7 @@ no state of its own, and counts in `pending`. The two chains share the
 front chain's camera, so the host's output must already be in the front
 chain's coordinates. The program
 `unwrap`s the pipeline result on every event and frame
-(`ViewportProgram::update`, `ShaderPrimitive::primitive`). Several crate
-docs are still placeholders ("TODO: I have no idea yet about how extensions
-should function", `src/lib.rs`).
+(`ViewportProgram::update`, `ShaderPrimitive::primitive`).
 
 **`modeling-workspace`** is the one viewport plugin, used by both Part and
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
@@ -1075,8 +1100,20 @@ ladder, enter and leave, a word when the side panels went off screen
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout
 of the floating panels, and a request list for the shell (`Request`:
-open a tab, show a file error, render thumbnails, a notice). Spec:
-`docs/specs/document-kinds.md` section 4.
+open a tab, show a file error, render thumbnails, a notice). With
+`Context::read_only` (a tab in History) `commit` applies only session and
+shared data and turns anything else, and `step_history`, into the notice
+`READ_ONLY`, while `commit_user_state` writes into the copy the tab shows.
+`Workspace::reads_only` names the messages that only read the data
+(Measure, Section, Export, selecting, menus): `WorkspaceState::update`
+(`crates/workspace-kit/src/kinds.rs`) refuses every other message with
+the notice (`Context::refuses`), the
+row menus grey their other entries (`ViewContext::guard_menu`), the
+toolbar, the gallery and the title menu grey them and the shortcuts show
+the notice. `Context::export_stamp` carries the shown point's date and
+time into the name of an exported file, and
+`Workspace::change_name` names one entry's changes as Undo does, for the
+timeline. Spec: `docs/specs/document-kinds.md` section 4.
 
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
@@ -1180,15 +1217,50 @@ through the parts (`overlay_layer/ghosts.rs`).
   `crates/workspace-kit/src/value_box.rs` places a value box beside the tip
   of its handle, for both workspaces. Spec:
   `docs/specs/ux-core.md` section 5.
+- **History.** `crates/cadara/src/history_mode.rs` puts a tab into History
+  (`docs/specs/history.md`): `Tab::history` holds a `HistoryMode` with a
+  copy of the project at the selected point (`Project::read_only_at`), a
+  fresh `WorkspaceState` marked read only and a fresh `Viewport` drawing the
+  copy, while the tab's own workspace and viewport wait in
+  `HistoryMode::present` with their draft, selection and camera untouched,
+  and swap back on `Back to present`, Esc, closing the tab or the window.
+  `with_workspace` and `tab_workspace` lend the copy, so the workspace never
+  sees the project, autosave and the recovery file never see the copy, and
+  the copy is dropped with History. Stepping makes a new copy from the
+  project and keeps the workspace and viewport. `Workspace::point_changed`
+  then hides in the copy's empty session what the user state says is hidden.
+  The model cache is shared, but each copy has a project id of its own, so
+  taking up a point builds it from the walk cache. `poll_history` (after the
+  workspace's refresh) takes the camera of the tab's own viewport over once
+  the new one exists, keeps automatic framing off, notes the point on screen
+  and adds the marks of changes made in other tabs. The point on screen is
+  the one whose copy the drawn model was built from
+  (`ModelCache::built_from`), the selected one or one passed on the way.
+  The selected one landed once the viewport drew its copy
+  (`ViewportState::computed_version`) with its own model and not a
+  stand-in, and did not build when nothing builds it any more and it has
+  no model (`ModelCache::shown_landed`). `leave_tab` (`tabs.rs`) saves the camera of the waiting workspace
+  too, and `HistoryMode::panels` keeps the side panels of a tab in History
+  apart from the shell's `panels_shown`. `history_mode/timeline.rs` draws
+  the line on a canvas, `history_mode/local_time.rs` makes the local date
+  labels. `Page::history` gives the timeline the suggestion bar's place in
+  the layout, so framing counts it as covered.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
   browser IndexedDB, memory) and `layout.rs` (the projects root and the
   paths inside it). `project_io.rs` polls autosave for every open project
   and `ui/library.rs` of `workspace-kit` lists the Projects page and keeps
   `.library/state.json`, read field by field with an unreadable file kept
-  (`open_state`).
+  (`open_state`). `ui/install_user.rs` keeps the one user of the install in
+  `.library/user.json`: `install_user` reads it or stores a new one, and
+  `CurrentUser` tries again until that worked and is set on every project
+  the shell opens (`write_as`), so its sessions record it and its views
+  show its user state. While the user is not stored, the projects hold user
+  state back from their logs (`Project::hold_user_state`, `private.rs` of
+  `project`) and only the views show it.
 - **Stores.** Every file of the projects root goes through one
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
+  write of a file only while none is there (`create_file`), the
   guarded write of a log with its base `Revision` and backup (`take_changed`
   reports refusals), lists, folders, moves, deletes and the Trash, blobs for
   attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
@@ -1221,6 +1293,10 @@ through the parts (`overlay_layer/ghosts.rs`).
     it landed or failed, retries a failed write itself and reports the
     failure and the recovery through `poll_writes`. Nothing in the app
     awaits a write.
+  - `create_file` stores a file only while none is there, or one with the
+    bytes the caller names as unusable, which it keeps first. Of several
+    writers one stores and all get its bytes. A store whose writes land
+    later answers `None` until it knows, and the caller asks again.
   - `create_dir` fails with `AlreadyExists` when the path exists, which two
     instances on one root use as a claim.
   - `take_changed` and `take_blobs` report to the caller that wrote: per
@@ -1466,7 +1542,8 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Replay snapshots** (`Project::snapshots`,
   `crates/project/src/snapshots.rs`), in memory only: the state replays
   reached at points of the log, per branch and viewer, for at most `LINES`
-  of them. A view at any position, the tip after an Undo included, replays
+  of them, and as many lines again for the read only copies of History
+  (`browsing`), first copied from the project's own line. A view at any position, the tip after an Undo included, replays
   from the newest snapshot whose entries it applies alike, by a hash of
   their keys, so it equals a replay from the start. A view drops the
   snapshots below it that it cannot start from. Kept: positions on a grid
@@ -1474,7 +1551,7 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   doubling with the distance, at most `KEPT`. Snapshots share each data
   that is alike behind an `Arc`, so one holds the data changed since the
   snapshot before it. Only their count is bounded, not their bytes: at
-  most 256 snapshots (`KEPT` times `LINES`) and the replay of the tip. An
+  most 512 snapshots (`KEPT` times `LINES`, twice) and the replay of the tip. An
   editing session alone keeps about 10 to 25 versions of the data it
   edits, and a synthetic project of 250 KB whose every entry changes all
   of it keeps up to 64 MB (debt 13).
@@ -1545,7 +1622,7 @@ shows. Nothing uses the crate yet. A DXF export of a view and drawings are to.
 of every module, documents, folders, attachment ids) in `project.log`,
 attachments in `.library/attachments/`, open drafts in `draft.recovery`
 (outside the compatibility promise), per user app settings in
-`.library/state.json` (outside it too). Per user document state (camera,
+`.library/state.json` and the user id of the install in `.library/user.json` (outside it too). Per user document state (camera,
 sections, shown steps, hidden parts) is `PersistentUserData`
 (`crates/modeling-module/src/persistent_user_data.rs`,
 `crates/assembly-module/src/user_data.rs`), saved through
@@ -1709,6 +1786,9 @@ what they use) depends on it, or when the overlay layer of the modeling
 view and the surface stage under it name each other (section 7.5). Tests live
 in each crate's `tests/` directory, and `ci/check-inline-tests.sh` fails on
 a test in `src/`. Both run in `cargo make verify` and in CI.
+`ci/check-web-clock.sh` runs clippy on the web build and refuses std's
+clock, which panics in the browser. It needs the wasm toolchain, so it is a
+task of its own (`cargo make check-web-clock`) and a step of the CI's wasm job.
 
 **Errors.** `thiserror` enums per operation with sentence messages
 (`format::DecodeError`, `saved::FromBytesError`, `ApplyError`,
@@ -2042,7 +2122,8 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 - `crates/modeling-module/tests/<kind>.rs`: the build, its errors, and its
   names after an edit and a rebuild.
 - `crates/cadara/tests/every_change.rs` fails until its log holds a line
-  using each new variant (`CADARA_RECORD=1` adds them).
+  using each new variant (`CADARA_RECORD=1` adds them, and numbers the
+  lines of two branches after a merge conflict, as the test's comment says).
 - A baseline project using the step in `crates/cadara/tests/data/baselines/`,
   listed in `crates/cadara/tests/baselines.rs`, with its replay record in
   `crates/replay-check/tests/data/replay/`, listed in

@@ -24,6 +24,9 @@ export in `attachments-and-step-import.md`.
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none.
+- In History an export writes the shown point's model, its file named
+  with the point's date and time after the document's name ("Bracket
+  2026-12-16 10-38.step"), at `Present` the name alone (`history.md`).
 - Both show only on the tab that made them, while errors of the project (a
   failed autosave) show on every page. A tab's error ends with its next
   notice or its closing, a failed autosave's once a write succeeds.

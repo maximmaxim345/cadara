@@ -16,21 +16,24 @@ impl App {
     /// notice keeps presses from what lies under it, its Stop takes its own either way.
     pub(crate) fn build_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
         let data = self.tab()?.data;
-        let progress = self.model_cache.progress(&self.project_view, data)?;
+        let view = self.shown_view();
+        let progress = self.model_cache.progress(view, data)?;
         let running = progress.since.elapsed();
         if running < SHOW_AFTER {
             return None;
         }
         let step = progress.step.and_then(|step| {
-            let name = step_name(&self.project_view, step)?;
+            let name = step_name(view, step)?;
             Some(if step.part == data {
                 name
             } else {
-                let part = workspace_kit::documents::source_name(&self.project_view, step.part);
+                let part = workspace_kit::documents::source_name(view, step.part);
                 format!("{name} in {part}")
             })
         });
-        let stops = if step.is_some() {
+        let stops = if self.shown_history().is_some() {
+            "Stop keeps the point on screen."
+        } else if step.is_some() {
             "Stop leaves this step out until it or a step before it changes."
         } else {
             "Stop shows the model from before this change."

@@ -309,7 +309,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Lists the open draft's name and undo and redo depth, and the sketch tool.
+    /// Lists the open draft's name and undo and redo depth, the sketch tool, and what is hidden.
     pub(crate) fn dump_draft(cx: &ViewCx<'_>, lines: &mut Vec<String>) {
         let session = Self::session(cx);
         lines.push(format!(
@@ -320,6 +320,21 @@ impl PartWorkspace {
                 .map(|d| (d.item.name.clone(), d.history.len(), d.redo.len())),
             session.active_tool,
             session.active_sketch,
+        ));
+        let shown = Self::steps(cx);
+        let hidden = session.hidden_steps(&shown);
+        let hidden: Vec<&str> = shown
+            .iter()
+            .filter(|step| hidden.contains(&step.id))
+            .map(|step| step.name.as_str())
+            .collect();
+        let parts: Vec<String> = session
+            .hidden_parts
+            .iter()
+            .map(|part| Self::part_title(cx, part))
+            .collect();
+        lines.push(format!(
+            "debug dump hidden: steps={hidden:?} parts={parts:?}"
         ));
     }
 
@@ -761,6 +776,7 @@ impl PartWorkspace {
         arg: &str,
     ) -> Option<iced::Task<Message>> {
         match name {
+            "addparam" | "image" if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
             "picklist" => {
                 cx.viewport
@@ -772,6 +788,9 @@ impl PartWorkspace {
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;
+                if cx.refuses(Self::reads(&message)) {
+                    return Some(iced::Task::none());
+                }
                 return Some(self.handle(cx, message));
             }
         }

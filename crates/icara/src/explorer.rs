@@ -1,11 +1,12 @@
 //! File explorer building blocks: tree rows, thumbnails, empty states.
 
+use crate::button::{self, button};
 use crate::icon::{icon, Icon};
 use crate::theme::{
     ACTIVE_FILL, DANGER, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, PANEL, RADIUS_SM,
     TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
 };
-use iced::widget::{button, column, container, image, row, space, stack, text};
+use iced::widget::{column, container, image, row, space, stack, text};
 use iced::{Background, Border, Element, Length};
 
 /// Indent per tree level of a [`file_row`].

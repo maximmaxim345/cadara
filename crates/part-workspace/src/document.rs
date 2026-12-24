@@ -46,6 +46,10 @@ impl PartWorkspace {
 
     /// Commits one session change through the normal pipeline.
     pub(crate) fn commit_session(cx: &mut Cx<'_>, change: SessionChange) {
+        // Sketch mode edits, so History never enters it whoever asks.
+        if matches!(change, SessionChange::EnterSketch(_)) && cx.refuses(false) {
+            return;
+        }
         Self::commit(cx, |data, cb| {
             data.apply_session(change, cb);
         });

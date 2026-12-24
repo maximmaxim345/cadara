@@ -473,6 +473,7 @@ impl AssemblyWorkspace {
             on_menu: Message::ParamMenu,
             toggle: Message::ToggleParamsPanel,
             escape: Message::Escape,
+            read_only: cx.read_only,
         }
         .view()
     }
@@ -480,7 +481,10 @@ impl AssemblyWorkspace {
     /// The open parameter row menu.
     pub(crate) fn parameter_menu<'a>(&self, cx: &ViewCx<'_>) -> Option<iced::Element<'a, Message>> {
         let (name, at) = self.params.menu.as_ref()?;
-        let items = workspace_kit::parameters::menu_items(name, Message::Params);
+        let items = cx.guard_menu(
+            workspace_kit::parameters::menu_items(name, Message::Params),
+            Self::reads,
+        );
         let window = cx.viewport.bounds();
         let height = icara::menu::menu_height(&items);
         let position = iced::Point::new(
