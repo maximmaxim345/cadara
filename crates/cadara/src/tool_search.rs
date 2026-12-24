@@ -51,10 +51,12 @@ impl App {
     pub(crate) fn update_tool_search(&mut self, message: ToolSearchMessage) -> iced::Task<Message> {
         match message {
             ToolSearchMessage::Open => {
-                let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
+                let busy = self
+                    .tab()
+                    .is_some_and(|tab| tab.doc_rename.is_some() || tab.workspace.asks());
                 let Some(on) = self
                     .searched_tab()
-                    .filter(|_| !renaming && !self.history_only())
+                    .filter(|_| !busy && !self.history_only())
                 else {
                     return iced::Task::none();
                 };

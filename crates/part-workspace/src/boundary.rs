@@ -574,6 +574,10 @@ impl Workspace for PartWorkspace {
             || self.views.cancel_rename()
     }
 
+    fn asks(&self) -> bool {
+        self.confirms_delete()
+    }
+
     fn side_panels_hidden(&mut self) {
         self.forget_hovered_rows();
         if self.rows.more() {

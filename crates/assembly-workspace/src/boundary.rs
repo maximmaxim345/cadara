@@ -1539,6 +1539,10 @@ impl Workspace for AssemblyWorkspace {
             || self.views.cancel_rename()
     }
 
+    fn asks(&self) -> bool {
+        self.confirm_delete.is_some() || self.params.confirm_delete.is_some()
+    }
+
     fn enter(&mut self, cx: &mut Cx<'_>) {
         if self.restore_pending {
             Self::restore_hidden(cx);

@@ -449,6 +449,7 @@ trait Dispatch {
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
     fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
+    fn asks(&self) -> bool;
     fn side_panels_hidden(&mut self);
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
     fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String>;
@@ -535,6 +536,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn close_menu(&mut self) -> bool {
         Workspace::close_menu(self)
+    }
+
+    fn asks(&self) -> bool {
+        Workspace::asks(self)
     }
 
     fn side_panels_hidden(&mut self) {
@@ -785,6 +790,11 @@ impl WorkspaceState {
 
     pub fn close_menu(&mut self) -> bool {
         self.workspace.close_menu()
+    }
+
+    #[must_use]
+    pub fn asks(&self) -> bool {
+        self.workspace.asks()
     }
 
     pub fn side_panels_hidden(&mut self) {

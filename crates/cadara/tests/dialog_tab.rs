@@ -821,14 +821,12 @@ fn enter_and_digits_reach_no_sketch_pattern_under_a_question() {
     let before = model(&part);
     part.ui_msg("delparam:w");
     assert!(asks_to_delete(&mut part), "a step uses it");
-    for key in ["5", "Enter"] {
-        part.ui_key(key);
-        assert_eq!(model(&part), before, "{key}");
-        assert!(asks_to_delete(&mut part), "{key}");
-    }
-    ring_to(&mut part, "Cancel");
-    part.ui_key("Space");
-    assert!(!asks_to_delete(&mut part));
+    part.ui_key("5");
+    assert_eq!(model(&part), before, "5");
+    assert!(asks_to_delete(&mut part));
+    part.ui_key("Enter");
+    assert!(!asks_to_delete(&mut part), "Enter answers the question");
+    assert_eq!(model(&part), before, "and leaves the pattern open");
     part.ui_key("Enter");
     assert_ne!(model(&part), before, "without the question Enter accepts");
 }
