@@ -1,0 +1,57 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "318dda12-224e-46e7-a8c0-86e59ea79ca5",
+      "name": "Bracket 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            40.0,
+            25.0,
+            20.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 19999.999999999996,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "89ab2bc0-d1df-4d0d-8f73-0d7c04c02ed1",
+      "name": "Pin 0",
+      "steps": []
+    },
+    {
+      "data": "9046ac1c-0cd8-486a-98b9-ee8b7e22cfd8",
+      "name": "Plate 0",
+      "steps": []
+    },
+    {
+      "data": "f3a1e5aa-a5e3-4db9-b1c5-1c79aea7ed72",
+      "name": "Plate (2) 0",
+      "steps": []
+    }
+  ]
+}

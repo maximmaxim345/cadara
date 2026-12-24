@@ -17,6 +17,8 @@ thread_local! {
         const { RefCell::new(None) };
     static HIDE: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
         const { RefCell::new(None) };
+    static QUESTION: RefCell<Option<iced::futures::channel::mpsc::UnboundedSender<()>>> =
+        const { RefCell::new(None) };
 }
 
 const SAFE_AREA_PROBE: &str = "cadara-safe-area";
@@ -38,6 +40,7 @@ pub fn install() {
         icara::system_keyboard::install(keyboard);
     }
     listen(&window, "pagehide", |_| send(&HIDE));
+    listen(&window, "cadara-question", |_| send(&QUESTION));
     if let Some(document) = window.document() {
         // Also when it shows again, so the tab knows the drafts other tabs kept meanwhile.
         listen(&document, "visibilitychange", |_| send(&HIDE));
@@ -60,6 +63,22 @@ pub fn hides() -> iced::Subscription<Message> {
         HIDE.with(|hide| *hide.borrow_mut() = Some(sender));
         receiver.map(|()| Message::PageHidden)
     })
+}
+
+/// Tells the app when the page asks whether it still runs, which it does after an error.
+pub fn questions() -> iced::Subscription<Message> {
+    iced::Subscription::run(|| {
+        let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
+        QUESTION.with(|question| *question.borrow_mut() = Some(sender));
+        receiver.map(|()| Message::PageAsked)
+    })
+}
+
+/// Answers the page's question whether the app still runs, without which the page says it stopped.
+pub fn answer() {
+    if let (Some(window), Ok(answer)) = (web_sys::window(), web_sys::Event::new("cadara-answer")) {
+        let _ = window.dispatch_event(&answer);
+    }
 }
 
 fn wake() {

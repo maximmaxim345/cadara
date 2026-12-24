@@ -18,9 +18,10 @@ pub trait Spawn: Send + Sync + fmt::Debug {
 /// [`Spawn`] of its [`crate::ComputationContext`].
 ///
 /// Its port has the type `T`. While `work` runs, dependents read the node's
-/// last output. With no last output, no cache or no spawner, `work` runs
-/// right where the graph computes. The requested output of a compute keeps
-/// no last output, so a node computed as one always runs `work` there.
+/// last output, or the stand-in it names with [`Background::or`] before it
+/// has one. With neither, no cache or no spawner, `work` runs right where the
+/// graph computes. The requested output of a compute keeps no last output, so
+/// a node computed as one always runs `work` there.
 ///
 /// ```
 /// use computegraph::{node, Background, ComputeGraph};
@@ -36,6 +37,7 @@ pub trait Spawn: Send + Sync + fmt::Debug {
 /// ```
 pub struct Background<T> {
     work: Box<dyn FnOnce() -> T + Send>,
+    stand_in: Option<T>,
 }
 
 impl<T: Send + 'static> Background<T> {
@@ -43,13 +45,25 @@ impl<T: Send + 'static> Background<T> {
     pub fn new(work: impl FnOnce() -> T + Send + 'static) -> Self {
         Self {
             work: Box::new(work),
+            stand_in: None,
         }
+    }
+
+    /// Outputs `value` while the node has no last output, instead of waiting for the work.
+    #[must_use]
+    pub fn or(mut self, value: T) -> Self {
+        self.stand_in = Some(value);
+        self
     }
 
     #[doc(hidden)]
     #[must_use]
-    pub fn into_job(self, wrap: fn(T) -> NodeOutput) -> Job {
-        Job(Mutex::new(Box::new(move || wrap((self.work)()))))
+    pub fn into_output(self, wrap: fn(T) -> NodeOutput) -> NodeOutput {
+        let Self { work, stand_in } = self;
+        NodeOutput::Background(
+            Job(Mutex::new(Box::new(move || wrap(work())))),
+            stand_in.map(|value| Box::new(wrap(value))),
+        )
     }
 }
 
@@ -79,7 +93,8 @@ type Landed = Arc<Mutex<Option<Result<NodeOutput, Box<dyn Any + Send>>>>>;
 /// The background work of one node: the job under way and the newest one waiting for it.
 #[derive(Debug, Default)]
 pub struct Runs {
-    running: Option<Landed>,
+    /// The job under way and when it started.
+    running: Option<(Landed, web_time::Instant)>,
     next: Option<Job>,
 }
 
@@ -101,6 +116,7 @@ impl Runs {
         let landed = self
             .running
             .as_ref()?
+            .0
             .lock()
             .expect("no job panics while holding its slot")
             .take()?;
@@ -111,8 +127,9 @@ impl Runs {
         Some(landed.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
     }
 
-    pub const fn pending(&self) -> bool {
-        self.running.is_some()
+    /// When the job under way started, `None` while none is.
+    pub fn since(&self) -> Option<web_time::Instant> {
+        self.running.as_ref().map(|(_, since)| *since)
     }
 
     fn start(&mut self, job: Job, spawner: &dyn Spawn) {
@@ -122,6 +139,6 @@ impl Runs {
             let output = std::panic::catch_unwind(AssertUnwindSafe(|| job.run()));
             *slot.lock().expect("no job panics while holding its slot") = Some(output);
         }));
-        self.running = Some(landed);
+        self.running = Some((landed, web_time::Instant::now()));
     }
 }

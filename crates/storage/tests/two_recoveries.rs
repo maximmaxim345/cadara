@@ -2,12 +2,14 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use modeling_module::ModelingModule;
-use project::{ChangeBuilder, DataId, DocumentId, ModuleId, ModuleRegistry, Project, ProjectView};
+use project::{
+    BranchId, ChangeBuilder, DataId, DocumentId, ModuleId, ModuleRegistry, Project, ProjectView,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave, SaveError};
 use storage::layout::{log_path, recovery_path};
-use storage::recovery::{self, last_of_each_data, KeptDraft};
+use storage::recovery::{self, last_of_each_data, KeptDraft, OpenDraft};
 use uuid::Uuid;
 
 fn registry() -> ModuleRegistry {
@@ -21,8 +23,8 @@ thread_local! {
 }
 
 /// The drafts open in the window that writes, standing in for the workspaces.
-fn open_drafts(_: &ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
-    Ok(OPEN.with_borrow(Clone::clone))
+fn open_drafts(_: &ProjectView, _: BranchId) -> Result<Vec<OpenDraft>, serde_json::Error> {
+    Ok(OPEN.with_borrow(|open| open.iter().map(Into::into).collect()))
 }
 
 /// A project folder with two parts.
@@ -56,6 +58,7 @@ impl Folder {
     fn draft(&self, part: usize, value: &str) -> KeptDraft {
         let (document, data) = self.parts[part];
         KeptDraft {
+            branch: BranchId::main(),
             document,
             data,
             module: ModuleId::from_module::<ModelingModule>(),
@@ -92,7 +95,7 @@ impl Folder {
         let mut autosave =
             Autosave::opened(self.path.clone(), &project, open_drafts, &stored, false);
         let open = recovery::read(&self.path, &reg).map_or_else(|_| Vec::new(), last_of_each_data);
-        autosave.note_kept(open.clone());
+        autosave.note_kept(&open, &[]);
         Window {
             project,
             view,
@@ -193,7 +196,12 @@ fn a_draft_the_last_build_wrote_over_is_put_back_beside_its_draft() {
     let folder = Folder::new();
     let mut window = folder.window();
     window.edit(folder.draft(0, "this build"));
-    recovery::write(&folder.path, &[folder.draft(1, "last build")], &registry()).unwrap();
+    recovery::write(
+        &folder.path,
+        &[(&folder.draft(1, "last build")).into()],
+        &registry(),
+    )
+    .unwrap();
 
     window.save().unwrap();
     assert_eq!(folder.kept(), ["last build", "this build"]);
@@ -276,7 +284,7 @@ fn a_file_that_does_not_read_stays_until_a_draft_is_open() {
     let folder = Folder::new();
     let mut newer = registry();
     newer.pretend_newer_version(ModuleId::from_module::<ModelingModule>());
-    let saved_by_newer = recovery::encode(&[folder.draft(0, "newer")], &newer).unwrap();
+    let saved_by_newer = recovery::encode(&[(&folder.draft(0, "newer")).into()], &newer).unwrap();
     for bytes in [&saved_by_newer[..], b"damaged"] {
         std::fs::write(recovery_path(&folder.path), bytes).unwrap();
         let mut window = folder.window();
@@ -291,7 +299,12 @@ fn a_file_that_does_not_read_stays_until_a_draft_is_open() {
 #[test]
 fn a_window_that_only_looks_leaves_the_folder_as_it_was() {
     let folder = Folder::new();
-    recovery::write(&folder.path, &[folder.draft(0, "kept")], &registry()).unwrap();
+    recovery::write(
+        &folder.path,
+        &[(&folder.draft(0, "kept")).into()],
+        &registry(),
+    )
+    .unwrap();
     let (files, stored) = (
         folder.files(),
         std::fs::read(recovery_path(&folder.path)).unwrap(),
