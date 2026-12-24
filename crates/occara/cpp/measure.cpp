@@ -54,7 +54,15 @@ constexpr std::array<Node, 15> NODES{{
     {0.991455371120812639206854697526329, 0.022935322010529224963732008058970, 0.0},
 }};
 
-// The area, the volume and the first moments of the volume.
+// Four of the eight points of the Gauss rule with their weights, the others lie opposite.
+constexpr std::array<std::array<double, 2>, 4> EIGHT{{
+    {0.183434642495649804939476142360184, 0.362683783378361982965150449277196},
+    {0.525532409916328985817739049189246, 0.313706645877887287337962201986601},
+    {0.796666477413626739591553936475830, 0.222381034453374470544355994426241},
+    {0.960289856497536231683560868569473, 0.101228536290376259152531354309962},
+}};
+
+// The area, the volume and either the first moments of the volume or the sum of the normals.
 using Sums = std::array<double, 5>;
 
 // An integral and how far off it may be.
@@ -99,19 +107,6 @@ template <class F> Integral rule(double from, double to, F f) {
   return fine;
 }
 
-// The integral by `whole(from, to)`, halved until it is within `tolerance`.
-template <class F> Integral settled(double from, double to, const Sums &tolerance, F whole, int depth = 0) {
-  constexpr int DEEPEST = 14;
-  Integral found = whole(from, to);
-  if (depth == DEEPEST || found.within(tolerance)) {
-    return found;
-  }
-  const double middle = (from + to) / 2.0;
-  found = settled(from, middle, tolerance, whole, depth + 1);
-  found.add(settled(middle, to, tolerance, whole, depth + 1));
-  return found;
-}
-
 struct MeasuredFace {
   BRepAdaptor_Surface surface;
   std::vector<double> knots_u;
@@ -153,6 +148,11 @@ std::vector<double> within(const std::vector<double> &knots, double most) {
 
 constexpr double QUARTER = std::numbers::pi / 2.0;
 
+// Whether each line along u is an arc.
+bool is_round(GeomAbs_SurfaceType type) {
+  return type == GeomAbs_Cylinder || type == GeomAbs_Cone || type == GeomAbs_Sphere || type == GeomAbs_Torus;
+}
+
 std::vector<double> surface_knots_u(const BRepAdaptor_Surface &surface) {
   NCollection_Array1<double> at(1, surface.NbUIntervals(GeomAbs_CN) + 1);
   surface.UIntervals(at, GeomAbs_CN);
@@ -192,6 +192,11 @@ public:
     }
   }
 
+  // Measures `face` alone from `origin`, with the sum of its normals in place of the moments.
+  Integrator(const TopoDS_Face &face, const gp_XYZ &origin) : reference(origin), solid(true), normals(true) {
+    add(TopoDS::Face(face.Oriented(TopAbs_FORWARD)));
+  }
+
   Sums total() {
     std::vector<Integral> parts;
     Sums rough = triangles;
@@ -203,12 +208,13 @@ public:
         rough[i] += parts.back().value[i];
       }
     }
-    const double area = std::abs(rough[0]);
+    // The area of a sliver no wider than the kernel's precision is only rounding, which never settles.
+    const double area = std::max(std::abs(rough[0]), Precision::Confusion());
     const double size = std::sqrt(area);
-    // The volume of a thin body is far smaller, but no finer than its points are.
-    const double volume = std::max(std::abs(rough[1]), 1e-4 * area * size);
-    const double moment = volume * size;
-    Sums tolerance{area, volume, moment, moment, moment};
+    // The volume of a thin body is far smaller, but no finer than its points are. A face alone has none to go by.
+    const double volume = std::max(std::abs(rough[1]), (normals ? 1.0 : 1e-4) * area * size);
+    const double other = normals ? area : volume * size;
+    Sums tolerance{area, volume, other, other, other};
     for (double &each : tolerance) {
       each *= 1e-8;
     }
@@ -216,6 +222,7 @@ public:
     for (std::size_t at = 0; at < panels.size(); ++at) {
       const Panel &panel = panels[at];
       if (!parts[at].within(tolerance)) {
+        points = 0;
         parts[at] = settled(panel.first, panel.last, tolerance, [&](double first, double last) {
           return along(panel, first, last, tolerance);
         });
@@ -231,6 +238,22 @@ public:
   const gp_Pnt &origin() const { return reference; }
 
 private:
+  // The integral by `whole(from, to)`, halved until it is within `tolerance`.
+  template <class F>
+  Integral settled(double from, double to, const Sums &tolerance, F whole, int depth = 0) const {
+    constexpr int DEEPEST = 14;
+    // Halving across an outline halves along it each time, which could go on for hours.
+    constexpr int MOST_POINTS = 500'000;
+    Integral found = whole(from, to);
+    if (depth == DEEPEST || points > MOST_POINTS || found.within(tolerance)) {
+      return found;
+    }
+    const double middle = (from + to) / 2.0;
+    found = settled(from, middle, tolerance, whole, depth + 1);
+    found.add(settled(middle, to, tolerance, whole, depth + 1));
+    return found;
+  }
+
   // The triangles of a face without a surface, as in a STEP file that holds nothing else.
   void add_triangles(const TopoDS_Face &face) {
     TopLoc_Location location;
@@ -397,7 +420,19 @@ private:
     }
     const double low = std::min(face.start_u, end_u);
     const double high = std::max(face.start_u, end_u);
+    const bool round = is_round(face.surface.GetType());
     const auto span = [&](double from, double to) {
+      if (round) {
+        // Up to three turns of a sine per turn, which eight points take over a quarter to twelve digits.
+        const double middle = (from + to) / 2.0;
+        const double half = (to - from) / 2.0;
+        Integral part;
+        for (const auto &[off, weight] : EIGHT) {
+          add_point(face, middle - half * off, v, half * weight, part);
+          add_point(face, middle + half * off, v, half * weight, part);
+        }
+        return part;
+      }
       return settled(from, to, tolerance, [&](double a, double b) { return rule(a, b, at); });
     };
     double from = low;
@@ -413,6 +448,7 @@ private:
   }
 
   void add_point(const MeasuredFace &face, double u, double v, double weight, Integral &sum) const {
+    ++points;
     gp_Pnt point;
     gp_Vec along_u;
     gp_Vec along_v;
@@ -422,10 +458,11 @@ private:
     if (solid && face.side != 0.0) {
       const gp_Vec arm(reference, point);
       const double cone = weight * face.side * arm.Dot(normal) / 3.0;
+      const gp_Vec other = normals ? weight * normal : arm * (cone * 0.75);
       sum.value[1] += cone;
-      sum.value[2] += cone * arm.X() * 0.75;
-      sum.value[3] += cone * arm.Y() * 0.75;
-      sum.value[4] += cone * arm.Z() * 0.75;
+      sum.value[2] += other.X();
+      sum.value[3] += other.Y();
+      sum.value[4] += other.Z();
     }
   }
 
@@ -434,6 +471,9 @@ private:
   Sums triangles{};
   gp_Pnt reference;
   bool solid = false;
+  bool normals = false;
+  // Taken on the piece of the boundary being measured.
+  mutable int points = 0;
 };
 
 } // namespace
@@ -448,6 +488,12 @@ void Shape::measures(double *out) const {
   out[2] = placed ? origin.X() + sum[2] / sum[1] : 0.0;
   out[3] = placed ? origin.Y() + sum[3] / sum[1] : 0.0;
   out[4] = placed ? origin.Z() + sum[4] / sum[1] : 0.0;
+}
+
+void measure_face(const TopoDS_Face &face, const gp_XYZ &origin, double &volume, gp_XYZ &normals) {
+  const Sums sum = Integrator(face, origin).total();
+  volume = sum[1];
+  normals = gp_XYZ(sum[2], sum[3], sum[4]);
 }
 
 } // namespace occara::shape

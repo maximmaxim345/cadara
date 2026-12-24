@@ -2,7 +2,7 @@
 
 use occara::geom::{Direction, Point, Transformation, Vector};
 use occara::pipe_shell::{Orientation, PipeShell};
-use occara::shape::{Edge, Face, Loft, Measures, PointState, Shape, Wire};
+use occara::shape::{Edge, Face, FaceVolumes, Loft, Measures, PointState, Shape, Wire};
 use occara::step::{Content, Product};
 use std::f64::consts::PI;
 use wasm_bindgen_test::*;
@@ -100,6 +100,14 @@ fn assert_measures(shape: &Shape, expected: Measures, digits: f64) {
         off.iter().all(|off| off.abs() <= digits),
         "{measured:?} is off from {expected:?} by {off:?}"
     );
+    if !shape.solids().is_empty() {
+        let by_faces = FaceVolumes::default().volume(shape);
+        assert!(
+            (by_faces - expected.volume).abs() <= digits * expected.volume,
+            "the faces add up to {by_faces}, not {}",
+            expected.volume
+        );
+    }
 }
 
 /// Measure shows six digits.
@@ -223,6 +231,16 @@ fn a_gap_in_the_outline_of_a_face_takes_nothing_off_its_area() {
     let area = 24.948_684_2 * 1.3 - (1.0 - PI / 4.0) * 0.5 * 0.5;
     let measured = wall.measures().unwrap().area;
     assert!((measured - area).abs() < 1e-3, "{measured}, not {area}");
+}
+
+/// A sliver beside a coil that touches a rod from inside, left by the cut. Its area is only rounding, so the
+/// measurement never settles and has to know when to stop.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_face_without_width_measures_nothing() {
+    wasm_libc::init();
+    let sliver = Shape::read_binary(include_bytes!("data/sliver-of-a-coil.bin")).unwrap();
+    assert!(sliver.measures().unwrap().area < 1e-15);
+    assert!(FaceVolumes::default().volume(&sliver).abs() < 1e-15);
 }
 
 #[wasm_bindgen_test(unsupported = test)]

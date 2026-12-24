@@ -2208,52 +2208,11 @@ std::vector<FaceVolumes::Side> FaceVolumes::sides_of(const TopoDS_Face &face) {
   return sides;
 }
 
-// Takes the points and weights of `BRepGProp::VolumeProperties`, so the shares add up to its volume.
 bool FaceVolumes::measure(const TopoDS_Face &face, Share &share) {
-  BRepGProp_Face surface;
-  surface.Load(TopoDS::Face(face.Oriented(TopAbs_FORWARD)));
-  double u1, u2, v1, v2;
-  surface.Bounds(u1, u2, v1, v2);
-  if (Precision::IsInfinite(u1) || Precision::IsInfinite(u2) || Precision::IsInfinite(v1) ||
-      Precision::IsInfinite(v2)) {
+  try {
+    measure_face(face, share.origin, share.volume, share.area);
+  } catch (const Standard_Failure &) {
     return false;
-  }
-  for (BRepGProp_Domain domain(face); domain.More(); domain.Next()) {
-    if (!surface.Load(domain.Value())) {
-      return false;
-    }
-    const int order =
-        std::min(std::max(surface.IntegrationOrder(), surface.VIntegrationOrder()), math::GaussPointsMax());
-    math_Vector points(1, order), weights(1, order);
-    math::GaussPoints(order, points);
-    math::GaussWeights(order, weights);
-    const double middle = 0.5 * (surface.LastParameter() + surface.FirstParameter());
-    const double half = 0.5 * (surface.LastParameter() - surface.FirstParameter());
-    double volume = 0.0;
-    gp_XYZ area(0.0, 0.0, 0.0);
-    for (int i = 1; i <= order; ++i) {
-      gp_Pnt2d at;
-      gp_Vec2d along;
-      surface.D12d(middle + half * points(i), at, along);
-      const double u = std::min(std::max(u1, at.X()), u2);
-      const double v = std::min(std::max(at.Y(), v1), v2);
-      const double u_middle = 0.5 * (u + u1), u_half = 0.5 * (u - u1);
-      double strip = 0.0;
-      gp_XYZ strip_area(0.0, 0.0, 0.0);
-      for (int j = 1; j <= order; ++j) {
-        gp_Pnt point;
-        gp_Vec normal;
-        surface.Normal(u_middle + u_half * points(j), v, point, normal);
-        const gp_XYZ weighted = normal.XYZ() * weights(j);
-        strip += (point.XYZ() - share.origin).Dot(weighted);
-        strip_area += weighted;
-      }
-      const double width = u_half * along.Y() * weights(i);
-      volume += strip * width;
-      area += strip_area * width;
-    }
-    share.volume += volume * half / 3.0;
-    share.area += area * half;
   }
   return std::isfinite(share.volume) && std::isfinite(share.area.SquareModulus());
 }
@@ -2284,13 +2243,6 @@ const FaceVolumes::Share *FaceVolumes::share_of(const TopoDS_Face &face) {
 }
 
 double FaceVolumes::volume(const TopoDS_Shape &shape) {
-  NCollection_Map<occ::handle<TopoDS_TShape>> solids;
-  for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
-    // The kernel measures a solid once and takes that for its other places in the shape.
-    if (!solids.Add(ex.Current().TShape())) {
-      return Shape{shape}.volume();
-    }
-  }
   std::vector<std::pair<const Share *, bool>> found;
   gp_XYZ center(0.0, 0.0, 0.0);
   int vertex_count = 0;

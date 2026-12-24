@@ -33,17 +33,23 @@ fn total(volumes: &FaceVolumes, shapes: &[Shape]) -> f64 {
 
 /// The volume a Combine should leave, from what its bodies share, `None` for an Intersect or when that can't
 /// be made.
-fn combined_volume(mode: CombineMode, target: &Shape, tools: &[Shape]) -> Option<f64> {
+fn combined_volume(
+    volumes: &FaceVolumes,
+    mode: CombineMode,
+    target: &Shape,
+    tools: &[Shape],
+) -> Option<f64> {
+    let whole = volumes.volume(target);
     match mode {
         CombineMode::Join => {
             let mut joined = vec![target.clone()];
-            tools.iter().try_fold(target.volume(), |volume, tool| {
+            tools.iter().try_fold(whole, |volume, tool| {
                 let shared = Shared::measure(tool, &joined, None)?;
                 joined.push(tool.clone());
-                Some(volume + tool.volume() - shared)
+                Some(volume + volumes.volume(tool) - shared)
             })
         }
-        CombineMode::Cut => Some(target.volume() - Shared::measure(target, tools, None)?),
+        CombineMode::Cut => Some(whole - Shared::measure(target, tools, None)?),
         CombineMode::Intersect => None,
     }
 }
@@ -144,7 +150,7 @@ impl WalkState<'_> {
         let agrees = |volume: f64| {
             let beside = total(&self.volumes, &others) + total(&self.volumes, &pieces)
                 - self.volumes.volume(&combined);
-            combined_volume(c.mode, &target.shape, &operands).is_some_and(|right| {
+            combined_volume(&self.volumes, c.mode, &target.shape, &operands).is_some_and(|right| {
                 (volume - beside - right).abs()
                     <= total(&self.volumes, &operands) * SHARED_TOLERANCE
             })

@@ -1449,7 +1449,7 @@ unsafe impl Send for SameDomainUnion {}
 pub struct FaceVolumes(RefCell<cxx::UniquePtr<ffi::FaceVolumes>>);
 
 impl FaceVolumes {
-    /// The volume [`Shape::volume`] gives, up to the rounding of its sum.
+    /// The volume [`Shape::measures`] gives, or [`Shape::volume`] when a face can't be measured alone.
     #[must_use]
     pub fn volume(&self, shape: &Shape) -> f64 {
         let mut volumes = self.0.borrow_mut();
