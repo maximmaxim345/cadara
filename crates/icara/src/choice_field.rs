@@ -130,7 +130,7 @@ impl<'a, Message: Clone + 'a> From<ChoiceField<'a, Message>> for Element<'a, Mes
         let hint = hint.map(|hint| text(hint).size(TEXT_CAPTION).color(DIMMED_INK));
         let field = crate::first_input::input(column![line].push(hint).spacing(2));
         if open {
-            crate::press_outside(field, on_toggle)
+            crate::press_outside(field, move |_| on_toggle.clone())
         } else {
             field
         }

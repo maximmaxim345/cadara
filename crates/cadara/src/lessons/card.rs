@@ -418,7 +418,7 @@ impl App {
             .on_resize(measured);
         let folds = phone && form == Form::Short && !matches!(shown, Shown::Offer);
         let card: Element<'_, Message> = if folds {
-            icara::press_outside(card, Message::Lesson(LessonMessage::Unfold(false)))
+            icara::press_outside(card, |_| Message::Lesson(LessonMessage::Unfold(false)))
         } else {
             card.into()
         };
