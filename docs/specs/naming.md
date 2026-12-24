@@ -415,6 +415,48 @@ target gives the names and volume of a Distance extrude to it.
   the end of a Distance extrude, so picks on them work the same.
 - Tests: `tests/extrude_up_to_surface.rs`.
 
+## 15. A Fillet or Chamfer edge a cut divides
+
+A cut leaves the pieces of an edge under one name, and a pick made before the
+cut may fit none of them better than the others: half of a 60 mm edge is not
+like the edge that was picked. Then the name still resolves, but the repair of
+section 10 refuses to choose. A Fillet or Chamfer doesn't have to choose,
+since rounding all pieces is what the user asked for
+(`NameRegistry::edge_pieces`):
+
+1. When the reference finds no piece, every piece on the line of the picked
+   edge is taken whose middle lies within the old length, or in whose length
+   the old middle lies. Arcs compare the same way, by angle on their circle.
+   Pieces a cut put on other bodies (`SplitPiece`) count too.
+2. A pick made on one piece of an edge that was already cut stays on that
+   piece, also when the cut moves, the body grows or the piece is cut again:
+   the stored neighbors at its two ends bound it. When one of them is gone
+   only the length counts.
+3. When not all pieces are taken, the step builds and warns "A picked edge was
+   cut into pieces and not all of them are rounded, check it." ("chamfered" on
+   a Chamfer). That is so when the edge has grown since the pick and a piece
+   lies outside its old length, and when the reference does find one piece, as
+   after a cut through the whole body: the step rounds that one as it always
+   did. Pick again opens the Edges field, where a click on a missing piece
+   adds it. Looks right, offered when each such pick takes one piece, stores
+   that piece. Both end the warning for good. After Looks right the pick is
+   that piece alone, so a cut made shallower later doesn't bring the other
+   half back.
+4. When the kernel refuses the pieces of rule 1 beside other picked edges, the
+   step builds without them and warns that the edge was lost.
+5. A piece a later step refers to stays with that step, a suppressed one too:
+   when rule 1 would take such a piece, the pick is lost as if the rule did
+   not exist. So a part whose lost edge was rounded again by a second Fillet
+   keeps its shape. A piece that rule 3 leaves out and a later step rounds
+   doesn't warn.
+
+Edges on other curves than lines and circles, other steps than Fillet and
+Chamfer, and names that no longer exist resolve as before.
+
+- Saved format: none. A pick that found an edge before still finds that edge.
+- User sees: moving a cut above a Fillet keeps both halves of the edge round.
+- Tests: `tests/divided_edges.rs`.
+
 ## Tests
 
 Sections 1 to 5, in `tests/pickable_names.rs` with one shared

@@ -6,6 +6,7 @@ use crate::built_model::{PlacedImage, ToolPreview};
 use crate::inputs::ProjectInputs;
 use crate::persistent_data::{Step, StepError, StepNote, StepWarning};
 use crate::step_error::InputError;
+use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, Shape};
 use project::{Attachment, AttachmentId};
@@ -56,6 +57,8 @@ pub(super) struct Link {
     error: Option<InputError>,
     /// Whether the step was the previewed draft, and then whether a handle of it was dragged.
     previewed: Option<bool>,
+    /// The picks of later steps that kept pieces from the step.
+    later_picks: Vec<TopoRef>,
     /// The attachments the step read, and whether the project held them.
     attachments: Vec<(AttachmentId, bool)>,
     after: Arc<Saved>,
@@ -123,6 +126,7 @@ pub(super) struct Planned<'p, 's> {
     pub(super) step: &'p (Cow<'s, Step>, Option<InputError>),
     pub(super) role: Role,
     pub(super) previewed: Option<bool>,
+    pub(super) later_picks: Vec<TopoRef>,
     pub(super) walked: crate::inputs::WalkedStep,
 }
 
@@ -150,6 +154,7 @@ impl WalkCache {
                     && link.step == **step
                     && link.error == *error
                     && link.previewed == planned.previewed
+                    && link.later_picks == planned.later_picks
                     && (same_reserved || !link.after.bodies.read_reserved())
                     && link
                         .attachments
@@ -227,6 +232,7 @@ impl Link {
             step: step.clone().into_owned(),
             error: error.clone(),
             previewed: planned.previewed,
+            later_picks: planned.later_picks.clone(),
             attachments: recorder.take(),
             after: Arc::new(state.save()),
         }

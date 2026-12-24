@@ -129,6 +129,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   how many it lost, with Pick again, and fails only with none left. Edges
   on a suppressed step count as lost, and the warning names the step: "1 of
   3 picked edges is on Extrude 2, which is suppressed."
+- A Fillet or Chamfer rounds every piece of a picked edge an earlier step cut,
+  and warns with Pick again, and Looks right where it can keep what it took,
+  when it leaves some out (`naming.md` section 15).
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).
