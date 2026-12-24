@@ -106,7 +106,7 @@ No outline, no rounded box, no pill around rows.
 | rolled back | icon and text `DISABLED_INK`, no rail tick. Still selectable, editable, renamable, reorderable |
 | error | `DANGER` (NEW color, muted red) `!` badge overlapping the icon's bottom right, name stays `INK`. Tooltip shows the error text (`StepError`). Steps after it build on the last good model |
 | hidden | struck eye shown permanently, name stays `INK` (hiding is not suppressing) |
-| disabled (another draft open) | whole panel 60% opacity, hover shows only the tooltip "Finish or cancel Sketch 2 first" |
+| disabled (another draft open) | whole panel 60% opacity, hover shows only the tooltip "Finish or cancel Sketch 2 first" ("Press Accept or Cancel in Fillet 1 first" for a step dialog) under the hovered row, like an error's |
 
 ## Eye toggle
 
@@ -183,8 +183,11 @@ Inline rename:
 - Duplicate names are allowed (Fusion allows them).
 
 Reorder drag:
-- The dragged row follows the cursor at 70% opacity. A 2 px `ACCENT` insertion
-  line shows between rows at the drop target.
+- The dragged row follows the cursor, held at the height it was picked up at
+  (a finger holds its middle), and draws over the panels, faded to 70% over
+  the panel color so what it covers does not show through. Its own row keeps
+  its place until the drop. A 2 px `ACCENT` insertion line shows between
+  rows at the drop target, over the dragged row.
 - A drop target that would put the step before a step it depends on, or put a
   dependant before it, shows the line in `DANGER` and the drop is a no-op. A
   notice above the suggestion bar says why ("Extrude 1 uses Sketch 1, so it

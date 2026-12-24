@@ -6,17 +6,20 @@ use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::{touch, window, Element, Event, Length, Rectangle, Size, Vector};
 
-/// Wraps `tooltip`, an iced tooltip, so a finger opens its tip only with a
+/// Wraps `tooltip`, an iced tooltip showing `tip`, so a finger opens its tip only with a
 /// long press, and lifting after the long press doesn't press what it covers.
 pub fn touch_tip<'a, Message: 'a>(
+    tip: crate::tooltip::TipOf,
     tooltip: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     Element::new(TouchTip {
+        tip,
         content: tooltip.into(),
     })
 }
 
 struct TouchTip<'a, Message> {
+    tip: crate::tooltip::TipOf,
     content: Element<'a, Message>,
 }
 
@@ -91,6 +94,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        operation.custom(None, layout.bounds(), &mut self.tip);
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);

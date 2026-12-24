@@ -21,12 +21,19 @@ pub fn side_tooltip<'a, Message: 'a>(
     placed_tooltip(content, tip, iced::widget::tooltip::Position::Right)
 }
 
+/// What a tooltip reports to a widget operation's `custom`: the text of its tip, with the
+/// bounds of what it is a tip of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TipOf(pub String);
+
 fn placed_tooltip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
     position: iced::widget::tooltip::Position,
 ) -> Element<'a, Message> {
+    let tip = tip.into_fragment();
     crate::touch_tip::touch_tip(
+        TipOf(tip.to_string()),
         iced::widget::tooltip(
             content,
             container(text(tip).size(TEXT_SMALL))

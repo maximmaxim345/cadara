@@ -832,6 +832,43 @@ impl WorkspaceHarness {
         find.found
     }
 
+    /// The bounds of every element on the page whose hover tip reads `tip`, in the order the
+    /// page holds them.
+    pub fn ui_tip_anchors(&mut self, tip: &str) -> Vec<iced::Rectangle> {
+        struct Find<'a> {
+            tip: &'a str,
+            found: Vec<iced::Rectangle>,
+        }
+        impl iced::advanced::widget::Operation for Find<'_> {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn custom(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                state: &mut dyn std::any::Any,
+            ) {
+                if state
+                    .downcast_ref::<icara::TipOf>()
+                    .is_some_and(|tip| tip.0 == self.tip)
+                {
+                    self.found.push(bounds);
+                }
+            }
+        }
+        let mut find = Find {
+            tip,
+            found: Vec::new(),
+        };
+        self.operate(&mut find);
+        find.found
+    }
+
     /// The bounds of every text field on the page, in the order the page holds them.
     pub fn ui_fields(&mut self) -> Vec<iced::Rectangle> {
         self.find_fields(None)
