@@ -103,7 +103,7 @@ relay. Check its address and password in Connection settings."
 |---|---|---|
 | The signaling service | the first group of the code, the network address of both, when and how much they exchange | the second group, names, the project, the addresses on the local network |
 | A relay | the network address of both, when and how much they exchange | everything else |
-| Others on the local network | that a CADara session runs on this device | whose, which project, the code |
+| Others on the local network | that a CADara session runs on this device, and those who run one too see the first group of a code while someone joins with it | whose, which project, the second group |
 | People in the session | each other's network address, name and drafts | |
 
 - Whoever runs the service, or breaks into it, can stop people from
