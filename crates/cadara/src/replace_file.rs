@@ -313,8 +313,9 @@ impl App {
                 GoneItem::Instance { .. } => None,
             })
             .collect();
-        if let Some(view) = self.project_view_of(&target.project).cloned() {
-            self.leave_documents(&target.project, &view, &deleted);
+        let before = self.project_view_of(&target.project).cloned();
+        if let Some(view) = &before {
+            self.leave_documents(&target.project, view, &deleted);
         }
         let picks = Picks {
             removed: replace.removed.clone(),
@@ -326,7 +327,12 @@ impl App {
             plan.record(view, cb, &name, contents, &outline, &revisions, &picks)
         });
         match result {
-            Ok(()) => self.forget_recent(&target.project, &deleted),
+            Ok(()) => {
+                if let Some(before) = &before {
+                    self.refresh_outdated(&target.project, before);
+                }
+                self.end_lessons_in(&target.project, &deleted);
+            }
             Err(e) => self.report_file_error(format!("Replacing the file failed. {e}")),
         }
     }

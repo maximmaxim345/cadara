@@ -35,7 +35,7 @@ fn rig(parts: Vec<(&str, Shape, f64)>) -> Product {
         at[0][3] = x;
         let part = Product {
             name: name.into(),
-            content: Content::Part(shape),
+            content: Content::Part(shape, None),
         };
         (at, part)
     });
@@ -223,7 +223,7 @@ fn keeping_an_assembly_that_is_gone_keeps_what_it_places() {
     replace(&mut shell, &without.unwrap());
     assert_shows(&shell, &["Leg", "Foot"]);
 
-    shell.click_text("Leg");
+    shell.click_top_text("Leg");
     shell.click_top_text("Accept");
     shell.settle();
     assert_eq!(names(&shell), ["Cap", "Foot", "Leg", "Rig", "Slab"]);
@@ -241,7 +241,7 @@ fn the_latest_click_decides_over_what_an_assembly_places() {
     };
     let foot = Product {
         name: "Foot".into(),
-        content: Content::Part(rod(60.0, 3.0)),
+        content: Content::Part(rod(60.0, 3.0), None),
     };
     let mut with_arm = rig(vec![("Slab", slab(), 0.0)]);
     let Content::Assembly(places) = &mut with_arm.content else {
@@ -260,7 +260,7 @@ fn the_latest_click_decides_over_what_an_assembly_places() {
         let mut shell = imported_from(&with_arm);
         replace(&mut shell, &without);
         for name in clicks {
-            shell.click_text(name);
+            shell.click_top_text(name);
             shell.settle();
         }
         shell.click_top_text("Accept");
@@ -281,7 +281,7 @@ fn with_own_slab() -> (ShellHarness, project::DataId) {
     shell.driver_msg("edit:0");
     let own = occara::step::write(&Product {
         name: "Slab v2".into(),
-        content: Content::Part(slab().subtract(&rod(10.0, 2.0)).unwrap()),
+        content: Content::Part(slab().subtract(&rod(10.0, 2.0)).unwrap(), None),
     });
     let own = write(&shell, "slab_v2.step", &own.unwrap());
     shell.driver_msg(&format!("replacefile:{}", own.display()));

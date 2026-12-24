@@ -16,8 +16,22 @@ pub const RECOVERY: &str = "draft.recovery";
 /// Name of the file inside a project folder naming the drafts whose preview is guarded.
 pub const OPENING: &str = "draft.opening";
 
+/// Name of the file inside a project folder holding the entries waiting for their history.
+pub const WAITING: &str = "waiting.entries";
+
+/// Name of the file inside a project folder holding what a viewer keeps to themselves.
+pub const VIEWER: &str = "viewer.state";
+
 /// Name of the folder inside a project folder holding its logs from before each upgrade.
 pub const BACKUPS: &str = "backups";
+
+/// Name of the file inside a project folder holding what its card on the Projects page shows,
+/// read from its log, so a listing needs no replay.
+pub const CARD_CACHE: &str = "card.cache";
+
+/// Name of the file inside the library folder holding the random key every `card.cache` of
+/// the projects root hashes its log with.
+pub const CARD_KEY: &str = "card.key";
 
 /// Root folder holding all projects, `$CADARA_PROJECTS_DIR` or
 /// `~/CADara`.
@@ -39,8 +53,19 @@ pub fn library_dir(root: &Path) -> PathBuf {
 }
 
 #[must_use]
+pub fn card_key_path(root: &Path) -> PathBuf {
+    library_dir(root).join(CARD_KEY)
+}
+
+#[must_use]
 pub fn thumbnails_dir(root: &Path) -> PathBuf {
     library_dir(root).join("thumbnails")
+}
+
+/// Notes of the steps each running window builds.
+#[must_use]
+pub fn building_dir(root: &Path) -> PathBuf {
+    library_dir(root).join("building")
 }
 
 /// Store of the attachments of every project in the root, named by the hash of their bytes.
@@ -107,10 +132,36 @@ pub fn stored_attachment(stored: &[u8]) -> std::io::Result<Vec<u8>> {
     project::format::inflate(stored)
 }
 
-/// Cached thumbnail of a data.
+/// Folder of the cached thumbnails of the project folder `project`, at its place in the root.
+///
+/// A copy of a project and an import keep the ids of its data, so only the folder tells their
+/// thumbnails apart.
 #[must_use]
-pub fn thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
-    thumbnails_dir(root).join(format!("{}.png", data.uuid()))
+pub fn project_thumbnails_dir(root: &Path, project: &Path) -> PathBuf {
+    let place = project.strip_prefix(root).unwrap_or(project);
+    let mut dir = thumbnails_dir(root);
+    dir.extend(
+        place
+            .components()
+            .filter(|part| matches!(part, std::path::Component::Normal(_))),
+    );
+    dir
+}
+
+/// Cached thumbnail of a data of the project folder `project`.
+#[must_use]
+pub fn thumbnail_path(root: &Path, project: &Path, data: project::DataId) -> PathBuf {
+    project_thumbnails_dir(root, project).join(thumbnail_name(data))
+}
+
+/// Where older versions cached the thumbnail of a data, for every project holding its id.
+#[must_use]
+pub fn shared_thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
+    thumbnails_dir(root).join(thumbnail_name(data))
+}
+
+fn thumbnail_name(data: project::DataId) -> String {
+    format!("{}.png", data.uuid())
 }
 
 /// Seconds since the epoch.
@@ -146,6 +197,21 @@ pub fn recovery_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn opening_path(project: &Path) -> PathBuf {
     project.join(OPENING)
+}
+
+#[must_use]
+pub fn card_cache_path(project: &Path) -> PathBuf {
+    project.join(CARD_CACHE)
+}
+
+#[must_use]
+pub fn waiting_path(project: &Path) -> PathBuf {
+    project.join(WAITING)
+}
+
+#[must_use]
+pub fn viewer_path(project: &Path) -> PathBuf {
+    project.join(VIEWER)
 }
 
 #[must_use]

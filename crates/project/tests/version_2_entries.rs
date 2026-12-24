@@ -166,10 +166,10 @@ fn a_copy_holds_the_document_as_it_was_and_points_to_its_own_data() {
     assert_eq!(copied.path().unwrap().as_str(), "/Copy");
 }
 
-/// Each copy takes the project as it was with every copy before it, so replaying the source of
-/// each one anew doubles the work per copy.
+/// Each copy takes the project as it was with every copy before it, which the view shows just
+/// before the copy.
 #[wasm_bindgen_test(unsupported = test)]
-fn opening_a_project_replays_the_source_of_each_copy_once() {
+fn opening_a_project_does_not_replay_the_sources_of_its_copies() {
     let reg = registry();
     for of_the_copy in [false, true] {
         let (mut project, document, data) = with_part(&reg);
@@ -184,8 +184,8 @@ fn opening_a_project_replays_the_source_of_each_copy_once() {
         let before = APPLIED.with(Cell::get);
         let view = opened.create_view(&reg).unwrap();
         assert_eq!(view.documents().count(), 13);
-        // Two transactions for the view and for the source of each of the 12 copies.
-        assert_eq!(APPLIED.with(Cell::get) - before, 26);
+        // The two transactions of the document.
+        assert_eq!(APPLIED.with(Cell::get) - before, 2);
     }
 }
 
