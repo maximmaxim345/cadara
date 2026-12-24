@@ -482,7 +482,8 @@ suggestion bar can never disagree with the toolbar.
   workspace's notices sit, below a notice that shows at the same time, and
   its message wraps before its close button in a narrow window. While a
   sheet is open (5.2) both sit above a bottom sheet and its floating
-  buttons or beside a side sheet, and over an open drawer (5.1).
+  buttons or beside a side sheet, and over an open drawer (5.1). On the
+  Projects page the banner sits above the bottom buttons as well.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
 - Framing counts the bar as covered in every mode.

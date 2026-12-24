@@ -13,7 +13,7 @@ pub enum LoadError {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Format(#[from] project::FromBytesError),
-    #[error("The project uses a module this version does not know.")]
+    #[error("{}", project::format::NEWER_CADARA)]
     UnknownModule(#[from] project::ProjectViewError),
     #[error("The file is not a valid CADara project archive.")]
     Archive(#[from] zip::result::ZipError),
