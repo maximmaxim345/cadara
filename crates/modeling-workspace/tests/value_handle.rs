@@ -170,7 +170,7 @@ fn a_fillet_arrow_moves_with_the_rounded_face() {
     let operation = ModelingOperation::Fillet(Fillet::new(
         0.25,
         FilletTarget::Edges(vec![TopoRef {
-            name: corner.name,
+            name: corner.name.clone(),
             selector: RefSelector::Single,
             fingerprint: corner.fingerprint,
             adjacency: vec![],
