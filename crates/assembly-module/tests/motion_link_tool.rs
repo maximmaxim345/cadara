@@ -10,6 +10,7 @@ use assembly_module::session::{AssemblySession, DraftItem};
 use assembly_module::tool::joint::edit_joint;
 use assembly_module::tool::motion_link::{LinkBlocker, LinkRefusal};
 use assembly_module::tool::{ItemTool, Writes};
+use modeling_module::expression::LengthUnit;
 use module::tool::{Batches, Write};
 use module::DataSection;
 use uuid::Uuid;
@@ -151,6 +152,18 @@ fn a_new_link_takes_the_first_two_joints_that_move() {
     assert_eq!(d.tool().link_blocker(None), None);
     let none = d.tool().new_link(&[HINGE], None);
     assert!(none.is_none(), "one dialog at a time");
+}
+
+#[test]
+fn a_new_link_in_inches_starts_its_slide_at_half_an_inch() {
+    let mut dialog = Dialog::new();
+    let inches = LengthUnit::Inch;
+    dialog
+        .assembly
+        .apply(AssemblyTransaction::SetLengthUnit(inches));
+    let link = dialog.tool().new_link(&[HINGE, SLIDER], None).unwrap();
+    let per = link.motion.sides.map(|side| side.unwrap().per);
+    assert_eq!(per, [360.0, 12.7]);
 }
 
 #[test]

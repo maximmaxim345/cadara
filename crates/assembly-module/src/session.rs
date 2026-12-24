@@ -3,7 +3,7 @@
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::joint::{Joint, JointChange};
 use crate::motion_link::MotionLink;
-use crate::number::Numbered;
+use crate::number::{Expressions, Numbered};
 use modeling_module::expression::ParameterOverrides;
 use module::draft::Drafted;
 use module::DataSection;
@@ -129,6 +129,16 @@ impl DraftItem {
             Self::Instance(instance) => instance.id,
             Self::Joint(joint) => joint.id,
             Self::MotionLink(link) => link.id,
+        }
+    }
+
+    /// The expressions typed into its numbers, `None` for an item without such numbers.
+    #[must_use]
+    pub const fn expressions(&self) -> Option<&Expressions> {
+        match self {
+            Self::Instance(instance) => Some(&instance.expressions),
+            Self::Joint(joint) => Some(&joint.expressions),
+            Self::MotionLink(_) => None,
         }
     }
 

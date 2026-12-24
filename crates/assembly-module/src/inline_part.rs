@@ -1,6 +1,6 @@
 //! Creating and deleting the inline parts of an assembly.
 
-use crate::assembly::{AssemblyTransaction, InlinePart, Instance, InstanceTarget};
+use crate::assembly::{Assembly, AssemblyTransaction, InlinePart, Instance, InstanceTarget};
 use crate::AssemblyModule;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::parameters::Parameters;
@@ -124,14 +124,20 @@ pub fn delete_inline_part(
     Ok(())
 }
 
-/// The assembly holding `part` as one of its own parts, and that assembly's parameters.
+/// The assembly holding `part` as one of its own parts.
 #[must_use]
-pub fn host_parameters(view: &ProjectView, part: DataId) -> Option<(DataId, Parameters)> {
+pub fn host_of(view: &ProjectView, part: DataId) -> Option<(DataId, &Assembly)> {
     let primary = view.open_document(view.owner_of(part)?)?.primary();
     let host = view.open_data_by_id::<AssemblyModule>(primary)?;
     host.persistent
         .parts()
         .iter()
         .any(|p| p.data == part)
-        .then(|| (primary, host.persistent.parameters().clone()))
+        .then_some((primary, host.persistent))
+}
+
+/// The assembly holding `part` as one of its own parts, and that assembly's parameters.
+#[must_use]
+pub fn host_parameters(view: &ProjectView, part: DataId) -> Option<(DataId, Parameters)> {
+    host_of(view, part).map(|(data, host)| (data, host.parameters().clone()))
 }

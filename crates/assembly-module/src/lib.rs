@@ -31,7 +31,7 @@ pub mod tool;
 pub mod user_data;
 
 pub use inline_part::{
-    delete_inline_part, host_parameters, new_inline_part, DeletePartError, NewPartError,
+    delete_inline_part, host_of, host_parameters, new_inline_part, DeletePartError, NewPartError,
 };
 pub use own_document::{move_to_own_document, OwnDocumentError};
 
@@ -55,9 +55,9 @@ impl module::Module for AssemblyModule {
         uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
     }
 
-    // Versions 2 to 7 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Versions 2 to 8 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        7
+        8
     }
 }
 

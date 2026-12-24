@@ -5,11 +5,15 @@ use crate::flexible::{Flexible, Position};
 use crate::joint::{Joint, JointChange};
 use crate::motion_link::{MotionLink, MotionLinkChange};
 use crate::number::{Expressions, Number, Numbered};
+use crate::session::DraftItem;
 use modeling_module::body::BodyId;
-use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
+use modeling_module::expression::{
+    self, AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units,
+};
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
 use modeling_module::parameters::Parameters;
+use modeling_module::persistent_data::Formulas;
 use modeling_module::placement::Placement;
 use module::DataSection;
 use project::DataId;
@@ -25,6 +29,14 @@ pub struct Assembly {
     parameters: Parameters,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     motion_links: Vec<MotionLink>,
+    /// What plain numbers are in and values show in, also in the inline parts.
+    #[serde(default, skip_serializing_if = "is_default_units")]
+    units: Units,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_default_units(units: &Units) -> bool {
+    *units == Units::default()
 }
 
 /// One placement of a part or assembly.
@@ -160,9 +172,19 @@ pub enum AssemblyTransaction {
         name: String,
         value: Option<String>,
     },
+    /// Sets the unit of lengths, also in the inline parts. Formulas keep the one they were typed in.
+    SetLengthUnit(LengthUnit),
+    /// Sets the unit of angles, like [`Self::SetLengthUnit`].
+    SetAngleUnit(AngleUnit),
 }
 
 impl AssemblyTransaction {
+    /// What a new assembly records to show lengths in `length`, `None` for the unit it has anyway.
+    #[must_use]
+    pub fn start_in(length: LengthUnit) -> Option<Self> {
+        (length != Units::default().length).then_some(Self::SetLengthUnit(length))
+    }
+
     /// Whether this transaction makes `earlier` redundant: both set the same field of the same item.
     #[must_use]
     pub fn supersedes(&self, earlier: &Self) -> bool {
@@ -197,6 +219,8 @@ impl AssemblyTransaction {
                     data: earlier_data, ..
                 },
             ) => data == earlier_data,
+            (Self::SetLengthUnit(_), Self::SetLengthUnit(_))
+            | (Self::SetAngleUnit(_), Self::SetAngleUnit(_)) => true,
             _ => false,
         }
     }
@@ -250,6 +274,49 @@ impl Assembly {
     #[must_use]
     pub const fn parameters(&self) -> &Parameters {
         &self.parameters
+    }
+
+    /// What plain numbers are in and values show in, also in the inline parts.
+    #[must_use]
+    pub const fn units(&self) -> Units {
+        self.units
+    }
+
+    /// The changes showing the assembly in `units`, none where it already does.
+    #[must_use]
+    pub fn change_units(&self, units: Units) -> Vec<AssemblyTransaction> {
+        let length = (units.length != self.units.length)
+            .then_some(AssemblyTransaction::SetLengthUnit(units.length));
+        let angle = (units.angle != self.units.angle)
+            .then_some(AssemblyTransaction::SetAngleUnit(units.angle));
+        length.into_iter().chain(angle).collect()
+    }
+
+    /// The parameters with the numbers reading them, with `draft` in place of its item.
+    #[must_use]
+    pub fn formulas<'a>(&'a self, draft: Option<&'a DraftItem>) -> Formulas<'a> {
+        let drafted = draft.map(|draft| (draft.id(), draft.expressions()));
+        let new =
+            drafted.filter(|(id, _)| self.instance(*id).is_none() && self.joint(*id).is_none());
+        let instances = self.instances.iter().map(|i| (i.id, Some(&i.expressions)));
+        let joints = self.joints.iter().map(|j| (j.id, Some(&j.expressions)));
+        let inputs = instances
+            .chain(joints)
+            .map(|(id, own)| match drafted {
+                Some((drafted, expressions)) if drafted == id => expressions,
+                _ => own,
+            })
+            .chain(new.map(|(_, expressions)| expressions))
+            .flatten()
+            .flat_map(Expressions::iter)
+            .map(|(number, expression)| (number.unit(), expression))
+            .collect();
+        Formulas {
+            table: &self.parameters,
+            outer: &[],
+            inputs,
+            parts: vec![],
+        }
     }
 
     /// Instances, then joints, that read parameter `name`, directly or through other parameters.
@@ -372,6 +439,8 @@ impl Assembly {
 
     fn apply_change(&mut self, args: AssemblyTransaction) {
         match args {
+            AssemblyTransaction::SetLengthUnit(length) => self.units.length = length,
+            AssemblyTransaction::SetAngleUnit(angle) => self.units.angle = angle,
             AssemblyTransaction::AddInstance(instance) => {
                 if self.instance(instance.id).is_none() {
                     self.instances.push(instance);
@@ -502,6 +571,12 @@ impl DataSection for Assembly {
             AssemblyTransaction::SetParameter(_) => "Set parameter",
             AssemblyTransaction::RenameParameter { .. } => "Rename parameter",
             AssemblyTransaction::DeleteParameter { .. } => "Delete parameter",
+            AssemblyTransaction::SetLengthUnit(unit) => {
+                return format!("Length unit: {}", unit.name());
+            }
+            AssemblyTransaction::SetAngleUnit(unit) => {
+                return format!("Angle unit: {}", unit.name());
+            }
         }
         .into()
     }

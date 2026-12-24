@@ -9,6 +9,7 @@ use crate::number::{axis_index, Number, Numbered};
 use crate::session::{AssemblyDraft, DraftItem, ItemDraft};
 use crate::tool::joint::edit_joint;
 use crate::tool::ItemTool;
+use modeling_module::tool::sizes::Rounding;
 use uuid::Uuid;
 
 /// Why a motion link can't be added, or refuses a picked joint.
@@ -86,10 +87,10 @@ impl LinkBlocker {
     }
 }
 
-/// A full turn, or a round number of millimeters, which a newly picked joint moves.
-const fn default_per(number: Number) -> f64 {
+/// A full turn, or a round length, which a newly picked joint moves.
+const fn default_per(number: Number, rounding: Rounding) -> f64 {
     match number {
-        Number::Offset => 10.0,
+        Number::Offset => rounding.depth(),
         _ => 360.0,
     }
 }
@@ -103,6 +104,10 @@ pub fn next_link_name(assembly: &Assembly) -> String {
 }
 
 impl<'a> ItemTool<'a> {
+    const fn rounding(&self) -> Rounding {
+        Rounding::of(self.assembly.units())
+    }
+
     /// The motion link of the open Motion link dialog.
     #[must_use]
     pub const fn motion_link(&self) -> Option<&'a MotionLink> {
@@ -156,7 +161,7 @@ impl<'a> ItemTool<'a> {
         let mut moving = (0..from.len())
             .filter(twice)
             .filter_map(|index| self.assembly.joint(from[index]))
-            .filter_map(|joint| linked(joint, None));
+            .filter_map(|joint| linked(joint, None, self.rounding()));
         let motion = LinkedMotion {
             sides: [moving.next(), moving.next()],
             reversed: false,
@@ -193,7 +198,7 @@ impl<'a> ItemTool<'a> {
             return Ok(Vec::new());
         };
         let other = link.motion.sides[1 - side].filter(|other| other.joint == joint.id);
-        let Some(picked) = linked(joint, other.map(|other| other.number)) else {
+        let Some(picked) = linked(joint, other.map(|other| other.number), self.rounding()) else {
             let name = joint.name.clone();
             return Err(if joint.kind.swings() {
                 LinkRefusal::Ball(name)
@@ -233,7 +238,7 @@ impl<'a> ItemTool<'a> {
                 motion.sides.swap(0, 1);
             } else if let Some(of) = motion.sides[side].as_mut().filter(|of| of.number != number) {
                 of.number = number;
-                of.per = default_per(number);
+                of.per = default_per(number, self.rounding());
             }
         })
     }
@@ -364,13 +369,13 @@ impl<'a> ItemTool<'a> {
 }
 
 /// The first motion of `joint` but `taken`, `None` without one.
-fn linked(joint: &Joint, taken: Option<Number>) -> Option<LinkedValue> {
+fn linked(joint: &Joint, taken: Option<Number>, rounding: Rounding) -> Option<LinkedValue> {
     let mut motions = joint.motions().into_iter();
     let number = motions.find(|number| Some(*number) != taken)?;
     Some(LinkedValue {
         joint: joint.id,
         number,
-        per: default_per(number),
+        per: default_per(number, rounding),
         at: joint.value(number)?,
     })
 }
