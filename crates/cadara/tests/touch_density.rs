@@ -187,3 +187,24 @@ fn touch_density_grows_the_dialog_field_and_keeps_the_value_box() {
     assert!(box_reaches(&mut part, 13.0), "the box stays 28 px tall");
     assert!(!box_reaches(&mut part, 15.0), "the box stays 28 px tall");
 }
+
+#[test]
+fn a_shortened_panel_shows_two_finger_rows() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(844.0, 390.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    for _ in 0..5 {
+        shell.workspace_msg("add:datum");
+        shell.workspace_msg("plane:xy");
+        shell.workspace_msg("accept");
+    }
+    shell.msg("drawer");
+    let top = |label: &str| shell.text_bounds(label).expect(label).y;
+
+    let design = top("Parts") - top("Design");
+    assert!((design - 190.0).abs() < 1.0, "Design is {design} px high");
+    let rows = top("Datum 3") - top("Datum 2");
+    assert!(rows >= icara::density::TOUCH_TARGET, "a row is {rows} px");
+}

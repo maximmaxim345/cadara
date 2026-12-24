@@ -76,7 +76,8 @@ impl<'a, Message> ShareColumn<'a, Message> {
         let floors = minimum.iter().sum::<f32>();
         let main_height = natural[main]
             .min((self.main_share * column).max(room - others.iter().sum::<f32>()))
-            .min((room - floors).max(natural[main].min(self.floor)));
+            .min(room - floors)
+            .max(natural[main].min(self.floor));
         let mut heights = natural[..main].to_vec();
         heights.push(main_height);
         heights.extend(crate::share_row::share(
