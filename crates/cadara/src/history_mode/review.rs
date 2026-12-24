@@ -1,15 +1,19 @@
-//! The review of a merge in a tab in History (`docs/specs/branches.md` sections 5 and 6).
+//! The review of a merge in a tab in History, or of the items left in the open branch
+//! (`docs/specs/branches.md` sections 5 to 7).
 //!
 //! The open branch before the merge, the source and the result show as read only copies in the
 //! place of the selected point, and the dialog lists what there is to look at. What replays the
 //! project runs in a [`Worker`], which has the session meanwhile, so the dialog draws what was
-//! [`Listed`] last with the choices pressed since filled in. Nothing is written before `Merge`.
+//! [`Listed`] last with the choices pressed since filled in. A merge writes nothing before `Merge`.
 
 #[cfg(debug_driver)]
 mod debug;
 mod dialog;
+mod left;
 mod show;
 mod work;
+
+pub use dialog::counted;
 
 use super::follow::{Follow, Landing};
 use super::HistoryMode;
@@ -33,6 +37,8 @@ pub const KEY: &str = "merge-review";
 pub enum ReviewMessage {
     /// Reviews the merge of this branch into the open one.
     Open(BranchId),
+    /// Reviews the items left in the open branch.
+    OpenLeft,
     Show(State),
     Select(Place),
     /// Presses an input of an item, which takes the choice back where it is the chosen one.
@@ -72,8 +78,9 @@ pub struct Place {
 /// An open review.
 #[allow(clippy::struct_excessive_bools)]
 pub struct MergeReview {
-    from: BranchId,
-    /// The names of the open branch and the source.
+    /// The source of the merge, `None` for the items left in the open branch.
+    from: Option<BranchId>,
+    /// The names of the open branch and the source, empty without one.
     names: [String; 2],
     worker: Worker,
     /// `None` while the worker has it.
@@ -97,6 +104,8 @@ pub struct MergeReview {
     merging: bool,
     working_since: Instant,
     refused: Option<(ReviewItem, String)>,
+    /// The item settled last, of those left.
+    settled: Option<String>,
     /// What changed without a press: the open branch, and the choices given back.
     notes: Vec<String>,
     progress: Option<Progress>,
@@ -131,7 +140,7 @@ pub struct MergeReview {
 }
 
 impl MergeReview {
-    fn new(from: BranchId, names: [String; 2], data: DataId, document: String) -> Self {
+    fn new(from: Option<BranchId>, names: [String; 2], data: DataId, document: String) -> Self {
         let mut review = Self {
             from,
             names,
@@ -148,6 +157,7 @@ impl MergeReview {
             merging: false,
             working_since: Instant::now(),
             refused: None,
+            settled: None,
             notes: Vec::new(),
             progress: None,
             checks_on: false,
@@ -220,7 +230,12 @@ impl MergeReview {
 
     /// Whether `Merge` takes a press.
     const fn can_merge(&self) -> bool {
-        self.listed.is_some() && !self.failed && !self.refreshing
+        self.listed.is_some() && !self.failed && !self.refreshing && !self.of_left()
+    }
+
+    /// It is of a merge, not of the items left.
+    pub(super) const fn merges(&self) -> bool {
+        !self.of_left()
     }
 
     /// A state of the merge shows, in place of the point from before the review.
@@ -252,6 +267,7 @@ impl MergeReview {
     fn state_name(&self, state: State) -> String {
         let [into, from] = &self.names;
         match state {
+            _ if self.of_left() => into.clone(),
             State::Before => format!("{into} before merge"),
             State::Source => from.clone(),
             State::Result => "Result preview".into(),
@@ -261,7 +277,7 @@ impl MergeReview {
     /// `state` as a place inside a sentence.
     fn state_place(&self, state: State) -> String {
         match state {
-            State::Result => "the result".into(),
+            State::Result if !self.of_left() => "the result".into(),
             _ => self.state_name(state),
         }
     }
@@ -304,6 +320,7 @@ impl MergeReview {
     /// What tells the file of an export of the shown state from others.
     pub(super) fn stamp(&self) -> Option<String> {
         match self.state {
+            _ if self.of_left() => None,
             State::Before => None,
             State::Source => {
                 let safe = |c: char| if c.is_alphanumeric() { c } else { '-' };
@@ -337,6 +354,10 @@ impl MergeReview {
         } = worked;
         let first = self.listed.is_none();
         let refreshed = std::mem::take(&mut self.refreshing);
+        let Some(session) = session else {
+            self.take_left(listed);
+            return true;
+        };
         let mut chosen = std::mem::take(&mut self.choosing);
         if chosen {
             self.choices.pop_front();
@@ -349,7 +370,7 @@ impl MergeReview {
         chosen &= refused.is_none();
         self.merging &= refused.is_none() && !given_back;
         self.refused = refused.or_else(|| self.refused.take());
-        self.session = Some(Box::new(session));
+        self.session = Some(session);
         self.checks_on = true;
         first || refreshed || (chosen && self.state == State::Result)
     }
@@ -431,14 +452,18 @@ impl App {
             return;
         };
         if let ReviewMessage::Open(from) = message {
-            self.open_review(index, from);
+            self.open_review(index, Some(from));
+            return;
+        }
+        if matches!(message, ReviewMessage::OpenLeft) {
+            self.open_review(index, None);
             return;
         }
         let Some(review) = review_in(&mut self.tabs, index) else {
             return;
         };
         match message {
-            ReviewMessage::Open(_) => {}
+            ReviewMessage::Open(_) | ReviewMessage::OpenLeft => {}
             ReviewMessage::Show(state) => {
                 if review.state != state {
                     self.show_state(index, state);
@@ -459,6 +484,10 @@ impl App {
             }
             ReviewMessage::Choose(choice) => {
                 let (item, value) = *choice;
+                if review.of_left() {
+                    self.settle_left(index, item, value);
+                    return;
+                }
                 review.press(item, value);
                 review.name_action();
             }
@@ -479,7 +508,7 @@ impl App {
         let Some(review) = self.shown_history().and_then(HistoryMode::review) else {
             return false;
         };
-        if review.has_choices() {
+        if review.has_choices() && !review.of_left() {
             self.show_notice("Press Cancel to discard the choices.".into());
         } else if let Some(index) = self.active_doc {
             self.close_review(index);
@@ -487,9 +516,9 @@ impl App {
         true
     }
 
-    /// Opens the review of the merge of `from` into the open branch in the tab at `index`. The
-    /// view keeps its point until the merge is worked out.
-    fn open_review(&mut self, index: usize, from: BranchId) {
+    /// Opens the review of the merge of `from` into the open branch in the tab at `index`, or of
+    /// the items left in it while `None`. The view keeps its point until they are worked out.
+    fn open_review(&mut self, index: usize, from: Option<BranchId>) {
         // A tool open in the workspace would take the place of the review.
         for _ in 0..8 {
             if self.view_absent() || self.with_workspace(WorkspaceState::escape) != Some(true) {
@@ -504,8 +533,10 @@ impl App {
         let Some(history) = tab.history.as_deref_mut() else {
             return;
         };
-        let listed = history.branches.iter().any(|branch| branch.id == from);
-        if history.review.is_some() || !listed || from == history.open {
+        let can_merge = |from: BranchId| {
+            from != history.open && history.branches.iter().any(|branch| branch.id == from)
+        };
+        if history.review.is_some() || !from.is_none_or(can_merge) {
             return;
         }
         let Ok(copy) = self
@@ -514,12 +545,16 @@ impl App {
         else {
             return;
         };
-        let names = [history.open, from].map(|branch| history.branch_name(branch).to_owned());
+        let name = |branch| history.branch_name(branch).to_owned();
+        let names = [name(history.open), from.map_or_default(name)];
         let mut review = MergeReview::new(from, names, data, document);
         review.log_len = self.project.log_len();
-        review
-            .worker
-            .start(Step::Propose(Box::new(copy), from), &self.reg);
+        let copy = Box::new(copy);
+        let step = match from {
+            Some(from) => Step::Propose(copy, from),
+            None => Step::Left(copy),
+        };
+        review.worker.start(step, &self.reg);
         history.passing = None;
         history.review = Some(Box::new(review));
         tab.menu = None;
@@ -539,16 +574,18 @@ impl App {
             review.changed = true;
             let branches = self.project.branches(&self.reg).unwrap_or_default();
             let with_id = |id| branches.iter().find(|branch| branch.id == id);
-            let Some(from) = with_id(review.from) else {
+            let from = review.from.map(with_id);
+            if from == Some(None) {
                 let [_, from] = &review.names;
                 let closed =
                     format!("{from} was deleted, so its review closed. Nothing was merged.");
                 self.close_review(index);
                 self.show_notice(closed);
                 return false;
-            };
+            }
             if let Some(into) = with_id(self.project.current_branch()) {
-                let names = [into, from].map(|branch| branch.name.clone());
+                let from = from.flatten().map(|branch| branch.name.clone());
+                let names = [into.name.clone(), from.unwrap_or_default()];
                 review.renamed |= review.names != names;
                 review.names = names;
             }
@@ -584,6 +621,10 @@ impl App {
         let Some(review) = review_in(&mut self.tabs, index) else {
             return false;
         };
+        if review.of_left() {
+            self.list_left(index);
+            return true;
+        }
         let Some(session) = review.session.take() else {
             return true;
         };
@@ -619,8 +660,7 @@ impl App {
                 let [into, from] = &review.names;
                 let left = match review.left() {
                     0 => String::new(),
-                    1 => " 1 item left to review.".into(),
-                    left => format!(" {left} items left to review."),
+                    left => format!(" {} left to review.", counted(left)),
                 };
                 let merged =
                     format!("Merged {from} into {into}.{left} Undo it on the Projects page.");

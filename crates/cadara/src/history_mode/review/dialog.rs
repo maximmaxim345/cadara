@@ -1,5 +1,6 @@
 //! The dialog of the review: the switch between the states, what the merge brings and the items
-//! by document with the inputs to choose from.
+//! by document with the inputs to choose from. The items left in the open branch have one state
+//! and no footer but `Close`.
 
 use super::{MergeReview, Place, ReviewMessage, State, KEY};
 use crate::{App, Message};
@@ -14,6 +15,8 @@ use iced::widget::{column, container, row, text};
 use iced::Length::Fill;
 use merge_review::{About, Field, Group, Input, Item};
 use project::MergeSide;
+use serde_json::Value;
+use std::borrow::Cow;
 
 /// How long working out a merge takes before the dialog says so.
 const SLOW: Duration = Duration::from_millis(300);
@@ -47,16 +50,20 @@ impl App {
             | workspace::DialogPlace::Side { width, .. } => width,
             _ => page.window.width,
         } - SIDES;
+        let hint = review.hint(page.small() && page.sheet_collapsed);
         let [into, from] = &review.names;
         let merge = review.can_merge().then_some(press(ReviewMessage::Merge));
-        let content = icara::Dialog::new(format!("Merge {from} into {into}"), review.body(width))
-            .pinned(review.states())
-            .list()
-            .hint(review.hint(page.small() && page.sheet_collapsed))
-            .actions(
-                ("Cancel", Some(press(ReviewMessage::Cancel))),
-                (&review.action, merge),
-            );
+        let cancel = Some(press(ReviewMessage::Cancel));
+        let content = if review.of_left() {
+            let close = icara::pill_button("Close", cancel);
+            icara::Dialog::new(format!("Review {into}"), review.body(width))
+                .footer(icara::lone_footer(close))
+        } else {
+            icara::Dialog::new(format!("Merge {from} into {into}"), review.body(width))
+                .pinned(review.states())
+                .actions(("Cancel", cancel), (&review.action, merge))
+        };
+        let content = content.list().hint(hint);
         Some(workspace::Dialog {
             key: icara::dialog::key_of(&KEY),
             resized: Some(Box::new(|size| press(ReviewMessage::Measured(size.height)))),
@@ -92,14 +99,16 @@ impl MergeReview {
             let retry = icara::pill_button("Try again", Some(press(ReviewMessage::Retry)));
             return column![].push(self.failed.then_some(retry)).into();
         };
-        let brings = text(&listed.brings).size(TEXT_BODY).color(DIMMED_INK);
+        let brings = (!listed.brings.is_empty())
+            .then(|| text(&listed.brings).size(TEXT_BODY).color(DIMMED_INK));
         let retry = self
             .failed
             .then(|| icara::pill_button("Try again", Some(press(ReviewMessage::Retry))));
         let nothing = (listed.review.groups.is_empty() && self.progress.is_none())
-            .then(|| text("Nothing needs a look.").size(TEXT_BODY));
+            .then(|| text(self.nothing()).size(TEXT_BODY));
         let groups = listed.review.groups.iter();
-        column![brings]
+        column![]
+            .push(brings)
             .push(retry)
             .push(nothing)
             .extend(groups.map(|group| self.group(group, width)))
@@ -177,35 +186,52 @@ impl MergeReview {
     /// The inputs of `field` side by side where two of them fit, else one below the other.
     fn inputs<'a>(&'a self, field: &'a Field, width: f32) -> iced::Element<'a, Message> {
         let half = (width - BETWEEN) / 2.0 - BUTTON_SIDES;
-        let fits = |input: &Input| {
-            let side = self.side_of(field, input).unwrap_or_default();
-            icara::text_width(&input.text, TEXT_BODY) <= half
-                && icara::text_width(side, TEXT_SMALL) <= half
+        let fits = |offer: &Offer| {
+            icara::text_width(&offer.text, TEXT_BODY) <= half
+                && icara::text_width(offer.side.unwrap_or_default(), TEXT_SMALL) <= half
         };
-        let button = |input: &'a Input| self.input(field, input);
-        if field.inputs.len() <= 2 && field.inputs.iter().all(fits) {
-            row(field.inputs.iter().map(button)).spacing(BETWEEN).into()
+        let offers = self.offers(field);
+        let beside = offers.len() <= 2 && offers.iter().all(fits);
+        let buttons = offers.into_iter().map(|offer| self.input(field, offer));
+        if beside {
+            row(buttons).spacing(BETWEEN).into()
         } else {
-            column(field.inputs.iter().map(button))
-                .spacing(BETWEEN)
-                .into()
+            column(buttons).spacing(BETWEEN).into()
         }
     }
 
-    /// The button that chooses `input`, filled once it is chosen.
-    fn input<'a>(&'a self, field: &'a Field, input: &'a Input) -> iced::Element<'a, Message> {
-        let chosen = self.chosen(field) == Some(&input.value);
-        let side = self.side_of(field, input).map(|side| {
+    /// What the buttons of `field` choose: its inputs, and for an item left the value the field
+    /// has now where that is another one.
+    pub(super) fn offers<'a>(&'a self, field: &'a Field) -> Vec<Offer<'a>> {
+        let inputs = field.inputs.iter().map(|input| Offer {
+            text: input.text.as_str().into(),
+            side: self.side_of(field, input),
+            value: &input.value,
+        });
+        let other = self.of_left() && field.used_input.is_none();
+        let now = field.item.current.as_ref().filter(|_| other);
+        let keep = now.zip(field.used.as_ref()).map(|(value, used)| Offer {
+            text: format!("Keep {used}").into(),
+            side: None,
+            value,
+        });
+        inputs.chain(keep).collect()
+    }
+
+    /// The button that chooses `offer`, filled once it is chosen.
+    fn input<'a>(&'a self, field: &'a Field, offer: Offer<'a>) -> iced::Element<'a, Message> {
+        let chosen = self.chosen(field) == Some(offer.value);
+        let side = offer.side.map(|side| {
             text(side)
                 .size(TEXT_SMALL)
                 .color_maybe((!chosen).then_some(DIMMED_INK))
         });
-        let value = text(&input.text)
+        let value = text(offer.text)
             .size(TEXT_BODY)
             .wrapping(Wrapping::WordOrGlyph)
             .center();
         let label = column![].push(side).push(value).width(Fill);
-        let choice = Box::new((field.item.clone(), input.value.clone()));
+        let choice = Box::new((field.item.clone(), offer.value.clone()));
         let tall = icara::density::line(TEXT_SMALL) + icara::density::line(TEXT_BODY);
         icara::button::button(label.align_x(iced::Alignment::Center))
             .style(move |_theme, status| {
@@ -246,17 +272,27 @@ impl MergeReview {
                 .into()
         };
         if self.failed {
-            let failed = "Working out the merge failed. Nothing was changed.";
+            let failed = if self.of_left() {
+                "Listing the items failed."
+            } else {
+                "Working out the merge failed. Nothing was changed."
+            };
             return Some(icara::status_block([StatusLine::error(failed)]));
         }
         let slow = self.worker.busy() && self.working_since.elapsed() >= SLOW;
         if slow || self.listed.is_none() {
-            return slow.then(|| quiet("Working out the merge…".into()));
+            let work = if self.of_left() {
+                "Listing the items…"
+            } else {
+                "Working out the merge…"
+            };
+            return slow.then(|| quiet(work.into()));
         }
         let mut lines: Vec<iced::Element<'_, Message>> = Vec::new();
         if collapsed {
             lines.push(quiet(self.count()));
         }
+        lines.extend(self.settled.clone().map(quiet));
         if let Some(progress) = self.progress {
             lines.push(quiet(format!(
                 "Checking the models, {} of {}.",
@@ -280,13 +316,28 @@ impl MergeReview {
         (!lines.is_empty()).then(|| column(lines).spacing(4).into())
     }
 
+    /// What the list says when it is empty.
+    const fn nothing(&self) -> &'static str {
+        if self.of_left() {
+            "Nothing is left to review."
+        } else {
+            "Nothing needs a look."
+        }
+    }
+
     /// How many items there are, and how many of them wait for a choice.
     fn count(&self) -> String {
+        if self.of_left() {
+            return match self.left() {
+                0 => self.nothing().into(),
+                left => format!("{} left to review.", counted(left)),
+            };
+        }
         let review = self.listed.iter().map(|listed| &listed.review);
         let items = review.flat_map(merge_review::Review::items).count();
         let things = match items {
             0 if self.progress.is_some() => return "Nothing to look at so far.".into(),
-            0 => return "Nothing needs a look.".into(),
+            0 => return self.nothing().into(),
             1 => "1 thing to look at".to_owned(),
             _ => format!("{items} things to look at"),
         };
@@ -295,6 +346,22 @@ impl MergeReview {
             1 => format!("{things}, 1 waits for a choice."),
             left => format!("{things}, {left} wait for a choice."),
         }
+    }
+}
+
+/// A value of a field a press of its button chooses.
+pub(super) struct Offer<'a> {
+    pub text: Cow<'a, str>,
+    /// The branch that set it.
+    side: Option<&'a str>,
+    pub value: &'a Value,
+}
+
+/// How many `items`, like "1 item".
+pub fn counted(items: usize) -> String {
+    match items {
+        1 => "1 item".into(),
+        _ => format!("{items} items"),
     }
 }
 
@@ -310,11 +377,16 @@ pub(super) fn heading(group: &Group) -> &str {
     }
 }
 
+/// The name of the document of `group`.
+pub(super) fn document(group: &Group) -> &str {
+    heading(group).rsplit('/').next().unwrap_or_default()
+}
+
 /// What `item` of `group` is about, `None` for folders, which no view shows.
 pub(super) fn place(group: &Group, item: &Item) -> Option<Place> {
     Some(Place {
         data: item.data?,
-        document: heading(group).rsplit('/').next()?.to_owned(),
+        document: document(group).to_owned(),
         object: item.object.clone(),
         name: item.name.clone(),
     })

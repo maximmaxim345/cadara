@@ -3,7 +3,7 @@
 
 #[cfg(target_arch = "wasm32")]
 use iced::time::{Duration, Instant};
-use merge_review::{Review, Session};
+use merge_review::{review_left, Review, Session};
 use project::{BranchId, MergeProposal, ModuleRegistry, Project, ReviewItem};
 use serde_json::Value;
 use std::sync::Arc;
@@ -19,6 +19,8 @@ pub type Choice = (ReviewItem, Option<Value>);
 pub enum Step {
     /// Works out the merge of the branch into the open one of this copy of the project.
     Propose(Box<Project>, BranchId),
+    /// Lists the items left in the open branch of this copy of the project.
+    Left(Box<Project>),
     /// Lists what there is to look at.
     List(Box<MergeProposal>),
     Choose(Box<Session>, Box<Choice>),
@@ -36,7 +38,8 @@ pub enum Outcome {
 
 /// A review a step worked out.
 pub struct Worked {
-    pub session: Session,
+    /// `None` for the items left.
+    pub session: Option<Box<Session>>,
     pub listed: Listed,
     /// The items whose choice went with them.
     pub dropped: Vec<ReviewItem>,
@@ -48,9 +51,10 @@ pub struct Worked {
 #[derive(Clone)]
 pub struct Listed {
     pub review: Review,
-    /// How much the merge brings.
+    /// How much the merge brings, empty for the items left.
     pub brings: String,
-    /// The open branch before the merge, the source and the result.
+    /// The open branch before the merge, the source and the result, for the items left all the
+    /// open branch as it is.
     pub states: [Arc<Project>; 3],
 }
 
@@ -70,12 +74,28 @@ impl Step {
         let done = |session: Session, dropped, refused| {
             Outcome::Done(Box::new(Worked {
                 listed: Listed::of(&session),
-                session,
+                session: Some(Box::new(session)),
                 dropped,
                 refused,
             }))
         };
         match self {
+            Self::Left(project) => match review_left(&project, reg) {
+                Ok(review) => {
+                    let project = Arc::new(*project);
+                    Outcome::Done(Box::new(Worked {
+                        session: None,
+                        listed: Listed {
+                            review,
+                            brings: String::new(),
+                            states: [(); 3].map(|()| Arc::clone(&project)),
+                        },
+                        dropped: Vec::new(),
+                        refused: None,
+                    }))
+                }
+                Err(error) => Outcome::Failed(error.to_string()),
+            },
             Self::Propose(project, from) => match project.propose_merge(reg, from) {
                 Ok(proposal) => Outcome::Next(Self::List(Box::new(proposal))),
                 Err(error) => Outcome::Failed(error.to_string()),

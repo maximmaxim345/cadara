@@ -44,8 +44,7 @@ const SKETCH_OPEN: &str = "Finish the sketch first";
 /// Why History stays closed while the tab edits a part in place: the tab is the assembly's.
 const IN_PLACE: &str = "Go back to the assembly first";
 /// What a tab says whose review closed as the project left the branch it showed.
-const REVIEW_CLOSED: &str =
-    "The review closed, since the project switched to another branch. Nothing was merged.";
+const REVIEW_CLOSED: &str = "The review closed, since the project switched to another branch.";
 /// Inner padding of the timeline.
 const PAD: f32 = 12.0;
 /// Height of the timeline's top row.
@@ -231,6 +230,8 @@ pub struct HistoryMode {
     back: Option<viewport::Viewport>,
     /// The picked branch has changes the open one lacks, for a merge to bring.
     unmerged: bool,
+    /// How many items the open branch has left to review.
+    left: usize,
     /// The open review of a merge, whose states show in place of the selected point.
     review: Option<Box<MergeReview>>,
     /// The side panels show, on Compact and Phone as the open drawer.
@@ -1305,6 +1306,7 @@ impl App {
             ..timeline::Scale::default()
         }
         .reveal(selected, &dots);
+        let left = self.items_left();
         let tab = &mut self.tabs[index];
         tab.menu = None;
         tab.workspace.side_panels_hidden();
@@ -1340,6 +1342,7 @@ impl App {
             carry: true,
             back: None,
             unmerged: false,
+            left,
             review: None,
             panels: false,
             scale,
@@ -1363,8 +1366,13 @@ impl App {
         tab.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::release_pointer);
-        if history.review.is_some() {
-            tab.notice = Some(REVIEW_CLOSED.into());
+        if let Some(review) = &history.review {
+            let more = if review.merges() {
+                " Nothing was merged."
+            } else {
+                ""
+            };
+            tab.notice = Some(format!("{REVIEW_CLOSED}{more}"));
         }
         if let Some(present) = history.present.take() {
             tab.document = present.document;
@@ -1563,6 +1571,13 @@ impl App {
         }
     }
 
+    /// How many items the open branch has left to review.
+    fn items_left(&self) -> usize {
+        let open = self.project.current_branch();
+        let items = self.project.review_items(&self.reg, open);
+        items.map_or(0, |items| items.len())
+    }
+
     /// Adds the marks of changes made in other tabs, keeping the selection on its point. A branch
     /// deleted meanwhile gives way to the open one.
     fn add_new_points(&mut self, index: usize) {
@@ -1581,10 +1596,10 @@ impl App {
         if !listed {
             lines.picked = open;
         }
-        let known = self.tabs[index].history.as_deref().and_then(|history| {
-            let same = history.log_len == log_len && history.open == open;
-            same.then(|| Arc::clone(&history.entries))
-        });
+        let known = self.tabs[index].history.as_deref();
+        let known = known.filter(|history| history.log_len == log_len && history.open == open);
+        let left = known.map_or_else(|| self.items_left(), |history| history.left);
+        let known = known.map(|history| Arc::clone(&history.entries));
         let fresh = Names::new(self, index).and_then(|names| names.marks(&branches, lines, known));
         let width = line_width(self.page());
         let brought = |from| self.project.unmerged_changes(&self.reg, from);
@@ -1594,6 +1609,7 @@ impl App {
             return;
         };
         history.log_len = log_len;
+        history.left = left;
         let Some(Marks {
             entries,
             points: mut fresh,
@@ -1998,6 +2014,9 @@ impl App {
                 let branch = self.shown_history()?.preview()?.branch;
                 return Some(Message::Review(ReviewMessage::Open(branch)));
             }
+            "reviewleft" if self.shown_history()?.left > 0 => {
+                return Some(Message::Review(ReviewMessage::OpenLeft));
+            }
             "reviewstate" | "reviewitem" | "reviewchoose" | "mergeaccept" | "mergecancel" => {
                 let review = self.shown_history()?.review()?;
                 return review.debug_message(head, arg).map(Message::Review);
@@ -2106,6 +2125,10 @@ impl App {
                 label(index),
             )
         }));
+        if history.left > 0 {
+            let left = review::counted(history.left);
+            lines.push(format!("debug dump history: {left} left to review"));
+        }
         if history.branches.len() > 1 {
             lines.push(format!(
                 "debug dump history: branch {}, the project on {}, {}",

@@ -194,9 +194,9 @@ fn button_width(label: &str) -> f32 {
     icara::text_width(label, TEXT_BODY) + BUTTON_SIDES + BETWEEN
 }
 
-/// The buttons that pick, switch to and start a branch, show all of them and merge one, in this
-/// order at every size, scrolling sideways where they lack `room`, and the width they take whole.
-/// The name of the branch is cut so that the first three fit.
+/// The buttons that pick, switch to and start a branch, show all of them, merge one and review
+/// what the open one has left, in this order at every size, scrolling sideways where they lack
+/// `room`, and the width they take whole. The name of the branch is cut so that the first three fit.
 pub fn branch_buttons<'a>(
     history: &'a HistoryMode,
     room: f32,
@@ -239,6 +239,11 @@ pub fn branch_buttons<'a>(
             |why| icara::tooltip(icara::pill_button(REVIEW, None), why),
         );
         push(review, REVIEW, 0.0);
+    }
+    if history.left > 0 {
+        let label = format!("Review {}", super::review::counted(history.left));
+        let open = Some(Message::Review(ReviewMessage::OpenLeft));
+        push(icara::pill_button(label.clone(), open).into(), &label, 0.0);
     }
     let buttons = iced::widget::Row::with_children(buttons)
         .spacing(BETWEEN)

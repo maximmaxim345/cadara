@@ -25,6 +25,7 @@ impl MergeReview {
             self.numbered().nth(place)
         };
         Some(match head {
+            "reviewstate" | "mergeaccept" if self.of_left() => return None,
             "reviewstate" => ReviewMessage::Show(match arg {
                 "dest" => State::Before,
                 "source" => State::Source,
@@ -42,10 +43,10 @@ impl MergeReview {
                 };
                 let named = value.replace('_', " ");
                 let number = value.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
-                let inputs = &field.inputs;
-                let input = inputs.iter().find(|input| input.text == named);
-                let input = input.or_else(|| inputs.get(number?))?;
-                ReviewMessage::Choose(Box::new((field.item.clone(), input.value.clone())))
+                let offers = self.offers(field);
+                let offer = offers.iter().find(|offer| offer.text == named);
+                let offer = offer.or_else(|| offers.get(number?))?;
+                ReviewMessage::Choose(Box::new((field.item.clone(), offer.value.clone())))
             }
             "mergeaccept" => ReviewMessage::Merge,
             "mergecancel" => ReviewMessage::Cancel,
@@ -56,15 +57,18 @@ impl MergeReview {
     /// The `dump` lines of the open review, whose view shows `tag` or says why it is empty.
     pub(in super::super) fn debug_dump(&self, tag: &str, absent: Option<String>) -> Vec<String> {
         let [into, from] = &self.names;
-        let mut lines = vec![format!(
-            "debug dump review: merge {from} into {into}, action \"{}\"{}, tag \"{tag}\"",
-            self.action,
-            if self.can_merge() { "" } else { " grey" },
-        )];
+        let mut lines = vec![if self.of_left() {
+            format!("debug dump review: items left on {into}, tag \"{tag}\"")
+        } else {
+            format!(
+                "debug dump review: merge {from} into {into}, action \"{}\"{}, tag \"{tag}\"",
+                self.action,
+                if self.can_merge() { "" } else { " grey" },
+            )
+        }];
         let brings = self.listed.iter().map(|listed| listed.brings.clone());
-        let failed = self
-            .failed
-            .then(|| "working out the merge failed".to_owned());
+        let brings = brings.filter(|brings| !brings.is_empty());
+        let failed = self.failed.then(|| "working it out failed".to_owned());
         let checking = self
             .progress
             .map(|progress| format!("checked {} of {} models", progress.checked, progress.total));
@@ -79,6 +83,7 @@ impl MergeReview {
         let more = brings
             .chain(failed)
             .chain(checking)
+            .chain(self.settled.clone())
             .chain(self.notes.iter().cloned())
             .chain(unbuilt)
             .chain(refused)
@@ -95,10 +100,11 @@ impl MergeReview {
                 if selected { " selected" } else { "" },
             );
             if let About::Field(field) = &item.about {
-                let inputs = field.inputs.iter().map(|input| {
-                    let chosen = self.chosen(field) == Some(&input.value);
+                let offers = self.offers(field).into_iter();
+                let inputs = offers.map(|offer| {
+                    let chosen = self.chosen(field) == Some(offer.value);
                     let mark = if chosen { "*" } else { "" };
-                    format!("{mark}{}", input.text)
+                    format!("{mark}{}", offer.text)
                 });
                 let inputs: Vec<_> = inputs.collect();
                 line = format!("{line} {} [{}]", field.label, inputs.join(" | "));
