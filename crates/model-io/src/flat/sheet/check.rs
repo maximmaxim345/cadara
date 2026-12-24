@@ -191,6 +191,31 @@ impl Sheet<'_> {
         }
     }
 
+    /// How many of the openings `found` are open to the other side in one place and not in another,
+    /// looked for just inside of their paths and across.
+    pub(super) fn blocked(&self, found: &Openings) -> usize {
+        let outline = &self.sides[0].rings[0];
+        let plane = *self.back.get_or_init(|| self.back_plane(outline));
+        let blocked = found.cut.iter().filter(|cut| {
+            let mut places = inside(&cut.ring).into_iter();
+            cut.end.is_some_and(|end| {
+                let end = end.max(plane.unwrap_or(end));
+                places.any(|p| self.meets(p, LEVEL, end - LEVEL))
+            })
+        });
+        let open = |at: &usize| {
+            let pocket = &found.pockets[*at];
+            let mut places = inside(&pocket.ring).into_iter();
+            plane.is_some_and(|plane| {
+                places.any(|p| {
+                    self.said(p, outline, found) == Some(Says::Pocket(*at))
+                        && !self.meets(p, LEVEL, plane.max(pocket.bottom) + LEVEL)
+                })
+            })
+        };
+        blocked.count() + (0..found.pockets.len()).filter(open).count()
+    }
+
     /// Whether a line straight down at `p` meets the part between the depths `from` and `to`.
     ///
     /// Only walls that don't run straight down need the kernel, and few of them lie at one place.

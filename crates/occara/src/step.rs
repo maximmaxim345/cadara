@@ -19,6 +19,8 @@ pub struct StepSolid {
     pub shape: Shape,
     /// Name of the part the solid belongs to, `None` for unnamed parts.
     pub name: Option<String>,
+    /// Linear Rec.709 color of that part as a whole, each channel 0 to 1. [`read`] leaves it out.
+    pub color: Option<[f64; 3]>,
 }
 
 /// Error returned when bytes cannot be read as STEP.
@@ -31,7 +33,19 @@ pub struct StepReadError(#[from] KernelError);
 /// # Errors
 /// Returns [`StepReadError`] when OCCT cannot read or transfer the file.
 pub fn read(bytes: &[u8]) -> Result<StepModel, StepReadError> {
-    let model = ffi::StepModel_read(bytes).map_err(KernelError::from)?;
+    solids(bytes, false)
+}
+
+/// Like [`read`], also reading the color of each solid.
+///
+/// # Errors
+/// Returns [`StepReadError`] when OCCT cannot read or transfer the file.
+pub fn read_colored(bytes: &[u8]) -> Result<StepModel, StepReadError> {
+    solids(bytes, true)
+}
+
+fn solids(bytes: &[u8], colors: bool) -> Result<StepModel, StepReadError> {
+    let model = ffi::StepModel_read(bytes, colors).map_err(KernelError::from)?;
     let solids = ffi::StepModel_solids(&model)
         .iter()
         .enumerate()
@@ -41,6 +55,8 @@ pub fn read(bytes: &[u8]) -> Result<StepModel, StepReadError> {
                 // OCCT's writer names unnamed parts after itself.
                 !name.is_empty() && !name.starts_with("Open CASCADE STEP translator")
             }),
+            color: logged(ffi::StepModel_color(&model, index))
+                .and_then(|color| color.as_slice().try_into().ok()),
         })
         .collect();
     Ok(StepModel {
@@ -65,25 +81,38 @@ pub struct Product {
     pub content: Content,
 }
 
+/// What a part is made of.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Material {
+    /// Not written to STEP files.
+    pub name: String,
+    /// Linear Rec.709, each channel 0 to 1.
+    pub color: [f64; 3],
+}
+
 #[derive(Debug, Clone)]
 pub enum Content {
-    Part(Shape),
+    Part(Shape, Option<Material>),
     Assembly(Vec<(Location, Product)>),
 }
 
 impl Product {
     /// The parts inside this product, each with the location placing it in this product.
     #[must_use]
-    pub fn parts(&self) -> Vec<(Location, &str, &Shape)> {
+    pub fn parts(&self) -> Vec<(Location, &str, &Shape, Option<&Material>)> {
         match &self.content {
-            Content::Part(shape) => vec![(IDENTITY, self.name.as_str(), shape)],
+            Content::Part(shape, material) => {
+                vec![(IDENTITY, self.name.as_str(), shape, material.as_ref())]
+            }
             Content::Assembly(components) => components
                 .iter()
                 .flat_map(|(location, product)| {
                     product
                         .parts()
                         .into_iter()
-                        .map(|(inner, name, shape)| (compose(location, &inner), name, shape))
+                        .map(|(inner, name, shape, material)| {
+                            (compose(location, &inner), name, shape, material)
+                        })
                 })
                 .collect(),
         }
@@ -98,7 +127,7 @@ impl Product {
         }
         let name = self.name.clone();
         let components = match self.content {
-            Content::Part(_) => vec![(*location, self)],
+            Content::Part(..) => vec![(*location, self)],
             Content::Assembly(components) => components
                 .into_iter()
                 .map(|(inner, product)| (compose(location, &inner), product))
@@ -130,10 +159,12 @@ fn compose(outer: &Location, inner: &Location) -> Location {
 #[error("The model could not be written as a STEP file: {0}")]
 pub struct StepWriteError(#[from] KernelError);
 
-/// The STEP file of `product`, each product named and each assembly placing its products.
+/// The STEP file of `product`, each product named, each part in the color of its
+/// material and each assembly placing its products.
 ///
 /// # Errors
-/// Returns [`StepWriteError`] when a location is not rigid or OCCT cannot write the products.
+/// Returns [`StepWriteError`] when a location is not rigid, a color is out of range or OCCT
+/// cannot write the products.
 pub fn write(product: &Product) -> Result<Vec<u8>, StepWriteError> {
     let mut writer = ffi::StepWriter_new();
     add(writer.pin_mut(), product)?;
@@ -153,10 +184,13 @@ fn part21(text: &str) -> String {
 
 fn add(mut writer: Pin<&mut ffi::StepWriter>, product: &Product) -> Result<usize, StepWriteError> {
     match &product.content {
-        Content::Part(shape) => Ok(ffi::StepWriter_part(
+        Content::Part(shape, material) => Ok(ffi::StepWriter_part(
             writer,
             &part21(&product.name),
             &shape.0,
+            material
+                .as_ref()
+                .map_or(&[][..], |material| &material.color),
         )),
         Content::Assembly(components) => {
             let assembly = ffi::StepWriter_assembly(writer.as_mut(), &part21(&product.name));

@@ -220,6 +220,16 @@ impl Path2 {
                 .collect(),
         }
     }
+
+    /// Points along the path, lines between them within `tolerance` of it. A closed path ends
+    /// one point before its start.
+    #[must_use]
+    pub fn points(&self, tolerance: f64) -> Vec<[f64; 2]> {
+        self.curves
+            .iter()
+            .flat_map(|curve| curve.points(tolerance))
+            .collect()
+    }
 }
 
 /// The least and the greatest corner of a box around `paths`, `None` without any.
@@ -367,6 +377,37 @@ pub(crate) fn join(path: &mut Path2) {
             path.curves[at].end_at(start);
         } else {
             path.curves[next].start_at(end);
+        }
+    }
+}
+
+/// Makes lines of `path` that go on straight into one another one line.
+pub(crate) fn straighten(path: &mut Path2) {
+    let on = |a: &Curve2, b: &Curve2| match (a, b) {
+        (Curve2::Line([from, middle]), Curve2::Line([_, to])) => {
+            let ahead = (middle[0] - from[0]).mul_add(
+                to[0] - middle[0],
+                (middle[1] - from[1]) * (to[1] - middle[1]),
+            );
+            (ahead > 0.0 && to_segment(*middle, *from, *to) < LEVEL)
+                .then_some(Curve2::Line([*from, *to]))
+        }
+        _ => None,
+    };
+    let mut curves: Vec<Curve2> = Vec::with_capacity(path.curves.len());
+    for curve in std::mem::take(&mut path.curves) {
+        match curves.last_mut() {
+            Some(last) if on(last, &curve).is_some() => last.end_at(curve.end()),
+            _ => curves.push(curve),
+        }
+    }
+    path.curves = curves;
+    // A closed path may start in the middle of a line.
+    if path.curves.len() > 2 && path.closed() {
+        let last = path.curves.len() - 1;
+        if let Some(line) = on(&path.curves[last], &path.curves[0]) {
+            path.curves[0] = line;
+            path.curves.pop();
         }
     }
 }
