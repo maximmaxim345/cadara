@@ -178,14 +178,15 @@ fn host_lines(host: &HostSession, lines: &mut Vec<String>) {
             project::Access::Edit => "shared",
         };
         lines.push(format!(
-            "person {n} {} code={} access={access} connected={} removed={}",
+            "person {n} {} code={} access={access} connected={} removed={} returns={}",
             person.name,
             person
                 .code
                 .as_ref()
                 .map_or("-", session::RequestCode::as_str),
             person.is_connected,
-            person.is_removed
+            person.is_removed,
+            person.can_return
         ));
     }
 }

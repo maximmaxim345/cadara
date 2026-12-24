@@ -1032,12 +1032,13 @@ and requests count from 0 as `dump` lists them.
   a lock of its own took. While another window holds it that does nothing.
 
 `dump` logs a line for each service, request and person, how far a guest is
-and what this copy may write:
+and what this copy may write. `returns` says whether a person comes back by
+themselves, which nobody does after the session ended:
 
 ```text
 debug dump session: hosting runs=true code=true elsewhere=false stored=true
 debug dump session: request 0 Robin code=HNC PG5
-debug dump session: person 0 Kim code=K4W 7TR access=own connected=true removed=false
+debug dump session: person 0 Kim code=K4W 7TR access=own connected=true removed=false returns=true
 debug dump session: guest host=Alex arrived=true stage=In
 debug dump session: sync waiting=0 refused=0
 ```

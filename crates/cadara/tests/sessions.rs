@@ -599,6 +599,21 @@ fn a_project_this_device_hosts_is_not_joined_as_well() {
 }
 
 #[test]
+fn a_session_that_is_over_asks_for_no_more_time() {
+    let mut both = Joining::joined("shell-over", "Workshop", Access::Edit);
+    assert!(both.shell.session_ticks());
+    let host = &mut both.host;
+    both.robin.lend(|_, local| host.end(local.unwrap()));
+    both.until("the end", |shell, _, _| dumped(shell, "Over(Ended)") == 1);
+    assert!(!both.shell.session_ticks());
+    both.shell.quit();
+    both.shell.restart();
+    both.shell.msg("openproject:0");
+    assert_eq!(dumped(&both.shell, "Over(Ended)"), 1);
+    assert!(!both.shell.session_ticks());
+}
+
+#[test]
 fn a_joined_project_can_not_host_a_session() {
     let mut both = Joining::joined("shell-guest-hosts", "Workshop", Access::Edit);
     both.shell.msg("invite:Alex");

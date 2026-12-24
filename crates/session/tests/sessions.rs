@@ -200,6 +200,10 @@ fn the_last_changes_of_a_guest_are_in_when_the_session_ends() {
         matches!(table.guest.stage(), Stage::Over(Over::Ended))
     });
     assert_eq!(table.guest.waited(), Some(&[][..]));
+    assert!(!table.host.participants()[0].can_return);
+    // A new code lets it run again, but not those from before come back.
+    table.host.replace_code();
+    assert!(!table.host.participants()[0].can_return);
 }
 
 #[test]
@@ -465,4 +469,19 @@ fn only_this_account_reads_what_a_session_keeps() {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "{}", path.display());
     }
+}
+
+#[test]
+fn a_guest_whose_way_back_is_not_stored_hears_so_once_and_tries_again() {
+    let mut table = Table::joined("way-back", Access::Edit);
+    let missing = table.alex.folder.join("not-there");
+    table.guest.keep_in(missing.clone());
+    for _ in 0..20 {
+        table.pump();
+    }
+    let told = |news: &&GuestNews| matches!(news, GuestNews::WayNotStored(_));
+    assert_eq!(table.guest_news.iter().filter(told).count(), 1);
+    std::fs::create_dir_all(&missing).unwrap();
+    table.until("the file", |_| missing.join("join.state").exists());
+    assert_eq!(table.guest_news.iter().filter(told).count(), 1);
 }

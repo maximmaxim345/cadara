@@ -2144,6 +2144,12 @@ impl ShellHarness {
         self.app.debug_session_has_message()
     }
 
+    /// Whether sessions have the shell run once a second.
+    #[must_use]
+    pub fn session_ticks(&self) -> bool {
+        self.app.session_ticks().is_some()
+    }
+
     /// The code of the session the shown project hosts.
     #[must_use]
     pub fn session_code(&self) -> Option<String> {

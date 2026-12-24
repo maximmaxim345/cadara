@@ -120,10 +120,11 @@ impl Sessions {
 
     /// Whether any session has something to do as time passes.
     pub fn any(&self) -> bool {
+        let mut hosts = self.hosts.values();
         self.joining.is_some()
             || !self.returning.is_empty()
-            || !self.hosts.is_empty()
-            || !self.guests.is_empty()
+            || hosts.any(|host| !host.is_elsewhere() || host.waits())
+            || self.guests.values().any(GuestSession::can_connect)
     }
 
     /// Whether the project at `path` is a copy of one this window hosts already.
@@ -597,7 +598,8 @@ impl App {
             self.sessions.leave(path);
             return;
         }
-        if self.sessions.device().is_err() {
+        let guest = self.sessions.guests.get(path);
+        if !guest.is_some_and(GuestSession::can_connect) || self.sessions.device().is_err() {
             return;
         }
         let (Some(mut guest), Some(device)) = (
@@ -610,13 +612,20 @@ impl App {
         self.sessions.device = Some(device);
         self.sessions.guests.insert(path.to_path_buf(), guest);
         for news in news.into_iter().flatten() {
-            self.take_guest_news(&news);
+            self.take_guest_news(path, &news);
         }
     }
 
-    fn take_guest_news(&mut self, news: &GuestNews) {
-        if let GuestNews::FileNotStored(error) = news {
-            self.say_file_not_stored(error);
+    fn take_guest_news(&mut self, path: &Path, news: &GuestNews) {
+        match news {
+            GuestNews::FileNotStored(error) => self.say_file_not_stored(error),
+            GuestNews::WayNotStored(error) => {
+                let name = workspace_kit::ui::library::project_name(path);
+                self.report_file_error(format!(
+                    "The way back to the session of {name} could not be stored, retrying. Until it is, this project leaves the session when CADara quits. {error}."
+                ));
+            }
+            _ => {}
         }
     }
 

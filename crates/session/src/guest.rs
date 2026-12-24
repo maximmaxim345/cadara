@@ -15,6 +15,9 @@ use web_time::{Duration, Instant};
 /// Version of the file of a guest.
 const VERSION: u32 = 1;
 
+/// How long to wait before the file is written again after that failed.
+const STORE_AGAIN: Duration = Duration::from_secs(5);
+
 /// The longest pause between two tries to reach the host.
 const MOST_BETWEEN: Duration = Duration::from_secs(60);
 
@@ -91,6 +94,9 @@ pub enum GuestNews {
     UnsavedChanged,
     /// A file that arrived could not be stored. It is tried again.
     FileNotStored(io::Error),
+    /// The way back to the session could not be stored, so a restart of the app would lose it. It
+    /// is tried again, and told once until that worked.
+    WayNotStored(io::Error),
 }
 
 /// A guest in the session of somebody else, connected or not.
@@ -106,7 +112,10 @@ pub struct GuestSession {
     folder: Option<PathBuf>,
     /// The project that comes.
     project: Option<Uuid>,
-    not_stored: Option<String>,
+    /// When to write the file again after that failed.
+    store_again: Option<Instant>,
+    /// Why it failed, until the caller hears so.
+    not_stored: Option<io::Error>,
     visiting: Option<Visiting>,
     peer: Peer,
     waited: Option<Vec<LogKey>>,
@@ -165,6 +174,7 @@ impl GuestSession {
             code: None,
             folder: None,
             project: None,
+            store_again: None,
             not_stored: None,
             visiting: None,
             waited: None,
@@ -238,10 +248,10 @@ impl GuestSession {
         self.waited.as_deref()
     }
 
-    /// Why this guest can't come back after a restart of the app.
+    /// Whether it has something to do as time passes, which one that is over never has again.
     #[must_use]
-    pub fn not_stored(&self) -> Option<&str> {
-        self.not_stored.as_deref()
+    pub const fn can_connect(&self) -> bool {
+        !matches!(self.stage, Stage::Over(_) | Stage::NotJoined(_)) || self.store_again.is_some()
     }
 
     /// Has the project in the folder `folder` from now on, whose file it writes.
@@ -276,10 +286,15 @@ impl GuestSession {
         let path = storage::layout::join_state_path(folder);
         let bytes = serde_json::to_vec(&file).map_err(io::Error::from);
         let stored = bytes.and_then(|bytes| storage::fs::store().write_atomic(&path, &bytes));
-        self.not_stored = stored.err().map(|error| {
-            log::error!("storing the way back to a session failed: {error}");
-            error.to_string()
-        });
+        let told = self.store_again.is_some();
+        self.store_again = None;
+        if let Err(error) = stored {
+            self.store_again = Some(Instant::now() + STORE_AGAIN);
+            if !told {
+                log::error!("storing the way back to a session failed: {error}");
+                self.not_stored = Some(error);
+            }
+        }
     }
 
     /// Tries to connect now, also when another window has the session.
@@ -312,6 +327,12 @@ impl GuestSession {
     /// there.
     pub fn pump(&mut self, device: &Device, mut local: Option<&mut Local>) -> Vec<GuestNews> {
         let mut news = Vec::new();
+        if self
+            .store_again
+            .is_some_and(|again| Instant::now() >= again)
+        {
+            self.store();
+        }
         if self.visiting.is_none() && self.again.is_some_and(|again| Instant::now() >= again) {
             self.again = None;
             self.visiting = Some(Visiting::new(
@@ -334,6 +355,7 @@ impl GuestSession {
             self.take(event);
         }
         self.exchange(local, &mut news);
+        news.extend(self.not_stored.take().map(GuestNews::WayNotStored));
         news
     }
 

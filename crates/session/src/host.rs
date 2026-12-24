@@ -184,6 +184,9 @@ pub struct Participant {
     pub code: Option<RequestCode>,
     pub access: Access,
     pub is_removed: bool,
+    /// Whether they come back by themselves. After the end of the session they ask again, with a
+    /// new code.
+    pub can_return: bool,
     pub is_connected: bool,
 }
 
@@ -513,6 +516,7 @@ impl HostSession {
                 code: kept.codes.get(&id.uuid()).cloned(),
                 access: who.access(),
                 is_removed: who.is_removed(),
+                can_return: !who.is_removed() && self.hosting.host().lets_back(id.uuid()),
                 is_connected: self.connected.contains_key(&id.uuid()),
             })
             .collect()
