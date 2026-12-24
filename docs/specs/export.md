@@ -36,15 +36,24 @@ export in `attachments-and-step-import.md`.
   the list closes only the list.
 - It takes the place of an open step (in a Part), Section or Measure
   dialog, which shows again as it was when Export closes, with its picks.
+- A file holds every step as last accepted. While a step is open in a Part
+  the view shows another state, so the line over the footer says what to do:
+  "Accept Shell 1 first to export it too." for a new step, "Accept Extrude 1
+  first to export its changes." for a changed one, and "Accept Extrude 1
+  first to see the whole model and export its changes." while the view
+  hides steps after it.
 - Beside the dialog the view, its `View` menu and the Parts panel stay in
   use, and Undo and Redo, in the header or floating on Phone, also as a tap
   of two fingers. The tools, the title box and the other panels, on Phone
-  the buttons for them, are faded and take no press, and of the keys only
+  the document's button, are faded and take no press, and of the keys only
   those of Undo and Redo act on the document, so Enter or H never edits or
   hides the selection behind it. The suggestion bar and the handles of the
-  selection hide.
-  The dialog follows the model: a part an Undo removes leaves its picks, and
+  selection hide. F still fits the view.
+- The dialog follows the model: a part an Undo removes leaves its picks, and
   an Undo that leaves no body to export, shown or hidden, closes it.
+- On Compact and Phone the button of the panels opens them over the dialog,
+  with the rows of the Parts panel picking as beside it. That reaches a
+  part inside another, which no click in the view does.
 - Closing the system's file or folder picker without a choice leaves the
   dialog open with every choice as it was. So does an export that made no
   file: the line above the footer says why in red ("Export failed. Writing
@@ -67,7 +76,7 @@ export in `attachments-and-step-import.md`.
 - `Parts` is a pick field that always picks: a click on a part in the view
   or on its row in the Parts panel adds it, and a click on a picked one
   removes it. A click on nothing changes nothing, a drag moves the camera
-  as ever, and the selection from before is there again when the dialog
+  as ever, a double click counts as one, and the selection from before is there again when the dialog
   closes. An Assembly picks its instances, a placed sub-assembly as one, and
   leaves out those without a body.
 - Picked parts are outlined in the view like the selection and their rows

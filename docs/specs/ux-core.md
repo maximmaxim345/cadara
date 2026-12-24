@@ -870,8 +870,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   a number (2.4.1) opens no search, also before that number's field has
   the focus. Keys typed right after them go into the search field, also
   before it has the focus. The Projects page keeps both keys for its own
-  search fields. While the Export dialog lets only Undo and Redo through
-  (export.md), neither opens a search, so no tool starts beside it.
+  search fields. While the Export dialog lets only Undo, Redo and the
+  view's F through (export.md), neither opens a search, so no tool starts
+  beside it.
 - A Search button with a magnifier opens it too: on Medium and Compact
   right before `All tools`, on Wide at the right end of the toolbar,
   where `All tools` would be. Its tip says `Find a tool (Space)`. Phone
