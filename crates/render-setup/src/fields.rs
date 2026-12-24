@@ -73,7 +73,7 @@ impl FieldWrites for RenderSetupModule {
     }
 
     /// `null` for a deleted view, as its delete writes it.
-    fn field_value(data: &RenderSetup, target: &Value) -> Option<Value> {
+    fn field_value(data: &RenderSetup, target: &Value, _written: &Value) -> Option<Value> {
         let (id, field) = field(target)?;
         if data.is_deleted(id) {
             return Some(Value::Null);

@@ -94,7 +94,7 @@ impl FieldWrites for RecordModule {
         u32::try_from(value.as_u64()?).ok()
     }
 
-    fn field_value(data: &Record, target: &Value) -> Option<Value> {
+    fn field_value(data: &Record, target: &Value, _: &Value) -> Option<Value> {
         let target = target.as_u64()?;
         let last = data.0.iter().rfind(|n| u64::from(**n % 3) == target)?;
         Some((*last).into())

@@ -415,8 +415,9 @@ baselines!(
     "rib",
 );
 
-/// Every baseline saved as format version 1 is listed, the entries the prototype models. The
-/// baselines saved as version 2 replay in `crates/replay-check`.
+/// Every baseline of format version 1 is read. Those of version 2 replay in `crates/replay-check`,
+/// and `merged-peers` holds entries the prototype reads as new ones, which
+/// `crates/modules/tests/merged_baseline.rs` checks.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_baseline_is_read() {

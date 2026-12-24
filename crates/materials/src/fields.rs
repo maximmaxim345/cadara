@@ -65,7 +65,7 @@ impl FieldWrites for MaterialsModule {
         })
     }
 
-    fn field_value(data: &Library, target: &Value) -> Option<Value> {
+    fn field_value(data: &Library, target: &Value, _: &Value) -> Option<Value> {
         let (id, field) = parse_target(target)?;
         let material = data.get(id)?;
         let look = &material.look;

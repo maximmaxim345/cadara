@@ -11,6 +11,7 @@ mod dependencies;
 pub mod expression;
 pub mod fields;
 pub mod free_curve;
+mod history_hooks;
 pub mod inputs;
 pub mod number;
 pub mod occurrence;

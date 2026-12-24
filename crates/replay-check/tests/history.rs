@@ -260,6 +260,7 @@ baselines! {
     named_views: "named-views",
     offset_face: "offset-face",
     thicken: "thicken",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",

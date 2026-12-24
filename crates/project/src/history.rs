@@ -197,7 +197,7 @@ impl LightReplay {
     }
 
     /// Whether [`LightReplay::extend`] can replay the entry `prefix` holds past this replay.
-    /// `passes` says that it is an Undo or a Redo that changes nothing this replay applies.
+    /// `passes` says that it changes nothing this replay applies.
     fn follow(
         &mut self,
         prefix: &[LogEntry],
@@ -210,6 +210,11 @@ impl LightReplay {
         }
         self.0.pass(prefix);
         true
+    }
+
+    /// Whether `entry` goes on by the rules this replay followed.
+    fn follows_rules_of(&self, entry: &LogEntry) -> bool {
+        self.0.follows_rules_of(entry)
     }
 
     /// Replays the entry `prefix` holds past this replay, which [`LightReplay::follow`] took.
@@ -457,15 +462,19 @@ fn shapes(
         let prefix = &log[..=position];
         let entry = &log[position];
         let steps = matches!(entry.payload, LogPayload::Undo | LogPayload::Redo);
-        let steps_light = steps
-            && reached.get(&position).is_none_or(|&target| {
+        let steps_light = match entry.payload {
+            LogPayload::Undo | LogPayload::Redo => reached.get(&position).is_none_or(|&target| {
                 matches!(log[target].payload, LogPayload::Changes(_))
                     && !reshapes(&log[target], fns)
-            });
+            }),
+            LogPayload::Changes(_) | LogPayload::UserState(_) => !reshapes(entry, fns),
+            _ => false,
+        };
         let followed = go_on
-            && replay
-                .as_mut()
-                .is_some_and(|replay| replay.follow(prefix, branch, light, steps_light));
+            && replay.as_mut().is_some_and(|replay| {
+                let passes = steps_light && replay.follows_rules_of(entry);
+                replay.follow(prefix, branch, light, passes)
+            });
         match replay.as_mut() {
             Some(replay) if followed => {
                 replay.extend(prefix, light, viewer)?;

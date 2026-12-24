@@ -6,11 +6,14 @@ use crate::branch::BranchId;
 use crate::graph::Index;
 use crate::history::LogKey;
 use crate::module_data::ModuleRegistry;
+use crate::names::{ChangeKey, Names};
 use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::reach::{Marked, Reach, Seen};
 use crate::replay::Upto;
 use crate::user::{SessionId, UserId};
 use crate::{resolve, DataId};
-use std::cell::RefCell;
+use serde_json::Value;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -61,11 +64,27 @@ type Routes = BTreeMap<SessionId, Vec<Route>>;
 /// of format version 1.
 type Context = (BranchId, Rc<History>, u64);
 
+/// The changes that touch an object, in key order.
+type Touches = Rc<Vec<(ChangeKey, Touch)>>;
+
 #[derive(Default)]
 struct Memo {
     walk: HashMap<(SessionId, blake3::Hash), Rc<BTreeSet<u64>>>,
     effective: HashMap<(BranchId, blake3::Hash), Rc<BTreeSet<LogKey>>>,
     reached: HashMap<Vec<LogKey>, Rc<History>>,
+    touches: HashMap<(DataId, String), Touches>,
+    names: HashMap<(DataId, Option<LogKey>), Rc<Names>>,
+    removals: HashMap<DataId, Rc<Vec<LogKey>>>,
+}
+
+/// What an entry does to an object: adds it, sets it, which adds a missing one, drops it, or
+/// moves the place it stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touch {
+    Adds,
+    Sets,
+    Drops,
+    Moves,
 }
 
 /// The entries of a log with what the rules read of them. Every result is a function of these
@@ -78,6 +97,8 @@ pub struct Rules<'a> {
     reg: &'a ModuleRegistry,
     /// The root of fixed ids the log records.
     pub root: Option<uuid::Uuid>,
+    /// What each writer had, told from counts, `None` for a log that needs the whole histories.
+    reach: OnceCell<Option<Reach>>,
     memo: RefCell<Memo>,
 }
 
@@ -105,6 +126,7 @@ impl<'a> Rules<'a> {
             merges_into,
             reg,
             root: crate::graph::recorded_root(log),
+            reach: OnceCell::new(),
             memo: RefCell::default(),
         }
     }
@@ -155,6 +177,52 @@ impl<'a> Rules<'a> {
     /// The history the writer of `key` had: what its names reach.
     pub fn history_of(&self, key: &LogKey) -> Rc<History> {
         self.reached(&self.index.names(self.entry(key)))
+    }
+
+    fn reach(&self) -> Option<&Reach> {
+        self.reach
+            .get_or_init(|| Reach::new(&self.index, |session| self.branch_of(session)))
+            .as_ref()
+    }
+
+    /// Whether the writer of `later` had the changes at `earlier` as input: their branch applied
+    /// them at the history they had.
+    pub fn used(&self, earlier: &LogKey, later: &LogKey) -> bool {
+        if !matches!(
+            self.entry(earlier).payload,
+            LogPayload::Changes(_) | LogPayload::UserState(_)
+        ) {
+            return false;
+        }
+        if let Some(reach) = self.reach() {
+            return reach.used(earlier, later);
+        }
+        let Some(branch) = self.branch_of(later.session) else {
+            return false;
+        };
+        let history = self.history_of(later);
+        history.contains(earlier) && self.effective(branch, &history).contains(earlier)
+    }
+
+    /// Adds the entry at `key`, higher than all in `marked`, for [`Rules::seen`].
+    pub fn mark(&self, marked: &mut Marked, key: &LogKey) {
+        if let Some(reach) = self.reach() {
+            reach.mark(marked, key);
+        }
+    }
+
+    /// The same for any two writers who [`used`](Rules::used) the same of the entries `marked`.
+    pub fn seen(&self, marked: &Marked, key: &LogKey) -> Option<Seen> {
+        self.reach()?.seen(marked, key)
+    }
+
+    /// For each entry of `history`, whether its writer had just the changes `branch` applies
+    /// before it, so no rule for what others did apart concerns it.
+    pub fn knew(&self, branch: BranchId, history: &History) -> Vec<bool> {
+        self.reach().map_or_else(
+            || vec![false; history.keys.len()],
+            |reach| reach.knew(branch, history),
+        )
     }
 
     /// The clocks of the `Changes` and merges of `session` active after its entries `clocks`.
@@ -301,6 +369,107 @@ impl<'a> Rules<'a> {
             .effective
             .insert(memo_key, Rc::clone(&keys));
         keys
+    }
+
+    /// The changes that touch `object` of `data`, in key order.
+    pub fn touches(&self, reg: &ModuleRegistry, data: DataId, object: &Value) -> Touches {
+        let memo_key = (data, object.to_string());
+        if let Some(touches) = self.memo.borrow().touches.get(&memo_key) {
+            return Rc::clone(touches);
+        }
+        let mut touches = Vec::new();
+        for (key, entry) in &self.index.entries {
+            let LogPayload::Changes(changes) = &entry.payload else {
+                continue;
+            };
+            for (i, change) in changes.iter().enumerate() {
+                let at = (*key, i);
+                match change {
+                    Change::CreateData { id, .. } | Change::EnsureData { id, .. }
+                        if *id == data && object.is_null() =>
+                    {
+                        touches.push((at, Touch::Adds));
+                    }
+                    Change::DuplicateDocument { data: copies, .. }
+                        if object.is_null() && copies.iter().any(|(_, copy)| *copy == data) =>
+                    {
+                        touches.push((at, Touch::Adds));
+                    }
+                    Change::DeleteData(id) if *id == data && object.is_null() => {
+                        touches.push((at, Touch::Drops));
+                    }
+                    _ => {}
+                }
+                let Some((_, args)) = change.applied().filter(|(id, _)| *id == data) else {
+                    continue;
+                };
+                let Some(hooks) = reg.hooks(args.module).objects else {
+                    continue;
+                };
+                for (objects, touch) in [
+                    (hooks.drops, Touch::Drops),
+                    (hooks.moves, Touch::Moves),
+                    (hooks.adds, Touch::Adds),
+                    (hooks.sets, Touch::Sets),
+                ] {
+                    if objects(args).contains(object) {
+                        touches.push((at, touch));
+                    }
+                }
+            }
+        }
+        let touches = Rc::new(touches);
+        self.memo
+            .borrow_mut()
+            .touches
+            .insert(memo_key, Rc::clone(&touches));
+        touches
+    }
+
+    /// The entries that drop an object of `data` or set one, which can take others along, in key
+    /// order.
+    pub fn removals(&self, reg: &ModuleRegistry, data: DataId) -> Rc<Vec<LogKey>> {
+        if let Some(removals) = self.memo.borrow().removals.get(&data) {
+            return Rc::clone(removals);
+        }
+        let removes = |change: &Change| {
+            let applied = change.applied().filter(|(id, _)| *id == data);
+            applied.is_some_and(|(_, args)| {
+                let hooks = reg.hooks(args.module).objects;
+                hooks.is_some_and(|h| !(h.drops)(args).is_empty() || !(h.sets)(args).is_empty())
+            })
+        };
+        let entries = self.index.entries.iter();
+        let removals = entries.filter(|(_, entry)| match &entry.payload {
+            LogPayload::Changes(changes) => changes.iter().any(removes),
+            _ => false,
+        });
+        let removals = Rc::new(removals.map(|(key, _)| *key).collect());
+        self.memo
+            .borrow_mut()
+            .removals
+            .insert(data, Rc::clone(&removals));
+        removals
+    }
+
+    /// The [`Names`] in `data`, which `copied` lists with the entry that made it for a copy.
+    pub fn names(
+        &self,
+        reg: &ModuleRegistry,
+        data: DataId,
+        copied: Option<&(LogKey, Vec<String>)>,
+    ) -> Rc<Names> {
+        // A copy that is undone for one branch is there for another.
+        let memo_key = (data, copied.map(|(entry, _)| *entry));
+        if let Some(names) = self.memo.borrow().names.get(&memo_key) {
+            return Rc::clone(names);
+        }
+        let names = Rc::new(Names::new(self, reg, data, copied));
+        self.memo
+            .borrow_mut()
+            .names
+            .insert(memo_key, Rc::clone(&names));
+        names
     }
 
     /// The ids of project wide data created inside `history`.

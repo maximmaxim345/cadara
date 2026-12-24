@@ -532,6 +532,22 @@ the file format.
   replays no edit again for a copy (`Apply::sources` in `replay.rs`).
   It still works out which entries count there, so opening costs the
   number of copies times the length of the log.
+  The repairs of its section 16 run in the replay
+  for entries with `seen`. `places.rs` puts down documents and folders: one
+  that would share a path is numbered, one in a deleted folder moves to its
+  parent, with a `ViewReport`, and paths follow folders moved apart.
+  `repairs.rs` gives the transaction to apply instead of one that names
+  something removed, moved or renamed apart, and lists the edits without
+  effect (`Project::lost_edits`) by watching the replay (`replay::observe`).
+  `names.rs` tells which parameter each writer meant by a name from the
+  entries they had, and which free name a new one gets whose name is taken.
+  The rest it reads from what the replay notes in its `State` (`Taken`), which
+  must follow from the entries applied alone, since snapshots keep it.
+  `reach.rs` answers what a writer had from one count per session. An entry
+  whose writer had everything the replay read runs without the repairs, and
+  only such an entry extends the last view (`continues`). The modeling
+  module's `history_hooks.rs` gives its field writes and what each transaction
+  edits, sets, adds, removes, releases and follows (`EditsObjects`).
 - `graph.rs` reads what the entries name: the heads of a log, what a list
   of keys reaches and the root it records.
 - `receive.rs` takes entries of another peer (`Project::receive`): it
