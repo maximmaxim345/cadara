@@ -282,6 +282,8 @@ fn fillet_follows_the_rim_at(height: f64, repaired: bool) {
                 .names
                 .reference(&rim, &built.shape)
                 .expect("named")]),
+            more_sets: vec![],
+            end: None,
         }),
     );
     // What a quarter round of the radius takes along one side of the hole, without its ends.
@@ -384,6 +386,7 @@ fn the_preview_removes_what_the_grown_tool_takes() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -432,7 +435,7 @@ fn cut_out_in(tool: &Shape, gap: f64, per_read: Duration) -> (BuiltModel, BodyId
     ];
     let part = |name: &str, shape: &Shape| Product {
         name: name.into(),
-        content: Content::Part(shape.clone()),
+        content: Content::Part(shape.clone(), None),
     };
     let file = occara::step::write(&Product {
         name: "Bodies".into(),

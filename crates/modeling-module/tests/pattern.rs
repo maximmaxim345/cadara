@@ -64,6 +64,7 @@ fn rectangle_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4])
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -72,10 +73,12 @@ fn extrude_of(sketch: u128, depth: f64) -> ModelingOperation {
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -99,6 +102,7 @@ fn plate_with_hole(corners: [(f64, f64); 4]) -> PersistentData {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     pd
@@ -169,10 +173,7 @@ fn circular_pattern_repeats_holes_around_datum() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            axis: Axis {
-                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Datum(Uuid::from_u128(DATUM))),
             count: 4,
             angle: TAU,
         }),
@@ -204,10 +205,7 @@ fn circular_pattern_below_full_turn_ends_on_angle() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            axis: Axis {
-                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Datum(Uuid::from_u128(DATUM))),
             count: 3,
             angle: PI,
         }),
@@ -398,6 +396,9 @@ fn failing_hole() -> ModelingOperation {
         points: None,
         references: Vec::new(),
         drill: None,
+        size: None,
+        thread: None,
+        concentric: None,
     })
 }
 
@@ -449,6 +450,7 @@ fn a_pattern_whose_feature_moved_after_it_names_the_order() {
         modeling_module::persistent_data::Reorder {
             id: Uuid::from_u128(PATTERN),
             before: Some(Uuid::from_u128(HOLE)),
+            folder: None,
         },
     ));
     assert_eq!(
@@ -597,6 +599,7 @@ fn previewed_copies_that_each_touch_the_one_before_do_not_warn() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -634,6 +637,7 @@ fn fitted_linear_spreads_copies_to_the_far_margin() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let built = pd.build();
@@ -682,10 +686,7 @@ fn linear_pattern_follows_a_flat_face_normal() {
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             // Copies along X would leave the plate, so they only fit along the normal.
-            direction: Axis {
-                reference: AxisRef::Face(Box::new(face)),
-                flip: false,
-            },
+            direction: Axis::picked(AxisRef::Face(Box::new(face))),
             count: 3,
             spacing: 1.0,
         }),
@@ -707,8 +708,8 @@ fn linear_pattern_flips_a_picked_direction() {
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             direction: Axis {
-                reference: AxisRef::Face(Box::new(face)),
                 flip: true,
+                ..Axis::picked(AxisRef::Face(Box::new(face)))
             },
             count: 3,
             spacing: 1.0,
@@ -736,6 +737,7 @@ fn circular_pattern_turns_about_a_cylindrical_face() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let built = pd.build();
@@ -756,15 +758,12 @@ fn circular_pattern_turns_about_a_cylindrical_face() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            axis: Axis {
-                reference: AxisRef::Face(Box::new(TopoRef {
-                    name: built.names.name_of(&wall).unwrap().clone(),
-                    selector: RefSelector::Single,
-                    fingerprint: NameRegistry::fingerprint(&wall),
-                    adjacency: vec![],
-                })),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Face(Box::new(TopoRef {
+                name: built.names.name_of(&wall).unwrap().clone(),
+                selector: RefSelector::Single,
+                fingerprint: NameRegistry::fingerprint(&wall),
+                adjacency: vec![],
+            }))),
             count: 4,
             angle: TAU,
         }),
@@ -804,15 +803,12 @@ fn linear_pattern_follows_the_axis_of_a_circular_edge() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(BUMP_EXTRUDE)]),
-            direction: Axis {
-                reference: AxisRef::Edge(Box::new(TopoRef {
-                    name: before.names.name_of(&rim).unwrap().clone(),
-                    selector: RefSelector::Single,
-                    fingerprint: NameRegistry::fingerprint(&rim),
-                    adjacency: vec![],
-                })),
-                flip: false,
-            },
+            direction: Axis::picked(AxisRef::Edge(Box::new(TopoRef {
+                name: before.names.name_of(&rim).unwrap().clone(),
+                selector: RefSelector::Single,
+                fingerprint: NameRegistry::fingerprint(&rim),
+                adjacency: vec![],
+            }))),
             count: 2,
             spacing: 0.2,
         }),
@@ -876,10 +872,12 @@ fn plate_with_pin() -> PersistentData {
             sketch_id: Uuid::from_u128(PIN_SKETCH),
             extent: ExtrudeExtent::Blind { depth: 0.3 },
             picked_mode: Some(ExtrudeMode::NewBody),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -901,6 +899,7 @@ fn linear_pattern_of_a_hole_leaves_a_touching_body_alone() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     add(
@@ -954,10 +953,7 @@ fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
                 Uuid::from_u128(BUMP_SKETCH),
                 Uuid::from_u128(BUMP_EXTRUDE),
             ]),
-            axis: Axis {
-                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Datum(Uuid::from_u128(DATUM))),
             count: 4,
             angle: TAU,
         }),
@@ -1089,10 +1085,7 @@ fn turned_bump(count: u32) -> PersistentData {
                 Uuid::from_u128(BUMP_SKETCH),
                 Uuid::from_u128(BUMP_EXTRUDE),
             ]),
-            axis: Axis {
-                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Datum(Uuid::from_u128(DATUM))),
             count,
             angle: TAU,
         }),
