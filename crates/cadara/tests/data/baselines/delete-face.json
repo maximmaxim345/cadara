@@ -1,0 +1,87 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "46059681-cc24-4dba-8a18-09d4d0638dd6",
+      "name": "Plate 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            -1.7763568394e-15,
+            -1.7763568394e-15,
+            0.0,
+            100.0,
+            60.0,
+            24.0
+          ],
+          "edges": 70,
+          "error": null,
+          "faces": 30,
+          "name": "Plate.step",
+          "solids": 1,
+          "vertices": 44,
+          "volume": 64671.62871778862,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -1.7763568394e-15,
+            -1.7763568394e-15,
+            0.0,
+            100.0,
+            60.0,
+            24.0
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 13,
+          "name": "Delete face 1",
+          "solids": 1,
+          "vertices": 20,
+          "volume": 72811.00851983702,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -1.7763568394e-15,
+            -1.7763568394e-15,
+            0.0,
+            100.0,
+            60.0,
+            24.0
+          ],
+          "edges": 46,
+          "error": null,
+          "faces": 21,
+          "name": "Chamfer 1",
+          "solids": 1,
+          "vertices": 28,
+          "volume": 72658.92297615953,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -1.7763568394e-15,
+            -1.7763568394e-15,
+            0.0,
+            100.0,
+            60.0,
+            12.000000000000004
+          ],
+          "edges": 43,
+          "error": null,
+          "faces": 19,
+          "name": "Delete face 2",
+          "solids": 1,
+          "vertices": 26,
+          "volume": 70246.17981820296,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

@@ -10,23 +10,25 @@
 //! then fails so a recording run never passes. A commit that changes a
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
-//! `docs/specs/saved-format.md`.
+//! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
+//! scripts that built the four projects with joint loops.
 
 mod common;
+use common::{baseline_path, open_baseline};
 
 use assembly_module::AssemblyModule;
 use model_cache::ModelCache;
+use model_io::mesh_export::{Refinement, ShadedTriangles};
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::ModelingModule;
 use occara::shape::Shape;
 use serde::Serialize;
 use serde_json::Value;
-use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
-use storage::files::{deserialize_project, unarchive_project};
+use storage::files::unarchive_project;
 use uuid::Uuid;
 
 /// Longest a debug build may take to build one file, checked only while `CADARA_TEST_TIME_LIMITS` is set.
@@ -100,12 +102,6 @@ struct JointRecord {
     error: Option<String>,
     /// The snaps found by their position, by index.
     warnings: Vec<usize>,
-}
-
-fn path(file: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/baselines")
-        .join(file)
 }
 
 fn part_record(view: &project::ProjectView, data: project::DataId, name: String) -> PartRecord {
@@ -226,18 +222,9 @@ fn assembly_record(
     }
 }
 
-/// Opens `file` as the app imports it.
-fn open(file: &str) -> Arc<project::ProjectView> {
-    let bytes = std::fs::read(path(file)).expect("the baseline is readable");
-    let archive = unarchive_project(&bytes).expect("the baseline unarchives");
-    let reg = modules::registry();
-    let project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
-    Arc::new(project.create_view(&reg).expect("the baseline replays"))
-}
-
 /// Opens `file` and builds every data of every document.
 fn record_of(file: &str) -> Record {
-    let view = open(file);
+    let view = open_baseline(file);
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
     let mut record = Record {
@@ -252,7 +239,11 @@ fn record_of(file: &str) -> Record {
             } else if view.open_data_by_id::<AssemblyModule>(*data).is_some() {
                 record.assemblies.push(assembly_record(&view, *data, name));
             } else {
-                panic!("{name} is neither a part nor an assembly");
+                assert_eq!(
+                    view.module_of(*data),
+                    Some(project::fixed::RENDER_SETUP_MODULE),
+                    "{name} is a part, an assembly or the render setup, which builds nothing"
+                );
             }
         }
     }
@@ -261,7 +252,7 @@ fn record_of(file: &str) -> Record {
 
 /// Opens `file` and builds the part of `document` step by step, recording the names each step numbered.
 fn names_of(file: &str, document: &str) -> Vec<StepNames> {
-    let view = open(file);
+    let view = open_baseline(file);
     let data = view
         .documents()
         .find(|d| d.name() == document)
@@ -350,7 +341,7 @@ fn compare(name: &str, record: &str, build: impl FnOnce() -> Value + Send + 'sta
             panic!("{name} failed to open or build, see the panic above.")
         }
     };
-    let record_path = path(&format!("{record}.json"));
+    let record_path = baseline_path(&format!("{record}.json"));
     if common::recording() {
         let text = serde_json::to_string_pretty(&now).expect("a record serializes");
         std::fs::write(&record_path, text + "\n").expect("the record is writable");
@@ -401,6 +392,26 @@ fn drilled_holes_build_as_recorded() {
 }
 
 #[test]
+fn part_beside_a_material_library_builds_as_recorded() {
+    check("materials");
+}
+
+#[test]
+fn a_part_and_an_assembly_with_named_views_build_as_recorded() {
+    check("named-views");
+}
+
+#[test]
+fn split_bars_with_assigned_materials_build_as_recorded() {
+    check("body-materials");
+}
+
+#[test]
+fn an_assembly_with_exploded_views_builds_as_recorded() {
+    check("exploded-views");
+}
+
+#[test]
 fn tester_a_jar_keeps_its_numbered_names() {
     compare("tester-a Jar", "tester-a-jar-names", || {
         serde_json::to_value(names_of("tester-a.cadara", "Jar")).expect("a record serializes")
@@ -425,6 +436,41 @@ fn sweep_along_single_curves_builds_as_recorded() {
 #[test]
 fn pin_seated_by_cylinder_ends_builds_as_recorded() {
     check("pin-in-hole");
+}
+
+#[test]
+fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
+    check("four-bar");
+}
+
+#[test]
+fn four_bar_solved_together_closes_within_a_limit_as_recorded() {
+    check("four-bar-together");
+}
+
+#[test]
+fn slider_crank_closed_by_its_slider_builds_as_recorded() {
+    check("slider-crank");
+}
+
+#[test]
+fn door_held_by_two_hinges_builds_as_recorded() {
+    check("door-on-two-hinges");
+}
+
+#[test]
+fn arms_on_ball_joints_lean_as_recorded() {
+    check("ball-arms");
+}
+
+#[test]
+fn joint_a_shorter_shelf_breaks_fails_as_recorded() {
+    check("joint-conflict");
+}
+
+#[test]
+fn peers_merged_apart_build_as_recorded() {
+    check("merged-peers");
 }
 
 #[test]
@@ -456,7 +502,7 @@ fn sketch_fillet_project_builds_as_recorded() {
 fn baselines_read_alike_through_the_migration_pass() {
     let reg = modules::registry();
     let mut read = 0;
-    for entry in std::fs::read_dir(path("")).expect("the baselines are listed") {
+    for entry in std::fs::read_dir(baseline_path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();
         if file
             .extension()
@@ -496,9 +542,34 @@ fn coil_project_builds_as_recorded() {
     check("coil");
 }
 
+#[test]
+fn datum_axis_project_builds_as_recorded() {
+    check("datum-axes");
+}
+
+#[test]
+fn datum_plane_project_builds_as_recorded() {
+    check("datum-planes");
+}
+
+#[test]
+fn imported_plate_with_deleted_faces_builds_as_recorded() {
+    check("delete-face");
+}
+
+#[test]
+fn imported_plate_with_moved_faces_builds_as_recorded() {
+    check("offset-face");
+}
+
+#[test]
+fn thickened_faces_build_as_recorded() {
+    check("thicken");
+}
+
 /// The face center and the centroid of the planar face of `document` in `file` whose centroid lies at `at`.
 fn face_center_of(file: &str, document: &str, at: [f64; 3]) -> ([f64; 3], [f64; 3]) {
-    let view = open(file);
+    let view = open_baseline(file);
     let data = view
         .documents()
         .find(|d| d.name() == document)
@@ -553,10 +624,10 @@ fn a_face_center_inside_a_curved_outer_loop_keeps_its_value() {
     );
 }
 
-#[test]
-fn reading_face_centers_leaves_every_baseline_part_unchanged() {
+/// The baseline parts whose shape `act` writes into, triangulated first like the ones the app shows.
+fn parts_changed_by(act: impl Fn(&Shape)) -> Vec<String> {
     let mut changed = Vec::new();
-    for entry in std::fs::read_dir(path("")).expect("the baselines are listed") {
+    for entry in std::fs::read_dir(baseline_path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();
         if file
             .extension()
@@ -568,7 +639,7 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
             .file_name()
             .and_then(|n| n.to_str())
             .expect("the baseline has a name");
-        let view = open(name);
+        let view = open_baseline(name);
         for document in view.documents() {
             for data in document.data() {
                 let Some(part) = view.open_data_by_id::<ModelingModule>(*data) else {
@@ -578,17 +649,68 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
                     .persistent
                     .build_until_with(Rollback::End, &*view)
                     .shape;
+                shape.triangulate(0.01).expect("the part is triangulated");
                 let saved = shape.write_binary().expect("the part writes");
-                for face in shape.faces() {
-                    if face.surface().as_plane().is_some() {
-                        let _ = modeling_module::snap::face_center(&face);
-                    }
-                }
+                act(&shape);
                 if shape.write_binary().expect("the part writes") != saved {
                     changed.push(format!("{name} {}", document.name()));
                 }
             }
         }
     }
+    changed
+}
+
+#[test]
+fn reading_face_centers_leaves_every_baseline_part_unchanged() {
+    let changed = parts_changed_by(|shape| {
+        for face in shape.faces() {
+            if face.surface().as_plane().is_some() {
+                let _ = modeling_module::snap::face_center(&face);
+            }
+        }
+    });
     assert!(changed.is_empty(), "{changed:?}");
+}
+
+#[test]
+fn exporting_leaves_every_baseline_part_unchanged() {
+    let changed = parts_changed_by(|shape| {
+        let _ = occara::step::write(&occara::step::Product {
+            name: "Part".into(),
+            content: occara::step::Content::Part(shape.clone(), None),
+        });
+        let _ = ShadedTriangles::of(shape, Refinement::Low);
+    });
+    assert!(changed.is_empty(), "{changed:?}");
+}
+
+#[test]
+fn rib_project_builds_as_recorded() {
+    check("rib");
+}
+
+#[test]
+fn draft_project_builds_as_recorded() {
+    check("draft");
+}
+
+#[test]
+fn taper_project_builds_as_recorded() {
+    check("taper");
+}
+
+#[test]
+fn copies_of_copies_saved_left_behind_build_as_recorded() {
+    check("copies-of-copies");
+}
+
+#[test]
+fn copies_of_copies_sharing_an_id_build_as_recorded() {
+    check("shared-copy-ids");
+}
+
+#[test]
+fn copies_of_copies_that_follow_build_as_recorded() {
+    check("settled-copies");
 }

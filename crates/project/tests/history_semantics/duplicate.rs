@@ -81,15 +81,17 @@ fn a_copy_received_twice_is_one_copy_and_two_peers_make_two() {
     b.duplicate(PART, "PartB", "/Part (2)");
     sync_all(&mut [&mut a, &mut b, &mut c]);
     let s = assert_converged(&[&a, &b, &c]);
-    let copies: Vec<_> = s.states[MAIN]
+    let mut copies: Vec<_> = s.states[MAIN]
         .documents
         .values()
-        .filter(|d| d.path == "/Part (2)")
+        .map(|d| d.path.as_str())
+        .filter(|path| path.starts_with("/Part ("))
         .collect();
+    copies.sort_unstable();
     assert_eq!(
-        copies.len(),
-        2,
-        "both copies stay, the name repair is step 22"
+        copies,
+        ["/Part (2)", "/Part (3)"],
+        "both copies stay, the higher key with the next number"
     );
 }
 

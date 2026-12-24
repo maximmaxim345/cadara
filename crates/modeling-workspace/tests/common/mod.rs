@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod gpu;
 pub mod hand;
 
 use model_mesh::mesh_cache::SharedModel;

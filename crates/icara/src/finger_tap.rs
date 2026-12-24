@@ -105,7 +105,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for FingerTap<'_, Mes
                 .downcast_mut::<HeldPress>()
                 .update(event, cursor, layout.bounds(), shell);
         match held {
-            Held::Pressed { .. } => {}
+            // A tip inside times its long press from the next frame on.
+            Held::Pressed { .. } => shell.request_redraw(),
             Held::Tap { finger, position } => {
                 let press = Event::Touch(touch::Event::FingerPressed {
                     id: finger,
