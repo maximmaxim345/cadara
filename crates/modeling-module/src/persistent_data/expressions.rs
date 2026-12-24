@@ -2,7 +2,7 @@ use super::{PersistentData, Settled, Step};
 use crate::expression::{
     parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
 };
-use crate::number::{Input, Number, Unit};
+use crate::number::{Input, Number};
 use crate::operation::sketch::{SketchChange, SketchConstraint};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
@@ -129,24 +129,6 @@ impl PersistentData {
             })
             .map(|s| s.id)
             .collect()
-    }
-
-    /// The units of the step inputs reading parameter `name` directly or through other
-    /// parameters, with `draft` in place of its step.
-    #[must_use]
-    pub fn parameter_units(&self, name: &str, draft: Option<&Step>) -> Vec<Unit> {
-        let using = self.parameters.readers(name);
-        let mut units = vec![];
-        for (unit, expression) in self.inputs(draft) {
-            if !units.contains(&unit)
-                && crate::expression::names(&expression.text)
-                    .iter()
-                    .any(|n| using.contains(n))
-            {
-                units.push(unit);
-            }
-        }
-        units
     }
 }
 
