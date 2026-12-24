@@ -22,6 +22,14 @@ pub const WAITING: &str = "waiting.entries";
 /// Name of the file inside a project folder holding what a viewer keeps to themselves.
 pub const VIEWER: &str = "viewer.state";
 
+/// Name of the file inside a project folder holding the secrets of the session this device hosts
+/// for it. It is in no export and no copy of the project.
+pub const HOST_STATE: &str = "host.state";
+
+/// Name of the file inside a project folder holding what brings a guest back to the session the
+/// project is from. It is in no export and no copy of the project.
+pub const JOIN_STATE: &str = "join.state";
+
 /// Name of the folder inside a project folder holding its logs from before each upgrade.
 pub const BACKUPS: &str = "backups";
 
@@ -129,6 +137,16 @@ pub fn waiting_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn viewer_path(project: &Path) -> PathBuf {
     project.join(VIEWER)
+}
+
+#[must_use]
+pub fn host_state_path(project: &Path) -> PathBuf {
+    project.join(HOST_STATE)
+}
+
+#[must_use]
+pub fn join_state_path(project: &Path) -> PathBuf {
+    project.join(JOIN_STATE)
 }
 
 #[must_use]

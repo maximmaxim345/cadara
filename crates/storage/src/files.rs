@@ -200,6 +200,8 @@ pub struct Autosave {
     seen_len: usize,
     /// [`project::Project::times_dropped`] of the log the lengths count.
     saved_dropped: u64,
+    /// What [`Autosave::stored`] said last.
+    safe: usize,
     /// Drafts in the recovery file.
     kept: Vec<crate::recovery::KeptDraft>,
     /// The recovery file doesn't hold exactly `kept` yet.
@@ -266,6 +268,7 @@ impl Autosave {
             saved_len: project.log_len(),
             seen_len: project.log_len(),
             saved_dropped: project.times_dropped(),
+            safe: 0,
             kept: Vec::new(),
             kept_due: false,
             saved_beside: project.beside_mark(),
@@ -320,6 +323,17 @@ impl Autosave {
     /// entries left the log since.
     const fn differs(&self, project: &project::Project) -> bool {
         self.saved_len == usize::MAX || self.saved_dropped != project.times_dropped()
+    }
+
+    /// How many entries of the log of `project`, from its start, a crash can't take any more. A
+    /// browser writes in the background, so there it follows once that is done.
+    pub fn stored(&mut self, project: &project::Project) -> usize {
+        if self.saved_dropped != project.times_dropped() {
+            self.safe = 0;
+        } else if !self.held && self.saved_len != usize::MAX && !crate::fs::store().busy() {
+            self.safe = self.saved_len;
+        }
+        self.safe
     }
 
     /// The log has entries not written yet that call for a write, or lacks some that are stored.
