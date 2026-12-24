@@ -454,8 +454,12 @@ impl PartWorkspace {
                     icara::dialog::key_of(&(step.id, "Centers and References")),
                 ));
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
-                panel = panel.push(hole_rows(hole, to_face));
-                panel = panel.push(self.hole_size_rows(cx, hole));
+                let sizes = column![
+                    self.hole_size_rows(cx, hole),
+                    self.step_number_field(cx, &step.operation, Number::Diameter),
+                ]
+                .spacing(3);
+                panel = panel.push(hole_rows(hole, to_face, sizes.into()));
                 // A hole waiting for its end face shows the numbers it will have once the face is picked.
                 let numbered =
                     if self.dialog.end_face_pending && !hole.extent.ends_on_face_or_datum() {
@@ -469,7 +473,13 @@ impl PartWorkspace {
                 if to_face || hole.extent == ExtrudeExtent::ThroughAll {
                     panel = panel.push(self.through_hole_fields(cx, &numbered, hole, to_face));
                 } else {
-                    panel = panel.push(self.number_fields(cx, &numbered));
+                    let mut fields = column![].spacing(4);
+                    for number in Number::of(&numbered) {
+                        if *number != Number::Diameter {
+                            fields = fields.push(self.step_number_field(cx, &numbered, *number));
+                        }
+                    }
+                    panel = panel.push(fields);
                 }
             }
             ModelingOperation::Shell(_) => {
@@ -1001,7 +1011,7 @@ impl PartWorkspace {
         .into()
     }
 
-    /// The number fields of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
+    /// The numbers under the Tip row of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
     fn through_hole_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -1016,6 +1026,9 @@ impl PartWorkspace {
         });
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(&blind) {
+            if *number == Number::Diameter {
+                continue;
+            }
             fields = fields.push(if shown.contains(number) {
                 self.step_number_field(cx, operation, *number)
             } else if *number == Number::TipAngle {
@@ -1238,8 +1251,13 @@ fn rib_rows<'a>(rib: &Rib) -> iced::Element<'a, Message> {
     .into()
 }
 
-/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face.
-fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
+/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face,
+/// with `sizes` under Type, so a phone shows them without scrolling.
+fn hole_rows<'a>(
+    hole: &Hole,
+    to_face: bool,
+    sizes: iced::Element<'a, Message>,
+) -> iced::Element<'a, Message> {
     use iced::widget::{column, row};
     let seg = |label, active, message| {
         icara::segment_button(label, active, Some(Message::Draft(message)))
@@ -1271,6 +1289,7 @@ fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
                 kind("Countersink", HoleType::Countersink),
             ],
         ),
+        sizes,
         caption(
             "Extent",
             row![

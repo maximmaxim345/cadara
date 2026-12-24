@@ -553,18 +553,7 @@ fn a_solid_without_its_hole_is_drilled() {
             player.press_named("Hole");
             let spot = player.shell.world_point([22.0, 0.0, 4.0]);
             player.press(spot);
-            if player.touch {
-                // The field lies below the sheet's edge, where a finger scrolls to it.
-                let below = player.shell.text_bounds("Diameter").expect("a field");
-                let up = iced::Vector::new(0.0, 150.0);
-                let sheet = player.text_at("Accept") - iced::Vector::new(0.0, 60.0);
-                player.drag(sheet, sheet - up);
-                player.press(below.center() - up);
-                player.shell.page_type("6");
-                player.enter();
-            } else {
-                player.value("Diameter", "6");
-            }
+            player.value("Diameter", "6");
             player.accept();
         });
         let done = "done start-sketch outline hole solid";
