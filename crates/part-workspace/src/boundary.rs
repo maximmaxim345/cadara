@@ -523,8 +523,10 @@ impl Workspace for PartWorkspace {
     }
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
-        // The pattern and fillet dialogs take Undo as their Cancel, and the delete confirm waits for an answer.
-        if Self::pattern_draft(&cx.read()).is_some() {
+        // The delete confirms wait for an answer, and the pattern and fillet dialogs take Undo as their Cancel.
+        if self.confirms_delete() {
+            None
+        } else if Self::pattern_draft(&cx.read()).is_some() {
             if redo {
                 return None;
             }
@@ -548,10 +550,8 @@ impl Workspace for PartWorkspace {
             }
             self.update_sketch_transform(cx, TransformMessage::Cancel);
             Some("Undid the move".into())
-        } else if self.confirm_delete_steps.is_none() {
-            self.undo_redo(cx, !redo)
         } else {
-            None
+            self.undo_redo(cx, !redo)
         }
     }
 

@@ -763,6 +763,49 @@ fn tab_stays_in_the_question_before_deleting_a_parameter_of_an_assembly() {
 }
 
 #[test]
+fn keys_and_undo_wait_for_the_question_before_deleting_a_parameter() {
+    let mut part = part_with_a_box();
+    part.msg("addparam:w=10 mm");
+    part.msg("edit:1");
+    part.msg("value:w");
+    part.msg("accept");
+    part.ui_msg("row:1");
+    part.ui_msg("delparam:w");
+    assert!(asks_to_delete(&mut part), "the extrude uses it");
+    let before = part.dump();
+    for key in ["v", "u", "F2", "Delete", "h", "ArrowUp"] {
+        part.ui_key(key);
+        assert_eq!(part.dump(), before, "{key}");
+        assert!(asks_to_delete(&mut part), "{key}");
+    }
+    assert_eq!(part.undo_notice(false), None);
+    assert_eq!(part.dump(), before, "Undo");
+    part.ui_key("Escape");
+    part.ui_key("v");
+    assert_ne!(part.dump(), before, "without the question V opens Section");
+}
+
+#[test]
+fn letters_start_no_sketch_tool_behind_the_question_before_deleting_a_parameter() {
+    let mut part = extrude();
+    part.msg("addparam:w=10 mm");
+    part.msg("value:w");
+    part.msg("accept");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.ui_msg("delparam:w");
+    assert!(asks_to_delete(&mut part), "a step uses it");
+    let before = part.dump();
+    for key in ["l", "r", "d", "x"] {
+        part.ui_key(key);
+        assert_eq!(part.dump(), before, "{key}");
+    }
+    part.ui_key("Escape");
+    part.ui_key("l");
+    assert_ne!(part.dump(), before, "without the question L draws lines");
+}
+
+#[test]
 fn shift_tab_goes_to_the_size_before_while_a_shape_is_drawn() {
     let mut part = WorkspaceHarness::part();
     part.msg("add:sketch");
