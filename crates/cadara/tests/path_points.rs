@@ -298,6 +298,37 @@ fn a_corner_selected_first_starts_the_path_and_several_make_it() {
 }
 
 #[test]
+fn round_edges_and_circles_make_the_path_in_the_order_they_were_clicked() {
+    let centers = [[60.0, 10.0], [80.0, 10.0], [100.0, 10.0], [120.0, 10.0]];
+    for order in [[2, 0, 3, 1], [1, 3, 0, 2]] {
+        let mut part = WorkspaceHarness::part();
+        for [x, y] in &centers[..2] {
+            add_body(&mut part, "tool:circle", [*x, *y], [x + 6.0, *y]);
+        }
+        for [x, y] in &centers[2..] {
+            part.msg("add:sketch");
+            part.msg("plane:xy");
+            part.msg("tool:circle");
+            part.click_sketch(*x, *y);
+            part.click_sketch(x + 6.0, *y);
+            part.msg("finish");
+            part.msg("escape");
+        }
+        part.msg("view:iso");
+        part.msg("fit");
+        let height = |i: usize| if i < 2 { 10.0 } else { 0.0 };
+        for i in order {
+            let [x, y] = centers[i];
+            let at = [x + 6.0, y, height(i)];
+            part.click_world_holding(at, iced::keyboard::Modifiers::SHIFT);
+        }
+        part.msg("add:path");
+        let expected = order.map(|i| [centers[i][0], centers[i][1], height(i)]);
+        assert_positions(&part, &expected);
+    }
+}
+
+#[test]
 fn a_dot_dragged_onto_a_round_edge_passes_it_and_snaps_at_its_center() {
     let mut part = with_a_box();
     add_body(&mut part, "tool:circle", [80.0, 10.0], [92.0, 10.0]);

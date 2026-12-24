@@ -35,7 +35,8 @@ use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{
-    ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick, ViewState,
+    ModelingViewportState, OrderedPick, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick,
+    ViewState,
 };
 use uuid::Uuid;
 
@@ -1430,6 +1431,7 @@ impl Preselection {
                     selected_datums: state.view.selected_datums.clone(),
                     picked_regions: state.view.picked_regions.clone(),
                     picked_curves: state.view.picked_curves.clone(),
+                    pick_order: state.view.pick_order.clone(),
                     picked_points: state.view.picked_points.clone(),
                     picked_snaps: state.view.picked_snaps.clone(),
                     ..Default::default()
@@ -1786,19 +1788,25 @@ fn points_in(operation: &ModelingOperation) -> Vec<PointRef> {
     }
 }
 
-/// The centers of the circular edges and sketch circles picked in `view`.
+/// The centers of the circular edges and sketch circles picked in `view`, as they were clicked.
 fn centers_of(view: &ViewState, context: &ReadContext) -> Vec<PointRef> {
-    let edges = view
-        .selected
-        .iter()
+    let edges = (view.selected.iter())
         .filter(|p| p.kind == SubshapeKind::Edge)
-        .map(|p| PointRef::CircleCenter(Box::new(p.reference())))
-        .filter(|center| context.model.point_at(center).is_some());
+        .map(|p| {
+            let clicked = OrderedPick::Edge(p.name.clone(), p.fingerprint);
+            let center = PointRef::CircleCenter(Box::new(p.reference()));
+            (view.pick_rank(&clicked), center)
+        })
+        .filter(|(_, center)| context.model.point_at(center).is_some());
     let circles = view.picked_curves.iter().filter_map(|&(sketch, curve)| {
         let point = curve_center(context.steps, sketch, curve)?;
-        Some(PointRef::SketchPoint { sketch, point })
+        let clicked = OrderedPick::Curve(sketch, curve);
+        let center = PointRef::SketchPoint { sketch, point };
+        Some((view.pick_rank(&clicked), center))
     });
-    edges.chain(circles).collect()
+    let mut centers: Vec<_> = edges.chain(circles).collect();
+    centers.sort_by_key(|(rank, _)| *rank);
+    centers.into_iter().map(|(_, center)| center).collect()
 }
 
 /// Drops the round edges and sketch circles from `view` whose centers are among `points`.
