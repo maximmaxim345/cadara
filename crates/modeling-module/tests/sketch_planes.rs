@@ -68,6 +68,7 @@ fn square(plane: SketchPlane, x0: f64, y0: f64, side: f64, base: u128) -> Sketch
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -81,6 +82,7 @@ fn extrude(sketch_id: u128, depth: f64) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -348,13 +350,10 @@ fn a_revolve_about_a_line_of_a_failed_sketch_names_it() {
         500,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(300),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(300),
-                    entity: Uuid::from_u128(40),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(300),
+                entity: Uuid::from_u128(40),
+            })),
             angle: std::f64::consts::PI,
             mode: ExtrudeMode::Add,
             owns_faces: false,
@@ -396,6 +395,7 @@ fn empty_sketch_still_resolves_its_frame() {
             patterns: vec![],
             polygons: vec![],
             fillets: vec![],
+            settles: false,
         }),
     );
     let built = pd.build();
@@ -444,6 +444,7 @@ fn boss_on_bottle_bottom(frame_hint: PlaneFrame) -> (PersistentData, TopoRef) {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     (pd, reference)
@@ -505,6 +506,7 @@ fn a_sketch_on_a_mirrored_body_copy_extrudes_out_of_the_copy() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let body = pd.build().bodies[0].id.clone();
@@ -555,6 +557,7 @@ fn a_sketch_on_a_mirrored_body_copy_extrudes_out_of_the_copy() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();

@@ -57,6 +57,7 @@ fn cube() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
@@ -72,6 +73,7 @@ fn cube() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -117,6 +119,7 @@ fn pull(pd: &mut PersistentData, face: TopoRef, depth: f64, mode: ExtrudeMode) {
             faces: vec![face],
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -172,10 +175,7 @@ fn fillet_on_a_pulled_cap_edge_survives_an_upstream_depth_change() {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![edge]))),
     );
     pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(BASE),
@@ -204,6 +204,7 @@ fn bottle_bottom_pulled(faces_oriented: bool) -> modeling_module::persistent_dat
             faces: vec![bottom],
             faces_oriented,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd.build()
@@ -242,6 +243,7 @@ fn a_saved_extrude_given_new_faces_pulls_a_revolved_bottom_away_from_the_body() 
         faces: Vec::new(),
         faces_oriented: false,
         ends_on_plane: false,
+        taper: 0.0,
     };
     add(&mut pd, PULL, ModelingOperation::Extrude(saved.clone()));
     let picked = Extrude {

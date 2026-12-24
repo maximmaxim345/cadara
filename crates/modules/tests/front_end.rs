@@ -66,6 +66,7 @@ impl FrontEnd {
                 name: format!("Step {id}"),
                 operation,
                 part_number,
+                folder: None,
             }));
             front.act(|_, _| writes);
         }
@@ -159,7 +160,7 @@ impl FrontEnd {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.steps());
+            extrude::start(&mut extrude, tool.built_steps());
             extrude::take_faces(&mut extrude, faces);
             extrude::size_to_profiles(&mut extrude, None);
             let operation = ModelingOperation::Extrude(extrude);
@@ -238,6 +239,7 @@ fn extruded(sketch_id: Uuid, depth: f64) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 

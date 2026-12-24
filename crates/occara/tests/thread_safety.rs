@@ -2,9 +2,10 @@ use std::{sync::Arc, thread};
 
 use occara::{
     closed_loft::ClosedLoft,
+    draft::FaceDraft,
     geom::{Direction, Point},
     pipe_shell::PipeShell,
-    shape::{SameDomainUnion, Shape, ShapeOperation},
+    shape::{FaceVolumes, SameDomainUnion, Shape, ShapeOperation, ShapeState, Stop},
 };
 
 fn assert_send<T: Send>() {}
@@ -13,8 +14,17 @@ fn assert_send<T: Send>() {}
 fn shape_history_types_are_send() {
     assert_send::<ShapeOperation>();
     assert_send::<SameDomainUnion>();
+    assert_send::<FaceVolumes>();
     assert_send::<PipeShell>();
     assert_send::<ClosedLoft>();
+    assert_send::<FaceDraft>();
+    assert_send::<ShapeState>();
+}
+
+#[test]
+fn a_stop_is_shared_with_the_thread_it_stops() {
+    const fn assert_shared<T: Send + Sync>() {}
+    assert_shared::<Stop>();
 }
 
 #[test]

@@ -182,6 +182,7 @@ fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: "x".into(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -226,6 +227,7 @@ fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData 
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -738,6 +740,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
             faces,
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         })
     };
     add_step(&mut pd, 400, extrude(300, vec![]));
@@ -745,10 +748,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     add_step(
         &mut pd,
         600,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(vec![edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.5, FilletTarget::Edges(vec![edge]))),
     );
     draw_line(&mut pd, 700, (5.5, 2.0), (5.5, 8.0));
 
@@ -758,9 +758,10 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     let accept = split
         .warnings
         .iter()
-        .find_map(|w| w.accept.clone())
+        .map(|w| w.accept.clone())
+        .find(|accept| !accept.is_empty())
         .expect("the pick can be kept");
-    pd.apply(accept);
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let kept = pd.build();
     assert!(kept.errors.is_empty(), "{:?}", kept.errors);
     assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);
@@ -1253,8 +1254,6 @@ fn a_lip_region_whose_probe_a_longer_box_moved_stays_the_lip() {
     );
 }
 
-// On x86 rounding lets the projected edge under the rib line bound the region, which still warns.
-#[cfg(target_arch = "aarch64")]
 #[test]
 fn a_new_rib_drawn_on_a_projected_wall_edge_builds_its_pick_without_warning() {
     let (rib, built) = bench_enclosure(27, "Extrude 5");

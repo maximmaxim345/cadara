@@ -80,10 +80,7 @@ fn filleted_cube() -> PersistentData {
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![target]))),
     );
     pd
 }
@@ -133,6 +130,7 @@ fn circle_sketch(center: (f64, f64), radius: f64, id_base: u128) -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -156,6 +154,7 @@ fn cube_with_through_cut() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -376,6 +375,7 @@ fn everything_named_after_body_mirror() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     add(
@@ -414,6 +414,7 @@ fn symmetric_extrude() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -488,6 +489,7 @@ fn face_extrude_of_a_whole_face_merges_the_sides() {
             faces: vec![top],
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -585,6 +587,7 @@ fn polygon_sketch(corners: &[(f64, f64)]) -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -611,16 +614,14 @@ fn fillet_boundary_edge_pick_stays_on_its_neighbor_after_reordering() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let target = reference(&pd.build(), spine(110, 111));
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.4,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.4, FilletTarget::Edges(vec![target]))),
     );
     let first = pd.build();
     assert!(first.errors.is_empty(), "{:?}", first.errors);
@@ -688,6 +689,7 @@ fn slotted_bar() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -790,8 +792,10 @@ fn a_hole_in_one_piece_keeps_names_and_bodies_on_their_pieces() {
                 points: None,
                 references: Vec::new(),
                 drill: None,
+                ..modeling_module::operation::hole::Hole::default()
             }),
             part_number: None,
+            folder: None,
         },
     ));
     let holed = pd.build();
@@ -921,6 +925,7 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let front = |built: &BuiltModel| {
@@ -968,6 +973,7 @@ fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOpera
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -1167,7 +1173,7 @@ fn a_draft_outside_the_preview_still_warns_about_its_repaired_pick() {
         built
             .warnings
             .iter()
-            .any(|w| w.step == Uuid::from_u128(3) && w.accept.is_some()),
+            .any(|w| w.step == Uuid::from_u128(3) && !w.accept.is_empty()),
         "the repair stays acceptable while picking: {:?}",
         built.warnings
     );
@@ -1181,9 +1187,10 @@ fn accepting_a_neighbor_repair_makes_the_pick_resolve_by_name() {
         .warnings
         .into_iter()
         .find(|w| w.step == Uuid::from_u128(3))
-        .and_then(|w| w.accept)
-        .expect("the repair can be accepted");
-    pd.apply(accept);
+        .map(|w| w.accept)
+        .expect("the repair is reported");
+    assert!(!accept.is_empty(), "the repair can be accepted");
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let accepted = pd.build();
     assert!(accepted.errors.is_empty(), "{:?}", accepted.errors);
     assert!(
