@@ -218,11 +218,13 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         }
     }
 
-    /// The dialog over `parts` of the `document`, laid out as `layout` says.
+    /// The dialog over `parts` of the `document`, laid out as `layout` says. `note` says why the
+    /// view shows something else than the files get.
     pub fn view<'a, M: Clone + 'a>(
         &self,
         document: &str,
         parts: &[Listed<Id>],
+        note: Option<String>,
         layout: &workspace::Layout,
         send: impl Fn(DialogMessage<Id>) -> M + Copy + 'a,
         (save, close): (M, M),
@@ -284,7 +286,12 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 ],
             ));
         }
-        let line = iced::widget::text(self.summary(document, parts))
+        let writes = picked > 0 && self.failed.is_none() && self.replace.is_none();
+        let mut summary = self.summary(document, parts);
+        if let Some(note) = note.filter(|_| writes) {
+            summary = format!("{summary} {note}");
+        }
+        let line = iced::widget::text(summary)
             .size(icara::theme::TEXT_SMALL)
             .color(if self.failed.is_some() {
                 icara::theme::DANGER
@@ -356,12 +363,16 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         };
         let more = (!add.is_empty())
             .then(|| icara::link_button(label, Some(send(DialogMessage::Pick(add, true)))));
-        let hint = text(icara::pointer::tap_word(
-            "Click parts to add or remove them",
-        ))
-        .size(icara::theme::TEXT_CAPTION)
-        .color(icara::theme::DIMMED_INK)
-        .width(iced::Length::Fill);
+        let clickable = parts.iter().any(|part| !part.hidden);
+        let hint = if clickable {
+            "Click parts to add or remove them"
+        } else {
+            ""
+        };
+        let hint = text(icara::pointer::tap_word(hint))
+            .size(icara::theme::TEXT_CAPTION)
+            .color(icara::theme::DIMMED_INK)
+            .width(iced::Length::Fill);
         let field = icara::selection_field("Parts", summary, "Pick parts")
             .active(true)
             .on_clear(send(DialogMessage::Pick(picked, false)));

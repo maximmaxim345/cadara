@@ -245,6 +245,7 @@ impl AssemblyWorkspace {
         let content = self.export.as_ref()?.view(
             &Self::exported_document(cx),
             &self.listed(cx),
+            None,
             &cx.layout,
             |message| Message::Export(ExportMessage::Dialog(message)),
             (

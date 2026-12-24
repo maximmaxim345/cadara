@@ -9,6 +9,7 @@ use crate::parts_panel::PanelMessage;
 
 use modeling_module::body::PartId;
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::session_data::DraftOrigin;
 use modeling_workspace::viewport::part_picks::PartPicks;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -217,6 +218,23 @@ impl PartWorkspace {
         })
     }
 
+    /// What to do first when the open step makes the view and the export differ: the export has
+    /// every step as accepted, the view the open one as it stands and none after an edited one.
+    fn open_step_note(cx: &ViewCx<'_>) -> Option<String> {
+        let draft = Self::draft(cx)?;
+        let name = &draft.item.name;
+        if matches!(draft.origin, DraftOrigin::New(_)) {
+            return Some(format!("Accept {name} first to export it too."));
+        }
+        let last = Self::steps(cx).last().map(|step| step.id);
+        if last != Some(draft.item.id) {
+            return Some(format!(
+                "Accept {name} first to see the whole model and export its changes."
+            ));
+        }
+        (!draft.history.is_empty()).then(|| format!("Accept {name} first to export its changes."))
+    }
+
     pub(crate) fn export_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -224,6 +242,7 @@ impl PartWorkspace {
         let content = self.export.as_ref()?.view(
             &Self::document_name(cx),
             &self.listed(cx),
+            Self::open_step_note(cx),
             &cx.layout,
             |message| Message::Export(ExportMessage::Dialog(message)),
             (
