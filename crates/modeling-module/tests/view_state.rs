@@ -3,8 +3,10 @@
 
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::operation::sketch::Plane;
+use modeling_module::persistent_data::PersistentData;
 use modeling_module::persistent_user_data::{PersistentUserData, UserChange};
 use modeling_module::section_view::{SectionChange, SectionPlane, SectionView};
+use modeling_module::session_data::SessionData;
 use modeling_module::view_state::{PartViewState, CUTTING_SECTIONS};
 use modeling_module::ModelingModule;
 use module::DataSection;
@@ -50,7 +52,13 @@ fn saved(user: &PersistentUserData) -> NamedView {
             lens: ViewContent::default_lens(),
             frame: None,
             aim: None,
-            shown: kind_view::<ModelingModule>(&Project::new(), user).unwrap(),
+            shown: kind_view::<ModelingModule>(
+                &Project::new(),
+                &PersistentData::default(),
+                user,
+                &SessionData::default(),
+            )
+            .unwrap(),
         },
     }
 }
@@ -60,7 +68,7 @@ fn find(user: &PersistentUserData, id: Uuid) -> SectionView {
 }
 
 fn recall(user: &mut PersistentUserData, view: &NamedView) {
-    for change in recall_changes::<ModelingModule>(user, view).unwrap() {
+    for change in recall_changes::<ModelingModule>(user, view).unwrap().user {
         user.apply(change);
     }
 }
@@ -81,10 +89,15 @@ fn a_view_keeps_the_shown_steps_the_hidden_parts_and_the_sections_that_cut() {
         ))));
     }
     let state: PartViewState = serde_json::from_value(
-        kind_view::<ModelingModule>(&Project::new(), &user)
-            .unwrap()
-            .state
-            .0,
+        kind_view::<ModelingModule>(
+            &Project::new(),
+            &PersistentData::default(),
+            &user,
+            &SessionData::default(),
+        )
+        .unwrap()
+        .state
+        .0,
     )
     .unwrap();
     assert_eq!(state.step_visibility, user.step_visibility);
@@ -182,7 +195,12 @@ fn a_section_with_a_number_that_is_not_finite_is_not_saved_in_a_view() {
         true,
     ))));
     assert_eq!(
-        kind_view::<ModelingModule>(&Project::new(), &user),
+        kind_view::<ModelingModule>(
+            &Project::new(),
+            &PersistentData::default(),
+            &user,
+            &SessionData::default()
+        ),
         Err(render_setup::NotFinite)
     );
 }

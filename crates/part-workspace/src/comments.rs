@@ -146,7 +146,7 @@ impl PartWorkspace {
     /// Leaves nothing selected, so the next pick is the comment's.
     fn clear_for_comment(&mut self, cx: &Cx<'_>) {
         self.release_fields(&cx.read());
-        self.tree_selected = None;
+        self.rows = crate::row_selection::RowSelection::default();
         self.body_selected = None;
     }
 

@@ -4,7 +4,7 @@
 
 use crate::kinds::Kinds;
 use std::path::Path;
-use storage::recovery::KeptDraft;
+use storage::recovery::{KeptDraft, OpenDraft};
 
 /// Notice in the dialog of a kept draft whose preview was being built when the app last quit unexpectedly.
 pub const PREVIEW_HELD: &str =
@@ -18,7 +18,7 @@ pub fn kept_drafts(
     kinds: &Kinds,
     view: &project::ProjectView,
     branch: project::BranchId,
-) -> Result<Vec<KeptDraft>, serde_json::Error> {
+) -> Result<Vec<OpenDraft>, serde_json::Error> {
     let mut kept = Vec::new();
     for document in view.documents() {
         for &data in document.data() {
@@ -26,7 +26,7 @@ pub fn kept_drafts(
                 continue;
             };
             if let Some(draft) = kinds.kept_draft(module, view, data)? {
-                kept.push(KeptDraft {
+                kept.push(OpenDraft {
                     branch,
                     document: document.id,
                     data,

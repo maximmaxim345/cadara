@@ -18,7 +18,7 @@ mod writing;
 
 pub use data::{Annotations, AnnotationsChange, Comment, NoState, Pin, Siblings, Target, Thread};
 pub use look_up::{PartPins, PinState};
-pub use placed::{accepted_on_part, pin_on_part, placements, AssemblyPins};
+pub use placed::{accepted_on_part, on_pattern_copy, pin_on_part, placements, AssemblyPins};
 pub use writing::{
     annotations, annotations_id, plan_change, write_change, PlannedChange, WriteCommentError,
 };
