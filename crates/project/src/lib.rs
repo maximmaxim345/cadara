@@ -1044,6 +1044,7 @@ impl Project {
                     Change::CreateData { id, .. }
                     | Change::MoveData { id, .. }
                     | Change::Transaction { id, .. }
+                    | Change::Resolve { id: Some(id), .. }
                     | Change::UserTransaction { id, .. } => owner.get(id).copied(),
                     _ => None,
                 };

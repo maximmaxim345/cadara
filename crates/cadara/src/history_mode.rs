@@ -844,7 +844,9 @@ fn changed_by(entries: &History, entry: &EntryDescription) -> Option<DataId> {
 /// The data the first transaction of `changes` changes.
 fn changed_data(changes: &[Change]) -> Option<DataId> {
     changes.iter().find_map(|change| match change {
-        Change::Transaction { id, .. } | Change::UserTransaction { id, .. } => Some(*id),
+        Change::Transaction { id, .. }
+        | Change::Resolve { id: Some(id), .. }
+        | Change::UserTransaction { id, .. } => Some(*id),
         _ => None,
     })
 }

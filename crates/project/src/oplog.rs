@@ -314,15 +314,14 @@ impl Change {
         }
     }
 
-    /// The data and arguments of a transaction on the persistent data of module `M`.
+    /// The data and arguments of a transaction on the persistent data of module `M`, also of one a
+    /// choice of a review writes.
     #[must_use]
     pub fn transaction<M: Module>(
         &self,
     ) -> Option<(DataId, &<M::PersistentData as DataSection>::Args)> {
-        match self {
-            Self::Transaction { id, args } => args.downcast_ref::<M>().map(|args| (*id, &args.0)),
-            _ => None,
-        }
+        let (id, args) = self.applied()?;
+        args.downcast_ref::<M>().map(|args| (id, &args.0))
     }
 }
 

@@ -695,6 +695,8 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     shell.settle_view();
     let dump = shell.history_dump();
     assert!(!has(&dump, "left to review"), "{dump:?}");
+    let mark = "Datum 1 · Offset 20 to 30 mm";
+    assert!(has(&dump, mark), "{dump:?}");
     assert!(!shell.shows_text("Review 1 item"));
 
     shell.key("Escape");
