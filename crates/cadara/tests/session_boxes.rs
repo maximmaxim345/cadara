@@ -393,6 +393,25 @@ fn an_open_box_keeps_keys_from_the_page_and_esc_closes_it() {
 }
 
 #[test]
+fn esc_in_a_box_leaves_the_filter_behind_it() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.resize(1440.0, 900.0);
+    shell.msg("newdoc");
+    shell.msg("home");
+    shell.msg("filter:nothing");
+    let filtered = shell.texts();
+    for open in ["invite", "join"] {
+        shell.msg(open);
+        shell.ui_key("Escape");
+        assert_eq!(dumped(&shell, "box "), 0, "{open}");
+        assert_eq!(shell.texts(), filtered, "{open}");
+    }
+    shell.ui_key("Escape");
+    assert_ne!(shell.texts(), filtered, "Esc clears the filter");
+}
+
+#[test]
 fn tab_stays_in_an_open_box() {
     let service = Here::start();
     let mut shell = Hosted::workshop(&service);

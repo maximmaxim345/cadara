@@ -84,7 +84,8 @@ pub fn commit_outside<'a, Message: Clone + 'a>(
     })
 }
 
-/// Wraps `content` so Esc, also from a field in it, sends `on_escape`.
+/// Wraps `content` so Esc, also from a field in it, sends `on_escape`. An app that hears of every
+/// key asks [`took_esc`](crate::focus::took_esc) first.
 pub fn on_escape<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_escape: Message,
@@ -190,6 +191,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
             }),
         ) = (&self.on_cancel, event)
         {
+            // The page itself may cancel an editor, on the message sent here.
+            if self.on_press_outside.is_none() {
+                crate::focus::take_esc();
+            }
             shell.publish(on_cancel.clone());
             shell.capture_event();
             return;
