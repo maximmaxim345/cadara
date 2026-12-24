@@ -5,7 +5,6 @@
 "bodies": [0],
 "datum_frames": 0,
 "edges": [
-{"adjacency":"be289ec02520364f","axial":false,"count":1,"geometry":"\"OtherCurve\"","name":"07c864a00716c08a","size":0.0,"snaps":[]},
 {"adjacency":"47db65c2f2f41627","axial":true,"count":1,"geometry":"Line","name":"10aca2207344869d","size":20.0,"snaps":[["EdgeMidpoint",[-20.0,-20.0,10.0]],["EdgeEnd(0)",[-20.0,-20.0,0.0]],["EdgeEnd(1)",[-20.0,-20.0,20.0]]]},
 {"adjacency":"3470d08c737e95c3","axial":true,"count":1,"geometry":"Line","name":"10c2db0070347881","size":40.0,"snaps":[["EdgeMidpoint",[0.0,-20.0,0.0]],["EdgeEnd(0)",[-20.0,-20.0,0.0]],["EdgeEnd(1)",[20.0,-20.0,0.0]]]},
 {"adjacency":"fc9b0ee9a03b5b04","axial":true,"count":1,"geometry":"Line","name":"364af9bba2c72bb1","size":40.0,"snaps":[["EdgeMidpoint",[-20.0,0.0,20.0]],["EdgeEnd(0)",[-20.0,20.0,20.0]],["EdgeEnd(1)",[-20.0,-20.0,20.0]]]},
@@ -46,7 +45,6 @@
 "datum_frames": 0,
 "edges": [
 {"adjacency":"12421ef90e7fd182","axial":true,"count":1,"geometry":"Circle","name":"4088499176788662","size":12.566371,"snaps":[["CircleCenter",[0.0,0.0,9.1651516]],["EdgeEnd(0)",[4.0,0.0,9.1651516]],["EdgeEnd(1)",[-4.0,0.0,9.1651516]]]},
-{"adjacency":"680d9aa011c312ba","axial":false,"count":1,"geometry":"\"OtherCurve\"","name":"7c9e5cc1e78d2016","size":0.0,"snaps":[]},
 {"adjacency":"1ebc7170c06b3a1c","axial":true,"count":1,"geometry":"Circle","name":"7dc28c997a6f49bd","size":25.132741,"snaps":[["CircleCenter",[0.0,0.0,30.0]]]},
 {"adjacency":"12421ef90e7fd182","axial":true,"count":1,"geometry":"Circle","name":"995257fe48b905a2","size":12.566371,"snaps":[["CircleCenter",[0.0,0.0,9.1651516]],["EdgeEnd(0)",[-4.0,0.0,9.1651516]],["EdgeEnd(1)",[4.0,0.0,9.1651516]]]}
 ],
@@ -72,8 +70,8 @@
 "datum_frames": 0,
 "errors": 0,
 "instances": [
-{"bodies":[0],"edge_keys":"807985c4fd220971","edge_sizes":450.26548,"ends":[-16.634461,-5.6602907,283.13389],"face_fingerprints":[7204.2477,6.8311068,14.375519,72045.979],"face_keys":"78932417345f4375","name":"697fcfa130637ba0","named":[7,14,0],"snaps":[-2.4800164,-5.219008,452.72881]},
-{"bodies":[1],"edge_keys":"f5fe28cf55cf5dc9","edge_sizes":50.265482,"ends":[-13.514242,-36.87967,181.62574],"face_fingerprints":[1778.0843,-3307.5219,-6960.4156,34457.306],"face_keys":"63d5a7f9c22eda08","name":"071feb3d6b438052","named":[3,4,0],"snaps":[-31.435438,-66.153368,258.46057]}
+{"bodies":[0],"edge_keys":"a0ba0ffb7b34fb6d","edge_sizes":450.26548,"ends":[-18.797849,-10.212967,274.025],"face_fingerprints":[7204.2477,6.8311068,14.375519,72045.979],"face_keys":"78932417345f4375","name":"697fcfa130637ba0","named":[7,13,0],"snaps":[-2.4800164,-5.219008,452.72881]},
+{"bodies":[1],"edge_keys":"5e67a7a4aa19a24b","edge_sizes":50.265482,"ends":[-15.67763,-41.432346,172.51685],"face_fingerprints":[1778.0843,-3307.5219,-6960.4156,34457.306],"face_keys":"63d5a7f9c22eda08","name":"071feb3d6b438052","named":[3,3,0],"snaps":[-31.435438,-66.153368,258.46057]}
 ],
 "notes": 0,
 "parts": [],
@@ -89,7 +87,6 @@
 "mesh": {
 "edge_centroid": [-1.3795321e-9,0.0,11.116146],
 "edges": [
-{"length":0.0,"name":"07c864a00716c08a"},
 {"length":20.0,"name":"10aca2207344869d"},
 {"length":40.0,"name":"10c2db0070347881"},
 {"length":40.0,"name":"364af9bba2c72bb1"},
@@ -122,7 +119,6 @@
 "edge_centroid": [2.3757237e-9,0.0,19.582509],
 "edges": [
 {"length":12.561325,"name":"4088499176788662"},
-{"length":0.0,"name":"7c9e5cc1e78d2016"},
 {"length":25.122326,"name":"7dc28c997a6f49bd"},
 {"length":12.561325,"name":"995257fe48b905a2"}
 ],

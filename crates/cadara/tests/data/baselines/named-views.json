@@ -1,0 +1,104 @@
+{
+  "assemblies": [
+    {
+      "data": "be66ebff-e072-4108-871b-23862947543d",
+      "instances": [
+        {
+          "error": null,
+          "id": "1e9623d9-3a13-42e3-b413-1ac7e3dca6d9",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "8b6bd947-e478-4d88-a5d3-530a29fdeb60",
+          "rotation": [
+            2.220446049250313e-16,
+            -1.0,
+            0.0,
+            1.0,
+            2.220446049250313e-16,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            161.0024919420569,
+            -21.002491942056896,
+            0.0
+          ]
+        },
+        {
+          "error": "The placed part has no design yet. Open it and model it.",
+          "id": "02c23e57-070b-4985-ae36-43d6ae97208e",
+          "rotation": null,
+          "translation": null
+        }
+      ],
+      "joints": [],
+      "name": "Untitled 2 0"
+    }
+  ],
+  "parts": [
+    {
+      "data": "747e03bc-0150-4d88-a2bd-7ef8ff063fdc",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -40.0,
+            -25.0,
+            0.0,
+            82.0,
+            25.0,
+            8.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 9,
+          "name": "Extrude 1",
+          "notes": [
+            "This makes 2 separate parts, since its pieces don't touch."
+          ],
+          "solids": 2,
+          "vertices": 10,
+          "volume": 35619.11473693544,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "f72a7dfc-add1-4962-89f1-28da2faf54cb",
+      "name": "Untitled 2 2",
+      "steps": []
+    }
+  ]
+}

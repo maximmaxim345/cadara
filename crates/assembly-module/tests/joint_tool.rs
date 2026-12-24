@@ -6,11 +6,14 @@ mod common;
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
+use assembly_module::number::Number;
 use assembly_module::session::{DraftItem, SessionChange};
+use assembly_module::swing::Swing;
 use assembly_module::tool::joint::{edit_joint, JointBlocker, JointDialog, SnapField, SnapRefusal};
 use assembly_module::tool::{self, ItemTool, Writes};
 use assembly_module::AssemblyModule;
 use common::{ball, cube, edge_at, face_at, instance, reference, source_cube, Fixed};
+use modeling_module::expression::{Expression, Units};
 use modeling_module::operation::extrude::ExtrudeMode;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::Plane;
@@ -410,11 +413,56 @@ fn the_default_name_follows_the_type_until_the_user_renames_the_joint() {
 }
 
 #[test]
+fn leaving_planar_drops_the_shifts_across_the_axis() {
+    let mut assy = Assy::new(false);
+    assy.open_joint(&[GROUNDED, FREE]);
+    let typed = Expression::new("reach", Units::default());
+    assy.edit(None, |tool| {
+        [
+            JointChange::SetKind(JointKind::Planar),
+            JointChange::SetOffset([4.0, 5.0, 6.0]),
+            JointChange::SetExpression(Number::Across(1), Some(typed)),
+        ]
+        .map(|change| edit_joint(tool.joint().unwrap(), change))
+        .into()
+    });
+    assy.edit(None, |tool| tool.with_kind(JointKind::Slider));
+
+    let joint = assy.joint();
+    assert_eq!(joint.offset, [0.0, 0.0, 6.0]);
+    assert!(joint.expressions.is_empty());
+}
+
+#[test]
+fn leaving_ball_drops_the_tilt() {
+    let mut assy = Assy::new(false);
+    assy.open_joint(&[GROUNDED, FREE]);
+    let typed = Expression::new("lean", Units::default());
+    assy.edit(None, |tool| {
+        [
+            JointChange::SetKind(JointKind::Ball),
+            JointChange::SetSwing(Swing {
+                tilt_deg: 30.0,
+                direction_deg: 45.0,
+            }),
+            JointChange::SetExpression(Number::Direction, Some(typed)),
+        ]
+        .map(|change| edit_joint(tool.joint().unwrap(), change))
+        .into()
+    });
+    assy.edit(None, |tool| tool.with_kind(JointKind::Revolute));
+
+    let joint = assy.joint();
+    assert_eq!(joint.swing, Swing::default());
+    assert!(joint.expressions.is_empty());
+}
+
+#[test]
 fn a_committed_joint_the_user_renamed_keeps_its_name_when_its_type_changes() {
     let mut assy = Assy::new(false);
     assy.open_joint(&[]);
     assy.stack();
-    assy.act(|tool, _| tool.accept());
+    assy.act(|tool, _| tool.accept(None));
     assy.act(|_, _| {
         let mut writes = Writes::new();
         writes.persistent(AssemblyTransaction::EditJoint {
@@ -509,7 +557,7 @@ fn accept_writes_the_joint_as_one_undo_step_and_closes_the_dialog() {
     assy.stack();
     assy.flip();
 
-    let entries = assy.act(|tool, _| tool.accept());
+    let entries = assy.act(|tool, _| tool.accept(None));
 
     assert_eq!(entries, 1, "one log entry");
     assert!(assy.read(|tool| tool.draft().is_none()));

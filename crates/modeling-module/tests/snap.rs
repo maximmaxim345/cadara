@@ -78,6 +78,7 @@ fn drilled_top(centers: Vec<Point2D>) -> (BuiltModel, TopoRef) {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     (pd.build(), top)
@@ -138,10 +139,12 @@ fn block_from(min: (f64, f64), max: (f64, f64)) -> BuiltModel {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd.build()
@@ -240,6 +243,7 @@ fn a_vertex_snap_on_an_arc_points_across_the_arc_into_its_face() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let model = pd.build();
@@ -327,6 +331,7 @@ fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let blind = blind.build();
@@ -360,20 +365,19 @@ fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 3.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let bottom = edge_at(&pin.build(), [0.5, 0.5, 0.0]);
     add(
         &mut pin,
         3,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![bottom]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.1, ChamferTarget::Edges(vec![bottom]))),
     );
     let pin = pin.build();
     for (model, radius, z, origin, out) in [
@@ -537,7 +541,8 @@ fn a_cut_into_a_ball_leaves_its_frame() {
     let mut pd = PersistentData::default();
     ball(&mut pd, 1, Plane::XZ, (0.0, 0.0), 2.0, ExtrudeMode::Add);
     let whole = sphere_frame(&pd.build());
-    // A slab through the middle, so the ball falls into two caps.
+    // A slab through the middle, so the ball falls into two caps, one of them two faces along the
+    // seam of the sphere.
     let slab = rect_sketch(SketchPlane::World(Plane::XY), 900, (-0.5, -3.0), (0.5, 3.0));
     add(&mut pd, 3, ModelingOperation::Sketch(slab));
     add(
@@ -551,10 +556,12 @@ fn a_cut_into_a_ball_leaves_its_frame() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
     let caps = sphere_frames(&pd.build());
-    assert_eq!(caps.len(), 2, "{caps:?}");
+    assert_eq!(caps.len(), 3, "{caps:?}");
     for cap in caps {
         assert!(
             (cap.to_homogeneous() - whole.to_homogeneous()).norm() < 1e-9,

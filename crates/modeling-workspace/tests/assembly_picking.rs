@@ -68,6 +68,7 @@ impl Fixture {
                 name: format!("Step {step}"),
                 operation,
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
@@ -113,10 +114,12 @@ impl Fixture {
                 sketch_id: Uuid::from_u128(step),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }
@@ -419,6 +422,7 @@ fn a_flat_face_offers_the_end_of_a_small_hole_at_its_center() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
@@ -446,6 +450,7 @@ fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
@@ -785,10 +790,12 @@ fn a_hole_near_its_face_center_wins_over_it() {
                 sketch_id: Uuid::from_u128(3),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(ExtrudeMode::Subtract),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
         let state = snap_hover(
@@ -848,6 +855,7 @@ fn ball(f: &mut Fixture, part: DataId, step: u128, z: f64, radius: f64, mode: Ex
             mode,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
+            owns_faces: false,
         }),
     );
 }

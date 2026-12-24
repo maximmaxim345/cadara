@@ -1,16 +1,21 @@
 //! Joints: one instance placed against another by matching two snap points.
 
+use crate::linkage::JointValue;
+use crate::number::{axis_index, Number};
+use crate::swing::{nearest, BallTurn, Swing, MOST_TILT};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::{open_cylinder_end, snapped_sphere, FaceNormal, SnapGeometry};
 use modeling_module::topo::name::TopoRef;
-use nalgebra::{Isometry3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Quaternion, UnitQuaternion, Vector3};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
 /// How much wider than its hole, relative to the hole's radius, a boss may be and still seat.
 pub const FIT_TOLERANCE: f64 = 1e-6;
+/// The largest change, in degrees, a roll makes to a value it leaves.
+const ROLLED: f64 = 1e-6;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum JointKind {
@@ -19,19 +24,50 @@ pub enum JointKind {
     Revolute,
     Slider,
     Cylindrical,
+    /// Slides across the joint axis, the normal of its plane, and turns about it.
+    Planar,
+    /// Turns every way about the point where the snaps meet.
+    Ball,
 }
 
 impl JointKind {
     /// Whether the joint leaves the turn about its axis free.
     #[must_use]
     pub const fn turns(self) -> bool {
-        matches!(self, Self::Revolute | Self::Cylindrical)
+        matches!(
+            self,
+            Self::Revolute | Self::Cylindrical | Self::Planar | Self::Ball
+        )
     }
 
     /// Whether the joint leaves the shift along its axis free.
     #[must_use]
     pub const fn slides(self) -> bool {
         matches!(self, Self::Slider | Self::Cylindrical)
+    }
+
+    /// Whether the joint leaves the shifts across its axis free.
+    #[must_use]
+    pub const fn slides_across(self) -> bool {
+        matches!(self, Self::Planar)
+    }
+
+    /// Whether the joint leaves the tilt off its axis free.
+    #[must_use]
+    pub const fn swings(self) -> bool {
+        matches!(self, Self::Ball)
+    }
+
+    /// Whether the joint leaves `number` free.
+    #[must_use]
+    pub const fn leaves(self, number: Number) -> bool {
+        match number {
+            Number::Angle => self.turns(),
+            Number::Offset => self.slides(),
+            Number::Across(_) => self.slides_across(),
+            Number::Tilt | Number::Direction => self.swings(),
+            Number::Position(_) | Number::Rotation(_) | Number::Count | Number::Spacing => false,
+        }
     }
 }
 
@@ -54,6 +90,16 @@ impl JointAxis {
         }
     }
 
+    /// The other two axes in the order of a joint's two offsets across this one.
+    #[must_use]
+    pub const fn across(self) -> [Self; 2] {
+        match self {
+            Self::X => [Self::Y, Self::Z],
+            Self::Y => [Self::X, Self::Z],
+            Self::Z => [Self::X, Self::Y],
+        }
+    }
+
     /// The turn taking Z onto this axis.
     #[must_use]
     pub fn from_z(self) -> UnitQuaternion<f64> {
@@ -63,6 +109,30 @@ impl JointAxis {
             Self::Y => UnitQuaternion::from_axis_angle(&Vector3::x_axis(), -quarter),
             Self::Z => UnitQuaternion::identity(),
         }
+    }
+
+    /// The axes the part of a Ball joint on this one leans toward in direction 0 and 90, the next
+    /// two in the order X, Y, Z, X.
+    #[must_use]
+    pub const fn leans(self) -> [Self; 2] {
+        match self {
+            Self::X => [Self::Y, Self::Z],
+            Self::Y => [Self::Z, Self::X],
+            Self::Z => [Self::X, Self::Y],
+        }
+    }
+
+    /// The frame a Ball joint turns its part in, Z along this axis and X and Y along
+    /// [`Self::leans`]. Saved tilts mean this, so it never changes.
+    #[must_use]
+    pub fn ball_frame(self) -> UnitQuaternion<f64> {
+        // A third of a turn about the diagonal swaps the axes without rounding.
+        let half = match self {
+            Self::X => 0.5,
+            Self::Y => -0.5,
+            Self::Z => return UnitQuaternion::identity(),
+        };
+        UnitQuaternion::new_unchecked(Quaternion::new(0.5, half, half, half))
     }
 }
 
@@ -81,6 +151,10 @@ impl Limits {
         self.min.map_or(value, |min| value.max(min))
     }
 
+    const fn is_off(self) -> bool {
+        self.min.is_none() && self.max.is_none()
+    }
+
     fn hash<H: Hasher>(self, state: &mut H) {
         for bound in [self.min, self.max] {
             bound.map(f64::to_bits).hash(state);
@@ -88,17 +162,31 @@ impl Limits {
     }
 }
 
-/// The limits of a joint's turn, in degrees, and of its slide along the axis, in millimeters.
+/// The limits of a joint's turn, in degrees, and of its slides along and across the axis, in millimeters.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct JointLimits {
     pub angle: Limits,
     pub offset: Limits,
+    /// Those of the offsets along [`JointAxis::across`].
+    #[serde(default, skip_serializing_if = "across_off")]
+    pub across: [Limits; 2],
+    /// The most degrees a Ball joint tilts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt: Option<f64>,
+}
+
+fn across_off(across: &[Limits; 2]) -> bool {
+    across.iter().all(|limits| limits.is_off())
 }
 
 impl JointLimits {
     fn hash<H: Hasher>(self, state: &mut H) {
         self.angle.hash(state);
         self.offset.hash(state);
+        for limits in self.across {
+            limits.hash(state);
+        }
+        self.tilt.map(f64::to_bits).hash(state);
     }
 }
 
@@ -156,16 +244,23 @@ pub struct Joint {
     pub axis: JointAxis,
     /// Shift of the first snap in the second snap's frame.
     pub offset: [f64; 3],
-    /// Turn about the joint axis.
+    /// Turn about the joint axis, of a Ball joint about the axis of the part it tilted.
     pub angle_deg: f64,
+    /// The tilt of a Ball joint.
+    #[serde(default, skip_serializing_if = "Swing::is_upright")]
+    pub swing: Swing,
     /// Points both Z axes the same way instead of against each other.
     pub flip: bool,
-    /// Hold the angle while the joint turns and the offset along the axis while it slides.
+    /// Hold the angle while the joint turns and the offsets it slides by.
     #[serde(default)]
     pub limits: JointLimits,
-    /// Offset and Angle typed as expressions, which the build evaluates over the values.
+    /// Offsets and Angle typed as expressions, which the build evaluates over the values.
     #[serde(default, skip_serializing_if = "crate::number::Expressions::is_empty")]
     pub expressions: crate::number::Expressions,
+    /// Solved with all other joints within their limits where it closes a loop. An assembly with
+    /// a joint saved without it closes loops as before, so its parts stay where they were.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub together: bool,
 }
 
 impl Eq for Joint {}
@@ -178,12 +273,18 @@ impl Hash for Joint {
         self.first.hash(state);
         self.second.hash(state);
         self.axis.hash(state);
-        for c in self.offset.iter().chain([&self.angle_deg]) {
+        let Swing {
+            tilt_deg,
+            direction_deg,
+        } = &self.swing;
+        let turns = [&self.angle_deg, tilt_deg, direction_deg];
+        for c in self.offset.iter().chain(turns) {
             c.to_bits().hash(state);
         }
         self.flip.hash(state);
         self.limits.hash(state);
         self.expressions.hash(state);
+        self.together.hash(state);
     }
 }
 
@@ -199,6 +300,7 @@ impl Joint {
 
     /// The frame on the part the joint holds still that the moved part turns about and slides
     /// along at its angle and offset: Z the way both grow, X at angle 0, the origin at offset 0.
+    /// Of a Ball joint, whose Z tilts with the part, the origin is its center at every offset.
     /// `second_moves` when the build moved the second snap's part, `seated` when it seated a
     /// boss in a hole.
     #[must_use]
@@ -212,12 +314,27 @@ impl Joint {
             let half_turn =
                 UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
             let first = self.first.as_deref()?.frame(model)?;
-            return Some(first * self.facing(seated) * self.axis.from_z() * half_turn);
+            return Some(first * self.facing(seated) * self.axis_frame() * half_turn);
         }
-        let mut across = Vector3::from(self.offset);
-        across -= self.axis.direction() * across.dot(&self.axis.direction());
         let second = self.second.as_deref()?.frame(model)?;
-        Some(second * nalgebra::Translation3::from(across) * self.axis.from_z())
+        let mut shift = Vector3::from(self.offset);
+        if self.kind.swings() {
+            let center = second * nalgebra::Translation3::from(shift);
+            return Some(center * self.axis_frame() * self.swing.rotation());
+        }
+        shift -= self.axis.direction() * shift.dot(&self.axis.direction());
+        Some(second * nalgebra::Translation3::from(shift) * self.axis_frame())
+    }
+
+    /// The frame the joint's numbers count in, turned from the second snap's: Z along the joint
+    /// axis, and of a Ball joint X where a tilt in direction 0 leans.
+    #[must_use]
+    pub fn axis_frame(&self) -> UnitQuaternion<f64> {
+        if self.kind.swings() {
+            self.axis.ball_frame()
+        } else {
+            self.axis.from_z()
+        }
     }
 
     /// How the first snap's frame turns onto the second's: Z against Z, or along it with
@@ -251,6 +368,17 @@ impl Joint {
             _ => return false,
         };
         boss.radius <= hole.radius * (1.0 + FIT_TOLERANCE)
+    }
+
+    /// Its numbers as stored.
+    pub(crate) fn set_to(&self) -> JointValue {
+        JointValue {
+            joint: self.id,
+            angle_deg: self.angle_deg,
+            offset: self.offset[axis_index(self.axis)],
+            across: self.across(),
+            swing: self.swing,
+        }
     }
 
     /// The `flip` that holds a ball in a socket turned less than a quarter turn against how both
@@ -298,6 +426,93 @@ impl Joint {
         changes
     }
 
+    /// The turn of a Ball joint.
+    #[must_use]
+    pub const fn ball_turn(&self) -> BallTurn {
+        BallTurn {
+            swing: self.swing,
+            angle_deg: self.angle_deg,
+        }
+    }
+
+    /// Where a drag that turns this Ball joint's part `by` in the frame whose Z is the joint axis
+    /// leaves it, within the limits. `snap` rounds its tilt and its angle, given where each was
+    /// and where the roll takes it.
+    #[must_use]
+    pub fn rolled(&self, by: &UnitQuaternion<f64>, snap: impl Fn(f64, f64) -> f64) -> BallTurn {
+        let stored = self.ball_turn();
+        let most = self.limits.tilt.unwrap_or(MOST_TILT);
+        let mut turn = stored.rolled(by, most);
+        // The same turn counted so the limits hold it, where one way round does.
+        if let (Some(min), Some(max)) = (self.limits.angle.min, self.limits.angle.max) {
+            if max - min < 360.0 {
+                turn.angle_deg = nearest(turn.angle_deg, f64::midpoint(min, max), 360.0);
+            }
+        }
+        // A roll leaves a value but for rounding, which would snap it away from where it was.
+        let moved = |to: f64, from: f64| {
+            if (to - from).abs() <= ROLLED {
+                from
+            } else {
+                snap(from, to)
+            }
+        };
+        turn.angle_deg = (self.limits.angle).clamp(moved(turn.angle_deg, stored.angle_deg));
+        // At the most tilt it reaches the limit itself, not the step before it.
+        if turn.swing.tilt_deg < most {
+            let tilt_deg = moved(turn.swing.tilt_deg, stored.swing.tilt_deg);
+            turn.swing.tilt_deg = self.held_tilt(tilt_deg);
+        }
+        if turn.swing.tilt_deg <= 0.0 {
+            turn.swing.direction_deg = stored.swing.direction_deg;
+        }
+        turn
+    }
+
+    fn held_tilt(&self, tilt_deg: f64) -> f64 {
+        tilt_deg
+            .min(self.limits.tilt.unwrap_or(MOST_TILT))
+            .clamp(0.0, MOST_TILT)
+    }
+
+    /// The change a drag to the tilt `swing` makes, `None` when it keeps it.
+    #[must_use]
+    pub fn swung(&self, swing: Swing) -> Option<JointChange> {
+        (self.kind.swings() && swing != self.swing).then_some(JointChange::SetSwing(swing))
+    }
+
+    /// The offsets along [`JointAxis::across`].
+    #[must_use]
+    pub fn across(&self) -> [f64; 2] {
+        self.axis.across().map(|axis| self.offset[axis_index(axis)])
+    }
+
+    /// The change a drag to the offsets `across` the joint axis makes, `None` when it keeps them.
+    #[must_use]
+    #[allow(
+        clippy::float_cmp,
+        reason = "a drag that ends where it started hands back the stored values themselves"
+    )]
+    pub fn slid_across(&self, across: [f64; 2]) -> Option<JointChange> {
+        if !self.kind.slides_across() || across == self.across() {
+            return None;
+        }
+        let mut offset = self.offset;
+        for (axis, to) in self.axis.across().into_iter().zip(across) {
+            offset[axis_index(axis)] = to;
+        }
+        Some(JointChange::SetOffset(offset))
+    }
+
+    /// The changes storing that it stands `at`, none for numbers it keeps.
+    #[must_use]
+    pub fn moved_to(&self, at: &JointValue) -> Vec<JointChange> {
+        let mut changes = self.dragged(at.angle_deg, at.offset);
+        changes.extend(self.slid_across(at.across));
+        changes.extend(self.swung(at.swing));
+        changes
+    }
+
     pub fn apply_change(&mut self, change: JointChange) {
         match change {
             JointChange::SetKind(kind) => self.kind = kind,
@@ -306,12 +521,14 @@ impl Joint {
             JointChange::SetAxis(axis) => self.axis = axis,
             JointChange::SetOffset(offset) => self.offset = offset,
             JointChange::SetAngle(angle) => self.angle_deg = angle,
+            JointChange::SetSwing(swing) => self.swing = swing,
             JointChange::SetFlip(flip) => self.flip = flip,
             JointChange::SetLimits(limits) => self.limits = limits,
             JointChange::Rename(name) => self.name = name,
             JointChange::SetExpression(number, expression) => {
                 crate::number::Numbered::set_expression(self, number, expression);
             }
+            JointChange::SetTogether(together) => self.together = together,
         }
         self.hold_limits();
     }
@@ -321,12 +538,17 @@ impl Joint {
             self.angle_deg = self.limits.angle.clamp(self.angle_deg);
         }
         if self.kind.slides() {
-            let along = &mut self.offset[match self.axis {
-                JointAxis::X => 0,
-                JointAxis::Y => 1,
-                JointAxis::Z => 2,
-            }];
+            let along = &mut self.offset[axis_index(self.axis)];
             *along = self.limits.offset.clamp(*along);
+        }
+        if self.kind.slides_across() {
+            for (axis, limits) in self.axis.across().into_iter().zip(self.limits.across) {
+                let across = &mut self.offset[axis_index(axis)];
+                *across = limits.clamp(*across);
+            }
+        }
+        if self.kind.swings() {
+            self.swing.tilt_deg = self.held_tilt(self.swing.tilt_deg);
         }
     }
 }
@@ -339,6 +561,7 @@ pub enum JointChange {
     SetAxis(JointAxis),
     SetOffset([f64; 3]),
     SetAngle(f64),
+    SetSwing(Swing),
     SetFlip(bool),
     SetLimits(JointLimits),
     Rename(String),
@@ -347,6 +570,8 @@ pub enum JointChange {
         crate::number::Number,
         Option<modeling_module::expression::Expression>,
     ),
+    /// Sets [`Joint::together`].
+    SetTogether(bool),
 }
 
 impl JointChange {
@@ -371,10 +596,16 @@ impl Hash for JointChange {
             Self::SetAxis(axis) => axis.hash(state),
             Self::SetOffset(offset) => offset.iter().for_each(|c| c.to_bits().hash(state)),
             Self::SetAngle(angle) => angle.to_bits().hash(state),
+            Self::SetSwing(swing) => {
+                [swing.tilt_deg, swing.direction_deg]
+                    .map(f64::to_bits)
+                    .hash(state);
+            }
             Self::SetFlip(flip) => flip.hash(state),
             Self::SetLimits(limits) => limits.hash(state),
             Self::Rename(name) => name.hash(state),
             Self::SetExpression(number, expression) => (number, expression).hash(state),
+            Self::SetTogether(together) => together.hash(state),
         }
     }
 }
