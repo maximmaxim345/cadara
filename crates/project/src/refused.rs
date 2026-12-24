@@ -133,11 +133,18 @@ impl Project {
     /// and a branch that is gone gives way to Main.
     ///
     /// # Errors
-    /// Returns [`OutdatedCopy`] and drops nothing when something newer builds on the work, which
-    /// then needs another copy.
+    /// Returns [`OutdatedCopy`] and drops nothing when a newer change of the design builds on the
+    /// work, which then needs another copy. What only its author sees goes along, such as a camera
+    /// saved since.
     pub fn drop_refused(&mut self, work: &RefusedWork) -> Result<(), OutdatedCopy> {
         let refused = self.with_what_builds_on(&work.refused);
-        if refused.keys().any(|key| !work.refused.contains_key(key)) {
+        let mut log = self.log.iter();
+        if log.any(|entry| {
+            let key = entry.key();
+            entry.changes_the_design()
+                && refused.contains_key(&key)
+                && !work.refused.contains_key(&key)
+        }) {
             return Err(OutdatedCopy);
         }
         if refused.is_empty() {

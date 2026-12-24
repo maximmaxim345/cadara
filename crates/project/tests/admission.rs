@@ -756,6 +756,28 @@ fn refused_work_stays_until_its_copy_is_stored() {
     assert!(guest.project.refused_work(&refused).is_none());
 }
 
+/// Such as a camera saved while the copy was written.
+#[wasm_bindgen_test(unsupported = test)]
+fn what_only_its_author_sees_goes_along_with_refused_work() {
+    let mut host = Host::new();
+    let mut guest = host.admit(Access::Edit);
+    host.edit(&mut guest.project, 5).unwrap();
+    host.give(&mut guest, Access::View);
+    let refused = host.submit(&mut guest);
+    let work = guest.project.refused_work(&refused).unwrap();
+    // A viewer's lies beside the log, on nothing.
+    guest.project.set_access(Access::Edit);
+    let before = guest.project.log_len();
+    let mut cb = ChangeBuilder::from(&guest.project);
+    cb.push(Change::new_user_transaction::<MinimalTestModule>(
+        host.data, 3,
+    ));
+    guest.project.apply_user_state(cb, &host.reg).unwrap();
+    assert!(guest.project.log_len() > before);
+    guest.project.drop_refused(&work).unwrap();
+    assert_eq!(keys(&guest.project), keys(&host.project));
+}
+
 /// A second window, or the file from before, holds the dropped entries still.
 #[wasm_bindgen_test(unsupported = test)]
 fn dropped_work_does_not_come_back() {
