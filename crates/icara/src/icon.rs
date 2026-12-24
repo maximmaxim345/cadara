@@ -65,6 +65,8 @@ pub enum Icon {
     ContourFlange,
     /// A sheet seen from its end with a wall bent up at its edge.
     Flange,
+    /// A box cut across, one corner bent and the other ripped open.
+    ConvertToSheet,
     Hole,
     Pattern,
     Mirror,
@@ -193,6 +195,7 @@ impl Icon {
             Self::Coil => outlines::COIL,
             Self::ContourFlange => outlines::CONTOUR_FLANGE,
             Self::Flange => outlines::FLANGE,
+            Self::ConvertToSheet => outlines::CONVERT_TO_SHEET,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
