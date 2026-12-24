@@ -2047,8 +2047,10 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   builds only History's copies used, at most 96 and at most 384 MB, 128 MB
   on the web, those used longest ago going first, until the last tab of a
   project leaves History. A build counts with the faces no other kept build
-  holds, its names and the mesh it arrived with from the worker, estimated
-  from their numbers (`Size`), as the kernel tells no size.
+  holds, its names, the mesh a part asked for itself arrived with from the
+  worker and, on the web, the source meshes the page makes of the parts and
+  assemblies it places, each once for all builds placing it, estimated from
+  their numbers (`Size`), as the kernel tells no size.
 - **Walk cache** (`WalkCache`, `crates/modeling-module/src/walk/cache.rs`),
   one per part, kept by the model cache: the walk state after each step of
   the last walk that kept its steps, so it grows with steps times model

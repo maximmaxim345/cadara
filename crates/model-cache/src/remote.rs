@@ -773,7 +773,7 @@ impl ModelCache {
                 reads: landed.reads.into(),
                 spent: looped,
                 outer: landed.outer,
-                size: Arc::new(Size::of(&value)),
+                size: Arc::new(Size::of(&value, true)),
                 value: value.clone(),
                 used: 0,
                 own_used: None,

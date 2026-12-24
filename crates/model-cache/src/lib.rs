@@ -756,7 +756,7 @@ impl ModelCache {
             reads: Arc::clone(&reads),
             spent: looped.is_some() || self.builds_again(&value),
             outer,
-            size: Arc::new(Size::of(&value)),
+            size: Arc::new(Size::of(&value, self.remote.is_some())),
             value: value.clone(),
             used: 0,
             own_used: None,

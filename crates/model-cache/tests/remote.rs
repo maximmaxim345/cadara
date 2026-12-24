@@ -926,6 +926,66 @@ fn the_mesh_a_build_arrives_with_counts_among_the_builds_of_copies() {
     assert_eq!(away, here + mesh);
 }
 
+/// The bytes the builds of a point visited before count, with `data` built in a replica when `away`,
+/// and what the source mesh of `part` takes there.
+fn counted(
+    f: &Fixture,
+    [data, part]: [project::DataId; 2],
+    [first, second]: [usize; 2],
+    away: bool,
+) -> (usize, usize) {
+    let bound = Arc::new(Copies::new(usize::MAX, usize::MAX));
+    let wire = Arc::new(Wire {
+        first_away: away,
+        ..Wire::default()
+    });
+    let cache = if away {
+        ModelCache::remote(modules::kinds(), wire.clone())
+    } else {
+        ModelCache::new(modules::kinds())
+    };
+    let cache = Arc::new(cache.sharing(Arc::clone(&bound)));
+    let mut replica = Replica::new(modules::kinds());
+    for point in [first, second] {
+        let copy = f.copy_at(point);
+        let _ = cache.shown_ready(&copy, data);
+        serve(f, &wire, &mut replica, &cache);
+    }
+    let bytes = bound.held().bytes;
+    let part = cache.built(&f.copy_at(first), part).unwrap();
+    let source = cache.attached::<model_mesh::mesh_cache::MeshCache>();
+    (bytes, source.source(&part).size())
+}
+
+#[test]
+fn the_source_meshes_a_page_makes_count_once_among_the_builds_of_copies() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let [once, twice, outer] = [(); 3].map(|()| f.assembly());
+    f.place(once, 1, part, 0.0);
+    f.place(twice, 1, part, 0.0);
+    f.place(twice, 2, part, 5.0);
+    f.place(outer, 1, twice, 0.0);
+    let first = f.project().log_len() - 1;
+    f.cube(part, 3.0, 3);
+    let points = [first, f.project().log_len() - 1];
+
+    let counts = [once, twice, outer].map(|data| {
+        let [(here, _), (away, size)] =
+            [false, true].map(|away| counted(&f, [data, part], points, away));
+        (away - here, size)
+    });
+
+    let (one, size) = counts[0];
+    assert!(
+        (size / 2..=size * 2).contains(&one),
+        "{one} estimated for {size}"
+    );
+    assert_eq!(counts[1].0, one, "both places show the same source mesh");
+    // The one of the part and the one of the assembly placing it twice.
+    assert_eq!(counts[2].0, 3 * one);
+}
+
 #[test]
 fn a_step_that_crashes_the_replica_is_tried_once_more_then_left_out() {
     let mut f = Fixture::new();
