@@ -353,6 +353,43 @@ fn a_loop_the_build_closed_starts_to_move_where_it_shows() {
     }
 }
 
+/// The rocker pulled past either end of its way, dropped there and dragged back.
+#[test]
+fn a_part_dropped_at_the_end_of_its_way_drags_back() {
+    for past in [[-300.0, 0.0], [300.0, 60.0]] {
+        let [coupler, rocker] = closed_at(110.0);
+        let mut f = four_bar([110.0, coupler, rocker]);
+        let built = f.build();
+        let start = center(&built, PIN);
+        let mut drag = LinkageDrag::new(&built, id(PIN), start).unwrap();
+        for step in 1..=40 {
+            let part = f64::from(step) / 40.0;
+            pull(
+                &mut drag,
+                [0, 1].map(|axis| start[axis] + (past[axis] - start[axis]) * part),
+            );
+        }
+        let (joints, _) = f.shown(&drag);
+        for joint in &joints {
+            f.edit_to(joint);
+        }
+        let built = f.build();
+        assert_built(&built);
+        let end = center(&built, PIN);
+        assert!(apart(start, end) > 10.0);
+        for part in [CRANK, COUPLER, ROCKER, PIN] {
+            let held = built.freedom(id(part)) == Freedom::Held;
+            assert!(!held, "{part} is held at {end:?}");
+        }
+
+        let mut drag = LinkageDrag::new(&built, id(PIN), end).unwrap();
+        pull(&mut drag, [start[0], start[1]]);
+        let (_, back) = f.shown(&drag);
+        assert_built(&back);
+        assert!(apart(center(&back, PIN), start) < 1e-6);
+    }
+}
+
 #[test]
 fn a_linkage_stops_at_a_limit_of_any_of_its_joints() {
     let [_, rocker] = closed_at(60.0);
