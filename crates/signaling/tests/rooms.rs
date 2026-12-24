@@ -305,3 +305,24 @@ fn a_claim_belongs_to_one_host() {
     let taken = Action::Send(thief, FromService::Taken { room: room(LONG) });
     assert_eq!(rooms.tell(thief, &open(LONG, 2), 0), [taken]);
 }
+
+#[test]
+#[wasm_bindgen_test]
+fn a_service_of_one_device_takes_no_other_hosts() {
+    let mut rooms = Rooms::new(Limits {
+        only_own_hosts: true,
+        ..Limits::default()
+    });
+    for own in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+        let host = rooms.connect(own.parse().unwrap(), 0).unwrap();
+        let opened = Action::Send(host, FromService::Opened { room: room("4K7P") });
+        assert_eq!(rooms.tell(host, &open("4K7P", 1), 0).last(), Some(&opened));
+        for other in ["192.168.1.7", "fe80::1"] {
+            let other = rooms.connect(other.parse().unwrap(), 0).unwrap();
+            let closed = [Action::Close(other)];
+            assert_eq!(rooms.tell(other, &open("7KP2", 2), 0), closed);
+            rooms.introduce(host, other, "4K7P", 0);
+        }
+    }
+    assert_eq!(rooms.rooms(), 1);
+}

@@ -32,6 +32,8 @@ pub struct Limits {
     pub link_time: u64,
     /// Milliseconds a room stays taken for a host that lost its connection.
     pub absence: u64,
+    /// Whether only hosts on the machine of the service may open rooms. Another one is let go.
+    pub only_own_hosts: bool,
 }
 
 impl Default for Limits {
@@ -48,6 +50,7 @@ impl Default for Limits {
             messages_per_link: 16,
             link_time: 2 * MINUTE,
             absence: 10 * MINUTE,
+            only_own_hosts: false,
         }
     }
 }
@@ -66,6 +69,7 @@ pub enum Action {
 
 struct Peer {
     address: IpAddr,
+    may_open: bool,
     rooms: HashSet<Room>,
     links: BTreeSet<LinkId>,
 }
@@ -140,6 +144,7 @@ impl Rooms {
 
     /// Takes a new peer from `address`, or `None` when there are too many.
     pub fn connect(&mut self, address: IpAddr, now: u64) -> Option<Conn> {
+        let may_open = !self.limits.only_own_hosts || address.to_canonical().is_loopback();
         let address = counted(address);
         if self.peers.len() >= self.limits.connections
             || self.usage(address, now).connections >= self.limits.connections_per_address
@@ -151,6 +156,7 @@ impl Rooms {
         let (rooms, links) = (HashSet::new(), BTreeSet::new());
         let peer = Peer {
             address,
+            may_open,
             rooms,
             links,
         };
@@ -160,9 +166,10 @@ impl Rooms {
 
     /// Takes the text of a message `conn` sent. Nothing of it is read above the limits.
     pub fn receive(&mut self, conn: Conn, text: &str, now: u64) -> Vec<Action> {
-        let Some(address) = self.peers.get(&conn).map(|peer| peer.address) else {
+        let Some(peer) = self.peers.get(&conn) else {
             return Vec::new();
         };
+        let (address, may_open) = (peer.address, peer.may_open);
         let most = self.limits.bytes_per_minute;
         let usage = self.usage(address, now);
         usage.bytes = usage.bytes.saturating_add(text.len() as u64);
@@ -170,6 +177,7 @@ impl Rooms {
             return vec![Action::Close(conn)];
         }
         match ToService::parse(text) {
+            Ok(ToService::Open { .. }) if !may_open => vec![Action::Close(conn)],
             Ok(ToService::Open { room, claim }) => self.open(conn, address, room, claim, now),
             Ok(ToService::Close { room }) => self.close(conn, &room),
             Ok(ToService::Join { room }) => self.join(conn, address, room, now),
