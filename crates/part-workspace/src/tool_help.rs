@@ -92,6 +92,21 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Tilts walls, so a part comes out of its mold. Pick the faces, then the flat \
                    face or plane where the size stays.",
         },
+        StepKind::DeleteFace => ToolHelp {
+            frames: &[d::DELETE_FACE_1, d::DELETE_FACE_2],
+            text: "Takes a hole, a boss or a rounding off a body and closes the gap. Pick one of \
+                   its faces.",
+        },
+        StepKind::OffsetFace => ToolHelp {
+            frames: &[d::OFFSET_FACE_1, d::OFFSET_FACE_2],
+            text: "Moves faces in or out, and the body follows. Pick a face, then drag its \
+                   arrow or type how far.",
+        },
+        StepKind::Thicken => ToolHelp {
+            frames: &[d::THICKEN_1, d::THICKEN_2],
+            text: "Grows a cover or a liner of one thickness on faces. Pick the faces, then drag \
+                   the arrow or type the thickness.",
+        },
         StepKind::Import => return None,
     };
     Some(help)
