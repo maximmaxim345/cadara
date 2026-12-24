@@ -312,43 +312,89 @@ impl Icon {
         } else {
             None
         };
-        let contours = variant.unwrap_or(outline.regular);
-        let scale = side / GRID;
-        let point =
-            |[x, y]: [f32; 2]| Point::new(x * scale, if flipped { GRID - y } else { y } * scale);
-        Path::new(|b| {
-            for contour in contours {
-                let mut points = contour.iter().copied().map(point);
-                if let Some(first) = points.next() {
-                    b.move_to(first);
-                    points.for_each(|p| b.line_to(p));
-                    b.close();
-                }
-            }
-        })
+        path_of(variant.unwrap_or(outline.regular), side, flipped)
     }
 }
 
-/// An [`Icon`] of `size` logical pixels, in `color` or in the text color of its parent.
+/// `contours` scaled to a square of side `side`, upside down when `flipped`.
+fn path_of(contours: Contours, side: f32, flipped: bool) -> Path {
+    let scale = side / GRID;
+    let point =
+        |[x, y]: [f32; 2]| Point::new(x * scale, if flipped { GRID - y } else { y } * scale);
+    Path::new(|b| {
+        for contour in contours {
+            let mut points = contour.iter().copied().map(point);
+            if let Some(first) = points.next() {
+                b.move_to(first);
+                points.for_each(|p| b.line_to(p));
+                b.close();
+            }
+        }
+    })
+}
+
+/// A picture of what a tool does, drawn larger than an icon, from the SVG files in `drawings/`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Drawing(Contours);
+
+/// The drawings, named after their files.
+#[allow(
+    clippy::approx_constant,
+    clippy::unreadable_literal,
+    reason = "the outlines hold coordinates"
+)]
+pub mod drawings {
+    use super::Drawing;
+    include!(concat!(env!("OUT_DIR"), "/drawings.rs"));
+}
+
+/// What an [`IconView`] draws.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shape {
+    Icon(Icon),
+    Drawing(Drawing),
+}
+
+impl Shape {
+    fn path(self, side: f32) -> Path {
+        match self {
+            Self::Icon(icon) => icon.path(side),
+            Self::Drawing(Drawing(contours)) => path_of(contours, side, false),
+        }
+    }
+}
+
+/// `drawing` filling a square of `size` logical pixels in `color`.
+#[must_use]
+pub fn drawing<'a, Message: 'a>(drawing: Drawing, size: f32, color: Color) -> Element<'a, Message> {
+    Element::new(IconView {
+        shape: Shape::Drawing(drawing),
+        size,
+        color: Some(color),
+        fill: None,
+    })
+}
+
+/// A shape of `size` logical pixels, in `color` or in the text color of its parent.
 struct IconView {
-    icon: Icon,
+    shape: Shape,
     size: f32,
     color: Option<Color>,
     fill: Option<Color>,
 }
 
-/// The tessellated icon and the icon and colors it shows.
+/// The tessellated shape and the shape and colors it shows.
 #[derive(Default)]
 struct IconState {
     cache: canvas::Cache,
-    drawn: Cell<Option<(Icon, Color, Option<Color>)>>,
+    drawn: Cell<Option<(Shape, Color, Option<Color>)>>,
 }
 
 /// A square icon of `size` logical pixels in `color`.
 #[must_use]
 pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
     Element::new(IconView {
-        icon,
+        shape: Shape::Icon(icon),
         size,
         color: Some(color),
         fill: None,
@@ -364,7 +410,7 @@ pub fn filled_icon<'a, Message: 'a>(
     fill: Color,
 ) -> Element<'a, Message> {
     Element::new(IconView {
-        icon,
+        shape: Shape::Icon(icon),
         size,
         color: Some(color),
         fill: Some(fill),
@@ -376,7 +422,7 @@ pub fn filled_icon<'a, Message: 'a>(
 #[must_use]
 pub fn inline_icon<'a, Message: 'a>(icon: Icon, size: f32) -> Element<'a, Message> {
     Element::new(IconView {
-        icon,
+        shape: Shape::Icon(icon),
         size,
         color: None,
         fill: None,
@@ -414,8 +460,8 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
         operation: &mut dyn Operation,
     ) {
         let state = tree.state.downcast_ref::<IconState>();
-        if let Some(mut drawn) = state.drawn.get() {
-            operation.custom(None, layout.bounds(), &mut drawn);
+        if let Some((Shape::Icon(icon), color, _)) = state.drawn.get() {
+            operation.custom(None, layout.bounds(), &mut (icon, color));
         }
     }
 
@@ -435,18 +481,18 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
         }
         let color = self.color.unwrap_or(style.text_color);
         let state = tree.state.downcast_ref::<IconState>();
-        let shown = Some((self.icon, color, self.fill));
+        let shown = Some((self.shape, color, self.fill));
         if state.drawn.get() != shown {
             state.cache.clear();
             state.drawn.set(shown);
         }
         let geometry = state.cache.draw(renderer, bounds.size(), |frame| {
-            if let Some(fill) = self.fill {
+            if let (Shape::Icon(icon), Some(fill)) = (self.shape, self.fill) {
                 let side = bounds.width.min(bounds.height);
-                frame.fill(&self.icon.silhouette(side), fill);
+                frame.fill(&icon.silhouette(side), fill);
             }
             frame.fill(
-                &self.icon.path(bounds.width.min(bounds.height)),
+                &self.shape.path(bounds.width.min(bounds.height)),
                 Fill {
                     style: fill::Style::Solid(color),
                     rule: fill::Rule::EvenOdd,

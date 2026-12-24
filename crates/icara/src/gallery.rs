@@ -159,10 +159,23 @@ pub fn tool_gallery<'a, Message: Clone + 'a>(
                     shown.on_press,
                 )
                 .into();
+                let tile = match tool.help {
+                    Some(help) => crate::help_tip::help_tip(
+                        tile,
+                        crate::help_tip::HelpTip {
+                            hint: note.clone(),
+                            reason: tool.tip.clone(),
+                            name: tool.label.clone(),
+                            help,
+                        },
+                    ),
+                    None => match &note {
+                        Some(note) => crate::tooltip(tile, note.clone()),
+                        None => tile,
+                    },
+                };
                 let tile = crate::finger_tap(match note {
-                    Some(note) => {
-                        crate::press_tip::press_tip(crate::tooltip(tile, note.clone()), note)
-                    }
+                    Some(note) => crate::press_tip::press_tip(tile, note),
                     None => tile,
                 });
                 if tool.fit == Fit::Complete && runs {

@@ -1325,6 +1325,23 @@ impl WorkspaceHarness {
         self.workspace.panels(self.show()).dialog.is_some()
     }
 
+    /// The tools of the toolbar group `caption` with what each one's tip grows into.
+    ///
+    /// # Panics
+    /// Panics when the toolbar has no such group.
+    #[must_use]
+    pub fn tool_help(&self, caption: &str) -> Vec<(String, Option<icara::ToolHelp>)> {
+        self.workspace
+            .toolbar(self.show())
+            .into_iter()
+            .find(|group| group.caption == caption)
+            .unwrap_or_else(|| panic!("no group {caption}"))
+            .tools
+            .into_iter()
+            .map(|tool| (tool.label, tool.help))
+            .collect()
+    }
+
     /// What the tips of Undo and Redo name.
     #[must_use]
     pub fn history_names(&self) -> (Option<String>, Option<String>) {

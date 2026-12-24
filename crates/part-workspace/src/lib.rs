@@ -46,6 +46,7 @@ mod sketch_polygons;
 mod step_kind;
 mod suggestions;
 mod tool_fit;
+mod tool_help;
 mod toolbar;
 mod value_box;
 mod view_controls;

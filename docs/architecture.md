@@ -2464,6 +2464,8 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
 - `debug.rs` (`debug_part_message`), with its messages in
   `docs/debug-driver.md`.
 - An icon in `crates/icara/icons/` and `Icon` (`crates/icara/src/icon.rs`).
+- One to three drawings in `crates/icara/drawings/` and the text of its tip in
+  `tool_help.rs` (`step_help`).
 
 **Files in `crates/occara`**, when the step needs a kernel call `occara`
 lacks: the C++ wrapper in `cpp/` and `include/`, its declaration in

@@ -1,18 +1,17 @@
 //! A tip that a press opens for a few seconds, such as why a greyed tool is greyed.
 
 use crate::theme::{panel_style, TEXT_SMALL};
+use crate::tip_overlay::TipOverlay;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::time::{Duration, Instant};
 use iced::widget::{container, text};
-use iced::{touch, window, Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::{touch, window, Element, Event, Length, Rectangle, Size, Vector};
 use std::cell::Cell;
 
 /// How long a press keeps the tip open.
 const SHOWN_FOR: Duration = Duration::from_secs(3);
-/// Space between the content and the tip below it.
-const GAP: f32 = 4.0;
 
 thread_local! {
     /// The tip a press opened last, 0 once it closed, and the last number given to one.
@@ -180,8 +179,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
                 }
             }
         }
-        // The content's own hover tip stays closed while the pressed one shows.
-        let content_cursor = if state.shown() || !state.left {
+        // The content's own hover tip stays closed while the pressed one shows. A finger opens it
+        // with a long press.
+        let hovers = crate::pointer::last_kind() != crate::pointer::Kind::Touch;
+        let content_cursor = if hovers && (state.shown() || !state.left) {
             cursor.levitate()
         } else {
             cursor
@@ -234,57 +235,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
             viewport,
             translation,
         );
-        let tip = shown.then(|| {
+        let tip = (shown && content.is_none()).then(|| {
             overlay::Element::new(Box::new(TipOverlay {
                 tip: &mut self.tip,
                 tree: tip_tree,
                 anchor: layout.bounds() + translation,
             }))
         });
-        if content.is_none() && tip.is_none() {
-            return None;
-        }
-        Some(overlay::Group::with_children(content.into_iter().chain(tip).collect()).overlay())
-    }
-}
-
-struct TipOverlay<'a, 'b, Message> {
-    tip: &'b mut Element<'a, Message>,
-    tree: &'b mut Tree,
-    anchor: Rectangle,
-}
-
-impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
-    for TipOverlay<'_, '_, Message>
-{
-    fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
-        let node = self.tip.as_widget_mut().layout(
-            self.tree,
-            renderer,
-            &layout::Limits::new(Size::ZERO, bounds),
-        );
-        let size = node.size();
-        let centered = self.anchor.center_x() - size.width / 2.0;
-        let x = centered.clamp(0.0, (bounds.width - size.width).max(0.0));
-        node.move_to(Point::new(x, self.anchor.y + self.anchor.height + GAP))
-    }
-
-    fn draw(
-        &self,
-        renderer: &mut iced::Renderer,
-        theme: &iced::Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-    ) {
-        self.tip.as_widget().draw(
-            self.tree,
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            &Rectangle::with_size(Size::INFINITE),
-        );
+        content.or(tip)
     }
 }

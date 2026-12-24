@@ -30,6 +30,7 @@ pub mod gallery;
 pub mod grab;
 pub mod guide;
 mod held_height;
+mod help_tip;
 pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
@@ -60,6 +61,7 @@ pub mod tap_area;
 pub mod theme;
 pub mod tile_grid;
 pub mod timeline;
+mod tip_overlay;
 pub mod toolbar;
 pub mod tooltip;
 pub mod touch_hover;
@@ -94,7 +96,10 @@ pub use grab::{grab, under_grabs};
 pub use guide::{guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
 pub use held_height::held_height_top;
 pub use hit_area::{hit_area, touch_target};
-pub use icon::{eye_toggle, filled_icon, icon, icon_mark, icon_toggle, inline_icon, Icon};
+pub use icon::{
+    drawing, drawings, eye_toggle, filled_icon, icon, icon_mark, icon_toggle, inline_icon, Drawing,
+    Icon,
+};
 pub use inline_text::{commit_outside, inline_text, inline_text_hint, on_escape, press_outside};
 pub use keep_focus::keep_focus;
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
@@ -125,7 +130,7 @@ pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{
     captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, SearchEntry,
-    Tool, ToolGroup, TOOL_STRIP_HEIGHT,
+    Tool, ToolGroup, ToolHelp, TOOL_STRIP_HEIGHT,
 };
 pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip, TipOf};
 pub use touch_hover::touch_hover;

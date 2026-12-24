@@ -11,6 +11,7 @@ use crate::params::{DatumType, DraftMessage};
 use crate::step_kind::{step_icon, StepKind};
 use crate::suggestions::{Preset, Suggest};
 use crate::tool_fit::ToolFit;
+use crate::tool_help::step_help;
 use icara::{Tool, ToolGroup};
 use modeling_module::operation::ModelingOperation;
 use workspace::History;
@@ -198,6 +199,7 @@ impl PartWorkspace {
             let Some(fit) = fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit) else {
                 return Tool::new(step_icon(kind), label, false, None)
                     .search_names(search_names(kind))
+                    .help(step_help(kind))
                     .search_entries(search_entries(kind))
                     .tip(open_tip)
                     .fit(icara::Fit::Partial);
@@ -210,6 +212,7 @@ impl PartWorkspace {
                     .then_some(Message::Draft(DraftMessage::AddStep(kind))),
             )
             .search_names(search_names(kind))
+            .help(step_help(kind))
             .search_entries(search_entries(kind))
             .tip(fit.tip(kind))
             .fit(match fit {
@@ -224,7 +227,8 @@ impl PartWorkspace {
             no_draft.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
             workspace_kit::box_select::waiting(cx.viewport),
         )
-        .tip((!no_draft).then_some(OPEN_STEP_TIP));
+        .tip((!no_draft).then_some(OPEN_STEP_TIP))
+        .help(Some(crate::tool_help::SELECT));
         let create = ToolGroup::new(
             "Create",
             std::iter::once(select)
