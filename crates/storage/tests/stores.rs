@@ -81,6 +81,30 @@ fn a_guarded_write_keeps_the_old_content_once_before_replacing_it() {
 }
 
 #[test]
+fn a_file_is_created_only_while_none_or_an_unusable_one_is_there() {
+    on_every_store(|store, root| {
+        let dir = root.join(".library");
+        let file = dir.join("user.json");
+        let created = store.create_file(&file, b"first", None).unwrap();
+        assert_eq!(created.as_deref(), Some(&b"first"[..]));
+        let kept = dir.join("kept.json");
+        for unusable in [None, Some((&b"bad"[..], &*kept))] {
+            let found = store.create_file(&file, b"second", unusable).unwrap();
+            assert_eq!(found.as_deref(), Some(&b"first"[..]));
+        }
+        assert!(!store.exists(&kept));
+
+        store.write_atomic(&file, b"bad").unwrap();
+        let replaced = store.create_file(&file, b"third", Some((b"bad", &kept)));
+        assert_eq!(replaced.unwrap().as_deref(), Some(&b"third"[..]));
+        assert_eq!(store.read(&file).unwrap(), b"third");
+        assert_eq!(store.read(&kept).unwrap(), b"bad");
+        let temp = |e: &storage::fs::Entry| e.path.extension().is_some_and(|e| e == "tmp");
+        assert!(!store.list(&dir).unwrap().iter().any(temp));
+    });
+}
+
+#[test]
 fn files_folders_and_blobs_behave_alike() {
     on_every_store(|store, root| {
         let dir = root.join("Collection");
