@@ -21,7 +21,11 @@
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
 #include <Precision.hxx>
+#include <ShapeBuild_ReShape.hxx>
 #include <ShapeFix_ShapeTolerance.hxx>
+#include <ShapeUpgrade_ShapeDivideAngle.hxx>
+#include <ShapeUpgrade_ShapeDivideClosed.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -67,6 +71,39 @@ double volume(const TopoDS_Shape &shape) {
   BRepGProp::VolumeProperties(shape, props);
   return props.Mass();
 }
+
+// Also gives up on an offset whose shells can't make a solid larger than `before`. The kernel asks right before it
+// checks how several shells lie in each other, which crashes on slivers thinner than it joins faces. The volume of an
+// open shell says nothing, but the kernel leaves those out of that check.
+class OffsetIndicator : public StopIndicator {
+public:
+  OffsetIndicator(const StopCheck &stop, const BRepOffset_MakeOffset &maker, double before)
+      : StopIndicator(stop), maker(maker), before(before) {}
+  bool UserBreak() override { return StopIndicator::UserBreak() || is_hopeless(); }
+
+private:
+  bool is_hopeless() const {
+    if (maker.Shape().IsNull()) {
+      return false;
+    }
+    const ShapeMap shells = subshapes(maker.Shape(), TopAbs_SHELL);
+    if (shells.Extent() < 2) {
+      return false;
+    }
+    double largest = 0.0;
+    for (const TopoDS_Shape &shell : shells) {
+      const double inside = std::abs(volume(shell));
+      if (inside <= area(shell) * TOLERANCE) {
+        return true;
+      }
+      largest = std::max(largest, inside);
+    }
+    return largest <= before;
+  }
+
+  const BRepOffset_MakeOffset &maker;
+  double before;
+};
 
 // The radius of the tightest hollow of `face` where it is widest, nothing when some of the face isn't hollow.
 std::optional<double> hollow_radius(const TopoDS_Face &face) {
@@ -177,12 +214,19 @@ class SolidGrowth : public BRepBuilderAPI_MakeShape {
 
 public:
   SolidGrowth(const TopoDS_Shape &solid, double distance, const Growth &how, const StopCheck &stop)
-      : history(new BRepTools_History), prepared(solid) {
+      : history(new BRepTools_History), since_filled(new BRepTools_History), prepared(solid) {
     TopExp::MapShapes(solid, sources);
     if (how.without_closing && !remove_closing(distance, stop)) {
       return;
     }
-    if (offset(distance, how.cross_all, stop) && keeps_corners(solid, distance)) {
+    const ShapeMap between = edges_between_faces(prepared);
+    if (how.split_round && !split_round()) {
+      return;
+    }
+    if (!offset(distance, how.cross_all, stop) || (how.split_round && !join_split(between))) {
+      return;
+    }
+    if (keeps_corners(solid, distance)) {
       Done();
     }
   }
@@ -238,13 +282,50 @@ private:
     return true;
   }
 
+  // Splits every face that closes on itself or spans more than half a turn. The kernel loses its way where another
+  // face crosses the line at which such a face starts.
+  bool split_round() {
+    ShapeUpgrade_ShapeDivideClosed closed(prepared);
+    closed.SetNbSplitPoints(1);
+    const bool any = divide(closed);
+    ShapeUpgrade_ShapeDivideAngle wide(M_PI + Precision::Angular() * 1e3, prepared);
+    return divide(wide) || any;
+  }
+
+  bool divide(ShapeUpgrade_ShapeDivide &divide) {
+    if (!divide.Perform()) {
+      return false;
+    }
+    const TopoDS_Shape split = only_solid(divide.Result());
+    if (split.IsNull() || !has_all_curves(split)) {
+      return false;
+    }
+    add_history(divide.GetContext()->History());
+    prepared = split;
+    return true;
+  }
+
+  // Whether every edge has its curve on each of its faces. Splitting loses some, and the kernel crashes on an offset
+  // of a face that lacks one.
+  static bool has_all_curves(const TopoDS_Shape &solid) {
+    for (const TopoDS_Shape &face : subshapes(solid, TopAbs_FACE)) {
+      for (const TopoDS_Shape &edge : subshapes(face, TopAbs_EDGE)) {
+        double first, last;
+        if (BRep_Tool::CurveOnSurface(TopoDS::Edge(edge), TopoDS::Face(face), first, last).IsNull()) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   bool offset(double distance, bool cross_all, const StopCheck &stop) {
     // The kernel raises tolerances of the solid it is given.
     BRepBuilderAPI_Copy copy(prepared, true, false);
     BRepOffset_MakeOffset maker;
     maker.Initialize(copy.Shape(), distance, TOLERANCE, BRepOffset_Skin, cross_all, false,
                      GeomAbs_Intersection);
-    const occ::handle<StopIndicator> indicator = new StopIndicator(stop);
+    const occ::handle<StopIndicator> indicator = new OffsetIndicator(stop, maker, volume(prepared));
     maker.MakeOffsetShape(indicator->Start());
     if (!maker.IsDone() || maker.Shape().IsNull()) {
       return false;
@@ -263,7 +344,29 @@ private:
         moved->Remove(sub);
       }
     }
-    history->Merge(moved);
+    add_history(moved);
+    return true;
+  }
+
+  void add_history(const occ::handle<BRepTools_History> &step) {
+    history->Merge(step);
+    since_filled->Merge(step);
+  }
+
+  // Joins what `split_round` split, but no faces that meet at what became of an edge in `between`.
+  bool join_split(const ShapeMap &between) {
+    ShapeUpgrade_UnifySameDomain join(myShape, true, true, false);
+    for (const TopoDS_Shape &edge : between) {
+      for (const TopoDS_Shape &image : since_filled->Modified(edge)) {
+        join.KeepShape(image);
+      }
+    }
+    join.Build();
+    if (join.Shape().IsNull()) {
+      return false;
+    }
+    history->Merge(join.History());
+    myShape = join.Shape();
     return true;
   }
 
@@ -326,6 +429,19 @@ private:
     return true;
   }
 
+  // The edges of `solid` where two faces meet, not those where one closes on itself.
+  static ShapeMap edges_between_faces(const TopoDS_Shape &solid) {
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> faces_of;
+    TopExp::MapShapesAndUniqueAncestors(solid, TopAbs_EDGE, TopAbs_FACE, faces_of);
+    ShapeMap between;
+    for (int i = 1; i <= faces_of.Extent(); i++) {
+      if (faces_of(i).Extent() > 1) {
+        between.Add(faces_of.FindKey(i));
+      }
+    }
+    return between;
+  }
+
   static ShapeMap subshapes_of_all_kinds(const TopoDS_Shape &shape) {
     ShapeMap map;
     for (const TopAbs_ShapeEnum kind : {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX}) {
@@ -335,6 +451,8 @@ private:
   }
 
   occ::handle<BRepTools_History> history;
+  // From the solid after `remove_closing`, whose edges `history` knows by what they were before.
+  occ::handle<BRepTools_History> since_filled;
   TopoDS_Shape prepared;
   ShapeMap sources;
 };

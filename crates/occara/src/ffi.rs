@@ -19,6 +19,8 @@ pub mod ffi {
         pub cross_all: bool,
         /// Fills the round holes and inner roundings that close first. Fails when there are none.
         pub without_closing: bool,
+        /// Grows round faces that span more than half a turn in two halves, joined again after.
+        pub split_round: bool,
     }
 
     #[namespace = "occara::shape"]

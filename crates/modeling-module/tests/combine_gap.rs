@@ -7,10 +7,12 @@ use modeling_module::body::BodyId;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::combine::{Combine, CombineChange, CombineMode};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::import::Import;
+use modeling_module::operation::pattern::{Axis, WorldAxis};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
@@ -589,6 +591,31 @@ fn a_slot_narrower_than_twice_the_gap_closes() {
     assert!((taken - 20.8f64.powi(3)).abs() < 1e-6, "{taken}");
 }
 
+/// A 20 mm rod with a 3 mm wide keyway cut 2 mm deep into one of four sides.
+fn keyed_rod(side: usize) -> Shape {
+    let (min, max) = [
+        ([3.0, -1.5, -11.0], [6.0, 1.5, 11.0]),
+        ([-1.5, 3.0, -11.0], [1.5, 6.0, 11.0]),
+        ([-6.0, -1.5, -11.0], [-3.0, 1.5, 11.0]),
+        ([-1.5, -6.0, -11.0], [1.5, -3.0, 11.0]),
+    ][side];
+    cylinder([0.0, 0.0, -10.0], &Direction::z(), 5.0, 20.0)
+        .subtract(&cuboid(min, max))
+        .unwrap()
+}
+
+/// A round pipe 4 mm thick that rises to 28 mm and bends to the side from there.
+fn bent_pipe() -> Shape {
+    let at = |x: f64, z: f64| Point::new(x, 0.0, z);
+    let up = Edge::line(&at(0.0, 18.0), &at(0.0, 28.0)).unwrap();
+    let bend = Edge::arc_of_circle(&at(0.0, 28.0), &at(1.464, 31.536), &at(5.0, 33.0)).unwrap();
+    let out = Edge::line(&at(5.0, 33.0), &at(15.0, 33.0)).unwrap();
+    let path = Wire::new(&[&up, &bend, &out]).unwrap();
+    let round = Edge::circle(&at(0.0, 18.0), &Direction::z(), 2.0).unwrap();
+    let face = Wire::new(&[&round]).unwrap().face().unwrap();
+    face.pipe_op(&path).shape().unwrap()
+}
+
 /// How far from the middle of a 20 mm rod the flat lies that meets its round side at `degrees`.
 fn flat_at(degrees: f64) -> f64 {
     5.0 * degrees.to_radians().cos()
@@ -670,6 +697,35 @@ fn a_tool_that_would_leave_less_than_the_gap_does_not_grow() {
 }
 
 #[test]
+fn a_square_spring_grows_by_the_gap() {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Coil(Coil {
+            axis: Some(Axis::world(WorldAxis::Z)),
+            diameter: 20.0,
+            revolutions: 1.0,
+            size: CoilSize::Pitch { pitch: 5.0 },
+            section: CoilSection::Square,
+            section_size: 2.0,
+            mode: ExtrudeMode::NewBody,
+            profile: None,
+        }),
+    );
+    let spring = pd.build().shape;
+    let (built, _, taken) = cut_out(&spring, 0.2);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    // The section grows on all four sides and at both ends.
+    let long = spring.volume() / 4.0;
+    let expected = 2.4 * 2.4 * (long + 0.4);
+    assert!(
+        (taken - expected).abs() < expected * 0.01,
+        "{taken} instead of {expected}"
+    );
+}
+
+#[test]
 fn a_hole_or_inner_rounding_that_closes_is_left_out() {
     let cube = cuboid([-10.0; 3], [10.0; 3]);
     let through = cube
@@ -726,6 +782,23 @@ fn a_hole_or_inner_rounding_that_closes_is_left_out() {
         let side = 2.0f64.mul_add(gap, 20.0);
         let expected = side * (side * side - 100.0);
         assert!((taken - expected).abs() < 1e-6, "{gap}: {taken}");
+    }
+}
+
+#[test]
+fn a_keyway_grows_on_every_side_of_a_rod() {
+    for side in 0..4 {
+        for gap in [0.1, 0.2, 0.4] {
+            let (built, _, taken) = cut_out(&keyed_rod(side), gap);
+            assert!(built.errors.is_empty(), "{side} {gap}: {:?}", built.errors);
+            let radius = 5.0 + gap;
+            let area = PI.mul_add(radius * radius, -segment(radius, 3.0 + gap, 1.5 - gap));
+            let expected = area * 2.0f64.mul_add(gap, 20.0);
+            assert!(
+                (taken - expected).abs() < expected * 1e-6,
+                "{side} {gap}: {taken} instead of {expected}"
+            );
+        }
     }
 }
 
@@ -968,10 +1041,17 @@ fn a_fillet_on_the_rim_of_a_cut_survives_every_way_a_tool_grows() {
         .subtract(&cuboid([-8.0, -8.0, -8.0], [8.0, 8.0, -5.0]))
         .unwrap();
     let straight = [-10.0, 0.0, 30.0];
-    let tools = [
+    let mut tools = vec![
         ("drilled", raised(&drilled), straight),
         ("hollow", raised(&hollow), straight),
     ];
+    // The floor of the keyway on each side.
+    let floors = [[3.0, 0.0], [0.0, 3.0], [-3.0, 0.0], [0.0, -3.0]];
+    for (side, [x, y]) in floors.into_iter().enumerate() {
+        tools.push(("keyed", raised(&keyed_rod(side)), [x, y, 30.0]));
+    }
+    // A pipe whose bend passes through the target's top face.
+    tools.push(("bent", bent_pipe(), [0.4, 0.0, 30.0]));
     for (name, tool, rim_at) in tools {
         let (mut pd, inputs) = with_filleted_rim(&tool, rim_at);
         for gap in [0.0, 0.4, 0.2, 0.0] {
@@ -1010,14 +1090,14 @@ fn a_tool_that_can_not_grow_fails_the_cut_with_its_cause() {
         error,
         CombineError::GapTooLarge {
             tool,
-            works: Length::mm(0.04),
+            works: Length::mm(0.2),
         }
     );
     assert_eq!(
         error.to_string(),
-        "This gap is too large for the tool. A gap of 0.04 mm works."
+        "This gap is too large for the tool. A gap of 0.2 mm works."
     );
-    assert!(cut_out(&ring, 0.04).0.errors.is_empty());
+    assert!(cut_out(&ring, 0.2).0.errors.is_empty());
     let (error, tool) = failed(&cross_drilled, 0.2);
     assert_eq!(error, CombineError::GapKernel { tool });
 }

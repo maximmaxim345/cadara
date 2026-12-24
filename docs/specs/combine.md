@@ -123,23 +123,24 @@ What grows was measured on 83 made bodies and 61 bodies of saved projects:
 
 | Gap | made bodies | bodies of saved projects |
 | --- | --- | --- |
-| 0.1 mm | 64 of 83 | 50 of 61 |
-| 0.2 mm | 62 of 83 | 45 of 61 |
-| 0.4 mm | 58 of 83 | 36 of 61 |
-| 1 mm | 57 of 83 | 32 of 61 |
+| 0.1 mm | 70 of 83 | 52 of 61 |
+| 0.2 mm | 69 of 83 | 52 of 61 |
+| 0.4 mm | 68 of 83 | 49 of 61 |
+| 1 mm | 64 of 83 | 37 of 61 |
 
 - These grow: boxes, prisms, cylinders, cones, balls and rings, whole or
-  halved, with holes, pockets, bosses, fillets and chamfers, open shells,
-  revolved profiles, lofts between alike profiles, round springs, simple
-  sweeps, screws without a thread and simple imported parts.
-- These mostly don't: a round body met by another round one at the line where its face
-  closes (two crossed rods), threads, a loft from a square to a circle, a
-  sweep whose profile doesn't stand square to its path, and faces that meet
-  at a few degrees without being tangent, above a gap of 0.1 mm.
-- Most tools grow in about a tenth of a second and a spring takes seconds.
-  Most tools that fail do so within half a minute, like a thread, but one
-  tested jar took almost 8 minutes at a gap of 1 mm. The kernel can't be
-  interrupted there. Stop lets go of the build (`pending-nodes.md`).
+  halved, with holes, pockets, bosses, fillets and chamfers, open shells and
+  closed hollows, revolved profiles, lofts between alike profiles, shafts with
+  a keyway, bent pipes, springs, simple sweeps, screws without a thread and
+  simple imported parts.
+- These mostly don't: two round bodies that cross and a cross hole through a
+  shaft, threads, a loft from a square to a circle, a sweep whose profile
+  doesn't stand square to its path, and at a gap of 1 mm faces that meet at a
+  few degrees without being tangent.
+- Most tools grow in about a tenth of a second and a spring takes seconds. A
+  tool that can't grow fails after about 10 seconds at most, on a very busy or
+  slow device after a minute or two. The kernel can't be interrupted while it
+  tries to grow a tool at once. Stop lets go of the build (`pending-nodes.md`).
 
 ## What the user sees, in errors and warnings
 
@@ -251,6 +252,11 @@ bodies, so the Design tree refuses to move it above them, like a Move.
   grows, a hole with its floor or its drilled tip. They would close anyway, and
   the kernel turns them inside out or takes minutes over them. A bump or a post
   whose foot is rounded stays, and so does the bottom of a wider pocket.
+- When the kernel can't grow a tool at once, the app splits every round face
+  that spans more than half a turn in two, grows the tool and joins them
+  again. The kernel fails where a hole, a keyway or a slot meets the line at
+  which such a face starts, which is on the side of the x axis for a sketched
+  circle.
 - What comes out of these has to pass the checks above against the tool as it
   was. After every way but the first, also the one that closes slots, the shell
   has to lie at least 0.99 of the gap away from the tool's everywhere. The
@@ -268,7 +274,9 @@ bodies, so the Design tree refuses to move it above them, like a Move.
 - A newer change waits for them like for the rest of the build, and Stop lets go
   of them with it.
 - A face or edge that vanishes, like the wall of a hole that closes, leaves
-  its name unused.
+  its name unused. Bent pipes keep their round faces in two pieces after the
+  split, so a pick on such an edge can need a new one when the gap goes
+  from or to 0.
 - With Keep tools on, the boolean takes copies of the Tools, whose faces,
   edges and vertices are named as copies of the tool's
   (`NameTag::CombineTool`, the first parent the tool subshape's name), so

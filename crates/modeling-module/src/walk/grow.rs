@@ -122,15 +122,17 @@ pub(super) fn grown(
         }
         ended_by.get().is_some()
     };
-    closes
-        .then(|| {
+    [false, true]
+        .into_iter()
+        .filter(|split_round| (closes || *split_round) && ended_by.get().is_none())
+        .find_map(|split_round| {
             let how = Growth {
-                without_closing: true,
+                without_closing: closes,
+                split_round,
                 ..Growth::default()
             };
             attempt(how, &over)
         })
-        .flatten()
         .ok_or_else(|| ungrown(spent, ended_by.get()))
 }
 

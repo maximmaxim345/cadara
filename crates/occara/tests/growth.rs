@@ -140,6 +140,23 @@ fn a_hole_that_closes_is_filled_and_a_wider_one_stays() {
 
 #[test]
 #[wasm_bindgen_test]
+fn a_round_face_grown_in_halves_is_whole_after() {
+    wasm_libc::init();
+    let split_round = Growth {
+        split_round: true,
+        ..Growth::default()
+    };
+    let solid = upright([0.0; 3], 5.0, 20.0);
+    let growth = solid.grow_op(0.2, split_round, &|| false);
+    let grown = growth.shape().unwrap();
+    let expected = std::f64::consts::PI * 5.2 * 5.2 * 20.4;
+    assert!((grown.volume() - expected).abs() < 1e-6);
+    assert_eq!([grown.faces().count(), grown.edges().count()], [3, 3]);
+    assert_eq!(images(&solid, &growth), [6, 0, 0]);
+}
+
+#[test]
+#[wasm_bindgen_test]
 fn a_growth_told_to_stop_fails() {
     wasm_libc::init();
     let solid = cuboid([4.0, 6.0, 8.0]);
@@ -199,15 +216,86 @@ fn a_shallow_drilled_hole_closes_with_its_tip() {
 #[wasm_bindgen_test]
 fn the_kernel_asks_as_often_natively_as_on_the_web() {
     wasm_libc::init();
-    let how = Growth {
-        without_closing: true,
+    let keyed = upright([0.0; 3], 5.0, 20.0)
+        .subtract(
+            &cuboid([3.0, 3.0, 22.0])
+                .transform_op(&Transformation::translation(&Vector::new(3.0, -1.5, -1.0)))
+                .shape()
+                .unwrap(),
+        )
+        .unwrap();
+    let asks = [(drilled(0.0), true, false), (keyed, false, true)].map(
+        |(solid, without_closing, split_round)| {
+            let how = Growth {
+                without_closing,
+                split_round,
+                ..Growth::default()
+            };
+            let asked = std::cell::Cell::new(0);
+            let stop = || {
+                asked.set(asked.get() + 1);
+                false
+            };
+            solid.grow_op(0.4, how, &stop).shape().unwrap();
+            asked.get()
+        },
+    );
+    assert_eq!(asks, [831, 244]);
+}
+
+/// The kernel crashed on the slivers these leave between them.
+#[test]
+fn two_crossed_rods_grown_in_halves_fail_without_a_crash() {
+    let split_round = Growth {
+        split_round: true,
         ..Growth::default()
     };
-    let asked = std::cell::Cell::new(0);
-    let stop = || {
-        asked.set(asked.get() + 1);
-        false
+    let turned = Direction::new(0.866, 0.5, 0.0).unwrap();
+    let axis = Point::new(-8.66, -5.0, 10.0).plane_axis_with(&turned);
+    let across = Shape::cylinder(&axis, 3.0, 20.0).unwrap();
+    let rods = upright([0.0; 3], 5.0, 20.0).fuse(&across).unwrap();
+    assert!(rods.grow_op(1.0, split_round, &|| false).shape().is_err());
+}
+
+/// Splitting this one loses the curve of an edge on a face, on which the kernel crashed.
+#[test]
+fn a_hole_with_a_pyramid_for_a_floor_fails_without_a_crash() {
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
+    let split_round = Growth {
+        split_round: true,
+        ..Growth::default()
     };
-    drilled(0.0).grow_op(0.4, how, &stop).shape().unwrap();
-    assert_eq!(asked.get(), 831);
+    let origin = Point::new(0.0, 0.0, 0.0);
+    let up = origin.axis_with(&Direction::z());
+    let moved = |solid: &Shape, by: &Transformation| solid.transform_op(by).shape().unwrap();
+    let to = |x, y, z| Transformation::translation(&Vector::new(x, y, z));
+    // A round pin from 8.9 to 11, turned from its outline.
+    let corners = [[0.0, 11.0], [0.3, 11.0], [0.3, 8.9], [0.0, 8.9]];
+    let at = |i: usize| Point::new(corners[i % 4][0], 0.0, corners[i % 4][1]);
+    let outline: Vec<Edge> = (0..4)
+        .map(|i| Edge::line(&at(i), &at(i + 1)).unwrap())
+        .collect();
+    let outline: Vec<&dyn AddableToWire> =
+        outline.iter().map(|e| e as &dyn AddableToWire).collect();
+    let mut pin = Wire::new(&outline)
+        .unwrap()
+        .face()
+        .unwrap()
+        .revolve_op(&up, TAU)
+        .shape()
+        .unwrap();
+    // Four planes that rise at 45 degrees from the middle cut it to a point at its lower end.
+    let under = moved(
+        &moved(&cuboid([40.0, 40.0, 20.0]), &to(-20.0, -20.0, -20.0)),
+        &Transformation::rotation(&origin.axis_with(&Direction::y()), -FRAC_PI_4),
+    );
+    for turn in 0..4 {
+        let turned = Transformation::rotation(&up, f64::from(turn) * FRAC_PI_2);
+        pin = pin
+            .subtract(&moved(&moved(&under, &turned), &to(0.0, 0.0, 9.5)))
+            .unwrap();
+    }
+    let block = moved(&cuboid([20.0, 20.0, 10.0]), &to(-10.0, -10.0, 0.0));
+    let solid = block.subtract(&pin).unwrap();
+    assert!(solid.grow_op(0.2, split_round, &|| false).shape().is_err());
 }
