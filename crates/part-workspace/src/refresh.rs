@@ -154,6 +154,7 @@ impl PartWorkspace {
             self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
         }
+        Self::forget_missing_points(&cx.read());
         let refused = cx
             .viewport
             .state

@@ -278,7 +278,12 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - One dialog with a `Type` segment, like the `Pattern` step dialog. Each
   toolbar button opens it on its type, switching type keeps the curves. It
   takes the Sketch dialog's place while open and gives it back on Accept or
-  Cancel. Opening it ends the drawing tool.
+  Cancel. Opening it ends the drawing tool
+  and a running Line chain. While it is open, the Draw, Trim, Extend,
+  Construction, Project and constraint tools are greyed with "Press Accept
+  or Cancel in the open dialog first" and their keys and Delete do nothing,
+  since Cancel would take back what they drew. The same holds for the
+  offset, fillet, chamfer and polygon dialogs.
 - Editing a stored pattern keeps its type, as in Fusion, since its copies
   derive from it: the dialog shows the type as text in place of the segment,
   and the toolbar buttons of the other types are greyed while it is open.
@@ -351,8 +356,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   Accept leaves one undo step and names in a notice what the change took
   along ("Circular pattern 1 removed Line 1", a line drawn on a dropped
   copy). Cancel and Undo revert
-  to the checkpoint, Esc stops the active field first and cancels next
-  unless the dialog has changes.
+  to the checkpoint, Esc stops the active field first when it holds a pick
+  and cancels next unless the dialog has changes.
   Accept is disabled until curves (and the mirror line) are picked, while a
   number is invalid, or while the pattern contradicts constraints on its
   copies.

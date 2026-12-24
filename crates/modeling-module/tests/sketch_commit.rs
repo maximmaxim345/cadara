@@ -1,17 +1,22 @@
 use modeling_module::operation::sketch::{
     DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
-    SketchEntity, SketchPoint,
+    SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{
     add_constraints, drive_dimension, solve_edit, with_lost_polygons, AddError, Adding, EditError,
 };
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{
+    copy_id, AngleSpread, PatternKind, PatternRow, SketchPattern,
+};
 use modeling_module::operation::sketch_polygon::{
     polygon_part, PolygonFit, PolygonPart, SketchPolygon,
 };
+use modeling_module::operation::sketch_solve::{sketch_definition, solve_drag, solve_sketch};
 use modeling_module::operation::Operation;
+use modeling_module::profile::build_profile;
 use modeling_module::session_data::ConstraintKind;
+use sketch_solver::SolveStatus;
 use uuid::Uuid;
 
 fn id(n: u128) -> Uuid {
@@ -267,6 +272,166 @@ fn a_driven_dimension_drives_once_nothing_else_defines_it() {
             },
         ])
     );
+}
+
+/// [`one_line`] with line 12 from its end to point 3, which the sketch does not hold.
+fn a_line_without_its_end() -> Sketch {
+    with(
+        one_line(),
+        [SketchChange::AddEntity {
+            id: id(12),
+            entity: line(12, 2, 3).1,
+        }],
+    )
+}
+
+#[test]
+fn a_curve_on_a_point_the_sketch_lost_is_refused() {
+    let onto_missing = |n| {
+        vec![SketchChange::AddEntity {
+            id: id(n),
+            entity: line(n, 1, 3).1,
+        }]
+    };
+    assert_eq!(
+        solve_edit(&one_line(), None, onto_missing(12), false),
+        Err(EditError::MissingPoint)
+    );
+    assert_eq!(
+        solve_edit(&a_line_without_its_end(), None, onto_missing(13), false),
+        Err(EditError::MissingPoint),
+        "also in a sketch that holds one already"
+    );
+
+    let with_its_end = vec![
+        SketchChange::AddPoint {
+            id: id(3),
+            point: point(3, 10.0, 8.0).1,
+        },
+        onto_missing(12).remove(0),
+    ];
+    assert!(solve_edit(&one_line(), None, with_its_end, false).is_ok());
+}
+
+#[test]
+fn a_stored_line_without_its_end_replays_and_goes_with_the_next_edit() {
+    let stored = a_line_without_its_end();
+    assert_eq!(
+        stored.entities,
+        [line(11, 1, 2), line(12, 2, 3)],
+        "a saved change applies as it did"
+    );
+    let edit = SketchChange::SetConstruction {
+        id: id(11),
+        construction: true,
+    };
+
+    let changes = solve_edit(&stored, None, vec![edit], false).expect("the edit is taken");
+
+    let edited = with(stored, changes);
+    assert_eq!(edited.entities, [line(11, 1, 2)]);
+    assert_eq!(edited.construction, [id(11)]);
+}
+
+#[test]
+fn a_sketch_with_curves_missing_a_point_still_solves_drags_and_finds_its_regions() {
+    let curve = |n, entity| SketchChange::AddEntity { id: id(n), entity };
+    let closed = with(
+        one_line(),
+        [
+            SketchChange::AddPoint {
+                id: id(3),
+                point: point(3, 4.0, 9.0).1,
+            },
+            curve(12, line(12, 2, 3).1),
+            curve(13, line(13, 3, 1).1),
+        ],
+    );
+    let missing = with(
+        closed.clone(),
+        [
+            curve(14, line(14, 2, 9).1),
+            curve(
+                15,
+                SketchEntity::Circle {
+                    center: id(9),
+                    radius: 3.0,
+                },
+            ),
+            curve(
+                16,
+                SketchEntity::Arc {
+                    center: id(1),
+                    start: id(2),
+                    end: id(9),
+                },
+            ),
+        ],
+    );
+    assert_eq!(missing.missing_a_point(), [id(14), id(15), id(16)]);
+    let row = |direction| PatternRow {
+        direction,
+        count: 3,
+        spacing: 20.0,
+    };
+    let patterns = [
+        PatternKind::Mirror { axis: X_AXIS },
+        PatternKind::Linear {
+            first: row(X_AXIS),
+            second: Some(row(Y_AXIS)),
+        },
+        PatternKind::Circular {
+            center: ORIGIN,
+            count: 3,
+            angle: 1.0,
+            spread: AngleSpread::Step,
+        },
+    ];
+
+    assert_eq!(
+        build_profile(id(100), &missing).regions.len(),
+        build_profile(id(100), &closed).regions.len()
+    );
+    for (n, kind) in (30..).zip(patterns) {
+        let sketch = with(
+            missing.clone(),
+            [SketchChange::SetPattern {
+                id: id(n),
+                pattern: SketchPattern {
+                    sources: (11..=16).map(id).collect(),
+                    kind,
+                    mixed_ids: false,
+                },
+            }],
+        );
+        assert_eq!(
+            solve_sketch(&sketch, None).status,
+            SolveStatus::Converged,
+            "pattern {n}"
+        );
+        let _ = sketch_definition(&sketch);
+        let _ = build_profile(id(100), &sketch);
+        for point in [1, 2, 3].map(id) {
+            assert!(
+                solve_drag(&sketch, point, Point2D::new(5.0, 5.0), &[], &[]).is_some(),
+                "pattern {n}"
+            );
+        }
+        let mut more = sketch.patterns[0].1.clone();
+        match &mut more.kind {
+            PatternKind::Linear { first, .. } => first.count = 5,
+            PatternKind::Circular { count, .. } => *count = 5,
+            _ => {}
+        }
+        let edit = SketchChange::SetPattern {
+            id: id(n),
+            pattern: more,
+        };
+        let changes = solve_edit(&sketch, None, vec![edit], true).expect("the edit is taken");
+        let edited = with(sketch, changes);
+        assert_eq!(edited.missing_a_point(), Vec::<Uuid>::new());
+        assert_eq!(edited.patterns[0].1.sources, [id(11), id(12), id(13)]);
+    }
 }
 
 /// Mirrors `sources` about line `axis` as pattern `n`.

@@ -6,6 +6,7 @@ use workspace::Read;
 
 use crate::constraint_tool::ConstraintMessage;
 use crate::sketch_plane;
+use crate::toolbar::OPEN_STEP_TIP;
 
 use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_collapse::Collapse;
@@ -347,6 +348,7 @@ impl PartWorkspace {
         let changes = match sketch_commit::solve_edit(sketch, walked, changes, keep_shape) {
             Ok(changes) => changes,
             Err(EditError::Collapses(collapse)) => return Some(collapse),
+            Err(EditError::MissingPoint) => return None,
         };
         let halved = step.halved_by(&changes);
         let to_draft = Self::drafting(&cx.read(), step_id);
@@ -462,10 +464,58 @@ impl PartWorkspace {
         if self.open_drawing().is_some() {
             for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
                 tool.on_press = None;
-                tool.tip = Some(crate::toolbar::OPEN_STEP_TIP.into());
+                tool.tip = Some(OPEN_STEP_TIP.into());
+            }
+        }
+        // Cancel in the dialog takes back everything done since it opened.
+        if Self::sketch_dialog_open(cx) {
+            for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
+                if matches!(tool.on_press, Some(Message::Sketch(_))) {
+                    tool.on_press = None;
+                    tool.fit = icara::Fit::Invalid;
+                    tool.tip = Some(OPEN_STEP_TIP.into());
+                    tool.variants = std::mem::take(&mut tool.variants)
+                        .into_iter()
+                        .map(icara::MenuItem::greyed)
+                        .collect();
+                }
             }
         }
         groups
+    }
+
+    /// Whether a dialog of the sketch is open: a pattern, an offset, a fillet, a chamfer or a polygon.
+    pub(crate) fn sketch_dialog_open(cx: &ViewCx<'_>) -> bool {
+        Self::pattern_draft(cx).is_some()
+            || Self::fillet_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some()
+    }
+
+    /// Ends the active tool and the shape it was drawing, as a dialog of the sketch opens.
+    pub(crate) fn end_tool(cx: &mut Cx<'_>) {
+        if Self::session(&cx.read()).active_tool != SketchTool::Select {
+            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+        }
+    }
+
+    /// Drops what the running tool starts from once the sketch no longer holds it, however it went.
+    pub(crate) fn forget_missing_points(cx: &ViewCx<'_>) {
+        let drawing = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| !s.tools.tool_state.pending.is_empty());
+        if !drawing {
+            return;
+        }
+        if let Some((_, sketch)) = Self::active_sketch(cx) {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.tools.tool_state.forget_missing(&sketch);
+                });
+        }
     }
 
     /// The sketch tools of the strip on the suggestion bar, none outside sketch mode or without the bar.

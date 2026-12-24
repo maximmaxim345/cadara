@@ -6,6 +6,7 @@ use workspace::Read;
 use crate::glyphs::element_name;
 use crate::numbers::{Field, Input, NumberMessage, Unit};
 use crate::sketch_losses::changed;
+use crate::toolbar::OPEN_STEP_TIP;
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_fillet::{
     fillet_changes, ChamferKind, Corner, CornerError, CornerShape, FilletError, FilletValue,
@@ -14,7 +15,7 @@ use modeling_module::operation::sketch_fillet::{
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::ModelingOperation;
-use modeling_module::session_data::{FilletDialog, FilletDraft, SessionChange, SketchTool};
+use modeling_module::session_data::{FilletDialog, FilletDraft, SessionChange};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::BTreeMap;
@@ -273,7 +274,7 @@ impl PartWorkspace {
                 &["bevel"]
             })
             .tip(Some(if other_dialog {
-                "Finish the open dialog first."
+                OPEN_STEP_TIP
             } else if fixed {
                 "A stored fillet or chamfer keeps its kind."
             } else if is_fillet(shape) {
@@ -459,9 +460,7 @@ impl PartWorkspace {
         dialog: FilletDialog,
         existing: bool,
     ) {
-        if Self::session(&cx.read()).active_tool != SketchTool::Select {
-            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
-        }
+        Self::end_tool(cx);
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         self.fillet_picking = true;
         self.fillet_curve = None;
@@ -638,6 +637,11 @@ impl PartWorkspace {
                 .as_ref()
                 .map_or_else(|| self.fillet_typing_target(edit), |(value, _)| *value),
         )
+    }
+
+    /// Whether the open fillet dialog holds a picked corner.
+    pub(crate) fn fillet_holds_corners(cx: &ViewCx<'_>) -> bool {
+        Self::fillet_draft(cx).is_some_and(|edit| !edit.dialog.corners.is_empty())
     }
 
     /// Whether the open fillet dialog differs from what it opened with.

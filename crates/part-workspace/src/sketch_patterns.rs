@@ -4,6 +4,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::numbers::{Field, Input};
+use crate::toolbar::OPEN_STEP_TIP;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
@@ -12,7 +13,7 @@ use modeling_module::operation::sketch_pattern::{
 };
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::profile::build_profile;
-use modeling_module::session_data::{PatternDraft, SessionChange, SketchTool};
+use modeling_module::session_data::{PatternDraft, SessionChange};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -205,18 +206,20 @@ impl PartWorkspace {
     pub(crate) fn pattern_tool(cx: &ViewCx<'_>, kind: PatternType) -> icara::Tool<Message> {
         let open = Self::pattern_draft(cx).map(|e| (type_of(&e.pattern.kind), e.existing));
         let (icon, label) = pattern_symbol(kind);
-        let other_dialog = Self::fillet_draft(cx).is_some() || Self::transform_draft(cx).is_some();
+        let other_dialog = Self::fillet_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some();
         let fixed = other_dialog
             || open.is_some_and(|(open, existing)| {
                 open != kind
                     && (existing || open == PatternType::Offset || kind == PatternType::Offset)
             });
         let tip = match open {
-            _ if other_dialog => Some("Finish the open dialog first."),
+            _ if other_dialog => Some(OPEN_STEP_TIP),
             Some((open, _))
                 if fixed && (open == PatternType::Offset) != (kind == PatternType::Offset) =>
             {
-                Some("Finish the open dialog first.")
+                Some(OPEN_STEP_TIP)
             }
             _ if fixed => Some("A stored pattern keeps its type."),
             _ if kind == PatternType::Offset => Some("Offset curves to the side"),
@@ -323,7 +326,7 @@ impl PartWorkspace {
             self.update_sketch_pattern(cx, PatternMessage::SetType(kind));
             return;
         }
-        if Self::fillet_draft(&cx.read()).is_some() || Self::transform_draft(&cx.read()).is_some() {
+        if Self::sketch_dialog_open(&cx.read()) {
             return;
         }
         if kind == PatternType::Offset {
@@ -427,9 +430,7 @@ impl PartWorkspace {
             Self::active_sketch(&cx.read()).is_some_and(|(_, stored)| stored.pattern(id).is_some());
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         self.pattern_field = field;
-        if Self::session(&cx.read()).active_tool != SketchTool::Select {
-            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
-        }
+        Self::end_tool(cx);
         Self::write_pattern(
             cx,
             PatternDraft {
@@ -573,6 +574,12 @@ impl PartWorkspace {
             }
         }
         self.close_pattern_dialog(cx);
+    }
+
+    /// The picking field of the open pattern dialog, `None` while it holds no pick.
+    pub(crate) fn pattern_field_filled(&self, cx: &ViewCx<'_>) -> Option<PatternField> {
+        self.pattern_field
+            .filter(|field| Self::pattern_draft(cx).is_some_and(|e| filled(&e.pattern, *field)))
     }
 
     /// Whether the open pattern dialog's pattern or typed values differ from what it opened with.
