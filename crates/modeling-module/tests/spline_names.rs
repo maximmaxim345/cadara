@@ -385,6 +385,7 @@ fn a_copy_shares_the_names_of_its_source() {
         pattern: SketchPattern {
             sources: vec![SPLINE, OTHER],
             kind: PatternKind::Mirror { axis: Y_AXIS },
+            mixed_ids: false,
         },
     });
     let all = pieces(&sketch);

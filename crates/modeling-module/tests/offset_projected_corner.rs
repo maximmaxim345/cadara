@@ -23,6 +23,7 @@ use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::{Edge, Shape};
+use std::sync::Arc;
 use uuid::Uuid;
 
 const SKETCH: u128 = 900;
@@ -68,6 +69,7 @@ fn tilted_plate() -> PersistentData {
             axis: Some(Axis {
                 reference: AxisRef::World(WorldAxis::X),
                 flip: false,
+                oriented: true,
             }),
             angle: 20.0_f64.to_radians(),
         },
@@ -113,10 +115,12 @@ fn tilted_plate() -> PersistentData {
         sketch_id: id(20),
         extent: ExtrudeExtent::Blind { depth: 5.0 },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: true,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     add(&mut pd, 30, ModelingOperation::Extrude(extrude));
     pd
@@ -152,6 +156,8 @@ fn leaning_block() -> PersistentData {
     let fillet = Fillet {
         radius: 8.0,
         target: FilletTarget::Edges(vec![reference(&built, &upright.expect("it has the edge"))]),
+        more_sets: Vec::new(),
+        end: None,
     };
     add(&mut pd, 40, ModelingOperation::Fillet(fillet));
     pd
@@ -191,7 +197,7 @@ fn project_outline(pd: &mut PersistentData, on_foot: impl Fn([f64; 3]) -> bool) 
             change: ModelingChange::Sketch(SketchChange::AddEntity {
                 id: id(entity),
                 entity: SketchEntity::Projected {
-                    reference: Box::new(reference(&built, edge)),
+                    reference: Arc::new(reference(&built, edge)),
                 },
             }),
         });
@@ -232,6 +238,7 @@ fn check(mut pd: PersistentData, on_foot: impl Fn([f64; 3]) -> bool) {
                 distance,
                 right: Vec::new(),
             },
+            mixed_ids: false,
         };
         assert!(outline
             .iter()

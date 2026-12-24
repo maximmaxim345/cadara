@@ -53,11 +53,16 @@ pub(super) fn start_drag(
     state.tools.tool_drag = false;
     state.tools.manipulator_hover = None;
     state.tools.value_handle_hover = false;
+    if state.inbox.pick_mode != PickMode::Calibrate
+        && grab_manipulator(state, bounds, state.grab_px(touch))
+    {
+        return;
+    }
     if !in_sketch_mode
         && state.inbox.pick_mode != PickMode::Calibrate
-        && (grab_manipulator(state, bounds, state.grab_px(touch))
-            || grab_joint_handle(state, bounds, touch)
-            || grab_value_handle(state, bounds, state.grab_px(touch), touch))
+        && (grab_joint_handle(state, bounds, touch)
+            || grab_value_handle(state, bounds, state.grab_px(touch), touch)
+            || grab_pattern_handle(state, bounds, state.grab_px(touch), touch))
     {
         return;
     }
@@ -170,9 +175,9 @@ pub(super) fn drag_to(
                 state.tools.drag_radii = solved.radii;
             }
         }
-    } else if in_sketch_mode && state.inbox.pick_mode == PickMode::Normal && drag_draws(active_tool)
-    {
-        // Drag-to-draw: the press point is the shape's first click and the
+    } else if in_sketch_mode && drag_draws(active_tool) {
+        // Drag-to-draw, whatever the pick mode, like a click: a sketch opened from its dialog
+        // picks nothing of the model. The press point is the shape's first click and the
         // release will be the second, like dragging a rectangle out in any
         // drawing app. Panning stays on the Select tool.
         let engaged = state.tools.tool_drag
@@ -209,6 +214,9 @@ pub(super) fn drag_to(
         ) {
             state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);
             tool_hover(active_tool, &mut state.tools.tool_state, cursor, sketch);
+            if let Some(lift) = state.tools.touch_lift {
+                super::sketch_mode::hold_side_up(active_tool, &mut state.tools.tool_state, lift);
+            }
         }
     } else if modifiers.shift() {
         // Shift-drag orbits, the touchpad-friendly rotate.
@@ -826,6 +834,9 @@ pub(super) fn handle_left_release(
                     }
                     state.tools.model_picks = state.model_refs();
                 } else if session.active_tool == SketchTool::Select {
+                    if session.sketch_transform.is_some() {
+                        state.outbox.replace(ViewRequest::SketchPlace(hit.pos()));
+                    }
                     let pick = sketch_pick_at(state, active_sketch, &hit, mesh, bounds, None);
                     if pick.is_none() {
                         let region =

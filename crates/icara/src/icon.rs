@@ -4,7 +4,7 @@ use crate::theme::RADIUS_SM;
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Renderer as _};
-use iced::advanced::widget::{tree, Tree};
+use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, Widget};
 use iced::widget::canvas::{self, fill, Fill, Path};
 use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Vector};
@@ -61,6 +61,10 @@ pub enum Icon {
     Combine,
     /// A spring seen from the side, its section at the start.
     Coil,
+    /// A bracket seen from the side, a wall across its corner.
+    Rib,
+    /// A block with one side leaning away from the upright it had.
+    DraftFaces,
     Hole,
     Pattern,
     Mirror,
@@ -74,6 +78,10 @@ pub enum Icon {
     Rigid,
     Revolute,
     Slider,
+    /// A plate seen from the side with arrows on it, for a part sliding on a plane.
+    Planar,
+    /// A ball in its socket with a rod on it, for a part turning every way about a point.
+    Ball,
     /// A pushpin, for grounding and grounded parts.
     Ground,
     /// A padlock, for parts that can't move.
@@ -81,6 +89,10 @@ pub enum Icon {
     Section,
     Measure,
     Interference,
+    /// Two plates with an arrow between them, for showing parts apart.
+    Explode,
+    Play,
+    Stop,
     /// A house, for returning to the home view.
     Home,
     /// Four corner brackets, for framing the view.
@@ -124,6 +136,8 @@ pub enum Icon {
     Horizontal,
     Vertical,
     Parallel,
+    /// Two bars on one line.
+    Collinear,
     Perpendicular,
     Tangent,
     Equal,
@@ -152,6 +166,8 @@ pub enum Icon {
     /// A stack of cards, for a collection of projects.
     Collection,
     Book,
+    /// A tag on a ring, for the first guided lesson.
+    KeyTag,
     ChevronDown,
     ChevronUp,
     ChevronRight,
@@ -163,6 +179,12 @@ pub enum Icon {
     Select,
     /// A pointer arrow on the corner of a dashed box, for selecting with a box.
     BoxSelect,
+    /// A block with its pocket dashed under a cross, for deleting faces.
+    DeleteFace,
+    /// A block with an arrow to its dashed moved side, for offsetting faces.
+    OffsetFace,
+    /// An arc with a second one inside it, closed at both ends, for thickening faces.
+    Thicken,
 }
 
 impl Icon {
@@ -189,6 +211,8 @@ impl Icon {
             Self::Shell => outlines::SHELL,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
+            Self::Rib => outlines::RIB,
+            Self::DraftFaces => outlines::DRAFT_FACES,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
@@ -201,11 +225,16 @@ impl Icon {
             Self::Rigid => outlines::RIGID,
             Self::Revolute => outlines::REVOLUTE,
             Self::Slider => outlines::SLIDER,
+            Self::Planar => outlines::PLANAR,
+            Self::Ball => outlines::BALL,
             Self::Ground => outlines::GROUND,
             Self::Lock => outlines::LOCK,
             Self::Section => outlines::SECTION,
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
+            Self::Explode => outlines::EXPLODE,
+            Self::Play => outlines::PLAY,
+            Self::Stop => outlines::STOP,
             Self::Home => outlines::HOME,
             Self::Fit => outlines::FIT,
             Self::LookAt => outlines::LOOK_AT,
@@ -243,6 +272,7 @@ impl Icon {
             Self::Horizontal => outlines::HORIZONTAL,
             Self::Vertical => outlines::VERTICAL,
             Self::Parallel => outlines::PARALLEL,
+            Self::Collinear => outlines::COLLINEAR,
             Self::Perpendicular => outlines::PERPENDICULAR,
             Self::Tangent => outlines::TANGENT,
             Self::Equal => outlines::EQUAL,
@@ -266,14 +296,40 @@ impl Icon {
             Self::Person => outlines::PERSON,
             Self::Collection => outlines::COLLECTION,
             Self::Book => outlines::BOOK,
+            Self::KeyTag => outlines::KEY_TAG,
             Self::ChevronDown | Self::ChevronUp => outlines::CHEVRON_DOWN,
             Self::ChevronRight => outlines::CHEVRON_RIGHT,
             Self::Panels => outlines::PANELS,
             Self::Tools => outlines::TOOLS,
             Self::Select => outlines::SELECT,
             Self::BoxSelect => outlines::BOX_SELECT,
+            Self::DeleteFace => outlines::DELETE_FACE,
+            Self::OffsetFace => outlines::OFFSET_FACE,
+            Self::Thicken => outlines::THICKEN,
         };
         (outline, matches!(self, Self::ChevronUp))
+    }
+
+    /// The area inside the outer line of the icon in a square of side `side`.
+    fn silhouette(self, side: f32) -> Path {
+        let extent = |contour: &&&[[f32; 2]]| {
+            let span = |axis: usize| {
+                let values = contour.iter().map(|p| p[axis]);
+                values.clone().fold(f32::MIN, f32::max) - values.fold(f32::MAX, f32::min)
+            };
+            span(0) * span(1)
+        };
+        let contours = self.outline().0.regular.iter();
+        let outer = contours.max_by(|a, b| extent(a).total_cmp(&extent(b)));
+        let scale = side / GRID;
+        Path::new(|b| {
+            let mut points = outer.into_iter().copied().flatten();
+            if let Some([x, y]) = points.next() {
+                b.move_to(Point::new(x * scale, y * scale));
+                points.for_each(|[x, y]| b.line_to(Point::new(x * scale, y * scale)));
+                b.close();
+            }
+        })
     }
 
     /// The icon filling a square of side `side`.
@@ -286,44 +342,108 @@ impl Icon {
         } else {
             None
         };
-        let contours = variant.unwrap_or(outline.regular);
-        let scale = side / GRID;
-        let point =
-            |[x, y]: [f32; 2]| Point::new(x * scale, if flipped { GRID - y } else { y } * scale);
-        Path::new(|b| {
-            for contour in contours {
-                let mut points = contour.iter().copied().map(point);
-                if let Some(first) = points.next() {
-                    b.move_to(first);
-                    points.for_each(|p| b.line_to(p));
-                    b.close();
-                }
-            }
-        })
+        path_of(variant.unwrap_or(outline.regular), side, flipped)
     }
 }
 
-/// An [`Icon`] of `size` logical pixels, in `color` or in the text color of its parent.
-struct IconView {
-    icon: Icon,
-    size: f32,
-    color: Option<Color>,
+/// `contours` scaled to a square of side `side`, upside down when `flipped`.
+fn path_of(contours: Contours, side: f32, flipped: bool) -> Path {
+    let scale = side / GRID;
+    let point =
+        |[x, y]: [f32; 2]| Point::new(x * scale, if flipped { GRID - y } else { y } * scale);
+    Path::new(|b| {
+        for contour in contours {
+            let mut points = contour.iter().copied().map(point);
+            if let Some(first) = points.next() {
+                b.move_to(first);
+                points.for_each(|p| b.line_to(p));
+                b.close();
+            }
+        }
+    })
 }
 
-/// The tessellated icon and the icon and color it shows.
+/// A picture of what a tool does, drawn larger than an icon, from the SVG files in `drawings/`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Drawing(Contours);
+
+/// The drawings, named after their files.
+#[allow(
+    clippy::approx_constant,
+    clippy::unreadable_literal,
+    reason = "the outlines hold coordinates"
+)]
+pub mod drawings {
+    use super::Drawing;
+    include!(concat!(env!("OUT_DIR"), "/drawings.rs"));
+}
+
+/// What an [`IconView`] draws.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shape {
+    Icon(Icon),
+    Drawing(Drawing),
+}
+
+impl Shape {
+    fn path(self, side: f32) -> Path {
+        match self {
+            Self::Icon(icon) => icon.path(side),
+            Self::Drawing(Drawing(contours)) => path_of(contours, side, false),
+        }
+    }
+}
+
+/// `drawing` filling a square of `size` logical pixels in `color`.
+#[must_use]
+pub fn drawing<'a, Message: 'a>(drawing: Drawing, size: f32, color: Color) -> Element<'a, Message> {
+    Element::new(IconView {
+        shape: Shape::Drawing(drawing),
+        size,
+        color: Some(color),
+        fill: None,
+    })
+}
+
+/// A shape of `size` logical pixels, in `color` or in the text color of its parent.
+struct IconView {
+    shape: Shape,
+    size: f32,
+    color: Option<Color>,
+    fill: Option<Color>,
+}
+
+/// The tessellated shape and the shape and colors it shows.
 #[derive(Default)]
 struct IconState {
     cache: canvas::Cache,
-    drawn: Cell<Option<(Icon, Color)>>,
+    drawn: Cell<Option<(Shape, Color, Option<Color>)>>,
 }
 
 /// A square icon of `size` logical pixels in `color`.
 #[must_use]
 pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
     Element::new(IconView {
-        icon,
+        shape: Shape::Icon(icon),
         size,
         color: Some(color),
+        fill: None,
+    })
+}
+
+/// An [`icon`] whose outline is filled with `fill`.
+#[must_use]
+pub fn filled_icon<'a, Message: 'a>(
+    icon: Icon,
+    size: f32,
+    color: Color,
+    fill: Color,
+) -> Element<'a, Message> {
+    Element::new(IconView {
+        shape: Shape::Icon(icon),
+        size,
+        color: Some(color),
+        fill: Some(fill),
     })
 }
 
@@ -332,9 +452,10 @@ pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a,
 #[must_use]
 pub fn inline_icon<'a, Message: 'a>(icon: Icon, size: f32) -> Element<'a, Message> {
     Element::new(IconView {
-        icon,
+        shape: Shape::Icon(icon),
         size,
         color: None,
+        fill: None,
     })
 }
 
@@ -360,6 +481,20 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
         layout::Node::new(limits.resolve(self.size, self.size, Size::new(self.size, self.size)))
     }
 
+    /// Hands a custom operation the icon and the color it drew last, an `(Icon, Color)`.
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let state = tree.state.downcast_ref::<IconState>();
+        if let Some((Shape::Icon(icon), color, _)) = state.drawn.get() {
+            operation.custom(None, layout.bounds(), &mut (icon, color));
+        }
+    }
+
     fn draw(
         &self,
         tree: &Tree,
@@ -376,13 +511,18 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
         }
         let color = self.color.unwrap_or(style.text_color);
         let state = tree.state.downcast_ref::<IconState>();
-        if state.drawn.get() != Some((self.icon, color)) {
+        let shown = Some((self.shape, color, self.fill));
+        if state.drawn.get() != shown {
             state.cache.clear();
-            state.drawn.set(Some((self.icon, color)));
+            state.drawn.set(shown);
         }
         let geometry = state.cache.draw(renderer, bounds.size(), |frame| {
+            if let (Shape::Icon(icon), Some(fill)) = (self.shape, self.fill) {
+                let side = bounds.width.min(bounds.height);
+                frame.fill(&icon.silhouette(side), fill);
+            }
             frame.fill(
-                &self.icon.path(bounds.width.min(bounds.height)),
+                &self.shape.path(bounds.width.min(bounds.height)),
                 Fill {
                     style: fill::Style::Solid(color),
                     rule: fill::Rule::EvenOdd,
@@ -412,12 +552,17 @@ pub fn eye_toggle<'a, Message: Clone + 'a>(
         crate::theme::DISABLED_INK
     };
     let glyph = if hidden { Icon::EyeHidden } else { Icon::Eye };
-    crate::hit_area(
+    let eye = crate::hit_area(
         crate::button(icon(glyph, 20.0, color))
             .style(|_theme, _status| crate::button::Style::default())
             .padding(0)
             .on_press_maybe(on_press),
-    )
+    );
+    if hidden {
+        crate::focus::said("hidden", eye)
+    } else {
+        eye
+    }
 }
 
 /// Borderless button showing a line icon, pressed in while `active`.
@@ -428,7 +573,10 @@ pub fn icon_toggle<'a, Message: Clone + 'a>(
 ) -> crate::Button<'a, Message> {
     crate::button(icon(glyph, 20.0, crate::theme::INK))
         .style(move |_theme, status| crate::theme::button_style(status, active, 0.0, RADIUS_SM))
-        .padding([4, 6])
+        .padding([
+            crate::density::padding(4.0, 20.0),
+            crate::density::padding(6.0, 20.0),
+        ])
         .on_press_maybe(on_press)
 }
 
