@@ -160,8 +160,10 @@ point, which is not decided yet.
 - Versions are checked before any change is sent: the project format, the
   version of every module either side can write and the version of the
   unsaved channel that carries drafts. A guest whose app is older is
-  refused with "Update CADara to join this session." What a host with
-  the older app sees is open point 8.
+  refused with "Update CADara to join this session." The host reads once,
+  after admitting them, whose version doesn't fit and who has to update
+  (open point 8): "Alex can't open Workshop yet, since their CADara is
+  older than yours. They need to update it first."
 
 ### Request codes
 

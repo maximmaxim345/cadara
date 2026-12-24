@@ -3,9 +3,10 @@
 
 mod session_shells;
 
+use cadara_lib::harness::ShellHarness;
 use project::{Access, BranchId, ProjectSource};
 use session::{Code, GuestSession, NotJoined, Over, Refusal, Stage};
-use session_shells::common::{App, QUIET};
+use session_shells::common::{App, Here, QUIET};
 use session_shells::{
     documents, dumped, is_all_stored, is_reached, rename_project, until, use_service, Hosted,
     Joining,
@@ -105,6 +106,45 @@ fn what_a_guest_sent_just_before_the_end_stays() {
         let waited = both.guest.waited(both.alex.project()).unwrap();
         assert_eq!(waited.missing, [], "{end}");
     }
+}
+
+#[test]
+fn a_host_hears_once_that_the_version_of_a_guest_does_not_fit() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.msg("invite:Robin");
+    until(&mut shell, "the service", || (), is_reached);
+    let code = Code::parse(&shell.session_code().unwrap()).unwrap();
+    let mut alex = App::new("shell-unfit", "Alex", Some(&service));
+    // A build from before there were assemblies.
+    alex.reg = project::ModuleRegistry::new();
+    alex.reg.register::<modeling_module::ModelingModule>();
+    let guest = GuestSession::join(&alex.device, code, alex.me.clone(), &alex.reg);
+    let mut hosted = Hosted {
+        service,
+        shell,
+        alex,
+        guest,
+    };
+    hosted.until("the request", |shell, _, _| {
+        dumped(shell, "request 0 Alex") == 1
+    });
+    hosted.shell.msg("admit:0:view");
+    let says = |shell: &ShellHarness| {
+        let notice = shell.shown_notice().unwrap_or_default();
+        notice.starts_with("Alex can't open Workshop yet") && notice.contains("older than yours")
+    };
+    hosted.until("the notice", |shell, _, _| says(shell));
+    hosted.shell.close_banner();
+    let away = |guest: &GuestSession| matches!(guest.stage(), Stage::Away(Some(_)));
+    hosted.until("the guest", |_, _, guest| away(guest));
+    hosted.guest.connect();
+    hosted.until("the guest again", |_, _, guest| away(guest));
+    for _ in 0..50 {
+        hosted.shell.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!says(&hosted.shell), "told twice");
 }
 
 #[test]

@@ -12,10 +12,10 @@ use session::{
     HostedElsewhere, Name, NotLetIn, Over, Person, Request, Settings, Stage,
 };
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use storage::fs::Hold;
-use sync::Local;
+use sync::{LinkError, Local, VersionMismatch};
 use workspace::ReadOnly;
 
 /// What somebody in a session may do (`docs/specs/sessions.md` section 3).
@@ -112,6 +112,8 @@ pub struct Sessions {
     arriving: Option<PathBuf>,
     own_branches: Vec<OwnBranch>,
     returning: BTreeMap<PathBuf, Returning>,
+    /// Whose version doesn't fit, told once since they try again by themselves.
+    unfit: HashSet<ParticipantId>,
 }
 
 impl Sessions {
@@ -768,7 +770,7 @@ impl App {
         match pumped {
             Ok(news) => {
                 for news in news {
-                    self.take_host_news(path, news);
+                    self.take_host_news(path, &host, news);
                 }
             }
             Err(e) => {
@@ -786,12 +788,19 @@ impl App {
         }
     }
 
-    fn take_host_news(&mut self, path: &Path, news: HostNews) {
+    fn take_host_news(&mut self, path: &Path, host: &HostSession, news: HostNews) {
         let name = workspace_kit::ui::library::project_name(path);
         match news {
             HostNews::FileNotStored(error) => self.say_file_not_stored(&error),
             HostNews::Ended(who, error) => {
                 log::warn!("the exchange with {who:?} over {name} ended: {error}");
+                if let LinkError::Versions(why) | LinkError::Refused(Some(why)) = error {
+                    let all = host.participants();
+                    let guest = all.iter().find(|one| one.id == who);
+                    if let Some(guest) = guest.filter(|_| self.sessions.unfit.insert(who)) {
+                        self.tell(unfit(&guest.name, &name, why));
+                    }
+                }
             }
             HostNews::CodeChanged => self.tell(format!("The session of {name} has a new code, since somebody else uses the old one. People who are in stay.")),
             HostNews::CodeClosed => self.tell(format!("The code of the session of {name} was closed after many wrong tries. Replace it under Session\u{2026} in the project's menu to let others join.")),
@@ -1157,10 +1166,10 @@ impl App {
             return iced::Task::none();
         };
         let news = self.lend(path, |local| host.take_rest(local));
-        self.sessions.hosts.insert(path.to_path_buf(), host);
         for news in news.into_iter().flatten() {
-            self.take_host_news(path, news);
+            self.take_host_news(path, &host, news);
         }
+        self.sessions.hosts.insert(path.to_path_buf(), host);
         let task = self.finish_arrivals(path);
         let _ = self.flush_autosave();
         task
@@ -1265,5 +1274,20 @@ impl App {
             return None;
         };
         Some(iced::time::every(every).map(|_| Message::Poll))
+    }
+}
+
+/// What a host reads when the app of `guest` can't open the project `name`.
+fn unfit(guest: &str, name: &str, why: VersionMismatch) -> String {
+    match why {
+        VersionMismatch::OursIsOlder => format!(
+            "{guest} can't open {name} yet, since their CADara is newer than yours. Update CADara to let them in."
+        ),
+        VersionMismatch::TheirsIsOlder => format!(
+            "{guest} can't open {name} yet, since their CADara is older than yours. They need to update it first."
+        ),
+        VersionMismatch::BothDiffer => format!(
+            "{guest} can't open {name} yet, since your versions of CADara differ. Both of you need to update."
+        ),
     }
 }
