@@ -360,6 +360,8 @@ pub struct Inbox {
     pub dimension_widths: Vec<(Uuid, f64)>,
     /// Width and height in pixels of the selection ruler's value pill, set by the application.
     pub ruler_pill: Option<(f64, f64)>,
+    /// The boxes the constraint glyphs beside the selection cover on the sketch plane, set by the application.
+    pub glyph_boxes: Vec<(Point2D, Point2D)>,
     /// Sketch elements drawn as hovered, those of the hovered constraint glyph.
     pub highlighted: Vec<SketchPick>,
     /// While clicks inside a region of the active sketch pick it, the curves they may take, set by the application.

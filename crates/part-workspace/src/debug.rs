@@ -510,6 +510,22 @@ impl PartWorkspace {
                         named(constraint)
                     ));
                 }
+                let glyphs: Vec<String> = (self.placed_glyphs(cx).iter())
+                    .map(|glyph| {
+                        let what = glyph.tip.lines().next().unwrap_or_default();
+                        let beside = element_name(&sketch, glyph.beside);
+                        let selected = if self.selected_constraint == Some(glyph.id) {
+                            " selected"
+                        } else {
+                            ""
+                        };
+                        format!(
+                            "[{what}] beside {beside} at {:.0} {:.0}{selected}",
+                            glyph.at.x, glyph.at.y
+                        )
+                    })
+                    .collect();
+                lines.push(format!("debug dump glyphs: {}", glyphs.join(", ")));
                 lines.push(free_line(&sketch, s.tools.show_free));
                 if let Some(drag) = s.tools.point_drag.as_ref().filter(|_| s.view.dragging) {
                     let at = s
@@ -1234,9 +1250,9 @@ impl PartWorkspace {
             "keepcon" => Message::Constraint(ConstraintMessage::KeepConstraint),
             "hovercon" => {
                 let (_, sketch) = Self::active_sketch(cx)?;
-                Message::Sketch(SketchMessage::HoverGlyph(Some(
+                Message::Sketch(SketchMessage::HoverGlyph(
                     sketch.constraints.get(arg.parse::<usize>().ok()?)?.0,
-                )))
+                ))
             }
             "dimval" => Message::Number(NumberMessage::NumberText(
                 crate::numbers::Field::Dimension,

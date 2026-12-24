@@ -192,7 +192,7 @@ impl PartWorkspace {
         ruler::measure(&sketch, &state.tools.sketch_selection)
     }
 
-    fn ruler_text(cx: &ViewCx<'_>, ruler: &Ruler) -> String {
+    pub(crate) fn ruler_text(cx: &ViewCx<'_>, ruler: &Ruler) -> String {
         format!("{}  +", Self::measure_label(cx, ruler.measure, ruler.value))
     }
 
@@ -662,7 +662,7 @@ impl PartWorkspace {
         }
     }
 
-    /// The boxes on the sketch plane the panels and the dimension values of the active sketch cover, as the view draws them.
+    /// The boxes on the sketch plane the panels, the dimension values of the active sketch and the glyphs beside its selection cover, as the view draws them.
     pub(crate) fn covered_with_values(cx: &ViewCx<'_>) -> Vec<(Point2D, Point2D)> {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
@@ -686,6 +686,7 @@ impl PartWorkspace {
                 dimension_layout::pill_height_px(state.inbox.touch_density),
             ));
         }
+        covered.extend(&state.inbox.glyph_boxes);
         covered
     }
 

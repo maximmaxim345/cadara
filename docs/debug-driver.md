@@ -760,6 +760,9 @@ sketch with its number, kind, the elements it holds and `auto` (with
 as `model_picks` in `debug dump sketch:` how many model vertices and edges
 not stored yet the hover, the armed constraint's picks or the typed
 dimension use,
+as `debug dump glyphs:` the shown glyphs, each with its tooltip, the element
+it sits beside, the window point of its center for `uimove` and `uitouch`
+and `selected`, the ones drawn on top last,
 and as `debug dump inferred:` the kinds of the constraints the drawing
 tool's next click at the last `move` adds (`Point on curve`,
 `Coincident`, ...), one glyph each. During a point drag (`press` on a

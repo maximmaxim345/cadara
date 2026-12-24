@@ -34,7 +34,9 @@ pub enum SketchMessage {
     ConvertRuler,
     /// Deletes projections whose model edge or vertex is gone, with their constraints.
     DeleteLostProjections(Vec<Uuid>),
-    HoverGlyph(Option<Uuid>),
+    HoverGlyph(Uuid),
+    /// The cursor left this glyph, perhaps after it entered the next one.
+    LeaveGlyph(Uuid),
     ShowConstraints(bool),
     SketchSlice(bool),
     Snap(bool),
@@ -609,7 +611,11 @@ impl PartWorkspace {
                     self.delete_from_sketch(cx, step_id, &sketch, picks, None, "the lost edges");
                 }
             }
-            SketchMessage::HoverGlyph(id) => self.hover_glyph(&cx.read(), *id),
+            SketchMessage::HoverGlyph(id) => self.hover_glyph(&cx.read(), Some(*id)),
+            SketchMessage::LeaveGlyph(id) if self.hovered_glyph == Some(*id) => {
+                self.hover_glyph(&cx.read(), None);
+            }
+            SketchMessage::LeaveGlyph(_) => {}
             SketchMessage::ShowConstraints(show) => Self::set_show_constraints(cx, *show),
             SketchMessage::SketchSlice(slice) => cx.shared.sketch_slice = *slice,
             SketchMessage::Snap(snap) => cx.shared.snap_off = !*snap,

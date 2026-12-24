@@ -179,6 +179,8 @@ struct Ui {
     cache: Option<iced_runtime::user_interface::Cache>,
     renderer: Option<iced::Renderer>,
     cursor: iced::Point,
+    /// A widget lies under the cursor, so the view sees none.
+    covers: bool,
 }
 
 impl WorkspaceHarness {
@@ -387,6 +389,7 @@ impl WorkspaceHarness {
                     .expect("tiny-skia renders headless"),
                 ),
                 cursor: iced::Point::ORIGIN,
+                covers: false,
             },
             now: iced::time::Instant::now(),
             notices: Vec::new(),
@@ -1031,7 +1034,10 @@ impl WorkspaceHarness {
         self.ui.renderer = Some(renderer);
         let ignored = status.first() == Some(&iced::event::Status::Ignored);
         match event {
-            iced::Event::Mouse(_) if ignored => self.event(event, cursor),
+            iced::Event::Mouse(_) if ignored => {
+                self.ui.covers = self.covers(cursor);
+                self.event(event, cursor);
+            }
             iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) if ignored => {
                 let shortcut = self.workspace.shortcut(self.show(), key, *modifiers);
                 let primary = workspace_kit::modifiers::primary_held(*modifiers);
@@ -1091,6 +1097,31 @@ impl WorkspaceHarness {
                 .into_cache();
         self.ui.cache = Some(cache);
         self.ui.renderer = Some(renderer);
+    }
+
+    /// Whether a widget of the page takes a cursor at `at`, which the window then hides from the view.
+    fn covers(&mut self, at: iced::Point) -> bool {
+        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
+        let cache = self.ui.cache.take().expect("the cache is back");
+        let (cache, state) = {
+            let mut ui =
+                iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer);
+            let (state, _) = ui.update(
+                &[],
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Vec::new(),
+            );
+            (ui.into_cache(), state)
+        };
+        self.ui.cache = Some(cache);
+        self.ui.renderer = Some(renderer);
+        matches!(
+            state,
+            iced_runtime::user_interface::State::Updated { mouse_interaction, .. }
+                if mouse_interaction != iced::mouse::Interaction::None
+        )
     }
 
     /// Applies `operation` to the widgets of the page.
@@ -1335,14 +1366,19 @@ impl WorkspaceHarness {
 
     /// Feeds a pointer event at `at` through the view, then refreshes like the shell after it.
     fn pointer(&mut self, event: iced::mouse::Event, at: iced::Point) {
+        self.ui.covers = false;
         self.event(&iced::Event::Mouse(event), at);
     }
 
     fn event(&mut self, event: &iced::Event, at: iced::Point) {
         let bounds = iced::Rectangle::new(iced::Point::ORIGIN, self.window);
-        let _ =
-            self.viewport
-                .update_at(event, bounds, iced::mouse::Cursor::Available(at), self.now);
+        let cursor = iced::mouse::Cursor::Available(at);
+        let cursor = if self.ui.covers {
+            cursor.levitate()
+        } else {
+            cursor
+        };
+        let _ = self.viewport.update_at(event, bounds, cursor, self.now);
         self.refresh();
     }
 
@@ -1359,6 +1395,7 @@ impl WorkspaceHarness {
         }
         for _ in 0..SETTLE_FRAMES {
             self.measure_dialog();
+            self.ui.covers = self.ui.covers && self.covers(self.ui.cursor);
             let frame = iced::Event::Window(iced::window::Event::RedrawRequested(self.now));
             self.event(&frame, self.cursor());
             let moving = self

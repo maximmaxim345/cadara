@@ -169,8 +169,8 @@ impl PartWorkspace {
                 Self::conflict_name(cx, step.id, sketch, *id),
                 Some(Message::Constraint(select)),
             ))
-            .on_enter(Message::Sketch(SketchMessage::HoverGlyph(Some(*id))))
-            .on_exit(Message::Sketch(SketchMessage::HoverGlyph(None)))
+            .on_enter(Message::Sketch(SketchMessage::HoverGlyph(*id)))
+            .on_exit(Message::Sketch(SketchMessage::LeaveGlyph(*id)))
             .into()
         });
         let conflict = icara::StatusLine::error(

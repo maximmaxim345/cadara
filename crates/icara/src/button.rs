@@ -227,6 +227,17 @@ pub struct GlyphButton<Message> {
     on_press: Option<Message>,
 }
 
+/// What a finger may press for a [`glyph_button`] around it: a [`density::TOUCH_TARGET`] square with nothing drawn, for below every plate.
+#[must_use]
+pub fn glyph_reach<'a, Message: Clone + 'a>(on_press: Message) -> Element<'a, Message> {
+    crate::hit_area(
+        button(iced::widget::space().width(16).height(16))
+            .style(|_theme, _status| Style::default())
+            .padding([1, 4])
+            .on_press(on_press),
+    )
+}
+
 /// A clickable icon drawn as a plain marker, with no chrome until hovered or selected.
 #[must_use]
 pub const fn glyph_button<Message>(glyph: Icon, on_press: Option<Message>) -> GlyphButton<Message> {
@@ -270,33 +281,34 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
             muted,
             on_press,
         } = glyph;
-        crate::hit_area(
-            button(inline_icon(glyph, 16.0))
-                .style(move |_theme, status| {
-                    let hovered = matches!(status, Status::Hovered | Status::Pressed);
-                    Style {
-                        background: (selected || hovered).then_some(Background::Color(
-                            if selected { ACTIVE_FILL } else { HOVER_FILL },
-                        )),
-                        text_color: if alert {
-                            DANGER
-                        } else if muted {
-                            DISABLED_INK
-                        } else {
-                            INK
-                        },
-                        border: Border {
-                            color: if alert { DANGER } else { OUTLINE },
-                            width: if selected || alert { 1.0 } else { 0.0 },
-                            radius: RADIUS_SM.into(),
-                        },
-                        shadow: Shadow::default(),
-                        snap: false,
-                    }
-                })
-                .padding([1, 4])
-                .on_press_maybe(on_press),
-        )
+        button(inline_icon(glyph, 16.0))
+            .style(move |_theme, status| {
+                let hovered = matches!(status, Status::Hovered | Status::Pressed);
+                Style {
+                    background: (selected || hovered).then_some(Background::Color(if selected {
+                        ACTIVE_FILL
+                    } else {
+                        HOVER_FILL
+                    })),
+                    text_color: if alert {
+                        DANGER
+                    } else if muted {
+                        DISABLED_INK
+                    } else {
+                        INK
+                    },
+                    border: Border {
+                        color: if alert { DANGER } else { OUTLINE },
+                        width: if selected || alert { 1.0 } else { 0.0 },
+                        radius: RADIUS_SM.into(),
+                    },
+                    shadow: Shadow::default(),
+                    snap: false,
+                }
+            })
+            .padding([1, 4])
+            .on_press_maybe(on_press)
+            .into()
     }
 }
 

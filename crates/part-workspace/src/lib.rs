@@ -17,6 +17,7 @@ mod draft;
 mod draw_size;
 mod draw_tools;
 mod export;
+mod glyph_rows;
 mod glyphs;
 mod history;
 mod in_place;
@@ -141,6 +142,8 @@ pub struct PartWorkspace {
     fillet_target: Option<modeling_module::operation::sketch_fillet::FilletValue>,
     /// Constraint glyph under the cursor.
     hovered_glyph: Option<Uuid>,
+    /// The sketch element last under the cursor, while the cursor is on it or near the glyphs it shows.
+    held_glyphs: Option<modeling_workspace::viewport::sketch_mode::SketchPick>,
     /// Step waiting for the confirmation to delete it.
     confirm_delete_step: Option<Uuid>,
     params: crate::parameters::ParamsUi,
@@ -168,6 +171,8 @@ pub struct PartWorkspace {
     /// How the shown document and selection fit each tool, see `tool_fit`.
     tool_fits: std::cell::RefCell<crate::tool_fit::FitCache>,
     suggestion_cache: std::cell::RefCell<crate::suggestions::SuggestionCache>,
+    /// Where the constraint glyphs of the active sketch lie.
+    glyph_rows: std::cell::RefCell<crate::glyphs::GlyphRows>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
@@ -253,6 +258,7 @@ impl PartWorkspace {
             fillet_typing: None,
             fillet_target: None,
             hovered_glyph: None,
+            held_glyphs: None,
             confirm_delete_step: None,
             params: crate::parameters::ParamsUi::default(),
             restore_pending: true,
@@ -265,6 +271,7 @@ impl PartWorkspace {
             dialog_frame: workspace_kit::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),
+            glyph_rows: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
             number_edit: None,

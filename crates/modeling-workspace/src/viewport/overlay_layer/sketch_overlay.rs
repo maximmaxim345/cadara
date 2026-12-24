@@ -420,7 +420,7 @@ fn dimension_segments(
     (stroke, segments)
 }
 
-/// The `covered` boxes followed by the boxes the dimension `values` cover.
+/// The `covered` boxes followed by those of the dimension `values` and of the glyphs beside the selection.
 fn with_values(
     covered: &[(Point2D, Point2D)],
     values: &[dimension_layout::Placed],
@@ -433,7 +433,9 @@ fn with_values(
         &state.inbox.dimension_widths,
         dimension_layout::pill_height_px(state.inbox.touch_density),
     );
-    covered.iter().copied().chain(boxes).collect()
+    (covered.iter().copied().chain(boxes))
+        .chain(state.inbox.glyph_boxes.iter().copied())
+        .collect()
 }
 
 /// A dimension's ruler, where its value shows, which its lines run to, and their color.
