@@ -98,7 +98,7 @@ those lines drawn):
   on a Retina screen) before a `move` or `uimove` to it.
 - `dump`: log the build id the Projects page shows (`debug dump build:
   0.1.0 (b587a80fc, 2026-12-12)`), the data of the tab on screen and its
-  kind, pick and selection state (`active_field`, `pick_mode`, selection
+  kind, the material library of the shown project (Materials), pick and selection state (`active_field`, `pick_mode`, selection
   count) and the open draft's undo and redo depth at ERROR level. It logs the camera of
   the view (`debug dump camera: pos=(...) target=(...) yaw=... pitch=...
   roll=... projection=...`), in a Part also every step with an error or a
@@ -1140,3 +1140,35 @@ joint numbers take expressions: `msg value:x=gap*2` or `msg value:offset=gap`,
 and `key Tab` takes the first completion. `dump` logs each parameter, each
 instance's and joint's expressions and each number that does not evaluate
 (`input error`).
+
+## Materials
+
+The material library has no UI yet (`docs/specs/materials.md`). These
+messages act on the library of the project the tab on screen shows, else
+the one the Projects page shows. A material is named by its id, by the name
+of a project material, or by the name of a built in one, `_` typing a
+space.
+
+- `msg material:add:<material>` uses a material: a built in one the
+  library lacks is copied in with its built in values, a deleted one comes
+  back with the values it holds, one the library lists changes nothing.
+  Any other name adds a new material of that name with no density and the
+  default look (`msg material:add:Shop_resin`). The first add creates the
+  library. An add is its own entry, which no Undo takes back.
+- `msg material:edit:<material>:<field>:<value>` sets one field: `name`,
+  `density` in kg/m³ or `none`, `color` as `#RRGGBB` in sRGB or `r,g,b`
+  linear, `metalness` or `roughness` (`msg material:edit:PLA:density:1250`).
+  A built in material the library lacks is copied in first. The edit goes
+  in the undo history of the tab on screen, `msg undo` there takes it back.
+- `msg material:delete:<material>` deletes it, keeping its values, in the
+  undo history of the tab on screen.
+
+Each logs `debug material: <command> done`, or `refused:` with the reason
+(`A density is above 0 and at most 50,000 kg/m³.`). `dump` logs the
+library, `debug dump materials: none, library <id> not created` before the
+first add, else `debug dump materials: <n> in library <id>, <n> listed` and
+one line per material in the order added:
+`debug dump material: <id> name="PLA" shown="PLA" density=1250
+color=(0.791, 0.761, 0.687) srgb=#E6E2D8 metalness=0 roughness=0.45
+built_in=true deleted=false`, `shown` being the name the lists show
+("PLA (2)", "Steel (deleted)").

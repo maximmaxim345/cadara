@@ -13,6 +13,7 @@ pub fn registry() -> project::ModuleRegistry {
     reg.register::<modeling_module::ModelingModule>();
     reg.register_references::<assembly_module::AssemblyModule>();
     reg.register_remap::<assembly_module::AssemblyModule>();
+    materials::register(&mut reg);
     reg
 }
 

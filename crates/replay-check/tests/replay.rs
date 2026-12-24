@@ -7,13 +7,16 @@
 //! Each baseline has its record `data/replay/<name>.json`: per data, every
 //! field of its persistent data, every item of a list field on its own, and
 //! its user data, each as a hash of its JSON with the numbers left out and
-//! the list of its `f64` numbers. A native run with `CADARA_RECORD=1`
+//! the list of its `f64` numbers, and the same for the persistent data of
+//! each data without a document (the material library, the branch list). A
+//! native run with `CADARA_RECORD=1`
 //! (`CADARA_RECORD=1 cargo nextest run -p replay-check --test replay`) writes
 //! them and then fails, so a recording run never passes. A new baseline needs
 //! its record file to exist before it compiles, `{}` will do. The copy of a baseline
 //! that `tests/upgrade.rs` upgraded is checked the same way.
 
 use assembly_module::AssemblyModule;
+use materials::MaterialsModule;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
 use serde::Serialize;
@@ -286,6 +289,26 @@ fn replay(log: &[u8]) -> Replay {
             );
         }
     }
+    let mut outside: Vec<project::DataId> = view
+        .data_ids()
+        .filter(|id| view.owner_of(*id).is_none())
+        .collect();
+    outside.sort();
+    for data in outside {
+        let name = format!("outside {}", data.uuid());
+        let persistent = format!("{name}.persistent");
+        let persistent = if let Some(library) = view.open_data_by_id::<MaterialsModule>(data) {
+            replay.fields(&persistent, library.persistent)
+        } else if let Some(list) = view.open_data_by_id::<project::BranchesModule>(data) {
+            replay.fields(&persistent, list.persistent)
+        } else {
+            panic!("{name} is neither a material library nor a branch list");
+        };
+        out.insert(
+            name,
+            serde_json::json!({ "data": data.uuid(), "persistent": persistent }),
+        );
+    }
     replay.record = out.into();
     replay
 }
@@ -439,6 +462,7 @@ baselines! {
     four_bar: "four-bar",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    materials: "materials",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",

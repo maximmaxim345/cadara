@@ -12,6 +12,8 @@ mod builds;
 mod debug_commands;
 #[cfg(debug_driver)]
 mod debug_driver;
+#[cfg(debug_driver)]
+mod debug_materials;
 mod document_page;
 mod duplicate;
 pub mod example;

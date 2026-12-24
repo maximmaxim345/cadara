@@ -515,6 +515,7 @@ impl App {
                 log::error!("debug dump build: {}", crate::BUILD_ID);
                 self.debug_dump_attachments();
                 self.debug_dump_data();
+                self.debug_dump_materials();
                 self.debug_dump_pivot();
                 self.debug_dump_camera();
                 self.debug_dump_tool_search();
@@ -547,6 +548,8 @@ impl App {
                     if density == "off" {
                         icara::density::set_touched(false);
                     }
+                } else if let Some(command) = name.strip_prefix("material:") {
+                    self.debug_material(command);
                 } else if let Some(n) = name.strip_prefix("opendata:") {
                     self.debug_open_data(n);
                 } else if let Some(region) = name.strip_prefix("cube:") {

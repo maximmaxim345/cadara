@@ -502,6 +502,7 @@ dependencies = [
  "js-sys",
  "libc",
  "log",
+ "materials",
  "model-cache",
  "model-io",
  "model-mesh",
@@ -2318,6 +2319,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "materials"
+version = "0.1.0"
+dependencies = [
+ "module",
+ "project",
+ "serde",
+ "serde_json",
+ "storage",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "matrixmultiply"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2548,6 +2562,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "glam 0.34.4",
+ "materials",
  "model-cache",
  "model-mesh",
  "modeling-module",
@@ -3671,6 +3686,7 @@ name = "replay-check"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "materials",
  "modeling-module",
  "module",
  "modules",

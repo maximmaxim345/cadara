@@ -46,6 +46,7 @@ the browser.
 | `occara` | Safe Rust API over OpenCASCADE |
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
+| `materials` | The material library of a project, a data without a document at a fixed id, and the built in materials, without a UI |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -143,6 +144,7 @@ flowchart TD
     modules --> model-cache
     modules --> assembly-module
     modules --> modeling-module
+    modules --> materials
     modules --> project
     model-cache --> assembly-module
     model-cache --> modeling-module
@@ -161,6 +163,8 @@ flowchart TD
     assembly-module --> project
     assembly-module --> module
     assembly-module --> occara
+    materials --> project
+    materials --> module
     modeling-module --> project
     modeling-module --> module
     modeling-module --> occara
@@ -598,16 +602,20 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 `SessionData` in memory per session, `SharedData` in memory and meant for
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
-Two modules exist: `ModelingModule` (`crates/modeling-module/src/lib.rs`)
-and `AssemblyModule` (`crates/assembly-module/src/lib.rs`).
-`modules::registry` (`crates/modules/src/lib.rs`) registers both, and the
-app, its web worker and the tests that need both modules call it. The
+Three modules of the app exist: `ModelingModule`
+(`crates/modeling-module/src/lib.rs`), `AssemblyModule`
+(`crates/assembly-module/src/lib.rs`) and `MaterialsModule`
+(`crates/materials/src/lib.rs`), beside the Branches module `project`
+registers itself. `modules::registry` (`crates/modules/src/lib.rs`)
+registers them, the Materials module with its field writes, and the app,
+its web worker and the tests that need them call it. The
 module crates' own tests register what they use, and `model-cache` takes
 the registry from its caller. What each keeps where:
 
 - `PersistentData`: the steps, body names, parameters and units of a part
   (`persistent_data.rs`), the instances, joints and inline parts of an
-  assembly (`Assembly`, `assembly.rs`).
+  assembly (`Assembly`, `assembly.rs`), the materials of a project
+  (`Library`, `crates/materials/src/library.rs`).
 - `PersistentUserData`: the camera, the sections, and the shown steps and
   hidden parts of a part (`persistent_user_data.rs`), or the hidden
   instances of an assembly (`AssemblyUserData`, `user_data.rs`).
@@ -616,8 +624,26 @@ the registry from its caller. What each keeps where:
   copy of the visibility of a part (`session_data.rs`), the draft, the live
   drag, the animated joints and hidden instances of an assembly
   (`AssemblySession`, `session.rs`).
-- `SharedData`: neither uses it. `modeling-module/src/shared_data.rs` and
-  `AssemblyShared` are empty with `()` args.
+- `SharedData`: no module uses it. `modeling-module/src/shared_data.rs` and
+  `AssemblyShared` are empty with `()` args, the Materials module's
+  `NoMaterialState` serves for its user, session and shared data.
+
+**The material library.** One data per project without an owner document,
+at the id `fixed::fixed_id` derives from the project's root and the purpose
+`material library`, so every peer and every copy of the project names the
+same library (`docs/specs/materials.md` section 2,
+`docs/specs/saved-format.md` sections 14.6 and 15). It does not exist until
+the first material is used: `materials::plan_use` and `plan_add`
+(`crates/materials/src/write.rs`) write `EnsureData` in the entry of that
+first add, in the library's own undo scope, which no tab undoes. Edits and
+deletes go in the scope of the tab they were made in. A built in material
+(`crates/materials/src/built_in.rs`) is copied in on use with its built in
+values, so a project never reads the app's list again. Each `Edit` sets one
+field, and the module's field writes (`crates/materials/src/fields.rs`)
+name it `["<material id>", "<field>"]`, so two writers of one field open a
+review item and writers of different fields merge. Nothing assigns,
+draws or weighs a material yet, and the app reaches the library only
+through debug driver messages (`crates/cadara/src/debug_materials.rs`).
 
 **The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
 is an item open in its dialog with its own undo: the item, where it comes
