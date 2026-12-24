@@ -11,8 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
 use storage::fs::{self, FolderChange, OtherTab};
-use storage::layout::{backups_dir, log_path, recovery_path};
-use storage::recovery::{self, KeptDraft};
+use storage::layout::{
+    backups_dir, card_cache_path, card_key_path, library_dir, log_path, projects_root,
+    recovery_path,
+};
+use storage::recovery::{self, KeptDraft, OpenDraft};
 use uuid::Uuid;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -27,7 +30,10 @@ fn registry(newer: bool) -> ModuleRegistry {
     reg
 }
 
-fn no_drafts(_: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+fn no_drafts(
+    _: &project::ProjectView,
+    _: project::BranchId,
+) -> Result<Vec<OpenDraft>, serde_json::Error> {
     Ok(Vec::new())
 }
 
@@ -107,6 +113,7 @@ impl Writer {
                 name: name.into(),
                 operation: ModelingOperation::Sketch(Sketch::default()),
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
@@ -916,6 +923,7 @@ async fn a_draft_kept_in_a_project_another_tab_renamed_goes_along() {
 
     fs::swap_tab(&mut other);
     let draft = KeptDraft {
+        branch: project::BranchId::main(),
         document,
         data,
         module: ModuleId::from_module::<ModelingModule>(),
@@ -1509,13 +1517,47 @@ async fn two_tabs_creating_one_file_both_get_what_the_first_stored() {
     assert_eq!(fs::store().read(&kept).unwrap(), b"first");
 }
 
+#[wasm_bindgen_test]
+async fn a_card_storage_refuses_is_dropped_without_a_save_error() {
+    wasm_libc::init();
+    let mut tab = OtherTab::new();
+    fs::swap_tab(&mut tab);
+    fs::store().load().await;
+    let path = PathBuf::from(format!("/Personal/Card {}", Uuid::new_v4()));
+    fs::store().create_dir_all(&path).unwrap();
+    fs::store()
+        .create_dir_all(&library_dir(&projects_root()))
+        .unwrap();
+    stored().await;
+
+    fs::close_storage();
+    fs::store()
+        .write_atomic(&card_cache_path(&path), b"card")
+        .unwrap();
+    fs::store()
+        .write_atomic(&card_key_path(&projects_root()), &[7; 32])
+        .unwrap();
+    assert!(fs::store().poll_writes().is_none());
+    assert!(!fs::store().busy(), "nothing is retried");
+
+    fs::store().write_atomic(&log_path(&path), b"log").unwrap();
+    assert!(
+        matches!(fs::store().poll_writes(), Some(Err(_))),
+        "the log a closed storage refuses is reported"
+    );
+    fs::swap_tab(&mut tab);
+}
+
 thread_local! {
     static OPEN: std::cell::RefCell<Vec<KeptDraft>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The drafts open in the tab that writes, standing in for the workspaces.
-fn open_drafts(_: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
-    Ok(OPEN.with_borrow(Clone::clone))
+fn open_drafts(
+    _: &project::ProjectView,
+    _: project::BranchId,
+) -> Result<Vec<OpenDraft>, serde_json::Error> {
+    Ok(OPEN.with_borrow(|open| open.iter().map(Into::into).collect()))
 }
 
 /// A tab with a project open whose log it never changes.
@@ -1582,6 +1624,7 @@ async fn a_draft_accepted_after_a_reload_leaves_the_recovery_file() {
     let mut cb = ChangeBuilder::from(&view);
     let planned = view.create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap());
     let kept = KeptDraft {
+        branch: project::BranchId::main(),
         data: planned.primary,
         document: project::DocumentId::from(planned),
         module: ModuleId::from_module::<ModelingModule>(),
@@ -1596,7 +1639,7 @@ async fn a_draft_accepted_after_a_reload_leaves_the_recovery_file() {
     let mut reloaded = DraftTab::open(&path);
     let kept = recovery::read(&path, &reg).unwrap();
     assert_eq!(kept.len(), 1);
-    reloaded.autosave.note_kept(kept);
+    reloaded.autosave.note_kept(&kept, &[]);
     // Accept makes the draft a change, so one save writes the log and then the drafts.
     let mut cb = ChangeBuilder::from(&*reloaded.view);
     let name = "/Accepted".try_into().unwrap();
@@ -1624,6 +1667,7 @@ async fn two_tabs_keep_both_their_open_drafts() {
     create_project_folder(&path, &project, &reg).unwrap();
     stored().await;
     let draft = |value: &str| KeptDraft {
+        branch: project::BranchId::main(),
         document,
         data,
         module: ModuleId::from_module::<ModelingModule>(),

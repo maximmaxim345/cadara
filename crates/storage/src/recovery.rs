@@ -12,6 +12,9 @@ pub const KEPT_CHECKPOINTS: usize = 50;
 /// A draft open in one data of a document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptDraft {
+    /// The branch the draft was made on, Main in a recovery file of format version 1.
+    #[serde(default = "project::BranchId::main")]
+    pub branch: project::BranchId,
     pub document: project::DocumentId,
     pub data: project::DataId,
     /// The module of the data, whose workspace reads `draft`.
@@ -19,10 +22,35 @@ pub struct KeptDraft {
     pub draft: serde_json::Value,
 }
 
+/// A [`KeptDraft`] to write, its draft in the text [`crate::sorted_json`] makes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenDraft {
+    pub branch: project::BranchId,
+    pub document: project::DocumentId,
+    pub data: project::DataId,
+    pub module: project::ModuleId,
+    pub draft: String,
+}
+
+impl From<&KeptDraft> for OpenDraft {
+    fn from(kept: &KeptDraft) -> Self {
+        Self {
+            branch: kept.branch,
+            document: kept.document,
+            data: kept.data,
+            module: kept.module,
+            draft: kept.draft.to_string(),
+        }
+    }
+}
+
+/// The fields of a [`KeptDraft`] before its draft.
 #[derive(Serialize)]
-struct BodyRef<'a> {
-    modules: project::ModuleVersions,
-    drafts: &'a [&'a KeptDraft],
+struct Place {
+    branch: project::BranchId,
+    document: project::DocumentId,
+    data: project::DataId,
+    module: project::ModuleId,
 }
 
 #[derive(Deserialize)]
@@ -48,29 +76,57 @@ pub enum ReadRecoveryError {
     Json(#[from] serde_json::Error),
 }
 
+/// The JSON body of a recovery file holding `drafts`.
+fn json(
+    drafts: &[&OpenDraft],
+    registry: &project::ModuleRegistry,
+) -> Result<Vec<u8>, serde_json::Error> {
+    let modules: project::ModuleVersions = drafts
+        .iter()
+        .filter_map(|open| Some((open.module, registry.version(open.module)?)))
+        .collect();
+    let mut json = br#"{"modules":"#.to_vec();
+    json.reserve(drafts.iter().map(|open| open.draft.len() + 256).sum());
+    serde_json::to_writer(&mut json, &modules)?;
+    json.extend_from_slice(br#","drafts":["#);
+    for (i, open) in drafts.iter().enumerate() {
+        if i > 0 {
+            json.push(b',');
+        }
+        serde_json::to_writer(
+            &mut json,
+            &Place {
+                branch: open.branch,
+                document: open.document,
+                data: open.data,
+                module: open.module,
+            },
+        )?;
+        json.pop();
+        json.extend_from_slice(br#","draft":"#);
+        json.extend_from_slice(open.draft.as_bytes());
+        json.push(b'}');
+    }
+    json.extend_from_slice(b"]}");
+    Ok(json)
+}
+
 /// `drafts` in the saved format.
 ///
 /// # Errors
 /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
 pub fn encode(
-    drafts: &[KeptDraft],
+    drafts: &[OpenDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<Vec<u8>, serde_json::Error> {
     encode_all(&drafts.iter().collect::<Vec<_>>(), registry)
 }
 
 fn encode_all(
-    drafts: &[&KeptDraft],
+    drafts: &[&OpenDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<Vec<u8>, serde_json::Error> {
-    let modules = drafts
-        .iter()
-        .filter_map(|kept| Some((kept.module, registry.version(kept.module)?)))
-        .collect();
-    Ok(project::format::encode(&serde_json::to_vec(&BodyRef {
-        modules,
-        drafts,
-    })?))
+    Ok(project::format::encode(&json(drafts, registry)?))
 }
 
 /// The drafts of a recovery file written by [`encode`].
@@ -100,17 +156,16 @@ pub fn decode(
 /// Returns [`crate::files::SaveError`] when serializing or writing fails.
 pub fn write(
     project: &Path,
-    drafts: &[KeptDraft],
+    drafts: &[OpenDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<(), crate::files::SaveError> {
     let path = crate::layout::recovery_path(project);
-    if drafts.is_empty() {
-        if crate::fs::store().exists(&path) {
-            crate::fs::store().remove_file(&path)?;
-        }
-        return Ok(());
+    let store = crate::fs::store();
+    if !drafts.is_empty() {
+        store.write_atomic(&path, &encode(drafts, registry)?)?;
+    } else if store.exists(&path) {
+        store.remove_file(&path)?;
     }
-    crate::fs::store().write_atomic(&path, &encode(drafts, registry)?)?;
     Ok(())
 }
 
@@ -129,7 +184,7 @@ pub fn read(
     decode(&crate::fs::store().read(&path)?, registry)
 }
 
-/// The drafts of a recovery file that a window reopens: the last one of each data.
+/// The drafts of a recovery file that a window reopens: the last one of each data on each branch.
 ///
 /// Two windows may each have kept a draft of one data. A dialog shows one of them, so the other
 /// stays in the file and opens once this one ended.
@@ -137,33 +192,33 @@ pub fn read(
 pub fn last_of_each_data(mut drafts: Vec<KeptDraft>) -> Vec<KeptDraft> {
     let mut seen = std::collections::HashSet::new();
     drafts.reverse();
-    drafts.retain(|kept| seen.insert(kept.data));
+    drafts.retain(|kept| seen.insert((kept.branch, kept.data)));
     drafts.reverse();
     drafts
 }
 
 /// The drafts one window has open in a project, which it keeps in the recovery file beside
-/// those of other windows.
+/// those of other windows. They are those of every branch.
 ///
 /// The file names no window, so a window knows its own drafts by their content: it replaces
 /// what it wrote or read back itself and leaves every other draft in place.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct OpenDrafts {
     /// The drafts as this window last wrote or read them.
-    kept: Arc<[KeptDraft]>,
+    kept: Arc<[OpenDraft]>,
     /// Those read back and unchanged since. One that left the file was ended by another window,
     /// so it is not put back.
-    read_back: Arc<[KeptDraft]>,
+    read_back: Arc<[OpenDraft]>,
     /// What this window may still have in the file, more than `kept` while writes are in flight.
-    written: Vec<Arc<[KeptDraft]>>,
+    written: Vec<Arc<[OpenDraft]>>,
     /// The file as this window last wrote it, if it then held no other window's drafts.
     alone: Option<Revision>,
 }
 
 impl OpenDrafts {
     /// The drafts `kept`, reopened from the recovery file.
-    pub(crate) fn read_back(kept: Vec<KeptDraft>) -> Self {
-        let kept: Arc<[KeptDraft]> = kept.into();
+    pub(crate) fn read_back(kept: Vec<OpenDraft>) -> Self {
+        let kept: Arc<[OpenDraft]> = kept.into();
         Self {
             read_back: kept.clone(),
             // The first write may find the log still on its way to storage.
@@ -173,7 +228,7 @@ impl OpenDrafts {
         }
     }
 
-    pub(crate) fn changed(&self, open: &[KeptDraft]) -> bool {
+    pub(crate) fn changed(&self, open: &[OpenDraft]) -> bool {
         *self.kept != *open
     }
 
@@ -182,14 +237,14 @@ impl OpenDrafts {
     pub(crate) fn write(
         &mut self,
         project: &Path,
-        open: Vec<KeptDraft>,
+        open: Vec<OpenDraft>,
         registry: &project::ModuleRegistry,
     ) -> Result<(), crate::files::SaveError> {
         let store = crate::fs::store();
         if !store.busy() {
             self.written = vec![self.kept.clone()];
         }
-        let open: Arc<[KeptDraft]> = open.into();
+        let open: Arc<[OpenDraft]> = open.into();
         let bytes = encode(&open, registry)?;
         let alone = Revision::of(&bytes);
         let merge = Merge {
@@ -220,12 +275,12 @@ impl OpenDrafts {
 
 /// One write of [`OpenDrafts`].
 struct Merge {
-    open: Arc<[KeptDraft]>,
+    open: Arc<[OpenDraft]>,
     /// The file holding `open` alone.
     bytes: Vec<u8>,
-    kept: Arc<[KeptDraft]>,
-    read_back: Arc<[KeptDraft]>,
-    written: Vec<Arc<[KeptDraft]>>,
+    kept: Arc<[OpenDraft]>,
+    read_back: Arc<[OpenDraft]>,
+    written: Vec<Arc<[OpenDraft]>>,
     alone: Option<Revision>,
     registry: project::ModuleRegistry,
 }
@@ -233,17 +288,17 @@ struct Merge {
 impl Merge {
     /// The file made of the versions `stored` of it, whose last one it replaces.
     fn apply(&self, stored: &[Vec<u8>]) -> std::io::Result<Rewritten> {
-        let versions: Vec<Option<Arc<[KeptDraft]>>> =
+        let versions: Vec<Option<Arc<[OpenDraft]>>> =
             stored.iter().map(|bytes| self.drafts_of(bytes)).collect();
-        let mut found: Vec<&KeptDraft> = Vec::new();
+        let mut found: Vec<&OpenDraft> = Vec::new();
         for kept in versions.iter().flatten().flat_map(|drafts| drafts.iter()) {
             if !found.contains(&kept) {
                 found.push(kept);
             }
         }
-        let ended = |kept: &KeptDraft| self.read_back.contains(kept) && !found.contains(&kept);
-        let mine: Vec<&KeptDraft> = self.open.iter().filter(|kept| !ended(kept)).collect();
-        let mut all: Vec<&KeptDraft> = found
+        let ended = |kept: &OpenDraft| self.read_back.contains(kept) && !found.contains(&kept);
+        let mine: Vec<&OpenDraft> = self.open.iter().filter(|kept| !ended(kept)).collect();
+        let mut all: Vec<&OpenDraft> = found
             .iter()
             .copied()
             .filter(|kept| !self.written.iter().any(|written| written.contains(kept)))
@@ -269,13 +324,13 @@ impl Merge {
     }
 
     /// The drafts in the version `bytes` of the file, `None` when this build can't read it.
-    fn drafts_of(&self, bytes: &[u8]) -> Option<Arc<[KeptDraft]>> {
+    fn drafts_of(&self, bytes: &[u8]) -> Option<Arc<[OpenDraft]>> {
         if self.alone == Some(Revision::of(bytes)) {
             return Some(self.kept.clone());
         }
         decode(bytes, &self.registry)
             .inspect_err(|e| log::warn!("the kept drafts of another window do not read: {e}"))
             .ok()
-            .map(Into::into)
+            .map(|drafts| drafts.iter().map(OpenDraft::from).collect())
     }
 }
