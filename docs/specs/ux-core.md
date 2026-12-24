@@ -1013,7 +1013,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   it.
 - Every scrolled list, panel, drawer and sheet is an `icara::scrollable`,
   which a finger scrolls from anywhere on it: a row, a button, a row of
-  buttons or a checkbox. Once the finger moves past 10 px the list scrolls
+  buttons, a checkbox or the document title. Once the finger moves past 10 px the list scrolls
   and what it pressed lets go, so only a tap presses. Until then the list
   holds still. A control that takes the finger's moves itself, like a value
   being dragged or a row picked up by a long press, keeps the finger.
