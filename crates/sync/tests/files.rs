@@ -416,6 +416,11 @@ fn a_file_arrives_beside_any_number_nobody_has() {
     world.run();
     assert_eq!(world.devices[1].disk.files[&real], b"real");
     assert_eq!(world.devices[1].project().missing_attachments().len(), 5000);
+    let (robin, link) = (&world.devices[1], world.cables[cable].links[1]);
+    assert!(
+        robin.peer.has_all(link),
+        "nobody waits for what never comes"
+    );
     let reads = world.devices[1].disk.reads;
     assert!(reads < 2 * 5001, "{reads}");
 }

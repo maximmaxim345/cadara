@@ -1374,6 +1374,18 @@ impl Peer {
         })
     }
 
+    /// Whether everything the peer on `link` said to have is here. A file it said to lack never
+    /// comes from it, so that one doesn't count.
+    #[must_use]
+    pub fn has_all(&self, link: LinkId) -> bool {
+        self.links.get(&link).is_some_and(|link| {
+            let stored = &link.theirs.stored;
+            let here = self.index.keys().filter(|key| stored.contains(key));
+            let mut missing = self.files.missing.keys();
+            here.count() as u64 >= stored.count() && missing.all(|file| link.lacks.contains(file))
+        })
+    }
+
     /// Whether the peer on `link` and this one, whose project is `project`, have nothing left to
     /// send each other: each entry one stored the other has stored too, holds aside or refused,
     /// and no file is on its way.

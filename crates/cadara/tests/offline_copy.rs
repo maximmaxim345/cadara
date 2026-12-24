@@ -183,6 +183,9 @@ fn work_waits_in_the_project_until_its_copy_is_written() {
         said(shell).contains("could not be saved as a copy")
     });
     assert_eq!(documents(&joining.shell), 2);
+    joining.until("the status", |shell, _, _| {
+        dumped(shell, "status \"Saved on this device, 1 change waiting\"") == 1
+    });
     allow(0o755);
     joining.until("the notice", |shell, _, _| {
         said(shell).contains("separate project Shop (offline copy)")

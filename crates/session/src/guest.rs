@@ -255,6 +255,12 @@ impl GuestSession {
         self.arrived
     }
 
+    /// Whether everything the host has is here while connected, but for files it lacks itself.
+    #[must_use]
+    pub fn has_all(&self) -> bool {
+        self.arrived && self.link.is_some_and(|link| self.peer.has_all(link))
+    }
+
     /// How much of what the host has is here.
     #[must_use]
     pub fn progress(&self) -> Option<Progress> {

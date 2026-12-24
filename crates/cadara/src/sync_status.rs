@@ -121,7 +121,7 @@ impl App {
             });
         };
         let waiting = waiting(guest, project);
-        let is_complete = is_in && waiting.as_ref().is_some_and(Vec::is_empty) && has_all(guest);
+        let is_complete = is_in && waiting.as_ref().is_some_and(Vec::is_empty) && guest.has_all();
         let waiting = waiting.unwrap_or_default();
         let on_its_way = (is_in && !is_complete)
             .then(|| last.and_then(|last| last.on_its_way).unwrap_or(looked));
@@ -228,11 +228,13 @@ impl App {
     }
 }
 
-/// The changes of the user the host has not stored, without what is theirs alone and what it
-/// refused. `None` when it never said what it has.
+/// The changes of the user the host has not stored, without what is theirs alone. One it refused
+/// waits until its copy is written ([`App::keep_offline_work`]). `None` when it never said what it
+/// has.
 fn waiting(guest: &GuestSession, project: &Project) -> Option<Vec<LogKey>> {
     let waited = guest.waited(project)?;
-    let keys: BTreeSet<LogKey> = waited.missing.into_iter().chain(waited.held).collect();
+    let keys = waited.missing.into_iter().chain(waited.held);
+    let keys: BTreeSet<LogKey> = keys.chain(waited.refused).collect();
     if keys.is_empty() {
         return Some(Vec::new());
     }
@@ -243,15 +245,6 @@ fn waiting(guest: &GuestSession, project: &Project) -> Option<Vec<LogKey>> {
         .collect();
     shared.sort_unstable();
     Some(shared)
-}
-
-/// Whether everything the host has is here.
-fn has_all(guest: &GuestSession) -> bool {
-    let progress = guest.progress();
-    progress.is_some_and(|progress| {
-        let ((entries, of_entries), (files, of_files)) = (progress.entries, progress.files);
-        guest.has_arrived() && entries >= of_entries && files >= of_files
-    })
 }
 
 /// Who a guest is connected to, or why it is not.
