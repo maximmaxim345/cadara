@@ -10,7 +10,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::{menu_item, DropLine, RailMark, RowState};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Reorder, Step};
 use modeling_module::persistent_user_data::UserChange;
-use modeling_module::session_data::{Rollback, SessionChange, StepDraft};
+use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::borrow::Cow;
