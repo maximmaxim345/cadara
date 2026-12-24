@@ -31,6 +31,12 @@ impl ServiceAddress {
         Ok(Self(url))
     }
 
+    /// One on this device or on its local network.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn here(at: std::net::SocketAddr) -> Self {
+        Self(Url::parse(&format!("ws://{at}")).expect("an address and a port make a URL"))
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         self.0.as_str()

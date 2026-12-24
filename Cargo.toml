@@ -112,6 +112,7 @@ rustls-native-certs = "0.8"
 async-trait = "0.1"
 bytes = "1.11"
 url = "2.5"
+mdns-sd = { version = "0.23.1", default-features = false, features = ["async"] }
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.18"
 libc = "0.2"

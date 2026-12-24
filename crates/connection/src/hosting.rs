@@ -125,7 +125,18 @@ impl Hosting {
 
     /// Waits for guests at the service at `address` too.
     pub fn listen(&mut self, via: Via, address: ServiceAddress) {
+        self.listen_at(via, address, None);
+    }
+
+    /// Waits for guests at the service of this device at `address`, which is announced as `place`
+    /// on the local network ([`Nearby`](crate::Nearby)).
+    pub fn listen_nearby(&mut self, via: Via, address: ServiceAddress, place: &str) {
+        self.listen_at(via, address, Some(place.to_owned()));
+    }
+
+    fn listen_at(&mut self, via: Via, address: ServiceAddress, place: Option<String>) {
         self.leave(via);
+        self.host.set_place(via, place);
         let line = Line {
             address,
             socket: None,

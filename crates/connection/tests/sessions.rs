@@ -123,10 +123,17 @@ fn a_service_that_is_not_there_is_told_and_tried_again() {
     });
     let way = Way::Code(table.code());
     let (network, bell) = network();
-    let mut guest = Visiting::new(network, address, None, way.clone(), person("Alex"));
-    let event = bell.wait("the guest", || guest.pump().pop());
+    let mut guest = Visiting::new(
+        network,
+        Some(address),
+        None,
+        None,
+        way.clone(),
+        person("Alex"),
+    );
+    let event = bell.wait("the guest", || guest.pump(now()).pop());
     assert_eq!(event, GuestEvent::Ended(NotJoined::NoService));
-    assert_eq!(guest.pump(), []);
+    assert_eq!(guest.pump(now()), []);
 
     // Now it runs, and the host finds it by itself.
     let service = Here::on(at);
@@ -174,7 +181,7 @@ fn nobody_gets_a_pass_the_host_can_not_store() {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(1) {
         table.said.extend(table.host.pump(now()));
-        assert_eq!(guest.pump(), []);
+        assert_eq!(guest.pump(now()), []);
         assert!(guest.connection().is_none() && table.host.connection(ALEX).is_none());
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -230,13 +237,13 @@ fn nobody_gets_a_pass_before_a_slow_write_is_done() {
     // One write fails, one ends without a word, and one works.
     for result in [Some(Err(std::io::Error::other("The disk is full."))), None] {
         let again = || {
-            assert_eq!(guest.pump(), []);
+            assert_eq!(guest.pump(now()), []);
             table.said.extend(table.host.pump(now()));
             (!writes.lock().unwrap().is_empty()).then_some(())
         };
         table.bell.wait("the next write", again);
         for _ in 0..30 {
-            assert_eq!(guest.pump(), []);
+            assert_eq!(guest.pump(now()), []);
             assert!(table.host.pump(now()).is_empty());
             assert!(table.host.connection(ALEX).is_none());
             std::thread::sleep(Duration::from_millis(10));
@@ -337,7 +344,7 @@ fn what_arrived_before_the_end_is_read_first() {
     connection.send(Channel::Reliable, vec![3]).unwrap();
     table.host.change(Host::end);
     std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(guest.pump(), []);
+    assert_eq!(guest.pump(now()), []);
     let message = guest.connection().unwrap().receive().unwrap();
     assert_eq!(message, Some((Channel::Reliable, vec![3])));
     assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));

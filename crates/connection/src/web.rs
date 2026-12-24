@@ -58,6 +58,21 @@ fn window() -> Window {
     web_sys::window().expect("`Network::new` found it")
 }
 
+/// A browser can't look around on the local network, so there is none.
+pub struct Search(std::convert::Infallible);
+
+impl Search {
+    pub(crate) const fn found(&mut self) -> Option<Found> {
+        match self.0 {}
+    }
+}
+
+/// What a [`Search`] finds natively.
+pub struct Found {
+    pub name: String,
+    pub addresses: Vec<ServiceAddress>,
+}
+
 /// Wakes the app in a task of its own, since it may be in the middle of a pump.
 fn ring(wake: &Wake) {
     let wake = Wake::clone(wake);
@@ -131,6 +146,11 @@ struct ServiceState {
 }
 
 impl Socket {
+    /// Only a host on the local network has several, which a browser doesn't look for.
+    pub(crate) fn nearby(network: &Network, addresses: &[ServiceAddress]) -> Self {
+        Self::new(network, &addresses[0])
+    }
+
     #[must_use]
     pub fn new(network: &Network, address: &ServiceAddress) -> Self {
         let line = Rc::new(ServiceLine {

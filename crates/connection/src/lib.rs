@@ -4,6 +4,7 @@
 //!   pumps them, such as once per frame and whenever they wake it, and never waits for a network.
 //! - [`Connection`] is one direct connection to another device over `WebRTC`, encrypted from one to
 //!   the other. It is the [`sync::Transport`] of a peer, and has a channel of its own for `joining`.
+//! - [`Nearby`] makes a host known on its local network, and [`Search`] finds such hosts.
 //! - [`Socket`] is a connection to a signaling service.
 //! - [`Network`] is what both run on: a thread of its own, on the web the page itself.
 //!
@@ -17,6 +18,8 @@ mod hosting;
 mod limits;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(not(target_arch = "wasm32"))]
+mod nearby;
 mod settings;
 mod visiting;
 #[cfg(target_arch = "wasm32")]
@@ -25,10 +28,12 @@ mod web;
 pub use hosting::{HostEvent, Hosting, ServiceState, Store, Stored};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{Connection, Network, Socket};
+#[cfg(not(target_arch = "wasm32"))]
+pub use nearby::{Found, Nearby, NotNearby, Search};
 pub use settings::{BadAddress, Ice, Relay, ServiceAddress};
 pub use visiting::{GuestEvent, NotJoined, Visiting};
 #[cfg(target_arch = "wasm32")]
-pub use web::{Connection, Network, Socket};
+pub use web::{Connection, Found, Network, Search, Socket};
 
 /// Called when there is something to pump, natively from another thread.
 pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;

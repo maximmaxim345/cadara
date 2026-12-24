@@ -140,7 +140,7 @@ fn a_server_that_is_no_service_of_this_version_is_told() {
         table.host.listen(NET, address.clone());
         let way = Way::Code(table.code());
         let network = table.network.clone();
-        let mut guest = Visiting::new(network, address, None, way, person("Alex"));
+        let mut guest = Visiting::new(network, Some(address), None, None, way, person("Alex"));
         assert_eq!(table.guest_says(&mut guest), GuestEvent::Ended(why));
         let told = |event: &HostEvent| match event {
             HostEvent::Service { state, .. } => Some(*state),

@@ -99,7 +99,7 @@ async fn guest_says(bell: &Bell, host: &mut Hosting, guest: &mut Visiting) -> Gu
                 host.admit(caller, ALEX).unwrap();
             }
         }
-        let mut events = guest.pump();
+        let mut events = guest.pump(now());
         assert!(events.len() < 2, "{events:?}");
         events.pop()
     };
@@ -158,7 +158,8 @@ async fn a_page_visits_a_page_comes_back_and_hears_of_the_end() {
     let (network, bell) = network();
     let mut host = host(&network, &bell).await;
     let code = host.host().code().unwrap().clone();
-    let visit = |way: Way| Visiting::new(network.clone(), service(), None, way, person());
+    let visit =
+        |way: Way| Visiting::new(network.clone(), Some(service()), None, None, way, person());
 
     // The host may not have its room yet.
     let absent = GuestEvent::Ended(NotJoined::Refused(Refusal::Absent));
@@ -285,10 +286,17 @@ async fn a_relay_connects_who_knows_its_password() {
 /// A page that was let in by the desktop app beside this browser.
 async fn at_the_desktop(network: &connection::Network, bell: &Bell) -> Visiting {
     let code = Code::parse(told(option_env!("CADARA_TEST_CODE"))).unwrap();
-    let mut guest = Visiting::new(network.clone(), service(), None, Way::Code(code), person());
+    let mut guest = Visiting::new(
+        network.clone(),
+        Some(service()),
+        None,
+        None,
+        Way::Code(code),
+        person(),
+    );
     let mut events = Vec::new();
     let both = || {
-        events.extend(guest.pump());
+        events.extend(guest.pump(now()));
         (events.len() == 2).then_some(())
     };
     bell.wait("the pass", both).await;
@@ -338,8 +346,8 @@ async fn a_service_that_does_not_answer_is_told() {
     for address in [nobody, at(option_env!("CADARA_TEST_SILENT"))] {
         let code = Host::new(name("Robin"), now()).code().unwrap().clone();
         let way = Way::Code(code);
-        let mut guest = Visiting::new(network.clone(), address, None, way, person());
-        let event = bell.wait("the guest", || guest.pump().pop()).await;
+        let mut guest = Visiting::new(network.clone(), Some(address), None, None, way, person());
+        let event = bell.wait("the guest", || guest.pump(now()).pop()).await;
         assert_eq!(event, GuestEvent::Ended(NotJoined::NoService));
     }
 }

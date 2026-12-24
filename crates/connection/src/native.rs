@@ -1,11 +1,12 @@
 //! Sockets and connections of the desktop app, on a thread of their own.
 
 use crate::limits::{
-    ANSWERING, CONNECTING, GATHERING, LAST_WORDS, LOST, MOST_UNSENT, PATIENCE, SILENT_FOR,
+    ANSWERING, CONNECTING, GATHERING, LAST_WORDS, LOST, MOST_UNSENT, PATIENCE, PATIENCE_NEARBY,
+    SILENT_FOR,
 };
 use crate::{ConnectionEvent, Ice, ServiceAddress, Wake};
 use bytes::BytesMut;
-use futures_util::future::{join3, select, Either};
+use futures_util::future::{join3, select, select_ok, Either};
 use futures_util::{SinkExt, StreamExt};
 use joining::{Control, Description};
 use rtc::ice::mdns::MulticastDnsMode;
@@ -105,7 +106,17 @@ impl Network {
         (self.0.wake)();
     }
 
-    fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) {
+    /// Whether it was made with [`Network::within_this_device`].
+    pub(crate) fn is_within_this_device(&self) -> bool {
+        self.0.from.iter().any(IpAddr::is_loopback)
+    }
+
+    /// What has the app pump again.
+    pub(crate) fn waker(&self) -> Wake {
+        Arc::clone(&self.0.wake)
+    }
+
+    pub(crate) fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) {
         let busy = self.0.busy.upgrade();
         self.0.handle.spawn(async move {
             work.await;
@@ -138,9 +149,19 @@ pub struct Socket {
 impl Socket {
     #[must_use]
     pub fn new(network: &Network, address: &ServiceAddress) -> Self {
+        Self::to(network, std::slice::from_ref(address), PATIENCE)
+    }
+
+    /// Connects to the first of the `addresses` of a host on the local network that answers.
+    pub(crate) fn nearby(network: &Network, addresses: &[ServiceAddress]) -> Self {
+        Self::to(network, addresses, PATIENCE_NEARBY)
+    }
+
+    fn to(network: &Network, addresses: &[ServiceAddress], patience: Duration) -> Self {
+        let addresses = addresses.to_vec();
         let (to_app, incoming) = mpsc::channel(WAITING);
         let (outgoing, from_app) = mpsc::unbounded_channel();
-        let (address, wake) = (address.clone(), Arc::clone(&network.0.wake));
+        let wake = network.waker();
         // Reading the certificates takes a moment, so the thread does it.
         let weak = Arc::downgrade(&network.0);
         network.spawn(async move {
@@ -148,7 +169,7 @@ impl Socket {
                 return;
             };
             let roots = Network(running).trusted();
-            socket(&address, roots, to_app, from_app, &wake).await;
+            socket(&addresses, patience, roots, to_app, from_app, &wake).await;
             wake();
         });
         Self {
@@ -185,7 +206,8 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 }
 
 async fn socket(
-    address: &ServiceAddress,
+    addresses: &[ServiceAddress],
+    patience: Duration,
     roots: Arc<RootCertStore>,
     to_app: mpsc::Sender<FromService>,
     mut from_app: mpsc::UnboundedReceiver<ToService>,
@@ -199,13 +221,21 @@ async fn socket(
     let limits = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE))
         .max_frame_size(Some(MAX_MESSAGE));
-    let tls = Some(Connector::Rustls(Arc::new(tls)));
-    let connect = connect_async_tls_with_config(address.as_str(), Some(limits), true, tls);
+    let tls = Connector::Rustls(Arc::new(tls));
+    let connect = select_ok(addresses.iter().map(|address| {
+        let (tls, limits) = (Some(tls.clone()), Some(limits));
+        Box::pin(connect_async_tls_with_config(
+            address.as_str(),
+            limits,
+            true,
+            tls,
+        ))
+    }));
     let connected = tokio::select! {
-        connected = timeout(PATIENCE, connect) => connected,
+        connected = timeout(patience, connect) => connected,
         () = to_app.closed() => return,
     };
-    let Ok(Ok((mut stream, _))) = connected else {
+    let Ok(Ok(((mut stream, _), _))) = connected else {
         // Its error may name the address.
         log::info!("The signaling service can't be reached.");
         return;
@@ -221,7 +251,7 @@ async fn socket(
         }
     };
     let hello = tokio::select! {
-        hello = timeout(PATIENCE, hello) => hello.ok().flatten(),
+        hello = timeout(patience, hello) => hello.ok().flatten(),
         () = to_app.closed() => return,
     };
     let Some(hello @ FromService::Hello { .. }) = hello else {

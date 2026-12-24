@@ -83,7 +83,7 @@ mod native {
         let visit = |code: Code| {
             let (network, me) = (network.clone(), person("Desktop"));
             let way = Way::Code(code.clone());
-            let visit = Visiting::new(network, address.clone(), None, way, me);
+            let visit = Visiting::new(network, Some(address.clone()), None, None, way, me);
             (code, visit)
         };
         loop {
@@ -106,7 +106,7 @@ mod native {
             }
             for (code, guest) in &mut visits {
                 let absent = GuestEvent::Ended(NotJoined::Refused(Refusal::Absent));
-                if guest.pump().contains(&absent) {
+                if guest.pump(now()).contains(&absent) {
                     // The page may not have its room yet.
                     *guest = visit(code.clone()).1;
                 }

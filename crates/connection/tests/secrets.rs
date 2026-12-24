@@ -35,7 +35,7 @@ fn guest_says(bell: &Bell, host: &mut Hosting, guest: &mut Visiting) -> GuestEve
                 host.admit(caller, Uuid::from_u128(1)).unwrap();
             }
         }
-        let event = guest.pump().into_iter().next()?;
+        let event = guest.pump(1).into_iter().next()?;
         log::error!("{event:?}");
         Some(event)
     })
@@ -59,7 +59,7 @@ fn no_secret_reaches_the_log() {
     let mut visit = |way: Way| {
         let relay = Some(relay.clone());
         let (network, at) = (network.clone(), service.address());
-        let mut guest = Visiting::new(network, at, relay, way, person("Alex"));
+        let mut guest = Visiting::new(network, Some(at), None, relay, way, person("Alex"));
         // The host may not have its room yet.
         let mut last = guest_says(&bell, &mut host, &mut guest);
         if matches!(last, GuestEvent::Waiting { .. }) {

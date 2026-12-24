@@ -4,6 +4,9 @@ use std::time::Duration;
 
 /// How long connecting to a service may take.
 pub const PATIENCE: Duration = Duration::from_secs(10);
+/// The same for a host on the local network.
+#[cfg(not(target_arch = "wasm32"))]
+pub const PATIENCE_NEARBY: Duration = Duration::from_secs(3);
 /// How long a service may say nothing.
 pub const SILENT_FOR: Duration = Duration::from_secs(75);
 /// How long to look for addresses of this device. The rest are left out.

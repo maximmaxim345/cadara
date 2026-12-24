@@ -70,7 +70,8 @@ impl Table {
     pub fn visit(&self, service: &Here, way: Way, who: &str) -> Visiting {
         Visiting::new(
             self.network.clone(),
-            service.address(),
+            Some(service.address()),
+            None,
             None,
             way,
             person(who),
@@ -91,7 +92,7 @@ impl Table {
     pub fn guest_says(&mut self, guest: &mut Visiting) -> GuestEvent {
         self.bell.wait("the guest", || {
             self.said.extend(self.host.pump(now()));
-            let mut events = guest.pump();
+            let mut events = guest.pump(now());
             assert!(events.len() < 2, "{events:?}");
             events.pop()
         })
