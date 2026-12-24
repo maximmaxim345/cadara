@@ -1,7 +1,7 @@
 use super::{body_is_empty, kernel_point, touches, united, WalkState};
 use crate::body::BodyId;
 use crate::operation::pattern::{Pattern, PatternSource};
-use crate::step_error::{PatternError, StepNote, StepWarning};
+use crate::step_error::{PatternError, StepNote, StepWarning, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
@@ -182,6 +182,9 @@ impl WalkState<'_> {
     }
 
     /// What the source features at `indices` of the snapshots added and removed, `None` after a failure.
+    ///
+    /// A feature that failed changed nothing: the failure names it, and with others that did
+    /// change something a warning does.
     fn feature_deltas(&mut self, step: Uuid, indices: &[usize]) -> Option<PatternDeltas> {
         let first = *indices.iter().min().expect("a pattern has a source");
         let last = *indices.iter().max().expect("a pattern has a source");
@@ -219,9 +222,34 @@ impl WalkState<'_> {
             };
             delta
         };
+        let failed = indices
+            .iter()
+            .map(|&i| self.snapshots[i].0)
+            .find(|source| self.errors.iter().any(|e| e.step == *source));
+        let name = |id: Uuid| self.step_names.get(&id).cloned().unwrap_or_default();
+        let named = failed.map(|feature| (name(feature), name(step)));
         if body_is_empty(&delta_add) && body_is_empty(&delta_sub) {
-            self.fail(step, PatternError::NoMaterial);
+            match named {
+                Some((feature, name)) => {
+                    self.fail(
+                        step,
+                        WalkError::FeatureFailed {
+                            feature,
+                            step: name,
+                        },
+                    );
+                }
+                None => self.fail(step, PatternError::NoMaterial),
+            }
             return None;
+        }
+        if let Some((feature, name)) = named {
+            self.warnings.push(StepWarning {
+                step,
+                message: format!("{feature} failed, so {name} copies only the other features."),
+                accept: None,
+                pick_again: None,
+            });
         }
         Some(PatternDeltas {
             sub_mass: delta_sub.volume(),

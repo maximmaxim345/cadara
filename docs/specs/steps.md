@@ -402,6 +402,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   features again.", both with Pick again on Features. The walk only sees
   the part, which no longer holds a deleted step, so the deleted message
   can't name it.
+- A Pattern whose picked feature failed names it: "Hole 1 failed, so
+  Pattern 1 can't build." without Pick again, since the feature is what
+  needs the repair. When another picked feature still gives something to
+  copy, it copies that and warns "Hole 1 failed, so Pattern 1 copies only
+  the other features.".
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
 - A Pattern copy that lands on its original adds nothing and shows an info

@@ -394,6 +394,9 @@ pub struct Inbox {
     pub held_edges: Vec<TopoName>,
     /// The picked edges of the open Fillet or Chamfer while its field is idle, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
+    /// The bodies the idle Target or Tools field of an open Combine holds while the other one
+    /// picks, drawn picked, set by the application.
+    pub held_bodies: Vec<modeling_module::body::BodyId>,
     /// Lines from those edges to the hole center, set by the application.
     pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of

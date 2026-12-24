@@ -24,7 +24,8 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 4. Tools takes one or more bodies the same way. A pick on a tool removes
    it again. A pick on the Target while Tools picks does nothing, and a
    body picked as the Target while it is a tool leaves Tools. Picked
-   bodies highlight whole, like Pattern's Bodies.
+   bodies highlight whole, like Pattern's Bodies, those of both fields
+   while either one picks.
 5. The selection seeds the fields like every tool: with bodies selected
    (Parts rows, or faces of different bodies) the first becomes the
    Target and the rest the Tools. One selected body fills the Target and

@@ -81,6 +81,9 @@ pub enum WalkError {
         /// The error the step would show if the sketch were missing, naming the field it fills.
         missing: ProfileError,
     },
+    /// Every feature a pattern copies failed or changed nothing, so it has nothing to copy.
+    #[error("{feature} failed, so {step} can't build.")]
+    FeatureFailed { feature: String, step: String },
 }
 
 impl WalkError {
