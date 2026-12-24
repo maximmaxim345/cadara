@@ -371,6 +371,37 @@ fn flanges_on_all_sides_make_a_tray_with_the_gap_at_its_corners() {
 }
 
 #[test]
+fn a_tiny_bend_far_from_the_origin_is_round() {
+    for (bend_radius, far) in [(0.1, 1000.0), (0.5, 2000.0)] {
+        for turned in [0.3, 0.6435, 1.1, 2.0_f64] {
+            let (sin, cos) = turned.sin_cos();
+            let at = |(x, y): (f64, f64)| (x * cos - y * sin + far, x * sin + y * cos - far);
+            let pd = sheet(&[(0.0, 0.0), (60.0, 0.0), (60.0, 40.0), (0.0, 40.0)].map(at));
+            let (x, y) = at((30.0, 0.0));
+            for up in [0.0, 2.0] {
+                let flange = Flange {
+                    bend_radius,
+                    ..flange(90.0)
+                };
+                let built = with_flange(pd.clone(), FLANGE, &[[x, y, up]], flange).build();
+                sound(&built);
+                let radii = built
+                    .shape
+                    .faces()
+                    .filter_map(|face| face.cylinder_radius());
+                let mut radii: Vec<f64> = radii.collect();
+                radii.sort_by(f64::total_cmp);
+                let [inside, outside] = radii.as_slice() else {
+                    panic!("{radii:?} at {far}, turned by {turned}");
+                };
+                assert_close(*inside, bend_radius);
+                assert_close(*outside, bend_radius + 2.0);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_flange_continues_on_another_one() {
     let bent = with_flange(plate(), FLANGE, &[TOP[0]], flange(90.0));
     let own = 100.0 * section(&flange(90.0));
