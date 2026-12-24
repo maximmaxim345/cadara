@@ -69,6 +69,15 @@ impl SessionMessage {
     }
 }
 
+/// A branch made for a guest, who may write there once a crash can't take the branch any more.
+struct OwnBranch {
+    path: PathBuf,
+    who: ParticipantId,
+    branch: BranchId,
+    /// The length of the log that holds the branch.
+    log_len: usize,
+}
+
 /// The sessions of this device.
 #[derive(Default)]
 pub struct Sessions {
@@ -82,6 +91,7 @@ pub struct Sessions {
     joining: Option<GuestSession>,
     /// The project of a session just joined, which shows once all of it arrived.
     arriving: Option<PathBuf>,
+    own_branches: Vec<OwnBranch>,
     /// Projects whose session another window had, hosted here once what it stored is read.
     returning: BTreeSet<PathBuf>,
 }
@@ -138,6 +148,7 @@ impl Sessions {
         self.hosts.remove(path);
         self.guests.remove(path);
         self.returning.remove(path);
+        self.own_branches.retain(|own| own.path != path);
         self.arriving.take_if(|arriving| arriving == path);
     }
 
@@ -150,6 +161,11 @@ impl Sessions {
         if let Some(mut guest) = self.guests.remove(from) {
             guest.move_to(to.to_path_buf());
             self.guests.insert(to.to_path_buf(), guest);
+        }
+        for own in &mut self.own_branches {
+            if own.path == from {
+                own.path = to.to_path_buf();
+            }
         }
         if self.returning.remove(from) {
             self.returning.insert(to.to_path_buf());
@@ -507,6 +523,7 @@ impl App {
                 self.host_again(&path);
             }
         }
+        self.grant_own_branches();
         let hosts: Vec<_> = self.sessions.hosts.keys().cloned().collect();
         for path in hosts {
             self.pump_host(&path);
@@ -737,20 +754,63 @@ impl App {
         let Some(person) = people.into_iter().find(|person| person.id == who) else {
             return Ok(());
         };
+        let own = &mut self.sessions.own_branches;
         let access = match role {
             Role::ViewOnly => Access::View,
             Role::SharedBranches => Access::Edit,
-            Role::OwnBranch if matches!(person.access, Access::OwnBranch(_)) => return Ok(()),
-            Role::OwnBranch => Access::OwnBranch(self.branch_for(path, &person.name)?),
+            Role::OwnBranch => {
+                let is_made = own.iter().any(|own| own.path == path && own.who == who);
+                let has = match person.access {
+                    Access::OwnBranch(branch) => self.has_branch(path, branch),
+                    _ => false,
+                };
+                if !is_made && !has {
+                    let made = self.branch_for(path, who, &person.name)?;
+                    self.sessions.own_branches.push(made);
+                    // It tells of an error itself, and tries again.
+                    let _ = self.flush_autosave();
+                    self.grant_own_branches();
+                }
+                return Ok(());
+            }
         };
+        own.retain(|own| own.path != path || own.who != who);
         if let Some(host) = self.sessions.hosts.get_mut(path) {
             host.set_access(who, access);
         }
         Ok(())
     }
 
-    /// Makes a branch called `name` from the open one of the project at `path`, which stays open.
-    fn branch_for(&mut self, path: &Path, name: &str) -> Result<BranchId, String> {
+    fn has_branch(&self, path: &Path, branch: BranchId) -> bool {
+        let project = self.project_of(path).map(|(project, _)| project);
+        let branches = project.and_then(|project| project.branches(&self.reg).ok());
+        branches.is_some_and(|branches| branches.iter().any(|one| one.id == branch))
+    }
+
+    /// Lets guests write on the branches made for them, once those are stored. A guest else had
+    /// the right to a branch a crash took.
+    fn grant_own_branches(&mut self) {
+        for own in std::mem::take(&mut self.sessions.own_branches) {
+            match self.lend(&own.path, |local| local.stored >= own.log_len) {
+                Some(true) => {
+                    if let Some(host) = self.sessions.hosts.get_mut(&own.path) {
+                        host.set_access(own.who, Access::OwnBranch(own.branch));
+                    }
+                }
+                Some(false) => self.sessions.own_branches.push(own),
+                None => {}
+            }
+        }
+    }
+
+    /// Makes a branch for `who`, called `name`, from the open one of the project at `path`, which
+    /// stays open.
+    fn branch_for(
+        &mut self,
+        path: &Path,
+        who: ParticipantId,
+        name: &str,
+    ) -> Result<OwnBranch, String> {
         let (project, view, _) = parts(
             &mut self.project,
             &mut self.project_view,
@@ -765,7 +825,13 @@ impl App {
         project.open_branch(open);
         let changed = project.create_view(&self.reg).map_err(|e| e.to_string())?;
         *view = std::sync::Arc::new(changed);
-        made.map(|()| branch).map_err(|e| e.to_string())
+        made.map_err(|e| e.to_string())?;
+        Ok(OwnBranch {
+            path: path.to_path_buf(),
+            who,
+            branch,
+            log_len: project.log_len(),
+        })
     }
 
     /// Reads, replays and stores all that guests sent, so that they hear it is stored before the

@@ -298,6 +298,29 @@ fn a_copy_of_the_folder_does_not_take_the_session_over() {
 }
 
 #[test]
+fn a_guest_gets_a_branch_of_their_own_only_once_it_is_stored() {
+    let mut both = Hosted::joined("shell-branch-stored", "view");
+    let folder = both.shell.projects_dir().join("Workshop");
+    let away = both.shell.projects_dir().join(".away");
+    both.shell.msg("save");
+    // Nothing can be written there now.
+    std::fs::rename(&folder, &away).unwrap();
+    both.shell.msg("access:0:own");
+    for _ in 0..20 {
+        both.shell.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(dumped(&both.shell, "access=view"), 1);
+    // A second press makes no second branch.
+    both.shell.msg("access:0:own");
+    std::fs::rename(&away, &folder).unwrap();
+    both.until("the access", |shell, _, _| dumped(shell, "access=own") == 1);
+    let branches = both.shell.branches();
+    let alex = branches.iter().filter(|name| name.contains("Alex"));
+    assert_eq!(alex.count(), 1, "{branches:?}");
+}
+
+#[test]
 fn a_guest_with_a_branch_of_their_own_gets_one_with_their_name() {
     let mut both = Hosted::joined("shell-own-branch", "own");
     both.until("the branch", |_, alex, _| {
