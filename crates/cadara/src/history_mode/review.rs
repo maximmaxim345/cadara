@@ -3,7 +3,7 @@
 //! The open branch before the merge, the source and the result show as read only copies in the
 //! place of the selected point, and the dialog lists what there is to look at. What replays the
 //! project runs in a [`Worker`], which has the session meanwhile, so the dialog draws what was
-//! [`Listed`] last. Nothing is written before `Merge`.
+//! [`Listed`] last with the choices pressed since filled in. Nothing is written before `Merge`.
 
 #[cfg(debug_driver)]
 mod debug;
@@ -16,13 +16,13 @@ use super::HistoryMode;
 use crate::tabs::Tab;
 use crate::App;
 use iced::time::Instant;
-use merge_review::{Progress, Session};
+use merge_review::{About, Field, Progress, Session};
 use model_cache::ModelCache;
-use project::{AcceptMergeError, BranchId, DataId, ProjectView, UserStateAt};
+use project::{AcceptMergeError, BranchId, DataId, ProjectView, ReviewItem, UserStateAt};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
-use work::{Listed, Outcome, Step, Worked, Worker};
+use work::{Choice, Listed, Outcome, Step, Worked, Worker};
 use workspace_kit::kinds::WorkspaceState;
 
 /// Names the dialog of the review.
@@ -35,6 +35,8 @@ pub enum ReviewMessage {
     Open(BranchId),
     Show(State),
     Select(Place),
+    /// Presses an input of an item, which takes the choice back where it is the chosen one.
+    Choose(Box<(ReviewItem, Value)>),
     Merge,
     Cancel,
     /// Works the merge out again after it failed.
@@ -78,6 +80,10 @@ pub struct MergeReview {
     session: Option<Box<Session>>,
     /// `None` until the merge is worked out.
     listed: Option<Listed>,
+    /// The choices not in the result yet, in the order they were pressed.
+    choices: VecDeque<Choice>,
+    /// The worker has the first of them.
+    choosing: bool,
     /// The worker works the merge out again.
     refreshing: bool,
     /// The project changed, so the open branch may have.
@@ -87,10 +93,11 @@ pub struct MergeReview {
     /// The open branch changed, which the review says once it is worked out again.
     moved: bool,
     failed: bool,
-    /// `Merge` was pressed.
+    /// `Merge` was pressed and waits for the choices before it.
     merging: bool,
     working_since: Instant,
-    /// What changed without a press, as the open branch did.
+    refused: Option<(ReviewItem, String)>,
+    /// What changed without a press: the open branch, and the choices given back.
     notes: Vec<String>,
     progress: Option<Progress>,
     /// The check of the models goes on without waiting for a build.
@@ -119,16 +126,20 @@ pub struct MergeReview {
     frames: bool,
     /// Height of the dialog.
     height: f32,
+    /// The label of `Merge`.
+    action: String,
 }
 
 impl MergeReview {
     fn new(from: BranchId, names: [String; 2], data: DataId, document: String) -> Self {
-        Self {
+        let mut review = Self {
             from,
             names,
             worker: Worker::default(),
             session: None,
             listed: None,
+            choices: VecDeque::new(),
+            choosing: false,
             refreshing: false,
             changed: false,
             renamed: false,
@@ -136,6 +147,7 @@ impl MergeReview {
             failed: false,
             merging: false,
             working_since: Instant::now(),
+            refused: None,
             notes: Vec::new(),
             progress: None,
             checks_on: false,
@@ -152,7 +164,58 @@ impl MergeReview {
             left: HashMap::new(),
             frames: false,
             height: 0.0,
-        }
+            action: String::new(),
+        };
+        review.name_action();
+        review
+    }
+
+    fn fields(&self) -> impl Iterator<Item = (&merge_review::Item, &Field)> {
+        let review = self.listed.iter().map(|listed| &listed.review);
+        review
+            .flat_map(merge_review::Review::items)
+            .filter_map(|item| match &item.about {
+                About::Field(field) => Some((item, &**field)),
+                _ => None,
+            })
+    }
+
+    /// The value chosen for `field`, with the presses the result does not show yet.
+    fn chosen<'a>(&'a self, field: &'a Field) -> Option<&'a Value> {
+        let pressed = self.choices.iter().rev();
+        let mut pressed = pressed.filter(|(item, _)| item.is_same_as(&field.item));
+        pressed
+            .next()
+            .map_or(field.chosen.as_ref(), |(_, value)| value.as_ref())
+    }
+
+    /// How many items wait for a choice.
+    fn left(&self) -> usize {
+        let fields = self.fields();
+        fields
+            .filter(|(_, field)| self.chosen(field).is_none())
+            .count()
+    }
+
+    fn has_choices(&self) -> bool {
+        self.fields().any(|(_, field)| self.chosen(field).is_some())
+    }
+
+    fn name_action(&mut self) {
+        self.action = match self.left() {
+            0 => "Merge".into(),
+            left => format!("Merge, {left} left open"),
+        };
+    }
+
+    /// The field of `item` with its object, like "Depth of Extrude 1".
+    fn field_name(&self, item: &ReviewItem) -> Option<String> {
+        let mut fields = self.fields();
+        let (listed, field) = fields.find(|(_, field)| field.item.is_same_as(item))?;
+        Some(listed.name.as_ref().map_or_else(
+            || field.label.clone(),
+            |name| format!("{} of {name}", field.label),
+        ))
     }
 
     /// Whether `Merge` takes a press.
@@ -266,17 +329,73 @@ impl MergeReview {
 
     /// Takes up what the worker worked out. Gives back whether the view shows another state now.
     fn take(&mut self, worked: Worked) -> bool {
-        let Worked { session, listed } = worked;
+        let Worked {
+            session,
+            listed,
+            dropped,
+            refused,
+        } = worked;
         let first = self.listed.is_none();
         let refreshed = std::mem::take(&mut self.refreshing);
+        let mut chosen = std::mem::take(&mut self.choosing);
+        if chosen {
+            self.choices.pop_front();
+        }
         if std::mem::take(&mut self.moved) {
             let [into, _] = &self.names;
             self.notes = vec![format!("{into} changed, review the result again.")];
         }
+        let given_back = self.list(listed, &dropped);
+        chosen &= refused.is_none();
+        self.merging &= refused.is_none() && !given_back;
+        self.refused = refused.or_else(|| self.refused.take());
         self.session = Some(Box::new(session));
-        self.listed = Some(listed);
         self.checks_on = true;
-        first || refreshed
+        first || refreshed || (chosen && self.state == State::Result)
+    }
+
+    /// Lists `listed` and notes each choice given back: those of `dropped` and those pressed since
+    /// for an item it lacks. Gives back whether there are any.
+    fn list(&mut self, listed: Listed, dropped: &[ReviewItem]) -> bool {
+        let mut given_back: Vec<_> = dropped.iter().map(|item| self.field_name(item)).collect();
+        let waiting = std::mem::take(&mut self.choices).into_iter();
+        let waiting: Vec<_> = waiting
+            .map(|choice| (self.field_name(&choice.0), choice))
+            .collect();
+        self.listed = Some(listed);
+        for (name, choice) in waiting {
+            if self.field_name(&choice.0).is_some() {
+                self.choices.push_back(choice);
+            } else if choice.1.is_some() {
+                given_back.push(name);
+            }
+        }
+        for name in given_back.iter().flatten() {
+            let note = format!("The choice for {name} was given back.");
+            if !self.notes.contains(&note) {
+                self.notes.push(note);
+            }
+        }
+        !given_back.is_empty()
+    }
+
+    /// Presses `value` for `item`, or takes the choice back where it is the chosen one.
+    fn press(&mut self, item: ReviewItem, value: Value) {
+        let mut fields = self.fields();
+        let Some((_, field)) = fields.find(|(_, field)| field.item.is_same_as(&item)) else {
+            return;
+        };
+        let value = (self.chosen(field) != Some(&value)).then_some(value);
+        drop(fields);
+        // The worker already has the first one.
+        let kept = self
+            .choices
+            .drain(usize::from(self.choosing).min(self.choices.len())..);
+        let mut waiting: Vec<Choice> = kept.filter(|(i, _)| !i.is_same_as(&item)).collect();
+        waiting.push((item, value));
+        self.choices.extend(waiting);
+        self.refused = None;
+        self.notes.clear();
     }
 }
 
@@ -338,6 +457,11 @@ impl App {
                     self.show_state(index, state);
                 }
             }
+            ReviewMessage::Choose(choice) => {
+                let (item, value) = *choice;
+                review.press(item, value);
+                review.name_action();
+            }
             ReviewMessage::Merge => review.merging = review.can_merge(),
             ReviewMessage::Cancel => self.close_review(index),
             ReviewMessage::Measured(height) => review.height = height,
@@ -349,13 +473,18 @@ impl App {
         }
     }
 
-    /// Esc closes a review, `false` while none shows.
+    /// Esc closes a review without choices, and says how to discard them where there are some.
+    /// `false` while no review shows.
     pub(crate) fn escape_review(&mut self) -> bool {
-        let shown = self.shown_history().and_then(HistoryMode::review).is_some();
-        if let Some(index) = self.active_doc.filter(|_| shown) {
+        let Some(review) = self.shown_history().and_then(HistoryMode::review) else {
+            return false;
+        };
+        if review.has_choices() {
+            self.show_notice("Press Cancel to discard the choices.".into());
+        } else if let Some(index) = self.active_doc {
             self.close_review(index);
         }
-        shown
+        true
     }
 
     /// Opens the review of the merge of `from` into the open branch in the tab at `index`. The
@@ -444,6 +573,9 @@ impl App {
         }
         self.check_models(index);
         self.select_reviewed(index);
+        if let Some(review) = review_in(&mut self.tabs, index) {
+            review.name_action();
+        }
         true
     }
 
@@ -471,6 +603,13 @@ impl App {
                 return true;
             }
         }
+        if let Some(choice) = review.choices.front().cloned() {
+            review.choosing = true;
+            review.working_since = Instant::now();
+            let step = Step::Choose(session, Box::new(choice));
+            review.worker.start(step, &self.reg);
+            return true;
+        }
         if !std::mem::take(&mut review.merging) {
             review.session = Some(session);
             return true;
@@ -478,7 +617,13 @@ impl App {
         match session.accept(&mut self.project, &self.reg) {
             Ok(_) => {
                 let [into, from] = &review.names;
-                let merged = format!("Merged {from} into {into}. Undo it on the Projects page.");
+                let left = match review.left() {
+                    0 => String::new(),
+                    1 => " 1 item left to review.".into(),
+                    left => format!(" {left} items left to review."),
+                };
+                let merged =
+                    format!("Merged {from} into {into}.{left} Undo it on the Projects page.");
                 if let Some(history) = self.tabs[index].history.as_deref_mut() {
                     history.review = None;
                 }

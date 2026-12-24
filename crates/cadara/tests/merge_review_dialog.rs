@@ -1,5 +1,5 @@
 //! History reviews a merge before it writes it (`docs/specs/branches.md` sections 5 and 6): the
-//! states it shows, the items it lists, and what happens to an open review when the
+//! states it shows, the items it lists, choices, and what happens to an open review when the
 //! project changes under it.
 //!
 //! The shell sets the projects folder process wide, so each test holds [`serial`] while it runs.
@@ -107,25 +107,66 @@ fn a_review_takes_the_place_of_the_timeline_and_writes_nothing() {
     assert!(has(&dump, "Tall brings 1 change to Bracket."), "{dump:?}");
     assert!(has(&dump, "tag \"Result preview\""), "{dump:?}");
     assert!(has(&dump, "item 1: Bracket · Datum 1"), "{dump:?}");
-    let changed = "Both branches changed this. The result uses 20 mm.";
-    for text in ["Main", "Tall", "Result", changed, "Merge"] {
+    assert!(has(&dump, "[20 mm | 30 mm]"), "{dump:?}");
+    for text in [
+        "Main",
+        "Tall",
+        "Result",
+        "20 mm",
+        "30 mm",
+        "Merge, 1 left open",
+    ] {
         assert!(shell.shows_text(text), "{text}");
     }
 
     shell.key("Enter");
     assert!(!review(&shell).is_empty(), "Enter never merges");
     shell.key("Escape");
-    assert!(review(&shell).is_empty(), "Esc closes it");
+    assert!(review(&shell).is_empty(), "Esc closes it without a choice");
     let dump = shell.history_dump();
     assert!(has(&dump, "branch Tall, the project on Main"), "{dump:?}");
     assert_eq!(shell.log_len(), entries, "nothing is written");
 }
 
 #[test]
-fn merge_writes_the_merge_and_shows_the_open_branch() {
+fn a_choice_fills_its_button_shows_in_the_result_and_can_be_taken_back() {
     let _serial = serial();
     let mut shell = both_changed();
     open_review(&mut shell);
+    let entries = shell.log_len();
+    shell.click_text("20 mm");
+    let dump = review(&shell);
+    assert!(has(&dump, "[*20 mm | 30 mm]"), "filled at once: {dump:?}");
+    assert!(has(&dump, "action \"Merge\","), "{dump:?}");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "[*20 mm | 30 mm]"), "{dump:?}");
+    assert!(has(&dump, "The result uses 20 mm."), "{dump:?}");
+
+    shell.key("Escape");
+    assert!(
+        !review(&shell).is_empty(),
+        "Esc keeps a review with a choice"
+    );
+    assert!(shell.shows_text("Press Cancel to discard the choices."));
+
+    shell.click_text("20 mm");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "[20 mm | 30 mm]"), "{dump:?}");
+    assert!(has(&dump, "action \"Merge, 1 left open\""), "{dump:?}");
+    shell.click_text("Cancel");
+    assert!(review(&shell).is_empty());
+    assert_eq!(shell.log_len(), entries);
+}
+
+#[test]
+fn merge_writes_the_merge_with_the_choices_and_shows_the_open_branch() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    open_review(&mut shell);
+    shell.msg("reviewchoose:1=20_mm");
+    // Pressed before the choice is worked out, it waits for it.
     shell.click_text("Merge");
     shell.settle_review();
     assert!(shell.history_dump().is_empty(), "the tab left History");
@@ -149,6 +190,17 @@ fn merge_writes_the_merge_and_shows_the_open_branch() {
 }
 
 #[test]
+fn a_merge_with_an_open_item_says_how_many_are_left() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    open_review(&mut shell);
+    shell.msg("mergeaccept");
+    shell.settle_review();
+    let told = "Merged Tall into Main. 1 item left to review. Undo it on the Projects page.";
+    assert!(shell.shows_text(told), "{:?}", shell.texts());
+}
+
+#[test]
 fn the_states_of_the_merge_show_with_their_names() {
     let _serial = serial();
     let mut shell = bracket();
@@ -160,6 +212,7 @@ fn the_states_of_the_merge_show_with_their_names() {
     open_review(&mut shell);
     let dump = review(&shell);
     assert!(has(&dump, "item 1: Bracket · Datum 2"), "{dump:?}");
+    assert!(has(&dump, "action \"Merge\","), "{dump:?}");
 
     shell.click_text("Datum 2");
     shell.settle_review();
@@ -348,6 +401,8 @@ fn a_change_of_the_open_branch_works_the_merge_out_again() {
     let _serial = serial();
     let mut shell = two_documents();
     open_review(&mut shell);
+    shell.msg("reviewchoose:1=1");
+    shell.settle_review();
     shell.msg("tab:2");
     set_offset(&mut shell, 0, 25);
     shell.msg("tab:1");
@@ -357,7 +412,92 @@ fn a_change_of_the_open_branch_works_the_merge_out_again() {
         has(&dump, "Main changed, review the result again."),
         "{dump:?}"
     );
-    assert!(has(&dump, "The result uses 25 mm."), "{dump:?}");
+    assert!(has(&dump, "[*20 mm | 30 mm]"), "the choice stays: {dump:?}");
+    assert!(has(&dump, "[25 mm | 32 mm]"), "{dump:?}");
+}
+
+#[test]
+fn a_choice_whose_inputs_change_is_given_back() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    shell.msg("reviewchoose:2=1");
+    shell.settle_review();
+    shell.msg("tab:2");
+    set_offset(&mut shell, 0, 25);
+    shell.msg("tab:1");
+    shell.settle_review();
+    let dump = review(&shell);
+    let note = "The choice for Offset of Datum 1 was given back.";
+    assert!(has(&dump, note), "{dump:?}");
+    assert!(has(&dump, "[25 mm | 32 mm]"), "{dump:?}");
+}
+
+/// The Part of `edit_in_place.rs`, whose Extrude Main makes 9 mm deep, then through all, and Tall
+/// 12 mm symmetric.
+fn two_extents() -> ShellHarness {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    shell.catch_up();
+    let edit = |shell: &mut ShellHarness, changes: &[&str]| {
+        shell.workspace_msg("edit:1");
+        for change in changes {
+            shell.workspace_msg(change);
+        }
+        shell.workspace_msg("accept");
+    };
+    shell.msg("branch:new:Tall");
+    edit(&mut shell, &["extent:symmetric", "value:12"]);
+    shell.msg("branch:switch:Main");
+    edit(&mut shell, &["value:9"]);
+    edit(&mut shell, &["extent:through"]);
+    // It would cover the notice of the merge.
+    shell.dismiss_file_banner();
+    shell
+}
+
+#[test]
+fn a_choice_an_earlier_one_closes_is_given_back_and_cancels_the_merge() {
+    let _serial = serial();
+    let mut shell = two_extents();
+    open_review(&mut shell);
+    let entries = shell.log_len();
+    shell.msg("reviewchoose:1=Symmetric");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "Depth [9 mm | 12 mm]"), "{dump:?}");
+    shell.press_in_review(&[(1, "All"), (2, "9 mm")]);
+    shell.msg("mergeaccept");
+    shell.settle_review();
+    let dump = review(&shell);
+    let note = "The choice for Depth of Extrude 1 was given back.";
+    assert!(has(&dump, note), "{dump:?}");
+    assert!(!has(&dump, "item 2:"), "{dump:?}");
+    assert_eq!(shell.log_len(), entries, "nothing is merged");
+    merge(&mut shell, "Tall");
+}
+
+#[test]
+fn a_choice_that_can_not_be_written_says_why_and_cancels_the_merge() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    let entries = shell.log_len();
+    shell.press_in_review(&[(1, "not a number"), (2, "22 mm")]);
+    shell.msg("mergeaccept");
+    shell.settle_review();
+    let why = "The field can't hold this value.";
+    assert!(shell.shows_text(why), "{:?}", shell.texts());
+    let dump = review(&shell);
+    assert!(has(&dump, "[20 mm | 30 mm]"), "{dump:?}");
+    assert!(has(&dump, "[*22 mm | 32 mm]"), "{dump:?}");
+    assert_eq!(shell.log_len(), entries, "nothing is merged");
+    shell.msg("reviewchoose:1=1");
+    assert!(!shell.shows_text(why), "until the next press");
 }
 
 #[test]
@@ -418,14 +558,13 @@ fn a_phone_opens_the_review_as_a_collapsed_sheet() {
     shell.resize(390.0, 844.0);
     open_review(&mut shell);
     assert!(shell.comes_to_rest());
-    let count = "1 thing to look at.";
-    let changed = "Both branches changed this. The result uses 20 mm.";
+    let count = "1 thing to look at, 1 waits for a choice.";
     assert!(shell.shows_text(count), "{:?}", shell.texts());
-    assert!(!shell.shows_text(changed));
+    assert!(!shell.shows_text("30 mm"));
     shell.click_text("All items");
     // Draws the dialog as one that came on screen again, like another document does.
     assert!(shell.comes_to_rest());
-    assert!(shell.shows_text(changed), "{:?}", shell.texts());
+    assert!(shell.shows_text("30 mm"), "{:?}", shell.texts());
     assert!(!shell.shows_text(count));
     shell.click_text("Fewer");
     assert!(shell.shows_text(count));

@@ -2323,6 +2323,25 @@ impl ShellHarness {
         self.app.debug_history_dump()
     }
 
+    /// Presses the input of each item by its text, or chooses the text itself where the item has
+    /// no such input, all before the review works the first one out.
+    ///
+    /// # Panics
+    /// Panics when no review shows or it has no item of that number with inputs.
+    pub fn press_in_review(&mut self, presses: &[(usize, &str)]) {
+        for (item, text) in presses {
+            let history = self.app.shown_history();
+            let review = history.and_then(|history| history.review());
+            let field = review.and_then(|review| review.field_of(*item));
+            let field = field.expect("the review lists the item with inputs");
+            let input = field.inputs.iter().find(|input| input.text == *text);
+            let value = input.map_or_else(|| (*text).into(), |input| input.value.clone());
+            let press = Box::new((field.item.clone(), value));
+            self.app
+                .update_review(crate::history_mode::ReviewMessage::Choose(press));
+        }
+    }
+
     /// Draws frames until the review of a merge on screen worked out and checked everything.
     ///
     /// # Panics

@@ -1,21 +1,30 @@
 //! The dialog of the review: the switch between the states, what the merge brings and the items
-//! by document.
+//! by document with the inputs to choose from.
 
 use super::{MergeReview, Place, ReviewMessage, State, KEY};
 use crate::{App, Message};
 use icara::theme::{
-    button_style, ACTIVE_FILL, DIMMED_INK, HOVER_FILL, RADIUS_SM, SEPARATOR, TEXT_BODY, TEXT_ROW,
-    TEXT_SMALL, TEXT_TITLE,
+    button_style, ink_style, ACTIVE_FILL, DIMMED_INK, HOVER_FILL, RADIUS_MD, RADIUS_SM, SEPARATOR,
+    TEXT_BODY, TEXT_ROW, TEXT_SMALL, TEXT_TITLE,
 };
 use icara::StatusLine;
 use iced::time::Duration;
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, row, text};
 use iced::Length::Fill;
-use merge_review::{About, Group, Item};
+use merge_review::{About, Field, Group, Input, Item};
+use project::MergeSide;
 
 /// How long working out a merge takes before the dialog says so.
 const SLOW: Duration = Duration::from_millis(300);
+/// Room the dialog leaves at the sides of its items.
+const SIDES: f32 = 32.0;
+/// Gap between two inputs.
+const BETWEEN: f32 = 8.0;
+/// Room an input's button leaves at the sides of its texts.
+const BUTTON_SIDES: f32 = 24.0;
+/// Room above and below the texts of an input's button.
+const BUTTON_ENDS: f32 = 5.0;
 
 const fn press(message: ReviewMessage) -> Message {
     Message::Review(message)
@@ -33,15 +42,20 @@ impl App {
     pub(crate) fn review_dialog(&self) -> Option<workspace::Dialog<'_, Message>> {
         let review = self.shown_history()?.review()?;
         let page = self.page();
+        let width = match page.layout().dialog {
+            workspace::DialogPlace::Float { width, .. }
+            | workspace::DialogPlace::Side { width, .. } => width,
+            _ => page.window.width,
+        } - SIDES;
         let [into, from] = &review.names;
         let merge = review.can_merge().then_some(press(ReviewMessage::Merge));
-        let content = icara::Dialog::new(format!("Merge {from} into {into}"), review.body())
+        let content = icara::Dialog::new(format!("Merge {from} into {into}"), review.body(width))
             .pinned(review.states())
             .list()
             .hint(review.hint(page.small() && page.sheet_collapsed))
             .actions(
                 ("Cancel", Some(press(ReviewMessage::Cancel))),
-                ("Merge", merge),
+                (&review.action, merge),
             );
         Some(workspace::Dialog {
             key: icara::dialog::key_of(&KEY),
@@ -73,7 +87,7 @@ impl MergeReview {
     }
 
     /// How much the merge brings and the items under the names of their documents.
-    fn body(&self) -> iced::Element<'_, Message> {
+    fn body(&self, width: f32) -> iced::Element<'_, Message> {
         let Some(listed) = &self.listed else {
             let retry = icara::pill_button("Try again", Some(press(ReviewMessage::Retry)));
             return column![].push(self.failed.then_some(retry)).into();
@@ -88,15 +102,15 @@ impl MergeReview {
         column![brings]
             .push(retry)
             .push(nothing)
-            .extend(groups.map(|group| self.group(group)))
+            .extend(groups.map(|group| self.group(group, width)))
             .spacing(10)
             .width(Fill)
             .into()
     }
 
-    fn group<'a>(&'a self, group: &'a Group) -> iced::Element<'a, Message> {
+    fn group<'a>(&'a self, group: &'a Group, width: f32) -> iced::Element<'a, Message> {
         let name = icara::heading(heading(group)).size(TEXT_TITLE);
-        let items = group.items.iter().map(|item| self.item(group, item));
+        let items = group.items.iter().map(|item| self.item(group, item, width));
         column![name, icara::hairline(SEPARATOR)]
             .extend(items)
             .spacing(4)
@@ -104,7 +118,12 @@ impl MergeReview {
     }
 
     /// An item, which a press shows and selects in the view.
-    fn item<'a>(&'a self, group: &'a Group, item: &'a Item) -> iced::Element<'a, Message> {
+    fn item<'a>(
+        &'a self,
+        group: &'a Group,
+        item: &'a Item,
+        width: f32,
+    ) -> iced::Element<'a, Message> {
         let field = match &item.about {
             About::Field(field) => Some(&**field),
             _ => None,
@@ -120,6 +139,10 @@ impl MergeReview {
             parts.join(" · ")
         };
         let line = |line| text(line).size(TEXT_BODY).wrapping(Wrapping::WordOrGlyph);
+        let refused = field.and_then(|field| {
+            let refused = self.refused.as_ref();
+            refused.filter(|(item, _)| item.is_same_as(&field.item))
+        });
         let content = column![
             text(name)
                 .size(TEXT_ROW)
@@ -127,6 +150,8 @@ impl MergeReview {
                 .wrapping(Wrapping::WordOrGlyph),
             line(item.text.as_str()),
         ]
+        .push(field.map(|field| self.inputs(field, width)))
+        .push(refused.map(|(_, reason)| icara::status_block([StatusLine::error(reason.as_str())])))
         .spacing(4)
         .width(Fill);
         let content = container(content).padding([4, 6]);
@@ -147,6 +172,68 @@ impl MergeReview {
                 ..container::Style::default()
             })
             .into()
+    }
+
+    /// The inputs of `field` side by side where two of them fit, else one below the other.
+    fn inputs<'a>(&'a self, field: &'a Field, width: f32) -> iced::Element<'a, Message> {
+        let half = (width - BETWEEN) / 2.0 - BUTTON_SIDES;
+        let fits = |input: &Input| {
+            let side = self.side_of(input).unwrap_or_default();
+            icara::text_width(&input.text, TEXT_BODY) <= half
+                && icara::text_width(side, TEXT_SMALL) <= half
+        };
+        let button = |input: &'a Input| self.input(field, input);
+        if field.inputs.len() <= 2 && field.inputs.iter().all(fits) {
+            row(field.inputs.iter().map(button)).spacing(BETWEEN).into()
+        } else {
+            column(field.inputs.iter().map(button))
+                .spacing(BETWEEN)
+                .into()
+        }
+    }
+
+    /// The button that chooses `input`, filled once it is chosen.
+    fn input<'a>(&'a self, field: &'a Field, input: &'a Input) -> iced::Element<'a, Message> {
+        let chosen = self.chosen(field) == Some(&input.value);
+        let side = self.side_of(input).map(|side| {
+            text(side)
+                .size(TEXT_SMALL)
+                .color_maybe((!chosen).then_some(DIMMED_INK))
+        });
+        let value = text(&input.text)
+            .size(TEXT_BODY)
+            .wrapping(Wrapping::WordOrGlyph)
+            .center();
+        let label = column![].push(side).push(value).width(Fill);
+        let choice = Box::new((field.item.clone(), input.value.clone()));
+        let tall = icara::density::line(TEXT_SMALL) + icara::density::line(TEXT_BODY);
+        icara::button::button(label.align_x(iced::Alignment::Center))
+            .style(move |_theme, status| {
+                if chosen {
+                    ink_style(status, RADIUS_MD)
+                } else {
+                    button_style(status, false, 1.2, RADIUS_MD)
+                }
+            })
+            .padding([icara::density::padding(BUTTON_ENDS, tall), 10.0])
+            .width(Fill)
+            .on_press_maybe((!self.failed).then_some(press(ReviewMessage::Choose(choice))))
+            .into()
+    }
+
+    /// The branch that set `input`, `None` where its text says so already.
+    fn side_of(&self, input: &Input) -> Option<&str> {
+        let [into, from] = &self.names;
+        let side = match input.side? {
+            MergeSide::Into => into,
+            MergeSide::From => from,
+            MergeSide::Both => "Both",
+        };
+        let said = input
+            .text
+            .to_lowercase()
+            .ends_with(&format!("as on {}", side.to_lowercase()));
+        (!said).then_some(side)
     }
 
     /// The line above the footer: what goes on or is missing, on a collapsed sheet how many items
@@ -194,15 +281,20 @@ impl MergeReview {
         (!lines.is_empty()).then(|| column(lines).spacing(4).into())
     }
 
-    /// How many items there are.
+    /// How many items there are, and how many of them wait for a choice.
     fn count(&self) -> String {
         let review = self.listed.iter().map(|listed| &listed.review);
         let items = review.flat_map(merge_review::Review::items).count();
-        match items {
-            0 if self.progress.is_some() => "Nothing to look at so far.".into(),
-            0 => "Nothing needs a look.".into(),
-            1 => "1 thing to look at.".into(),
-            _ => format!("{items} things to look at."),
+        let things = match items {
+            0 if self.progress.is_some() => return "Nothing to look at so far.".into(),
+            0 => return "Nothing needs a look.".into(),
+            1 => "1 thing to look at".to_owned(),
+            _ => format!("{items} things to look at"),
+        };
+        match self.left() {
+            0 => format!("{things}."),
+            1 => format!("{things}, 1 waits for a choice."),
+            left => format!("{things}, {left} wait for a choice."),
         }
     }
 }

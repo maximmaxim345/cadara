@@ -1079,8 +1079,10 @@ and `msg branchaccept` and `msg branchcancel` press its buttons.
 `msg reviewmerge` opens the review of the merge of the previewed branch into
 the open one, like `Review merge…`. `msg reviewstate:<dest|source|result>`
 presses one of its three buttons, `msg reviewitem:<n>` presses item n of the
-list (1 is the first), and `msg mergeaccept` and `msg mergecancel` press
-`Merge` and `Cancel`. `shot` and
+list (1 is the first), and `msg reviewchoose:<n>=<value>` presses an input of
+it, by its text with `_` for a space (`msg reviewchoose:1=20_mm`) or by its
+number, which takes the choice back when it is the chosen one. `msg
+mergeaccept` and `msg mergecancel` press `Merge` and `Cancel`. `shot` and
 `dump` wait until the merge is worked out and its models are checked.
 
 `dump` logs the selected point with its description, time, log position
@@ -1098,10 +1100,11 @@ models kept for the points visited in all projects (`debug dump history:
 keeps 3 models of points visited, about 120 kB`). In the present it logs no
 History lines. While a review is open its lines take their place: the merge
 with the label of `Merge` (`grey` while it takes no press) and the view's
-tag (`debug dump review: merge Tall into Main, action "Merge", tag "Result
-preview"`), what the dialog says below, and each item with its document,
-object and text (`debug dump review item 1: Leg · Extrude 1 "Both branches
-changed this. The result uses 30 mm." selected`).
+tag (`debug dump review: merge Tall into Main, action "Merge, 1 left open",
+tag "Result preview"`), what the dialog says below, and each item with its
+document, object and text, a field with its label and its inputs, the chosen
+one starred (`debug dump review item 1: Leg · Extrude 1 "Both branches
+changed this. The result uses 30 mm." selected Depth [*20 mm | 30 mm]`).
 
 ## Parameters
 

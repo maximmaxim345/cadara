@@ -1,12 +1,21 @@
 //! What the debug driver does with a review and says about it (`docs/debug-driver.md`).
 
 use super::{dialog, MergeReview, ReviewMessage, State};
+use merge_review::About;
 
 impl MergeReview {
     /// The items with the places of their groups, as the dump numbers them.
     fn numbered(&self) -> impl Iterator<Item = (&merge_review::Group, &merge_review::Item)> {
         let groups = self.listed.iter().flat_map(|listed| &listed.review.groups);
         groups.flat_map(|group| group.items.iter().map(move |item| (group, item)))
+    }
+
+    /// The field of the item of that number, `None` for an item without inputs.
+    pub(crate) fn field_of(&self, item: usize) -> Option<&merge_review::Field> {
+        match &self.numbered().nth(item.checked_sub(1)?)?.1.about {
+            About::Field(field) => Some(field),
+            _ => None,
+        }
     }
 
     /// The message of the debug driver's `msg HEAD:ARG` for the open review.
@@ -26,6 +35,18 @@ impl MergeReview {
                 let (group, item) = nth(arg)?;
                 ReviewMessage::Select(dialog::place(group, item)?)
             }
+            "reviewchoose" => {
+                let (item, value) = arg.split_once('=')?;
+                let About::Field(field) = &nth(item)?.1.about else {
+                    return None;
+                };
+                let named = value.replace('_', " ");
+                let number = value.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+                let inputs = &field.inputs;
+                let input = inputs.iter().find(|input| input.text == named);
+                let input = input.or_else(|| inputs.get(number?))?;
+                ReviewMessage::Choose(Box::new((field.item.clone(), input.value.clone())))
+            }
             "mergeaccept" => ReviewMessage::Merge,
             "mergecancel" => ReviewMessage::Cancel,
             _ => return None,
@@ -36,7 +57,8 @@ impl MergeReview {
     pub(in super::super) fn debug_dump(&self, tag: &str, absent: Option<String>) -> Vec<String> {
         let [into, from] = &self.names;
         let mut lines = vec![format!(
-            "debug dump review: merge {from} into {into}, action \"Merge\"{}, tag \"{tag}\"",
+            "debug dump review: merge {from} into {into}, action \"{}\"{}, tag \"{tag}\"",
+            self.action,
             if self.can_merge() { "" } else { " grey" },
         )];
         let brings = self.listed.iter().map(|listed| listed.brings.clone());
@@ -50,23 +72,38 @@ impl MergeReview {
             .unbuilt
             .iter()
             .map(|name| format!("{name} did not build"));
+        let refused = self
+            .refused
+            .iter()
+            .map(|(_, why)| format!("refused: {why}"));
         let more = brings
             .chain(failed)
             .chain(checking)
             .chain(self.notes.iter().cloned())
             .chain(unbuilt)
+            .chain(refused)
             .chain(absent);
         lines.extend(more.map(|line| format!("debug dump review: {line}")));
         for (index, (group, item)) in self.numbered().enumerate() {
             let selected = self.selected.is_some() && dialog::place(group, item) == self.selected;
-            lines.push(format!(
+            let mut line = format!(
                 "debug dump review item {}: {} · {} {:?}{}",
                 index + 1,
                 dialog::heading(group),
                 item.name.as_deref().unwrap_or("-"),
                 item.text,
                 if selected { " selected" } else { "" },
-            ));
+            );
+            if let About::Field(field) = &item.about {
+                let inputs = field.inputs.iter().map(|input| {
+                    let chosen = self.chosen(field) == Some(&input.value);
+                    let mark = if chosen { "*" } else { "" };
+                    format!("{mark}{}", input.text)
+                });
+                let inputs: Vec<_> = inputs.collect();
+                line = format!("{line} {} [{}]", field.label, inputs.join(" | "));
+            }
+            lines.push(line);
         }
         lines
     }

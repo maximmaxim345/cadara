@@ -1388,7 +1388,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   `history_mode/review/work.rs` runs what replays the project one step after
   the other, on a thread, and in the browser on the page with a frame drawn
   before each, `history_mode/review/dialog.rs` draws the dialog from what was
-  listed last, and `history_mode/review/debug.rs` answers the debug driver.
+  listed last, with the choices pressed since filled in, and
+  `history_mode/review/debug.rs` answers the debug driver.
   `history_mode/review/show.rs` switches the state and the document on
   screen. A review may show documents the tab isn't about: `Tab::home` says
   which one it came from. `history_mode/follow.rs` tells which copy the drawn model belongs

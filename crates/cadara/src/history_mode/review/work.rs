@@ -4,12 +4,16 @@
 #[cfg(target_arch = "wasm32")]
 use iced::time::{Duration, Instant};
 use merge_review::{Review, Session};
-use project::{BranchId, MergeProposal, ModuleRegistry, Project};
+use project::{BranchId, MergeProposal, ModuleRegistry, Project, ReviewItem};
+use serde_json::Value;
 use std::sync::Arc;
 
 /// How long a step waits in the browser, so a frame draws what the press before it changed.
 #[cfg(target_arch = "wasm32")]
 const FRAME: Duration = Duration::from_millis(20);
+
+/// An item with the value chosen for it, `None` to take the choice back.
+pub type Choice = (ReviewItem, Option<Value>);
 
 /// A step that replays the project.
 pub enum Step {
@@ -17,6 +21,7 @@ pub enum Step {
     Propose(Box<Project>, BranchId),
     /// Lists what there is to look at.
     List(Box<MergeProposal>),
+    Choose(Box<Session>, Box<Choice>),
     /// Works the merge out again on this copy of the changed project.
     Refresh(Box<Session>, Box<Project>),
 }
@@ -33,6 +38,10 @@ pub enum Outcome {
 pub struct Worked {
     pub session: Session,
     pub listed: Listed,
+    /// The items whose choice went with them.
+    pub dropped: Vec<ReviewItem>,
+    /// Why a choice was refused, which left the review as it was.
+    pub refused: Option<(ReviewItem, String)>,
 }
 
 /// What a review shows, also while the next step has the session.
@@ -58,10 +67,12 @@ impl Listed {
 
 impl Step {
     fn run(self, reg: &ModuleRegistry) -> Outcome {
-        let done = |session: Session| {
+        let done = |session: Session, dropped, refused| {
             Outcome::Done(Box::new(Worked {
                 listed: Listed::of(&session),
                 session,
+                dropped,
+                refused,
             }))
         };
         match self {
@@ -70,11 +81,18 @@ impl Step {
                 Err(error) => Outcome::Failed(error.to_string()),
             },
             Self::List(proposal) => match Session::new(*proposal, reg) {
-                Ok(session) => done(session),
+                Ok(session) => done(session, Vec::new(), None),
                 Err(error) => Outcome::Failed(error.to_string()),
             },
+            Self::Choose(mut session, choice) => {
+                let (item, value) = *choice;
+                match session.choose(reg, &item, value) {
+                    Ok(dropped) => done(*session, dropped, None),
+                    Err(error) => done(*session, Vec::new(), Some((item, error.to_string()))),
+                }
+            }
             Self::Refresh(mut session, project) => match session.refresh(&project, reg) {
-                Ok(_) => done(*session),
+                Ok(dropped) => done(*session, dropped, None),
                 Err(error) => Outcome::Failed(error.to_string()),
             },
         }

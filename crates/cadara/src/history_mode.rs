@@ -1995,7 +1995,7 @@ impl App {
                 let branch = self.shown_history()?.preview()?.branch;
                 return Some(Message::Review(ReviewMessage::Open(branch)));
             }
-            "reviewstate" | "reviewitem" | "mergeaccept" | "mergecancel" => {
+            "reviewstate" | "reviewitem" | "reviewchoose" | "mergeaccept" | "mergecancel" => {
                 let review = self.shown_history()?.review()?;
                 return review.debug_message(head, arg).map(Message::Review);
             }

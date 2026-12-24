@@ -2,9 +2,9 @@
 
 Status: agreed (step 25 of the foundations plan). The owner agreed to the
 picks of the open points on 2026-12-23, and the sections below state them.
-Step 26 builds it in parts: everything but the choices in the merge review
-(section 6) and the items left to review (section 7) is built. What the
-parts left open look like now is under "Today".
+Step 26 builds it in parts: everything but the items left to review
+(section 7) is built. What the part left open looks like now is under
+"Today".
 
 Scope: branches of a project as History shows them, previewing a branch,
 switching the project to it, starting a branch from any point, merging one
@@ -87,9 +87,7 @@ keeps the source frozen while the review is open (section 5).
   the placeholder until the tab or the project page shows its document.
 - The bottom row of History has the branch menu, `Switch project`, `Branch
   from here`, `All branches` and `Review merge…`, which opens the merge
-  review (section 6). The review lists its items without the buttons of
-  their inputs: `Merge` takes what the result uses, its label doesn't count
-  what is left open, and Esc always closes it. `Review 1 item`, the count in the title box and `Show
+  review (section 6). `Review 1 item`, the count in the title box and `Show
   merge` follow with the items left to review.
 - Undo of the project's own changes (scope `None`) is reached only on the
   Projects page while it shows the project (`route_undo_redo`,
@@ -504,7 +502,8 @@ keeps the source frozen while the review is open (section 5).
   choice whose item another choice closes stays in the list when it was made
   first, and is given back otherwise, which the review names: "The choice for
   Depth of Extrude 1 was given back." A choice that can't be written says why
-  under its item and changes nothing.
+  under its item and changes nothing. A `Merge` that waited for a choice given
+  back or refused merges nothing.
 - The value an item names is the one the result has. Where that is not the
   chosen one, it says both: "Both branches changed this. You chose 50 mm, but
   the result uses 20 mm.", as the limits of a joint hold its offset. Where the
@@ -654,10 +653,11 @@ say what a session is here and where a merge and its choices undo.
   press the buttons.
 - `msg reviewmerge` opens the review of the previewed branch into the open
   one, `msg reviewstate:<dest|source|result>` switches the view, `msg
-  reviewitem:<n>` presses an item, `msg mergeaccept` and `msg mergecancel`
-  press the footer.
+  reviewitem:<n>` presses an item, `msg reviewchoose:<n>=<value>` chooses an
+  input by its text or number, `msg mergeaccept` and `msg mergecancel` press
+  the footer.
 - `dump` lists the branches with the open one, and for an open review its
-  shown state and its items.
+  shown state and its items with their inputs, the chosen one starred.
 
 ## 11. Acceptance
 
