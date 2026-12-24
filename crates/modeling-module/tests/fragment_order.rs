@@ -160,10 +160,12 @@ fn grooved_box(x: f64) -> (PersistentData, TopoRef) {
             sketch_id: Uuid::from_u128(sketch),
             extent,
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         })
     };
     add(
@@ -214,10 +216,7 @@ fn grooved_box(x: f64) -> (PersistentData, TopoRef) {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(vec![pick.clone()]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.5, FilletTarget::Edges(vec![pick.clone()]))),
     );
     (pd, pick)
 }
@@ -268,10 +267,12 @@ fn a_repaired_pick_of_a_shell_or_an_end_face_picks_its_field_again() {
         sketch_id: Uuid::from_u128(HOLE),
         extent: ExtrudeExtent::UpToFace(Box::new(pick.clone())),
         picked_mode: None,
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     });
     assert_eq!(
         extrude.pick_again(&pick),

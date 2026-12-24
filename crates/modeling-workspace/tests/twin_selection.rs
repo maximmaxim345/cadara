@@ -32,6 +32,7 @@ fn add(pd: &mut PersistentData, n: u128, operation: ModelingOperation) {
         name: format!("Step {n}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -83,10 +84,12 @@ fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
         sketch_id: id(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -222,6 +225,8 @@ fn an_edge_pick_shows_on_its_half_while_its_fillet_previews() {
     let fillet = Fillet {
         radius: 0.1,
         target: FilletTarget::Edges(vec![picked.reference()]),
+        more_sets: vec![],
+        end: None,
     };
     add(&mut steps, 5, ModelingOperation::Fillet(fillet));
     let filleted = steps.build();

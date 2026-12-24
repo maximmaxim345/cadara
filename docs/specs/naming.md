@@ -137,6 +137,24 @@ After every boolean whose result becomes the body (`fuse_into_body`,
 on the solids the boolean produced, never on other bodies, and remap names through its history. occara gains the call with its history,
 never throwing.
 
+OCCT's merge writes into the edges it gets and, where it can't build a
+merged face, leaves what it wrote on the faces it keeps. The result shares
+those edges with the body before the step, so the merge runs on a copy, and
+the body takes only the merged faces and edges from it, each merged face on
+a surface of its own. Every other face, edge and vertex stays the one the
+boolean made. The merged body has to pass the checks of a boolean's body
+(`docs/specs/steps.md`), else the boolean's result stays unmerged, and its
+edges get back the tolerances and curves they had before the merge. The
+kernel's checks refuse some merged round bodies that are fine and whose
+merged faces and edges saved picks name. When they refuse the merged body
+and pass the unmerged one, the merged one still stands if both hold the same
+volume, the unmerged one passes the checks of a boolean's body too and every
+merged face draws whole. A Combine's merged body also has to draw its merged
+faces whole when the kernel's checks pass it, and to keep the volume within
+0.1 %. A Join or Cut whose merged body doesn't keep it measures what its bodies
+share, since the unmerged body can be the broken one, and the merged one stands
+when it holds the volume that leaves.
+
 When two named faces merge, the merged face carries both names. `name_of`
 returns the older one (registration order), so new picks store the older
 name and old picks of either name still resolve. Seam edges between them are
@@ -145,6 +163,12 @@ deleted with their names.
 - Saved format: none.
 - User sees: extruding a whole top face gives 6 faces, not 10, and no seam
   ring to pick or to fail a fillet on.
+
+A boolean compares its arguments with each other, not the solids inside one
+argument, so bodies that touch keep the faces they meet by inside the solid
+an Add joins them into. Where one of them is a New body with `owns_faces`
+(section 15), `without_seams` makes that solid again from each body apart,
+and those faces go.
 
 ## 5. Two-sided and symmetric extrudes as one prism
 
@@ -171,6 +195,8 @@ A sweep names the cap on the profile's plane the start, since the direction
 of the path wire follows the order its curves were drawn in. A sweep saved
 without `Sweep::start_on_profile` keeps naming the cap where the path wire
 starts the start.
+A round profile has no plane, so its start is picked by what the path's
+ends are (`EndRank` in `walk/sweep_path.rs`, sweep-loft.md).
 
 - Saved format: same type, different meaning (no compatibility needed).
 - User sees: a notch or any outline edit in the base sketch no longer renames
@@ -183,7 +209,28 @@ starts the start.
 an uncut full circle). `Cut { by, nth }` starts where entity `by` crosses it,
 the `nth` crossing by `by` counted from the entity's start. Several entities
 crossing at one point: `by` is the smallest id. A cut full circle has only
-`Cut` fragments. Sketch pattern families map `by` through the pattern like
+`Cut` fragments, and so has a cut closed spline. Where both curves are closed
+neither has a start to count from. Two circles go by the side of the line
+through their centers. A closed spline and another closed curve that cross
+twice go by the way: `nth` is `1 << 30` where the cut curve runs into the
+other and one more where it runs out, numbers no count reaches. So when one of
+the two is trimmed or closed later, its cuts get new names and none is passed
+on. For more crossings, and where one of the two crosses itself and so has no
+fixed inside, `nth` holds a hash and the count along the spline, with the
+highest bit set. The hash is of the spline points the crossings lie behind and
+of the way in or out at each, left out where the other curve crosses itself.
+So a name stays while the crossings keep to their gaps, and is gone once a
+point added, deleted or passed changes that. The repair then finds the piece
+by place.
+
+A name of more than two crossings goes to another piece in two rare cases. One
+is a change that takes every crossing past so many points that the same list
+comes out, at least two crossings on, as when an oval across a spline of four
+points makes half a turn. Where a spline crosses itself one crossing on is
+enough. The other is chance: 20 bits of the hash are kept, so a changed list
+gets the old number about once in a million edits.
+
+Sketch pattern families map `by` through the pattern like
 `entity` (a copy's cut by a copied entity maps to the source's cut).
 Fragments a region joins into one edge (collinear lines, arcs on one circle)
 key it by the fragment it starts with along its entity, `Own` when it is a
@@ -346,8 +393,12 @@ is until the user re-picks. The step warns that the pick changed and the shape m
 unless it found one region with the stored outline: the same curves, cut at
 more points, with pieces whose key names another curve crossing where they
 start, or a full circle cut at one point standing for itself uncut, as where a
-line touches the region or is drawn from a crossing on it. A stored circle
-whose pieces in the key are each uncut or start at a cut by a curve with an id
+line touches the region or is drawn from a crossing on it. A piece also stands
+for the pieces of other curves lying on it, as a projected edge does for the
+line drawn on it. Two lines lying on each other differ in their last bits, so
+rounding decides whether they also cross somewhere on the way. Such a cut may
+come, go and renumber the other cuts by that line without a warning.
+A stored circle whose pieces in the key are each uncut or start at a cut by a curve with an id
 above those of all other curves of the region bounded the region whole, since
 a key names the curve with the smallest id cutting where it starts. Its stored
 pieces then also match when the circle still has pieces and every one of them
@@ -394,7 +445,8 @@ selects both.
   fragments order by the true pair, then by which end of the first
   fragment's edge they sit at. Lofted faces order by the fragment they run
   along, then by their centroids, since a loft into a circle splits a lens
-  arc in two. A name no other subshape held stays as it was.
+  arc in two. Faces a Thicken grows from the pieces of one face order by their
+  centroids. A name no other subshape held stays as it was.
 - A stored name that no longer resolves finds the subshapes whose names hold
   it as a twin parent (`NameRegistry::twins_of`, `TopoName::untwins_to`),
   and chooses among them as it did when they shared it: neighbors, then the
@@ -479,6 +531,75 @@ a click on either lit up both.
   cap works there, and unpicking one of three faces keeps the picks on the
   others).
 
+### What a step does with a split face
+
+An earlier step can split a face that a step picked while it was whole. A
+piece is one of the faces the split left: they share the name inside one
+body, and `SplitPiece` names the ones on other bodies (`NameRegistry::pieces`,
+which compares names without their `SplitPiece`). A step never drops a piece
+without saying so. Shell and Extrude of faces follow these rules
+(`walk/split_face.rs`):
+
+- **The pick fits no single piece** (several pieces in one body, none much
+  nearer to the pick than the others): the step takes all of them and warns
+  "An earlier step split a picked face, so its 2 pieces are open. Check
+  them.". It failed before.
+- **The pick stands for one piece** (always when the split left several
+  bodies): the step takes that piece, as before, and warns "An earlier step
+  split a picked face, and its piece on Part 2 stays closed. Pick that piece
+  to open it too.". The parts have the names the Parts panel shows. With one
+  body it says "its other piece". Extrude says "are extruded" and "is left
+  out".
+- Looks right stores the pieces the step took as they are now, Pick again
+  goes to the field, and picking the pieces left out ends the warning too.
+- The warnings come once the step has built. A step that fails shows only
+  its error.
+- **A pick made on one piece doesn't warn.** A pick stores the names of the
+  faces around it, and one made after the split holds the wall that parted
+  the pieces. For each other piece the first of these that applies decides
+  (`covers`):
+  - The pick stores a face that now touches only the other piece: it was made
+    on the whole face.
+  - The pick stores a face of a step, other than the one that made the split
+    face, that also made a face around the other piece: it was made after the
+    split. A hole beside the split says nothing, as it touches one piece only.
+    Where every such face touches both pieces, as a chamfer around the whole
+    face or the wall of a round pocket does, the pick was made on the whole
+    face when a step it stores no face of made faces around both.
+  - The piece has a neighbor the pick doesn't store: whole face.
+  - Nothing around changed (a round plate whose outline is edited): the
+    stored size, nearer to all pieces than to one.
+- In rare cases these are wrong. Two halves that touch one wall of a pocket
+  warn once a later step cuts into both. A pattern with more copies than when
+  the face was picked can hide a piece. Either way the shape is the one built
+  before, and Looks right or picking the piece ends a warning.
+- A face that joined the picked one later, as of a block set flush beside
+  it, counts as a piece of it once a cut parts them again.
+- An **End face** of an Extrude (`walk/end_face.rs`) that is flat gives the one
+  plane all its pieces lie on, without a warning. On a curved one the
+  extrude ends on the piece the pick stands for, as before. It would have
+  ended on the first piece it meets had nothing split the face, so when it
+  passes a nearer one it warns "An earlier step split the end face, and this
+  passes its nearer piece and ends on the farther one. Pick the nearer piece
+  to end there.". When the piece lies on the other side than the one it met
+  before, it warns "An earlier step split the end face, so this now runs the
+  other way. Pick the other piece to turn it back.". When it can't end on
+  the picked piece, or the pick fits none best, both of which failed before,
+  it ends on the pieces it meets first and warns "An earlier step split the
+  end face, so this ends on its piece on Part 2. Check it.". It says "one of
+  its pieces" when that part holds another piece too, and "2 of its pieces"
+  when it ends on several.
+- An Extrude of several faces gives one warning for its End face, which says
+  "part of this" when only some of them pass a piece or turn round. Looks
+  right stores the piece it ends on. It is offered only when every face or
+  region ends on that one piece, since one pick can't store several.
+- The **End face** of a Hole, which must be flat, gives the same plane without
+  a warning. A pick that fits none best fails as if the face were gone when its
+  pieces lie on different planes, as after a Move of one part.
+- Saved format: none.
+- Tests: `tests/shell_split_face.rs`, `tests/extrude_split_face.rs`,
+  `tests/hole_split_face.rs`.
+
 ## 14. Extrude ends on a curved face
 
 To next, and To face on a curved End face, extrude a long prism and cut it
@@ -493,12 +614,42 @@ where a side face meets the target takes the side face's end edge name
 Several faces or edges under one name become twins (section 13). A flat
 target gives the names and volume of a Distance extrude to it.
 
+The bore of a Hole with To face on a curved End face is cut the same way.
+Its wall keeps `HoleWall` and its end takes `HoleFloor` (`hole.md`, Face
+names), as twins when it ends on several faces.
+
 - Saved format: none.
 - User sees: the end of such an extrude and its rim edges are named like
   the end of a Distance extrude, so picks on them work the same.
-- Tests: `tests/extrude_up_to_surface.rs`.
+- Tests: `tests/extrude_up_to_surface.rs` and, for the bore of a Hole,
+  `tests/hole_to_curved_face.rs`.
 
-## 15. A body whose name is gone
+## 15. A New body next to the body it was made from
+
+A New body made from a face of another body, up to one, or from a sketch
+region another body was made from holds the same kernel face, edges and
+corners as that body. One subshape has one name, the older one, so the new
+body had no name of its own there and the older body claimed it. With
+`owns_faces` (`Extrude`, `Revolve`, `Loft`) `owned_parts` copies such a
+solid, and the copy carries only the names its own step gives it:
+
+- The face it was extruded from is `FaceExtrudeCap { Start }` with that
+  face's name as its parent, its edges are `FaceExtrudeCapEdge { Start,
+  index }` with the face and the neighbor face as parents.
+- From a region, the caps and their edges are named as for every Extrude and
+  Revolve (section 6), by the step that made them, and a Loft's caps by
+  their sections.
+- What stays unnamed takes a fallback name (section 2).
+
+The older body keeps its shapes and names, and so do the picks on them.
+Sweep and Coil build their own caps and share nothing.
+
+- Saved format: `owns_faces` (`saved-format.md` section 11).
+- User sees: a new body stays the same part after later steps, and the
+  edges where the two bodies meet can be rounded on either.
+- Tests: `tests/new_body_identity.rs`.
+
+## 16. A body whose name is gone
 
 A step, a part name, the eye of a part and an instance of one body store a
 `BodyId`: the step that made the body, its seed (the smallest name among its
@@ -579,7 +730,7 @@ What the user sees:
   of a cut, check it."
 - The step takes the piece with the stored id, and its mark does not speak
   against it: the step has no mark, since it was saved before modeling version
-  3 or its body was whole when it was picked. Or all marked faces are there
+  26 or its body was whole when it was picked. Or all marked faces are there
   and several pieces hold them, none at the marked center, like the two equal
   pieces of a ring between two slots after a resize. Or no piece holds all of
   them, and the one with the stored id holds faces of more steps than any

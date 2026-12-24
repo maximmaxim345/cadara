@@ -1,63 +1,22 @@
-use super::{point3, SketchOutput, WalkState};
-use crate::operation::datum::{angled_frame, midway_frame, DatumKind, DatumPlane};
+use super::{SketchOutput, WalkState};
+use crate::free_curve::Chain;
 use crate::operation::sketch::{
-    compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
+    compute_regions, projected_point_ids, spline_edge, Point2D, ResolvedFrame, Sketch,
+    SketchEntity, SketchPoint,
 };
 use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
-use crate::step_error::{DatumError, ProjectionError, SketchError, StepWarning};
+use crate::operation::sketch_solve::{apply_solution_from, solve_typed};
+use crate::step_error::{ProjectionError, SketchError, StepWarning};
 use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Shape, Vertex};
+use sketch_solver::SolveStatus;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
 impl WalkState<'_> {
-    pub(super) fn apply_datum(&mut self, step_id: Uuid, datum: &DatumPlane) {
-        let base = match self.resolve_sketch_plane(&datum.base) {
-            Ok(frame) => frame,
-            Err(e) => {
-                self.fail(step_id, e);
-                return;
-            }
-        };
-        let frame = match &datum.kind {
-            DatumKind::Offset => base.offset(datum.offset),
-            // Built once its field is picked.
-            DatumKind::Angle { axis: None, .. } | DatumKind::Midway { second: None } => return,
-            DatumKind::Angle {
-                axis: Some(axis),
-                angle,
-            } => {
-                let line = match self.resolve_axis(axis) {
-                    Ok(line) => line,
-                    Err(e) => {
-                        self.fail_axis(step_id, axis, e, |e| DatumError::Axis(e).into());
-                        return;
-                    }
-                };
-                let (x, y, z) = line.direction().get_components();
-                let origin = point3(&line.location());
-                let Some(frame) = angled_frame(&base, origin, Vector3::new(x, y, z), *angle) else {
-                    self.fail(step_id, DatumError::AxisAcrossBase);
-                    return;
-                };
-                frame
-            }
-            DatumKind::Midway {
-                second: Some(second),
-            } => match self.resolve_sketch_plane(second) {
-                Ok(second) => midway_frame(&base, &second),
-                Err(e) => {
-                    self.fail(step_id, DatumError::SecondPlane(e));
-                    return;
-                }
-            },
-        };
-        self.datum_frames.insert(step_id, frame);
-    }
-
     // Empty sketches still resolve their frame: the viewport needs it to
     // place the very first entity.
     pub(super) fn apply_sketch(&mut self, step_id: Uuid, sketch: &Sketch, solve: bool) {
@@ -205,21 +164,35 @@ impl WalkState<'_> {
             }
         }
         // Copies of projected geometry get their positions once the projections resolve.
-        out.place_polygons();
-        let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
-        out.place_copies(&patterns);
-        if solve && !out.constraints.is_empty() {
-            let solved = crate::operation::sketch_solve::solve_typed(&out);
-            if solved.status == sketch_solver::SolveStatus::Converged {
-                crate::operation::sketch_solve::apply_solution(&mut out, &solved);
-            } else if sketch.has_projections() {
-                self.fail(step, SketchError::ProjectionsUnsolved);
-            } else {
-                self.fail(step, SketchError::Unsolved);
-            }
+        out.place_derived(sketch);
+        if solve && !out.constraints.is_empty() && !solve_moved(&mut out, sketch) {
+            self.fail(
+                step,
+                if sketch.has_projections() {
+                    SketchError::ProjectionsUnsolved
+                } else {
+                    SketchError::Unsolved
+                },
+            );
         }
         out
     }
+}
+
+/// Solves `sketch` after its projections or values moved, `false` when its constraints don't converge.
+/// `stored` is the sketch as saved.
+fn solve_moved(sketch: &mut Sketch, stored: &Sketch) -> bool {
+    let joins = sketch.projected_offset_plans();
+    let mut solve = || {
+        let solved = solve_typed(sketch);
+        let converged = solved.status == SolveStatus::Converged;
+        if converged {
+            apply_solution_from(sketch, &solved, stored);
+        }
+        converged.then(|| sketch.projected_offset_plans())
+    };
+    // A drawn curve that followed a moved projection joins it in an offset only once solved.
+    solve().is_some_and(|after| after == joins || solve().is_some())
 }
 
 /// Projected points closer than this are one, every projection of a model vertex lands on the same spot.
@@ -523,6 +496,7 @@ fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) ->
             }
             Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius).ok()
         }
+        SketchEntity::Spline { .. } => spline_edge(Chain::of(sketch, entity)?.pieces(), frame).ok(),
         SketchEntity::Projected { .. } => None,
         SketchEntity::Arc { start, end, .. } => {
             let (s, e) = (pos(start)?, pos(end)?);

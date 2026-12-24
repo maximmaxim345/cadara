@@ -1,4 +1,5 @@
-//! Body identity across rebuilds: solids match earlier bodies by face names, and a split's largest piece keeps the identity.
+//! Body identity across rebuilds: solids match earlier bodies by face names, the piece of a split
+//! with the oldest names keeps the identity, and every new body records the body it came from.
 
 use crate::operation::sketch::SketchRegion;
 use crate::topo::name::{CurveFragmentKey, Fingerprint, GeometryKey, NameTag, RegionKey, TopoName};
@@ -92,11 +93,16 @@ impl Body {
 }
 
 /// How the bodies of a walk came to be, to find a body whose identity changed.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origins {
     /// Each body a step created, with its face names as that step left them.
     created: Vec<(BodyId, Vec<TopoName>)>,
+    /// A new body, with the body it was cut from or a body Pattern or Mirror copied
+    /// (`docs/specs/materials.md` section 3).
+    came_from: Vec<(BodyId, BodyId)>,
     outlines: Vec<Outline>,
+    /// The bodies of the part with their face names, while the model holds only one of them.
+    part: Vec<(BodyId, Vec<TopoName>)>,
     /// Each body a cut left beside the one that kept the id, with that id.
     cut_from: Vec<(BodyId, BodyId)>,
 }
@@ -125,7 +131,7 @@ pub(crate) struct Pieces<'a> {
 }
 
 /// One region a step swept, as it was picked and as the sketch draws it now.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Outline {
     step: Uuid,
     picked: RegionKey,
@@ -257,6 +263,33 @@ impl Outline {
             }
             _ => false,
         }
+    }
+}
+
+/// What tells a body apart from the others of its part.
+trait Known {
+    fn id(&self) -> &BodyId;
+    /// Sorted.
+    fn faces(&self) -> &[TopoName];
+}
+
+impl Known for Body {
+    fn id(&self) -> &BodyId {
+        &self.id
+    }
+
+    fn faces(&self) -> &[TopoName] {
+        &self.faces
+    }
+}
+
+impl Known for (BodyId, Vec<TopoName>) {
+    fn id(&self) -> &BodyId {
+        &self.0
+    }
+
+    fn faces(&self) -> &[TopoName] {
+        &self.1
     }
 }
 
@@ -572,6 +605,27 @@ impl<'a> Pieces<'a> {
 }
 
 impl Origins {
+    /// These origins for a model holding only one of `bodies`, which still tells them all apart.
+    #[must_use]
+    pub fn of_one(&self, bodies: &[Body]) -> Self {
+        Self {
+            part: bodies
+                .iter()
+                .map(|body| (body.id.clone(), body.faces.clone()))
+                .collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The id the body stored as `id` has now, among the bodies of the part `bodies` are of.
+    pub(crate) fn current<'a>(&'a self, bodies: &'a [Body], id: &BodyId) -> Option<&'a BodyId> {
+        if self.part.is_empty() {
+            self.find(bodies, id, true).map(Known::id)
+        } else {
+            self.find_known(&self.part, id, true).map(Known::id)
+        }
+    }
+
     /// `bodies` with the ones that were one body before cuts together.
     pub(crate) fn pieces<'a>(&'a self, bodies: &'a [Body]) -> Pieces<'a> {
         let mut groups: HashMap<&BodyId, &BodyId> = HashMap::new();
@@ -605,7 +659,7 @@ impl Origins {
     ///
     /// `None` unless the step that made `id` made exactly one body from that region and no cut
     /// split it since: which piece kept the body's id depends on the order of the curves.
-    pub(crate) fn redrawn<'a>(&self, bodies: &'a [Body], id: &BodyId) -> Option<&'a Body> {
+    fn redrawn<'a, B: Known>(&self, bodies: &'a [B], id: &BodyId) -> Option<&'a B> {
         let seed = id.seed.as_ref()?;
         let made = || self.created.iter().filter(|(made, _)| made.step == id.step);
         if made().any(|(_, faces)| faces.binary_search(seed).is_ok()) {
@@ -631,7 +685,7 @@ impl Origins {
         if split {
             return None;
         }
-        bodies.iter().find(|body| body.id == *found)
+        bodies.iter().find(|body| body.id() == found)
     }
 
     /// The body of `bodies` with identity `id`, else the only body of its step that still has the
@@ -646,14 +700,28 @@ impl Origins {
         id: &BodyId,
         same_index: bool,
     ) -> Option<&'a Body> {
+        self.find_known(bodies, id, same_index)
+    }
+
+    fn find_known<'a, B: Known>(
+        &self,
+        bodies: &'a [B],
+        id: &BodyId,
+        same_index: bool,
+    ) -> Option<&'a B> {
         bodies
             .iter()
-            .find(|body| body.id == *id)
+            .find(|body| body.id() == id)
             .or_else(|| self.reordered(bodies, id, same_index))
             .or_else(|| self.redrawn(bodies, id))
     }
 
-    fn reordered<'a>(&self, bodies: &'a [Body], id: &BodyId, same_index: bool) -> Option<&'a Body> {
+    fn reordered<'a, B: Known>(
+        &self,
+        bodies: &'a [B],
+        id: &BodyId,
+        same_index: bool,
+    ) -> Option<&'a B> {
         let seed = id.seed.as_ref()?;
         let holds_seed =
             |step: &Uuid, faces: &[TopoName]| *step == id.step && faces.binary_search(seed).is_ok();
@@ -668,10 +736,10 @@ impl Origins {
         let [body] = bodies
             .iter()
             .filter(|body| {
-                holds_seed(&body.id.step, &body.faces)
-                    && (!same_index || body.id.index == id.index)
+                holds_seed(&body.id().step, body.faces())
+                    && (!same_index || body.id().index == id.index)
                     && body
-                        .faces
+                        .faces()
                         .iter()
                         .filter(|face| face.step == id.step)
                         .all(|face| origin.binary_search(face).is_ok())
@@ -681,6 +749,15 @@ impl Origins {
             return None;
         };
         Some(body)
+    }
+
+    /// The body `id` was cut from or copied from by the step that made it.
+    #[must_use]
+    pub fn came_from(&self, id: &BodyId) -> Option<&BodyId> {
+        self.came_from
+            .iter()
+            .find(|(new, _)| new == id)
+            .map(|(_, from)| from)
     }
 }
 
@@ -754,7 +831,9 @@ impl BodyTracker {
             read_reserved: false,
             origins: Origins {
                 created: Vec::new(),
+                came_from: Vec::new(),
                 outlines: Vec::new(),
+                part: Vec::new(),
                 cut_from: Vec::new(),
             },
             changed: Vec::new(),
@@ -820,6 +899,7 @@ impl BodyTracker {
     /// Re-identifies the solids of `model` after `step` changed it, numbering
     /// its new bodies from `part_number`. Solids `heir` admits claim it before
     /// older bodies.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn update(
         &mut self,
         step: Uuid,
@@ -875,6 +955,13 @@ impl BodyTracker {
                 .then(a.rank.cmp(&b.rank))
                 .then(a.index.cmp(&b.index))
         });
+        let came_from: Vec<Option<BodyId>> = fresh
+            .iter()
+            .map(|(owner, candidate)| {
+                let from = owner.or_else(|| self.made_from(step, candidate))?;
+                Some(self.bodies[from].id.clone())
+            })
+            .collect();
         let mut bodies: Vec<Body> = kept
             .into_iter()
             .map(|(owner, candidate)| {
@@ -890,7 +977,7 @@ impl BodyTracker {
             .collect();
         let mut previous: Option<BodyId> = None;
         let mut wanted = part_number.unwrap_or(1);
-        for (owner, candidate) in fresh {
+        for ((owner, candidate), from) in fresh.into_iter().zip(came_from) {
             let seed = candidate.faces.first().cloned();
             let index = previous
                 .as_ref()
@@ -904,6 +991,9 @@ impl BodyTracker {
                     self.swappable.push((id.clone(), *changed));
                 }
                 self.origins.cut_from.push((id.clone(), from));
+            }
+            if let Some(from) = from {
+                self.origins.came_from.push((id.clone(), from));
             }
             self.read_reserved |= part_number.is_none();
             let number = (wanted..=u32::MAX)
@@ -930,6 +1020,27 @@ impl BodyTracker {
             });
         }
         self.bodies = bodies;
+    }
+
+    /// The body before `step` that `candidate` was made from though it shares no face with one: the
+    /// oldest with a face `step` divided, whose pieces beside the first take a name of `step`, else
+    /// the one whose faces a body Pattern or Mirror copied.
+    fn made_from(&self, step: Uuid, candidate: &Candidate) -> Option<usize> {
+        let holding = |face: &TopoName| {
+            self.bodies
+                .iter()
+                .position(|body| body.faces.binary_search(face).is_ok())
+        };
+        let made = || candidate.faces.iter().filter(|face| face.step == step);
+        made()
+            .filter(|face| matches!(face.tag, NameTag::SplitPiece { .. }))
+            .filter_map(|face| holding(face.parents.first()?))
+            .min()
+            .or_else(|| {
+                let copied =
+                    made().find(|face| matches!(face.tag, NameTag::PatternInstance { .. }))?;
+                holding(copied.parents.first()?)
+            })
     }
 
     /// The solids of bodies `step` split that may have had each other's ids before a changed region
@@ -1052,6 +1163,12 @@ impl BodyTracker {
                 .extend(ChangedRegion::of(outline.clone(), chosen));
             self.origins.outlines.push(outline);
         }
+    }
+
+    /// The current body the Parts panel lists as `id`, see [`crate::persistent_data::BuiltModel::body`].
+    #[must_use]
+    pub(crate) fn listed(&self, id: &BodyId) -> Option<&Body> {
+        self.origins.find(&self.bodies, id, true)
     }
 
     /// The current bodies, oldest first.

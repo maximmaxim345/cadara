@@ -1,11 +1,52 @@
-use super::{overlaps, touches, unify_same_domain, WalkState};
+use super::{
+    overlaps, sound_boolean, touches, unify_same_domain, Shared, WalkState, SHARED_TOLERANCE,
+};
 use crate::body::{Body, Heir};
 use crate::operation::combine::{Combine, CombineMode};
 use crate::step_error::{CombineError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
-use occara::shape::{Compound, Shape};
+use occara::shape::{Compound, FaceVolumes, OperationError, Shape, ShapeOperation};
 use uuid::Uuid;
+
+fn boolean(
+    mode: CombineMode,
+    target: &Shape,
+    tools: &[Shape],
+    fuzzy: Option<f64>,
+) -> Result<(ShapeOperation, Shape), OperationError> {
+    let op = match (mode, fuzzy) {
+        (CombineMode::Join, None) => target.fuse_all_op(tools),
+        (CombineMode::Join, Some(fuzzy)) => target.fuse_all_fuzzy_op(tools, fuzzy),
+        (CombineMode::Cut, None) => target.subtract_all_op(tools),
+        (CombineMode::Cut, Some(fuzzy)) => target.subtract_all_fuzzy_op(tools, fuzzy),
+        (CombineMode::Intersect, None) => target.intersect_all_op(tools),
+        (CombineMode::Intersect, Some(fuzzy)) => target.intersect_all_fuzzy_op(tools, fuzzy),
+    };
+    let result = op.shape()?;
+    Ok((op, result))
+}
+
+fn total(volumes: &FaceVolumes, shapes: &[Shape]) -> f64 {
+    shapes.iter().map(|shape| volumes.volume(shape)).sum()
+}
+
+/// The volume a Combine should leave, from what its bodies share, `None` for an Intersect or when that can't
+/// be made.
+fn combined_volume(mode: CombineMode, target: &Shape, tools: &[Shape]) -> Option<f64> {
+    match mode {
+        CombineMode::Join => {
+            let mut joined = vec![target.clone()];
+            tools.iter().try_fold(target.volume(), |volume, tool| {
+                let shared = Shared::measure(tool, &joined, None)?;
+                joined.push(tool.clone());
+                Some(volume + tool.volume() - shared)
+            })
+        }
+        CombineMode::Cut => Some(target.volume() - Shared::measure(target, tools, None)?),
+        CombineMode::Intersect => None,
+    }
+}
 
 impl WalkState<'_> {
     pub(super) fn apply_combine(&mut self, step: Uuid, c: &Combine) {
@@ -47,23 +88,19 @@ impl WalkState<'_> {
         let mut pieces = Vec::new();
         let mut model = self.body.clone();
         for (i, group) in groups.iter().enumerate() {
-            let op = match c.mode {
-                CombineMode::Join => combined.fuse_all_op(group),
-                CombineMode::Cut => combined.subtract_all_op(group),
-                CombineMode::Intersect => combined.intersect_all_op(group),
-            };
-            let Ok(result) = op.shape() else {
+            let combine = |fuzzy| boolean(c.mode, &combined, group, fuzzy);
+            let inputs = [std::slice::from_ref(&combined), group].concat();
+            let Ok(checked) = sound_boolean(combine, inputs, &self.volumes) else {
                 self.fail(step, CombineError::Boolean);
                 return;
             };
+            let (op, result) = (checked.op, checked.result);
             pieces = result.solids();
             if c.mode == CombineMode::Join && c.keep_tools {
                 // A copy that fused with nothing would lie on its kept tool.
                 pieces.retain(|piece| touches(piece, &target.shape));
             }
-            if c.mode == CombineMode::Intersect
-                && pieces.iter().map(Shape::volume).sum::<f64>() <= 1e-9
-            {
+            if c.mode == CombineMode::Intersect && total(&self.volumes, &pieces) <= 1e-9 {
                 self.fail(step, intersect_error(&target.shape, &operands));
                 return;
             }
@@ -81,9 +118,8 @@ impl WalkState<'_> {
         }
         match c.mode {
             CombineMode::Join => {
-                let tools_volume: f64 = operands.iter().map(Shape::volume).sum();
-                let added =
-                    pieces.iter().map(Shape::volume).sum::<f64>() - self.volume_of(&target.shape);
+                let tools_volume = total(&self.volumes, &operands);
+                let added = total(&self.volumes, &pieces) - self.volume_of(&target.shape);
                 let message = if pieces.len() > 1 || combined.solids().len() > pieces.len() {
                     Some("A tool doesn't touch the target, so it stays a separate part.")
                 } else if added <= tools_volume * 1e-6 {
@@ -105,7 +141,15 @@ impl WalkState<'_> {
         self.preview_combine(step, c.mode, &target.shape, &operands, &combined);
         self.names = names;
         let before = self.body.clone();
-        self.body = unify_same_domain(&mut self.names, model, &before);
+        let agrees = |volume: f64| {
+            let beside = total(&self.volumes, &others) + total(&self.volumes, &pieces)
+                - self.volumes.volume(&combined);
+            combined_volume(c.mode, &target.shape, &operands).is_some_and(|right| {
+                (volume - beside - right).abs()
+                    <= total(&self.volumes, &operands) * SHARED_TOLERANCE
+            })
+        };
+        self.body = unify_same_domain(&mut self.names, model, &before, &self.volumes, agrees);
         self.heir = Some(heir(c, target, &tools));
     }
 
@@ -132,7 +176,7 @@ impl WalkState<'_> {
         (!tools.is_empty()).then_some((target, tools))
     }
 
-    fn warn(&mut self, step: Uuid, message: &str) {
+    pub(super) fn warn(&mut self, step: Uuid, message: &str) {
         self.warnings.push(StepWarning {
             step,
             message: message.into(),

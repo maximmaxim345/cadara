@@ -31,7 +31,9 @@ pub struct CurveFragmentKey {
 pub enum FragmentStart {
     /// At the entity's own start point, or anywhere on an uncut full circle.
     Own,
-    /// At the `nth` crossing by entity `by`, counted from the entity's start.
+    /// At the `nth` crossing by entity `by`, counted along the one of the two that has a start.
+    ///
+    /// Where a closed spline meets a closed curve twice, 0 is the way into `by` and 1 the way out. Where it meets one more often or crosses itself, `nth` has its highest bit set and holds a hash of the spline's points before each crossing along with the count, so the name is gone once a crossing passes a point instead of moving to another crossing.
     Cut { by: Uuid, nth: u32 },
 }
 
@@ -144,6 +146,18 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
+    /// Free face of a rib along one curve of its chain.
+    RibEdge { entity: Uuid },
+    /// Free face of a rib where its chain's start or end runs on to the body.
+    RibEnd { side: CapSide },
+    /// Flat side of a rib at the lower or upper end of its thickness along the sketch's normal.
+    RibFlank { side: CapSide },
+    /// Face of a thickened solid moved off the first parent face.
+    ThickenOffset,
+    /// Face of a thickened solid lying on the first parent face.
+    ThickenBase,
+    /// Face of a thickened solid along the first parent edge, a border of the picked faces.
+    ThickenSide,
 }
 
 /// The first index of twins merged after a subshape that keeps the shared name.
@@ -178,6 +192,19 @@ impl NameTag {
 }
 
 impl TopoName {
+    /// About how many bytes the name takes besides its own struct: its parents and the outline
+    /// of the region an extrude cap names.
+    #[must_use]
+    pub fn heap_size(&self) -> usize {
+        let outline = match &self.tag {
+            NameTag::ExtrudeCap { region, .. } => size_of_val(&region.boundary[..]),
+            _ => 0,
+        };
+        outline
+            + size_of_val(&self.parents[..])
+            + self.parents.iter().map(Self::heap_size).sum::<usize>()
+    }
+
     /// This name told apart from the other subshapes it names by `index`.
     #[must_use]
     pub fn twin(self, index: u32) -> Self {
@@ -331,6 +358,15 @@ impl TopoName {
     #[must_use]
     pub fn holds_twin(&self) -> bool {
         matches!(self.tag, NameTag::Twin { .. }) || self.parents.iter().any(Self::holds_twin)
+    }
+
+    /// The name the subshape had before a split left pieces of it on several solids.
+    #[must_use]
+    pub fn uncut(&self) -> &Self {
+        match (&self.tag, self.parents.first()) {
+            (NameTag::SplitPiece { .. }, Some(whole)) => whole.uncut(),
+            _ => self,
+        }
     }
 
     /// This name with every [`NameTag::Twin`] replaced by its first parent and
