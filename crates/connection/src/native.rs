@@ -16,7 +16,7 @@ use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use sync::{Channel, Disconnected, Transport};
 use tokio::runtime::{Builder, Handle};
@@ -53,6 +53,8 @@ struct Running {
     /// The addresses connections start from.
     from: Vec<IpAddr>,
     tls: OnceLock<Arc<RootCertStore>>,
+    /// Hears when the thread ended.
+    ended: Arc<Mutex<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl Network {
@@ -81,8 +83,10 @@ impl Network {
         let (stop, stopped) = oneshot::channel::<()>();
         let (busy, mut all_done) = mpsc::channel::<()>(1);
         let weak = busy.downgrade();
+        let (ends, ended) = std::sync::mpsc::channel::<()>();
         let thread = std::thread::Builder::new().name("connections".to_owned());
         thread.spawn(move || {
+            let _ends = ends;
             runtime.block_on(async {
                 let _ = stopped.await;
                 drop(busy);
@@ -98,7 +102,17 @@ impl Network {
             wake,
             from,
             tls: OnceLock::new(),
+            ended: Arc::new(Mutex::new(ended)),
         })))
+    }
+
+    /// Waits shortly until all that dropped connections still send is sent, before the app ends.
+    /// The caller dropped everything else that is on this network.
+    pub fn finish(self) {
+        let ended = Arc::clone(&self.0.ended);
+        drop(self);
+        let ended = ended.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = ended.recv_timeout(LAST_WORDS * 2);
     }
 
     /// Has the app pump again.
@@ -414,7 +428,8 @@ impl Connection {
     }
 
     /// Whether a message for the sync crate waits.
-    pub(crate) fn has_message(&self) -> bool {
+    #[must_use]
+    pub fn has_message(&self) -> bool {
         !self.incoming.is_empty()
     }
 

@@ -544,7 +544,8 @@ impl Connection {
     }
 
     /// Whether a message for the sync crate waits.
-    pub(crate) fn has_message(&self) -> bool {
+    #[must_use]
+    pub fn has_message(&self) -> bool {
         !self.line.state.borrow().incoming.is_empty()
     }
 

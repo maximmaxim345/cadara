@@ -193,6 +193,14 @@ impl Hosting {
         Ok(())
     }
 
+    /// Ends the connection to a guest that is in, who may come back.
+    pub fn disconnect(&mut self, participant: Uuid) {
+        if let Some(caller) = self.guests.get(&participant).copied() {
+            self.close(caller);
+            self.change(|host| host.disconnected(caller));
+        }
+    }
+
     pub fn decline(&mut self, caller: Caller) {
         self.change(|host| host.decline(caller));
     }

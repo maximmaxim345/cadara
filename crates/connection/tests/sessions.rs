@@ -416,3 +416,39 @@ fn an_address_is_checked_as_it_is_typed() {
         assert_eq!(relay(bad), Err(BadAddress::Relay), "{bad}");
     }
 }
+
+#[test]
+fn a_guest_the_host_disconnects_may_come_back() {
+    let service = Here::start();
+    let mut table = Table::new(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    let way = table.admit(&mut guest, caller, ALEX);
+    table.talk(&mut guest, ALEX);
+    table.host.disconnect(ALEX);
+    assert!(table.host.connection(ALEX).is_none());
+    assert_eq!(table.guest_says(&mut guest), refused(Refusal::Lost));
+    let left = |event: &&HostEvent| matches!(event, HostEvent::Disconnected { .. });
+    assert_eq!(table.said.iter().filter(left).count(), 1);
+    let mut guest = table.visit(&service, way, "Alex");
+    let event = table.guest_says(&mut guest);
+    assert!(matches!(event, GuestEvent::Welcome { .. }), "{event:?}");
+    table.talk(&mut guest, ALEX);
+}
+
+#[test]
+fn a_host_that_quits_still_says_that_the_session_ended() {
+    let service = Here::start();
+    let mut table = Table::new(&service);
+    let (theirs, their_bell) = common::network();
+    let hosts = std::mem::replace(&mut table.network, theirs);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    table.admit(&mut guest, caller, ALEX);
+    table.host.change(Host::end);
+    drop((table.host, table.stored));
+    let start = Instant::now();
+    hosts.finish();
+    assert!(start.elapsed() < Duration::from_secs(6));
+    // The app of the host is gone, so this arrived before.
+    let last = their_bell.wait("the end", || guest.pump(now()).pop());
+    assert_eq!(last, refused(Refusal::Ended));
+}
