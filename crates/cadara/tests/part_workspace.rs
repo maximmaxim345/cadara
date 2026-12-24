@@ -769,6 +769,54 @@ fn a_chamfer_switched_to_a_fillet_after_a_drag_is_an_arc_with_its_center() {
     assert_eq!(drafted(&part), rounded);
 }
 
+/// The volume the steps of `part` build.
+fn volume(part: &WorkspaceHarness) -> f64 {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built.shape.volume()
+}
+
+/// Presses the other one of Fillet and Chamfer after the sketch changed under the dialog, which leaves `points` points, then extrudes the rectangle 10 mm.
+fn switched_after_an_edit(from: &str, value: &str, to: &str, points: usize) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg(&format!("sfillet:{from}"));
+    for corner in 0..4 {
+        part.msg(&format!("sfcorner:{corner}"));
+    }
+    part.msg(&format!("sfvalue:{value}=5"));
+    part.msg("dimdrag:0:500:300");
+    part.msg(&format!("sfillet:{to}"));
+    part.msg("sfaccept");
+    let sketch = drafted(&part);
+    let held = |id| sketch.points.iter().any(|(point, _)| *point == id);
+    let mut used = sketch.entities.iter().flat_map(|(_, e)| e.points());
+    assert!(used.all(held), "a curve lacks a point");
+    assert_eq!(sketch.points.len(), points);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part
+}
+
+#[test]
+fn a_chamfer_turned_into_a_fillet_after_an_edit_rounds_its_corners() {
+    let part = switched_after_an_edit("chamfer", "distance", "fillet", 16);
+    let volume = volume(&part);
+    let rounded = 10.0 * (4.0 - std::f64::consts::PI).mul_add(-25.0, 1000.0);
+    assert!((volume - rounded).abs() < 1e-3, "{volume}, not {rounded}");
+}
+
+#[test]
+fn a_fillet_turned_into_a_chamfer_after_an_edit_cuts_its_corners() {
+    let part = switched_after_an_edit("fillet", "radius", "chamfer", 12);
+    let volume = volume(&part);
+    assert!((volume - 9500.0).abs() < 1e-3, "{volume}, not 9500");
+}
+
 /// A part with a 40 x 25 mm rectangle extruded 10 mm, the Extrude in row 1.
 fn extruded_rectangle(part: &mut WorkspaceHarness) {
     draw_rectangle(part);
