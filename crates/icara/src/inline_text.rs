@@ -5,7 +5,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::widget::text_input;
-use iced::{Background, Border, Element, Event, Length, Rectangle, Size, Vector};
+use iced::{Background, Border, Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// A borderless text field for renaming in place.
 pub fn inline_text<'a, Message: Clone + 'a>(
@@ -25,12 +25,15 @@ pub fn inline_text_hint<'a, Message: Clone + 'a>(
     on_input: impl Fn(String) -> Message + 'a,
     on_submit: Message,
 ) -> text_input::TextInput<'a, Message> {
-    text_input(placeholder, value)
+    crate::one_line::line_input(placeholder, value)
         .id(id)
         .on_input(on_input)
         .on_submit(on_submit)
         .size(TEXT_ROW)
-        .padding([2, 6])
+        .padding([
+            crate::density::padding(2.0, crate::density::line(TEXT_ROW)),
+            6.0,
+        ])
         .style(|theme, status| {
             let mut style = text_input::default(theme, status);
             style.background = Background::Color(PANEL);
@@ -51,7 +54,7 @@ pub fn commit_outside<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     Element::new(CommitOutside {
         content: content.into(),
-        on_commit: Some(on_commit),
+        on_press_outside: Some(Box::new(move |_| on_commit.clone())),
         on_cancel: Some(on_cancel),
     })
 }
@@ -63,26 +66,26 @@ pub fn on_escape<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     Element::new(CommitOutside {
         content: content.into(),
-        on_commit: None,
+        on_press_outside: None,
         on_cancel: Some(on_escape),
     })
 }
 
-/// Wraps `content` so a press or finger press outside it sends `on_press`.
+/// Wraps `content` so a press or finger press outside it sends `on_press` with where it is.
 pub fn press_outside<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
-    on_press: Message,
+    on_press: impl Fn(Point) -> Message + 'a,
 ) -> Element<'a, Message> {
     Element::new(CommitOutside {
         content: content.into(),
-        on_commit: Some(on_press),
+        on_press_outside: Some(Box::new(on_press)),
         on_cancel: None,
     })
 }
 
 struct CommitOutside<'a, Message> {
     content: Element<'a, Message>,
-    on_commit: Option<Message>,
+    on_press_outside: Option<Box<dyn Fn(Point) -> Message + 'a>>,
     on_cancel: Option<Message>,
 }
 
@@ -167,10 +170,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
             return;
         }
         let press = crate::pointer::Pointer::from_event(event, cursor)
-            .is_some_and(|p| p.phase == crate::pointer::Phase::Press);
-        if press && !cursor.is_over(layout.bounds()) {
-            if let Some(on_commit) = &self.on_commit {
-                shell.publish(on_commit.clone());
+            .filter(|p| p.phase == crate::pointer::Phase::Press);
+        if let (Some(press), Some(on_press)) = (press, &self.on_press_outside) {
+            if !cursor.is_over(layout.bounds()) {
+                shell.publish(on_press(press.position));
             }
         }
         self.content.as_widget_mut().update(

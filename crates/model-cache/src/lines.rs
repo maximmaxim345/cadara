@@ -2,8 +2,10 @@
 //! in the replica that built the model, or where asked.
 
 use crate::remote::{Remote, ServeError};
-use crate::{shown_build, Build, Halt, ModelCache, PartStep, Replica, Soon};
+use crate::{shown_build, Build, Halt, ModelCache, PartStep, Replica, Shown, Soon};
+use assembly_module::build::BuiltAssembly;
 use modeling_module::body::BodyId;
+use modeling_module::occurrence::location;
 use modeling_module::persistent_data::BuiltModel;
 use occara::shape::Shape;
 use occara::step::{Location, IDENTITY};
@@ -37,9 +39,10 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 /// The parts of a model a view shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ViewParts {
-    /// Bodies of a part built to its end.
+    /// Bodies of a part built up to its rollback marker, without an open step.
     Bodies(Vec<BodyId>),
-    /// Instances of an assembly where its session shows them.
+    /// Instances of an assembly where its session places them, also while an exploded view shows
+    /// them apart.
     Instances(Vec<Uuid>),
 }
 
@@ -54,25 +57,31 @@ impl ViewParts {
 
     fn build(&self, cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Option<Build> {
         match self {
-            Self::Bodies(_) => Some(Build::Built),
+            Self::Bodies(_) => Some(crate::rolled_back_build(view, data)),
             Self::Instances(_) => shown_build(&cache.kinds, view, data),
         }
     }
 
-    /// Their shapes in `model` and where each of them stands.
-    fn placed(&self, model: &BuiltModel) -> Vec<(Shape, Vec<Location>)> {
+    /// Their shapes in the model of `shown` and where each of them stands.
+    fn placed(&self, shown: &Shown) -> Vec<(Shape, Vec<Location>)> {
+        let model = shown.model();
         match self {
             Self::Bodies(ids) => (model.bodies.iter())
                 .filter(|body| ids.contains(&body.id))
                 .map(|body| (body.shape.clone(), vec![IDENTITY]))
                 .collect(),
             Self::Instances(ids) => {
+                let assembly = shown.output::<BuiltAssembly>();
                 let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
                 for occurrence in &model.occurrences {
                     if !ids.contains(&occurrence.id) {
                         continue;
                     }
-                    let (source, location) = (&occurrence.source, occurrence.location());
+                    let standing = assembly
+                        .as_ref()
+                        .and_then(|built| built.placement(occurrence.id));
+                    let location = location(&standing.unwrap_or(occurrence.placement));
+                    let source = &occurrence.source;
                     match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
                         Some((_, places)) => places.push(location),
                         None => sources.push((source, vec![location])),
@@ -205,7 +214,7 @@ impl ModelCache {
                 build,
                 parts,
                 from,
-                halts: self.halted(),
+                halts: self.listed_halts(),
             };
             let question = serde_json::to_vec(&question).expect("ids serialize to JSON");
             let request = link.next_request();
@@ -218,7 +227,7 @@ impl ModelCache {
         }
         let answer = Arc::clone(&asked.answer);
         let task = LinesTask {
-            parts: Some(parts.placed(shown.model())),
+            parts: Some(parts.placed(&shown)),
             from,
         };
         match self.background.clone() {
@@ -375,7 +384,7 @@ impl Replica {
         self.leave_out(question.halts);
         let shown = self.build(&view, (question.data, question.build));
         Ok(LinesTask {
-            parts: shown.map(|shown| question.parts.placed(shown.model())),
+            parts: shown.map(|shown| question.parts.placed(&shown)),
             from: question.from,
         })
     }

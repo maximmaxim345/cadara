@@ -18,11 +18,23 @@ use workspace_kit::kinds::Kind;
 /// How long `shot`, `dump`, `meshdump` and lines at model coordinates wait for background builds to land.
 const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How long the lines after a `shot` wait for its frame.
+const SHOT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// How long `wait` waits without a limit of its own.
 const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long lines wait for a `resize` to arrive, which a system may refuse or change.
+const RESIZE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// What the view waits for while a background output of its scene graph is computed.
+pub const VIEW_WAITS: &str = "the view's mesh or another background output";
+
 /// What a line waits for before it runs.
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a line waits for each of them or not"
+)]
 struct LineWait {
     /// How long it waits at most.
     limit: std::time::Duration,
@@ -32,6 +44,8 @@ struct LineWait {
     refined: bool,
     /// Whether it also waits for the view to know the plane of the sketch being edited.
     sketch: bool,
+    /// Whether it also waits for exports, which a line looking at the app shows running.
+    export: bool,
 }
 
 /// What `line` waits for, `None` for lines that run at once.
@@ -42,6 +56,7 @@ fn line_wait(line: &str) -> Option<LineWait> {
         camera,
         refined: false,
         sketch,
+        export: false,
     };
     match words.next()? {
         "shot" | "dump" | "meshdump" | "timing" => Some(builds(false, false)),
@@ -54,6 +69,7 @@ fn line_wait(line: &str) -> Option<LineWait> {
             camera: true,
             refined: true,
             sketch: false,
+            export: true,
         }),
         "move" | "press" | "release" | "rpress" | "rrelease" | "click" => match words.next() {
             Some("sketch") => Some(builds(true, true)),
@@ -75,6 +91,15 @@ impl App {
             self.debug = Some(driver);
             return iced::Task::none();
         }
+        if let Some((path, since)) = &driver.shot {
+            if since.elapsed() < SHOT_WAIT {
+                self.debug = Some(driver);
+                return iced::Task::none();
+            }
+            log::error!("debug shot: no frame was drawn for {path}");
+            driver.shot = None;
+            *driver.ui.capture.lock().unwrap() = None;
+        }
         if driver.pending.is_empty() {
             driver.pending = driver.poll().into();
         }
@@ -82,6 +107,9 @@ impl App {
         // Widget tree lines replay on the next UI event, so later lines wait for that replay.
         // Lines that look at the app wait for a tick after others, so the app has drawn their changes.
         while let Some(line) = driver.pending.front() {
+            if driver.shot.is_some() {
+                break;
+            }
             let replays = line.starts_with("ui") || line.starts_with("key");
             let wait = line_wait(line);
             if (!replays && !driver.ui.queue.lock().unwrap().is_empty())
@@ -135,20 +163,21 @@ impl App {
         iced::Task::batch(tasks)
     }
 
-    /// What still runs that the debug driver's `wait` waits for.
+    /// What still runs that the debug driver's `wait` waits for, besides exports.
     pub(crate) fn debug_busy(&self) -> Vec<String> {
         self.still_running(LineWait {
             limit: std::time::Duration::from_secs(5),
             camera: true,
             refined: false,
             sketch: false,
+            export: false,
         })
     }
 
     /// What still runs that a waiting line waits for: background builds, measured bodies,
     /// thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
-    /// a ray traced view refining and the plane of the sketch being edited.
+    /// a ray traced view refining, the plane of the sketch being edited and exports.
     fn still_running(&self, wait: LineWait) -> Vec<String> {
         let mut running = Vec::new();
         if !self.model_cache.idle() {
@@ -168,10 +197,19 @@ impl App {
             running.push("the lines of a view".into());
         }
         if workspace_kit::analysis::measure_computing() {
-            running.push("a measured body".into());
+            running.push("a measurement".into());
+        }
+        if part_workspace::laying_flat() {
+            running.push("a flat pattern".into());
         }
         if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
+        }
+        if wait.export && workspace_kit::export::running() {
+            running.push("an export".into());
+        }
+        if modeling_workspace::viewport::reference_images::image_decoding() {
+            running.push("a reference image decoding".into());
         }
         let on_projects = self.active_tab != crate::home::ActiveTab::Document;
         if on_projects && self.page_thumbnails_rendering() {
@@ -181,7 +219,7 @@ impl App {
             return running;
         };
         if tab.viewport.state.pending() {
-            running.push("the view's mesh or another background output".into());
+            running.push(VIEW_WAITS.into());
         }
         let state = tab.viewport.state.plugin_state::<ModelingViewportState>();
         let moving = state
@@ -214,6 +252,18 @@ impl App {
         wait: LineWait,
     ) -> Option<Result<std::time::Duration, Vec<String>>> {
         let limit = wait.limit;
+        // The view's frames count from the new size on.
+        if let Some((size, asked)) = driver.resizing {
+            let arrived = (self.window.width - size.width).abs() < 1.0
+                && (self.window.height - size.height).abs() < 1.0;
+            if !arrived && asked.elapsed() >= RESIZE_WAIT {
+                log::error!("debug resize: the window kept {:?}", self.window);
+            }
+            if arrived || asked.elapsed() >= RESIZE_WAIT {
+                driver.resizing = None;
+                driver.wait_frames = None;
+            }
+        }
         let since = *driver
             .build_wait
             .get_or_insert_with(iced::time::Instant::now);
@@ -221,6 +271,9 @@ impl App {
             .wait_frames
             .get_or_insert_with(viewport::frame_timing::frames_drawn);
         let mut running = self.still_running(wait);
+        if driver.resizing.is_some() {
+            running.push("the window resizing".into());
+        }
         // What the lines before start, such as a preview build or the sketch plane, shows only once the view draws.
         let drawing = self.active_tab == crate::home::ActiveTab::Document && self.tab().is_some();
         if drawing && viewport::frame_timing::frames_drawn() < first + 2 {
@@ -463,21 +516,18 @@ impl App {
             }
             Some("shot") => {
                 if let Some(path) = parts.next() {
-                    let path = path.to_string();
-                    let info = self.debug_shot_info();
+                    driver.shot = Some((path.to_string(), iced::time::Instant::now()));
                     return iced::window::latest()
-                        .and_then(iced::window::screenshot)
-                        .map(move |shot| {
-                            Message::DebugWriteShot(shot, path.clone(), info.clone())
-                        });
+                        .and_then(|window| iced::Task::done(Message::DebugAimShot(window)));
                 }
             }
             Some("resize") => {
                 let mut size = parts.filter_map(|v| v.parse().ok());
                 if let (Some(width), Some(height)) = (size.next(), size.next()) {
-                    return iced::window::latest().and_then(move |id| {
-                        iced::window::resize(id, iced::Size::new(width, height))
-                    });
+                    let size = iced::Size::new(width, height);
+                    driver.resizing = Some((size, iced::time::Instant::now()));
+                    return iced::window::latest()
+                        .and_then(move |id| iced::window::resize(id, size));
                 }
             }
             Some("timing") => Self::debug_timing(parts.next(), parts.next()),
@@ -485,15 +535,20 @@ impl App {
             Some("dump") => {
                 log::error!("debug dump build: {}", crate::BUILD_ID);
                 self.debug_dump_attachments();
+                self.debug_dump_branches();
                 self.debug_dump_data();
+                self.debug_dump_materials();
                 self.debug_dump_pivot();
                 self.debug_dump_camera();
                 self.debug_dump_tool_search();
+                log::error!("debug dump ring: {}", crate::debug_driver::ring());
                 self.debug_dump_layout();
                 self.debug_dump_row_drag();
                 for line in self.debug_history_dump() {
                     log::error!("{line}");
                 }
+                log::error!("debug dump lesson: {}", self.debug_lesson());
+                self.debug_dump_document();
                 self.log_workspace_dump("dump");
             }
             Some("msg") => {
@@ -516,6 +571,8 @@ impl App {
                     if density == "off" {
                         icara::density::set_touched(false);
                     }
+                } else if let Some(command) = crate::debug_materials::library_command(name) {
+                    self.debug_material(command);
                 } else if let Some(n) = name.strip_prefix("opendata:") {
                     self.debug_open_data(n);
                 } else if let Some(region) = name.strip_prefix("cube:") {
@@ -644,7 +701,7 @@ impl App {
     }
 
     /// Imports the STEP `file` into the project and folder the Projects tab shows.
-    fn debug_import_step(&mut self, file: &std::path::Path) {
+    pub(crate) fn debug_import_step(&mut self, file: &std::path::Path) {
         let crate::home::HomeView::Project { path, folder } = self.home_view.clone() else {
             log::error!("debug importstep: no project is shown");
             return;
@@ -772,6 +829,63 @@ impl App {
         );
     }
 
+    /// Logs [`App::document_dump`].
+    fn debug_dump_document(&self) {
+        if let Some(line) = self.document_dump() {
+            log::error!("{line}");
+        }
+    }
+
+    /// The selected row of the Projects page and its folder, else the document on screen, its
+    /// folder and whether Duplicate opened its tab.
+    pub(crate) fn document_dump(&self) -> Option<String> {
+        let folder = |view: &project::ProjectView, document| {
+            view.open_document(document)
+                .and_then(|d| {
+                    d.path().map(|p| match p.parent() {
+                        project::FolderPath::Root => "/".to_string(),
+                        project::FolderPath::Path(folder) => folder.to_string(),
+                    })
+                })
+                .unwrap_or_default()
+        };
+        if self.active_tab == crate::home::ActiveTab::Projects {
+            let view = self
+                .home_view
+                .project_path()
+                .and_then(|p| self.project_view_of(p))?;
+            let selected = match &self.home.selected {
+                Some(crate::explorer::Item::Document(id)) => {
+                    view.open_document(*id).map_or_default(|d| {
+                        format!(
+                            "document {:?} {} in {:?}",
+                            d.name(),
+                            id.uuid(),
+                            folder(view, *id)
+                        )
+                    })
+                }
+                Some(crate::explorer::Item::Folder(f)) => format!("folder {:?}", f.to_string()),
+                Some(crate::explorer::Item::Part(data)) => format!("part {}", data.uuid()),
+                None => "nothing".into(),
+            };
+            return Some(format!(
+                "debug dump page: selected {selected} filter {:?}",
+                self.home.filter
+            ));
+        }
+        let tab = self.tab()?;
+        let view = self.project_view_of(&tab.path)?;
+        Some(format!(
+            "debug dump document: {:?} {} in {:?} duplicated {}",
+            view.open_document(tab.document)
+                .map_or_default(|d| d.name().into_owned()),
+            tab.document.uuid(),
+            folder(view, tab.document),
+            tab.duplicated
+        ))
+    }
+
     /// Logs where a row dragged from the Projects page would land.
     fn debug_dump_row_drag(&self) {
         if let Some(drag) = self.home.drag.as_ref().filter(|d| d.moved) {
@@ -859,7 +973,7 @@ impl App {
     }
 
     /// What a shot of the window shows: the build and the renderer of the tab on screen.
-    fn debug_shot_info(&self) -> shots::Info {
+    pub(crate) fn debug_shot_info(&self) -> shots::Info {
         let status = (self.active_tab == crate::home::ActiveTab::Document)
             .then(|| self.tab())
             .flatten()
@@ -920,6 +1034,31 @@ impl App {
         }
     }
 
+    /// Logs the branches of the project of the tab on screen, else of the one the Projects page
+    /// shows, the open one marked.
+    fn debug_dump_branches(&self) {
+        let path = match self.active_tab {
+            crate::home::ActiveTab::Document => self.tab().map(|tab| tab.path.as_path()),
+            crate::home::ActiveTab::Projects => self.home_view.project_path(),
+        };
+        let Some((project, _)) = path.and_then(|p| self.project_of(p)) else {
+            return;
+        };
+        let Ok(branches) = project.branches(&self.reg) else {
+            return;
+        };
+        let open = project.current_branch();
+        let lines: Vec<_> = branches
+            .iter()
+            .map(|b| {
+                let mark = if b.id == open { "*" } else { "" };
+                let by = b.author_name.as_deref().unwrap_or("-");
+                format!("{mark}{} by {by}", b.name)
+            })
+            .collect();
+        log::error!("debug dump branches: {}", lines.join(", "));
+    }
+
     fn debug_dump_attachments(&self) {
         let Some((project, _)) = self
             .home_view
@@ -939,11 +1078,12 @@ impl App {
         }
     }
 
-    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet or the phone's search button to its message.
+    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the lesson card or the phone's search button to its message.
     fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
         use crate::layout::{Gallery, SheetMessage};
         Some(match (head, arg) {
             ("drawer", "") => Message::TogglePanels,
+            ("recent", "") => Message::Home(HomeMessage::ToggleRecent),
             ("gallery", "") => Message::Gallery(self.gallery.is_none().then_some(Gallery::Toolbar)),
             ("gallery", "more") => Message::Gallery(Some(Gallery::Suggestions)),
             ("gallery", "close") => Message::Gallery(None),
@@ -974,6 +1114,7 @@ impl App {
                     left,
                 })
             }
+            ("lesson", name) => Message::Lesson(crate::lessons::debug_message(name)?),
             ("searchbutton", "") => Message::Home(HomeMessage::ToggleSearch),
             _ => return None,
         })
@@ -1000,6 +1141,26 @@ impl App {
         ))
     }
 
+    /// The folder of the project the Projects page lists at `index`.
+    fn debug_project(&self, index: &str) -> Option<std::path::PathBuf> {
+        let index = index.parse::<usize>().ok()?;
+        Some(self.home_listing.projects.get(index)?.path.clone())
+    }
+
+    /// Maps the debug commands of Duplicate, the document row menu and the filter to their
+    /// message.
+    fn debug_row_message(&self, head: &str, arg: &str) -> Option<Message> {
+        Some(match head {
+            "duplicate" => Message::Title(TitleMessage::Duplicate),
+            "duplicaterow" => explorer(ExplorerMessage::Duplicate(self.debug_document(arg)?)),
+            "docmenu" => Message::Home(HomeMessage::OpenMenu(crate::home::MenuTarget::Item(
+                crate::explorer::Item::Document(self.debug_document(arg)?),
+            ))),
+            "filter" => Message::Home(HomeMessage::Filter(arg.replace('_', " "))),
+            _ => return None,
+        })
+    }
+
     /// Maps a debug command name to a message of the shell.
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
@@ -1014,9 +1175,8 @@ impl App {
             "owndoc" if arg.is_empty() => Message::Title(TitleMessage::MoveToOwnDocument),
             "owndoc" => explorer(ExplorerMessage::OwnDocument(self.debug_inline_part(arg)?)),
             "docparts" => explorer(ExplorerMessage::ToggleParts(self.debug_document(arg)?)),
-            "deldoc" => explorer(ExplorerMessage::AskDelete(crate::explorer::Item::Document(
-                self.debug_document(arg)?,
-            ))),
+            "deldoc" => explorer(ExplorerMessage::AskDelete(self.debug_document_item(arg)?)),
+            "seldoc" => explorer(ExplorerMessage::Select(self.debug_document_item(arg)?)),
             "delinline" => explorer(ExplorerMessage::AskDelete(crate::explorer::Item::Part(
                 self.debug_inline_part(arg)?,
             ))),
@@ -1032,41 +1192,23 @@ impl App {
             "confirmdelproject" => Message::Home(HomeMessage::DeleteProject),
             "showassembly" => Message::Title(TitleMessage::ShowAssembly),
             "backtohost" => Message::BackToHost,
-            "opendoc" => explorer(ExplorerMessage::Activate(crate::explorer::Item::Document(
-                self.debug_document(arg)?,
-            ))),
+            "opendoc" => explorer(ExplorerMessage::Activate(self.debug_document_item(arg)?)),
             "tab" => Message::Tab(TabMessage::Jump(arg.parse().ok()?)),
             "closetab" => Message::Tab(TabMessage::Close(
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "save" => Message::File(FileMessage::FlushProject),
             "build" if arg == "stop" => Message::StopBuild,
+            "build" if arg == "again" => Message::BuildAgain,
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.replace('_', " "))),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
             "newproject" => Message::Home(HomeMessage::CreateProject(arg.replace('_', " "))),
             "exportproject" => {
                 let (index, target) = arg.split_once(':')?;
-                let path = self
-                    .home_listing
-                    .projects
-                    .get(index.parse::<usize>().ok()?)?;
-                Message::ExportProjectTo(path.path.clone(), target.into())
+                Message::ExportProjectTo(self.debug_project(index)?, target.into())
             }
-            "renameproject" => Message::Home(HomeMessage::StartRenameProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
-            "openproject" => Message::Home(HomeMessage::OpenProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
+            "copyproject" => Message::SaveACopy(self.debug_project(arg)?),
             "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
                 crate::home::MenuTarget::NewDocument(debug_folder(arg)?),
             )),
@@ -1100,12 +1242,26 @@ impl App {
             "escape" => Message::Escape,
             "undo" => Message::Undo,
             "redo" => Message::Redo,
+            "branch" => debug_branch_message(arg)?,
             _ => return self.debug_project_message(head, arg),
         })
     }
 }
 
-/// Maps a debug command on the collection named `arg`, `_` typing a space, to its message.
+/// Maps `branch:<new|switch|merge>:<name>`, `_` typing a space, to its message.
+fn debug_branch_message(arg: &str) -> Option<Message> {
+    use crate::branch_switch::BranchMessage;
+    let (action, name) = arg.split_once(':')?;
+    let name = name.replace('_', " ");
+    Some(Message::Branch(match action {
+        "new" => BranchMessage::New(name),
+        "switch" => BranchMessage::Switch(name),
+        "merge" => BranchMessage::Merge(name),
+        _ => return None,
+    }))
+}
+
+/// Maps a debug command on the collection or folder named `arg`, `_` typing a space, to its message.
 fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
     let name = arg.replace('_', " ");
     Some(Message::Home(match head {
@@ -1113,33 +1269,64 @@ fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
         "renamecollection" => HomeMessage::StartRenameCollection(name),
         "delcollection" => HomeMessage::AskDeleteCollection(name),
         "confirmdelcollection" => HomeMessage::DeleteCollection,
+        "delfolder" => HomeMessage::Explorer(ExplorerMessage::AskDelete(
+            crate::explorer::Item::Folder(format!("/{name}").as_str().try_into().ok()?),
+        )),
         _ => return None,
     }))
 }
 
 impl App {
-    /// Maps a debug command on a collection, or on the `n`-th listed project as `<command>:<n>[:<arg>]`, to its message.
+    /// Maps a debug command on a collection, on a document row, or on the `n`-th listed project
+    /// as `<command>:<n>[:<arg>]`, to its message.
     fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
-        if let Some(message) = debug_collection_message(head, arg) {
+        let shown = || {
+            self.debug_row_message(head, arg)
+                .or_else(|| self.debug_page_message(head, arg))
+        };
+        if let Some(message) = debug_collection_message(head, arg).or_else(shown) {
             return Some(message);
         }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
-        let path = self
-            .home_listing
-            .projects
-            .get(n.parse::<usize>().ok()?)?
-            .path
-            .clone();
+        let path = self.debug_project(n)?;
         Some(Message::Home(match head {
             "projectmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Project(path)),
             "movetocollection" => HomeMessage::MoveToCollection(path, rest.replace('_', " ")),
             "delproject" => HomeMessage::AskDeleteProject(path),
+            "renameproject" => HomeMessage::StartRenameProject(path),
+            "openproject" => HomeMessage::OpenProject(path),
             _ => return None,
         }))
     }
 
+    /// Maps a debug command on the shown page, of a project or collection for all but `hidepage`, to its message.
+    fn debug_page_message(&self, head: &str, arg: &str) -> Option<Message> {
+        if head == "hidepage" {
+            return Some(Message::PageHidden);
+        }
+        let project = || self.home_view.project_path().map(ToOwned::to_owned);
+        Some(Message::Home(match head {
+            "newtag" => HomeMessage::StartTag(project()?),
+            "removetag" => HomeMessage::RemoveTag(project()?, arg.replace('_', " ")),
+            "tagfilter" => HomeMessage::FilterByTag(arg.replace('_', " ")),
+            "editdescription" => HomeMessage::StartDescription(self.described()?),
+            "pagefilter" => HomeMessage::Filter(arg.replace('_', " ")),
+            _ => return None,
+        }))
+    }
+
+    /// The project or collection of the shown page.
+    fn described(&self) -> Option<crate::home::Described> {
+        use crate::home::{Described, HomeView};
+        match &self.home_view {
+            HomeView::Overview => None,
+            HomeView::Collection(name) => Some(Described::Collection(name.clone())),
+            HomeView::Project { path, .. } => Some(Described::Project(path.clone())),
+        }
+    }
+
     /// The `n`-th document of the shown project by name.
-    fn debug_document(&self, n: &str) -> Option<project::DocumentId> {
+    pub(crate) fn debug_document(&self, n: &str) -> Option<project::DocumentId> {
         let path = self.home_view.project_path()?;
         let mut docs: Vec<(String, project::DocumentId)> = self
             .project_view_of(path)?
@@ -1148,6 +1335,10 @@ impl App {
             .collect();
         docs.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.0, &b.0).then(a.1.cmp(&b.1)));
         Some(docs.get(n.parse::<usize>().ok()?)?.1)
+    }
+
+    fn debug_document_item(&self, n: &str) -> Option<crate::explorer::Item> {
+        self.debug_document(n).map(crate::explorer::Item::Document)
     }
 
     /// The `n`-th inline part of the shown project, by assembly name and then part name.

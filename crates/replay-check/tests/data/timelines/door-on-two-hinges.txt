@@ -1,0 +1,19 @@
+Door (Part)
+     5  +  0:00:04  local  ● Create Untitled 1
+     6  +  0:00:04  local  ● Rename to Door
+     7  +  0:00:06  local  ● Create
+     8  +  0:00:06  local  ● Create
+Doorway (Assembly)
+     9  +  0:00:07  local  ● Create Untitled 1
+    10  +  0:00:07  local  ● Rename to Doorway
+    11  +  0:00:07  local  ● Insert
+    12  +  0:00:08  local  ● Insert
+    13  +  0:00:11  local  ● Add joint
+    14  +  0:00:12  local  ● Insert
+    15  +  0:00:12  local  ● Ground part
+    18  +  0:00:15  local  ● Add joint
+Plate (Part)
+     1  +  0:00:00  local  ● Create Untitled 1
+     2  +  0:00:01  local  ● Rename to Plate
+     3  +  0:00:03  local  ● Create
+     4  +  0:00:04  local  ● Create

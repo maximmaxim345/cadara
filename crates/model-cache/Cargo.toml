@@ -27,5 +27,7 @@ view-lines.workspace = true
 web-time.workspace = true
 
 [dev-dependencies]
+materials.workspace = true
 module.workspace = true
 modules.workspace = true
+scene.workspace = true
