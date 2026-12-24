@@ -19,6 +19,7 @@ pub enum ExportMessage {
 const SHOWN_GAPS: usize = 3;
 
 impl AssemblyWorkspace {
+    #[cfg_attr(not(debug_driver), allow(clippy::needless_pass_by_value))]
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         let done = match message {
             ExportMessage::Open => {
