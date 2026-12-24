@@ -253,7 +253,11 @@ fn record_of(file: &str) -> Record {
             } else if view.open_data_by_id::<AssemblyModule>(*data).is_some() {
                 record.assemblies.push(assembly_record(&view, *data, name));
             } else {
-                panic!("{name} is neither a part nor an assembly");
+                assert_eq!(
+                    view.module_of(*data),
+                    Some(project::fixed::RENDER_SETUP_MODULE),
+                    "{name} is a part, an assembly or the render setup, which builds nothing"
+                );
             }
         }
     }
@@ -404,6 +408,11 @@ fn drilled_holes_build_as_recorded() {
 #[test]
 fn part_beside_a_material_library_builds_as_recorded() {
     check("materials");
+}
+
+#[test]
+fn a_part_and_an_assembly_with_named_views_build_as_recorded() {
+    check("named-views");
 }
 
 #[test]

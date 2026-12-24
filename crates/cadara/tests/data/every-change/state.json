@@ -5034,6 +5034,166 @@
               "yaw": 2.0
             }
           }
+        },
+        {
+          "id": "f139dd14-83d4-5c1a-bb91-a4c257069845",
+          "render_setup": {
+            "deleted": [
+              "0e3d0000-0000-4000-8000-000000000003"
+            ],
+            "last_number": 3,
+            "views": [
+              {
+                "content": {
+                  "aim": [
+                    612.5,
+                    450.0
+                  ],
+                  "camera": {
+                    "distance": 120.0,
+                    "orthographic": false,
+                    "pitch": 0.5,
+                    "roll": 0.0,
+                    "target": [
+                      1.5,
+                      -2.0,
+                      4.0
+                    ],
+                    "window": [
+                      820.0,
+                      1180.0
+                    ],
+                    "yaw": -0.75
+                  },
+                  "frame": [
+                    300.0,
+                    60.0,
+                    1140.0,
+                    780.0
+                  ],
+                  "lens": 0.5,
+                  "shown": {
+                    "module": "04d338d9-b7a9-4f5a-b04d-724466f4058f",
+                    "state": {
+                      "hidden_parts": [],
+                      "sections": [
+                        {
+                          "eye": [
+                            0.0,
+                            0.0,
+                            50.0
+                          ],
+                          "flip": false,
+                          "id": "5ec70000-0000-4000-8000-000000000001",
+                          "name": "Section 1",
+                          "offset": 2.5,
+                          "plane": {
+                            "World": "XY"
+                          },
+                          "shown": true
+                        }
+                      ],
+                      "step_visibility": {
+                        "cfb418ca-8700-4849-6941-a4902e277a99": false
+                      }
+                    },
+                    "version": 1
+                  }
+                },
+                "id": "0e3d0000-0000-4000-8000-000000000001",
+                "name": "View 1"
+              },
+              {
+                "content": {
+                  "camera": {
+                    "distance": 120.0,
+                    "face_view": true,
+                    "orthographic": true,
+                    "pitch": 0.5,
+                    "roll": 0.0,
+                    "target": [
+                      1.5,
+                      -2.0,
+                      4.0
+                    ],
+                    "window": [
+                      390.0,
+                      844.0
+                    ],
+                    "yaw": 1.0
+                  },
+                  "lens": 0.5,
+                  "shown": {
+                    "module": "04d338d9-b7a9-4f5a-b04d-724466f4058f",
+                    "state": {
+                      "hidden_parts": [],
+                      "sections": [],
+                      "step_visibility": {}
+                    },
+                    "version": 1
+                  }
+                },
+                "id": "0e3d0000-0000-4000-8000-000000000002",
+                "name": "Hinge"
+              },
+              {
+                "content": {
+                  "camera": {
+                    "distance": 120.0,
+                    "orthographic": false,
+                    "pitch": 0.5,
+                    "roll": 0.0,
+                    "target": [
+                      1.5,
+                      -2.0,
+                      4.0
+                    ],
+                    "window": [
+                      820.0,
+                      1180.0
+                    ],
+                    "yaw": -0.75
+                  },
+                  "frame": [
+                    300.0,
+                    60.0,
+                    1140.0,
+                    780.0
+                  ],
+                  "lens": 0.5,
+                  "shown": {
+                    "module": "04d338d9-b7a9-4f5a-b04d-724466f4058f",
+                    "state": {
+                      "hidden_parts": [],
+                      "sections": [
+                        {
+                          "eye": [
+                            0.0,
+                            0.0,
+                            50.0
+                          ],
+                          "flip": false,
+                          "id": "5ec70000-0000-4000-8000-000000000001",
+                          "name": "Section 1",
+                          "offset": 2.5,
+                          "plane": {
+                            "World": "XY"
+                          },
+                          "shown": true
+                        }
+                      ],
+                      "step_visibility": {
+                        "cfb418ca-8700-4849-6941-a4902e277a99": false
+                      }
+                    },
+                    "version": 1
+                  }
+                },
+                "id": "0e3d0000-0000-4000-8000-000000000003",
+                "name": "View 3"
+              }
+            ]
+          }
         }
       ],
       "id": "d0c00000-0000-4000-8000-000000000001",
@@ -6199,6 +6359,53 @@
               ],
               "yaw": 1.75
             }
+          }
+        },
+        {
+          "id": "c88caa14-72d9-5fd6-8381-d15a47078ce1",
+          "render_setup": {
+            "last_number": 1,
+            "views": [
+              {
+                "content": {
+                  "camera": {
+                    "distance": 120.0,
+                    "orthographic": false,
+                    "pitch": 0.5,
+                    "roll": 0.0,
+                    "target": [
+                      1.5,
+                      -2.0,
+                      4.0
+                    ],
+                    "window": [
+                      1440.0,
+                      900.0
+                    ],
+                    "yaw": 0.5
+                  },
+                  "frame": [
+                    300.0,
+                    60.0,
+                    1140.0,
+                    780.0
+                  ],
+                  "lens": 0.5,
+                  "shown": {
+                    "module": "bcff03ea-ea75-4f8f-9c7b-8f4129968a03",
+                    "state": {
+                      "hidden": [
+                        "11570000-0000-4000-8000-000000000001"
+                      ],
+                      "sections": []
+                    },
+                    "version": 1
+                  }
+                },
+                "id": "0e3d0000-0000-4000-8000-000000000004",
+                "name": "View 1"
+              }
+            ]
           }
         }
       ],

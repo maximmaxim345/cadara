@@ -170,6 +170,7 @@ dependencies = [
  "nalgebra",
  "occara",
  "project",
+ "render-setup",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -517,6 +518,7 @@ dependencies = [
  "occara",
  "part-workspace",
  "project",
+ "render-setup",
  "rfd",
  "scene",
  "serde",
@@ -2504,6 +2506,7 @@ dependencies = [
  "nalgebra",
  "occara",
  "project",
+ "render-setup",
  "serde",
  "serde_json",
  "sketch-solver",
@@ -2569,8 +2572,10 @@ dependencies = [
  "module",
  "occara",
  "project",
+ "render-setup",
  "scene",
  "serde_json",
+ "storage",
  "uuid",
  "zip",
 ]
@@ -3676,6 +3681,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc897dd8d9e8bd1ed8cdad82b5966c3e0ecae09fb1907d58efaa013543185d0a"
 
 [[package]]
+name = "render-setup"
+version = "0.1.0"
+dependencies = [
+ "module",
+ "project",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3691,6 +3708,7 @@ dependencies = [
  "module",
  "modules",
  "project",
+ "render-setup",
  "serde",
  "serde_json",
  "uuid",

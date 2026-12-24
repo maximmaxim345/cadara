@@ -144,6 +144,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`modeling-module`**: Concrete module implementation for parametric modeling features
 - **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
 - **`materials`**: The Materials module: one material library per project, a data without a document at an id fixed by the project's root, and the built in materials a project copies on first use, without a UI crate
+- **`render-setup`**: The module of a document's render setup, data beside its primary data at an id fixed by the document: the named views, `SavedView` (the camera convention) and the `ViewKind` trait through which a kind's module writes and recalls what a view shows
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
 - **`model-io`**: STL and 3MF export of solids, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
@@ -404,7 +405,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
 - `lessons.md`: the guided first lesson, who is offered it, its card and when a step is done
 - `materials.md`: materials and mass of bodies: the material library and its built in list are built, assigning, drawing and mass are not yet
-- `named-views.md`: named views and the render setup of a document, a draft not built yet
+- `named-views.md`: views saved under a name in a document, recalled on any screen shape, and the render setup that holds them
 - `naming.md`: stable names for faces and edges and how picks are repaired
 - `pending-nodes.md`: values computed away from the drawing thread and stopping a build
 - `picking.md`: what a click picks, the pick list, Plane and Axis fields and how the selection seeds a tool

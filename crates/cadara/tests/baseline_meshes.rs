@@ -628,6 +628,7 @@ baselines! {
     holes: "holes",
     joint_conflict: "joint-conflict",
     materials: "materials",
+    named_views: "named-views",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",

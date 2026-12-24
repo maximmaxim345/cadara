@@ -238,13 +238,10 @@ impl Project {
         {
             return Err(StaleChoice);
         }
-        let module = self
-            .create_view(reg)
-            .ok()
-            .and_then(|view| view.data.get(&item.data).map(|d| d.module))
-            .ok_or(StaleChoice)?;
-        let (_, write_field, _) = reg.hooks(module).field_writes.ok_or(StaleChoice)?;
-        let args = write_field(&item.target, value).ok_or(StaleChoice)?;
+        let view = self.create_view(reg).map_err(|_| StaleChoice)?;
+        let data = view.data.get(&item.data).ok_or(StaleChoice)?;
+        let (_, write_field, _) = reg.hooks(data.module).field_writes.ok_or(StaleChoice)?;
+        let args = write_field(data, &item.target, value).ok_or(StaleChoice)?;
         Ok(self.write_entry(
             Some(item.data),
             LogPayload::Changes(vec![Change::Resolve {

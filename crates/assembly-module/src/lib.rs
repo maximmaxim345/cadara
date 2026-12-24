@@ -20,6 +20,7 @@ mod saved_draft;
 pub mod session;
 pub mod tool;
 pub mod user_data;
+pub mod view_state;
 
 pub use inline_part::{
     delete_inline_part, host_parameters, new_inline_part, DeletePartError, NewPartError,

@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 use storage::files::{deserialize_project, serialize_project, unarchive_project};
 
-/// The baselines older builds wrote, in format version 1.
+/// The baselines saved as format version 1, by name.
 fn baselines() -> Vec<(String, Vec<u8>)> {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/baselines");
     let mut files: Vec<_> = std::fs::read_dir(folder)

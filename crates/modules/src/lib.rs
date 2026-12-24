@@ -14,6 +14,7 @@ pub fn registry() -> project::ModuleRegistry {
     reg.register_references::<assembly_module::AssemblyModule>();
     reg.register_remap::<assembly_module::AssemblyModule>();
     materials::register(&mut reg);
+    render_setup::register(&mut reg);
     reg
 }
 
