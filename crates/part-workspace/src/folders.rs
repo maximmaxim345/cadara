@@ -10,7 +10,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::{menu_item, DropLine, RailMark, RowState};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Reorder, Step};
 use modeling_module::persistent_user_data::UserChange;
-use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::session_data::{Rollback, SessionChange, StepDraft};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::borrow::Cow;
@@ -423,8 +423,6 @@ impl PartWorkspace {
                 _ if drafting => RowState::Disabled,
                 _ => RowState::Normal,
             })
-            .says((steps.iter().all(|s| s.suppressed)).then_some("suppressed"))
-            .says((mark == RailMark::RolledBack).then_some("rolled back"))
             .error(error.is_some())
             .warning(warning.is_some())
             .selected(!drafting && selected);
@@ -432,9 +430,7 @@ impl PartWorkspace {
             row = row
                 .on_press(Message::Step(StepMessage::SelectRow(id)))
                 .on_held_press(move |modifiers| held_press(modifiers, id))
-                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Folder(id), at))
-                .picks(self.rows.more())
-                .leaves_keys();
+                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Folder(id), at));
             if !self.rows.more() {
                 let rename = StepMessage::StartRename(RenameTarget::Folder(id));
                 row = row.on_double_click(Message::Step(rename));
