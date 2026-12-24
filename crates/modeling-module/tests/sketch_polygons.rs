@@ -4,13 +4,15 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
-    compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchChange, SketchConstraint,
-    SketchEntity, SketchPoint, ORIGIN,
+    compute_regions, DistanceAxis, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
+    SketchConstraint, SketchEntity, SketchPoint, ORIGIN,
 };
 use modeling_module::operation::sketch_polygon::{
     polygon_part, PolygonFit, PolygonPart, SketchPolygon,
 };
-use modeling_module::operation::sketch_solve::{converged_moves, polygon_moves, solve_sketch};
+use modeling_module::operation::sketch_solve::{
+    classify_addition, converged_moves, polygon_moves, solve_sketch, Addition,
+};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::profile::{build_profile, RegionRef};
@@ -107,6 +109,40 @@ fn a_polygon_keeps_only_its_center_size_and_turn_free() {
         dof(&own),
         Some(ConstraintState::UnderConstrained { dof: 4 })
     );
+}
+
+#[test]
+fn a_second_side_of_the_same_length_repeats_the_first_wherever_it_lies() {
+    for step in 0..300 {
+        let at = f64::from(step);
+        let center = Point2D::new(0.37f64.mul_add(at, -60.0), 0.73f64.mul_add(-at, 80.0));
+        let corner = Point2D::new(center.x + 21.3, center.y - 0.11 * at);
+        let mut sketch = sketch_with(5, PolygonFit::Inscribed, Some(center), corner);
+        let size = |side: u32| {
+            let Some(SketchEntity::Line { start, end }) =
+                sketch.entity(part(PolygonPart::Side(side)))
+            else {
+                unreachable!("a side is a line")
+            };
+            SketchChange::AddConstraint {
+                id: Uuid::from_u128(500 + u128::from(side)),
+                constraint: SketchConstraint::Distance {
+                    a: start,
+                    b: end,
+                    value: 20.0,
+                    axis: DistanceAxis::Aligned,
+                },
+            }
+        };
+        let (first, second) = (size(0), size(2));
+        sketch.apply_change(first);
+        solve(&mut sketch);
+        assert_eq!(
+            classify_addition(&sketch, &[second]),
+            Addition::Implied,
+            "{step}"
+        );
+    }
 }
 
 #[test]
@@ -327,10 +363,12 @@ fn model(sketch: Sketch) -> PersistentData {
                 sketch_id: SKETCH,
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::Regions(refs),
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -340,6 +378,7 @@ fn model(sketch: Sketch) -> PersistentData {
             name: "x".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
@@ -399,14 +438,15 @@ fn a_fillet_keeps_its_corner_or_names_the_one_it_lost() {
             id: Uuid::from_u128(step),
             before: None,
             name: "f".into(),
-            operation: ModelingOperation::Fillet(Fillet {
-                radius: 1.0,
-                target: FilletTarget::Edges(vec![built
+            operation: ModelingOperation::Fillet(Fillet::new(
+                1.0,
+                FilletTarget::Edges(vec![built
                     .names
                     .reference(&live[0].shape, &built.shape)
                     .unwrap()]),
-            }),
+            )),
             part_number: None,
+            folder: None,
         }));
     }
     pd.apply(ModelingTransaction::Edit {

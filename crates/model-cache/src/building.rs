@@ -277,6 +277,15 @@ impl Building {
         })
     }
 
+    /// Like [`Self::claim`], also after waiting for other threads that built it.
+    pub fn claim_after_others(&self, key: (DataId, Build), view: &Arc<ProjectView>) -> Claim<'_> {
+        loop {
+            if let Some(claim) = self.claim(key, view) {
+                return claim;
+            }
+        }
+    }
+
     /// The outermost claim of this thread, which builds it starts on other threads build for.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn outermost() -> Option<u64> {

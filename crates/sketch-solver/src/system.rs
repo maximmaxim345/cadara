@@ -1,6 +1,7 @@
 //! Variables of a constraint system and their handles.
 
 use crate::constraint::Constraint;
+use crate::real::Real;
 
 /// Handle to a 2D point variable pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -211,56 +212,70 @@ impl System {
     }
 
     #[must_use]
+    #[inline]
     pub fn point(&self, h: PointHandle) -> (f64, f64) {
         match self.points[h.0] {
             PointDef::Var(slot) => (self.vars[slot], self.vars[slot + 1]),
+            _ => self.point_at(h, &|slot| self.vars[slot]),
+        }
+    }
+
+    /// The point with the variable of each slot at `var`.
+    pub(crate) fn point_at<T: Real>(&self, h: PointHandle, var: &impl Fn(usize) -> T) -> (T, T) {
+        let point = |h: PointHandle| self.point_at(h, var);
+        match self.points[h.0] {
+            PointDef::Var(slot) => (var(slot), var(slot + 1)),
             PointDef::Translated {
                 base,
                 along,
                 distance,
             } => crate::transform::translated(
-                self.point(base),
-                (self.point(along.0), self.point(along.1)),
+                point(base),
+                (point(along.0), point(along.1)),
                 distance,
             ),
             PointDef::Rotated {
                 base,
                 center,
                 radians,
-            } => crate::transform::rotated(self.point(base), self.point(center), radians),
-            PointDef::Mirrored { base, axis } => crate::transform::mirrored(
-                self.point(base),
-                (self.point(axis.0), self.point(axis.1)),
-            ),
+            } => crate::transform::rotated(point(base), point(center), radians),
+            PointDef::Mirrored { base, axis } => {
+                crate::transform::mirrored(point(base), (point(axis.0), point(axis.1)))
+            }
             PointDef::LineOffset {
                 base,
                 line,
                 distance,
-            } => crate::transform::line_offset(
-                self.point(base),
-                (self.point(line.0), self.point(line.1)),
-                distance,
-            ),
+            } => {
+                crate::transform::line_offset(point(base), (point(line.0), point(line.1)), distance)
+            }
             PointDef::RadialOffset {
                 base,
                 center,
                 delta,
-            } => crate::transform::radial_offset(self.point(base), self.point(center), delta),
+            } => crate::transform::radial_offset(point(base), point(center), delta),
             PointDef::Corner {
                 near,
                 first,
                 second,
-            } => {
-                crate::transform::corner(self.point(near), self.offset(first), self.offset(second))
-            }
+            } => crate::transform::corner(
+                point(near),
+                self.offset(first, var),
+                self.offset(second, var),
+            ),
         }
     }
 
-    fn offset(&self, curve: OffsetCurve) -> crate::transform::Offset {
+    fn offset<T: Real>(
+        &self,
+        curve: OffsetCurve,
+        var: &impl Fn(usize) -> T,
+    ) -> crate::transform::Offset<T> {
+        let point = |h: PointHandle| self.point_at(h, var);
         match curve {
             OffsetCurve::Line { a, b, distance } => crate::transform::Offset::Line {
-                from: self.point(a),
-                to: self.point(b),
+                from: point(a),
+                to: point(b),
                 distance,
             },
             OffsetCurve::Circle {
@@ -268,19 +283,63 @@ impl System {
                 through,
                 delta,
             } => crate::transform::Offset::Circle {
-                center: self.point(center),
-                through: self.point(through),
+                center: point(center),
+                through: point(through),
                 delta,
             },
         }
     }
 
     #[must_use]
+    #[inline]
     pub fn scalar(&self, h: ScalarHandle) -> f64 {
+        self.scalar_at(h, &|slot| self.vars[slot])
+    }
+
+    /// The scalar with the variable of each slot at `var`.
+    pub(crate) fn scalar_at<T: Real>(&self, h: ScalarHandle, var: &impl Fn(usize) -> T) -> T {
         match self.scalars[h.0] {
-            ScalarDef::Var(slot) => self.vars[slot],
-            ScalarDef::Offset { base, delta } => self.scalar(base) + delta,
+            ScalarDef::Var(slot) => var(slot),
+            ScalarDef::Offset { base, delta } => self.scalar_at(base, var) + delta.into(),
         }
+    }
+
+    /// The values of `points` and `scalars`.
+    pub(crate) fn values<const POINTS: usize, const SCALARS: usize>(
+        &self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+    ) -> ([(f64, f64); POINTS], [f64; SCALARS]) {
+        let mut out = ([(0.0, 0.0); POINTS], [0.0; SCALARS]);
+        for (value, &p) in out.0.iter_mut().zip(&points) {
+            *value = self.point(p);
+        }
+        for (value, &s) in out.1.iter_mut().zip(&scalars) {
+            *value = self.scalar(s);
+        }
+        out
+    }
+
+    /// The variables holding `points`, by their first of two, and `scalars`, `None` when one is computed.
+    pub(crate) fn places<const POINTS: usize, const SCALARS: usize>(
+        &self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+    ) -> Option<([usize; POINTS], [usize; SCALARS])> {
+        let mut out = ([0; POINTS], [0; SCALARS]);
+        for (place, p) in out.0.iter_mut().zip(points) {
+            let PointDef::Var(slot) = self.points[p.0] else {
+                return None;
+            };
+            *place = slot;
+        }
+        for (place, s) in out.1.iter_mut().zip(scalars) {
+            let ScalarDef::Var(slot) = self.scalars[s.0] else {
+                return None;
+            };
+            *place = slot;
+        }
+        Some(out)
     }
 
     pub(crate) fn point_defs(&self) -> &[PointDef] {
