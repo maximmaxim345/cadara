@@ -314,6 +314,20 @@ corner that touch each other, and is lost when none do
 Two picks lying on one edge, the halves of a side drawn whole again, are
 both found.
 
+A circle that is only read for its center or axis outlives its rounding. The
+face of a fillet or chamfer has the edge it took as its one parent, so when
+the name of a picked circle is gone and such a face names it, the circle
+between that face and the flat face the pick stored as its neighbor stands
+in (`NameRegistry::rounded_rim`). It has the center and the plane of the old
+one, so nothing warns and the pick is left as it is stored: without the
+fillet it finds its own circle again. Joint snaps on a circle and on the end
+of a cylinder read it, and the axis of a Revolve, a Pattern, a Coil and a
+Datum Plane at an angle. A fillet, a chamfer or a projection of the circle
+itself does not, nor does a pick stored without a place. A circle whose
+rounding was rounded again on the flat face, or cut off there, is lost, only
+the end of a cylinder then goes to where its wall ends (`joint-snaps.md`,
+What is stored).
+
 In an assembly a name also says which instance it lies on, nested ones
 included. A pick there is only repaired on its own instance, never on
 another part at the same place.
