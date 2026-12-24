@@ -10,7 +10,7 @@ use crate::step_error::{ContourFlangeError, Length, ProfileError, ProfileFeature
 use crate::topo::name::{CapSide, NameTag, SheetFace, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Point3;
-use occara::geom::Point;
+use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Shape};
 use uuid::Uuid;
 
@@ -351,7 +351,15 @@ fn sheet(
             let (from, to) = (&joints[i], &joints[(i + 1) % joints.len()]);
             let edge = match span {
                 Span::Line { .. } => Edge::line(from, to).ok(),
-                Span::Arc { .. } => Edge::arc_of_circle(from, &lift(span.at(0.5)), to).ok(),
+                // Around the normal it is extruded along, or a small bend is no cylinder far from the origin. Where
+                // the joint of a drawn arc lies off its circle, the one through its middle.
+                Span::Arc { center, sweep, .. } => {
+                    let normal = frame.normal * sweep.signum();
+                    Direction::new(normal.x, normal.y, normal.z)
+                        .ok()
+                        .and_then(|normal| Edge::arc_around(&lift(*center), &normal, from, to))
+                        .or_else(|| Edge::arc_of_circle(from, &lift(span.at(0.5)), to).ok())
+                }
             };
             Some((name(tag), edge?))
         })
