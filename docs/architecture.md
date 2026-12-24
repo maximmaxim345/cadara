@@ -1742,6 +1742,10 @@ through the parts (`overlay_layer/ghosts.rs`).
   before each, `history_mode/review/dialog.rs` draws the dialog from what was
   listed last, with the choices pressed since filled in, and
   `history_mode/review/debug.rs` answers the debug driver.
+  `history_mode/review/left.rs` holds the same dialog for the items left in
+  the open branch, which has no session: each choice goes into the project
+  at once (`Project::choose`), and the list is read again whenever the
+  project changed.
   `history_mode/review/show.rs` switches the state and the document on
   screen. A review may show documents the tab isn't about: `Tab::home` says
   which one it came from. `history_mode/follow.rs` tells which copy the drawn model belongs

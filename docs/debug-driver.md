@@ -1271,6 +1271,10 @@ number, which takes the choice back when it is the chosen one. `msg
 mergeaccept` and `msg mergecancel` press `Merge` and `Cancel`. `shot` and
 `dump` wait until the merge is worked out and its models are checked.
 
+`msg reviewleft` presses `Review 1 item`, while the open branch has items left
+to review. There `msg reviewitem` and `msg reviewchoose` work the same, a
+choice is written at once, and `msg mergecancel` presses `Close`.
+
 `dump` logs the selected point with its description, time, log position
 and the view's tag (`debug dump history: selected change 3 of 11 "Sketch
 1" 20 Dec, 01:15 position 3 tag "Read only · 20 Dec, 01:15"`), the point
@@ -1280,14 +1284,15 @@ its own, the timeline's zoom and offset, and each mark with its kind (`Own`, `Us
 `Merge`, `Fork` or `Present`), log position and description (`debug dump history
 mark 2: Own position 2 "Renamed to Bracket"`). With two branches a line
 names the one shown (`debug dump history: branch Tall, the project on Main,
-one line`), and one says when the document doesn't exist at the point. The
-last line counts the
-models kept for the points visited in all projects (`debug dump history:
-keeps 3 models of points visited, about 120 kB`). In the present it logs no
-History lines. While a review is open its lines take their place: the merge
+one line`), and one says when the document doesn't exist at the point. One
+counts the items the open branch has left (`debug dump history: 1 item left to
+review`). The last line counts the models kept for the points visited in all
+projects (`debug dump history: keeps 3 models of points visited, about 120
+kB`). In the present it logs no History lines. While a review is open its lines take their place: the merge
 with the label of `Merge` (`grey` while it takes no press) and the view's
 tag (`debug dump review: merge Tall into Main, action "Merge, 1 left open",
-tag "Result preview"`), what the dialog says below, and each item with its
+tag "Result preview"`) or the items left (`debug dump review: items left on
+Main, tag "Main"`), what the dialog says below, and each item with its
 document, object and text, a field with its label and its inputs, the chosen
 one starred (`debug dump review item 1: Leg · Extrude 1 "Both branches
 changed this. The result uses 30 mm." selected Depth [*20 mm | 30 mm]`).

@@ -2,9 +2,9 @@
 
 Status: agreed (step 25 of the foundations plan). The owner agreed to the
 picks of the open points on 2026-12-23, and the sections below state them.
-Step 26 builds it in parts: everything but the items left to review
-(section 7) is built. What the part left open looks like now is under
-"Today".
+Step 26 builds it in parts: everything but the count in the title box
+(section 7) and `Show merge` (section 2) is built. What the parts left
+open look like now is under "Today".
 
 Scope: branches of a project as History shows them, previewing a branch,
 switching the project to it, starting a branch from any point, merging one
@@ -86,9 +86,10 @@ keeps the source frozen while the review is open (section 5).
   draft on any branch (section 1). A thumbnail the branch never drew shows
   the placeholder until the tab or the project page shows its document.
 - The bottom row of History has the branch menu, `Switch project`, `Branch
-  from here`, `All branches` and `Review merge…`, which opens the merge
-  review (section 6). `Review 1 item`, the count in the title box and `Show
-  merge` follow with the items left to review.
+  from here`, `All branches`, `Review merge…`, which opens the merge
+  review (section 6), and `Review 1 item`, which opens the items left to
+  review (section 7). The count in the title box and `Show merge`, with the
+  three states of a past merge, are not built.
 - Undo of the project's own changes (scope `None`) is reached only on the
   Projects page while it shows the project (`route_undo_redo`,
   `crates/cadara/src/undo.rs:11`). A tab's Undo steps its own data.
@@ -99,7 +100,8 @@ keeps the source frozen while the review is open (section 5).
   section 6), and the repairs of the merge table settle deleted targets
   and documents that would share a path or sit in a deleted folder
   (`history-semantics.md` section 16). The merge review lists both. An item
-  left open stays in the project, and nothing leads back to it yet.
+  left open stays in the project, and `Review 1 item` in History leads back
+  to it.
 - A kept draft in the recovery file names its document and data, and
   since format version 2 the branch it was made on, Main for a draft an
   older build kept (`crates/storage/src/recovery.rs`, `saved-format.md`
@@ -552,17 +554,28 @@ keeps the source frozen while the review is open (section 5).
   gives the value, and one item lists both inputs, as a merge's would
   (`history-semantics.md` section 6). Main reviews it with no second
   branch.
-- Reviewing items no merge left opens the same dialog titled "Review
-  Main", with one state, the branch as it is, which a choice updates at
-  once like `Result`. Each input names who made it once the app knows
-  users by name (plan decision 19).
+- `Review 1 item` stands last in the timeline's bottom row while the open
+  branch has items left, whichever branch the timeline shows. It opens the
+  dialog of section 6 titled "Review Main", with the items of every
+  document of the project and one state, the branch as it is, so without
+  the switch above the list. A choice is written at once and shows in the
+  view, and the item leaves the list. The line above the footer says where
+  to take it back: "Offset of Datum 1 is settled. Undo it in Bracket." With
+  the last one settled the list says "Nothing is left to review."
+- The footer has only `Close`, as nothing waits to be written. `Close` and
+  Esc show the point of History from before the review, or the present with
+  the choices made when it was that.
+- An input names the branch it came from, also in a project with more
+  merges since, and one no merge brought names who made it once the app
+  knows users by name (plan decision 19).
 - Open items stay with the branch they were merged into, or made on, also
   after leaving History, closing the project and a restart. `Review 1
-  item` in the timeline's bottom row and a count in the title box's small
-  line lead back to them.
-- Reviewing a merge's items later shows the same three states and
-  items, with the current value too: "Both branches changed this: 720 mm
-  on Main, 900 mm on Tall. Main has 760 mm now."
+  item` and a count in the title box's small line lead back to them.
+- An item tells the current value too: "Both branches changed this: 720 mm
+  on Main, 900 mm on Tall. Main has 760 mm now." Where that is none of the
+  inputs, a further button `Keep 760 mm` keeps it.
+- Reviewing the merge itself later, with its three states, is `Show merge`
+  (section 2).
 - Choosing an input, or explicitly keeping the current value, is a
   change of the open branch: one undo step that settles the item. It
   belongs to the data holding the field, so Undo in that data's tab
@@ -672,7 +685,7 @@ say what a session is here and where a merge and its choices undo.
   one, `msg reviewstate:<dest|source|result>` switches the view, `msg
   reviewitem:<n>` presses an item, `msg reviewchoose:<n>=<value>` chooses an
   input by its text or number, `msg mergeaccept` and `msg mergecancel` press
-  the footer.
+  the footer. `msg reviewleft` opens the items left to review.
 - `dump` lists the branches with the open one, and for an open review its
   shown state and its items with their inputs, the chosen one starred.
 
