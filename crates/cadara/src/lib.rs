@@ -636,6 +636,11 @@ fn run_app() {
     app.title("CADara")
         .window(iced::window::Settings {
             visible: !background,
+            #[cfg(target_os = "linux")]
+            platform_specific: iced::window::settings::PlatformSpecific {
+                application_id: "cadara".to_owned(),
+                ..Default::default()
+            },
             ..iced::window::Settings::default()
         })
         .theme(|_app: &App| icara::theme())
