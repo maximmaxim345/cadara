@@ -207,6 +207,22 @@ pub struct WallThread {
     pub pitch: f64,
 }
 
+impl WallThread {
+    /// The thread on a wall `width` wide, larger or smaller with it when a Scale changed the wall.
+    #[must_use]
+    pub fn on_wall(&self, width: f64) -> Self {
+        let size = width / self.bore;
+        if (size - 1.0).abs() < 1e-6 {
+            return *self;
+        }
+        Self {
+            bore: width,
+            diameter: self.diameter * size,
+            pitch: self.pitch * size,
+        }
+    }
+}
+
 /// Where a previewed step's first number ends in the world, for its drag handle.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum HandleAnchor {

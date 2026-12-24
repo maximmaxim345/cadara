@@ -1,20 +1,27 @@
 //! The lines a threaded hole draws on its wall and around its openings.
 
 use model_mesh::rich_mesh::{rich_mesh, RichMesh};
+use modeling_module::body::BodyId;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Drill, Hole, HoleTip};
 use modeling_module::operation::hole_size::{HoleFit, HoleSize};
+use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::scale::{Scale, ScaleCenter};
+use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::split::{Split, SplitTool};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
     BuiltModel, Create, ModelingTransaction, PersistentData, Step,
 };
+use modeling_module::placement::Placement;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
+use occara::shape::Shape;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -127,21 +134,95 @@ fn from_axis(p: &glam::Vec3, center: &Point2D) -> f64 {
 
 /// The lines on the wall of the hole at `center`, 4.2 mm wide.
 fn helix<'a>(mesh: &'a RichMesh, center: &Point2D) -> Vec<&'a Vec<glam::Vec3>> {
-    mesh.thread_lines
-        .iter()
-        .filter(|line| line.iter().all(|p| from_axis(p, center) < 2.1 + 1e-3))
-        .collect()
+    lines_between(mesh, center, 0.0, 2.1)
 }
 
 /// The lines around the openings of the hole at `center`, 5 mm wide.
 fn arcs<'a>(mesh: &'a RichMesh, center: &Point2D) -> Vec<&'a Vec<glam::Vec3>> {
-    mesh.thread_lines
+    lines_between(mesh, center, 2.5, 2.5)
+}
+
+/// The lines from `near` to `far` off the axis of the hole at `center`.
+fn lines_between<'a>(
+    mesh: &'a RichMesh,
+    center: &Point2D,
+    near: f64,
+    far: f64,
+) -> Vec<&'a Vec<glam::Vec3>> {
+    let holds = |p: &glam::Vec3| (near - 1e-3..far + 1e-3).contains(&from_axis(p, center));
+    let lines = mesh.thread_lines.iter();
+    lines.filter(|line| line.iter().all(holds)).collect()
+}
+
+/// `mesh` shows the thread of an M5 hole through the plate at `center`, drawn `size` times as large.
+#[track_caller]
+fn assert_thread(mesh: &RichMesh, center: (f64, f64), size: f64) {
+    let center = Point2D::new(center.0, center.1);
+    let turns = turns(&lines_between(mesh, &center, 0.0, 2.1 * size), &center);
+    assert!((turns - THICKNESS / 0.8).abs() < 1e-2, "{turns} turns");
+    let around: f32 = lines_between(mesh, &center, 2.5 * size, 2.5 * size)
         .iter()
-        .filter(|line| {
-            line.iter()
-                .all(|p| (from_axis(p, center) - 2.5).abs() < 1e-3)
-        })
-        .collect()
+        .flat_map(|line| line.windows(2))
+        .map(|ends| ends[0].distance(ends[1]))
+        .sum();
+    let around = f64::from(around) / size;
+    let drawn = 2.0 * 2.5 * 1.5 * std::f64::consts::PI;
+    assert!(
+        (around - drawn).abs() < 0.05,
+        "{around} mm around, not {drawn}"
+    );
+}
+
+/// Adds a Scale of every body to `size` times its size about the origin.
+fn scale(pd: &mut PersistentData, step: u128, size: f64) {
+    let bodies = pd.build().bodies.iter().map(|b| b.id.clone()).collect();
+    scale_bodies(pd, step, bodies, size);
+}
+
+fn scale_bodies(pd: &mut PersistentData, step: u128, bodies: Vec<BodyId>, size: f64) {
+    let scale = Scale {
+        bodies,
+        center: ScaleCenter::Origin,
+        factor: size,
+    };
+    add(pd, step, ModelingOperation::Scale(scale));
+}
+
+/// The plate beside its copy mirrored at the YZ plane, a body of its own.
+fn mirrored_plate() -> PersistentData {
+    let mut pd = plate(m5(true), middle());
+    let bodies = pd.build().bodies.iter().map(|b| b.id.clone()).collect();
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source: PatternSource::Bodies {
+                bodies,
+                new_body: true,
+            },
+            plane: SketchPlane::World(Plane::YZ),
+        }),
+    );
+    pd
+}
+
+/// The plate moved so that the hole stands on the origin.
+fn moved_plate() -> PersistentData {
+    let mut pd = plate(m5(true), middle());
+    let body = pd.build().bodies.first().map(|b| b.id.clone());
+    add(
+        &mut pd,
+        4,
+        ModelingOperation::Move(MoveBody {
+            body,
+            pivot: [0.0; 3],
+            placement: Placement {
+                translation: [-10.0, -10.0, 0.0],
+                rotation_deg: [0.0; 3],
+            },
+        }),
+    );
+    pd
 }
 
 /// How long `lines` are around the z axis through `center`, in turns, counterclockwise as they rise.
@@ -222,6 +303,94 @@ fn the_copies_of_a_pattern_show_the_thread_too() {
     let copy = Point2D::new(25.0, 10.0);
     let turns = turns(&helix(&mesh, &copy), &copy);
     assert!((turns - THICKNESS / 0.8).abs() < 1e-2, "{turns} turns");
+}
+
+#[test]
+fn a_scaled_hole_shows_its_thread_as_large_as_its_wall() {
+    for size in [2.0, 0.5, 25.4] {
+        let mut pd = plate(m5(true), middle());
+        scale(&mut pd, 4, size);
+        assert_thread(&meshed(&pd.build()), (10.0 * size, 10.0 * size), size);
+    }
+}
+
+#[test]
+fn two_scales_in_a_row_both_count() {
+    let mut pd = plate(m5(true), middle());
+    scale(&mut pd, 4, 3.0);
+    scale(&mut pd, 5, 0.5);
+    assert_thread(&meshed(&pd.build()), (15.0, 15.0), 1.5);
+}
+
+#[test]
+fn a_moved_hole_shows_its_thread() {
+    assert_thread(&meshed(&moved_plate().build()), (0.0, 0.0), 1.0);
+}
+
+#[test]
+fn the_mirrored_copy_of_a_body_shows_the_thread_at_every_size() {
+    let mut pd = mirrored_plate();
+    let mesh = meshed(&pd.build());
+    assert_thread(&mesh, (10.0, 10.0), 1.0);
+    assert_thread(&mesh, (-10.0, 10.0), 1.0);
+    scale(&mut pd, 5, 2.0);
+    let mesh = meshed(&pd.build());
+    assert_thread(&mesh, (20.0, 20.0), 2.0);
+    assert_thread(&mesh, (-20.0, 20.0), 2.0);
+}
+
+#[test]
+fn a_scaled_copy_and_its_original_each_show_the_thread_at_their_own_size() {
+    let mut pd = mirrored_plate();
+    let copy = pd.build().bodies[1].id.clone();
+    scale_bodies(&mut pd, 5, vec![copy], 2.0);
+    let mesh = meshed(&pd.build());
+    assert_thread(&mesh, (10.0, 10.0), 1.0);
+    assert_thread(&mesh, (-20.0, 20.0), 2.0);
+}
+
+#[test]
+fn both_halves_of_a_split_hole_show_the_thread_at_every_size() {
+    let mut pd = moved_plate();
+    let bodies = pd.build().bodies.iter().map(|b| b.id.clone()).collect();
+    add(
+        &mut pd,
+        5,
+        ModelingOperation::Split(Split {
+            bodies,
+            tool: Some(SplitTool::World(Plane::YZ)),
+        }),
+    );
+    let built = pd.build();
+    assert_eq!(built.bodies.len(), 2);
+    assert_thread(&meshed(&built), (0.0, 0.0), 1.0);
+    scale(&mut pd, 6, 2.0);
+    assert_thread(&meshed(&pd.build()), (0.0, 0.0), 2.0);
+}
+
+#[test]
+fn the_wall_a_shell_leaves_around_a_hole_shows_no_thread_of_its_own() {
+    let mut pd = plate(m5(true), middle());
+    let built = pd.build();
+    let top = built.shape.faces().find(|face| {
+        let bounds = Shape::from_face(face).bounding_box();
+        bounds.is_some_and(|(low, _)| low[2] > THICKNESS - 0.1)
+    });
+    let top = Shape::from_face(&top.expect("the plate has a top"));
+    let faces = vec![(built.names)
+        .reference(&top, &built.shape)
+        .expect("the top is named")];
+    let shell = Shell {
+        faces,
+        thickness: -1.0,
+    };
+    add(&mut pd, 4, ModelingOperation::Shell(shell));
+    let mesh = meshed(&pd.build());
+    assert!(!helix(&mesh, &middle()).is_empty());
+    for p in mesh.thread_lines.iter().flatten() {
+        let off = from_axis(p, &middle());
+        assert!(off < 2.5 + 1e-3, "a line {off} mm off the axis");
+    }
 }
 
 #[test]
