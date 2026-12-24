@@ -790,6 +790,13 @@ the file format.
   another window may have drawn in it: one that is outdated or gone is
   followed by a further one. It looks through the log again only after the log
   or what the host said changed (`Peer::said`).
+  `others_drafts.rs` shows people in a session each other's open drafts. It
+  asks the workspace of each open tab for its draft
+  (`Workspace::shared_draft`), puts it into the peer's slot of that data at
+  a pace that falls with its size, and hands what others show there to
+  `Workspace::show_drafts` after the changes that arrived. What comes in is
+  bounded before it is parsed, read once per state
+  (`Workspace::read_draft`), and what doesn't read or fit shows nothing.
   One window hosts a project. It has the `Hold` of the project while the
   session runs, and
   `host.state` is written against the revision it last read or wrote, so it
@@ -846,8 +853,9 @@ registered ones keep where:
   copy of the visibility of a part (`session_data.rs`), the draft, the live
   drag, the animated joints and hidden instances of an assembly
   (`AssemblySession`, `session.rs`).
-- `SharedData`: no module uses it. `modeling-module/src/shared_data.rs` and
-  `AssemblyShared` are empty with `()` args, the Materials module's
+- `SharedData`: the drafts others in a live session have open in a part
+  (`modeling-module/src/shared_data.rs`), which the app writes from what the
+  session brings and only the view reads. `AssemblyShared` is empty with `()` args, the Materials module's
   `NoMaterialState` serves for its user, session and shared data.
 
 **The material library.** One data per project without an owner document,
@@ -1308,7 +1316,13 @@ the edited placement itself with the overrides of `instance`, read from
 `host` (`ModelCache::placed_tracked`, `before_draft_placed_tracked`), up to
 the open draft as `Shown` does or before it as `BeforeDraft` does. A
 placement whose overrides change nothing shares the plain `Shown` and
-`BeforeDraft` builds. `ModelCache::hosted_placement` reads where the last
+`BeforeDraft` builds. `Others(id)` builds a part up to the draft somebody
+else in a live session has open, beside its own walk and without the build
+notice or Stop (`ModelCache::others_tracked`). It gives way to the user's
+own builds: a replica gets one only while no other request waits and loses
+one that runs for a second when an own request comes
+(`ModelCache::make_way`), a walk on a thread ends at its next step once the
+draft is gone or has changed for a second, and only its newest state is kept. `ModelCache::hosted_placement` reads where the last
 `Hosting` build placed the edited instance, starting no build.
 `ModelCache::hosted_runs` lists the builds of the edited part to its end
 with the draft that the last `Hosting` build placed, one per set of
@@ -1451,7 +1465,8 @@ Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
 nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
 `BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`,
 `SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
-nodes (`sketch_overlay.rs`), the nodes that find sketch regions
+nodes (`sketch_overlay.rs`), the drafts of others as one more translucent
+volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch regions
 (`sketch_regions.rs`) and reference images.
 
 - **Sketch regions.** `RegionSourcesNode` lists the sketches whose regions

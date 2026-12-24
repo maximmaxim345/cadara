@@ -3,8 +3,9 @@
 Status: draft for the owner's review (step 31 of the foundations plan).
 Built: inviting, joining, the request box, roles, the list of people and
 the connection settings (sections 1 to 3), coming back after a lost
-connection, the sync status (section 5) and the offline copy of refused
-work (section 6). Not built yet: other people's drafts (section 4).
+connection, the sync status (section 5), the offline copy of refused
+work (section 6) and other people's drafts in parts (section 4). Not built
+yet: other people's drafts in assemblies.
 
 Scope: a host inviting people into a project with a session code, guests
 joining with it, the three roles, what every guest receives and shares,
@@ -281,7 +282,14 @@ connected, with `Disconnect` and `Connect`.
   Adding a shelf" (5.3A).
 - They show by default. Each draft's label has `Hide draft`, which turns
   into `Show draft` (open point 16). Hiding only changes what this person
-  sees, the draft still reaches their device.
+  sees, the draft still reaches their device. It holds through History,
+  another branch and a closed tab and ends with the draft: the
+  next one of the same person shows.
+- The labels are at the top of the view beside the view cube, one below the
+  other. Compact and Phone show two and how many more there are ("2 more"). What a draft adds and cuts is violet, a sketch its curves, also
+  while this person edits a sketch of their own. In History none shows.
+- The name on a label is what the writer calls themselves, like in the
+  request box, and nobody checks it.
 - A draft on another branch never draws over this one.
 - Another person's draft is only a picture: it takes no picks and never
   enters the history, Undo, export, constraints, Measure, Section, mass or
@@ -291,13 +299,32 @@ connected, with `Disconnect` and `Connect`.
   arrives as an ordinary change, once), when they leave, lose access,
   disconnect, or nothing has been heard from them for 30 s (open point
   19). A late update never brings back a draft that was closed.
+- An accepted draft stays until its change is in the project of whoever
+  sees it, 10 s at most, so it doesn't vanish and come back. The model with
+  that change then shows once it is built.
+- A draft goes out at most ten times a second, a large one less often, and
+  never before changes that wait. One of more than 256 KiB shows no
+  picture, and a data shows the drafts of at most eight people. While its
+  preview is off for its writer, such as after a crash, others see none.
+- Drafts of others never hold up this person's own work. Natively they
+  build beside it. In the browser, where one worker builds after the
+  other, a draft is built when nothing else waits, and one that takes
+  longer than a second gives way to an own change. Such a draft, one that
+  crashed the worker and one that Stop ended show no picture until they
+  change.
+- A draft that rests on a step which has not arrived shows once that step
+  is there.
+- An app that doesn't know drafts keeps and passes them on without reading
+  them. One whose parts have another version can't join (section 3 of
+  `sync.md`).
 - Your recovery file stays on your install and is never sent
   (`saved-format.md` section 7). Others see your open draft only as the
   preview of this section, while it is open.
 - When an accepted change of someone else arrives under your open draft,
   the draft is rebased onto it by the recovery file's rules: edits that
   no longer apply show their step errors in its dialog, never dropped
-  silently.
+  silently. Not built as it arrives: Accept writes the draft onto the step
+  as it stands then, and until then the dialog shows the draft as it was.
 
 ## 5. Sync status
 
@@ -638,3 +665,6 @@ plan step 32) needs.
 20. A viewer's editable copy. Settled: `Save a copy` in the project's menu
     (`projects.md`) makes an independent project from the local copy, with
     the viewer's own view. Left: only `Export project…`.
+21. The name on a label. It is what the writer calls themselves. Left:
+    showing the name the host admitted them under, which the host would
+    have to pass on with each draft.
