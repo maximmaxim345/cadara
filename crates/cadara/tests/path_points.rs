@@ -90,6 +90,13 @@ fn drag_arrow(part: &mut WorkspaceHarness, i: usize, from: [f64; 3], to: [f64; 3
     part.ui_drag(grab, grab + by);
 }
 
+/// How many bodies the view shows.
+fn bodies(part: &WorkspaceHarness) -> usize {
+    let state = part.view_state();
+    let model = &state.view.model.as_ref().expect("the view drew").0;
+    model.bodies.len()
+}
+
 /// What the numbers of the open path read their values from.
 fn expressions(part: &WorkspaceHarness) -> Vec<String> {
     let view = part.view();
@@ -355,9 +362,11 @@ fn a_path_never_snaps_onto_a_step_after_it() {
     part.msg("accept");
     part.msg("escape");
     add_body(&mut part, "tool:rect", [60.0, 0.0], [80.0, 25.0]);
+    part.hold_builds();
     part.msg("edit:2");
     part.wait(1000);
     let later = [60.0, 0.0, 10.0];
+    assert_eq!(bodies(&part), 2, "the view still shows the later body");
     part.msg("pathfrom:point");
     part.click_world(later);
     assert_positions(&part, &NEW);
@@ -421,8 +430,14 @@ fn a_path_opened_again_stays_on_a_corner_a_later_step_cut_off() {
     part.msg("emode:subtract");
     part.msg("accept");
     part.msg("escape");
+    part.hold_builds();
     part.msg("edit:2");
     part.wait(1000);
+    let corner = path(&part).points[1].from.picked().cloned();
+    let state = part.view_state();
+    let shown = &state.view.model.as_ref().expect("the view drew").0;
+    let at = shown.point_at(&corner.expect("the point is on the corner"));
+    assert_eq!(at, None, "the view still shows the cut");
     let dump = part.dump();
     let second = dump.iter().find(|line| line.contains("path point: 2 "));
     let second = second.expect("the dump lists the points");

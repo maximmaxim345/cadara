@@ -1093,6 +1093,16 @@ impl WorkspaceHarness {
         self.held = Some(held);
     }
 
+    /// Opens the document again and holds back every build after its first, so the view keeps
+    /// the model it shows.
+    pub fn hold_builds(&mut self) {
+        self.cache = Arc::new(model_cache::ModelCache::in_background(
+            modules::kinds(),
+            Arc::new(HeldWork::default()),
+        ));
+        self.reopen();
+    }
+
     /// Lets `ms` milliseconds pass before the next event.
     pub fn wait(&mut self, ms: u64) {
         self.now += std::time::Duration::from_millis(ms);
