@@ -1,10 +1,11 @@
-//! Joints on an edge whose sketch line was deleted and drawn again since, or whose face was
-//! extruded.
+//! Joints on an edge whose sketch line was deleted and drawn again since, whose face was extruded
+//! or that was chamfered.
 #![cfg(debug_driver)]
 
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::WorkspaceHarness;
 use cadara_lib::workspaces::{ASSEMBLY, PART};
+use modeling_module::topo::name::GeometryKey;
 use project::DataId;
 
 type At = (f64, f64);
@@ -243,4 +244,33 @@ fn a_pin_keeps_its_end_of_a_hole_when_the_plate_is_extruded_on_both_sides() {
         let status = dumped(&tabs, "status");
         assert!(status.iter().any(|l| l == warning), "{status:?}");
     }
+}
+
+#[test]
+fn the_dialog_of_a_joint_on_a_chamfered_end_lights_the_circle_left_of_it() {
+    let (mut tabs, base, assembly) = pinned(10.0, "view:iso");
+    let at = second_snap(&tabs);
+    tabs.show_tab_of(base);
+    for step in ["view:iso", "fit", "add:chamfer"] {
+        tabs.msg(step);
+    }
+    tabs.click_world([4.0, 0.0, 10.0]);
+    for step in ["value:1.5", "accept"] {
+        tabs.msg(step);
+    }
+    tabs.show_tab_of(assembly);
+    assert_eq!(second_snap(&tabs), at);
+
+    tabs.msg("editjoint:0");
+    let status = dumped(&tabs, "status");
+    assert!(status.iter().all(|l| !l.contains("Snap")), "{status:?}");
+    tabs.msg("field:second");
+    let state = tabs.view_state();
+    let [_, second] = state.view.picked_snaps.as_slice() else {
+        panic!("both snaps show");
+    };
+    let GeometryKey::Circle { radius, .. } = second.pick.fingerprint.geometry else {
+        panic!("the end shows as a circle");
+    };
+    assert!((radius - 5.5).abs() < 1e-6, "{radius}");
 }

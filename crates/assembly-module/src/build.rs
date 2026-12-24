@@ -371,6 +371,7 @@ impl BuildState {
                 .references()
                 .into_iter()
                 .chain(snap.on.as_ref())
+                .filter(|r| names.rounded_rim(r).is_none())
                 .any(|r| names.found_by_fingerprint(r) || names.repaired_by_neighbors(r))
                 || found_on_wall(names, &snap.at)
         })

@@ -1495,6 +1495,11 @@ impl SnapPick {
             }
             SnapGeometry::Origin { .. } => return None,
         };
+        // A rounded circle shows as the one that took its place.
+        let source = part_model(Some(snap.instance), built)?;
+        let rounded = source.names.rounded_rim(reference);
+        let rounded = rounded.and_then(|rim| source.names.reference(rim.circle, &source.shape));
+        let reference = rounded.as_ref().unwrap_or(reference);
         let at = snap.frame(built)?.translation.vector;
         let at = glam::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
         let on = match &snap.at {

@@ -1273,10 +1273,10 @@ fn chamfer_rim(plate: &mut PersistentData, step: u128, z: f64) {
 }
 
 #[test]
-fn a_pin_ends_where_a_chamfer_of_its_hole_starts() {
+fn a_chamfer_moves_a_pin_only_when_it_follows_the_face_drawn_out_around_its_hole() {
     let [_, picked] = hole_ends(1.0);
     let flat = drilled_plate(|plate| chamfer_rim(plate, 4, 1.0));
-    assert_pinned(&flat, picked.clone(), 1.0, 0.9, true);
+    assert_pinned(&flat, picked.clone(), 1.0, 1.0, false);
     let raised = drilled_plate(|plate| {
         raise(plate, 4, 1.0);
         chamfer_rim(plate, 5, 1.5);

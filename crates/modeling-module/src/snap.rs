@@ -3,7 +3,7 @@
 use crate::operation::pattern::WorldAxis;
 use crate::topo::name::{GeometryKey, RefSelector, SubshapeKind, TopoRef};
 use crate::topo::place::Side;
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{is_bounded_by, NameRegistry};
 use nalgebra::{Isometry3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Edge, Face, Shape};
 use serde::{Deserialize, Serialize};
@@ -74,6 +74,8 @@ struct Used<'a> {
     face: Option<&'a Shape>,
     edge: Option<&'a Shape>,
     vertex: Option<&'a Shape>,
+    /// The face between `edge` and `face` when a rounding took the edge the snap names.
+    rounding: Option<&'a Shape>,
 }
 
 impl<'a> Used<'a> {
@@ -86,35 +88,52 @@ impl<'a> Used<'a> {
             let apart = !placed(part) && !whole.is_some_and(placed);
             meeting(&pieces(part), &whole.map_or_default(pieces), apart)
         };
+        let along = |edge: &TopoRef, face: Option<&TopoRef>| {
+            let Some(rim) = names.rounded_rim(edge) else {
+                let (edge, face) = meeting(edge, face);
+                return Self {
+                    face,
+                    edge,
+                    ..Self::default()
+                };
+            };
+            let faces = face.map_or_default(pieces);
+            let beside = |face: &&&Shape| {
+                let mut edges = rim.face.edges().map(|e| Shape::from_edge(&e));
+                is_bounded_by(face, rim.circle) || edges.any(|e| is_bounded_by(face, &e))
+            };
+            let met = faces.iter().find(beside);
+            Self {
+                face: met.or_else(|| faces.first()).copied(),
+                edge: (met.is_some() || faces.is_empty()).then_some(rim.circle),
+                vertex: None,
+                rounding: Some(rim.face),
+            }
+        };
         match at {
             SnapGeometry::FaceCenter(r) | SnapGeometry::CylinderAxis(r) => Self {
                 face: pieces(r).first().copied(),
                 ..Self::default()
             },
-            SnapGeometry::CircleCenter(r) | SnapGeometry::EdgeMidpoint(r) => {
-                let (edge, face) = meeting(r, on);
-                Self {
-                    face,
-                    edge,
-                    vertex: None,
-                }
-            }
-            SnapGeometry::CylinderEnd { face, rim } => {
-                let (edge, face) = moved_end(names, face, rim).map_or_else(
-                    || meeting(rim, Some(face)),
-                    |(rim, wall)| (Some(rim), Some(wall)),
-                );
-                Self {
-                    face,
-                    edge,
-                    vertex: None,
-                }
-            }
+            SnapGeometry::CircleCenter(r) | SnapGeometry::EdgeMidpoint(r) => along(r, on),
+            SnapGeometry::CylinderEnd { face, rim } => moved_end(names, face, rim).map_or_else(
+                || along(rim, Some(face)),
+                |(rim, wall)| Self {
+                    face: Some(wall),
+                    edge: Some(rim),
+                    ..Self::default()
+                },
+            ),
             SnapGeometry::Vertex { vertex, edge } => {
                 let (vertex, edge) = meeting(vertex, Some(edge));
                 let on = on.map_or_default(pieces);
                 let (_, face) = self::meeting(edge.as_slice(), &on, true);
-                Self { face, edge, vertex }
+                Self {
+                    face,
+                    edge,
+                    vertex,
+                    rounding: None,
+                }
             }
             SnapGeometry::Origin { .. } => Self::default(),
         }
@@ -123,6 +142,8 @@ impl<'a> Used<'a> {
     const fn of_kind(&self, kind: SubshapeKind) -> Option<&'a Shape> {
         match kind {
             SubshapeKind::Face => self.face,
+            // The name of the rounded one follows it, that of the new circle would lose the wall.
+            SubshapeKind::Edge if self.rounding.is_some() => None,
             SubshapeKind::Edge => self.edge,
             SubshapeKind::Vertex => self.vertex,
         }
@@ -142,7 +163,7 @@ fn meeting<'a>(
                 .vertices()
                 .any(|v| Shape::from_vertex(&v).is_same(part))
         } else {
-            whole.edges().any(|e| Shape::from_edge(&e).is_same(part))
+            is_bounded_by(whole, part)
         }
     };
     let pairs = parts
@@ -192,13 +213,13 @@ impl Along {
 }
 
 /// Where the wall of the cylinder `face` ends now on the side its picked `rim` lay on, `None`
-/// while that is still at `rim`.
+/// while that is still at `rim` or a rounding left a circle in its place.
 ///
-/// Drawing the faces around a hole out or in or rounding its rim makes the same wall end at a rim
+/// Drawing the faces around a hole out or in or cutting its rim away makes the same wall end at a rim
 /// of another name. Where the kernel left the longer wall in pieces, `rim` lies between two of
 /// them, which only a pick knowing its place tells from one that lay there before.
 fn moved_end<'a>(names: &'a NameRegistry, face: &TopoRef, rim: &TopoRef) -> Option<WallEnd<'a>> {
-    if names.is_gone(face) {
+    if names.is_gone(face) || names.rounded_rim(rim).is_some() {
         return None;
     }
     let GeometryKey::Cylinder { axis, .. } = face.fingerprint.geometry else {
@@ -474,13 +495,14 @@ fn rim_end(
     shape: &Shape,
     face: &Face,
     rim: &Edge,
+    is_rounded: bool,
     normal: FaceNormal,
 ) -> Result<RimEnd, SnapError> {
     let span = face.cylinder_span().ok_or(SnapError::NotCylinder)?;
     let at = point(&rim.circle_axis().ok_or(SnapError::NotCircular)?.location());
     let own = Shape::from_edge(rim);
     let bounds = |f: &Face| f.edges().any(|e| Shape::from_edge(&e).is_same(&own));
-    if !bounds(face) {
+    if !is_rounded && !bounds(face) {
         return Err(SnapError::NotTouching);
     }
     let (start, end) = (Point3::from(span.start), Point3::from(span.end));
@@ -523,7 +545,7 @@ pub fn open_cylinder_end(
     let used = Used::of(names, at, None);
     let face = face_in(shape, used.face).ok()?;
     let rim = used.edge.and_then(Shape::as_edge)?;
-    let end = rim_end(shape, &face, &rim, normal).ok()?;
+    let end = rim_end(shape, &face, &rim, used.rounding.is_some(), normal).ok()?;
     end.open.then_some(OpenEnd {
         boss: end.boss,
         radius: face.cylinder_radius()?,
@@ -615,7 +637,8 @@ pub fn frame_at(
             ))
         }
         SnapGeometry::CylinderEnd { .. } => {
-            let end = rim_end(shape, &face()?, &edge()?, face_normal)?;
+            let is_rounded = used.rounding.is_some();
+            let end = rim_end(shape, &face()?, &edge()?, is_rounded, face_normal)?;
             Ok(frame(end.at, end.out))
         }
         SnapGeometry::EdgeMidpoint(_) => {
