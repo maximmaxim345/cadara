@@ -16,7 +16,7 @@ use nalgebra::Point3;
 use occara::geom::Point;
 use occara::shape::{Edge, Face, Shape};
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::f64::consts::TAU;
 
 /// How far two outlines may lie apart and still count as one, above what sampling both adds up to.
@@ -234,7 +234,8 @@ pub(super) struct Sheet<'a> {
 #[derive(Default)]
 struct Reach {
     walls: Vec<usize>,
-    rings: HashSet<At>,
+    /// In order, as of two that lie equally deep the choice has to be the same each time.
+    rings: BTreeSet<At>,
 }
 
 /// An opening on the other side, followed to where it starts and to where it ends.
@@ -538,7 +539,10 @@ impl<'a> Sheet<'a> {
             Kind::Level | Kind::Ledge => false,
         });
         let exits = self.exits(opening, &down, elsewhere);
-        let mut holes: Vec<Hole> = exits.iter().map(|exit| self.hole(*exit, at)).collect();
+        let mut holes: Vec<Hole> = (exits.iter())
+            .flat_map(|exit| self.tops(*exit, at).into_iter().map(|top| (*exit, top)))
+            .map(|(exit, top)| self.hole(exit, at, top))
+            .collect();
         used.extend(holes.iter().flat_map(|hole| &hole.ends));
         let ends = holes.iter().flat_map(|hole| &hole.ends);
         (found.passed).extend(ends.map(|end| end.0).filter(|side| self.is_collar(*side)));
@@ -645,8 +649,45 @@ impl<'a> Sheet<'a> {
         exits
     }
 
-    /// The hole that comes out at `exit`, seen from `opening`.
-    fn hole(&self, exit: At, opening: At) -> Hole {
+    /// The rings where the holes that come out at `exit` start, seen from `opening`. Several holes in
+    /// the floor of a pocket may lead into one recess.
+    fn tops(&self, exit: At, opening: At) -> Vec<Option<At>> {
+        let reach = self.reach(self.ring(exit), |_| false);
+        if reach.rings.contains(&opening) {
+            return vec![Some(opening)];
+        }
+        let leads_down = |at: &At| {
+            // What starts at the face is followed from there.
+            self.sides[at.0].kind == Kind::Ledge
+                && (self.reach(self.ring(*at), |_| false).rings).contains(&exit)
+        };
+        let above = self.above(&reach, exit, exit);
+        let tops: Vec<Option<At>> = above.clone().filter(leads_down).map(Some).collect();
+        if tops.is_empty() {
+            return vec![self.lowest(above)];
+        }
+        tops
+    }
+
+    /// The openings of `reach` that lie higher than `from` and not beside `exit`.
+    fn above<'s>(
+        &'s self,
+        reach: &'s Reach,
+        from: At,
+        exit: At,
+    ) -> impl Iterator<Item = At> + Clone + 's {
+        let depth = |at: At| self.sides[at.0].depth;
+        (reach.rings.iter().copied())
+            .filter(move |at| at.1 > 0 && depth(*at) < depth(from) - LEVEL)
+            .filter(move |at| self.ring(*at).against(self.ring(exit)) != Lies::Beside)
+    }
+
+    fn lowest(&self, rings: impl Iterator<Item = At>) -> Option<At> {
+        rings.max_by(|a, b| self.sides[a.0].depth.total_cmp(&self.sides[b.0].depth))
+    }
+
+    /// The hole from the ring `top` to `exit`, seen from `opening`.
+    fn hole(&self, exit: At, opening: At, top: Option<At>) -> Hole {
         let mut hole = Hole {
             top: None,
             ends: vec![exit],
@@ -662,13 +703,12 @@ impl<'a> Sheet<'a> {
         let mut from = exit;
         loop {
             let reach = self.reach(self.ring(from), |_| false);
-            let up = if reach.rings.contains(&opening) {
+            let up = if from == exit {
+                top
+            } else if reach.rings.contains(&opening) {
                 Some(opening)
             } else {
-                (reach.rings.into_iter())
-                    .filter(|at| at.1 > 0 && depth(*at) < depth(from) - LEVEL)
-                    .filter(|at| self.ring(*at).against(self.ring(exit)) != Lies::Beside)
-                    .max_by(|a, b| depth(*a).total_cmp(&depth(*b)))
+                self.lowest(self.above(&reach, from, exit))
             };
             if up.is_none() && from != exit {
                 // The top of an island, whose sides lead down again.
@@ -793,6 +833,7 @@ impl<'a> Sheet<'a> {
         // The outermost first, so the pocket in a pocket counts with it.
         backs.sort_by(|(_, a), (_, b)| b.depth.total_cmp(&a.depth));
         let mut seen = HashSet::new();
+        let mut missing: Vec<&Ring> = Vec::new();
         for (at, back) in backs {
             for opening in self.openings(at) {
                 let ring = self.ring(opening);
@@ -806,7 +847,7 @@ impl<'a> Sheet<'a> {
                 let up = self.reach(ring, |side| {
                     side.kind == Kind::Back && side.depth < back.depth - LEVEL
                 });
-                let through = !up.rings.is_disjoint(raised);
+                let through = up.rings.iter().any(|ring| raised.contains(ring));
                 // A recess around a hole of the file, like the trap of a nut.
                 let recess = up.rings.iter().any(|at| at.0 == OUTLINE.0 && at.1 > 0);
                 seen.extend(up.rings);
@@ -816,12 +857,26 @@ impl<'a> Sheet<'a> {
                 if through {
                     found.raised_holes += 1;
                 } else if !recess && self.clear(ring.middle(), back.depth) {
-                    found.missing += 1;
+                    missing.push(ring);
                 } else {
                     found.others += 1;
                 }
             }
         }
+        // Holes in the floor of a pocket that nothing in the file goes through.
+        for opening in (self.of_kind(Kind::Ledge)).flat_map(|(floor, _)| self.openings(floor)) {
+            let ring = self.ring(opening);
+            let holds = |pocket: &Pocket| ring.against(&pocket.ring) == Lies::Inside;
+            let apart = |other: &Ring| other.against(ring) == Lies::Beside;
+            if found.pockets.iter().any(holds)
+                && (found.cut.iter()).all(|cut| apart(&cut.ring))
+                && missing.iter().all(|other| apart(other))
+                && self.clear(ring.middle(), self.depth_under(ring))
+            {
+                missing.push(ring);
+            }
+        }
+        found.missing += missing.len();
     }
 
     /// Whether what `opening` of the other side runs around stands on that side.

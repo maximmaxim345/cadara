@@ -144,6 +144,12 @@ fn click(workspace: &mut WorkspaceHarness, text: &str) {
     workspace.ui_click(at);
 }
 
+/// Picks `format` out of the list of the open dialog.
+fn choose(workspace: &mut WorkspaceHarness, format: &str) {
+    workspace.msg("exportformats");
+    click(workspace, format);
+}
+
 fn plate_outline() -> Drawing {
     Drawing {
         size: [60.0, 30.0],
@@ -158,11 +164,11 @@ fn a_selected_face_is_written_with_its_hole_at_full_size() {
     let mut part = plate();
     part.click_world([50.0, 15.0, 10.0]);
     part.msg("export");
-    click(&mut part, "DXF");
+    choose(&mut part, "DXF");
     assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
     let line = "Writes Untitled 1.dxf in millimeters at full size.";
     assert!(part.ui_text(line).is_some());
-    assert!(part.ui_text("Refinement").is_none(), "a DXF has no mesh");
+    assert!(part.ui_text("Quality").is_none(), "a DXF has no mesh");
     assert_eq!(read(&export(&mut part).unwrap()), plate_outline());
     assert!(!part.has_dialog());
 
@@ -196,7 +202,7 @@ fn a_face_of_a_rolled_back_part_is_written_as_it_is_shown() {
     // Away from the first click, since a second one there opens the step.
     part.click_world([5.0, 25.0, 10.0]);
     part.msg("export");
-    click(&mut part, "DXF");
+    choose(&mut part, "DXF");
     assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
     let line = "The model is rolled back. Steps below the marker are not in the file.";
     assert!(part.ui_text(line).is_some());
@@ -218,7 +224,7 @@ fn without_one_flat_face_or_sketch_dxf_says_what_to_select() {
     part.msg("escape");
     let refused = |part: &mut WorkspaceHarness, why: &str| {
         part.msg("export");
-        click(part, "DXF");
+        choose(part, "DXF");
         assert!(part.ui_text(why).is_some(), "{why}");
         assert_eq!(export(part), None);
         assert!(part.has_dialog(), "the dialog keeps the choice");
@@ -257,7 +263,7 @@ fn a_sketch_exports_from_its_row_before_any_body_is_made() {
     part.msg("menu:0");
     click(&mut part, "Export DXF…");
     assert!(part.ui_text(line).is_some());
-    click(&mut part, "STL");
+    choose(&mut part, "STL");
     let line = "Make a body first to export it as STL.";
     assert!(part.ui_text(line).is_some());
 }
@@ -266,8 +272,8 @@ fn a_sketch_exports_from_its_row_before_any_body_is_made() {
 fn the_suggestion_of_one_flat_face_opens_the_dialog_on_dxf() {
     let mut part = plate();
     part.click_world([50.0, 15.0, 10.0]);
-    // Extrude, Sketch on face, Shell and Measure come first.
-    part.msg("suggest:5");
+    // Extrude, Sketch on face, Shell, Delete face, Measure and Fillet edges come first.
+    part.msg("suggest:7");
     assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
 }
 
@@ -290,7 +296,7 @@ fn a_face_of_a_placed_part_exports_as_the_part_has_it() {
     assembly.msg("escape");
     assembly.msg("escape");
     assembly.msg("export");
-    click(&mut assembly, "DXF");
+    choose(&mut assembly, "DXF");
     let line = "Click a part, then a flat face of it, and open Export again.";
     assert!(assembly.ui_text(line).is_some());
     assembly.msg("cancel");
@@ -300,7 +306,7 @@ fn a_face_of_a_placed_part_exports_as_the_part_has_it() {
     assembly.wait(400);
     assembly.click_world([55.0, 15.0, 10.0]);
     assembly.msg("export");
-    click(&mut assembly, "DXF");
+    choose(&mut assembly, "DXF");
     let line = "Writes Plate.dxf in millimeters at full size.";
     assert!(assembly.ui_text(line).is_some());
     assert_eq!(export(&mut assembly), Some(own.clone()));
@@ -346,7 +352,7 @@ fn a_rod_in_a_hole_and_a_foot_on_the_other_side_are_said() {
     add("plane:xy", "tool:rect", [[0.0, 0.0], [10.0, 30.0]], -5);
     part.click_world([50.0, 15.0, 10.0]);
     part.msg("export");
-    click(&mut part, "DXF");
+    choose(&mut part, "DXF");
     for line in [
         "60 x 30 mm, 1 hole",
         "1 hole is not clear all the way. Check it before cutting.",
@@ -372,10 +378,37 @@ fn a_face_of_one_part_of_several_names_the_file_after_that_part() {
     part.msg("escape");
     part.click_world([-20.0, 5.0, 10.0]);
     part.msg("export");
-    click(&mut part, "DXF");
+    choose(&mut part, "DXF");
     let line = "Writes Part 2.dxf in millimeters at full size.";
     assert!(part.ui_text(line).is_some());
     assert!(part.ui_text("20 x 10 mm").is_some());
+}
+
+#[test]
+fn dxf_takes_no_clicks_on_parts_and_leaves_the_picked_ones_as_they_were() {
+    let mut part = plate();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(-30.0, 0.0);
+    part.click_sketch(-10.0, 10.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("escape");
+    part.click_world([50.0, 15.0, 10.0]);
+    part.msg("export");
+    let hint = "Click parts to add or remove them";
+    assert!(part.ui_text(hint).is_some());
+    choose(&mut part, "DXF");
+    assert!(part.ui_text(hint).is_none());
+    assert!(part.ui_text("Files").is_none());
+    part.click_world([-20.0, 5.0, 10.0]);
+    part.msg("part:1");
+    assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
+    choose(&mut part, "STEP");
+    assert!(part.ui_text("Writes Part 1.step.").is_some());
 }
 
 /// The document of `made` opened again, its builds run by `held`.
@@ -395,7 +428,7 @@ fn reopened(made: &WorkspaceHarness, held: &Arc<Held>) -> WorkspaceHarness {
 /// Makes the change `redo` brings back with the dialog open, which needs a build.
 fn says_it_builds(workspace: &mut WorkspaceHarness, held: &Held) {
     workspace.msg("export");
-    click(workspace, "DXF");
+    choose(workspace, "DXF");
     assert!(workspace.ui_text("60 x 30 mm, 1 hole").is_some());
     workspace.msg("redo");
     assert!(workspace.ui_text("The model is still building.").is_some());
@@ -454,7 +487,7 @@ fn a_sketch_says_what_its_file_has_beyond_closed_outlines() {
     part.msg("escape");
     part.msg("row:2");
     part.msg("export");
-    click(&mut part, "DXF");
+    choose(&mut part, "DXF");
     assert!(part.ui_text("2 projected edges are in the file.").is_some());
     let open = "1 line or outline is open. It is cut as drawn.";
     assert!(part.ui_text(open).is_some());
@@ -464,7 +497,7 @@ fn a_sketch_says_what_its_file_has_beyond_closed_outlines() {
     part.msg("suppress:2");
     part.msg("row:2");
     part.msg("export");
-    click(&mut part, "DXF");
+    choose(&mut part, "DXF");
     let line = "This sketch is suppressed. Unsuppress it to export it.";
     assert!(part.ui_text(line).is_some());
     assert_eq!(export(&mut part), None);

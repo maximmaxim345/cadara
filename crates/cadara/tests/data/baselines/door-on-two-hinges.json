@@ -1,0 +1,158 @@
+{
+  "assemblies": [
+    {
+      "data": "9e70a6ac-6511-4ace-9a98-1b750903e0b7",
+      "instances": [
+        {
+          "error": null,
+          "id": "0c9b236a-bbb5-43b9-a25c-08d264f27754",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "7baa8567-bf8f-44e2-8a68-6b7927f83db2",
+          "rotation": [
+            0.8660254037844387,
+            -0.49999999999999994,
+            -6.123233995736766e-17,
+            0.49999999999999994,
+            0.8660254037844387,
+            1.0605752387249069e-16,
+            0.0,
+            -1.2246467991473532e-16,
+            1.0
+          ],
+          "translation": [
+            3.552713678800501e-15,
+            -1.4210854715202004e-14,
+            5.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "af8af430-4c17-4a30-9fb8-be5fdc242b5e",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            105.0
+          ]
+        }
+      ],
+      "joints": [
+        {
+          "error": null,
+          "name": "Revolute 1",
+          "warnings": []
+        },
+        {
+          "error": null,
+          "name": "Revolute 2",
+          "warnings": []
+        }
+      ],
+      "name": "Doorway 0"
+    }
+  ],
+  "parts": [
+    {
+      "data": "70531864-5e85-4191-856b-747ea7b2beba",
+      "name": "Door 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -6.0,
+            -3.0,
+            0.0,
+            80.0,
+            3.0,
+            100.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 50343.36293856409,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "2cdce357-5bf5-44fa-a35a-ce5c9a7e0004",
+      "name": "Plate 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -20.0,
+            -20.0,
+            0.0,
+            100.0,
+            20.0,
+            5.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 23937.168146928205,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}
