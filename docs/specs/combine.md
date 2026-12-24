@@ -24,7 +24,8 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 4. Tools takes one or more bodies the same way. A pick on a tool removes
    it again. A pick on the Target while Tools picks does nothing, and a
    body picked as the Target while it is a tool leaves Tools. Picked
-   bodies highlight whole, like Pattern's Bodies.
+   bodies highlight whole, like Pattern's Bodies, those of both fields
+   while either one picks.
 5. The selection seeds the fields like every tool: with bodies selected
    (Parts rows, or faces of different bodies) the first becomes the
    Target and the rest the Tools. One selected body fills the Target and
@@ -51,7 +52,7 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 - Cut removes from the Target what any Tool covers.
 - Intersect keeps only what the Target and every Tool share.
 - The result is the Target body: it keeps the Target's body id, its part
-  name and number, its hidden state and its color, as a body keeps them
+  name and number, its hidden state and its material, as a body keeps them
   when an Extrude joins onto it. A Cut that splits the Target leaves its
   piece with the oldest faces as the Target and the others as new parts,
   as a cut Extrude does.
@@ -115,8 +116,11 @@ pub enum CombineChange {
 ```
 
 Bodies are stored by `BodyId` and found like a Move finds its body
-(`Origins::find`). The Combine references the steps that created its
-bodies, so the Design tree refuses to move it above them, like a Move.
+(`Origins::find`), also after a line of its profile was drawn again,
+with a warning (`naming.md` section 16). A piece of a cut body is stored
+with a mark that tells it from the other pieces (section 16 there).
+The Combine references the steps that created its bodies, so the Design
+tree refuses to move it above them, like a Move.
 
 ## How it builds
 

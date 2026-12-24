@@ -4,6 +4,7 @@
 use crate::history::LogKey;
 use crate::oplog::{LogEntry, LogPayload};
 use crate::user::SessionId;
+use crate::BranchId;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The keys `entry` names within `log`: its `seen`, or for an entry of format version 1 the
@@ -106,6 +107,11 @@ impl<'a> Index<'a> {
         )
     }
 
+    /// The root of the history `entry` was written on, `None` when that history records none.
+    pub fn root_of(&self, entry: &LogEntry) -> Option<uuid::Uuid> {
+        self.root_among(&self.reached(&self.names(entry)))
+    }
+
     /// The entries this index holds that `heads` reach by what each entry names.
     pub fn reached(&self, heads: &[LogKey]) -> BTreeSet<LogKey> {
         let mut out = BTreeSet::new();
@@ -119,5 +125,22 @@ impl<'a> Index<'a> {
             }
         }
         out
+    }
+
+    /// Whether `branch` is created among `reached`: Main always, another branch once an import
+    /// into it with `taken` is there, or for a branch of old entries a session on it.
+    pub fn created_among(&self, branch: BranchId, reached: &BTreeSet<LogKey>) -> bool {
+        branch == BranchId::main()
+            || reached.iter().any(|key| {
+                self.entries.get(key).is_some_and(|e| match &e.payload {
+                    LogPayload::MergeBranch {
+                        into,
+                        taken: Some(_),
+                        ..
+                    } => *into == branch,
+                    LogPayload::NewSession { branch: b, .. } => e.seen.is_none() && *b == branch,
+                    _ => false,
+                })
+            })
     }
 }
