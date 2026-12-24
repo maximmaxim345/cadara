@@ -142,20 +142,28 @@ impl PartWorkspace {
             .is_some_and(|built| built.bodies.is_empty())
     }
 
+    /// Why the part has no body yet.
+    pub(crate) fn body_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        let built = self.cache.built_ready(cx.view, cx.data);
+        if built.is_some_and(|built| !built.bodies.is_empty()) {
+            return None;
+        }
+        Some(if self.cache.first_building(cx.data) {
+            "The model is building"
+        } else {
+            "Make a body first"
+        })
+    }
+
     /// Why the part has nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
-        let built = self.cache.built_ready(cx.view, cx.data);
-        let bodies = built.as_ref().map_or(&[][..], |built| &built.bodies);
-        if bodies.is_empty() {
-            return Some(if self.cache.first_building(cx.data) {
-                "The model is building"
-            } else {
-                "Make a body first"
-            });
+        if let Some(blocker) = self.body_blocker(cx) {
+            return Some(blocker);
         }
         let hidden = &Self::session(cx).hidden_parts;
-        let built = built.as_ref()?;
-        bodies
+        let built = self.cache.built_ready(cx.view, cx.data)?;
+        built
+            .bodies
             .iter()
             .all(|body| built.parts_of(hidden, &body.id).next().is_some())
             .then_some("Show a part first")
