@@ -103,6 +103,9 @@ impl WalkState<'_> {
         }
         let pipe = PipeShell::loft(&outlines, &spine);
         let solid = pipe.shape().map_err(|_| ProfileError::LoftCenterline)?;
+        if broken_ring(&solid, &spine) {
+            return Err(ProfileError::LoftClosedCenterline);
+        }
         let ends = [pipe.first_shape(), pipe.last_shape()];
         if points().any(|tip| misses(&solid, tip)) {
             return Err(ProfileError::LoftPastPoint);
@@ -167,6 +170,12 @@ impl WalkState<'_> {
         };
         self.merge_feature_tool(step, parts, l.mode, ProfileFeature::Loft, None, None);
     }
+}
+
+/// Whether a loft closed around `spine` came out without volume or with an edge that leaves its faces, which meshes for over a minute and with gaps.
+fn broken_ring(solid: &Shape, spine: &Wire) -> bool {
+    // The kernel's checks can crash on a solid without volume.
+    Shape::from_wire(spine).is_closed() && (solid.volume() <= 0.0 || !solid.is_valid())
 }
 
 type Sides = Vec<(TopoName, (u32, CurveFragmentKey), Shape)>;

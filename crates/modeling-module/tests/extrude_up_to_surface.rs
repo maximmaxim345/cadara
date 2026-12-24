@@ -33,6 +33,7 @@ fn extrude(extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -409,16 +410,18 @@ fn a_pillar_on_a_block_goes_up_to_the_plate_over_it_although_the_block_bottom_is
 }
 
 #[test]
-fn up_to_next_fails_when_one_profile_meets_nothing_on_the_side_another_lands() {
+fn up_to_next_turns_when_one_profile_meets_nothing_on_the_side_another_lands() {
     let pd = pillars_on_block(
         RIGHT_HALF,
         &[((2.0, 2.0), (4.0, 4.0)), ((-4.0, 2.0), (-2.0, 4.0))],
     );
+    assert_volume(&pd, 2000.0 + 600.0);
     assert_eq!(
-        failure(&pd),
-        vec![WalkError::Profile(ProfileError::Extent(
-            ExtentError::MissesBody
-        ))]
+        warnings(&pd),
+        [
+            "Part of the profile misses the body on the side this was made for, so it now runs to the other side.",
+            "This adds nothing.",
+        ]
     );
 }
 
@@ -522,6 +525,7 @@ fn a_ring_around_a_through_hole_goes_up_to_next_onto_the_block() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -531,8 +535,8 @@ fn a_ring_around_a_through_hole_goes_up_to_next_onto_the_block() {
     assert!((volume - expected).abs() < 1e-3, "{volume} != {expected}");
 }
 
-#[test]
-fn a_face_extruded_up_to_next_ends_on_the_plate_above_it() {
+/// The top face of the block under the plate extruded by `extent` in `mode`.
+fn block_top_extruded(extent: ExtrudeExtent, mode: ExtrudeMode) -> PersistentData {
     let mut pd = block_under_plate(WHOLE);
     let built = pd.build();
     let top = built
@@ -552,14 +556,26 @@ fn a_face_extruded_up_to_next_ends_on_the_plate_above_it() {
         &mut pd,
         EXTRUDE,
         ModelingOperation::Extrude(Extrude {
-            extent: ExtrudeExtent::UpToNext,
-            picked_mode: Some(ExtrudeMode::Add),
+            extent,
+            picked_mode: Some(mode),
             faces: vec![top],
             faces_oriented: true,
             ..Extrude::default()
         }),
     );
+    pd
+}
+
+#[test]
+fn a_face_extruded_up_to_next_ends_on_the_plate_above_it() {
+    let pd = block_top_extruded(ExtrudeExtent::UpToNext, ExtrudeMode::Add);
     assert_volume(&pd, 2000.0 + 1200.0 + 400.0 * 10.0);
+}
+
+#[test]
+fn a_face_extruded_up_to_next_and_flipped_runs_into_its_own_body() {
+    let pd = block_top_extruded(ExtrudeExtent::UpToNextBackward, ExtrudeMode::Subtract);
+    assert_volume(&pd, 1200.0);
 }
 
 /// A box of 20 by 20 by 10 on XY centered on the origin around a closed cavity of 16 by 16
@@ -642,4 +658,116 @@ fn a_cut_up_to_next_sketched_on_the_top_of_a_hollow_box_builds_and_names_like_th
     let distance = square_cut_into_hollow_box(10.0, Some(2.0));
     assert_volume(&next, HOLLOW_BOX_VOLUME - 4.0 * 2.0);
     assert_eq!(names_of(&next), names_of(&distance));
+}
+
+/// A square of side 2 at the origin sketched at height 7 in the gap between the block and the
+/// plate, extruded by `extent`.
+fn square_in_the_gap(plate: Corners, extent: ExtrudeExtent, mode: ExtrudeMode) -> PersistentData {
+    square_at(7.0, plate, extrude(extent, mode))
+}
+
+/// The block and plate with a square of side 2 at the origin sketched at height `z` for `operation`.
+fn square_at(z: f64, plate: Corners, operation: ModelingOperation) -> PersistentData {
+    let mut pd = block_under_plate(plate);
+    add(
+        &mut pd,
+        SKETCH,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY).with_offset(z),
+            SKETCH + 10,
+            (-1.0, -1.0),
+            (1.0, 1.0),
+        )),
+    );
+    add(&mut pd, EXTRUDE, operation);
+    pd
+}
+
+/// What the extrude's build warns about.
+fn warnings(pd: &PersistentData) -> Vec<String> {
+    let built = pd.build();
+    built.warnings.into_iter().map(|w| w.message).collect()
+}
+
+#[test]
+fn a_flipped_up_to_next_between_two_walls_reaches_the_other_one() {
+    let add = |extent| square_in_the_gap(WHOLE, extent, ExtrudeMode::Add);
+    let walls = 2000.0 + 1200.0;
+    assert_volume(&add(ExtrudeExtent::UpToNext), walls + 4.0 * 8.0);
+    let flipped = add(ExtrudeExtent::UpToNextBackward);
+    assert_volume(&flipped, walls + 4.0 * 2.0);
+    assert_eq!(warnings(&flipped), Vec::<String>::new());
+}
+
+#[test]
+fn a_flipped_cut_up_to_next_between_two_walls_goes_through_the_other_one() {
+    let cut = |extent| square_in_the_gap(WHOLE, extent, ExtrudeMode::Subtract);
+    assert_volume(&cut(ExtrudeExtent::UpToNext), 2000.0 + 1200.0 - 4.0 * 3.0);
+    assert_volume(
+        &cut(ExtrudeExtent::UpToNextBackward),
+        2000.0 + 1200.0 - 4.0 * 5.0,
+    );
+}
+
+#[test]
+fn a_flipped_up_to_next_with_one_wall_builds_as_before_and_warns_when_it_turned() {
+    let beside = ((5.0, 5.0), (10.0, 10.0));
+    let build = |extent| square_in_the_gap(beside, extent, ExtrudeMode::Add);
+    let volume = 2000.0 + 75.0 + 4.0 * 2.0;
+    let straight = build(ExtrudeExtent::UpToNext);
+    assert_volume(&straight, volume);
+    assert_eq!(warnings(&straight), Vec::<String>::new());
+    let flipped = build(ExtrudeExtent::UpToNextBackward);
+    assert_volume(&flipped, volume);
+    assert_eq!(warnings(&flipped), Vec::<String>::new());
+
+    let below = square_over_cylinder(
+        (0.0, 0.0, -10.0),
+        ExtrudeExtent::UpToNextBackward,
+        ExtrudeMode::Add,
+    );
+    assert_volume(&below, CYLINDER_VOLUME + 2.0 * (2.0 * 10.0 - under_arc()));
+    assert_eq!(
+        warnings(&below),
+        ["The profile meets no body on the side this was made for, so it now runs to the other side."]
+    );
+}
+
+#[test]
+fn an_up_to_next_that_adds_nothing_points_to_flip_when_that_adds_something() {
+    let on = |z: f64, extent: ExtrudeExtent, picked_mode: Option<ExtrudeMode>| {
+        let operation = ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH),
+            extent,
+            picked_mode,
+            ..Extrude::default()
+        });
+        let built = square_at(z, WHOLE, operation).build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        built
+            .warnings
+            .into_iter()
+            .map(|w| w.message)
+            .collect::<Vec<_>>()
+    };
+    let up = ExtrudeExtent::UpToNext;
+    let down = ExtrudeExtent::UpToNextBackward;
+    let press_flip = ["This adds nothing. Press Flip to extrude the other way."];
+    let add = Some(ExtrudeMode::Add);
+    // The underside of the plate is 10 above the block.
+    assert_eq!(on(15.0, up.clone(), add), press_flip);
+    assert_eq!(on(15.0, up.clone(), None), press_flip);
+    assert_eq!(on(15.0, down.clone(), add), Vec::<String>::new());
+    assert_eq!(on(5.0, down, add), press_flip);
+    // In the middle of the plate both ways stay inside it.
+    assert_eq!(on(16.0, up.clone(), add), ["This adds nothing."]);
+    assert_eq!(
+        on(16.0, up, None),
+        ["This adds nothing. Pick Subtract to cut it."]
+    );
+
+    let into_the_block = block_top_extruded(ExtrudeExtent::UpToNextBackward, ExtrudeMode::Add);
+    let warnings = into_the_block.build().warnings;
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].message, press_flip[0]);
 }

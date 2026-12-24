@@ -80,6 +80,7 @@ fn cube() -> PersistentData {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
         (
@@ -96,6 +97,7 @@ fn cube() -> PersistentData {
             name: "x".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
