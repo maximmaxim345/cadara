@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 use storage::layout::now_secs;
-use sync::{Disconnected, Event, LinkError, LinkId, Local, Peer, Progress, Told, Waited};
+use sync::{Disconnected, Event, LinkError, LinkId, Local, Peer, Progress, Said, Told, Waited};
 use uuid::Uuid;
 use web_time::{Duration, Instant};
 
@@ -18,8 +18,8 @@ const VERSION: u32 = 1;
 /// How long to wait before the file is written again after that failed.
 const STORE_AGAIN: Duration = Duration::from_secs(5);
 
-/// How often what the host said is written while it says more.
-const TOLD_AGAIN: Duration = Duration::from_secs(1);
+/// How often what the host said is written while it says more of what others wrote.
+const TOLD_AGAIN: Duration = Duration::from_secs(10);
 
 /// The longest pause between two tries to reach the host.
 const MOST_BETWEEN: Duration = Duration::from_secs(60);
@@ -135,7 +135,7 @@ pub struct GuestSession {
     visiting: Option<Visiting>,
     peer: Peer,
     /// What the host had said when the file was written last, and when that was.
-    kept: (Option<Told>, Option<Instant>),
+    kept: (Said, Option<Instant>),
     link: Option<LinkId>,
     /// Whether everything the host had arrived once.
     arrived: bool,
@@ -172,12 +172,12 @@ impl GuestSession {
         let stage = file.over.map_or(Stage::Looking, Stage::Over);
         let again = file.over.is_none().then(Instant::now);
         let mut peer = Peer::new(reg);
-        if let Some(told) = file.told.clone() {
+        if let Some(told) = file.told {
             peer.remember(told);
         }
         Ok(Some(Self {
+            kept: (peer.said(), None),
             peer,
-            kept: (file.told, None),
             host: Some(file.host),
             code: file.code,
             folder: Some(folder.to_path_buf()),
@@ -202,7 +202,7 @@ impl GuestSession {
             not_stored: None,
             visiting: None,
             peer: Peer::new(reg),
-            kept: (None, None),
+            kept: (Said::default(), None),
             link: None,
             arrived: false,
             other_version: None,
@@ -284,7 +284,7 @@ impl GuestSession {
     /// kept what never arrived.
     pub fn settle(&mut self) {
         self.peer.forget();
-        self.keep_told();
+        self.keep_told(true);
     }
 
     /// Whether it has something to do as time passes, which one that is over never has again.
@@ -323,7 +323,7 @@ impl GuestSession {
             },
             told: self.peer.told(),
         };
-        self.kept = (file.told.clone(), Some(Instant::now()));
+        self.kept = (self.peer.said(), Some(Instant::now()));
         let path = storage::layout::join_state_path(folder);
         let bytes = serde_json::to_vec(&file).map_err(io::Error::from);
         let stored = bytes.and_then(|bytes| storage::fs::store().write_atomic(&path, &bytes));
@@ -360,13 +360,17 @@ impl GuestSession {
         self.visiting = None;
         if let Some(link) = self.link.take() {
             self.peer.disconnect(link);
-            self.keep_told();
+            self.keep_told(true);
         }
     }
 
-    /// Writes what the host said, for after a restart, unless the file has that.
-    fn keep_told(&mut self) {
-        if self.peer.told() != self.kept.0 {
+    /// Writes what the host said, for after a restart, unless the file has that. What it says of
+    /// others' changes comes with each of them and can wait, except for the `last` time.
+    fn keep_told(&mut self, last: bool) {
+        let said = self.peer.said();
+        let (kept, at) = self.kept;
+        let is_due = last || at.is_none_or(|at| at.elapsed() >= TOLD_AGAIN);
+        if said.own != kept.own || (said != kept && is_due) {
             self.store();
         }
     }
@@ -401,9 +405,7 @@ impl GuestSession {
             self.take(event);
         }
         self.exchange(local, &mut news);
-        if self.kept.1.is_none_or(|kept| kept.elapsed() >= TOLD_AGAIN) {
-            self.keep_told();
-        }
+        self.keep_told(false);
         news.extend(self.not_stored.take().map(GuestNews::WayNotStored));
         news
     }

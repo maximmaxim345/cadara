@@ -46,6 +46,15 @@ impl Told {
     }
 }
 
+/// How often what the other peer said ([`Peer::told`](crate::Peer::told)) changed, for a caller to
+/// tell whether to look at it again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Said {
+    pub all: u64,
+    /// How often of these about entries of this peer's user.
+    pub own: u64,
+}
+
 /// What the other peer has not said to have stored of the user's own entries, in key order
 /// ([`Peer::waited`](crate::Peer::waited)).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

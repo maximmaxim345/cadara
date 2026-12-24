@@ -150,6 +150,23 @@ fn what_the_host_drew_is_no_offline_work() {
     ends_without_a_copy(&mut joining);
 }
 
+#[test]
+fn what_the_host_took_right_before_the_app_ended_is_no_offline_work() {
+    let mut joining = Joining::joined("offline-taken", "Shop", Access::Edit);
+    let shop = joining.shell.personal_project_folder("Shop");
+    let way = storage::layout::join_state_path(&shop);
+    joining.until("what the host said", |_, _, _| {
+        std::fs::read_to_string(&way).is_ok_and(|file| file.contains("told"))
+    });
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    joining.until("the answer", |shell, robin, _| {
+        robin.parts().len() == 2 && dumped(shell, "status \"Up to date\"") == 1
+    });
+    joining.shell.restart();
+    ends_without_a_copy(&mut joining);
+}
+
 #[cfg(unix)]
 #[test]
 fn work_waits_in_the_project_until_its_copy_is_written() {

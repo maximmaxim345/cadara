@@ -306,6 +306,29 @@ fn what_was_drawn_offline_is_named_once_the_session_is_over() {
 }
 
 #[test]
+fn what_the_host_has_of_the_own_changes_is_written_at_once() {
+    let mut table = Table::joined("told-own", Access::Edit);
+    let path = storage::layout::join_state_path(&table.alex.folder);
+    let file = || std::fs::read_to_string(&path).unwrap();
+    table.until("the first word", |_| file().contains("told"));
+    let before = file();
+    table.robin.draw("/Box");
+    table.until_alike();
+    // It can wait, since the changes of others come again.
+    assert_eq!(file(), before);
+    table.alex.draw("/Lid");
+    table.until_alike();
+    table.until("the answer", |table| waited(table) == Waited::default());
+    let after = file();
+    assert_ne!(after, before);
+    table.robin.draw("/Knob");
+    table.until_alike();
+    assert_eq!(file(), after);
+    table.guest.disconnect();
+    assert_ne!(file(), after);
+}
+
+#[test]
 fn a_damaged_note_of_what_the_host_has_leaves_the_way_back() {
     let mut table = Table::joined("damaged-told", Access::Edit);
     table.until("all to be stored", |table| {

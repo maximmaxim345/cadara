@@ -5,7 +5,7 @@ use crate::frame::{split, Joined, ROOM};
 use crate::keys::Keys;
 use crate::link::{Link, LinkId, Other, WINDOW};
 use crate::message::{self, Message, ReadError, Step, Summary, Want, Welcome, CHUNK, MAX_JSON};
-use crate::report::{Progress, Told, Waited};
+use crate::report::{Progress, Said, Told, Waited};
 use crate::transport::{Channel, Disconnected, FileRead, Files, Transport};
 use crate::unsaved::{Origin, Share, SlotKey, Slots, Unsaved, UnsavedTooLarge, Update};
 use crate::versions::{VersionMismatch, Versions};
@@ -147,6 +147,9 @@ pub struct Peer {
     times_dropped: u64,
     /// Whose each session of the project's log is.
     writers: HashMap<SessionId, UserId>,
+    /// The user of the project.
+    user: Option<UserId>,
+    said: Said,
 }
 
 impl Peer {
@@ -170,6 +173,8 @@ impl Peer {
             admission: None,
             times_dropped: 0,
             writers: HashMap::new(),
+            user: None,
+            said: Said::default(),
         }
     }
 
@@ -432,6 +437,7 @@ impl Peer {
 
     /// Reads the entries the log gained and what the project keeps beside it.
     fn catch_up(&mut self, local: &Local) {
+        self.user = Some(local.project.user());
         let log = local.project.log();
         for (at, entry) in log.iter().enumerate().skip(self.index.len()) {
             self.index.insert(entry.key(), at);
@@ -501,6 +507,7 @@ impl Peer {
                 link.theirs.held.extend(summary.held)?;
                 link.theirs.refused.extend(summary.refused)?;
                 link.theirs.files = summary.files;
+                self.note_said(true);
                 self.unsaved.renew();
                 link.unsaved.clear();
                 link.first_unsaved = self.unsaved.shown().collect();
@@ -511,6 +518,7 @@ impl Peer {
                 }
                 link.grant = Some(grant);
                 link.grant_due = true;
+                self.note_said(true);
             }
             Message::Unsaved(mut update) => {
                 if link.is_viewer() {
@@ -548,6 +556,11 @@ impl Peer {
                 if link.queue_bytes + bytes > WINDOW + MAX_JSON {
                     return Err(LinkError::Broken("it does not wait for an answer"));
                 }
+                self.note_said(entries.iter().any(|entry| {
+                    // The first of a session says whose it is.
+                    matches!(entry.payload(), LogPayload::NewSession { user, .. } if Some(*user) == self.user)
+                        || self.is_own(entry.key().session)
+                }));
                 let share = bytes / entries.len();
                 let keys = entries.iter().map(LogEntry::key).collect();
                 link.theirs.stored.extend(keys)?;
@@ -557,6 +570,7 @@ impl Peer {
                 }
             }
             Message::Status(status) => {
+                self.note_said(status.sessions().any(|session| self.is_own(session)));
                 let again = link.take_status(status, |key| self.index.contains_key(key))?;
                 if !again.is_empty() {
                     let positions = again.iter().filter_map(|key| self.index.get(key).copied());
@@ -1298,11 +1312,29 @@ impl Peer {
     /// Goes on from what the peer said before a restart ([`Peer::told`]), until it says more.
     pub fn remember(&mut self, told: Told) {
         self.ended = Some((LinkId(0), told));
+        self.note_said(true);
     }
 
     /// Forgets what the peer said on connections that ended.
     pub fn forget(&mut self) {
         self.ended = None;
+        self.note_said(true);
+    }
+
+    /// Moves whenever [`Peer::told`] says something else, which costs no look at it.
+    #[must_use]
+    pub const fn said(&self) -> Said {
+        self.said
+    }
+
+    const fn note_said(&mut self, own: bool) {
+        self.said.all += 1;
+        self.said.own += own as u64;
+    }
+
+    /// Whether this peer's user wrote `session`.
+    fn is_own(&self, session: SessionId) -> bool {
+        self.user.is_some() && self.writers.get(&session) == self.user.as_ref()
     }
 
     /// What of the entries `project`'s user wrote waits, by what the peer said last

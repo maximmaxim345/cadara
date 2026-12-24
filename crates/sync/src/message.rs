@@ -8,7 +8,7 @@ use crate::keys::Keys;
 use crate::unsaved::{Update, MAX_VALUE};
 use crate::versions::{VersionMismatch, Versions};
 use project::format::{deflate, inflate_within};
-use project::{AttachmentId, Denial, Grant, LogEntry, ModuleRegistry};
+use project::{AttachmentId, Denial, Grant, LogEntry, ModuleRegistry, SessionId};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -174,6 +174,13 @@ impl Status {
             && self.refused.is_empty()
             && self.denied.is_empty()
             && self.gone.is_empty()
+    }
+
+    /// The sessions whose entries it speaks of.
+    pub fn sessions(&self) -> impl Iterator<Item = SessionId> + '_ {
+        let sets = [&self.stored, &self.held, &self.refused];
+        let gone = self.gone.iter().map(|key| key.session);
+        sets.into_iter().flat_map(Keys::sessions).chain(gone)
     }
 }
 

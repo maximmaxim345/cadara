@@ -58,6 +58,11 @@ impl Keys {
         self.sessions.is_empty()
     }
 
+    /// The sessions it holds entries of.
+    pub(crate) fn sessions(&self) -> impl Iterator<Item = SessionId> + '_ {
+        self.sessions.keys().copied()
+    }
+
     /// How many entries it holds.
     #[must_use]
     pub fn count(&self) -> u64 {
