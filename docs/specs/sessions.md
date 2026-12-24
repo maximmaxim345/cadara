@@ -4,8 +4,7 @@ Status: draft for the owner's review (step 31 of the foundations plan).
 Built: inviting, joining, the request box, roles, the list of people and
 the connection settings (sections 1 to 3), coming back after a lost
 connection, the sync status (section 5), the offline copy of refused
-work (section 6) and other people's drafts in parts (section 4). Not built
-yet: other people's drafts in assemblies.
+work (section 6) and other people's drafts (section 4).
 
 Scope: a host inviting people into a project with a session code, guests
 joining with it, the three roles, what every guest receives and shares,
@@ -290,6 +289,16 @@ connected, with `Disconnect` and `Connect`.
   while this person edits a sketch of their own. In History none shows.
 - The name on a label is what the writer calls themselves, like in the
   request box, and nobody checks it.
+- In an assembly a draft shows the parts it adds, changes or moves, violet at
+  the places it gives them, over the assembly as it is stored: a part being
+  inserted or moved, those a joint brings along, the copies of a pattern
+  and a part dragged in the view without a dialog ("Alex's draft, Moving
+  Bracket"). A draft that moves nothing shows its label alone. An open
+  exploded view isn't sent, and while this person takes the assembly apart
+  the draft still shows its parts put together.
+- A part edited in place inside an assembly is a draft of that part. It
+  shows in the tabs of the part and to whoever edits it in place as well,
+  not in the assembly (open point 15).
 - A draft on another branch never draws over this one.
 - Another person's draft is only a picture: it takes no picks and never
   enters the history, Undo, export, constraints, Measure, Section, mass or

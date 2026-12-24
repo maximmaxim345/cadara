@@ -853,9 +853,9 @@ registered ones keep where:
   copy of the visibility of a part (`session_data.rs`), the draft, the live
   drag, the animated joints and hidden instances of an assembly
   (`AssemblySession`, `session.rs`).
-- `SharedData`: the drafts others in a live session have open in a part
-  (`modeling-module/src/shared_data.rs`), which the app writes from what the
-  session brings and only the view reads. `AssemblyShared` is empty with `()` args, the Materials module's
+- `SharedData`: the drafts others in a live session have open in a part or
+  an assembly (`shared_data.rs` in both modules), which the app writes from
+  what the session brings and only the view reads. The Materials module's
   `NoMaterialState` serves for its user, session and shared data.
 
 **The material library.** One data per project without an owner document,
@@ -1318,7 +1318,8 @@ the open draft as `Shown` does or before it as `BeforeDraft` does. A
 placement whose overrides change nothing shares the plain `Shown` and
 `BeforeDraft` builds. `Others(id)` builds a part up to the draft somebody
 else in a live session has open, beside its own walk and without the build
-notice or Stop (`ModelCache::others_tracked`). It gives way to the user's
+notice or Stop (`ModelCache::others_tracked`), or the parts such a draft
+moves in an assembly (`Assembly::build_others`). It gives way to the user's
 own builds: a replica gets one only while no other request waits and loses
 one that runs for a second when an own request comes
 (`ModelCache::make_way`), a walk on a thread ends at its next step once the

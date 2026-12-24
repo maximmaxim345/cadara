@@ -195,7 +195,8 @@ What a peer shows to others without saving it, such as an open draft
   hundred times as much memory. Who shows it parses it, and has to expect
   that this fails. The slot of a draft is the id of its data, and its value holds the name of
   its writer, the branch, the module of the data, what the workspace gives
-  of the draft (for a part its step and where it goes) and, once accepted,
+  of the draft (for a part its step and where it goes, for an assembly the
+  open item, whether it is new, and what a drag moves) and, once accepted,
   the key of the entry that brought it.
 
 ## 6. Bounds
