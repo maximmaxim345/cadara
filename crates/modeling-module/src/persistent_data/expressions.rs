@@ -180,7 +180,7 @@ fn resolve_input(
     operation: &mut ModelingOperation,
     parameters: &Values<'_>,
 ) -> Result<(), InputError> {
-    let label = input.label();
+    let label = input.label_in(operation);
     let value = expression
         .evaluate_with(input.unit(operation), parameters)
         .map_err(|error| InputError::Expression { label, error })?;
@@ -320,8 +320,22 @@ impl Step {
 
     /// Whether this is a sketch with a dimension or pattern typed as an expression.
     pub(crate) fn solves_expressions(&self) -> bool {
+        self.solved_expressions().next().is_some()
+    }
+
+    /// The expressions the walk solves this sketch for.
+    fn solved_expressions(&self) -> impl Iterator<Item = &Expression> {
         self.live_expressions()
-            .any(|(input, _)| matches!(input, Input::Dimension(_) | Input::SketchPattern { .. }))
+            .filter(|(input, _)| matches!(input, Input::Dimension(_) | Input::SketchPattern { .. }))
+            .map(|(_, expression)| expression)
+    }
+
+    /// Whether the walk solves this sketch for an expression that reads one of `parameters`.
+    pub(crate) fn solves_for(&self, parameters: &[String]) -> bool {
+        self.solved_expressions().any(|expression| {
+            let read = crate::expression::names(&expression.text);
+            read.iter().any(|name| parameters.contains(name))
+        })
     }
 
     /// Stores the value of each live expression without parameter names in place of it.

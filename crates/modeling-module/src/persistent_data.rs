@@ -1,9 +1,13 @@
-use crate::body::BodyId;
+use crate::body::{BodyId, PieceMark};
 use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
-    chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
-    ModelingOperation, Operation,
+    chamfer::{ChamferChange, ChamferTarget},
+    coil::CoilChange,
+    fillet::FilletChange,
+    hole::HoleChange,
+    sketch::SketchChange,
+    ModelingChange, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
@@ -12,16 +16,21 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod expressions;
+mod folders;
 mod settled;
 mod transaction;
 
 pub use crate::built_model::{
-    BuiltModel, Derive, Derived, HandleAnchor, ModelProjection, PlacedImage, ToolPreview,
+    BuiltModel, Derive, Derived, HandleAnchor, Lookups, ModelProjection, NextSide, PlacedImage,
+    RoundSeat, ToolPreview, Turned, WallThread,
 };
 pub use crate::step_error::{StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
+pub use folders::Folder;
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
-pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};
+pub use transaction::{
+    Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder, SetBodyMaterial,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Step {
@@ -38,15 +47,62 @@ pub struct Step {
     /// transaction or project file holds it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub merged: bool,
+    /// What tells the picked pieces of cut bodies from the pieces beside them, none for a body
+    /// picked before version 26 stored it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub piece_marks: Vec<PieceMark>,
 }
+
+/// The part of the data a walk reads ([`DataSection::part_eq`]): all of it but the names and
+/// the materials of the bodies, so a build holds through a rename and a material change.
+pub const WALKED: &str = "walked";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistentData {
     pub(crate) steps: Vec<Step>,
     /// Names given to bodies, which otherwise show a default name.
     body_names: Vec<(BodyId, String)>,
+    /// The material each body was given, `None` for no material on purpose
+    /// (`docs/specs/materials.md` section 2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    body_materials: Vec<(BodyId, Option<Uuid>)>,
     parameters: Parameters,
     units: Units,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    folders: Vec<Folder>,
+}
+
+/// Where the material of a body comes from (`docs/specs/materials.md` section 3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BodyMaterial {
+    /// Its own entry, `None` for no material on purpose.
+    Own(Option<Uuid>),
+    /// The entry of `from`, the nearest body it was cut or copied from that has one.
+    Inherited {
+        from: BodyId,
+        material: Option<Uuid>,
+    },
+    /// Neither it nor a body it came from has an entry.
+    None,
+}
+
+impl BodyMaterial {
+    /// The material it resolves to, `None` for no material.
+    #[must_use]
+    pub const fn material(&self) -> Option<Uuid> {
+        match self {
+            Self::Own(material) | Self::Inherited { material, .. } => *material,
+            Self::None => None,
+        }
+    }
+}
+
+/// The transaction recording `change` of the sketch in step `step_id`.
+fn settle((step_id, change): (Uuid, SketchChange)) -> ModelingTransaction {
+    ModelingTransaction::Edit {
+        step_id,
+        change: ModelingChange::Sketch(change),
+    }
 }
 
 impl Step {
@@ -54,13 +110,10 @@ impl Step {
     #[must_use]
     pub fn named_edge(&self, error: &crate::step_error::WalkError) -> Option<&TopoName> {
         let edges = match &self.operation {
-            ModelingOperation::Fillet(f) => match &f.target {
-                FilletTarget::Edges(edges) => edges,
-                FilletTarget::WholeBody | FilletTarget::Face(_) => return None,
-            },
+            ModelingOperation::Fillet(f) => f.edges_of_set(error.fillet_set().unwrap_or(0))?,
             ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;
-                edges
+                edges.as_slice()
             }
             _ => return None,
         };
@@ -92,20 +145,18 @@ impl Step {
                         ModelingOperation::Hole(hole),
                     ) if hole.drill.is_none() && !drill.flipped
                 );
-                let resized = matches!(
+                let drops_numbers = matches!(
                     change,
                     crate::operation::ModelingChange::Coil(
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
-                    )
+                    ) | crate::operation::ModelingChange::Fillet(
+                        FilletChange::RemoveSet(_) | FilletChange::SetEnd { end: None, .. }
+                    ) | crate::operation::ModelingChange::Chamfer(ChamferChange::SetUneven(_))
+                        | crate::operation::ModelingChange::ToFillet
                 );
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
-                // Switching what sizes a coil or its section drops the expressions of the numbers that stop being typed.
-                if resized {
-                    let operation = &self.operation;
-                    self.expressions.retain(|(input, _)| input.is_in(operation));
-                }
                 // The converted size keeps the expression it was typed as.
                 if let Some((from, to)) =
                     renamed.filter(|(_, to)| to.get(&self.operation).is_some())
@@ -119,12 +170,18 @@ impl Step {
                         }
                     }
                 }
+                // Switching what sizes a coil, its section or a chamfer or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
+                if drops_numbers {
+                    let operation = &self.operation;
+                    self.expressions.retain(|(input, _)| input.is_in(operation));
+                }
             }
             ModelingTransaction::ReplaceReferences { replacements, .. } => {
                 for (from, to) in &replacements {
                     self.operation.replace_reference(from, to);
                 }
             }
+            ModelingTransaction::MarkPieces { marks, .. } => self.piece_marks = marks,
             ModelingTransaction::SetExpression {
                 input,
                 expression,
@@ -141,6 +198,17 @@ impl Step {
                 {
                     if !typed.is_plain() {
                         extrude.pin_mode();
+                    }
+                }
+                // A diameter read from an expression is no screw's any more, whatever it is now.
+                if let (
+                    Input::Number(Number::Diameter),
+                    ModelingOperation::Hole(hole),
+                    Some(typed),
+                ) = (input, &mut self.operation, &expression)
+                {
+                    if !typed.is_plain() {
+                        hole.size = None;
                     }
                 }
                 if let Some(expression) = expression {
@@ -220,6 +288,92 @@ impl PersistentData {
             .map(|(named, name)| (named, name.as_str()))
     }
 
+    /// The id the body `id` of `model` has its material entry under, with that entry, also when
+    /// a reorder changed its id. The dialog writes under it, so a body never holds two entries.
+    #[must_use]
+    pub fn material_entry(
+        &self,
+        model: &BuiltModel,
+        id: &BodyId,
+    ) -> Option<(&BodyId, Option<Uuid>)> {
+        self.body_materials
+            .iter()
+            .find(|(set, _)| set == id)
+            .or_else(|| {
+                self.body_materials
+                    .iter()
+                    .find(|(set, _)| model.current_id(set) == Some(id))
+            })
+            .map(|(set, material)| (set, *material))
+    }
+
+    /// The material the body `id` of `model` has by the rules of `docs/specs/materials.md`
+    /// section 3, before the library says whether it holds that material.
+    #[must_use]
+    pub fn body_material(&self, model: &BuiltModel, id: &BodyId) -> BodyMaterial {
+        if let Some((_, material)) = self.material_entry(model, id) {
+            return BodyMaterial::Own(material);
+        }
+        let mut seen = vec![id];
+        let mut from = model.came_from(id);
+        while let Some(source) = from.filter(|source| !seen.contains(source)) {
+            if let Some((_, material)) = self.material_entry(model, source) {
+                return BodyMaterial::Inherited {
+                    from: source.clone(),
+                    material,
+                };
+            }
+            seen.push(source);
+            from = model.came_from(source);
+        }
+        BodyMaterial::None
+    }
+
+    /// The entry stored under exactly `id`.
+    #[must_use]
+    pub fn stored_material(&self, id: &BodyId) -> Option<Option<Uuid>> {
+        self.body_materials
+            .iter()
+            .find(|(set, _)| set == id)
+            .map(|(_, material)| *material)
+    }
+
+    /// The material set on each body, `None` for a body set to no material, also of bodies not in
+    /// the model now.
+    #[must_use]
+    pub fn body_materials(&self) -> &[(BodyId, Option<Uuid>)] {
+        &self.body_materials
+    }
+
+    /// Whether a body entry names `material`.
+    #[must_use]
+    pub fn uses_material(&self, material: Uuid) -> bool {
+        self.body_materials
+            .iter()
+            .any(|(_, set)| *set == Some(material))
+    }
+
+    /// The changes that give every body entry naming `material` no material, also the entry of a
+    /// body not in the model now, as deleting the material does.
+    #[must_use]
+    pub fn clear_material(&self, material: Uuid) -> Vec<ModelingTransaction> {
+        self.body_materials
+            .iter()
+            .filter(|(_, set)| *set == Some(material))
+            .map(|(id, _)| {
+                ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+                    id: id.clone(),
+                    material: None,
+                })
+            })
+            .collect()
+    }
+
+    /// The names the user gave bodies, by the id each had then.
+    pub(crate) fn body_names(&self) -> &[(BodyId, String)] {
+        &self.body_names
+    }
+
     #[must_use]
     pub const fn parameters(&self) -> &Parameters {
         &self.parameters
@@ -232,14 +386,89 @@ impl PersistentData {
 
     /// `transactions` as they go into the log on top of this data, in order: each that solves a
     /// sketch stores what the solve settled on, so replay applies that instead of solving
-    /// (`docs/specs/saved-format.md` section 13).
+    /// (`docs/specs/saved-format.md` section 13), and a sketch without [`Sketch::settles`] that
+    /// needs it gets it in a change of its own.
+    ///
+    /// [`Sketch::settles`]: crate::operation::sketch::Sketch::settles
     #[must_use]
     pub fn settled(&self, transactions: Vec<ModelingTransaction>) -> Vec<ModelingTransaction> {
-        if !transactions.iter().any(ModelingTransaction::may_solve) {
+        let set: Vec<String> = transactions
+            .iter()
+            .filter_map(|tx| match tx {
+                ModelingTransaction::SetParameter(set) => Some(set),
+                _ => None,
+            })
+            .filter(|set| {
+                let mut same = self.parameters.iter().filter(|p| p.name == set.name);
+                same.all(|p| p.expression != set.expression)
+            })
+            .map(|set| set.name.clone())
+            .collect();
+        if set.is_empty() && !transactions.iter().any(ModelingTransaction::may_solve) {
             return transactions;
         }
         let mut data = self.clone();
-        transactions.into_iter().map(|tx| data.record(tx)).collect()
+        let mut recorded: Vec<_> = transactions.into_iter().map(|tx| data.record(tx)).collect();
+        let mut settling = data.settling_readers(&set);
+        for step in &data.steps {
+            let ModelingOperation::Sketch(sketch) = &step.operation else {
+                continue;
+            };
+            if settling.iter().any(|(id, _)| *id == step.id) {
+                continue;
+            }
+            let before = self.steps.iter().find(|s| s.id == step.id);
+            let before = before.map(|before| &before.operation);
+            if before == Some(&step.operation) {
+                continue;
+            }
+            let before = match before {
+                Some(ModelingOperation::Sketch(before)) => Some(before),
+                _ => None,
+            };
+            settling.extend(
+                sketch
+                    .settling_change(before)
+                    .map(|change| (step.id, change)),
+            );
+        }
+        recorded.extend(settling.into_iter().map(settle));
+        recorded
+    }
+
+    /// The changes that let the copies of this part follow when parameters `names` of the assembly
+    /// around it change, in each sketch that reads one of them and needs it.
+    #[must_use]
+    pub fn settled_for_outer(&self, names: &[String]) -> Vec<ModelingTransaction> {
+        let own = |name: &String| self.parameters.iter().any(|p| p.name == *name);
+        let read: Vec<String> = names.iter().filter(|name| !own(name)).cloned().collect();
+        self.settling_readers(&read)
+            .into_iter()
+            .map(settle)
+            .collect()
+    }
+
+    /// The sketches with geometry placed from polygons or copies that the walk solves for parameters
+    /// `names`, and does not let follow yet. What it leaves behind there does not show in the stored
+    /// sketch.
+    fn settling_readers(&self, names: &[String]) -> Vec<(Uuid, SketchChange)> {
+        let read: Vec<String> = names
+            .iter()
+            .flat_map(|name| self.parameters.readers(name))
+            .collect();
+        if read.is_empty() {
+            return vec![];
+        }
+        self.steps
+            .iter()
+            .filter(|step| step.solves_for(&read))
+            .filter_map(|step| {
+                let ModelingOperation::Sketch(sketch) = &step.operation else {
+                    return None;
+                };
+                Some((step.id, sketch.settling_nested()?))
+            })
+            .collect()
     }
 
     /// Applies `tx`, giving it back with what its sketch solves settled on.
@@ -331,25 +560,21 @@ impl DataSection for PersistentData {
                 if self.steps.iter().any(|s| s.id == c.id) {
                     return;
                 }
-                let pos = c
-                    .before
-                    .and_then(|a| self.steps.iter().position(|s| s.id == a))
-                    .unwrap_or(self.steps.len());
-                self.steps.insert(
-                    pos,
-                    Step {
-                        id: c.id,
-                        name: c.name,
-                        operation: c.operation,
-                        part_number: c.part_number,
-                        expressions: vec![],
-                        suppressed: false,
-                        merged: false,
-                    },
-                );
+                let step = Step {
+                    id: c.id,
+                    name: c.name,
+                    operation: c.operation,
+                    part_number: c.part_number,
+                    expressions: vec![],
+                    suppressed: false,
+                    merged: false,
+                    piece_marks: vec![],
+                };
+                self.place(step, c.before, c.folder);
             }
             ModelingTransaction::Delete(Delete { id, .. }) => {
                 self.steps.retain(|s| s.id != id);
+                self.leave_folder(id);
             }
             ModelingTransaction::Rename(Rename { id, new_name }) => {
                 if let Some(s) = self.steps.iter_mut().find(|s| s.id == id) {
@@ -368,15 +593,29 @@ impl DataSection for PersistentData {
                 self.body_names.retain(|(named, _)| *named != id);
                 self.body_names.push((id, new_name));
             }
-            ModelingTransaction::Reorder(Reorder { id, before }) => {
+            ModelingTransaction::SetBodyMaterial(SetBodyMaterial { id, material }) => {
+                match self.body_materials.iter_mut().find(|(set, _)| *set == id) {
+                    Some((_, held)) => *held = material,
+                    None => self.body_materials.push((id, material)),
+                }
+            }
+            ModelingTransaction::Reorder(Reorder { id, before, folder }) => {
                 let Some(from) = self.steps.iter().position(|s| s.id == id) else {
                     return;
                 };
-                let item = self.steps.remove(from);
-                let to = before
-                    .and_then(|a| self.steps.iter().position(|s| s.id == a))
-                    .unwrap_or(self.steps.len());
-                self.steps.insert(to, item);
+                let step = self.steps.remove(from);
+                self.leave_folder(id);
+                self.place(step, before, folder);
+            }
+            ModelingTransaction::Group { id, name, steps } => self.group(id, name, &steps),
+            ModelingTransaction::RenameFolder { id, new_name } => {
+                if let Some(folder) = self.folders.iter_mut().find(|f| f.id == id) {
+                    folder.name = new_name;
+                }
+            }
+            ModelingTransaction::Ungroup { id, .. } => self.folders.retain(|f| f.id != id),
+            ModelingTransaction::MoveFolder { id, before, steps } => {
+                self.move_folder(id, before, &steps);
             }
             ModelingTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             ModelingTransaction::RenameParameter { from, to } => {
@@ -408,5 +647,20 @@ impl DataSection for PersistentData {
 
     fn undo_history_name(args: &Self::Args) -> String {
         args.undo_name()
+    }
+
+    fn part_eq(&self, other: &Self, part: &str) -> bool {
+        if part != WALKED {
+            return self == other;
+        }
+        let Self {
+            steps,
+            body_names: _,
+            body_materials: _,
+            parameters,
+            units,
+            folders: _,
+        } = self;
+        *steps == other.steps && *parameters == other.parameters && *units == other.units
     }
 }
