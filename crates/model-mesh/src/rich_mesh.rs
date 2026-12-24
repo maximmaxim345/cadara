@@ -855,6 +855,16 @@ impl SourceMesh {
         self.id
     }
 
+    /// About how many bytes it takes.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        size_of_val(&self.nodes[..])
+            + size_of_val(&self.normals[..])
+            + size_of_val(&self.bodies[..])
+            + size_of_val(&self.indices[..])
+            + self.placed_size()
+    }
+
     /// About how many bytes the faces and edges of each placement of it take with their names.
     fn placed_size(&self) -> usize {
         // A placed name has the source's as its parent.

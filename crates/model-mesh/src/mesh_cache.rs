@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use modeling_module::persistent_data::{BuiltModel, Derive};
@@ -32,9 +34,24 @@ struct Kept {
     sources: Sources,
 }
 
-/// The meshes of placed models, each meshed once while its model lives, which this doesn't keep.
+/// The meshes of placed models, which this doesn't keep, each found again while its model lives
+/// and it fits in the cache.
 #[derive(Debug, Default)]
-pub(crate) struct Sources(Vec<(Weak<BuiltModel>, Arc<SourceMesh>)>);
+pub(crate) struct Sources {
+    meshes: Vec<Source>,
+    /// How often one was asked for.
+    clock: u64,
+    /// The clock when the last mesh was begun. What was used since goes into the next one too.
+    begun: u64,
+}
+
+#[derive(Debug)]
+struct Source {
+    model: Weak<BuiltModel>,
+    mesh: Arc<SourceMesh>,
+    /// The clock when it was asked for last.
+    used: u64,
+}
 
 impl MeshCache {
     /// A cache keeping at most `bytes` of meshes nothing else holds.
@@ -47,7 +64,7 @@ impl MeshCache {
     }
 
     /// The mesh each placement of `part` copies, read now unless it is here, so the frame first
-    /// showing an assembly of it need not. Found again while anything else keeps `part`.
+    /// showing an assembly of it need not. Found again while anything else keeps `part` and it fits.
     ///
     /// # Panics
     /// Panics like [`Self::mesh`].
@@ -61,7 +78,8 @@ impl MeshCache {
             .kept
             .lock()
             .expect("no code panics while holding the mesh cache lock");
-        kept.sources.0.retain(|(part, _)| part.strong_count() > 0);
+        let sources = &mut kept.sources.meshes;
+        sources.retain(|source| source.model.strong_count() > 0);
         kept
     }
 
@@ -102,6 +120,7 @@ impl MeshCache {
             });
         let (mesh, size) = found.unwrap_or_else(|| {
             let Kept { meshes, sources } = &mut *kept;
+            sources.begun = sources.clock;
             let mesh = if model.0.occurrences.is_empty() {
                 sources.part(&model.0)
             } else {
@@ -119,31 +138,51 @@ impl MeshCache {
         if kept.meshes.len() > KEPT {
             kept.meshes.remove(0);
         }
-        drop_beyond(&mut kept.meshes, self.bytes);
+        kept.drop_beyond(self.bytes);
         mesh
     }
 }
 
-/// Drops the meshes only `meshes` holds that were used longest ago until at most `bytes` are left.
-/// Dropping one a view still holds would free nothing.
-fn drop_beyond(meshes: &mut Vec<(Arc<RichMesh>, usize)>, mut bytes: usize) {
-    for index in (0..meshes.len()).rev() {
-        let (mesh, size) = &meshes[index];
-        if Arc::strong_count(mesh) > 1 {
-            continue;
+impl Kept {
+    /// Drops the meshes only this holds that were used longest ago until at most `bytes` are left,
+    /// each counted with the source meshes no other holds, then the source meshes in no mesh.
+    /// Dropping one a view still holds would free nothing.
+    fn drop_beyond(&mut self, mut bytes: usize) {
+        let placed = |mesh: &RichMesh| -> HashMap<uuid::Uuid, usize> {
+            let sources = mesh.pieces.iter().filter_map(|piece| piece.mesh.as_ref());
+            sources.map(|source| (source.id(), source.size())).collect()
+        };
+        let shown = |mesh: &Arc<RichMesh>| Arc::strong_count(mesh) > 1;
+        let mut counted: HashSet<uuid::Uuid> = (self.meshes.iter())
+            .filter(|(mesh, _)| shown(mesh))
+            .flat_map(|(mesh, _)| placed(mesh).into_keys())
+            .collect();
+        for index in (0..self.meshes.len()).rev() {
+            let (mesh, size) = &self.meshes[index];
+            if shown(mesh) {
+                continue;
+            }
+            let mut sources = placed(mesh);
+            sources.retain(|source, _| !counted.contains(source));
+            if let Some(left) = bytes.checked_sub(size + sources.values().sum::<usize>()) {
+                bytes = left;
+                counted.extend(sources.into_keys());
+            } else {
+                bytes = 0;
+                self.meshes.remove(index);
+            }
         }
-        if let Some(left) = bytes.checked_sub(*size) {
-            bytes = left;
-        } else {
-            bytes = 0;
-            meshes.remove(index);
-        }
+        self.sources.drop_beyond(bytes);
     }
 }
 
 impl Sources {
     pub(crate) const fn new() -> Self {
-        Self(Vec::new())
+        Self {
+            meshes: Vec::new(),
+            clock: 0,
+            begun: 0,
+        }
     }
 
     /// The mesh of `built`, which places others, made of their meshes moved into place, those
@@ -160,14 +199,35 @@ impl Sources {
 
     fn found(&self, model: &Arc<BuiltModel>) -> Option<&Arc<SourceMesh>> {
         // The address of a dead model is not given out again while its weak reference is here.
-        let mut sources = self.0.iter();
-        let found = sources.find(|(source, _)| source.as_ptr() == Arc::as_ptr(model));
-        found.map(|(_, mesh)| mesh)
+        let mut sources = self.meshes.iter();
+        let found = sources.find(|source| source.model.as_ptr() == Arc::as_ptr(model));
+        found.map(|source| &source.mesh)
+    }
+
+    /// Drops the meshes nothing else holds beyond `bytes`, those used longest ago first, but none the
+    /// last mesh was made of, since a drag inside a placed assembly needs them again at each step.
+    fn drop_beyond(&mut self, mut bytes: usize) {
+        self.meshes
+            .sort_unstable_by_key(|source| Reverse(source.used));
+        let begun = self.begun;
+        self.meshes.retain(|source| {
+            if source.used > begun || Arc::strong_count(&source.mesh) > 1 {
+                return true;
+            }
+            let left = bytes.checked_sub(source.mesh.size());
+            bytes = left.unwrap_or(0);
+            left.is_some()
+        });
     }
 
     fn source(&mut self, model: &Arc<BuiltModel>) -> Arc<SourceMesh> {
-        if let Some(mesh) = self.found(model) {
-            return Arc::clone(mesh);
+        self.clock += 1;
+        let used = self.clock;
+        let mut sources = self.meshes.iter_mut();
+        // The address of a dead model is not given out again while its weak reference is here.
+        if let Some(found) = sources.find(|source| source.model.as_ptr() == Arc::as_ptr(model)) {
+            found.used = used;
+            return Arc::clone(&found.mesh);
         }
         // Its parts' meshes are at hand, while the kernel would read the whole shape at each move inside.
         let mesh = Arc::new(if model.occurrences.is_empty() {
@@ -175,7 +235,11 @@ impl Sources {
         } else {
             SourceMesh::placing(model, |placed| self.source(placed))
         });
-        self.0.push((Arc::downgrade(model), Arc::clone(&mesh)));
+        self.meshes.push(Source {
+            model: Arc::downgrade(model),
+            mesh: Arc::clone(&mesh),
+            used,
+        });
         mesh
     }
 }

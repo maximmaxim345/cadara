@@ -23,7 +23,7 @@ use occara::geom::{Direction, Point};
 use occara::shape::Shape;
 use project::DataId;
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -617,6 +617,64 @@ fn a_mesh_larger_than_the_cache_keeps_stays_while_a_view_shows_it() {
 
     assert!(Arc::ptr_eq(&first, &cache.mesh(&before)));
     assert!(Arc::ptr_eq(&second, &cache.mesh(&after)));
+}
+
+#[test]
+fn the_source_meshes_kept_meshes_place_count_once() {
+    let sources = sources();
+    let models: Vec<SharedModel> = (0..3)
+        .map(|i| SharedModel(assembly(&sources, f64::from(i), HIDDEN), true))
+        .collect();
+    let other = SharedModel(Arc::new(two_blocks().build()), true);
+    let mesh = rich_mesh(&models[0].0);
+    let placed: HashMap<Uuid, usize> = (mesh.pieces.iter())
+        .map(|piece| piece.mesh.as_ref().unwrap())
+        .map(|source| (source.id(), source.size()))
+        .collect();
+    assert_eq!(placed.len(), 3, "the plate, its body and the post");
+    let bytes = 3 * mesh.size() + placed.values().sum::<usize>();
+
+    for (bytes, stays) in [(bytes, true), (bytes - 1, false)] {
+        let cache = MeshCache::keeping(bytes);
+        let ids: Vec<Uuid> = models.iter().map(|m| cache.mesh(m).mesh.id).collect();
+        let _ = cache.mesh(&other);
+        assert_eq!(cache.mesh(&models[0]).mesh.id == ids[0], stays);
+    }
+}
+
+#[test]
+fn a_source_mesh_no_mesh_places_is_kept_up_to_a_size() {
+    let sources = sources();
+    let [plate, post] = [0, 1].map(|part: usize| &sources.0[part].1);
+    let other = SharedModel(Arc::new(two_blocks().build()), true);
+    let size = MeshCache::default().source(post).size();
+    for (bytes, stay) in [
+        (usize::MAX, [true; 2]),
+        (size, [false, true]),
+        (0, [false; 2]),
+    ] {
+        let cache = MeshCache::keeping(bytes);
+        let ids = [plate, post].map(|part| cache.source(part).id());
+        let _ = cache.mesh(&other);
+        let again = [plate, post].map(|part| cache.source(part).id());
+        assert_eq!([again[0] == ids[0], again[1] == ids[1]], stay);
+    }
+}
+
+#[test]
+fn moves_inside_a_placed_assembly_read_no_part_again_whatever_the_size() {
+    let sources = sources();
+    let plate = &sources.0[0].1;
+    let cache = MeshCache::keeping(0);
+    let read = cache.source(plate).id();
+    for moved in 0..3 {
+        let inner = assembly(&sources, f64::from(moved), HIDDEN);
+        let _ = cache.mesh(&SharedModel(outer(&inner, &sources.0[1], 0.0), true));
+    }
+    assert_eq!(cache.source(plate).id(), read);
+
+    let _ = cache.mesh(&SharedModel(Arc::new(two_blocks().build()), true));
+    assert_ne!(cache.source(plate).id(), read, "no mesh needs it any more");
 }
 
 /// Fails unless both meshes hold the same, bit for bit, whichever source meshes they place.

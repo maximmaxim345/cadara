@@ -2057,15 +2057,18 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
   model cache: the meshes of the models shown last, at most `KEPT`, and of
   those nothing else holds at most `KEPT_BYTES` (256 MB, `RichMesh::size`),
-  a mesh whose model nothing else holds dropped, plus the meshes of placed
-  sources, whose models it doesn't keep and whose meshes go with the next mesh
-  asked for once those are gone. A placed mesh copies the
+  a mesh whose model nothing else holds dropped. The meshes of placed sources
+  count in the same bytes, each once however many kept meshes place it, and go
+  with the mesh placing them or, when none does, those used longest ago first.
+  Those the last mesh was made of stay, as a drag inside a placed assembly
+  needs them at each step. It doesn't keep the models of sources, whose meshes
+  go with the next mesh asked for once those are gone. A placed mesh copies the
   triangles and names of every instance: 50 jars of 89,000 triangles each make
   one of 230 MB. Each cap name also holds the whole outline of its region: 50
   gears of 200 sides make one of 570 MB, 480 MB of it outlines. The mesh on
   screen and the one before it, which the view still holds while the next is
   made, stay whatever their size. A dropped placed mesh made again moves the
-  kept source meshes into place, a dropped mesh of a part is meshed and named
+  source meshes into place, a dropped mesh of a part is meshed and named
   again from its shape. A model that only starts or stops standing in for a
   build keeps its mesh and its ids. The pieces of a placed mesh share those
   source meshes (`MeshPiece::mesh`), so the scene reads them without a copy. An
