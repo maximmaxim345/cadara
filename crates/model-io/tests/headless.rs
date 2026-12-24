@@ -58,10 +58,12 @@ fn saved_block() -> (Vec<u8>, DataId) {
         sketch_id: Uuid::from_u128(1),
         extent: ExtrudeExtent::Blind { depth: 5.0 },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     for (id, operation) in [
         (1, ModelingOperation::Sketch(sketch)),
@@ -78,6 +80,7 @@ fn saved_block() -> (Vec<u8>, DataId) {
                 operation,
                 part_number: None,
                 joins_touching: true,
+                folder: None,
             }),
             &mut cb,
         );

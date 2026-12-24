@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
 use storage::fs::{self, OtherTab};
-use storage::layout::{backups_dir, log_path};
-use storage::recovery::KeptDraft;
+use storage::layout::{
+    backups_dir, card_cache_path, card_key_path, library_dir, log_path, projects_root,
+};
+use storage::recovery::OpenDraft;
 use uuid::Uuid;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -27,7 +29,10 @@ fn registry(newer: bool) -> ModuleRegistry {
     reg
 }
 
-fn no_drafts(_: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+fn no_drafts(
+    _: &project::ProjectView,
+    _: project::BranchId,
+) -> Result<Vec<OpenDraft>, serde_json::Error> {
     Ok(Vec::new())
 }
 
@@ -108,6 +113,7 @@ impl Writer {
                 operation: ModelingOperation::Sketch(Sketch::default()),
                 part_number: None,
                 joins_touching: true,
+                folder: None,
             }),
             &mut cb,
         );
@@ -295,4 +301,78 @@ async fn a_project_deleted_and_made_again_from_the_same_file_keeps_its_edits() {
     let in_storage = fs::store().read(&log_path(&path)).unwrap();
     fs::swap_tab(&mut other);
     assert_eq!(steps(&in_storage, data), ["Again", "Later"]);
+}
+
+/// `create_file` asked again until storage answers.
+async fn created(path: &Path, bytes: &[u8], unusable: Option<(&[u8], &Path)>) -> Vec<u8> {
+    for _ in 0..500 {
+        if let Some(stored) = fs::store().create_file(path, bytes, unusable).unwrap() {
+            return stored;
+        }
+        pause().await;
+    }
+    panic!("storage did not answer within 5 s");
+}
+
+#[wasm_bindgen_test]
+async fn two_tabs_creating_one_file_both_get_what_the_first_stored() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let dir = PathBuf::from(format!("/.library {}", Uuid::new_v4()));
+    let (file, kept) = (dir.join("user.json"), dir.join("kept.json"));
+    // Both tabs load storage before either stores the file.
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::swap_tab(&mut other);
+
+    assert_eq!(created(&file, b"first", None).await, b"first");
+    fs::swap_tab(&mut other);
+    assert!(!fs::store().exists(&file));
+    assert_eq!(created(&file, b"second", None).await, b"first");
+    assert_eq!(fs::store().read(&file).unwrap(), b"first");
+
+    // Both find it unusable, and the second keeps what the first replaced it with.
+    let first = Some((&b"first"[..], &*kept));
+    assert_eq!(created(&file, b"third", first).await, b"third");
+    fs::swap_tab(&mut other);
+    assert_eq!(created(&file, b"fourth", first).await, b"third");
+    stored().await;
+
+    let mut reader = OtherTab::new();
+    fs::swap_tab(&mut reader);
+    fs::store().load().await;
+    assert_eq!(fs::store().read(&file).unwrap(), b"third");
+    assert_eq!(fs::store().read(&kept).unwrap(), b"first");
+}
+
+#[wasm_bindgen_test]
+async fn a_card_storage_refuses_is_dropped_without_a_save_error() {
+    wasm_libc::init();
+    let mut tab = OtherTab::new();
+    fs::swap_tab(&mut tab);
+    fs::store().load().await;
+    let path = PathBuf::from(format!("/Personal/Card {}", Uuid::new_v4()));
+    fs::store().create_dir_all(&path).unwrap();
+    fs::store()
+        .create_dir_all(&library_dir(&projects_root()))
+        .unwrap();
+    stored().await;
+
+    fs::close_storage();
+    fs::store()
+        .write_atomic(&card_cache_path(&path), b"card")
+        .unwrap();
+    fs::store()
+        .write_atomic(&card_key_path(&projects_root()), &[7; 32])
+        .unwrap();
+    assert!(fs::store().poll_writes().is_none());
+    assert!(!fs::store().busy(), "nothing is retried");
+
+    fs::store().write_atomic(&log_path(&path), b"log").unwrap();
+    assert!(
+        matches!(fs::store().poll_writes(), Some(Err(_))),
+        "the log a closed storage refuses is reported"
+    );
+    fs::swap_tab(&mut tab);
 }

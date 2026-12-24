@@ -20,6 +20,7 @@ fn create(id: Uuid, name: &str, before: Option<Uuid>) -> ModelingTransaction {
         operation: op_sketch(),
         part_number: None,
         joins_touching: true,
+        folder: None,
     })
 }
 
@@ -118,6 +119,7 @@ fn reorder_with_known_anchor_moves() {
     pd.apply(ModelingTransaction::Reorder(Reorder {
         id: c,
         before: Some(a),
+        folder: None,
     }));
     assert_eq!(
         pd.steps().iter().map(|s| s.id).collect::<Vec<_>>(),
@@ -135,6 +137,7 @@ fn reorder_with_unknown_anchor_moves_to_end() {
     pd.apply(ModelingTransaction::Reorder(Reorder {
         id: a,
         before: Some(Uuid::new_v4()),
+        folder: None,
     }));
     assert_eq!(
         pd.steps().iter().map(|s| s.id).collect::<Vec<_>>(),
@@ -150,6 +153,7 @@ fn reorder_unknown_id_is_noop() {
     pd.apply(ModelingTransaction::Reorder(Reorder {
         id: Uuid::new_v4(),
         before: None,
+        folder: None,
     }));
     assert_eq!(pd.steps().len(), 1);
 }
@@ -180,6 +184,7 @@ fn edit_sketch_on_extrude_step_is_noop() {
         operation: ModelingOperation::Extrude(Extrude::default()),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     pd.apply(ModelingTransaction::Edit {
         step_id: id,
@@ -201,6 +206,7 @@ fn edit_extrude_dispatches_to_extrude() {
         operation: ModelingOperation::Extrude(Extrude::default()),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     pd.apply(ModelingTransaction::Edit {
         step_id: id,
@@ -223,6 +229,7 @@ fn edit_fillet_dispatches_to_fillet() {
         operation: ModelingOperation::Fillet(Fillet::default()),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     pd.apply(ModelingTransaction::Edit {
         step_id: id,

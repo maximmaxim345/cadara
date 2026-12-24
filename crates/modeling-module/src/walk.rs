@@ -1,35 +1,50 @@
 // Builds run this, replay never does, so it may use the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
-use crate::body::PartId;
-use crate::built_model::{BuiltModel, ToolPreview};
+use crate::body::{Body, BodyId, Marked, PartId, PieceMark, Pieces};
+use crate::built_model::{BuiltModel, ToolPreview, WallThread};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
+use crate::operation::combine::CombineChange;
+use crate::operation::datum_axis::WorldLine;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
-use crate::operation::ModelingOperation;
+use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
-use crate::step_error::{InputError, ProfileError, StepError, StepNote, StepWarning, WalkError};
+use crate::step_error::{
+    CombineError, InputError, MoveError, PatternError, ProfileError, StepError, StepNote,
+    StepWarning, WalkError,
+};
 use crate::topo::name::TopoRef;
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{FoundBy, NameRegistry, ShapeMap};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, DirectionError, Point, Vector};
 use occara::shape::{
-    Compound, Edge, OperationError, PointState, SameDomainUnion, Shape, ShapeHistory,
-    ShapeOperation,
+    Compound, CurveType, Edge, Face, FaceVolumes, OperationError, PointState, SameDomainUnion,
+    Shape, ShapeHistory, ShapeOperation,
 };
 use std::borrow::Cow;
-use std::cell::OnceCell;
-use std::collections::{BTreeSet, HashMap};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 use uuid::Uuid;
 
 mod cache;
+mod chain_ends;
+mod chamfer_sides;
 mod coil;
 mod combine;
+mod crossing;
+mod datum;
+mod delete_face;
+mod draft;
 mod drill;
 mod edge_feature;
+mod edge_sets;
+mod end_face;
 mod extrude;
 mod hole;
+mod offset_face;
 mod overlaps;
-pub use drill::edge_line;
+pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
 mod import;
 mod loft;
 mod move_body;
@@ -39,14 +54,21 @@ mod preview;
 mod reference_image;
 mod references;
 mod revolve;
+mod rib;
+mod round_profile;
 mod shell;
 mod sketch;
+mod split_face;
 mod sweep;
+mod sweep_path;
+mod thicken;
 mod touching;
 
 pub use cache::{WalkCache, Walking};
-pub use references::{axis_line, face_frame};
+pub use references::{axis_line, face_frame, face_normal_line, point_at};
 pub use sketch::{project_edge, project_vertex};
+pub use sweep_path::ChainEdges;
+pub use thicken::ends_in_point;
 
 impl PersistentData {
     #[must_use]
@@ -93,13 +115,7 @@ impl PersistentData {
     #[must_use]
     pub fn build_cached(&self, sources: &dyn ProjectInputs, cache: &Walking<'_>) -> BuiltModel {
         let plan = Plan::until(&self.steps, crate::session_data::Rollback::End);
-        self.walk(
-            &self.steps,
-            &plan,
-            sources,
-            &BTreeSet::new(),
-            Some(cache.cache),
-        )
+        self.walk(&self.steps, &plan, sources, &BTreeSet::new(), Some(cache))
     }
 
     /// Replays every step with `draft` spliced in as if accepted, taking the leading steps
@@ -114,13 +130,7 @@ impl PersistentData {
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
         let plan = Plan::until(&steps, crate::session_data::Rollback::End);
-        self.walk(
-            &steps,
-            &plan,
-            sources,
-            &BTreeSet::new(),
-            cache.map(|walking| walking.cache),
-        )
+        self.walk(&steps, &plan, sources, &BTreeSet::new(), cache)
     }
 
     /// Replays steps as this session sees them, up to an open draft or else the rollback bar.
@@ -158,14 +168,14 @@ impl PersistentData {
         sources: &dyn ProjectInputs,
         cache: &Walking<'_>,
     ) -> BuiltModel {
-        self.build_shown_in(session, sources, Some(cache.cache))
+        self.build_shown_in(session, sources, Some(cache))
     }
 
     fn build_shown_in(
         &self,
         session: crate::session_data::ShownSession<'_>,
         sources: &dyn ProjectInputs,
-        cache: Option<&WalkCache>,
+        cache: Option<&Walking<'_>>,
     ) -> BuiltModel {
         let Some(draft) = session.draft else {
             let plan = Plan::until(&self.steps, session.rollback);
@@ -186,12 +196,13 @@ impl PersistentData {
         plan: &Plan<'_>,
         sources: &dyn ProjectInputs,
         hidden: &BTreeSet<PartId>,
-        cache: Option<&WalkCache>,
+        cache: Option<&Walking<'_>>,
     ) -> BuiltModel {
         let recorder = cache::Recorder::new(sources);
         let mut state = WalkState::new(&recorder, steps);
         state.preview_step = plan.preview;
         state.handle_drag = plan.handle_drag;
+        state.part_names = self.body_names().to_vec();
         let outer = sources.outer_parameters(&self.outer_names(steps));
         let parameters = self.parameters().scoped(&outer);
         let resolved: Vec<_> = plan
@@ -217,18 +228,20 @@ impl PersistentData {
                 }
             })
             .collect();
-        let mut links = cache.map_or_else(Vec::new, |cache| {
-            cache.resume(&mut state, &planned, &recorder)
-        });
+        let (taken, mut links) = cache.map_or_else(
+            || (0, Vec::new()),
+            |cache| cache.resume(&mut state, &planned, &recorder),
+        );
         state
             .names
             .repair_only(Some(plan.steps.iter().map(|(step, _)| step.id).collect()));
-        for planned in &planned[links.len()..] {
+        for planned in &planned[taken..] {
             match planned.role {
                 Role::Apply => {
                     state.apply(planned.step, planned.walked);
-                    if cache.is_some() {
+                    if let Some(cache) = cache.filter(|cache| cache.keeps()) {
                         links.push(cache::Link::after(planned, &state, &recorder));
+                        cache.walked(&state, &links);
                     }
                 }
                 Role::Trial => {
@@ -238,13 +251,29 @@ impl PersistentData {
                     state.errors = trial.errors;
                     state.warnings = trial.warnings;
                     state.notes = trial.notes;
+                    state.next_sides = trial.next_sides;
                 }
             }
         }
-        if let Some(cache) = cache {
+        if let Some(cache) = cache.filter(|cache| cache.keeps()) {
             cache.keep(&state, links);
         }
-        state.into_built(hidden)
+        let mut built = state.into_built(hidden);
+        built.threads = plan
+            .steps
+            .iter()
+            .zip(&resolved)
+            .filter(|((_, role), _)| *role == Role::Apply)
+            .filter_map(|((step, _), resolved)| Some((step.id, wall_thread(&resolved.0)?)))
+            .collect();
+        if let Some(preview) = &mut built.preview {
+            preview.thread = built
+                .threads
+                .iter()
+                .find(|(step, _)| Some(*step) == plan.preview)
+                .map(|(_, thread)| *thread);
+        }
+        built
     }
 
     /// Replays the steps before the open draft, leaving the hidden parts out
@@ -272,19 +301,26 @@ impl PersistentData {
             preview: None,
             handle_drag: false,
         };
-        self.walk(
-            &self.steps,
-            &plan,
-            sources,
-            before.hidden_parts,
-            cache.map(|walking| walking.cache),
-        )
+        self.walk(&self.steps, &plan, sources, before.hidden_parts, cache)
     }
 
     #[must_use]
     pub fn shape(&self) -> Shape {
         self.build().shape
     }
+}
+
+/// The thread on the walls of the hole `step` drills.
+fn wall_thread(step: &Step) -> Option<WallThread> {
+    let ModelingOperation::Hole(hole) = &step.operation else {
+        return None;
+    };
+    let thread = hole.thread.as_ref()?;
+    Some(WallThread {
+        bore: hole.diameter(),
+        diameter: thread.diameter,
+        pitch: thread.pitch,
+    })
 }
 
 /// How the walk takes a planned step.
@@ -369,16 +405,24 @@ struct SketchOutput {
 }
 
 #[derive(Clone)]
+#[allow(clippy::struct_excessive_bools)]
 struct WalkState<'a> {
     sources: &'a dyn ProjectInputs,
+    /// All steps of the model, also those the walk leaves out.
+    steps: &'a [Step],
     body: Shape,
     names: NameRegistry,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    next_sides: Vec<crate::built_model::NextSide>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
+    /// What [`BuiltModel::datum_reach`] holds, for the steps walked so far.
+    datum_reach: HashMap<Uuid, Vec<Point3<f64>>>,
+    datum_axes: HashMap<Uuid, WorldLine>,
+    datum_points: HashMap<Uuid, Point3<f64>>,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
@@ -386,6 +430,12 @@ struct WalkState<'a> {
     suppressed: HashMap<Uuid, String>,
     /// Names of all steps, for the errors and warnings of steps reading them.
     step_names: HashMap<Uuid, String>,
+    /// The steps making a New body that holds no face, edge or corner of another one.
+    own_body_steps: HashSet<Uuid>,
+    /// The names the user gave parts, for the warnings naming them.
+    part_names: Vec<(BodyId, String)>,
+    /// Whether a warning so far read `part_names`.
+    read_part_names: bool,
     bodies: crate::body::BodyTracker,
     /// The body whose identity the solids of the step being applied take first, see [`crate::body::BodyTracker::update`].
     heir: Option<crate::body::Heir>,
@@ -401,24 +451,28 @@ struct WalkState<'a> {
     preview_model: PreviewModel,
     /// The bodies of [`PreviewModel::Made`], which the Parts panel lists while the draft is open.
     preview_bodies: Option<Vec<crate::body::Body>>,
-    /// The shape whose volume was measured last, with that volume.
-    measured_volume: Option<(Shape, f64)>,
+    volumes: Rc<FaceVolumes>,
     overlaps: overlaps::Overlaps,
     /// What is left of the time the walk may spend explaining failed fillets and chamfers.
     diagnosis_left: web_time::Duration,
 }
 
 impl<'a> WalkState<'a> {
-    fn new(sources: &'a dyn ProjectInputs, steps: &[Step]) -> Self {
+    fn new(sources: &'a dyn ProjectInputs, steps: &'a [Step]) -> Self {
         Self {
             sources,
+            steps,
             body: Compound::builder().build(),
             names: NameRegistry::default(),
             errors: Vec::new(),
             warnings: Vec::new(),
             notes: Vec::new(),
+            next_sides: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
+            datum_reach: HashMap::new(),
+            datum_axes: HashMap::new(),
+            datum_points: HashMap::new(),
             images: Vec::new(),
             snapshots: Vec::new(),
             suppressed: steps
@@ -427,6 +481,13 @@ impl<'a> WalkState<'a> {
                 .map(|s| (s.id, s.name.clone()))
                 .collect(),
             step_names: steps.iter().map(|s| (s.id, s.name.clone())).collect(),
+            own_body_steps: steps
+                .iter()
+                .filter(|s| s.operation.new_body_owns_faces() == Some(true))
+                .map(|s| s.id)
+                .collect(),
+            part_names: Vec::new(),
+            read_part_names: false,
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
@@ -438,28 +499,45 @@ impl<'a> WalkState<'a> {
             preview: ToolPreview::default(),
             preview_model: PreviewModel::None,
             preview_bodies: None,
-            measured_volume: None,
+            volumes: Rc::default(),
             overlaps: overlaps::Overlaps::default(),
             diagnosis_left: edge_feature::DIAGNOSIS_TIME,
         }
     }
 
-    /// The volume of `shape`, measured again only when it isn't the shape measured last.
-    fn volume_of(&mut self, shape: &Shape) -> f64 {
-        if let Some((measured, volume)) = &self.measured_volume {
-            if measured.is_equal(shape) {
-                return *volume;
-            }
-        }
-        let volume = shape.volume();
-        self.measured_volume = Some((shape.clone(), volume));
-        volume
+    /// The name the Parts panel shows for `body`.
+    fn part_name(&mut self, body: &Body) -> String {
+        self.read_part_names = true;
+        let named = |same: &dyn Fn(&BodyId) -> bool| {
+            let (_, name) = self.part_names.iter().find(|(id, _)| same(id))?;
+            Some(name.clone())
+        };
+        named(&|id| *id == body.id)
+            .or_else(|| named(&|id| self.bodies.listed(id).is_some_and(|b| b.id == body.id)))
+            .unwrap_or_else(|| body.default_name())
+    }
+
+    fn volume_of(&self, shape: &Shape) -> f64 {
+        self.volumes.volume(shape)
+    }
+
+    /// Which of `solids` hold a face of one of [`Self::own_body_steps`].
+    fn own_bodies(&self, solids: &[Shape]) -> Vec<bool> {
+        let made_by_one = |face: Face| {
+            self.names
+                .name_of(&Shape::from_face(&face))
+                .is_some_and(|name| self.own_body_steps.contains(&name.step))
+        };
+        solids
+            .iter()
+            .map(|solid| !self.own_body_steps.is_empty() && solid.faces().any(made_by_one))
+            .collect()
     }
 
     /// The reached solids fused into one from their boolean `arguments` when two of them overlap, and the volume
     /// of the body that counts their overlap once, `None` when their fuse fails.
     fn judged_body(
-        &mut self,
+        &self,
         arguments: Option<&overlaps::Arguments>,
         untouched: &[Shape],
     ) -> Option<(Option<Shape>, f64)> {
@@ -472,17 +550,17 @@ impl<'a> WalkState<'a> {
         } else {
             united(&arguments.shapes)?
         };
-        let volume = united_volume(&united, untouched)?;
+        let volume = united_volume(&self.volumes, &united, untouched)?;
         Some((Some(united), volume))
     }
 
-    /// Makes the body the one a boolean `made`, with the tool's `names`.
-    fn take_made<H: ShapeHistory>(&mut self, names: NameRegistry, made: Made<H>) {
+    /// Makes the body the one a checked boolean accepted, with the tool's `names`.
+    fn take_checked<H: ShapeHistory>(&mut self, names: NameRegistry, checked: Checked<H>) {
         self.names.merge(names);
-        for (history, shape) in made.history() {
-            self.names.apply_history(history, shape);
+        for (history, made) in checked.history() {
+            self.names.apply_history(history, made);
         }
-        self.body = made.body;
+        self.body = checked.body;
     }
 
     fn into_built(mut self, hidden: &BTreeSet<PartId>) -> BuiltModel {
@@ -509,28 +587,34 @@ impl<'a> WalkState<'a> {
         };
         BuiltModel {
             derived: crate::built_model::Derived::default(),
+            lookups: crate::built_model::Lookups::default(),
             shape: self.body,
             occurrences: Vec::new(),
-            names: self.names,
+            names: self.names.into(),
             errors: self.errors,
             warnings: self.warnings,
             notes: self.notes,
-            sketch_frames: self
-                .sketch_outputs
-                .iter()
-                .map(|(id, out)| (*id, out.frame.clone()))
-                .collect(),
-            sketches: self
-                .sketch_outputs
-                .iter()
-                .map(|(id, out)| (*id, out.sketch.clone()))
-                .collect(),
-            datum_frames: self
-                .datum_frames
-                .iter()
-                .map(|(id, frame)| (*id, frame.clone()))
-                .collect(),
+            next_sides: self.next_sides,
+            sketch_frames: by_step(
+                self.sketch_outputs
+                    .iter()
+                    .map(|(id, out)| (*id, out.frame.clone())),
+            ),
+            sketches: by_step(
+                self.sketch_outputs
+                    .iter()
+                    .map(|(id, out)| (*id, out.sketch.clone())),
+            ),
+            datum_frames: by_step(
+                self.datum_frames
+                    .iter()
+                    .map(|(id, frame)| (*id, frame.clone())),
+            ),
+            datum_reach: by_step(self.datum_reach),
+            datum_axes: by_step(self.datum_axes),
+            datum_points: by_step(self.datum_points),
             images: self.images,
+            threads: Vec::new(),
             bodies,
             unpreviewed_bodies,
             origins,
@@ -586,84 +670,98 @@ impl<'a> WalkState<'a> {
         } else {
             compound_of(&reached)
         };
+        let own = self.own_bodies(&reached);
         let arguments = self.overlaps.arguments(&reached);
+        let tools = std::slice::from_ref(&tool);
         let touching = touching::share_argument(&reached, arguments.as_ref());
-        let fuse_as = |arguments: Option<&overlaps::Arguments>, fuzzy: Option<f64>| {
-            let (op, fused) = fuse_solids(&target, arguments, &tool, fuzzy)?;
+        let fuse = |fuzzy: Option<f64>| {
+            let (op, fused) = fuse_solids(&target, arguments.as_ref(), &tool, fuzzy)?;
+            let (op, fused) = without_seams(op, fused, (&reached, &own), &tool, fuzzy)?;
             Ok((op, with_untouched(fused, &untouched)))
         };
-        let fuse = |fuzzy| fuse_as(arguments.as_ref(), fuzzy);
-        if let Some(check) = check {
-            let alone = (touching && self.joins_touching)
-                .then(|| overlaps::Arguments::alone(&reached, true))
-                .and_then(|alone| {
-                    let fuse = |fuzzy| fuse_as(Some(&alone), fuzzy);
-                    self.checked_fuse(&check, &target, &tool, Some(&alone), &untouched, fuse)
+        // `without_seams` already takes out the wall to a body owning its faces, and keeps that body
+        // apart where the tool meets it only along a line.
+        let joins_touching = self.joins_touching && !own.contains(&true);
+        // The bodies each as an argument of its own leave no wall between two that touch.
+        let alone = overlaps::Arguments::alone(&reached, joins_touching);
+        let fuse_alone = |fuzzy: Option<f64>| {
+            let (op, fused) = fuse_solids(&target, Some(&alone), &tool, fuzzy)?;
+            Ok((Booleans(vec![op]), with_untouched(fused, &untouched)))
+        };
+        let previewed = self.preview_step == Some(step);
+        let body = self.body.clone();
+        let volumes = Rc::clone(&self.volumes);
+        let checked = if let Some(check) = check {
+            let apart = (touching && joins_touching)
+                .then(|| {
+                    self.checked_fuse(&check, &target, &tool, Some(&alone), &untouched, fuse_alone)
                         .ok()
-                });
-            let (made, volume) = match alone {
+                })
+                .flatten();
+            match apart {
                 Some(checked) => checked,
                 None => {
                     self.checked_fuse(&check, &target, &tool, arguments.as_ref(), &untouched, fuse)?
                 }
-            };
-            if self.preview_adds(step, &tool) {
-                self.keep_preview_model(&made.body, names, &made.history());
-                return Ok(made.body);
             }
-            self.take_made(names, made);
-            self.measured_volume = Some((self.body.clone(), volume));
-            return Ok(self.body.clone());
-        }
-        // Dragging a handle shows only the tool, so the release checks the fuse.
-        self.unchecked_fuse = touching && self.handle_drag && self.preview_step == Some(step);
-        if touching && !self.unchecked_fuse {
-            let judge = touching::Judge {
-                reached: &reached,
-                untouched: &untouched,
-                expected: touching::Expected::new(&reached, arguments.is_some(), &pieces),
-            };
-            let alone = overlaps::Arguments::alone(&reached, self.joins_touching);
-            let (made, sound) = touching::Ways {
-                plain: || fuse(None),
-                alone: || fuse_as(Some(&alone), None),
-                alone_first: self.joins_touching,
+        } else {
+            let balance = arguments.is_none().then(|| Balance {
+                adds: true,
+                body: self.volume_of(&body),
+                shared: Shared::new(&target, tools, self.volume_of(&tool)),
+            });
+            let inputs = vec![target.clone(), tool.clone()];
+            let sound = Sound::new(inputs, &untouched, balance, &volumes);
+            // The preview of an addition shows the tool, so its model keeps the faces unmerged.
+            let before = (!previewed).then_some(&body);
+            // Dragging a handle shows only the tool, so the release checks the fuse.
+            self.unchecked_fuse = touching && self.handle_drag && previewed;
+            if touching && !self.unchecked_fuse {
+                let judge = touching::Judge {
+                    reached: &reached,
+                    untouched: &untouched,
+                    expected: touching::Expected::new(&reached, arguments.is_some(), &pieces),
+                };
+                let (checked, is_sound) = touching::Ways {
+                    plain: || sound.checked(fuse, Some(&body), OperationError::Invalid),
+                    alone: || fuse_alone(None).map(|made| Checked::merged(made, Some(&body))),
+                    alone_first: joins_touching,
+                }
+                .sound(&judge)?;
+                if !is_sound {
+                    self.warn_of_unsound(step);
+                }
+                // Judged as the accepted step has it, which merging the faces can leave unsound.
+                if previewed {
+                    checked.unmerged()
+                } else {
+                    checked
+                }
+            } else {
+                sound.checked(fuse, before, OperationError::Invalid)?
             }
-            .sound(&self.body, &judge)?;
-            if !sound {
-                self.warn_of_unsound(step);
-            }
-            if self.preview_adds(step, &tool) {
-                let history: [(&dyn ShapeHistory, &Shape); 1] = [(&made.op, &made.result)];
-                self.keep_preview_model(&made.result, names, &history);
-                return Ok(made.result);
-            }
-            self.take_made(names, made);
-            return Ok(self.body.clone());
-        }
-        let (op, result) = fuse(None)?;
+        };
         if self.preview_adds(step, &tool) {
-            self.keep_preview_model(&result, names, &[(&op, &result)]);
-            return Ok(result);
+            self.keep_preview_model(&checked.body, names, &checked.history());
+            return Ok(checked.body);
         }
-        self.names.merge(names);
-        self.names.apply_history(&op, &result);
-        self.body = unify_same_domain(&mut self.names, result, &self.body);
+        self.take_checked(names, checked);
         Ok(self.body.clone())
     }
 
     /// The body `fuse` joins `tool` into through [`checked_boolean`], where the reached solids are the `target`
     /// or, when some overlap each other, the `arguments`.
     fn checked_fuse(
-        &mut self,
+        &self,
         check: &Check,
         target: &Shape,
         tool: &Shape,
         arguments: Option<&overlaps::Arguments>,
         untouched: &[Shape],
-        fuse: impl Fn(Option<f64>) -> Result<(ShapeOperation, Shape), OperationError>,
-    ) -> Result<(Made, f64), OperationError> {
+        fuse: impl Fn(Option<f64>) -> Result<(Booleans, Shape), OperationError>,
+    ) -> Result<Checked<Booleans>, OperationError> {
         let body = self.body.clone();
+        let volumes = Rc::clone(&self.volumes);
         let (union, body_volume) = self
             .judged_body(arguments, untouched)
             .ok_or(OperationError::Invalid)?;
@@ -677,7 +775,7 @@ impl<'a> WalkState<'a> {
             tool_volume,
         );
         let judge = |made: &Shape, fuzzy: Option<f64>| {
-            let volume = solid_volume(made)?;
+            let volume = solid_volume(&volumes, made)?;
             let pieces = made.solids().len().saturating_sub(untouched.len());
             let sound = volume > body_volume.max(tool_volume) - slack
                 && volume <= body_volume + tool_volume + slack
@@ -695,7 +793,15 @@ impl<'a> WalkState<'a> {
             keeps_flush_apart(made, untouched) || leaves_two_sided_face(made, untouched, &body)
         };
         let run = |fuzzy| shared.alongside(fuzzy, || fuse(fuzzy));
-        checked_boolean(run, &body, judge, defect, OperationError::Invalid)
+        checked_boolean(
+            run,
+            Some(&body),
+            judge,
+            defect,
+            None,
+            &volumes,
+            OperationError::Invalid,
+        )
     }
 
     /// Adds `tool` with its `names` to the model as bodies of their own, or makes it the body when there is none.
@@ -722,6 +828,7 @@ impl<'a> WalkState<'a> {
     /// Cuts every one of `tools`, which may overlap each other, out of the body in one boolean,
     /// or out of each argument on its own when reached solids overlap each other.
     /// Given a [`Check`] of the tools, the cut goes through [`checked_boolean`].
+    #[allow(clippy::too_many_lines)]
     fn subtract_from_body(
         &mut self,
         step: Uuid,
@@ -730,10 +837,12 @@ impl<'a> WalkState<'a> {
         check: Option<Check>,
     ) -> Result<(), CutError> {
         let body = self.body.clone();
-        // A cut removes at most its tools' volume, so a checked cut that leaves nothing of a larger body failed.
-        let can_remove_all = check
-            .as_ref()
-            .is_none_or(|check| self.volume_of(&body) <= check.volume * (1.0 + 1e-6));
+        let volumes = Rc::clone(&self.volumes);
+        let body_volume = self.volume_of(&body);
+        let tool_volume = check.as_ref().map_or_else(
+            || tools.iter().map(|tool| self.volume_of(tool)).sum(),
+            |check| check.volume,
+        );
         // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
         let (reached, untouched) = split_reached(&self.body, |solid| {
             tools.iter().any(|tool| overlaps(solid, tool))
@@ -745,11 +854,20 @@ impl<'a> WalkState<'a> {
             compound_of(&reached)
         };
         let arguments = self.overlaps.arguments(&reached);
-        let cut_from = |targets: &[Shape], fuzzy: Option<f64>| -> Result<_, CutError> {
+        // A cut removes at most its tools' volume, so a cut that leaves nothing of a larger body failed.
+        let can_remove_all = || {
+            // The volume of the body counts what its solids share once for each of them.
+            let once = |arguments: &overlaps::Arguments| {
+                united_volume(&volumes, &united(&arguments.shapes)?, &untouched)
+            };
+            let volume = arguments.as_ref().and_then(once).unwrap_or(body_volume);
+            volume <= tool_volume * (1.0 + 1e-6)
+        };
+        let cut_from = |targets: &[Shape], fuzzy| -> Result<_, CutError> {
             let (op, cut) = cut_solids(targets, tools, fuzzy)?;
             let result = with_untouched(cut, &untouched);
             if result.solids().is_empty() {
-                return Err(if can_remove_all {
+                return Err(if can_remove_all() {
                     CutError::RemovesAll
                 } else {
                     CutError::Kernel
@@ -762,28 +880,17 @@ impl<'a> WalkState<'a> {
             |arguments| arguments.shapes.as_slice(),
         );
         let cut = |fuzzy| cut_from(targets, fuzzy);
-        if let Some(check) = check {
+        let checked = if let Some(check) = check {
             let (union, body_volume) = self
                 .judged_body(arguments.as_ref(), &untouched)
                 .ok_or(CutError::Kernel)?;
-            let tool_volume = check.volume;
             let samples = ToolSamples::new(&check, &body);
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
             let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
             let judge = |made: &Shape, fuzzy: Option<f64>| {
-                let total = solid_volume(made)?;
-                // The pieces of solids that overlapped each other still overlap, so they count once.
-                let volume = if let Some(arguments) = &arguments {
-                    let pieces = changed_solids(made, &untouched);
-                    if pieces.is_empty() {
-                        untouched.iter().map(Shape::volume).sum()
-                    } else {
-                        united_volume(&arguments.united(&pieces)?, &untouched)?
-                    }
-                } else {
-                    total
-                };
+                let total = solid_volume(&volumes, made)?;
+                let volume = volume_left(&volumes, arguments.as_ref(), made, &untouched)?;
                 let sound = volume <= body_volume + slack
                     && volume > body_volume - tool_volume - slack
                     && made.is_valid()
@@ -796,39 +903,50 @@ impl<'a> WalkState<'a> {
             };
             let defect = |made: &Shape| leaves_two_sided_face(made, &untouched, &body);
             let run = |fuzzy| shared.alongside(fuzzy, || cut(fuzzy));
-            let (made, volume) = checked_boolean(run, &body, judge, defect, CutError::Kernel)?;
-            self.preview_cuts(step, tools);
-            self.take_made(names, made);
-            self.measured_volume = Some((self.body.clone(), volume));
-            return Ok(());
-        }
-        if targets
-            .iter()
-            .any(|target| touching::may_touch(&target.solids()))
-        {
-            let judge = touching::Judge {
-                reached: &reached,
-                untouched: &untouched,
-                expected: touching::Expected::after_cut(&reached, tools),
-            };
-            let (made, sound) = touching::Ways {
-                plain: || cut(None),
-                alone: || cut_from(&reached, None),
-                alone_first: false,
+            checked_boolean(
+                run,
+                Some(&body),
+                judge,
+                defect,
+                None,
+                &volumes,
+                CutError::Kernel,
+            )?
+        } else {
+            let balance = arguments.is_none().then(|| Balance {
+                adds: false,
+                body: body_volume,
+                shared: Shared::new(&target, tools, tool_volume),
+            });
+            let inputs = [std::slice::from_ref(&target), tools].concat();
+            let sound = Sound::new(inputs, &untouched, balance, &volumes);
+            if targets
+                .iter()
+                .any(|target| touching::may_touch(&target.solids()))
+            {
+                let judge = touching::Judge {
+                    reached: &reached,
+                    untouched: &untouched,
+                    expected: touching::Expected::after_cut(&reached, tools),
+                };
+                let (checked, is_sound) = touching::Ways {
+                    plain: || sound.checked(cut, Some(&body), CutError::Kernel),
+                    alone: || {
+                        cut_from(&reached, None).map(|made| Checked::merged(made, Some(&body)))
+                    },
+                    alone_first: false,
+                }
+                .sound(&judge)?;
+                if !is_sound {
+                    self.warn_of_unsound(step);
+                }
+                checked
+            } else {
+                sound.checked(cut, Some(&body), CutError::Kernel)?
             }
-            .sound(&body, &judge)?;
-            if !sound {
-                self.warn_of_unsound(step);
-            }
-            self.preview_cuts(step, tools);
-            self.take_made(names, made);
-            return Ok(());
-        }
-        let (op, result) = cut(None)?;
+        };
         self.preview_cuts(step, tools);
-        self.names.merge(names);
-        self.names.apply_history(&op, &result);
-        self.body = unify_same_domain(&mut self.names, result, &self.body);
+        self.take_checked(names, checked);
         Ok(())
     }
 
@@ -841,26 +959,131 @@ impl<'a> WalkState<'a> {
                 return false;
             }
         }
-        let references = step.operation.topo_references();
-        let repaired: Vec<&TopoRef> = references
-            .iter()
-            .copied()
-            .filter(|r| self.names.repaired_by_neighbors(r))
+        let found: Vec<(&TopoRef, FoundBy)> = step
+            .operation
+            .topo_references()
+            .into_iter()
+            .map(|r| (r, self.names.found_by(r)))
             .collect();
-        if let Some(first) = repaired.first() {
-            let pick_again = step.operation.pick_again(first);
-            self.warn_of_repair(step, &repaired, "neighbors", pick_again);
+        for (by, said) in [
+            (FoundBy::Neighbors, "neighbors"),
+            (FoundBy::Fingerprint, "position"),
+        ] {
+            let repaired: Vec<&TopoRef> = found
+                .iter()
+                .filter_map(|(r, found_by)| (*found_by == by).then_some(*r))
+                .collect();
+            if let Some(first) = repaired.first() {
+                let pick_again = step.operation.pick_again(first);
+                self.warn_of_repair(step, &repaired, said, pick_again);
+            }
         }
-        let found: Vec<&TopoRef> = references
-            .iter()
-            .copied()
-            .filter(|r| self.names.found_by_fingerprint(r))
-            .collect();
-        if let Some(first) = found.first() {
-            let pick_again = step.operation.pick_again(first);
-            self.warn_of_repair(step, &found, "position", pick_again);
-        }
+        self.warn_of_redrawn_bodies(step);
         true
+    }
+
+    /// Warns about each field of `step` holding a body found again from its profile, with Looks right storing the body it is now.
+    fn warn_of_redrawn_bodies(&mut self, step: &Step) {
+        if !matches!(
+            step.operation,
+            ModelingOperation::Pattern(_)
+                | ModelingOperation::Move(_)
+                | ModelingOperation::Combine(_)
+        ) {
+            return;
+        }
+        let mut now = step.operation.clone();
+        now.replace_bodies(|id| self.bodies.redrawn(id).map(|body| body.id.clone()));
+        for change in step.operation.changes_to(&now) {
+            let pick_again = match &change {
+                ModelingChange::Pattern(_) => PatternError::MissingBody.into(),
+                ModelingChange::Move(_) => MoveError::MissingBody.into(),
+                ModelingChange::Combine(CombineChange::SetTarget(_)) => {
+                    CombineError::MissingTarget.into()
+                }
+                _ => CombineError::MissingTool.into(),
+            };
+            self.warnings.push(StepWarning {
+                step: step.id,
+                message: "A picked body was repaired from its profile, check it.".into(),
+                accept: vec![ModelingTransaction::Edit {
+                    step_id: step.id,
+                    change,
+                }],
+                pick_again: Some(pick_again),
+            });
+        }
+    }
+
+    /// `step` with each picked piece of a cut body under the id it has now, by its mark. Warns
+    /// about each field holding one that has another id now, or that may be another piece than the
+    /// one picked. Looks right stores the pieces the step takes now, with their marks.
+    fn take_pieces<'s>(&mut self, step: &'s Step) -> Cow<'s, Step> {
+        let fields = step.operation.body_fields();
+        if fields.iter().all(|(ids, _)| ids.is_empty()) {
+            return Cow::Borrowed(step);
+        }
+        let pieces = self.bodies.pieces();
+        let marks = &step.piece_marks;
+        // What each picked id leads to, and the id of the body the step takes for it.
+        let led: HashMap<&BodyId, (Marked, Option<BodyId>)> = fields
+            .iter()
+            .flat_map(|(ids, _)| *ids)
+            .map(|id| {
+                let marked = pieces.marked(id, marks);
+                let taken = match marked {
+                    Marked::On(piece) => Some(piece),
+                    Marked::ById | Marked::Unclear => self.bodies.body(id),
+                };
+                (id, (marked, taken.map(|body| body.id.clone())))
+            })
+            .collect();
+        let taken = |id: &BodyId| led.get(id).and_then(|(_, taken)| taken.clone());
+        let mut warnings = Vec::new();
+        for (ids, pick_again) in &fields {
+            let now: Vec<BodyId> = ids.iter().filter_map(taken).collect();
+            let moved = |id: &BodyId| {
+                let by_id = self.bodies.body(id).map(|body| &body.id);
+                matches!(led[id].0, Marked::On(piece) if by_id.is_some_and(|by_id| {
+                    *by_id != piece.id && !now.contains(by_id)
+                }))
+            };
+            let left_out = |id: &BodyId| taken(id).is_some_and(|id| pieces.leaves_out(&id, &now));
+            let unclear = |id: &BodyId| matches!(led[id].0, Marked::Unclear) && left_out(id);
+            let unsure = |id: &BodyId| {
+                let by_id = matches!(led[id].0, Marked::ById) && left_out(id);
+                by_id
+                    .then(|| self.bodies.unsure_piece(&taken(id)?))
+                    .flatten()
+            };
+            let message = if ids.iter().any(moved) {
+                "A picked body was repaired from its faces, check it.".into()
+            } else if ids.iter().any(unclear) {
+                "A picked body may be another piece of a cut, check it.".into()
+            } else if let Some(maker) = ids.iter().find_map(unsure) {
+                let name = self.step_names.get(&maker).cloned().unwrap_or_default();
+                format!("A region of {name} changed, so a picked body may be the other half of a cut, check it.")
+            } else {
+                continue;
+            };
+            warnings.push(StepWarning {
+                step: step.id,
+                message,
+                accept: keep_pieces(step, ids, taken, &pieces),
+                pick_again: Some(pick_again.clone()),
+            });
+        }
+        let on_piece = |id: &BodyId| match led.get(id)?.0 {
+            Marked::On(piece) => Some(piece.id.clone()),
+            Marked::ById | Marked::Unclear => None,
+        };
+        let on_pieces = (!marks.is_empty()).then(|| {
+            let mut step = step.clone();
+            step.operation.replace_bodies(on_piece);
+            step
+        });
+        self.warnings.extend(warnings);
+        on_pieces.map_or(Cow::Borrowed(step), Cow::Owned)
     }
 
     /// Warns that `step` resolved `repaired` from their `by`, with Looks right storing what they resolve to now.
@@ -881,10 +1104,13 @@ impl<'a> WalkState<'a> {
         self.warnings.push(StepWarning {
             step: step.id,
             message: format!("A pick was repaired from its {by}, check it."),
-            accept: (!replacements.is_empty()).then_some(ModelingTransaction::ReplaceReferences {
-                step_id: step.id,
-                replacements,
-            }),
+            accept: (!replacements.is_empty())
+                .then_some(ModelingTransaction::ReplaceReferences {
+                    step_id: step.id,
+                    replacements,
+                })
+                .into_iter()
+                .collect(),
             pick_again,
         });
     }
@@ -900,7 +1126,7 @@ impl<'a> WalkState<'a> {
             self.warnings.push(StepWarning {
                 step,
                 message: message.into(),
-                accept: None,
+                accept: Vec::new(),
                 pick_again: None,
             });
         }
@@ -937,7 +1163,7 @@ impl<'a> WalkState<'a> {
             self.warnings.push(StepWarning {
                 step: step.id,
                 message: format!("{name} has errors, so {} may be wrong.", step.name),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }
@@ -950,6 +1176,7 @@ impl<'a> WalkState<'a> {
             self.snapshots.push((step.id, self.body.clone()));
             return;
         }
+        let step = &self.take_pieces(step);
         if let Some(halt) = self.sources.halted(walked) {
             self.fail(step.id, halt);
             self.snapshots.push((step.id, self.body.clone()));
@@ -976,6 +1203,11 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
+            ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
+            ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
+            ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
+            ModelingOperation::Thicken(t) => self.apply_thicken(step.id, t),
         }
         if let Some(name) = step
             .operation
@@ -1051,6 +1283,24 @@ impl Check {
     }
 }
 
+/// The volume a cut of the boolean `arguments` left in `made`. The pieces of solids that overlapped each other
+/// still overlap, so they count once.
+fn volume_left(
+    volumes: &FaceVolumes,
+    arguments: Option<&overlaps::Arguments>,
+    made: &Shape,
+    untouched: &[Shape],
+) -> Option<f64> {
+    let Some(arguments) = arguments else {
+        return solid_volume(volumes, made);
+    };
+    let pieces = changed_solids(made, untouched);
+    if pieces.is_empty() {
+        return Some(untouched.iter().map(|solid| volumes.volume(solid)).sum());
+    }
+    united_volume(volumes, &arguments.united(&pieces)?, untouched)
+}
+
 /// How far the volume a checked boolean adds or removes may lie from what its tool's samples
 /// estimate, as a share of the tool's volume.
 const ESTIMATE_TOLERANCE: f64 = 0.04;
@@ -1120,10 +1370,10 @@ impl<'a> ToolSamples<'a> {
 
 /// The summed volume of the solids of `shape`, `None` when it has none or one without volume.
 /// The kernel's checks can crash on a solid without volume, so they run only after this.
-fn solid_volume(shape: &Shape) -> Option<f64> {
-    let volumes: Vec<f64> = shape.solids().iter().map(Shape::volume).collect();
-    (!volumes.is_empty() && volumes.iter().all(|volume| *volume > 0.0))
-        .then(|| volumes.iter().sum())
+fn solid_volume(volumes: &FaceVolumes, shape: &Shape) -> Option<f64> {
+    let solids = shape.solids();
+    let sizes: Vec<f64> = solids.iter().map(|solid| volumes.volume(solid)).collect();
+    (!sizes.is_empty() && sizes.iter().all(|size| *size > 0.0)).then(|| sizes.iter().sum())
 }
 
 /// How far the volume a checked boolean adds or removes may lie from what its tools share with the body,
@@ -1160,7 +1410,7 @@ impl<'a> Shared<'a> {
         if shape.solids().is_empty() {
             return Some(0.0);
         }
-        let volume = solid_volume(&shape)?;
+        let volume = solid_volume(&FaceVolumes::default(), &shape)?;
         shape.is_valid().then_some(volume)
     }
 
@@ -1207,21 +1457,21 @@ impl<'a> Shared<'a> {
     }
 }
 
-/// What a boolean made, with the neighboring faces of its `result` merged into `body`.
-struct Made<H = ShapeOperation> {
+/// The body a checked boolean accepted, with faces merged when that kept it sound.
+struct Checked<H = ShapeOperation> {
     op: H,
     result: Shape,
     merge: Option<SameDomainUnion>,
     body: Shape,
 }
 
-impl<H: ShapeHistory> Made<H> {
-    /// Merges the faces the solids `before` didn't hold, or keeps `result` when the merge fails.
-    fn new((op, result): (H, Shape), before: &Shape) -> Self {
-        let (merge, body) = match merge_faces(&result, before) {
-            Some((merge, body)) => (Some(merge), body),
-            None => (None, result.clone()),
-        };
+impl<H> Checked<H> {
+    /// The `merged` body, or `result`.
+    fn new(op: H, result: Shape, merged: Option<(SameDomainUnion, Shape)>) -> Self {
+        let (merge, body) = merged.map_or_else(
+            || (None, result.clone()),
+            |(merge, body)| (Some(merge), body),
+        );
         Self {
             op,
             result,
@@ -1230,15 +1480,35 @@ impl<H: ShapeHistory> Made<H> {
         }
     }
 
-    /// The same with its faces left unmerged.
-    fn unmerged(self) -> Self {
-        Self {
-            body: self.result.clone(),
-            merge: None,
-            ..self
+    /// What a boolean `made` with the faces merged the solids `before` didn't hold, or as it is without
+    /// `before` or when the merge fails.
+    fn merged((op, result): (H, Shape), before: Option<&Shape>) -> Self {
+        let merged = before.and_then(|before| merge_faces(&result, before));
+        Self::new(op, result, merged)
+    }
+
+    /// Gives the edges the merged body shares back what the merge wrote into them.
+    fn undo_merge(&self) {
+        if let Some(merge) = &self.merge {
+            merge.undo();
         }
     }
 
+    /// The body with its faces as the boolean made them.
+    fn unmerged(self) -> Self {
+        self.undo_merge();
+        Self::new(self.op, self.result, None)
+    }
+
+    /// Takes back [`Self::undo_merge`].
+    fn redo_merge(&self) {
+        if let Some(merge) = &self.merge {
+            merge.redo();
+        }
+    }
+}
+
+impl<H: ShapeHistory> Checked<H> {
     /// The operations that made the body, each with the shape it made.
     fn history(&self) -> Vec<(&dyn ShapeHistory, &Shape)> {
         let mut history: Vec<(&dyn ShapeHistory, &Shape)> = vec![(&self.op, &self.result)];
@@ -1251,46 +1521,333 @@ impl<H: ShapeHistory> Made<H> {
 
 /// Runs the plain boolean, then its retry with [`BOOLEAN_FUZZY`], and gives the first body `judge` accepts.
 /// A plain body with a `defect` gives way only to a retried body `judge` accepts without one.
-/// Each result is judged with faces merged on `before` first, and `broken` is the error when no boolean failed.
-fn checked_boolean<E, H: ShapeHistory>(
+/// Each result is judged with faces merged first in the solids `before` didn't hold, unless that is `None`,
+/// and a merged body with a `defect` gives way to the unmerged one without.
+/// The kernel's checks refuse some merged bodies that are fine and that saved picks name, so such a body
+/// stands when the unmerged one is accepted with the same volume and `draws` finds the merged one whole.
+/// `draws` is `None` when `judge` runs those checks itself.
+/// `broken` is the error when no boolean failed.
+fn checked_boolean<E, H>(
     run: impl Fn(Option<f64>) -> Result<(H, Shape), E>,
-    before: &Shape,
+    before: Option<&Shape>,
     judge: impl Fn(&Shape, Option<f64>) -> Option<f64>,
     defect: impl Fn(&Shape) -> bool,
+    draws: Option<&dyn Fn(&Shape) -> bool>,
+    volumes: &FaceVolumes,
     broken: E,
-) -> Result<(Made<H>, f64), E> {
-    let accepted = |fuzzy: Option<f64>, clean: bool| -> Result<Option<(Made<H>, f64)>, E> {
-        let accept = |body: &Shape| judge(body, fuzzy).filter(|_| !clean || !defect(body));
-        let made = Made::new(run(fuzzy)?, before);
-        if let Some(volume) = accept(&made.body) {
-            return Ok(Some((made, volume)));
+) -> Result<Checked<H>, E> {
+    // The body the boolean made with `fuzzy` gives, and whether it has a defect, which only a body not
+    // asked to be `clean` may have.
+    let accepted = |fuzzy: Option<f64>, clean: bool| -> Result<Option<(Checked<H>, bool)>, E> {
+        let (op, result) = run(fuzzy)?;
+        let mut flawed = None;
+        if let Some((merge, body)) = before.and_then(|before| merge_faces(&result, before)) {
+            let stands = |volume: f64| {
+                draws.is_none_or(|draws| {
+                    let agrees = || {
+                        draws(&body)
+                            && judge(&result, fuzzy).is_some_and(|plain| same_volume(plain, volume))
+                    };
+                    let passes = || !merge.is_refused(volumes);
+                    // The kernel's checks are quick on simple edges and can take seconds on others.
+                    let [first, second]: [&dyn Fn() -> bool; 2] = if has_simple_edges(&body) {
+                        [&passes, &agrees]
+                    } else {
+                        [&agrees, &passes]
+                    };
+                    first() || second()
+                })
+            };
+            if judge(&body, fuzzy).is_some_and(stands) {
+                let defective = defect(&body);
+                let merged = (merge, body);
+                if !defective {
+                    return Ok(Some((Checked::new(op, result, Some(merged)), false)));
+                }
+                merged.0.undo();
+                flawed = (!clean).then_some(merged);
+            } else {
+                merge.undo();
+            }
         }
-        if made.merge.is_none() {
-            return Ok(None);
-        }
-        let made = made.unmerged();
-        Ok(accept(&made.body).map(|volume| (made, volume)))
+        let plain = judge(&result, fuzzy)
+            .map(|_| defect(&result))
+            .filter(|defective| !clean || !defective);
+        Ok(match (plain, flawed) {
+            (Some(true) | None, Some(merged)) => {
+                merged.0.redo();
+                Some((Checked::new(op, result, Some(merged)), true))
+            }
+            (Some(defective), _) => Some((Checked::new(op, result, None), defective)),
+            (None, None) => None,
+        })
+    };
+    let retried = |clean: bool| -> Result<Option<Checked<H>>, E> {
+        Ok(accepted(Some(BOOLEAN_FUZZY), clean)?.map(|(retried, _)| retried))
     };
     match accepted(None, false) {
-        Ok(Some(plain)) if defect(&plain.0.body) => Ok(accepted(Some(BOOLEAN_FUZZY), true)
-            .ok()
-            .flatten()
-            .unwrap_or(plain)),
-        Ok(Some(plain)) => Ok(plain),
-        Ok(None) => accepted(Some(BOOLEAN_FUZZY), false)?.ok_or(broken),
-        Err(failed) => accepted(Some(BOOLEAN_FUZZY), false)?.ok_or(failed),
+        Ok(Some((plain, false))) => Ok(plain),
+        Ok(Some((plain, true))) => {
+            // The retry runs on edges the merged body shares.
+            plain.undo_merge();
+            if let Ok(Some(clean)) = retried(true) {
+                return Ok(clean);
+            }
+            plain.redo_merge();
+            Ok(plain)
+        }
+        Ok(None) => retried(false)?.ok_or(broken),
+        Err(failed) => retried(false)?.ok_or(failed),
     }
 }
+
+/// What every boolean's result is judged by when no [`Check`] of its tool says more: the view can draw it,
+/// or the kernel can go on with it and it holds the volume it should.
+struct Sound<'a> {
+    inputs: Vec<Shape>,
+    untouched: &'a [Shape],
+    /// `None` when the volume says nothing, as where solids that overlap each other count twice.
+    balance: Option<Balance<'a>>,
+    volumes: &'a FaceVolumes,
+    inputs_draw: OnceCell<bool>,
+    /// Whether each face judged so far draws whole, by its identity, with the face so that it stays the only one.
+    drawn: RefCell<HashMap<u64, (Shape, bool)>>,
+}
+
+/// The volumes a boolean starts from.
+struct Balance<'a> {
+    /// Whether the tools join the body, else they cut it.
+    adds: bool,
+    body: f64,
+    shared: Shared<'a>,
+}
+
+impl Balance<'_> {
+    /// Whether the boolean could leave `volume` whatever the tools share with the body.
+    fn allows(&self, volume: f64) -> bool {
+        let tools = self.shared.tool_volume;
+        let (least, most) = if self.adds {
+            (self.body.max(tools), self.body + tools)
+        } else {
+            (self.body - tools, self.body)
+        };
+        let slack = VOLUME_SLACK * most;
+        (least - slack..=most + slack).contains(&volume)
+    }
+
+    /// Whether `volume` agrees with what a boolean of its own made with `fuzzy` finds the tools share with
+    /// the body.
+    fn agrees(&self, volume: f64, fuzzy: Option<f64>) -> bool {
+        if self.adds {
+            let tools = self.shared.tool_volume;
+            self.shared
+                .agree(fuzzy, volume - self.body, |shared| tools - shared)
+        } else {
+            self.shared
+                .agree(fuzzy, self.body - volume, |shared| shared)
+        }
+    }
+}
+
+impl<'a> Sound<'a> {
+    fn new(
+        inputs: Vec<Shape>,
+        untouched: &'a [Shape],
+        balance: Option<Balance<'a>>,
+        volumes: &'a FaceVolumes,
+    ) -> Self {
+        Self {
+            inputs,
+            untouched,
+            balance,
+            volumes,
+            inputs_draw: OnceCell::new(),
+            drawn: RefCell::default(),
+        }
+    }
+
+    /// [`checked_boolean`] of `run` judged by this.
+    fn checked<E, H>(
+        &self,
+        run: impl Fn(Option<f64>) -> Result<(H, Shape), E>,
+        before: Option<&Shape>,
+        broken: E,
+    ) -> Result<Checked<H>, E> {
+        checked_boolean(
+            run,
+            before,
+            |made, fuzzy| self.volume(made, fuzzy),
+            |made| !self.draws(made),
+            Some(&|made| self.draws(made)),
+            self.volumes,
+            broken,
+        )
+    }
+
+    /// The volume of `made` when it is sound, or when an input wasn't, which no boolean mends.
+    /// The kernel's checks pass some broken bodies, so one the view can't draw also needs the right volume.
+    /// So does one made with `fuzzy`, which can take a whole tool as touching.
+    fn volume(&self, made: &Shape, fuzzy: Option<f64>) -> Option<f64> {
+        let solids = changed_solids(made, self.untouched);
+        let volume = self.volumes.volume(made);
+        let balance = self.balance.as_ref();
+        let agrees = || balance.is_none_or(|balance| balance.agrees(volume, fuzzy));
+        let sound = solids.iter().all(|solid| self.volumes.volume(solid) > 0.0)
+            && balance.is_none_or(|balance| balance.allows(volume))
+            && if self.draws(made) {
+                fuzzy.is_none() || agrees()
+            } else {
+                fuzzy.is_none() && solids.iter().all(Shape::is_valid) && agrees()
+            };
+        (sound || !self.inputs_draw()).then_some(volume)
+    }
+
+    /// Whether every face of `made` that no input has draws whole.
+    fn draws(&self, made: &Shape) -> bool {
+        let known = self.inputs.iter().chain(self.untouched);
+        let known: HashSet<u64> = known.flat_map(face_shapes).map(|(id, _)| id).collect();
+        let mut drawn = self.drawn.borrow_mut();
+        let (ids, faces): (Vec<u64>, Vec<Shape>) = face_shapes(made)
+            .filter(|(id, _)| !known.contains(id) && !drawn.contains_key(id))
+            .unzip();
+        let whole = Shape::draw_whole(&faces, crate::VIEW_DEFLECTION);
+        drawn.extend(ids.into_iter().zip(faces.into_iter().zip(whole)));
+        face_shapes(made).all(|(id, _)| drawn.get(&id).is_none_or(|(_, whole)| *whole))
+    }
+
+    fn inputs_draw(&self) -> bool {
+        *self
+            .inputs_draw
+            .get_or_init(|| self.inputs.iter().all(|input| draws_whole(input, [])))
+    }
+}
+
+/// The faces of `shape`, each with its identity.
+fn face_shapes(shape: &Shape) -> impl Iterator<Item = (u64, Shape)> + '_ {
+    shape.faces().map(|face| {
+        let face = Shape::from_face(&face);
+        (face.identity_hash(), face)
+    })
+}
+
+/// Whether every face of `shape` that `known` don't have draws whole.
+fn draws_whole<'a>(shape: &Shape, known: impl IntoIterator<Item = &'a Shape>) -> bool {
+    let known: HashSet<u64> = known
+        .into_iter()
+        .flat_map(face_shapes)
+        .map(|(id, _)| id)
+        .collect();
+    let faces: Vec<Shape> = face_shapes(shape)
+        .filter(|(id, _)| !known.contains(id))
+        .map(|(_, face)| face)
+        .collect();
+    Shape::draw_whole(&faces, crate::VIEW_DEFLECTION)
+        .into_iter()
+        .all(|whole| whole)
+}
+
+/// Whether every edge of `shape` is straight or part of a circle.
+fn has_simple_edges(shape: &Shape) -> bool {
+    let simple = |curve| matches!(curve, CurveType::Line { .. } | CurveType::Circle { .. });
+    shape
+        .edges()
+        .all(|edge| edge.curve_type().is_some_and(simple))
+}
+
+/// Whether merging faces kept the volume, `merged` against `plain`.
+fn same_volume(plain: f64, merged: f64) -> bool {
+    (merged - plain).abs() <= plain.abs() * 1e-6
+}
+
+/// Runs `run` on `inputs`, first plain and then with [`BOOLEAN_FUZZY`], and gives the first sound result.
+fn sound_boolean(
+    run: impl Fn(Option<f64>) -> Result<(ShapeOperation, Shape), OperationError>,
+    inputs: Vec<Shape>,
+    volumes: &FaceVolumes,
+) -> Result<Checked, OperationError> {
+    Sound::new(inputs, &[], None, volumes).checked(run, None, OperationError::Invalid)
+}
+
+/// How far the volume of a boolean's result may pass its bounds, as a share of the larger one.
+const VOLUME_SLACK: f64 = 1e-3;
 
 enum CutError {
     Kernel,
     RemovesAll,
 }
 
-/// The cuts of solids by the same tools, each made on its own, read as one history.
-struct SolidCuts(Vec<ShapeOperation>);
+/// `fused`, which `op` made of `tool` and `solids`, without the faces an `own` body met another one by.
+/// `op` leaves those inside the solid it joins both into, so that solid is made again from each apart.
+/// Solids that touch without an `own` body among them keep the faces, as saved projects build them.
+fn without_seams(
+    op: ShapeOperation,
+    fused: Shape,
+    (solids, own): (&[Shape], &[bool]),
+    tool: &Shape,
+    fuzzy: Option<f64>,
+) -> Result<(Booleans, Shape), OperationError> {
+    if solids.len() < 2 || !own.contains(&true) {
+        return Ok((Booleans(vec![op]), fused));
+    }
+    let sources: Vec<Shape> = solids.iter().cloned().chain(tool.solids()).collect();
+    let joined: Vec<Vec<usize>> = fused
+        .solids()
+        .iter()
+        .map(|solid| {
+            let inside = ShapeMap::of([((), solid.clone())]);
+            let went_in = |source: &Shape| {
+                source.faces().any(|face| {
+                    let face = Shape::from_face(&face);
+                    let modified = op.modified(&face);
+                    if modified.is_empty() {
+                        inside.get(&face).is_some()
+                    } else {
+                        modified.iter().any(|face| inside.get(face).is_some())
+                    }
+                })
+            };
+            (0..sources.len())
+                .filter(|&i| went_in(&sources[i]))
+                .collect()
+        })
+        .collect();
+    let has_seam = |joined: &Vec<usize>| {
+        let of_body: Vec<usize> = joined.iter().copied().filter(|&i| i < own.len()).collect();
+        of_body.iter().any(|&i| {
+            own[i]
+                && of_body
+                    .iter()
+                    .any(|&j| i != j && touches(&solids[i], &solids[j]))
+        })
+    };
+    if !joined.iter().any(has_seam) {
+        return Ok((Booleans(vec![op]), fused));
+    }
+    // One fuse of them all would also join the bodies that touch only each other.
+    let mut ops = Vec::new();
+    let mut made = Vec::new();
+    for joined in joined {
+        let sources: Vec<Shape> = joined.iter().map(|&i| sources[i].clone()).collect();
+        match sources.as_slice() {
+            [] => return Err(OperationError::Invalid),
+            [alone] => made.push(alone.clone()),
+            [first, rest @ ..] => {
+                let op = fuzzy.map_or_else(
+                    || first.fuse_all_op(rest),
+                    |fuzzy| first.fuse_all_fuzzy_op(rest, fuzzy),
+                );
+                made.extend(op.shape()?.solids());
+                ops.push(op);
+            }
+        }
+    }
+    Ok((Booleans(ops), compound_of(&made)))
+}
 
-impl ShapeHistory for SolidCuts {
+/// The booleans of one step, each on solids of its own, read as one history.
+struct Booleans(Vec<ShapeOperation>);
+
+impl ShapeHistory for Booleans {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
         self.0.iter().flat_map(|op| op.modified(sub)).collect()
     }
@@ -1315,14 +1872,14 @@ fn cut_solids(
     targets: &[Shape],
     tools: &[Shape],
     fuzzy: Option<f64>,
-) -> Result<(SolidCuts, Shape), OperationError> {
+) -> Result<(Booleans, Shape), OperationError> {
     let subtract = |target: &Shape| {
         fuzzy.map_or_else(
             || target.subtract_all_op(tools),
             |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
         )
     };
-    let ops = SolidCuts(targets.iter().map(subtract).collect());
+    let ops = Booleans(targets.iter().map(subtract).collect());
     if let [op] = ops.0.as_slice() {
         let cut = op.shape()?;
         return Ok((ops, cut));
@@ -1335,13 +1892,46 @@ fn cut_solids(
 }
 
 /// `result` with neighboring faces and edges on one surface or curve merged in
-/// the solids `before` didn't hold, and `names` remapped. Keeps `result` when the merge fails.
-fn unify_same_domain(names: &mut NameRegistry, result: Shape, before: &Shape) -> Shape {
+/// the solids `before` didn't hold, and `names` remapped. Keeps `result` when the merge fails or breaks it.
+/// `agrees` is [`merge_is_sound`]'s.
+fn unify_same_domain(
+    names: &mut NameRegistry,
+    result: Shape,
+    before: &Shape,
+    volumes: &FaceVolumes,
+    agrees: impl FnOnce(f64) -> bool,
+) -> Shape {
     let Some((union, unified)) = merge_faces(&result, before) else {
         return result;
     };
+    if !merge_is_sound(&result, &unified, before, volumes, agrees, || {
+        union.is_refused(volumes)
+    }) {
+        union.undo();
+        return result;
+    }
     names.apply_history(&union, &unified);
     unified
+}
+
+/// Whether `unified`, which a merge of faces made of `result`, can stand for it. The kernel's checks pass some
+/// broken bodies, so what they don't have `refused` has to draw too, unless `result` didn't draw the faces
+/// `before` didn't have, and to hold about the same. Where it doesn't, `result` can be the broken one, so
+/// `agrees` says whether the volume is what the step should leave.
+fn merge_is_sound(
+    result: &Shape,
+    unified: &Shape,
+    before: &Shape,
+    volumes: &FaceVolumes,
+    agrees: impl FnOnce(f64) -> bool,
+    refused: impl FnOnce() -> bool,
+) -> bool {
+    let (plain, merged) = (volumes.volume(result), volumes.volume(unified));
+    let draws = draws_whole(unified, [result]);
+    (draws && same_volume(plain, merged))
+        || ((draws || !draws_whole(result, [before]))
+            && ((merged - plain).abs() <= plain.abs() * VOLUME_SLACK || agrees(merged))
+            && !refused())
 }
 
 /// `result` with neighboring faces and edges on one surface or curve merged in the solids
@@ -1435,9 +2025,9 @@ fn united(solids: &[Shape]) -> Option<Shape> {
 }
 
 /// The volume of `united` and the `untouched` solids beside it.
-fn united_volume(united: &Shape, untouched: &[Shape]) -> Option<f64> {
-    let rest: f64 = untouched.iter().map(Shape::volume).sum();
-    solid_volume(united).map(|volume| volume + rest)
+fn united_volume(volumes: &FaceVolumes, united: &Shape, untouched: &[Shape]) -> Option<f64> {
+    let rest: f64 = untouched.iter().map(|solid| volumes.volume(solid)).sum();
+    solid_volume(volumes, united).map(|volume| volume + rest)
 }
 
 /// `made` with the `untouched` solids of the body beside it.
@@ -1500,11 +2090,18 @@ fn keeps_flush_apart(made: &Shape, untouched: &[Shape]) -> bool {
     })
 }
 
+/// What steps made in the order of their ids, so two builds of the same part compare equal.
+fn by_step<T>(made: impl IntoIterator<Item = (Uuid, T)>) -> Vec<(Uuid, T)> {
+    let mut made: Vec<(Uuid, T)> = made.into_iter().collect();
+    made.sort_unstable_by_key(|(id, _)| *id);
+    made
+}
+
 fn body_is_empty(shape: &Shape) -> bool {
     shape.faces().next().is_none()
 }
 
-fn point3(p: &Point) -> Point3<f64> {
+pub fn point3(p: &Point) -> Point3<f64> {
     Point3::new(p.x(), p.y(), p.z())
 }
 
@@ -1519,4 +2116,61 @@ fn kernel_direction(v: &Vector3<f64>) -> Result<Direction, DirectionError> {
 fn scaled_vector(d: &Direction, s: f64) -> Vector {
     let (dx, dy, dz) = d.get_components();
     Vector::new(dx * s, dy * s, dz * s)
+}
+
+/// Checks with what the kernel makes handed in, for tests of answers no known model gets from it.
+pub mod internal {
+    use super::{FaceVolumes, Shape};
+
+    /// Whether a Combine that should leave the volume `right` takes `unified` for `result` when the kernel's
+    /// checks pass it.
+    #[must_use]
+    pub fn takes_merged(result: &Shape, unified: &Shape, before: &Shape, right: f64) -> bool {
+        let agrees = |volume: f64| super::same_volume(right, volume);
+        let volumes = FaceVolumes::default();
+        super::merge_is_sound(result, unified, before, &volumes, agrees, || false)
+    }
+}
+
+/// Stores the bodies `taken` gives for the `ids` of one field of `step`, with their marks.
+///
+/// A field holding an id that `ids` lead to changes along with it, since that id then stands for
+/// the body `ids` picked: two halves that traded ids, one the Target of a Combine and one a Tool.
+fn keep_pieces(
+    step: &Step,
+    ids: &[BodyId],
+    taken: impl Fn(&BodyId) -> Option<BodyId>,
+    pieces: &Pieces,
+) -> Vec<ModelingTransaction> {
+    let mut ids = ids.to_vec();
+    let mut now_taken: Vec<BodyId> = ids.iter().filter_map(&taken).collect();
+    let mut others = step.operation.body_fields();
+    while let Some(next) = others.iter().position(|(held, _)| {
+        held.iter().any(|id| now_taken.contains(id)) && held.iter().any(|id| !ids.contains(id))
+    }) {
+        let (held, _) = others.remove(next);
+        now_taken.extend(held.iter().filter_map(&taken));
+        ids.extend_from_slice(held);
+    }
+    let mut now = step.operation.clone();
+    now.replace_bodies(|id| ids.contains(id).then(|| taken(id)).flatten());
+    // Of the marks of the fields left alone, and the pieces taken now marked anew.
+    let mut marks: Vec<PieceMark> = Vec::new();
+    for id in now.bodies() {
+        let mark = if now_taken.contains(id) {
+            pieces.mark(id)
+        } else {
+            step.piece_marks
+                .iter()
+                .find(|mark| mark.body == *id)
+                .cloned()
+        };
+        marks.extend(mark.filter(|mark| marks.iter().all(|m| m.body != mark.body)));
+    }
+    let step_id = step.id;
+    let edits = step.operation.changes_to(&now).into_iter();
+    edits
+        .map(|change| ModelingTransaction::Edit { step_id, change })
+        .chain([ModelingTransaction::MarkPieces { step_id, marks }])
+        .collect()
 }

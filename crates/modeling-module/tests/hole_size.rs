@@ -1,0 +1,437 @@
+//! The screw sizes of the Hole dialog: what picking one fills and what makes a hole custom again.
+
+use modeling_module::expression::{Expression, Units};
+use modeling_module::number::{Input, Number};
+use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::hole_size::{HoleFit, HoleSize, ISO_METRIC};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::session_data::{SessionChange, SessionData};
+use modeling_module::tool::StepTool;
+use module::DataSection;
+use uuid::Uuid;
+
+const FITS: [HoleFit; 4] = [
+    HoleFit::TapDrill,
+    HoleFit::Close,
+    HoleFit::Normal,
+    HoleFit::Loose,
+];
+
+fn sized(hole: &Hole, designation: &str, fit: HoleFit) -> Hole {
+    let mut hole = hole.clone();
+    hole.pick_size(Some(HoleSize::metric(designation, fit)));
+    hole
+}
+
+fn counterbore() -> Hole {
+    let hole = Hole::default();
+    Hole {
+        kind: hole.counterbore(),
+        ..hole
+    }
+}
+
+fn countersink() -> Hole {
+    let hole = Hole::default();
+    Hole {
+        kind: hole.countersink(),
+        ..hole
+    }
+}
+
+/// An open Hole dialog.
+struct Dialog {
+    persistent: PersistentData,
+    session: SessionData,
+}
+
+impl Dialog {
+    fn open(hole: Hole) -> Self {
+        let draft = StepTool::new_draft(
+            Uuid::from_u128(1),
+            "Hole 1".into(),
+            ModelingOperation::Hole(hole),
+            None,
+            None,
+        );
+        let mut session = SessionData::default();
+        session.apply(SessionChange::OpenDraft(draft));
+        Self {
+            persistent: PersistentData::default(),
+            session,
+        }
+    }
+
+    fn tool(&self) -> StepTool<'_> {
+        StepTool::new(&self.persistent, &self.session)
+    }
+
+    fn edit(&mut self, edits: Vec<ModelingTransaction>) {
+        self.session.apply(SessionChange::CheckpointDraft);
+        for edit in edits {
+            self.session.apply(SessionChange::EditDraft(edit));
+        }
+    }
+
+    fn pick(&mut self, designation: &str, fit: HoleFit) {
+        self.edit(
+            self.tool()
+                .size_edits(Some(HoleSize::metric(designation, fit))),
+        );
+    }
+
+    fn depth(&self) -> f64 {
+        match self.hole().extent {
+            ExtrudeExtent::Blind { depth } => depth,
+            _ => panic!("the hole has no depth"),
+        }
+    }
+
+    fn type_value(&mut self, number: Number, value: f64) {
+        let operation = self
+            .tool()
+            .with_number(number, value)
+            .expect("the dialog is open");
+        self.edit(self.tool().edits(&operation));
+    }
+
+    fn type_expression(&mut self, number: Number, text: &str) {
+        self.edit(vec![ModelingTransaction::SetExpression {
+            step_id: Uuid::from_u128(1),
+            input: Input::Number(number),
+            expression: Some(Expression::new(text, Units::default())),
+            settled: None,
+        }]);
+    }
+
+    fn expressions(&self) -> Vec<Input> {
+        let draft = self.tool().draft().expect("the dialog is open");
+        draft.item.expressions.iter().map(|(i, _)| *i).collect()
+    }
+
+    fn hole(&self) -> &Hole {
+        match &self
+            .tool()
+            .draft()
+            .expect("the dialog is open")
+            .item
+            .operation
+        {
+            ModelingOperation::Hole(hole) => hole,
+            other => panic!("expected a hole, got {other:?}"),
+        }
+    }
+}
+
+/// Copied apart from the table of the app: tap drill, close, normal and loose
+/// fit, counterbore diameter and depth, countersink diameter.
+type Row = (&'static str, [f64; 4], Option<(f64, f64)>, Option<f64>);
+#[rustfmt::skip]
+const STANDARD: [Row; 22] = [
+    ("M1.6", [1.25, 1.7, 1.8, 2.0], None, None),
+    ("M2", [1.6, 2.2, 2.4, 2.6], None, None),
+    ("M2.5", [2.05, 2.7, 2.9, 3.1], None, None),
+    ("M3", [2.5, 3.2, 3.4, 3.6], Some((6.5, 3.4)), Some(6.94)),
+    ("M3.5", [2.9, 3.7, 3.9, 4.2], None, None),
+    ("M4", [3.3, 4.3, 4.5, 4.8], Some((8.0, 4.4)), Some(9.18)),
+    ("M5", [4.2, 5.3, 5.5, 5.8], Some((10.0, 5.4)), Some(11.47)),
+    ("M6", [5.0, 6.4, 6.6, 7.0], Some((11.0, 6.4)), Some(13.71)),
+    ("M7", [6.0, 7.4, 7.6, 8.0], None, None),
+    ("M8", [6.8, 8.4, 9.0, 10.0], Some((15.0, 8.6)), Some(18.25)),
+    ("M10", [8.5, 10.5, 11.0, 12.0], Some((18.0, 10.6)), Some(22.73)),
+    ("M12", [10.2, 13.0, 13.5, 14.5], Some((20.0, 12.6)), Some(27.21)),
+    ("M14", [12.0, 15.0, 15.5, 16.5], Some((24.0, 14.6)), Some(31.19)),
+    ("M16", [14.0, 17.0, 17.5, 18.5], Some((26.0, 16.6)), Some(33.99)),
+    ("M18", [15.5, 19.0, 20.0, 21.0], None, None),
+    ("M20", [17.5, 21.0, 22.0, 24.0], Some((33.0, 20.6)), Some(40.71)),
+    ("M22", [19.5, 23.0, 24.0, 26.0], None, None),
+    ("M24", [21.0, 25.0, 26.0, 28.0], Some((40.0, 24.8)), None),
+    ("M27", [24.0, 28.0, 30.0, 32.0], None, None),
+    ("M30", [26.5, 31.0, 33.0, 35.0], None, None),
+    ("M33", [29.5, 34.0, 36.0, 38.0], None, None),
+    ("M36", [32.0, 37.0, 39.0, 42.0], None, None),
+];
+
+#[test]
+fn every_size_has_the_numbers_of_the_standards() {
+    let rows: Vec<Row> = ISO_METRIC
+        .iter()
+        .map(|row| {
+            (
+                row.designation,
+                FITS.map(|fit| row.diameter(fit)),
+                row.counterbore.map(|head| (head.diameter, head.depth)),
+                row.countersink,
+            )
+        })
+        .collect();
+    assert_eq!(rows, STANDARD);
+}
+
+#[test]
+fn a_size_fills_the_diameter_of_its_fit() {
+    let diameters = FITS.map(|fit| sized(&Hole::default(), "M5", fit).diameter());
+    assert_eq!(diameters, [4.2, 5.3, 5.5, 5.8]);
+}
+
+#[test]
+fn a_size_fills_the_counterbore_of_a_socket_head_screw() {
+    assert_eq!(
+        sized(&counterbore(), "M5", HoleFit::Normal).kind,
+        HoleKind::Counterbore {
+            diameter: 5.5,
+            bore_diameter: 10.0,
+            bore_depth: 5.4,
+        }
+    );
+}
+
+#[test]
+fn a_size_fills_the_countersink_of_a_socket_countersunk_screw() {
+    assert_eq!(
+        sized(&countersink(), "M5", HoleFit::Close).kind,
+        HoleKind::Countersink {
+            diameter: 5.3,
+            sink_diameter: 11.47,
+            angle: std::f64::consts::FRAC_PI_2,
+        }
+    );
+}
+
+#[test]
+fn a_sized_hole_turned_counterbore_takes_the_standard_head() {
+    let hole = sized(&Hole::default(), "M8", HoleFit::Normal);
+    assert_eq!(
+        hole.counterbore(),
+        HoleKind::Counterbore {
+            diameter: 9.0,
+            bore_diameter: 15.0,
+            bore_depth: 8.6,
+        }
+    );
+}
+
+#[test]
+fn a_size_without_a_standard_head_starts_the_recess_from_the_hole() {
+    let hole = sized(
+        &sized(&counterbore(), "M5", HoleFit::Normal),
+        "M30",
+        HoleFit::Normal,
+    );
+    assert!(hole.standard_counterbore().is_none());
+    let HoleKind::Counterbore { bore_diameter, .. } = hole.kind else {
+        panic!("the type changed: {:?}", hole.kind);
+    };
+    assert!(bore_diameter > 33.0, "{bore_diameter}");
+}
+
+#[test]
+fn another_fit_keeps_a_typed_head() {
+    let mut dialog = Dialog::open(counterbore());
+    dialog.pick("M5", HoleFit::Normal);
+    dialog.type_value(Number::CounterboreDiameter, 12.0);
+    dialog.edit(dialog.tool().fit_edits(HoleFit::Loose));
+    assert_eq!(
+        dialog.hole().kind,
+        HoleKind::Counterbore {
+            diameter: 5.8,
+            bore_diameter: 12.0,
+            bore_depth: 5.4,
+        }
+    );
+}
+
+#[test]
+fn picking_the_same_size_again_restores_its_head() {
+    let mut dialog = Dialog::open(counterbore());
+    dialog.pick("M5", HoleFit::Normal);
+    let sized = dialog.hole().clone();
+    dialog.type_value(Number::CounterboreDiameter, 12.0);
+    dialog.type_expression(Number::CounterboreDepth, "head");
+    dialog.pick("M5", HoleFit::Normal);
+    assert_eq!(dialog.hole().kind, sized.kind);
+    assert_eq!(dialog.expressions(), []);
+}
+
+#[test]
+fn a_size_deepens_a_hole_nobody_chose_a_depth_for_until_its_head_fits() {
+    let mut dialog = Dialog::open(counterbore());
+    dialog.pick("M8", HoleFit::Normal);
+    assert_eq!(dialog.depth(), 10.0, "the head fits");
+    dialog.pick("M24", HoleFit::Normal);
+    assert_eq!(dialog.depth(), 49.6);
+    dialog.pick("M10", HoleFit::Normal);
+    assert_eq!(dialog.depth(), 21.2);
+    dialog.pick("M5", HoleFit::Normal);
+    assert_eq!(dialog.depth(), 10.0);
+}
+
+#[test]
+fn a_size_keeps_a_typed_depth() {
+    let mut dialog = Dialog::open(counterbore());
+    dialog.type_value(Number::HoleDepth, 9.0);
+    dialog.pick("M10", HoleFit::Normal);
+    assert_eq!(dialog.depth(), 9.0);
+
+    let mut dialog = Dialog::open(counterbore());
+    dialog.pick("M10", HoleFit::Normal);
+    dialog.type_value(Number::HoleDepth, 9.0);
+    dialog.pick("M12", HoleFit::Normal);
+    assert_eq!(dialog.depth(), 9.0);
+
+    let mut dialog = Dialog::open(counterbore());
+    dialog.type_expression(Number::HoleDepth, "plate");
+    dialog.pick("M10", HoleFit::Normal);
+    assert_eq!(dialog.depth(), 10.0);
+}
+
+#[test]
+fn a_size_keeps_the_depth_of_a_hole_opened_again() {
+    let mut persistent = PersistentData::default();
+    let step = Uuid::from_u128(1);
+    persistent.apply(ModelingTransaction::Create(Create {
+        id: step,
+        before: None,
+        name: "Hole 1".into(),
+        operation: ModelingOperation::Hole(counterbore()),
+        part_number: None,
+        folder: None,
+        joins_touching: true,
+    }));
+    let mut session = SessionData::default();
+    let committed = persistent.steps()[0].clone();
+    session.apply(SessionChange::OpenDraft(StepTool::edit_draft(committed)));
+    let mut dialog = Dialog {
+        persistent,
+        session,
+    };
+    dialog.pick("M10", HoleFit::Normal);
+    assert_eq!(dialog.depth(), 10.0);
+}
+
+#[test]
+fn typing_another_diameter_makes_the_hole_custom() {
+    let mut dialog = Dialog::open(Hole::default());
+    dialog.pick("M5", HoleFit::Normal);
+    dialog.type_value(Number::HoleDepth, 20.0);
+    assert!(
+        dialog.hole().size.is_some(),
+        "the depth is no part of the size"
+    );
+    dialog.type_value(Number::Diameter, 5.6);
+    assert_eq!(dialog.hole().size, None);
+}
+
+#[test]
+fn an_expression_for_the_diameter_makes_the_hole_custom() {
+    let mut dialog = Dialog::open(Hole::default());
+    dialog.pick("M5", HoleFit::Normal);
+    dialog.type_expression(Number::Diameter, "bolt + 0.5");
+    assert_eq!(dialog.hole().size, None);
+}
+
+#[test]
+fn a_size_replaces_the_expressions_of_the_numbers_it_fills() {
+    let mut dialog = Dialog::open(counterbore());
+    for number in [
+        Number::Diameter,
+        Number::HoleDepth,
+        Number::CounterboreDiameter,
+    ] {
+        dialog.type_expression(number, "bolt * 2");
+    }
+    dialog.pick("M5", HoleFit::Normal);
+    assert_eq!(dialog.expressions(), [Input::Number(Number::HoleDepth)]);
+}
+
+#[test]
+fn custom_keeps_every_number() {
+    let before = sized(&counterbore(), "M5", HoleFit::Normal);
+    let mut after = before.clone();
+    after.pick_size(None);
+    assert_eq!(
+        after,
+        Hole {
+            size: None,
+            ..before
+        }
+    );
+}
+
+#[test]
+fn a_saved_size_keeps_the_numbers_it_was_saved_with() {
+    let mut saved = serde_json::to_value(sized(&Hole::default(), "M5", HoleFit::Normal)).unwrap();
+    saved["kind"]["Simple"]["diameter"] = 5.45.into();
+    let hole: Hole = serde_json::from_value(saved).unwrap();
+    assert_eq!(hole.diameter().to_bits(), 5.45_f64.to_bits());
+    assert!(hole.size.is_some());
+}
+
+#[test]
+fn a_custom_hole_is_saved_as_before_sizes() {
+    let saved = serde_json::to_value(Hole::default()).unwrap();
+    assert!(saved.get("size").is_none(), "{saved}");
+}
+
+#[test]
+fn threading_a_hole_drills_the_tap_drill_of_its_screw() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::Normal);
+    hole.set_threaded(true);
+    assert_eq!(hole.diameter(), 4.2);
+    assert_eq!(hole.size, Some(HoleSize::metric("M5", HoleFit::TapDrill)));
+    assert_eq!(hole.thread.map(|t| t.to_string()), Some("M5 x 0.8".into()));
+}
+
+#[test]
+fn a_hole_without_a_size_gets_no_thread() {
+    let mut hole = Hole::default();
+    hole.set_threaded(true);
+    assert_eq!(hole, Hole::default());
+}
+
+#[test]
+fn another_size_brings_its_own_thread() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::TapDrill);
+    hole.set_threaded(true);
+    let hole = sized(&hole, "M6", HoleFit::TapDrill);
+    assert_eq!(hole.thread.map(|t| t.to_string()), Some("M6 x 1".into()));
+}
+
+#[test]
+fn a_clearance_fit_takes_the_thread_away() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::TapDrill);
+    hole.set_threaded(true);
+    assert_eq!(sized(&hole, "M5", HoleFit::Close).thread, None);
+}
+
+#[test]
+fn a_typed_diameter_keeps_the_thread() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::TapDrill);
+    hole.set_threaded(true);
+    hole.set_diameter(4.4);
+    assert_eq!(hole.size, None);
+    assert_eq!(hole.thread.map(|t| t.to_string()), Some("M5 x 0.8".into()));
+}
+
+#[test]
+fn taking_the_thread_away_keeps_the_numbers() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::TapDrill);
+    let plain = hole.clone();
+    hole.set_threaded(true);
+    hole.set_threaded(false);
+    assert_eq!(hole, plain);
+}
+
+#[test]
+fn every_thread_leaves_its_tap_drill_about_a_pitch_smaller_than_the_screw() {
+    for row in ISO_METRIC {
+        let thread = row.thread();
+        let screw: f64 = row.designation[1..].parse().expect("M and a diameter");
+        assert_eq!(thread.diameter, screw);
+        let core = thread.diameter - thread.pitch;
+        let drill = row.diameter(HoleFit::TapDrill);
+        assert!((core - drill).abs() <= 0.05 + 1e-9, "{row:?}");
+    }
+}
