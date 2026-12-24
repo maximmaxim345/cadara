@@ -35,6 +35,7 @@ pub fn help_tip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: HelpTip,
 ) -> Element<'a, Message> {
+    let says = crate::TipOf(tip.hint.clone().unwrap_or_else(|| tip.name.clone()));
     let hint = tip.hint.map(|hint| {
         container(text(hint).size(TEXT_SMALL))
             .style(panel_style)
@@ -56,20 +57,23 @@ pub fn help_tip<'a, Message: 'a>(
     });
     let grown = column![]
         .push(tip.reason.map(|reason| text(reason).size(TEXT_SMALL)))
-        .push(text(tip.name).size(TEXT_BODY).font(iced::Font {
-            family: crate::theme::SANS,
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::DEFAULT
-        }))
+        .push(
+            text(tip.name)
+                .size(TEXT_BODY)
+                .font(crate::fonts::SANS_SEMIBOLD),
+        )
         .push(Row::with_children(frames).spacing(8))
         .push(text(tip.help.text).size(TEXT_SMALL))
         .spacing(6)
         .max_width(WIDTH);
-    crate::touch_tip::touch_tip(Element::new(Widgets {
-        content: content.into(),
-        hint,
-        grown: container(grown).style(panel_style).padding(8).into(),
-    }))
+    crate::touch_tip::touch_tip(
+        says,
+        Element::new(Widgets {
+            content: content.into(),
+            hint,
+            grown: container(grown).style(panel_style).padding(8).into(),
+        }),
+    )
 }
 
 struct Widgets<'a, Message> {
