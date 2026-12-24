@@ -156,6 +156,16 @@ impl Hosting {
         }
     }
 
+    /// Closes every connection and leaves every service at once, since another window has the
+    /// session. It stores nothing any more.
+    pub fn stop(&mut self) {
+        self.lines.clear();
+        self.guests.clear();
+        self.connections.clear();
+        self.steps.clear();
+        self.events.clear();
+    }
+
     /// The code and whether the session runs.
     #[must_use]
     pub const fn host(&self) -> &Host {

@@ -240,6 +240,18 @@ impl Host {
         self.state.running
     }
 
+    /// Whether `participant` can come back with its pass. After the end of the session nobody can.
+    #[must_use]
+    pub fn lets_back(&self, participant: Uuid) -> bool {
+        let known = self.known(participant);
+        known.is_some_and(|known| known.ended.is_none())
+    }
+
+    /// Calls the host `name` to who comes from now on.
+    pub fn rename(&mut self, name: Name) {
+        self.name = name;
+    }
+
     /// Whether anybody may still come, so that it has to stay connected to its services.
     #[must_use]
     pub const fn is_needed(&self) -> bool {
