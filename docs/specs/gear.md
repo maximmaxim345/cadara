@@ -132,7 +132,7 @@ off.
 ## What is stored
 
 A new step kind, so nothing saved before changes. It raises the modeling
-module to version 3 (`saved-format.md` section 2).
+module to version 31 (`saved-format.md` section 2).
 
 ```rust
 ModelingOperation::Gear(Gear)

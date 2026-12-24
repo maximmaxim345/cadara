@@ -5,6 +5,7 @@ use crate::build::{AppliedJoint, JointError};
 use crate::joint::{JointLimits, Limits};
 use crate::linkage::{AppliedLink, Before, Bodies, Closed, Jointed};
 use crate::motion_link::LinkError;
+use crate::number::Number;
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
@@ -197,9 +198,8 @@ fn lifted(
     without: impl Fn(&[usize], usize) -> bool,
 ) -> Option<Vec<usize>> {
     let limited = |joint: &AppliedJoint| {
-        let JointLimits { angle, offset } = joint.limits;
-        (joint.kind().turns() && angle != Limits::default())
-            || (joint.kind().slides() && offset != Limits::default())
+        (Number::JOINT.into_iter().zip(joint.limits()))
+            .any(|(number, limits)| joint.kind().leaves(number) && limits != Limits::default())
     };
     let mut lifted: Vec<usize> = joints
         .filter(|index| limited(&parts.applied[*index]))
@@ -289,7 +289,7 @@ impl<'a> Subset<'a> {
         for index in joints {
             subset.add(AppliedJoint {
                 limits: JointLimits::default(),
-                bound: [false; 2],
+                bound: [false; 6],
                 ..whole.applied[index].clone()
             });
         }

@@ -39,7 +39,9 @@ fn row(part: &mut WorkspaceHarness, name: &str) -> Point {
 }
 
 fn highlight(part: &WorkspaceHarness) -> Option<Uuid> {
-    part.view_state().inbox.step_highlight
+    let steps = part.view_state().inbox.step_highlight.clone();
+    assert!(steps.len() <= 1, "one row highlights one step");
+    steps.first().copied()
 }
 
 #[test]

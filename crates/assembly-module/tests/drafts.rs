@@ -3,7 +3,7 @@ use assembly_module::number::Number;
 use assembly_module::session::{
     AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, Items, SessionChange,
 };
-use modeling_module::expression::{Expression, ParameterOverrides, Units};
+use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use module::DataSection;
 use uuid::Uuid;
 
@@ -229,4 +229,47 @@ fn a_kept_draft_written_without_parameters_only_loads_with_the_placement_shown()
     let loaded: AssemblyDraft = serde_json::from_value(saved).unwrap();
 
     assert_eq!(&loaded, draft(&session));
+}
+
+#[test]
+fn an_open_draft_takes_the_values_its_expressions_have_now() {
+    let (_, mut session) = move_draft();
+    let gap = |value: &str| {
+        vec![Parameter {
+            id: Uuid::from_u128(9),
+            name: "gap".into(),
+            expression: Expression::new(value, Units::default()),
+        }]
+    };
+    session.apply(SessionChange::EditDraft(
+        AssemblyTransaction::EditInstance {
+            id: Uuid::from_u128(LEG),
+            change: InstanceChange::SetExpression(
+                Number::Position(0),
+                Some(Expression::new("gap * 2", Units::default())),
+            ),
+        },
+    ));
+    let edited = draft(&session).draft.origin.clone();
+    let x = |session: &AssemblySession| match &draft(session).draft.item {
+        DraftItem::Instance(instance) => instance.placement.translation[0],
+        DraftItem::Joint(_)
+        | DraftItem::MotionLink(_)
+        | DraftItem::Pattern(_)
+        | DraftItem::Explosion(_) => {
+            panic!("the draft moves an instance")
+        }
+    };
+
+    session.apply(SessionChange::SyncDraft(gap("10")));
+    assert!((x(&session) - 20.0).abs() < 1e-9);
+    session.apply(SessionChange::SyncDraft(gap("15")));
+    assert!((x(&session) - 30.0).abs() < 1e-9);
+
+    session.apply(SessionChange::SyncDraft(vec![]));
+    assert!(
+        (x(&session) - 30.0).abs() < 1e-9,
+        "without its parameter it keeps the value"
+    );
+    assert_eq!(draft(&session).draft.origin, edited, "no edit was recorded");
 }
