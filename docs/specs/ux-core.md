@@ -514,7 +514,7 @@ constraints) have their own checks.
 | Nothing, empty part | Sketch (opens the plane picker) |
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
-| One flat face | Extrude, Sketch on face, Comment, Shell with this face open, Delete face, Measure, Fillet its edges |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Comment, Delete face, Measure, Fillet its edges |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
 | A curved face | Fillet its edges, Offset face, Thicken, Delete face, Shell with this face open, Comment, Measure |
 | One straight edge | Fillet, Chamfer, Comment, Measure |
