@@ -194,7 +194,11 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                 } else {
                     editor
                 };
-                crate::commit_outside(editor, on_outside, on_escape)
+                crate::commit_outside(
+                    crate::focus::field(label, typed, editor),
+                    on_outside,
+                    on_escape,
+                )
             }
         }
     }

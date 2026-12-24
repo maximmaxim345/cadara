@@ -276,19 +276,23 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
             None => input.into(),
         };
         let rim = if crate::density::touch() { 0.0 } else { 4.0 };
-        container(content.push(crate::system_keyboard(input, field.value)))
-            .padding([rim, 12.0])
-            .width(field.width.map_or(Length::Fill, Length::Fixed))
-            .style(|_theme| container::Style {
-                background: Some(Background::Color(PANEL)),
-                border: Border {
-                    color: OUTLINE,
-                    width: 1.5,
-                    radius: RADIUS_XL.into(),
-                },
-                ..container::Style::default()
-            })
-            .into()
+        container(content.push(crate::focus::field(
+            field.placeholder,
+            field.value,
+            crate::system_keyboard(input, field.value),
+        )))
+        .padding([rim, 12.0])
+        .width(field.width.map_or(Length::Fill, Length::Fixed))
+        .style(|_theme| container::Style {
+            background: Some(Background::Color(PANEL)),
+            border: Border {
+                color: OUTLINE,
+                width: 1.5,
+                radius: RADIUS_XL.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
     }
 }
 

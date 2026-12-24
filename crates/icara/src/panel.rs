@@ -101,11 +101,6 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
 ) -> container::Container<'a, Message> {
     let title = title.into_fragment();
     let name = title.clone();
-    let chevron = if collapsed {
-        crate::Icon::ChevronDown
-    } else {
-        crate::Icon::ChevronUp
-    };
     let header = iced::widget::row![
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),
@@ -119,7 +114,7 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
             button.into()
         }
     }))
-    .push(crate::button::icon_button(chevron, Some(on_toggle)).name(name))
+    .push(crate::button::fold_button(collapsed, on_toggle).name(name))
     .align_y(iced::Alignment::Center);
     let mut body = column![header];
     if !collapsed {
@@ -174,7 +169,7 @@ pub fn folded_panel<'a, Message: Clone + 'a>(
         })
         .size(crate::theme::TEXT_SMALL)
         .color(crate::theme::DIMMED_INK),
-        crate::button::icon_button(crate::Icon::ChevronDown, Some(on_open.clone())).name(name),
+        crate::button::fold_button(true, on_open.clone()).name(name),
     ]
     .spacing(4)
     .align_y(iced::Alignment::Center);
@@ -345,7 +340,7 @@ pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
 pub fn error_banner<'a, Message: 'a>(
     message: impl text::IntoFragment<'a>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(text(message).size(TEXT_BODY))
+    container::Container::new(crate::focus::alert(text(message).size(TEXT_BODY)))
         .style(error_banner_style)
         .padding([6, 12])
 }
@@ -354,7 +349,7 @@ pub fn error_banner<'a, Message: 'a>(
 pub fn notice_banner<'a, Message: 'a>(
     message: impl text::IntoFragment<'a>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(text(message).size(TEXT_BODY))
+    container::Container::new(crate::focus::alert(text(message).size(TEXT_BODY)))
         .style(panel_style)
         .padding([6, 12])
 }

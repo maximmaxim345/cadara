@@ -83,6 +83,11 @@ impl App {
         )
     }
 
+    #[cfg(debug_driver)]
+    pub(crate) fn end_notice(&mut self) {
+        self.shell_notice = None;
+    }
+
     pub(crate) fn drop_expired_notice(&mut self) {
         if self
             .shell_notice
@@ -130,11 +135,11 @@ impl App {
 
 /// A notice reading `text` in its panel. A `shielded` one keeps presses from what lies under it.
 fn notice_box<'a>(text: String, shielded: bool) -> iced::Element<'a, Message> {
-    let notice = iced::widget::container(
+    let notice = iced::widget::container(icara::focus::alert(
         iced::widget::text(text)
             .size(icara::theme::TEXT_BODY)
             .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-    )
+    ))
     .style(icara::theme::panel_style)
     .padding([6, 12]);
     if shielded {

@@ -35,6 +35,8 @@ members = [
 resolver = "2"
 
 [workspace.dependencies]
+accesskit = "0.25"
+accesskit_unix = "0.24"
 project = { path = "crates/project" }
 project-info = { path = "crates/project-info" }
 # To enable debugging of OpenCASCADE itself, use this instead:

@@ -1,6 +1,7 @@
 //! What wraps a whole page: a press takes the ring away, arrow keys move it, Esc drops it.
 
-use super::walk::{Follow, Walk};
+use super::announce::Announcer;
+use super::walk::{Follow, Seen, Walk};
 use super::{note_shown, shown, types_number, Area, DropRing, Memory, Role, TOOK_ESC};
 use crate::pointer::{Phase, Pointer};
 use iced::advanced::layout::{self, Layout};
@@ -11,14 +12,32 @@ use iced::keyboard::{self, key::Named, Key};
 use iced::{window, Element, Event, Length, Rectangle, Size, Vector};
 
 /// Wraps the `content` of a whole window, whose stops can have the ring.
-pub fn root<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    Element::new(Root {
+pub fn root<'a, Message>(content: impl Into<Element<'a, Message>>) -> Root<'a, Message> {
+    Root {
         content: content.into(),
-    })
+        on_seen: None,
+    }
 }
 
-struct Root<'a, Message> {
+/// The content of a whole window, built with [`root`].
+pub struct Root<'a, Message> {
     content: Element<'a, Message>,
+    on_seen: Option<fn(Vec<Seen>) -> Message>,
+}
+
+impl<Message> Root<'_, Message> {
+    /// Sends what `on_seen` makes of the page after each frame that changed it, for a screen reader.
+    #[must_use]
+    pub fn on_seen_maybe(mut self, on_seen: Option<fn(Vec<Seen>) -> Message>) -> Self {
+        self.on_seen = on_seen;
+        self
+    }
+}
+
+impl<'a, Message: 'a> From<Root<'a, Message>> for Element<'a, Message> {
+    fn from(root: Root<'a, Message>) -> Self {
+        Self::new(root)
+    }
 }
 
 /// What lasts of the keyboard from one view to the next.
@@ -29,6 +48,10 @@ struct State {
     held: Option<Key>,
     /// A frame since the last key found no ring, so the next ones needn't look.
     settled: bool,
+    /// What a screen reader was told last.
+    seen: Option<Vec<Seen>>,
+    /// What it says by itself.
+    announcer: Announcer,
 }
 
 impl State {
@@ -79,6 +102,48 @@ impl<Message> Root<'_, Message> {
         let mut walk = Walk::default();
         self.visit(tree, layout, renderer, &mut walk);
         walk
+    }
+
+    /// Tells a screen reader the page if it isn't as told last.
+    fn tell(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let Some(on_seen) = self.on_seen else {
+            let state = tree.state.downcast_mut::<State>();
+            state.seen = None;
+            state.announcer.forget();
+            return;
+        };
+        let mut walk = Walk::reading();
+        self.visit(tree, layout, renderer, &mut walk);
+        let mut page: Vec<Seen> = walk.seen().into_iter().map(|(_, seen)| seen).collect();
+        let state = tree.state.downcast_mut::<State>();
+        state.announcer.sort(&walk.alerts(), &mut page);
+        if state.seen.as_ref() != Some(&page) {
+            state.seen = Some(page.clone());
+            shell.publish(on_seen(page));
+        }
+    }
+
+    /// Takes the ring away for a press of the mouse or a finger, and forgets where it was.
+    fn pressed(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        if shown().is_some() {
+            self.drop_ring(tree, layout, renderer);
+            shell.request_redraw();
+        }
+        let memory = &mut tree.state.downcast_mut::<State>().memory;
+        memory.last = None;
+        memory.back.clear();
     }
 
     /// Takes the ring away without a trace.
@@ -262,15 +327,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if tree.state.downcast_mut::<State>().announcer.hear(event) {
+            shell.request_redraw();
+        }
         let press = Pointer::from_event(event, cursor).is_some_and(|p| p.phase == Phase::Press);
         if press {
-            if shown().is_some() {
-                self.drop_ring(tree, layout, renderer);
-                shell.request_redraw();
-            }
-            let memory = &mut tree.state.downcast_mut::<State>().memory;
-            memory.last = None;
-            memory.back.clear();
+            self.pressed(tree, layout, renderer, shell);
         }
         let key = match event {
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
@@ -287,6 +349,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
             if !settled && remembers(&state.memory) {
                 self.settle(tree, layout, renderer);
             }
+        }
+        if redraw {
+            self.tell(tree, layout, renderer, shell);
         }
         if tree.state.downcast_mut::<State>().repeats(event) {
             shell.capture_event();

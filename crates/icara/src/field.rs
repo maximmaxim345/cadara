@@ -356,6 +356,7 @@ fn named_checkbox<'a, Message: 'a>(
         });
     crate::touch_target(crate::first_input::input(
         stop(checkbox, name, Role::Check)
+            .active(checked)
             .on_press_maybe(press)
             .outset(CHECKBOX_OUTSET),
     ))

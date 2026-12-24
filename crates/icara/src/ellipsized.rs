@@ -313,10 +313,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
         _renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        // The whole text too, which names also what the ellipsis stands for.
+        // The whole text too, which names also what the ellipsis stands for. A screen reader is
+        // told only that one.
         let shown = &tree.state.downcast_ref::<State>().shown;
         if *shown != self.content {
+            let quiet = &mut crate::focus::Unreachable { told: false };
+            operation.custom(None, layout.bounds(), quiet);
             operation.text(None, layout.bounds(), shown);
+            let quiet = &mut crate::focus::EndOfUnreachable { told: false };
+            operation.custom(None, layout.bounds(), quiet);
         }
         operation.text(None, layout.bounds(), &self.content);
     }

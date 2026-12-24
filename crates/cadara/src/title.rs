@@ -131,7 +131,7 @@ impl App {
             return iced::widget::container(
                 iced::widget::column![
                     icara::commit_outside(
-                        icara::system_keyboard(
+                        icara::name_field(
                             icara::inline_text(
                                 DOC_TITLE_ID,
                                 draft,

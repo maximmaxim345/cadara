@@ -406,14 +406,18 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 move |t| wrap(on_input(t)),
                 wrap(ParamMessage::Commit),
             );
-            icara::system_keyboard(
-                icara::select_on_focus(
-                    input.width(iced::Length::FillPortion(portion)),
-                    None,
-                    None,
-                    None,
-                ),
+            icara::focus::field(
+                hint,
                 value,
+                icara::system_keyboard(
+                    icara::select_on_focus(
+                        input.width(iced::Length::FillPortion(portion)),
+                        None,
+                        None,
+                        None,
+                    ),
+                    value,
+                ),
             )
         };
         let fields = icara::tab_to(
@@ -577,10 +581,13 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 .padding([4, 6]),
             );
             for row in &outer.rows {
-                rows = rows.push(icara::tree_row(
-                    icara::RowIcon::Icon(icara::Icon::Parameter),
-                    icara::NameCell::Editor(Self::line(row, name_column, None).into()),
-                ));
+                rows = rows.push(
+                    icara::tree_row(
+                        icara::RowIcon::Icon(icara::Icon::Parameter),
+                        icara::NameCell::Editor(Self::line(row, name_column, None).into()),
+                    )
+                    .control(row.name.clone()),
+                );
             }
         }
         icara::collapsible_panel(

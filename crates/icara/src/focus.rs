@@ -18,17 +18,22 @@
 //! The ring only comes from the keyboard. [`root()`] wraps a whole page, takes a shown ring away
 //! on any press of a mouse or finger, and moves it with the arrow keys. The ring belongs to the
 //! name of its control, so it never slides onto another one a rebuilt view puts in its place.
+//!
+//! The names, roles and places of the controls also tell a screen reader the page, as [`Seen`],
+//! once [`Root::on_seen_maybe`] asks for them. [`ask`] does what it wants with one of them.
 
+mod announce;
 mod area;
 mod root;
 mod stop;
 mod walk;
 
 pub(crate) use area::menu;
-pub use area::{accepting, area, dropdown, part, unreachable};
-pub use root::root;
+pub use area::{accepting, alert, area, dropdown, field, part, said, unreachable};
+pub(crate) use area::{beside, EndOfTip, EndOfUnreachable, Tip, Unreachable};
+pub use root::{root, Root};
 pub use stop::{stop, Stop};
-pub use walk::Walk;
+pub use walk::{Seen, Walk};
 
 use iced::advanced::widget::operation::{
     then, Focusable, Operation, Outcome, Scrollable, TextInput,
@@ -189,6 +194,12 @@ pub fn jump(direction: Direction) -> Task<Reached> {
         leave: true,
     };
     operate(then(step, |step| step.walk.jump(step.direction)))
+}
+
+/// Gives the control a screen reader knows as `id` the ring and with `press` presses it, if it can
+/// be used now.
+pub fn ask(id: u64, press: bool) -> Task<Reached> {
+    operate(walk::Ask::new(id, press))
 }
 
 /// Takes the ring away and finds whether a text field has the caret, which stays.

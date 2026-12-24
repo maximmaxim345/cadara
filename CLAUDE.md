@@ -434,7 +434,8 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection
 - `thicken.md`: the Thicken step growing picked faces into a solid of one thickness
-- `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes and touch
+- `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes, touch
+  and screen readers
 - `web.md`: what is particular to the app in a browser
 
 `docs/debug-driver.md` lists every debug driver command and message.

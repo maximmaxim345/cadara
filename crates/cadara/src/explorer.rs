@@ -747,18 +747,16 @@ impl App {
     ) -> iced::Element<'a, Message> {
         match (folder, &self.home.draft) {
             (Some(f), _) => self.page_heading(f.get_name().into_owned(), |heading| heading),
-            (None, Some(Draft::RenameProject { path: p, name })) if p == path => {
-                icara::system_keyboard(
-                    icara::inline_text(
-                        DRAFT_ID,
-                        name,
-                        |text| Message::Home(HomeMessage::DraftInput(text)),
-                        Message::Home(HomeMessage::SubmitDraft),
-                    )
-                    .size(icara::theme::TEXT_DISPLAY),
+            (None, Some(Draft::RenameProject { path: p, name })) if p == path => icara::name_field(
+                icara::inline_text(
+                    DRAFT_ID,
                     name,
+                    |text| Message::Home(HomeMessage::DraftInput(text)),
+                    Message::Home(HomeMessage::SubmitDraft),
                 )
-            }
+                .size(icara::theme::TEXT_DISPLAY),
+                name,
+            ),
             (None, _) => {
                 let path = path.to_path_buf();
                 self.page_heading(name, move |heading| {
@@ -1186,7 +1184,7 @@ impl Tree<'_> {
             Some(Draft::Rename {
                 item: renaming,
                 name: draft,
-            }) if renaming == item => icara::system_keyboard(
+            }) if renaming == item => icara::name_field(
                 icara::inline_text(
                     DRAFT_ID,
                     draft,
@@ -1253,7 +1251,7 @@ impl Tree<'_> {
                 on_toggle: Message::Home(HomeMessage::CancelDraft),
             },
             name: icara::commit_outside(
-                icara::system_keyboard(
+                icara::name_field(
                     icara::inline_text(
                         DRAFT_ID,
                         name,

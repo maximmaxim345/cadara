@@ -104,6 +104,15 @@ pub(crate) fn paragraph_keyboard<'a, Message: 'a>(
     }))
 }
 
+/// Wraps `input`, a text input holding the name `value` of something, as [`system_keyboard`] does,
+/// and calls it Name to a screen reader.
+pub fn name_field<'a, Message: 'a>(
+    input: impl Into<Element<'a, Message>>,
+    value: &str,
+) -> Element<'a, Message> {
+    crate::focus::field("Name", value, system_keyboard(input, value))
+}
+
 struct SystemKeyboard<'a, Message> {
     content: Element<'a, Message>,
     value: String,

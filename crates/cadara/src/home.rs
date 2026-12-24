@@ -1593,7 +1593,11 @@ impl App {
                 forward.then_some(Message::Home(HomeMessage::Forward))
             )
             .name("Forward"),
-            icara::breadcrumb(("All projects", wordmark(), home), segments, menu),
+            icara::breadcrumb(
+                ("All projects", icara::focus::unreachable(wordmark()), home),
+                segments,
+                menu
+            ),
             icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),
             self.search_field().width(self.search_width()),
@@ -1888,7 +1892,7 @@ impl App {
             let name = self.home.draft.as_ref().map_or_default(Draft::text);
             return icara::card(
                 icara::commit_outside(
-                    icara::system_keyboard(
+                    icara::name_field(
                         icara::inline_text(
                             DRAFT_ID,
                             &name,
@@ -1949,7 +1953,7 @@ impl App {
         let card = if let Some(name) = renaming {
             icara::card(
                 described_title(
-                    icara::system_keyboard(
+                    icara::name_field(
                         icara::inline_text(
                             DRAFT_ID,
                             name,
@@ -2462,7 +2466,7 @@ fn described_title<'a>(
 /// The inline field renaming a collection, sized `size`.
 fn collection_name_field<'a>(name: &str, size: f32) -> iced::Element<'a, Message> {
     icara::commit_outside(
-        icara::system_keyboard(
+        icara::name_field(
             icara::inline_text(
                 DRAFT_ID,
                 name,

@@ -35,6 +35,8 @@ mod native_pinch;
 mod native_quit;
 mod place_drop;
 mod project_io;
+#[cfg(target_os = "linux")]
+mod reader;
 mod recent;
 mod refresh;
 mod search;
@@ -134,6 +136,9 @@ struct App {
     gallery: Option<layout::Gallery>,
     tool_search: Option<tool_search::ToolSearch>,
     lessons: lessons::Lessons,
+    /// What tells a screen reader the page.
+    #[cfg(target_os = "linux")]
+    reader: reader::Reader,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(debug_driver)]
     debug: Option<debug_driver::DebugDriver>,
@@ -254,6 +259,9 @@ enum Message {
     /// The page asks whether the app still runs.
     #[cfg(target_arch = "wasm32")]
     PageAsked,
+    /// Of a screen reader.
+    #[cfg(target_os = "linux")]
+    Reader(reader::ReaderMessage),
     Undo,
     Redo,
     Branch(branch_switch::BranchMessage),
@@ -374,6 +382,8 @@ impl App {
             gallery: None,
             tool_search: None,
             lessons: lessons::Lessons::new(library_state.lessons),
+            #[cfg(target_os = "linux")]
+            reader: reader::Reader::default(),
             #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -509,7 +519,16 @@ impl App {
                 return iced::window::latest()
                     .and_then(|id| iced::Task::done(Message::CloseRequested(id)));
             }
-            Message::ScaleFactor(scale_factor) => self.scale_factor = Some(scale_factor),
+            Message::ScaleFactor(scale_factor) => {
+                self.scale_factor = Some(scale_factor);
+                #[cfg(target_os = "linux")]
+                self.reader.tell(scale_factor);
+            }
+            #[cfg(target_os = "linux")]
+            Message::Reader(message) => {
+                let scale = self.scale_factor.unwrap_or(1.0);
+                return self.reader.update(message, scale);
+            }
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::MenuPick(message) => {
@@ -607,10 +626,13 @@ impl App {
 
     fn view(&self) -> iced::Element<'_, Message> {
         let _builds = model_cache::NoBuildsHere::enter();
-        let content = icara::focus::root(icara::touch_hover(match self.active_tab {
+        let page = icara::focus::root(icara::touch_hover(match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.with_ring(self.document_page()),
         }));
+        #[cfg(target_os = "linux")]
+        let page = page.on_seen_maybe(self.reader.on_seen());
+        let content = page.into();
         #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(
@@ -662,6 +684,8 @@ impl App {
         if self.thumbnail_outdated() {
             subscriptions.push(time::every(time::Duration::from_secs(1)).map(|_| Message::Poll));
         }
+        #[cfg(target_os = "linux")]
+        subscriptions.push(reader::subscription().map(Message::Reader));
         #[cfg(target_os = "macos")]
         subscriptions.push(native_pinch::subscription().map(Message::Pinch));
         #[cfg(target_os = "macos")]

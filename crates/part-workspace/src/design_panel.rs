@@ -1264,6 +1264,8 @@ impl PartWorkspace {
             .state(state)
             .error(error.is_some())
             .warning(warning.is_some())
+            .says((step.suppressed && mark != RailMark::Draft).then_some("suppressed"))
+            .says((mark == RailMark::RolledBack).then_some("rolled back"))
             .selected(if feature_pick {
                 Self::draft(cx).is_some_and(|d| match &d.item.operation {
                     ModelingOperation::Pattern(p) => p.source_steps().contains(&step.id),
@@ -1335,7 +1337,7 @@ pub fn held_press(modifiers: iced::keyboard::Modifiers, id: Uuid) -> Option<Mess
 /// The field a row shows in place of its name while that is typed.
 pub fn name_editor(renaming: &Renaming) -> icara::NameCell<'_, Message> {
     icara::NameCell::Editor(icara::commit_outside(
-        icara::system_keyboard(
+        icara::name_field(
             icara::inline_text(
                 RENAME_FIELD,
                 &renaming.text,

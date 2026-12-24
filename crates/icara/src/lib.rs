@@ -136,7 +136,7 @@ pub use show_field::{show_field, show_field_operation};
 pub use status::{status_block, StatusLevel, StatusLine};
 pub use suggestion_bar::{suggestion_bar, SuggestionBar, Tile};
 pub use swipe::{swipe, swipe_left};
-pub use system_keyboard::system_keyboard;
+pub use system_keyboard::{name_field, system_keyboard};
 pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use tab_to::tab_to;
 pub use tag_pill::{removable_tag, tag_labels, tag_pill, tag_row};

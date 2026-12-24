@@ -539,12 +539,17 @@ pub fn eye_toggle<'a, Message: Clone + 'a>(
         crate::theme::DISABLED_INK
     };
     let glyph = if hidden { Icon::EyeHidden } else { Icon::Eye };
-    crate::hit_area(
+    let eye = crate::hit_area(
         crate::button(icon(glyph, 20.0, color))
             .style(|_theme, _status| crate::button::Style::default())
             .padding(0)
             .on_press_maybe(on_press),
-    )
+    );
+    if hidden {
+        crate::focus::said("hidden", eye)
+    } else {
+        eye
+    }
 }
 
 /// Borderless button showing a line icon, pressed in while `active`.

@@ -1230,6 +1230,7 @@ impl WorkspaceHarness {
                 .width(iced::Length::Fill)
                 .height(iced::Length::Fill),
         )
+        .into()
     }
 
     /// Replays `event` into the page, passes it on where no widget took it like the shell, and
@@ -2538,6 +2539,35 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// A screen reader asks for the window.
+    #[cfg(target_os = "linux")]
+    pub fn ask_as_reader(&mut self) {
+        self.run(crate::Message::Reader(crate::reader::ReaderMessage::Asked));
+    }
+
+    /// What a screen reader is told of the window after a frame, only the window itself until one
+    /// asked.
+    #[cfg(target_os = "linux")]
+    pub fn told(&mut self) -> accesskit::TreeUpdate {
+        // The second frame shows what the messages of the first changed.
+        for _ in 0..2 {
+            self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+                iced::time::Instant::now(),
+            )));
+        }
+        self.app.reader.told()
+    }
+
+    /// Gives the control a screen reader knows as `id` the ring and with `press` presses it.
+    #[cfg(target_os = "linux")]
+    pub fn act(&mut self, id: accesskit::NodeId, press: bool) {
+        let act = crate::reader::ReaderMessage::Act { id: id.0, press };
+        self.run(crate::Message::Reader(act));
+        self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        )));
+    }
+
     /// Draws a frame of the tab on screen, like the window after every message.
     fn frame(&self) {
         use iced::widget::shader::Program;
@@ -3295,6 +3325,12 @@ impl ShellHarness {
     /// Shows the notice `text` as a workspace's request does, then draws a frame.
     pub fn show_notice(&mut self, text: &str) {
         self.app.show_notice(text.to_owned());
+        self.frame();
+    }
+
+    /// Ends the time of the notice on screen.
+    pub fn end_notice(&mut self) {
+        self.app.end_notice();
         self.frame();
     }
 
