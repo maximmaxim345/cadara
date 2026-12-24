@@ -1,6 +1,6 @@
 //! Sparse numeric Jacobians and the normal equations they give.
 
-use crate::constraint::{Equations, Vec2};
+use crate::constraint::{held_gaps, Equations, Vec2};
 use crate::real::Dual;
 use crate::sparse::Symbolic;
 use crate::system::{PointHandle, ScalarHandle, System};
@@ -212,6 +212,29 @@ impl Equations for Differences<'_> {
             }
         }
     }
+
+    fn held(self, points: &[(PointHandle, Vec2<f64>)], scalars: &[(ScalarHandle, f64)]) {
+        let Self {
+            sys,
+            free,
+            block,
+            values,
+        } = self;
+        let width = block.columns.len();
+        for (at, &column) in block.columns.iter().enumerate() {
+            let slot = free[column];
+            let original = sys.vars[slot];
+            let h = 1e-7 * original.abs().max(1.0);
+            sys.vars[slot] = original + h;
+            let plus = held_gaps(sys, points, scalars);
+            sys.vars[slot] = original - h;
+            let minus = held_gaps(sys, points, scalars);
+            sys.vars[slot] = original;
+            for (row, (plus, minus)) in plus.iter().zip(&minus).enumerate() {
+                values[row * width + at] = (plus - minus) / (2.0 * h);
+            }
+        }
+    }
 }
 
 /// Reads the derivatives of the rows by the variable `var` gives a slope.
@@ -235,6 +258,17 @@ impl<F: Fn(usize) -> Dual> Equations for Slopes<'_, F> {
         let scalars = scalars.map(|s| self.sys.scalar_at(s, &self.var));
         self.out
             .extend(residuals(points, scalars).map(|residual| residual.slope));
+    }
+
+    fn held(self, points: &[(PointHandle, Vec2<f64>)], scalars: &[(ScalarHandle, f64)]) {
+        for (p, _) in points {
+            let (x, y) = self.sys.point_at(*p, &self.var);
+            self.out.extend([x.slope, y.slope]);
+        }
+        let scalars = scalars
+            .iter()
+            .map(|(s, _)| self.sys.scalar_at(*s, &self.var));
+        self.out.extend(scalars.map(|scalar| scalar.slope));
     }
 }
 
