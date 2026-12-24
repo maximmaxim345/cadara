@@ -1455,6 +1455,9 @@ pattern of placed parts the same way, the other settings of the three, each
 place such a pattern leaves out, the steps of an exploded view as one field,
 its trail lines, the names of all these and of inline parts, and the
 parameters. Two of those set apart open an item, alike on every peer.
+A change that sets no field is on the list of
+`crates/modules/tests/review_entries.rs`, which fails for any other one a
+review can not name, read or write.
 A field is named as it is named now, so a parameter keeps its item through a
 rename, and a field of what is gone has none. Names given to bodies apart
 open no item, the higher key shows. Where the points of a sketch lie is no

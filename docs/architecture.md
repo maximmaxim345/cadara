@@ -2853,6 +2853,10 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
 - `number.rs` (`Input`): its numbers that take expressions.
 - `topo/name.rs` (`NameTag`): the names of the faces and edges it makes
   (`docs/specs/naming.md`).
+- `fields.rs` (`each_number`: the numbers each change sets) and
+  `describe.rs` (`field_name`: the label of each other setting,
+  `change_text`: its value in words), from which a merge review lists what
+  two branches set apart.
 - `persistent_data.rs` (`Step::apply_edit`), only when a change must
   also adjust expressions or picks.
 - `tool.rs` (`StepTool::part_number`: which kinds get a part number,
@@ -2887,6 +2891,10 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 - `crates/cadara/tests/every_change.rs` fails until its log holds a line
   using each new variant (`CADARA_RECORD=1` adds them, and numbers the
   lines of two branches after a merge conflict, as the test's comment says).
+- `crates/modules/tests/review_entries.rs` then fails until a merge review
+  can name, read and write what each of those lines sets. A change that sets
+  no field goes on its list `NO_FIELD`, one whose value no words fit on
+  `NO_WORDS`.
 - A baseline project using the step in `crates/cadara/tests/data/baselines/`,
   listed in `crates/cadara/tests/baselines.rs`, with its replay record in
   `crates/replay-check/tests/data/replay/`, listed in
