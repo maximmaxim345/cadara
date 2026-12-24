@@ -362,8 +362,8 @@ app is told that some was refused, and gets a copy of the whole local project
 under a new id (`Peer::refused_work`). It stores the copy and only then lets the
 refused entries and all that builds on them go from the shared project
 (`Peer::let_go`), which remembers their keys, so a second window or an
-older file can't bring them back. When storing fails, or more was written on them
-meanwhile, nothing goes and the app asks for the copy again. Neither does
+older file can't bring them back. When storing fails, or the design was changed on
+top of them meanwhile, nothing goes and the app asks for the copy again. Neither does
 anything the host has not refused on the connection open by then: after a reconnect
 it may have accepted the work, when the guest got the role back. Work let go of
 that the host accepted from another window comes back when the host sends it.

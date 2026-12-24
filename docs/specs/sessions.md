@@ -307,11 +307,12 @@ connected, with `Disconnect` and `Connect`.
     host accepted every change of this device. Syncing again adds nothing
     to the project. The host always reads this.
   - `Syncing`: something is on its way, for 3 seconds at most while changes
-    of this device wait, so that an edit does not flash a count.
+    of this device wait, so that an edit does not flash a count. A file the
+    host doesn't have either is not waited for.
   - `Saved on this device, 2 changes waiting`: written locally, not yet
     accepted by the host, with or without a connection. What only the user
-    sees (camera, sections, hidden parts) and what the host refused are not
-    counted.
+    sees (camera, sections, hidden parts) is not counted. What the host
+    refused counts until it moved into its copy (section 6).
   - `Offline`: no connection to the host, and nothing waits.
 - Its tip names the host, "Connected to Robin", "Not connected to Robin" or
   "Another window of CADara is connected to Robin", and then the first five
@@ -338,7 +339,9 @@ connected, with `Disconnect` and `Connect`.
   acknowledgement only tells the writer. A connection that drops partway
   through leaves every change the host stored accepted, also when its
   acknowledgement never arrived, and every other change waiting, also one
-  whose files were cut off.
+  whose files were cut off. A guest who never reaches the host again before
+  the session ends can't know of an acknowledgement that got lost: such a
+  change goes into an offline copy, although the host has it too.
 - Opening the project from its card reconnects when the host is
   reachable (open point 7). Reconnecting goes in this order:
   1. The host establishes that it is the same person (open point 1) and
@@ -383,10 +386,18 @@ connected, with `Disconnect` and `Connect`.
   on none of them.
 - Refused work that only the user sees (camera, sections, hidden parts)
   makes no copy.
-- Waiting changes are dropped only after that copy is written. When
-  writing fails, they stay in the project, a notice says so and the app tries
-  again every 5 seconds. A further copy of the same project is
-  "Workshop (offline copy 2)".
+- Waiting changes are dropped only after that copy is stored, also where
+  storing takes a while, as in a browser, and only then the notice says that
+  it was saved. Until then the tabs of the project stay as they are. What is
+  drawn meanwhile goes into the copy too. A camera, a section or a hidden
+  part saved while it is written doesn't.
+- When writing the copy or then saving the shared project fails, the changes
+  stay in the project, a notice says so and the app tries again after 5
+  seconds, then after twice as long each time, up to a minute. A further copy
+  of the same project is "Workshop (offline copy 2)".
+- Undo in the shared project no longer reaches the user's accepted changes
+  from before refused ones were dropped, since that starts a new session of
+  the project's log.
 - Refused changes that were not dropped yet are checked again after the next
   reconnect, and accepted if the role allows them by then.
 - When the host goes offline, everyone keeps their local copy and works
@@ -397,8 +408,8 @@ connected, with `Disconnect` and `Connect`.
   the session is over: it lies in the host's project folder and joins the
   log later. So it goes into no offline copy.
 - `End session` and `Remove` never delete anything on a guest's device.
-  An editor's changes that never arrived become an offline copy at once,
-  like refused work (open point 11).
+  An editor's own changes that never arrived become an offline copy at once,
+  like refused work (open point 11). Changes of others never do.
 
 ## 7. Screen sizes, touch and the web
 

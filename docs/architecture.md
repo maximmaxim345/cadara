@@ -784,8 +784,10 @@ the file format.
   box after every pump, read anew when the log or the connection changed and
   else at most once a second. `offline_copy.rs` moves what a host refused, or
   what never arrived before a session ended, into a project of its own: it
-  writes the copy first and only then has the shared project let go of the
-  work.
+  writes the copy first, and only once the store is not `busy` any more, so
+  has the copy, the shared project lets go of the work. In the browser that is
+  a later call. It looks through the log again only after the log or what the
+  host said changed (`Peer::said`).
   One window hosts a project. It has the `Hold` of the project while the
   session runs, and
   `host.state` is written against the revision it last read or wrote, so it
@@ -1983,7 +1985,8 @@ through the parts (`overlay_layer/ghosts.rs`).
     write returns: the new file is synced, renamed, and the folder synced
     (`write_durable`, `fs/disk.rs`), which keeps the order over a power
     cut. A file system that can't sync a folder leaves the order to its
-    journal.
+    journal. An offline copy gets the same with `Store::sync_dir`, for its
+    folder and the one around it, before the project loses the work.
 
   `crates/storage/tests/save_on_thread.rs` kills a saving process at many
   moments, fails a write part way and lets two writers meet.

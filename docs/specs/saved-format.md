@@ -1783,7 +1783,7 @@ folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
     host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
-    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended"}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false}}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
@@ -1801,7 +1801,14 @@ nothing of them reaches the log:
   finds another file there leaves the session to who wrote it.
 - `join.state` lies with a guest: the service the session was joined over
   (`null` on the local network), the pass that brings it back and, once it
-  doesn't come back any more, why.
+  doesn't come back any more, why. `told` is what the host said to have
+  stored, to hold aside and to have refused, per session as runs of clocks,
+  and whether it spoke of the guest's own entries only. From it the guest
+  knows after a restart which changes still wait. It holds no secret. It is
+  missing until the host said it and in files of older builds, and one that
+  doesn't read counts as missing. It is written at once when it says something
+  new of the guest's own entries, else every 10 seconds at most and when the
+  connection ends.
 - On Unix only the account of the user can read the two (0600). On Windows
   they have the rights of the projects root, which lies in the user's own
   folder unless moved.
