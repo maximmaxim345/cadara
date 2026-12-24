@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
+/// The most instances a pattern step builds.
+pub const MAX_COUNT: u32 = 10_000;
+
 /// A world coordinate axis through the origin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum WorldAxis {
@@ -147,6 +150,15 @@ impl Default for Pattern {
 }
 
 impl Pattern {
+    /// How many instances a linear or circular pattern makes, the original included.
+    #[must_use]
+    pub const fn count(&self) -> Option<u32> {
+        match self {
+            Self::Mirror { .. } => None,
+            Self::Linear { count, .. } | Self::Circular { count, .. } => Some(*count),
+        }
+    }
+
     #[must_use]
     pub const fn source(&self) -> &PatternSource {
         match self {

@@ -398,6 +398,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   features again.", both with Pick again on Features. The walk only sees
   the part, which no longer holds a deleted step, so the deleted message
   can't name it.
+- A Pattern makes at most 10,000 instances, the original counted
+  (`MAX_COUNT`). Count says "Enter a whole number from 2 to 10000, like 3."
+  past it, and a Pattern whose expression or saved count is larger fails
+  with "Enter a count of 10000 or less." A Pattern of a Pattern can still
+  ask for more in total, which Stop ends (`pending-nodes.md`).
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
 - A Pattern copy that lands on its original adds nothing and shows an info

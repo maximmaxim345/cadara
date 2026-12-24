@@ -753,9 +753,17 @@ fn side_of(own: Point2D, other: Point2D, p: Point2D) -> f64 {
 /// Most points where curves of a sketch cross for its regions to be found while drawing it.
 pub const REGION_CROSSING_LIMIT: usize = 1500;
 
+/// Most points where curves of a sketch cross for a build to find its regions, about ten seconds of work.
+pub const MAX_CROSSINGS: usize = 20_000;
+
 /// Whether the curves of `sketch` cross at more than [`REGION_CROSSING_LIMIT`] points, ends two curves share left out.
 #[must_use]
 pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
+    crosses_more_than(sketch, REGION_CROSSING_LIMIT)
+}
+
+/// Whether the curves of `sketch` cross at more than `limit` points, ends two curves share left out.
+fn crosses_more_than(sketch: &Sketch, limit: usize) -> bool {
     let geoms: Vec<(EntityGeom, [f64; 4])> = sketch
         .entities
         .iter()
@@ -796,7 +804,7 @@ pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
                         && !shared(*p)
                 })
                 .count();
-            if crossings > REGION_CROSSING_LIMIT {
+            if crossings > limit {
                 return true;
             }
         }
@@ -810,9 +818,17 @@ pub fn shown_profile(sketch_id: Uuid, sketch: &Sketch) -> Option<Profile> {
     (!too_busy_for_regions(sketch)).then(|| build_profile(sketch_id, sketch))
 }
 
-/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment.
+/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment. Empty for a sketch whose curves cross at more than [`MAX_CROSSINGS`] points.
 #[must_use]
 pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
+    bounded_profile(sketch_id, sketch).unwrap_or_default()
+}
+
+/// [`build_profile`], `None` for a sketch whose curves cross at more than [`MAX_CROSSINGS`] points.
+pub(crate) fn bounded_profile(sketch_id: Uuid, sketch: &Sketch) -> Option<Profile> {
+    if crosses_more_than(sketch, MAX_CROSSINGS) {
+        return None;
+    }
     let geoms: Vec<(Uuid, EntityGeom)> = sketch
         .entities
         .iter()
@@ -867,7 +883,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let fragments = dedupe_coincident(fragments);
 
     let regions = assemble_regions(sketch_id, &fragments);
-    Profile { fragments, regions }
+    Some(Profile { fragments, regions })
 }
 
 /// The split points of a curve sorted along it, cuts at the same position merged.
@@ -957,8 +973,9 @@ fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
     for fragment in fragments {
         let samples = curve_samples(&fragment.curve);
         let (x, y) = cell(samples.2);
-        let coincident = (x - 1..=x + 1)
-            .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
+        let around = |at: i64| at.saturating_sub(1)..=at.saturating_add(1);
+        let coincident = around(x)
+            .flat_map(|x| around(y).map(move |y| (x, y)))
             .filter_map(|c| grid.get(&c))
             .flatten()
             .any(|&i| coincident_samples(kept[i].1, samples));

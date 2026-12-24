@@ -124,3 +124,25 @@ fn a_circle_of_negative_radius_is_an_error() {
     wasm_libc::init();
     assert!(Edge::circle(&Point::origin(), &Direction::z(), -1.0).is_err());
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_boolean_of_shapes_too_far_away_is_an_error() {
+    wasm_libc::init();
+    let axis = |x: f64, z: f64| Point::new(x, 0.0, z).plane_axis_with(&Direction::z());
+    let bore = |x: f64| Shape::cylinder(&axis(x, 0.0), 1.5, 9.0).unwrap();
+    let tip = |x: f64| Shape::cone(&axis(x, 9.0), 1.5, 0.0, 2.0).unwrap();
+    assert!(bore(1e20).fuse(&tip(1e20)).is_ok());
+    for x in [1e101, 1e200, f64::MAX] {
+        let (bore, tip) = (bore(x), tip(x));
+        assert!(bore.fuse(&tip).is_err(), "{x}");
+        assert!(bore.subtract(&tip).is_err(), "{x}");
+        assert!(bore.intersect(&tip).is_err(), "{x}");
+        assert!(bore.common(&tip).is_err(), "{x}");
+        assert!(bore.differences(&tip).is_none(), "{x}");
+        let tips = std::slice::from_ref(&tip);
+        assert!(bore.fuse_all_op(tips).shape().is_err(), "{x}");
+        assert!(bore.subtract_all_op(tips).shape().is_err(), "{x}");
+        assert!(bore.intersect_all_op(tips).shape().is_err(), "{x}");
+        assert!(bore.split_op(tips).shape().is_err(), "{x}");
+    }
+}

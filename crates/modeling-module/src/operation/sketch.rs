@@ -1,7 +1,7 @@
 use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
-use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
+use crate::profile::{bounded_profile, build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
@@ -1720,6 +1720,8 @@ pub enum ComputeRegionsError {
     Wire,
     #[error("A region's curves could not make a flat face. Check them for curves that cross.")]
     Face,
+    #[error("The curves of this sketch cross too often to find its regions. Split it into several sketches.")]
+    TooManyCrossings,
 }
 
 /// The B-Rep edge of one profile curve fragment on the sketch plane.
@@ -1962,13 +1964,15 @@ fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
 /// The regions of the sketch as B-Rep faces, none for a sketch of open curves.
 ///
 /// # Errors
-/// Returns [`ComputeRegionsError`] on wire or face conversion failures.
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures, and when the curves cross
+/// at more than [`crate::profile::MAX_CROSSINGS`] points.
 pub fn compute_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
     frame: &ResolvedFrame,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
-    let profile = build_profile(sketch_id, sketch);
+    let profile =
+        bounded_profile(sketch_id, sketch).ok_or(ComputeRegionsError::TooManyCrossings)?;
     profile
         .regions
         .iter()

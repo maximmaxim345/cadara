@@ -2,7 +2,7 @@
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
-use crate::joint_solver::{self, JointConstraint};
+use crate::joint_solver::{self, JointConstraint, Solved};
 use crate::number::{Expressions, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
@@ -22,6 +22,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
+/// The most faces the shown parts of an assembly place. A page has at most 4 GB, so the web takes fewer.
+pub const MAX_FACES: usize = if cfg!(target_family = "wasm") {
+    50_000
+} else {
+    200_000
+};
+
 /// Builds the sources of an assembly's instances.
 pub trait Sources {
     /// The model of `data` built to its end with `overrides`, ignoring its session.
@@ -33,6 +40,16 @@ pub trait Sources {
         data: DataId,
         overrides: &ParameterOverrides,
     ) -> Result<Arc<BuiltModel>, SourceError>;
+}
+
+fn too_many_faces() -> String {
+    let desktop = if cfg!(target_family = "wasm") {
+        " The desktop app shows more."
+    } else {
+        ""
+    };
+    let thousands = MAX_FACES / 1_000;
+    format!("Not shown, since an assembly shows at most {thousands},000 faces. Hide or delete other parts to make room.{desktop}")
 }
 
 /// Why an instance places nothing.
@@ -50,6 +67,8 @@ pub enum SourceError {
     MissingBody,
     #[error("The part could not be placed there. Try another placement.")]
     Placement,
+    #[error("{}", too_many_faces())]
+    TooManyFaces,
 }
 
 /// Why a joint holds nothing.
@@ -65,6 +84,8 @@ pub enum JointError {
     BothGrounded,
     #[error("This joint conflicts with {0}. Edit or delete one of them.")]
     Conflict(String),
+    #[error("This joint closes a loop of too many parts to solve. Build some of them as an assembly of their own.")]
+    TooLarge,
 }
 
 #[derive(Debug, Clone)]
@@ -449,23 +470,13 @@ impl BuildState {
                 return;
             }
             let groups = [moving_group, fixed_group];
-            if !self.solve_joints(&constraint, groups) {
-                let (holding, _) = self
-                    .joints
-                    .iter()
-                    .rev()
-                    .find(|(_, held)| {
-                        groups.contains(&self.group_of(held.parts[0]))
-                            && held
-                                .parts
-                                .iter()
-                                .any(|p| parts.contains(p) && !self.part_grounded(*p))
-                    })
-                    .expect(
-                        "a part of the pair that is not grounded was joined by an earlier joint",
-                    );
-                self.joint_errors
-                    .push((joint.id, JointError::Conflict(holding.clone())));
+            let error = match self.solve_joints(&constraint, groups) {
+                Solved::Holds => None,
+                Solved::TooLarge => Some(JointError::TooLarge),
+                Solved::Apart => Some(JointError::Conflict(self.holding(parts, groups))),
+            };
+            if let Some(error) = error {
+                self.joint_errors.push((joint.id, error));
                 return;
             }
         }
@@ -474,6 +485,23 @@ impl BuildState {
         }
         self.joint_moves.push((joint.id, moved));
         self.joints.push((joint.name.clone(), constraint));
+    }
+
+    /// The name of the last joint in `groups` that holds one of `parts` in place.
+    fn holding(&self, parts: [Uuid; 2], groups: [Uuid; 2]) -> String {
+        let (name, _) = self
+            .joints
+            .iter()
+            .rev()
+            .find(|(_, held)| {
+                groups.contains(&self.group_of(held.parts[0]))
+                    && held
+                        .parts
+                        .iter()
+                        .any(|p| parts.contains(p) && !self.part_grounded(*p))
+            })
+            .expect("a part of the pair that is not grounded was joined by an earlier joint");
+        name.clone()
     }
 
     fn part_grounded(&self, instance: Uuid) -> bool {
@@ -494,8 +522,8 @@ impl BuildState {
 
     /// Solves `added` with every joint already holding the instances of
     /// `groups`, moving those that are not grounded. Leaves the placements
-    /// as they were when the joints can't all hold.
-    fn solve_joints(&mut self, added: &JointConstraint, groups: [Uuid; 2]) -> bool {
+    /// as they were unless the joints all hold.
+    fn solve_joints(&mut self, added: &JointConstraint, groups: [Uuid; 2]) -> Solved {
         let joints: Vec<&JointConstraint> = self
             .joints
             .iter()
@@ -510,13 +538,14 @@ impl BuildState {
             .filter(|p| groups.contains(&self.group_of(*p)) && !self.part_grounded(*p))
             .collect();
         let mut poses = self.poses();
-        if !joint_solver::solve(&joints, &mut poses, &free) {
-            return false;
+        let solved = joint_solver::solve(&joints, &mut poses, &free);
+        if solved != Solved::Holds {
+            return solved;
         }
         for occurrence in &mut self.occurrences {
             occurrence.placement = poses[&occurrence.id];
         }
-        true
+        solved
     }
 
     fn into_built(mut self, hidden: Option<&BTreeSet<Uuid>>) -> BuiltAssembly {
@@ -541,10 +570,21 @@ impl BuildState {
             .collect();
         let mut shape = Compound::builder();
         let mut names = Vec::new();
+        let mut faces_of = HashMap::new();
+        let mut room = MAX_FACES;
         for occurrence in &mut self.occurrences {
             if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
                 continue;
             }
+            let faces = *faces_of
+                .entry(Arc::as_ptr(&occurrence.source))
+                .or_insert_with(|| occurrence.source.shape.faces().count());
+            if faces > room {
+                self.instance_errors
+                    .push((occurrence.id, SourceError::TooManyFaces));
+                continue;
+            }
+            room -= faces;
             match occurrence.placed() {
                 Some((placed, placed_names)) => {
                     shape.add(&placed);
