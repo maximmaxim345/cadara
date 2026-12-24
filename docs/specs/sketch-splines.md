@@ -110,8 +110,9 @@ Constraints:
   toward the cut gets shorter. An open end without an arm needs none. The
   points further away stay as they were.
 - A dimension or constraint that held the length or the end of an arm the cut
-  or Extend makes shorter goes, as Equal and Midpoint of a trimmed line do,
-  and the notice names it. What holds the arm's direction stays.
+  or Extend makes shorter, on either of its sides, goes, as Equal and Midpoint
+  of a trimmed line do, and the notice names it. What holds the arm's direction
+  stays.
 - Extend runs the curve straight on from its end to the first curve it meets.
   The old end stays a point of it and gets an arm, so the part before does not
   move.

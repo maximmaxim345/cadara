@@ -834,6 +834,24 @@ pub(super) fn freed_arms(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Sketc
         .collect()
 }
 
+/// Changes deleting the dimensions on the other side of the arms that `through` stores shorter. They come before it is stored, since a dimension would give the arm its length back at once.
+pub(super) fn freed_sides(sketch: &Sketch, through: &[SplinePoint]) -> Vec<SketchChange> {
+    /// Less than any dimension tells apart, and more than cutting a curve leaves.
+    const NEAR: f64 = 1e-7;
+    let back = |arm: Uuid| through.iter().find(|p| p.handle == Some(arm))?.back;
+    sketch
+        .constraints
+        .iter()
+        .filter(|(id, c)| match *c {
+            SketchConstraint::ArmLength { arm, value } => {
+                !sketch.is_driven(*id) && back(arm).is_some_and(|b| (b - value).abs() > NEAR)
+            }
+            _ => false,
+        })
+        .map(|(id, _)| SketchChange::DeleteConstraint { id: *id })
+        .collect()
+}
+
 /// Changes running spline `id` straight on from its end at `endpoint` to `target`, which lies ahead of it. The rest of the curve stays.
 ///
 /// The old end stays a point of the curve, with an arm a third of the way to the new one.

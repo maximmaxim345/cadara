@@ -6,7 +6,7 @@
 
 use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
 use super::sketch_solve::{taking_freedom, touch_point};
-use super::sketch_spline::{freed_arms, part_of, run_on_changes, CutEnd};
+use super::sketch_spline::{freed_arms, freed_sides, part_of, run_on_changes, CutEnd};
 use crate::free_curve::Chain;
 use crate::operation::Operation;
 use crate::oval::OvalPart;
@@ -287,6 +287,7 @@ fn trim_spline(
     for (from, to) in &kept {
         let (through, arms) = part_of(sketch, entity, *from, *to, &mut next_id)?;
         changes.extend(arms);
+        changes.extend(freed_sides(sketch, &through));
         parts.push(through);
     }
     let left: Vec<Uuid> = parts.iter().flatten().map(|p| p.point).collect();

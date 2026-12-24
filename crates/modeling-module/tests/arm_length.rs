@@ -8,6 +8,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_commit::{
     add_constraints, set_dimension_value, solve_edit, AddError, Adding, ValueError,
 };
+use modeling_module::operation::sketch_edit::trim_changes;
 use modeling_module::operation::sketch_freedom::Slide;
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::{sketch_definition, sketch_freedom, solve_sketch};
@@ -684,4 +685,38 @@ fn a_line_turns_to_a_fixed_spline_it_is_made_tangent_to() {
     let (from, to) = (place(5), place(6));
     let across = (to.x - from.x) * (from.y - behind.y) - (to.y - from.y) * (from.x - behind.x);
     assert!(across.abs() < 1e-6, "the line runs on from the curve");
+}
+
+#[test]
+fn a_cut_beside_an_arm_leaves_the_curve_and_frees_the_side_it_shortens() {
+    // Right before the arm's point, right after it, and a piece away.
+    for (x, end, stays) in [(17.0, 0.0, false), (26.0, 1.0, true), (5.0, 0.0, true)] {
+        let mut sketch = applied(&wave(false), [holds(4.0)]);
+        sketch.points.push((id(60), at(x, -30.0)));
+        sketch.points.push((id(61), at(x, 40.0)));
+        let (start, line_end) = (id(60), id(61));
+        sketch.entities.push((
+            id(62),
+            SketchEntity::Line {
+                start,
+                end: line_end,
+            },
+        ));
+        let before = Chain::of_spline(&sketch, SPLINE).expect("the spline has a curve");
+        let clicked = before.at(before.end() * end);
+        let mut next = 0x900;
+        let changes = trim_changes(&sketch, SPLINE, clicked, || {
+            next += 1;
+            id(next)
+        });
+        let cut = applied(&sketch, changes.expect("the line cuts the spline"));
+        let kept = Chain::of_spline(&cut, SPLINE).expect("a piece is left");
+        for i in 0..=200 {
+            let place = kept.at(kept.end() * f64::from(i) / 200.0);
+            let off = before.nearest(place).1;
+            assert!(off < 1e-9, "cut at {x}: {place:?} is {off} off");
+        }
+        let held = cut.constraints.iter().any(|(c, _)| *c == LENGTH);
+        assert_eq!(held, stays, "cut at {x}");
+    }
 }
