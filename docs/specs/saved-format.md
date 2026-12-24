@@ -154,6 +154,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     line and a point and along a cylinder.
   - 13 of the Part module: the screw size of a Hole (`hole.md`).
   - 14 of the Part module: the thread of a Hole (`hole.md`).
+  - 15 of the Part module: the material of a body (section 16).
+  - 3 of the Assembly module: Planar joints with their limits across the
+    axis. Older args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -1603,8 +1606,8 @@ What an older build does with a project holding the library:
 A Part stores the material of each of its bodies (`materials.md` section
 2) in a field of the modeling module's persistent data, written by a new
 transaction. Both are additive and raise the modeling module's version by
-one, from 2 to 3, without a migration step: a version 2 file reads with no
-assignments, and a build of version 2 refuses a file of version 3 with
+one, from 14 to 15, without a migration step: an older file reads with no
+assignments, and an older build refuses a file of version 15 with
 "This project was saved by a newer CADara. Update CADara to open it."
 instead of opening it and saving it without them.
 

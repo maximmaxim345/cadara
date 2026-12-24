@@ -2,7 +2,7 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use crate::freedom::Freedom;
-use crate::joint::{Joint, JointChange, JointKind, JointLimits, Snap};
+use crate::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{axis_index, Expressions, Number, Numbered};
 use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
@@ -107,12 +107,17 @@ pub(crate) struct AppliedJoint {
     /// Shift along the joint axis.
     pub offset: f64,
     pub limits: JointLimits,
-    /// Whether an expression gives the angle and the offset.
-    pub bound: [bool; 2],
+    /// Whether an expression gives each number of [`JOINT`](Number::JOINT).
+    pub bound: [bool; 4],
+    /// The axis of the second snap's frame the joint moves about or along.
+    pub along: JointAxis,
     /// Z along the joint axis through the offset second snap, reversed when the
     /// second snap's part moved, so a positive turn or slide about Z moves
     /// that part as a growing angle or offset does.
     pub axis: Isometry3<f64>,
+    /// Where the second snap's axes across the joint axis point, reversed when the second
+    /// snap's part moved.
+    pub across: [Vector3<f64>; 2],
 }
 
 impl AppliedJoint {
@@ -136,14 +141,32 @@ impl AppliedJoint {
             angle_deg: joint.angle_deg,
             offset: joint.offset[axis_index(joint.axis)],
             limits: joint.limits,
-            bound: [Number::Angle, Number::Offset]
-                .map(|number| joint.expressions.get(number).is_some()),
+            bound: Number::JOINT.map(|number| joint.expressions.get(number).is_some()),
+            along: joint.axis,
             axis: Isometry3::identity(),
+            across: joint.axis.across().map(JointAxis::direction),
         }
     }
 
     pub const fn kind(&self) -> JointKind {
         self.constraint.kind
+    }
+
+    /// The stored values of the numbers of [`JOINT`](Number::JOINT), in degrees and millimeters.
+    pub fn stored(&self) -> [f64; 4] {
+        let shift = &self.constraint.rest.translation.vector;
+        let [first, second] = self.along.across().map(|axis| shift[axis_index(axis)]);
+        [self.offset, self.angle_deg, first, second]
+    }
+
+    /// The limits of the numbers of [`JOINT`](Number::JOINT).
+    pub const fn limits(&self) -> [Limits; 4] {
+        let JointLimits {
+            angle,
+            offset,
+            across: [first, second],
+        } = self.limits;
+        [offset, angle, first, second]
     }
 
     pub const fn parts(&self) -> [Uuid; 2] {
@@ -805,15 +828,18 @@ impl BuildState {
             .zip(&self.joint_moves)
             .map(|((_, joint), (_, moved))| {
                 let constraint = &joint.constraint;
-                let mut axis = self.pose(constraint.parts[1])
-                    * constraint.frames[1]
-                    * Isometry3::from_parts(constraint.rest.translation, constraint.axis);
+                let second = self.pose(constraint.parts[1]) * constraint.frames[1];
+                let mut axis =
+                    second * Isometry3::from_parts(constraint.rest.translation, constraint.axis);
+                let mut across = joint.across.map(|axis| second.rotation * axis);
                 if *moved == Some(constraint.parts[1]) {
                     axis *=
                         UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
+                    across = across.map(std::ops::Neg::neg);
                 }
                 AppliedJoint {
                     axis,
+                    across,
                     ..joint.clone()
                 }
             })

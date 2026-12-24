@@ -21,8 +21,28 @@ const AXIS_PX: f32 = 4.0;
 /// The relative difference below which a dragged value counts as the stored one.
 const SETTLED: f64 = 1e-9;
 
+/// Below this cosine between the view ray and the normal of the plane a part slides in, the
+/// part follows only across the view, where the cursor still tells how far. A cursor moved
+/// toward the horizon of the plane later pulls no farther than a ray this flat reaches.
+const FLAT: f32 = 0.1;
+
+/// The slides a Planar joint leaves a part in the plane across its axis.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AcrossMotion {
+    /// Where the part slides as each of the two offsets grows.
+    pub directions: [nalgebra::Vector3<f64>; 2],
+    /// The joint's stored offsets in millimeters.
+    pub offsets: [f64; 2],
+    /// The lowest and highest of each offset, infinite where unlimited.
+    pub ranges: [[f64; 2]; 2],
+}
+
 /// How a part moves when dragged, set by the application per instance.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "an assembly holds one per part, and copies them freely"
+)]
 pub enum PartMotion {
     /// The placement of `root` shifts in the view plane and its group follows.
     Free { root: Uuid },
@@ -37,6 +57,8 @@ pub enum PartMotion {
         offset: f64,
         angle_range: [f64; 2],
         offset_range: [f64; 2],
+        /// Set for a Planar joint, whose part slides across the axis and turns by its handle only.
+        across: Option<AcrossMotion>,
     },
     /// Loops hold the part, which `joint` places: the application solves where the joints of the
     /// loops go from [`PartDrag::sight`].
@@ -65,6 +87,8 @@ pub struct PartDrag {
     pub angle_deg: f64,
     /// The joint offset along the axis the drag sets, in millimeters, the stored one until the drag slides it.
     pub offset: f64,
+    /// The offsets across the joint axis the drag sets, in millimeters, the stored ones until the drag slides them.
+    pub across: [f64; 2],
     /// Shift of a free drag in world millimeters.
     pub shift: [f64; 3],
     /// The joint handle the drag grabbed, which leaves the part only that handle's motion.
@@ -104,6 +128,29 @@ fn settled(value: f64, stored: f64) -> f64 {
     }
 }
 
+/// `value` rounded to `step`, or `start` while the drag moved it by less than half a step, so a
+/// number the cursor did not mean to change keeps what is stored.
+fn snapped(start: f64, value: f64, step: f64) -> f64 {
+    if (value - start).abs() < step / 2.0 {
+        start
+    } else {
+        (value / step).round() * step
+    }
+}
+
+/// `ray`, bent to go at least [`FLAT`] along `into`, the way the press looked at the plane.
+fn steepened(ray: &Ray, into: Vec3) -> Ray {
+    let facing = ray.dir.dot(into);
+    if facing >= FLAT {
+        return *ray;
+    }
+    let along = (ray.dir - into * facing).normalize_or_zero();
+    Ray {
+        dir: along * FLAT.mul_add(-FLAT, 1.0).sqrt() + into * FLAT,
+        ..*ray
+    }
+}
+
 impl PartDrag {
     /// A drag of `instance` grabbed at the world point `grab` under `cursor`.
     #[must_use]
@@ -116,11 +163,14 @@ impl PartDrag {
         cursor: iced::Point,
         touch: bool,
     ) -> Self {
-        let (angle_deg, offset) = match motion {
+        let (angle_deg, offset, across) = match motion {
             PartMotion::Joint {
-                angle_deg, offset, ..
-            } => (angle_deg, offset),
-            PartMotion::Free { .. } | PartMotion::Linkage { .. } => (0.0, 0.0),
+                angle_deg,
+                offset,
+                across,
+                ..
+            } => (angle_deg, offset, across.map_or([0.0; 2], |a| a.offsets)),
+            PartMotion::Free { .. } | PartMotion::Linkage { .. } => (0.0, 0.0, [0.0; 2]),
         };
         Self {
             instance,
@@ -135,6 +185,7 @@ impl PartDrag {
             turned: 0.0,
             angle_deg,
             offset,
+            across,
             shift: [0.0; 3],
             handle: None,
         }
@@ -165,18 +216,17 @@ impl PartDrag {
             }
             PartMotion::Joint {
                 axis,
-                turns,
-                slides,
                 angle_deg,
                 offset,
                 angle_range,
                 offset_range,
+                across,
                 ..
             } => {
                 let origin = vec3(axis.translation.vector);
                 let z = vec3(axis.rotation * nalgebra::Vector3::z());
                 let mut raw_slide = 0.0;
-                if slides && self.handle != Some(JointHandle::Turn) {
+                if self.slides() {
                     if let (Some(to), Some(from)) = (
                         along_axis(&ray, self.grab, z),
                         along_axis(&self.press, self.grab, z),
@@ -193,12 +243,80 @@ impl PartDrag {
                         self.offset = settled(total.min(high).max(low), offset);
                     }
                 }
-                if turns && self.handle != Some(JointHandle::Slide) {
+                if let Some(across) = across.filter(|_| self.slides_across()) {
+                    self.slide_across(&ray, z, across, per_px, fine);
+                }
+                if self.turns() {
                     self.turn_to(&ray, origin, z, raw_slide, per_px, angle_deg, fine);
                     let [low, high] = angle_range;
                     self.angle_deg = self.angle_deg.min(high).max(low);
                 }
             }
+        }
+    }
+
+    /// Whether the drag sets the joint's angle.
+    #[must_use]
+    pub const fn turns(&self) -> bool {
+        match (self.motion, self.handle) {
+            (PartMotion::Joint { turns, .. }, Some(JointHandle::Turn)) => turns,
+            (PartMotion::Joint { turns, across, .. }, None) => turns && across.is_none(),
+            _ => false,
+        }
+    }
+
+    /// Whether the drag sets the joint's offset along its axis.
+    #[must_use]
+    pub fn slides(&self) -> bool {
+        self.handle != Some(JointHandle::Turn)
+            && matches!(self.motion, PartMotion::Joint { slides: true, .. })
+    }
+
+    /// Whether the drag sets the joint's offsets across its axis.
+    #[must_use]
+    pub const fn slides_across(&self) -> bool {
+        self.handle.is_none()
+            && matches!(
+                self.motion,
+                PartMotion::Joint {
+                    across: Some(_),
+                    ..
+                }
+            )
+    }
+
+    /// Slides the grab in the plane along `normal` toward `ray`.
+    fn slide_across(
+        &mut self,
+        ray: &Ray,
+        normal: Vec3,
+        across: AcrossMotion,
+        per_px: f32,
+        fine: bool,
+    ) {
+        let facing = self.press.dir.dot(normal);
+        let shift = if facing.abs() >= FLAT {
+            let ray = steepened(ray, normal * facing.signum());
+            on_plane(&ray, self.grab, normal)
+                .zip(on_plane(&self.press, self.grab, normal))
+                .map(|(to, from)| to - from)
+        } else {
+            let aside = normal.cross(self.press.dir).normalize_or_zero();
+            along_axis(ray, self.grab, aside)
+                .zip(along_axis(&self.press, self.grab, aside))
+                .map(|(to, from)| aside * (to - from))
+        };
+        let Some(shift) = shift else {
+            return;
+        };
+        let floor = length_floor(f64::from(1.0 / per_px), self.touch);
+        for (index, start) in across.offsets.into_iter().enumerate() {
+            let mut total = start + f64::from(shift.dot(vec3(across.directions[index])));
+            if !fine {
+                total = snapped(start, total, length_step(start, total, floor));
+            }
+            let [low, high] = across.ranges[index];
+            self.across[index] = settled(total.min(high).max(low), start);
         }
     }
 
@@ -215,15 +333,15 @@ impl PartDrag {
         Some([ray.origin, ray.dir].map(|v| v.to_array().map(f64::from)))
     }
 
-    /// `angle_deg` snapped for a point turning `radius` millimeters from its axis, `None` while the drag snaps nothing.
+    /// `angle_deg`, dragged from `start`, snapped for a point turning `radius` millimeters from its axis, `None` while the drag snaps nothing.
     #[must_use]
     #[allow(
         clippy::cast_possible_truncation,
         reason = "the step depends on pixels"
     )]
-    pub fn snapped_angle(&self, angle_deg: f64, radius: f64) -> Option<f64> {
+    pub fn snapped_angle(&self, start: f64, angle_deg: f64, radius: f64) -> Option<f64> {
         let step = angle_step(radius as f32 / self.per_px);
-        (!self.fine).then(|| (angle_deg / step).round() * step)
+        (!self.fine).then(|| snapped(start, angle_deg, step))
     }
 
     /// `offset`, dragged from `start`, snapped, `None` while the drag snaps nothing.
@@ -231,7 +349,7 @@ impl PartDrag {
     pub fn snapped_offset(&self, start: f64, offset: f64) -> Option<f64> {
         let floor = length_floor(f64::from(1.0 / self.per_px), self.touch);
         let step = length_step(start, offset, floor);
-        (!self.fine).then(|| (offset / step).round() * step)
+        (!self.fine).then(|| snapped(start, offset, step))
     }
 
     /// Turns the grab, slid by `slide` along the axis through `origin` along `z`, toward `ray`.

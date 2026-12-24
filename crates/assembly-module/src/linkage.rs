@@ -6,8 +6,9 @@
 )]
 
 use crate::build::{AppliedJoint, BuiltAssembly};
-use crate::joint::{JointKind, Limits};
+use crate::joint::{JointAxis, JointKind, Limits};
 use crate::mechanism::{Closing, Link, Mechanism, Memory, On, Pull, Unknown};
+use crate::number::{axis_index, Number};
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
 use sketch_solver::math;
 use std::collections::HashMap;
@@ -47,21 +48,51 @@ impl Loop {
     }
 }
 
-/// How far a joint has turned and slid.
+/// Where a joint stands.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct JointValue {
     pub joint: Uuid,
     pub angle_deg: f64,
     /// Shift along the joint axis in millimeters.
     pub offset: f64,
+    /// Shifts along [`JointAxis::across`](crate::joint::JointAxis::across) in millimeters.
+    pub across: [f64; 2],
+}
+
+impl JointValue {
+    /// `joint` at `values` of the numbers of [`Number::JOINT`].
+    const fn of(joint: &AppliedJoint, [offset, angle_deg, first, second]: [f64; 4]) -> Self {
+        Self {
+            joint: joint.id,
+            angle_deg,
+            offset,
+            across: [first, second],
+        }
+    }
+
+    const fn number(&mut self, number: Number) -> &mut f64 {
+        match number {
+            Number::Angle => &mut self.angle_deg,
+            Number::Across(i) => &mut self.across[i],
+            _ => &mut self.offset,
+        }
+    }
+}
+
+/// The numbers `joint` leaves free, each with its place in [`Number::JOINT`], the turn first.
+fn free_numbers(joint: &AppliedJoint) -> impl Iterator<Item = (usize, Number)> + '_ {
+    [1, 0, 2, 3]
+        .into_iter()
+        .map(|index| (index, Number::JOINT[index]))
+        .filter(|(_, number)| joint.kind().leaves(*number))
 }
 
 /// A joint the build left beyond a limit, until a drag brings it back.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Beyond {
     pub joint: Uuid,
-    /// Whether its angle is beyond the limit, else its offset.
-    pub turns: bool,
+    /// The number beyond the limit.
+    pub number: Number,
     /// Whether it is above its maximum, else below its minimum.
     pub above: bool,
     /// The limit as stored.
@@ -77,7 +108,11 @@ const fn reversed() -> UnitQuaternion<f64> {
 fn sides(joint: &AppliedJoint) -> [Isometry3<f64>; 2] {
     let constraint = &joint.constraint;
     let along = constraint.axis * Vector3::z() * joint.offset;
-    let across = Translation3::from(constraint.rest.translation.vector - along);
+    let across = if joint.kind().slides_across() {
+        Vector3::zeros()
+    } else {
+        constraint.rest.translation.vector - along
+    };
     let slid = if joint.kind().slides() {
         0.0
     } else {
@@ -90,10 +125,31 @@ fn sides(joint: &AppliedJoint) -> [Isometry3<f64>; 2] {
     };
     [
         constraint.frames[1]
-            * across
+            * Translation3::from(across)
             * constraint.axis
             * Isometry3::from_parts(Translation3::new(0.0, 0.0, slid), turned),
         constraint.axis.inverse() * constraint.facing * constraint.frames[0].inverse(),
+    ]
+}
+
+/// The [`sides`] of each move about or along one line that take the joint's second part to its
+/// first, with the numbers each sets: one move, but for a Planar joint its two slides and its turn.
+fn moves(joint: &AppliedJoint) -> Vec<([Isometry3<f64>; 2], Vec<usize>)> {
+    let [before, after] = sides(joint);
+    if !joint.kind().slides_across() {
+        let numbers = free_numbers(joint).map(|(index, _)| index).collect();
+        return vec![([before, after], numbers)];
+    }
+    let axis = joint.constraint.axis;
+    let [first, second] = joint.along.across().map(JointAxis::from_z);
+    let turned = |turn| Isometry3::from_parts(Translation3::identity(), turn);
+    vec![
+        (
+            [before * axis.inverse() * first, turned(first.inverse())],
+            vec![2],
+        ),
+        ([turned(second), turned(second.inverse())], vec![3]),
+        ([turned(axis), after], vec![1]),
     ]
 }
 
@@ -209,40 +265,43 @@ impl<'a> Bodies<'a> {
         self.poses[&part]
     }
 
-    /// The turn in radians and the slide in millimeters at which `joint` stands, whole turns as stored.
-    fn measured(&self, joint: &AppliedJoint) -> [f64; 2] {
+    /// Where the numbers of [`Number::JOINT`] stand at `joint`, in millimeters and radians, whole
+    /// turns as stored.
+    fn measured(&self, joint: &AppliedJoint) -> [f64; 4] {
         let [first, second] = joint.parts().map(|part| self.pose(part));
         let [before, after] = sides(joint);
         let motion = (second * before).inverse() * first * after.inverse();
         let turn = 2.0 * math::atan2(motion.rotation.k, motion.rotation.w);
         let stored = joint.angle_deg.to_radians();
         let turns = ((turn - stored) / TAU).round();
-        [turn - turns * TAU, motion.translation.z]
+        let shift = joint.constraint.axis * motion.translation.vector;
+        let [first, second] = joint.along.across().map(|axis| shift[axis_index(axis)]);
+        [motion.translation.z, turn - turns * TAU, first, second]
     }
 
     /// Whether the built parts leave `joint` at its stored angle and offset.
     pub fn stands_as_stored(&self, joint: &AppliedJoint) -> bool {
-        let value = self.value(joint);
-        (value.angle_deg - joint.angle_deg).abs() < STORED
-            && (value.offset - joint.offset).abs() < STORED
+        let mut values = self.values(joint).into_iter().zip(joint.stored());
+        values.all(|(at, stored)| (at - stored).abs() < STORED)
     }
 
-    /// The angle and offset at which `joint` stands, those it does not leave free as stored.
-    fn value(&self, joint: &AppliedJoint) -> JointValue {
-        let [turn, slide] = self.measured(joint);
-        JointValue {
-            joint: joint.id,
-            angle_deg: if joint.kind().turns() {
-                turn.to_degrees()
+    /// Where the numbers of [`Number::JOINT`] stand at `joint`, in degrees and millimeters, those
+    /// it does not leave free as stored.
+    fn values(&self, joint: &AppliedJoint) -> [f64; 4] {
+        let measured = self.measured(joint);
+        let mut values = joint.stored();
+        for (index, number) in free_numbers(joint) {
+            values[index] = if number == Number::Angle {
+                measured[index].to_degrees()
             } else {
-                joint.angle_deg
-            },
-            offset: if joint.kind().slides() {
-                slide
-            } else {
-                joint.offset
-            },
+                measured[index]
+            };
         }
+        values
+    }
+
+    fn value(&self, joint: &AppliedJoint) -> JointValue {
+        JointValue::of(joint, self.values(joint))
     }
 
     /// The joints a drag of the body the applied joint `own` places moves, `None` when that joint
@@ -277,12 +336,11 @@ impl<'a> Bodies<'a> {
         };
         let all = self.beside(&of, group).all(|index| {
             let joint = &self.built.applied[index];
-            let at = self.value(joint);
+            let at = self.values(joint);
             let kept = |limits: Limits, value: f64| (limits.clamp(value) - value).abs() < STORED;
             self.closes(index)
                 || (!joint.bound.contains(&true)
-                    && (!joint.kind().turns() || kept(joint.limits.angle, at.angle_deg))
-                    && (!joint.kind().slides() || kept(joint.limits.offset, at.offset)))
+                    && free_numbers(joint).all(|(i, _)| kept(joint.limits()[i], at[i])))
         });
         all
     }
@@ -305,83 +363,81 @@ impl<'a> Bodies<'a> {
             None => self.pose(part),
         };
         let mut links = Vec::new();
+        let mut on = Vec::new();
         for joint in &of.links {
             let applied = &self.built.applied[*joint];
             let placed = self.built.joint_moves[*joint]
                 .1
                 .expect("the links of a loop are the joints that place a part");
-            let [first, second] = applied.parts();
-            let [before, after] = sides(applied);
-            let (before, after) = if placed == first {
-                (within(second) * before, after * within(first).inverse())
-            } else {
-                (
-                    within(first) * after.inverse() * reversed(),
-                    reversed() * before.inverse() * within(second).inverse(),
-                )
-            };
-            let parent = index[&self.parent(*joint)];
-            links.push(Link {
-                parent,
-                before,
-                after,
-            });
-            index.insert(Some(placed), links.len());
-        }
-        let closings: Vec<Closing> = of
-            .closings
-            .iter()
-            .map(|joint| {
-                let applied = &self.built.applied[*joint];
-                let parts = applied.parts();
-                let [before, after] = sides(applied);
-                Closing {
-                    bodies: parts.map(|part| index[&self.body(part)]),
-                    frames: [
-                        within(parts[0]) * after.inverse(),
-                        within(parts[1]) * before,
-                    ],
-                }
-            })
-            .collect();
-        let mut unknowns = Vec::new();
-        let mut values = Vec::new();
-        let mut moving = Vec::new();
-        let on = (of.links.iter().enumerate())
-            .map(|(i, joint)| (On::Link(i), *joint))
-            .chain((of.closings.iter().enumerate()).map(|(i, joint)| (On::Closing(i), *joint)));
-        for (on, joint) in on {
-            let applied = &self.built.applied[joint];
-            let measured = self.measured(applied);
-            for turns in [true, false] {
-                let free = if turns {
-                    applied.kind().turns()
-                } else {
-                    applied.kind().slides()
-                };
-                if !free {
-                    continue;
-                }
-                let places = !self.closes(joint);
-                let bound = applied.bound[usize::from(!turns)];
-                let value = Moving {
-                    places,
-                    kept: bound && !places,
-                    ..Moving::new(joint, applied, turns)
-                };
-                let at = value.settled(measured[usize::from(!turns)]);
-                let [low, high] = value.range();
-                unknowns.push(Unknown {
-                    on,
-                    turns,
-                    // A loop closed beyond a limit goes no farther.
-                    range: [low.min(at), high.max(at)],
-                    held: bound && places && joint != own && value.is_stored(at),
-                });
-                values.push(at);
-                moving.push(value);
+            let [_, second] = applied.parts();
+            let mut moves = moves(applied);
+            if placed == second {
+                moves.reverse();
             }
+            let mut from = within(applied.other(placed));
+            for ([before, after], _) in &mut moves {
+                [*before, *after] = if placed == second {
+                    [
+                        from * after.inverse() * reversed(),
+                        reversed() * before.inverse(),
+                    ]
+                } else {
+                    [from * *before, *after]
+                };
+                from = Isometry3::identity();
+            }
+            let last = moves.len() - 1;
+            moves[last].0[1] *= within(placed).inverse();
+            let mut parent = index[&self.parent(*joint)];
+            for ([before, after], numbers) in moves {
+                on.extend(
+                    numbers
+                        .into_iter()
+                        .map(|n| (*joint, n, On::Link(links.len()))),
+                );
+                links.push(Link {
+                    parent,
+                    before,
+                    after,
+                });
+                parent = links.len();
+            }
+            index.insert(Some(placed), parent);
         }
+        let mut closings = Vec::new();
+        for joint in &of.closings {
+            let applied = &self.built.applied[*joint];
+            let [first, second] = applied.parts();
+            let mut body = index[&self.body(second)];
+            let mut from = within(second);
+            let mut moves = moves(applied);
+            let ([before, after], numbers) = moves.pop().expect("a joint has a move");
+            // The slides of a Planar joint hang bodies without a part on the second one.
+            for ([before, after], numbers) in moves {
+                on.extend(
+                    numbers
+                        .into_iter()
+                        .map(|n| (*joint, n, On::Link(links.len()))),
+                );
+                links.push(Link {
+                    parent: body,
+                    before: from * before,
+                    after,
+                });
+                body = links.len();
+                from = Isometry3::identity();
+            }
+            on.extend(
+                numbers
+                    .into_iter()
+                    .map(|n| (*joint, n, On::Closing(closings.len()))),
+            );
+            closings.push(Closing {
+                bodies: [index[&self.body(first)], body],
+                frames: [within(first) * after.inverse(), from * before],
+            });
+        }
+        let (unknowns, values, moving) = self.unknowns(of, own, on);
         LoopMechanism {
             size: self.size(of),
             links,
@@ -391,6 +447,46 @@ impl<'a> Bodies<'a> {
             moving,
             bodies: index,
         }
+    }
+
+    /// What the numbers `on` the links and closings of `of` can do, where they stand and what they
+    /// store: each by its applied joint and its place in [`Number::JOINT`].
+    fn unknowns(
+        &self,
+        of: &Loop,
+        own: usize,
+        on: Vec<(usize, usize, On)>,
+    ) -> (Vec<Unknown>, Vec<f64>, Vec<Moving>) {
+        let mut unknowns = Vec::new();
+        let mut values = Vec::new();
+        let mut moving = Vec::new();
+        for (joint, number, on) in on {
+            let applied = &self.built.applied[joint];
+            let places = !self.closes(joint);
+            let bound = applied.bound[number];
+            let value = Moving {
+                places,
+                kept: bound && !places,
+                ..Moving::new(joint, applied, number)
+            };
+            let at = value.settled(self.measured(applied)[number]);
+            let [low, high] = value.range();
+            // Alone, a Planar joint turns by its handle only.
+            let slid = value.turns()
+                && applied.kind().slides_across()
+                && of.links.len() == 1
+                && of.closings.is_empty();
+            unknowns.push(Unknown {
+                on,
+                turns: value.turns(),
+                // A loop closed beyond a limit goes no farther.
+                range: [low.min(at), high.max(at)],
+                held: slid || (bound && places && joint != own && value.is_stored(at)),
+            });
+            values.push(at);
+            moving.push(value);
+        }
+        (unknowns, values, moving)
     }
 
     /// The largest distance between two joints of the loops, or of the assembly without a loop,
@@ -461,12 +557,12 @@ impl LoopMechanism {
     }
 }
 
-/// The angle or offset of a joint that moves in a loop, in radians or millimeters and as stored.
+/// A number of a joint that moves in a loop, in radians or millimeters and as stored.
 #[derive(Debug, Clone)]
 struct Moving {
     /// The applied joint.
     joint: usize,
-    turns: bool,
+    number: Number,
     stored: f64,
     limits: [f64; 2],
     /// Whether the build places a part by it.
@@ -478,16 +574,13 @@ struct Moving {
 }
 
 impl Moving {
-    fn new(joint: usize, applied: &AppliedJoint, turns: bool) -> Self {
-        let (stored, limits) = if turns {
-            (applied.angle_deg, applied.limits.angle)
-        } else {
-            (applied.offset, applied.limits.offset)
-        };
+    /// The number at `number` in [`Number::JOINT`].
+    fn new(joint: usize, applied: &AppliedJoint, number: usize) -> Self {
+        let limits = applied.limits()[number];
         Self {
             joint,
-            turns,
-            stored,
+            number: Number::JOINT[number],
+            stored: applied.stored()[number],
             limits: [
                 limits.min.unwrap_or(f64::NEG_INFINITY),
                 limits.max.unwrap_or(f64::INFINITY),
@@ -498,14 +591,18 @@ impl Moving {
         }
     }
 
+    fn turns(&self) -> bool {
+        self.number == Number::Angle
+    }
+
     /// Whether `value` lies within the limits.
     fn holds(&self, value: f64) -> bool {
         let [low, high] = self.range();
         low <= value && value <= high
     }
 
-    const fn solved(&self, stored: f64) -> f64 {
-        if self.turns {
+    fn solved(&self, stored: f64) -> f64 {
+        if self.turns() {
             stored.to_radians()
         } else {
             stored
@@ -520,7 +617,7 @@ impl Moving {
             .chain(self.snapped)
             .find(|known| self.solved(*known) == value)
             .unwrap_or_else(|| {
-                if self.turns {
+                if self.turns() {
                     value.to_degrees()
                 } else {
                     value
@@ -600,11 +697,7 @@ impl LinkageDrag {
             joints: built
                 .applied
                 .iter()
-                .map(|joint| JointValue {
-                    joint: joint.id,
-                    angle_deg: joint.angle_deg,
-                    offset: joint.offset,
-                })
+                .map(|joint| JointValue::of(joint, joint.stored()))
                 .collect(),
             moving: loops.moving,
             own,
@@ -655,7 +748,7 @@ impl LinkageDrag {
             let above = values[index] > moving.range()[1];
             Beyond {
                 joint: self.joints[moving.joint].joint,
-                turns: moving.turns,
+                number: moving.number,
                 above,
                 limit: moving.limits[usize::from(above)],
             }
@@ -667,21 +760,21 @@ impl LinkageDrag {
         };
     }
 
-    /// Moves the dragged part's own joint to `value`, the others with it, where the loops can
-    /// follow. Values it gives as `None` are left as the last pull put them, as is everything while
-    /// a joint stands beyond a limit, which only a pull brings back.
-    pub fn snap(&mut self, angle_deg: Option<f64>, offset: Option<f64>) {
+    /// Moves the dragged part's own joint to `numbers`, the others with it, where the loops can
+    /// follow. Numbers not given are left as the last pull put them, as is everything while a joint
+    /// stands beyond a limit, which only a pull brings back.
+    pub fn snap(&mut self, numbers: impl IntoIterator<Item = (Number, f64)>) {
         if self.beyond.is_some() {
             return;
         }
         let mut kept = Vec::new();
         let mut values = self.pulled.clone();
-        for (turns, to) in [(true, angle_deg), (false, offset)] {
+        for (number, to) in numbers {
             let own = self
                 .moving
                 .iter()
-                .position(|m| m.joint == self.own && m.turns == turns);
-            let (Some(unknown), Some(to)) = (own, to) else {
+                .position(|m| m.joint == self.own && m.number == number);
+            let Some(unknown) = own else {
                 continue;
             };
             let [low, high] = self.mechanism.unknowns()[unknown].range;
@@ -701,12 +794,7 @@ impl LinkageDrag {
         let mut value = self.joints[index];
         for (moving, at) in self.moving.iter().zip(&self.shown) {
             if moving.joint == index && !moving.kept {
-                let to = if moving.turns {
-                    &mut value.angle_deg
-                } else {
-                    &mut value.offset
-                };
-                *to = moving.to_store(*at);
+                *value.number(moving.number) = moving.to_store(*at);
             }
         }
         value

@@ -46,7 +46,7 @@ impl JointConstraint {
 
     /// Six residuals that vanish when the joint holds. Revolute joints leave
     /// the turn about the axis free, Slider joints the shift along it,
-    /// Cylindrical joints both.
+    /// Cylindrical joints both, Planar joints the turn about it and the shifts across it.
     fn residuals(&self, poses: &BTreeMap<Uuid, Isometry3<f64>>, out: &mut Vec<f64>) {
         let error = self.error(poses);
         let t = error.translation.vector;
@@ -57,6 +57,7 @@ impl JointConstraint {
             JointKind::Revolute => out.extend([t.x, t.y, t.z, tilt.x, tilt.y, tilt.z]),
             JointKind::Slider => out.extend([t.x, t.y, 0.0, turn.x, turn.y, turn.z]),
             JointKind::Cylindrical => out.extend([t.x, t.y, 0.0, tilt.x, tilt.y, tilt.z]),
+            JointKind::Planar => out.extend([0.0, 0.0, t.z, tilt.x, tilt.y, tilt.z]),
         }
     }
 

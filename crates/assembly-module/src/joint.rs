@@ -1,5 +1,6 @@
 //! Joints: one instance placed against another by matching two snap points.
 
+use crate::number::{axis_index, Number};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapGeometry};
@@ -19,19 +20,38 @@ pub enum JointKind {
     Revolute,
     Slider,
     Cylindrical,
+    /// Slides across the joint axis, the normal of its plane, and turns about it.
+    Planar,
 }
 
 impl JointKind {
     /// Whether the joint leaves the turn about its axis free.
     #[must_use]
     pub const fn turns(self) -> bool {
-        matches!(self, Self::Revolute | Self::Cylindrical)
+        matches!(self, Self::Revolute | Self::Cylindrical | Self::Planar)
     }
 
     /// Whether the joint leaves the shift along its axis free.
     #[must_use]
     pub const fn slides(self) -> bool {
         matches!(self, Self::Slider | Self::Cylindrical)
+    }
+
+    /// Whether the joint leaves the shifts across its axis free.
+    #[must_use]
+    pub const fn slides_across(self) -> bool {
+        matches!(self, Self::Planar)
+    }
+
+    /// Whether the joint leaves `number` free.
+    #[must_use]
+    pub const fn leaves(self, number: Number) -> bool {
+        match number {
+            Number::Angle => self.turns(),
+            Number::Offset => self.slides(),
+            Number::Across(_) => self.slides_across(),
+            Number::Position(_) | Number::Rotation(_) => false,
+        }
     }
 }
 
@@ -51,6 +71,16 @@ impl JointAxis {
             Self::X => Vector3::x(),
             Self::Y => Vector3::y(),
             Self::Z => Vector3::z(),
+        }
+    }
+
+    /// The other two axes in the order of a joint's two offsets across this one.
+    #[must_use]
+    pub const fn across(self) -> [Self; 2] {
+        match self {
+            Self::X => [Self::Y, Self::Z],
+            Self::Y => [Self::X, Self::Z],
+            Self::Z => [Self::X, Self::Y],
         }
     }
 
@@ -81,6 +111,10 @@ impl Limits {
         self.min.map_or(value, |min| value.max(min))
     }
 
+    const fn is_off(self) -> bool {
+        self.min.is_none() && self.max.is_none()
+    }
+
     fn hash<H: Hasher>(self, state: &mut H) {
         for bound in [self.min, self.max] {
             bound.map(f64::to_bits).hash(state);
@@ -88,17 +122,27 @@ impl Limits {
     }
 }
 
-/// The limits of a joint's turn, in degrees, and of its slide along the axis, in millimeters.
+/// The limits of a joint's turn, in degrees, and of its slides along and across the axis, in millimeters.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct JointLimits {
     pub angle: Limits,
     pub offset: Limits,
+    /// Those of the offsets along [`JointAxis::across`].
+    #[serde(default, skip_serializing_if = "across_off")]
+    pub across: [Limits; 2],
+}
+
+fn across_off(across: &[Limits; 2]) -> bool {
+    across.iter().all(|limits| limits.is_off())
 }
 
 impl JointLimits {
     fn hash<H: Hasher>(self, state: &mut H) {
         self.angle.hash(state);
         self.offset.hash(state);
+        for limits in self.across {
+            limits.hash(state);
+        }
     }
 }
 
@@ -160,10 +204,10 @@ pub struct Joint {
     pub angle_deg: f64,
     /// Points both Z axes the same way instead of against each other.
     pub flip: bool,
-    /// Hold the angle while the joint turns and the offset along the axis while it slides.
+    /// Hold the angle while the joint turns and the offsets it slides by.
     #[serde(default)]
     pub limits: JointLimits,
-    /// Offset and Angle typed as expressions, which the build evaluates over the values.
+    /// Offsets and Angle typed as expressions, which the build evaluates over the values.
     #[serde(default, skip_serializing_if = "crate::number::Expressions::is_empty")]
     pub expressions: crate::number::Expressions,
 }
@@ -283,6 +327,29 @@ impl Joint {
         changes
     }
 
+    /// The offsets along [`JointAxis::across`].
+    #[must_use]
+    pub fn across(&self) -> [f64; 2] {
+        self.axis.across().map(|axis| self.offset[axis_index(axis)])
+    }
+
+    /// The change a drag to the offsets `across` the joint axis makes, `None` when it keeps them.
+    #[must_use]
+    #[allow(
+        clippy::float_cmp,
+        reason = "a drag that ends where it started hands back the stored values themselves"
+    )]
+    pub fn slid_across(&self, across: [f64; 2]) -> Option<JointChange> {
+        if !self.kind.slides_across() || across == self.across() {
+            return None;
+        }
+        let mut offset = self.offset;
+        for (axis, to) in self.axis.across().into_iter().zip(across) {
+            offset[axis_index(axis)] = to;
+        }
+        Some(JointChange::SetOffset(offset))
+    }
+
     pub fn apply_change(&mut self, change: JointChange) {
         match change {
             JointChange::SetKind(kind) => self.kind = kind,
@@ -306,12 +373,14 @@ impl Joint {
             self.angle_deg = self.limits.angle.clamp(self.angle_deg);
         }
         if self.kind.slides() {
-            let along = &mut self.offset[match self.axis {
-                JointAxis::X => 0,
-                JointAxis::Y => 1,
-                JointAxis::Z => 2,
-            }];
+            let along = &mut self.offset[axis_index(self.axis)];
             *along = self.limits.offset.clamp(*along);
+        }
+        if self.kind.slides_across() {
+            for (axis, limits) in self.axis.across().into_iter().zip(self.limits.across) {
+                let across = &mut self.offset[axis_index(axis)];
+                *across = limits.clamp(*across);
+            }
         }
     }
 }
