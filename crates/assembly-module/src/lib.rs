@@ -25,6 +25,7 @@ pub mod pattern;
 pub mod references;
 mod saved_draft;
 pub mod session;
+pub mod shared_data;
 pub mod swing;
 mod together;
 pub mod tool;
@@ -36,9 +37,6 @@ pub use inline_part::{
 };
 pub use own_document::{move_to_own_document, OwnDocumentError};
 
-use module::DataSection;
-use serde::{Deserialize, Serialize};
-
 #[derive(Debug, Clone, Default)]
 pub struct AssemblyModule {}
 
@@ -46,7 +44,7 @@ impl module::Module for AssemblyModule {
     type PersistentData = assembly::Assembly;
     type PersistentUserData = user_data::AssemblyUserData;
     type SessionData = session::AssemblySession;
-    type SharedData = AssemblyShared;
+    type SharedData = shared_data::SharedData;
 
     fn name() -> String {
         "Assembly".to_string()
@@ -61,18 +59,5 @@ impl module::Module for AssemblyModule {
     // Version 11 bounds what a change of another peer may hold, and reads them unchanged as well.
     fn version() -> u32 {
         11
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AssemblyShared {}
-
-impl DataSection for AssemblyShared {
-    type Args = ();
-
-    fn apply(&mut self, _args: Self::Args) {}
-
-    fn undo_history_name(_args: &Self::Args) -> String {
-        String::new()
     }
 }

@@ -156,6 +156,17 @@ impl DraftItem {
         }
     }
 
+    /// Whether `assembly` holds an item of this kind with this item's id.
+    #[must_use]
+    pub fn is_in(&self, assembly: &Assembly) -> bool {
+        match self {
+            Self::Instance(instance) => assembly.instance(instance.id).is_some(),
+            Self::Joint(joint) => assembly.joint(joint.id).is_some(),
+            Self::Pattern(pattern) => assembly.pattern(pattern.id).is_some(),
+            Self::Explosion(explosion) => assembly.explosion(explosion.id).is_some(),
+        }
+    }
+
     /// Applies `edit` when it edits this item, ignoring every other transaction.
     pub fn apply_edit(&mut self, edit: AssemblyTransaction) {
         match (self, edit) {

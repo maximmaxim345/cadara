@@ -10,6 +10,7 @@ use crate::linkage::{standing, Before, JointValue, Jointed};
 use crate::number::{axis_index, Expressions, Number, Numbered};
 use crate::pattern::{copy_id, InstancePattern, PatternError, PlacedCopy, MAX_COPIES};
 use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
+use crate::shared_data::OthersDraft;
 use crate::swing::{BallTurn, Swing};
 use crate::together;
 use modeling_module::body::BodyId;
@@ -453,6 +454,42 @@ impl Assembly {
         session: Option<ShownSession<'_>>,
         sources: &dyn Sources,
     ) -> BuiltAssembly {
+        let built = self.solved(session, sources);
+        let shown = session.and_then(|s| s.exploded);
+        let exploded = shown.and_then(|shown| {
+            session
+                .and_then(|s| s.draft?.explosion())
+                .filter(|e| e.id == shown.explosion)
+                .or_else(|| self.explosion(shown.explosion))
+        });
+        BuiltAssembly {
+            drafted_joint: match session.and_then(|s| s.draft) {
+                Some(DraftItem::Joint(joint)) => Some(joint.clone()),
+                Some(DraftItem::Instance(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_))
+                | None => None,
+            },
+            ..built.into_built(session.map(|s| s.hidden), exploded.zip(shown))
+        }
+    }
+
+    /// The assembly with a draft somebody else has open, showing only the parts that the draft
+    /// adds, changes or places elsewhere.
+    #[must_use]
+    pub fn build_others(&self, draft: &OthersDraft, sources: &dyn Sources) -> BuiltAssembly {
+        let stored = self.solved(None, sources);
+        let stored: HashMap<_, _> = stored.occurrences.iter().map(|o| (o.id, o)).collect();
+        let drafted = self.solved(Some(draft.shown()), sources);
+        let same = drafted.occurrences.iter().filter(|o| {
+            stored.get(&o.id).is_some_and(|before| {
+                Arc::ptr_eq(&before.source, &o.source) && near(&before.placement, &o.placement)
+            })
+        });
+        let same = same.map(|o| o.id).collect();
+        drafted.into_built(Some(&same), None)
+    }
+
+    /// The placed and joined parts, before anything is hidden or taken apart.
+    fn solved(&self, session: Option<ShownSession<'_>>, sources: &dyn Sources) -> BuildState {
         let mut instances = self.instances().to_vec();
         let mut joints = self.joints().to_vec();
         let mut patterns = self.patterns().to_vec();
@@ -514,21 +551,7 @@ impl Assembly {
             }
         }
         built.name_conflicts();
-        let shown = session.and_then(|s| s.exploded);
-        let exploded = shown.and_then(|shown| {
-            session
-                .and_then(|s| s.draft?.explosion())
-                .filter(|e| e.id == shown.explosion)
-                .or_else(|| self.explosion(shown.explosion))
-        });
-        BuiltAssembly {
-            drafted_joint: match session.and_then(|s| s.draft) {
-                Some(DraftItem::Joint(joint)) => Some(joint.clone()),
-                Some(DraftItem::Instance(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_))
-                | None => None,
-            },
-            ..built.into_built(session.map(|s| s.hidden), exploded.zip(shown))
-        }
+        built
     }
 }
 
