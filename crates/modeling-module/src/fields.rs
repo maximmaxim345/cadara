@@ -421,8 +421,9 @@ fn hole_numbers(change: &mut HoleChange, f: Visit) {
     }
 }
 
-/// Whether `change` sets a field a review names. A set of edges comes or goes without a rival, a
-/// chamfer made of a fillet has no fillet to compare with, and no dialog shows who owns a face.
+/// Whether `change` sets a field a review names. A set of edges is an object, whose edits a review
+/// tells of once it is removed, a chamfer made of a fillet has no fillet to compare with, and no
+/// dialog shows who owns a face.
 const fn sets_a_field(change: &ModelingChange) -> bool {
     !matches!(
         change,

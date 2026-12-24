@@ -37,8 +37,17 @@ fn step<'d>(data: &'d PersistentData, object: &Value) -> Option<&'d Step> {
     data.steps().iter().find(|s| s.id == id)
 }
 
-/// The name of the step or parameter that holds `object`.
+/// The name of the step or parameter that holds `object`, or of a further set of a fillet as its
+/// dialog counts them.
 pub fn object_name(data: &PersistentData, object: &Value) -> Option<String> {
+    let set = uuid_at(object, "set").filter(|_| object.get("field").is_none());
+    if let Some((set, step)) = set.zip(step(data, object)) {
+        let ModelingOperation::Fillet(fillet) = &step.operation else {
+            return None;
+        };
+        let place = fillet.more_sets.iter().position(|s| s.id == set)?;
+        return Some(format!("Set {} of {}", place + 2, step.name));
+    }
     object.get("parameter").map_or_else(
         || step(data, object).map(|step| step.name.clone()),
         |name| name.as_str().map(str::to_string),

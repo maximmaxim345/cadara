@@ -3,7 +3,8 @@
 
 use crate::expression::{self, Expression, Parameter};
 use crate::fields::held_as;
-use crate::number::Input;
+use crate::number::{Input, Number};
+use crate::operation::fillet::FilletChange;
 use crate::operation::sketch::{
     projected_point_ids, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
     Y_AXIS,
@@ -322,6 +323,34 @@ fn parameter(name: &str) -> Value {
     json!({ "parameter": name })
 }
 
+/// A further set of edges of a fillet.
+fn in_fillet(step_id: &Uuid, set: Uuid) -> Value {
+    json!({ "step": step_id, "set": set })
+}
+
+/// The further set of a fillet `args` changes, `None` for a number that is no longer typed, which
+/// removing the set can write.
+const fn edited_set(args: &ModelingTransaction) -> Option<Uuid> {
+    match args {
+        ModelingTransaction::Edit {
+            change:
+                ModelingChange::Fillet(
+                    FilletChange::SetRadiusOf { set, .. }
+                    | FilletChange::SetEdgesOf { set, .. }
+                    | FilletChange::SetEnd { set: Some(set), .. }
+                    | FilletChange::SetEndRadius { set: Some(set), .. },
+                ),
+            ..
+        }
+        | ModelingTransaction::SetExpression {
+            input: Input::Number(Number::RadiusOf(set) | Number::EndRadiusOf(set)),
+            expression: Some(_),
+            ..
+        } => Some(*set),
+        _ => None,
+    }
+}
+
 pub fn in_sketch(step_id: &Uuid, id: Uuid) -> Value {
     json!({ "step": step_id, "sketch": id })
 }
@@ -380,12 +409,16 @@ impl EditsObjects for ModelingModule {
                 vec![step(&reorder.id), before(reorder.before)]
             }
             ModelingTransaction::Rename(Rename { id, .. }) => vec![step(id)],
+            ModelingTransaction::SetExpression { step_id, .. } => {
+                let set = edited_set(args).map(|set| in_fillet(step_id, set));
+                std::iter::once(step(step_id)).chain(set).collect()
+            }
             ModelingTransaction::Suppress { step_id, .. }
-            | ModelingTransaction::SetExpression { step_id, .. }
             | ModelingTransaction::ReplaceReferences { step_id, .. }
             | ModelingTransaction::MarkPieces { step_id, .. } => vec![step(step_id)],
             ModelingTransaction::Edit { step_id, change } => {
                 let mut objects = vec![step(step_id)];
+                objects.extend(edited_set(args).map(|set| in_fillet(step_id, set)));
                 if let ModelingChange::Sketch(change) = change {
                     let ids = sketch_objects(change);
                     objects.extend(ids.into_iter().map(|id| in_sketch(step_id, id)));
@@ -413,6 +446,10 @@ impl EditsObjects for ModelingModule {
             return read(input).is_some_and(|input: Input| {
                 held_as(&step.operation, input).is_in(&step.operation)
             });
+        }
+        if let Some(set) = uuid_at(object, "set") {
+            return matches!(&step.operation, ModelingOperation::Fillet(fillet)
+                if fillet.set(set).is_some());
         }
         let Some(id) = uuid_at(object, "sketch") else {
             return true;
@@ -477,6 +514,10 @@ impl EditsObjects for ModelingModule {
                 }
                 _ => Vec::new(),
             },
+            ModelingTransaction::Edit {
+                step_id,
+                change: ModelingChange::Fillet(FilletChange::AddSet(set)),
+            } => vec![in_fillet(step_id, set.id)],
             _ => Vec::new(),
         }
     }
@@ -486,6 +527,10 @@ impl EditsObjects for ModelingModule {
             ModelingTransaction::Delete(delete) => {
                 vec![step(&delete.id), before(Some(delete.id))]
             }
+            ModelingTransaction::Edit {
+                step_id,
+                change: ModelingChange::Fillet(FilletChange::RemoveSet(set)),
+            } => vec![in_fillet(step_id, *set)],
             ModelingTransaction::Edit {
                 step_id,
                 change: ModelingChange::Sketch(SketchChange::DeleteEntity { id }),
@@ -565,6 +610,7 @@ impl EditsObjects for ModelingModule {
                     })
                 }
                 ModelingChange::Sketch(change) => removes_in_sketch(change),
+                ModelingChange::Fillet(FilletChange::RemoveSet(_)) => true,
                 _ => false,
             },
         }
