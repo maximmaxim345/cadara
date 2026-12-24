@@ -1176,6 +1176,7 @@ impl App {
             )),
             "save" => Message::File(FileMessage::FlushProject),
             "build" if arg == "stop" => Message::StopBuild,
+            "build" if arg == "again" => Message::BuildAgain,
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.replace('_', " "))),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
@@ -1185,10 +1186,6 @@ impl App {
                 Message::ExportProjectTo(self.debug_project(index)?, target.into())
             }
             "copyproject" => Message::SaveACopy(self.debug_project(arg)?),
-            "renameproject" => {
-                Message::Home(HomeMessage::StartRenameProject(self.debug_project(arg)?))
-            }
-            "openproject" => Message::Home(HomeMessage::OpenProject(self.debug_project(arg)?)),
             "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
                 crate::home::MenuTarget::NewDocument(debug_folder(arg)?),
             )),
@@ -1273,6 +1270,8 @@ impl App {
             "projectmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Project(path)),
             "movetocollection" => HomeMessage::MoveToCollection(path, rest.replace('_', " ")),
             "delproject" => HomeMessage::AskDeleteProject(path),
+            "renameproject" => HomeMessage::StartRenameProject(path),
+            "openproject" => HomeMessage::OpenProject(path),
             _ => return None,
         }))
     }

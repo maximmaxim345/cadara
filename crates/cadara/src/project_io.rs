@@ -170,15 +170,20 @@ impl App {
         }
         self.with_workspace(WorkspaceState::leave);
         let Err(error) = self.flush_autosave_within(CLOSE_WAIT) else {
+            self.builds.close();
             return iced::window::close(window);
         };
         // Changes autosave could not store go to a copy, so closing loses none.
         let lost = match self.keep_unsaved_as_copies() {
-            Some(true) => return iced::window::close(window),
+            Some(true) => {
+                self.builds.close();
+                return iced::window::close(window);
+            }
             Some(false) => Unsaved::Changes,
             None => Unsaved::UserState,
         };
         if self.close_refused >= Some(lost) {
+            self.builds.close();
             return iced::window::close(window);
         }
         self.close_refused = Some(lost);
@@ -771,7 +776,7 @@ impl App {
                 self.open_projects.push(OpenProject {
                     project,
                     view,
-                    cache: crate::builds::model_cache(),
+                    cache: self.builds.model_cache(),
                     autosave,
                 });
                 self.receive_attachments();

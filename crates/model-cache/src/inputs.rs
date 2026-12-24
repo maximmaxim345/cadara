@@ -222,11 +222,14 @@ impl ProjectInputs for Inputs<'_> {
             part: self.host,
             step,
         };
-        if self.named && self.current() {
-            let mut walking = self.cache.walking_now();
-            // A walk waiting for this step notes it too, which must not make it look newer.
-            if walking.get(&self.host).is_none_or(|(now, _)| *now != step) {
-                walking.insert(self.host, (step, web_time::Instant::now()));
+        if self.current() {
+            self.cache.note(self.claim, Some(step));
+            if self.named {
+                let mut walking = self.cache.walking_now();
+                // A walk waiting for this step notes it too, which must not make it look newer.
+                if walking.get(&self.host).is_none_or(|(now, _)| *now != step) {
+                    walking.insert(self.host, (step, web_time::Instant::now()));
+                }
             }
         }
         self.chain.report(Some(step));

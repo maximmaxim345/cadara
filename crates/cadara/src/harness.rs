@@ -1670,6 +1670,36 @@ impl ShellHarness {
         }
     }
 
+    /// Starts the shell on the projects folder `root` itself, which dropping it removes.
+    #[must_use]
+    pub fn on_projects(root: &std::path::Path) -> Self {
+        std::env::set_var("CADARA_PROJECTS_DIR", root);
+        Self {
+            root: root.to_path_buf(),
+            app: crate::App::new(),
+            held: None,
+        }
+    }
+
+    /// Crashes this process as soon as it starts to build `step`, as the kernel does on some steps.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn crash_on(step: uuid::Uuid) {
+        crate::builds::crash::on(step);
+    }
+
+    /// Makes and stores the thumbnails the shell asked for, as its worker does.
+    pub fn make_thumbnails(&mut self) {
+        while let Some(made) = self.app.thumbnails.run_waiting() {
+            self.app.update_thumbnails(made);
+        }
+    }
+
+    /// Whether the shell asked for a new thumbnail of `data` that is not made yet.
+    #[must_use]
+    pub fn renders_thumbnail(&self, data: DataId) -> bool {
+        self.app.thumbnails.renders(data)
+    }
+
     /// Lets the shell run until no build runs and the tab on screen draws what landed, like the
     /// debug driver's `wait`.
     ///
