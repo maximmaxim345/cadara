@@ -348,7 +348,7 @@ impl Analysis {
         let dismiss = wrap(AnalysisMessage::ToggleViewMenu);
         Some(icara::bounded_context_menu(
             position,
-            window.height - position.y - 4.0,
+            window.size(),
             &items,
             None,
             move |_| wrap(AnalysisMessage::HoverViewMenu),

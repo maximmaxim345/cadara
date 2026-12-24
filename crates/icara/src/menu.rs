@@ -24,6 +24,11 @@ const MENU_PADDING: f32 = 4.0;
 /// Space between a row's sides and its content.
 const ROW_PADDING: f32 = 10.0;
 
+/// Space a menu keeps to the edges of its window.
+const EDGE: f32 = 4.0;
+/// How far a submenu lies over the menu that opens it.
+const SUBMENU_OVERLAP: f32 = 6.0;
+
 /// One entry of a [`context_menu`].
 #[derive(Debug, Clone)]
 pub struct MenuItem<Message> {
@@ -357,7 +362,7 @@ pub fn context_menu<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     bounded_context_menu(
         position,
-        f32::INFINITY,
+        iced::Size::INFINITE,
         items,
         open_submenu,
         on_hover,
@@ -365,10 +370,11 @@ pub fn context_menu<'a, Message: Clone + 'a>(
     )
 }
 
-/// A [`context_menu`] at most `max_height` tall, scrolling its rows when they don't fit.
+/// A [`context_menu`] that stays inside `window`: it scrolls its rows when they don't fit, and its
+/// submenu opens to the left where the right has no room.
 pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     position: Point,
-    max_height: f32,
+    window: iced::Size,
     items: &[MenuItem<Message>],
     open_submenu: Option<usize>,
     on_hover: impl Fn(Option<usize>) -> Message + 'a,
@@ -382,6 +388,7 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     .on_press(on_dismiss.clone())
     .on_right_press(on_dismiss)];
     // Leaving the menu ends the hover of its entries, unless the pointer moves on into the open submenu.
+    let max_height = window.height - position.y - EDGE;
     let mut menu = mouse_area(list(items, &on_hover, max_height));
     if open_submenu.is_none() {
         menu = menu.on_exit(on_hover(None));
@@ -393,14 +400,22 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
             .map(MenuItem::height)
             .sum();
         if let Some(parent) = items.get(index).filter(|i| !i.submenu.is_empty()) {
+            let right = position.x + MENU_WIDTH - SUBMENU_OVERLAP;
+            let x = if right + MENU_WIDTH > window.width {
+                (position.x - MENU_WIDTH + SUBMENU_OVERLAP).max(EDGE)
+            } else {
+                right
+            };
+            let lowest = window.height - EDGE - menu_height(&parent.submenu);
+            let y = (position.y + above).min(lowest).max(EDGE);
             layers = layers.push(
                 iced::widget::pin(list(
                     &parent.submenu,
                     &|_| on_hover(Some(index)),
-                    f32::INFINITY,
+                    window.height - y - EDGE,
                 ))
-                .x(position.x + MENU_WIDTH - 6.0)
-                .y(position.y + above),
+                .x(x)
+                .y(y),
             );
         }
     }
