@@ -114,17 +114,30 @@ fn hostile(rng: &mut Rng, peer: &Peer, n: usize) -> Vec<Entry> {
     let mut used: BTreeSet<Key> = pool.iter().take(peer.log().len()).cloned().collect();
     let mut out = Vec::new();
     while out.len() < n {
-        let key = if rng.chance(50) {
+        let mut key = if rng.chance(50) {
             pool[rng.below(pool.len())].clone()
         } else {
             Key::new(rng.below(40) as u64, &format!("H{}", rng.below(4)))
         };
+        let seen = (!rng.chance(15)).then(|| {
+            let mut seen = keys(rng, &pool);
+            seen.sort();
+            seen.dedup();
+            seen
+        });
+        // Most entries hold the clock their `seen` asks for, so the rules behind it are reached,
+        // and some one that would use up the clocks of the project.
+        if let Some(seen) = seen.as_ref().filter(|_| rng.chance(70)) {
+            key.clock = seen.iter().map(|k| k.clock + 1).max().unwrap_or(0);
+        } else if rng.chance(20) {
+            key.clock = [1 << 32, (1 << 32) + 1, (1 << 53) - 1, 1 << 53, u64::MAX][rng.below(5)];
+        }
         if !used.insert(key.clone()) {
             continue;
         }
         out.push(Entry {
             scope: [None, Some(E1.to_string())][rng.below(2)].clone(),
-            seen: (!rng.chance(15)).then(|| keys(rng, &pool)),
+            seen,
             payload: payload(rng, &pool),
             key,
         });
@@ -172,7 +185,28 @@ fn hostile_entries_never_panic_and_end_the_same_in_every_order() {
             }
             let mut refused = p.refused().to_vec();
             refused.sort();
-            ends.push((p.snapshot(), refused, p.conflicts(), p.waiting()));
+            // Logs with hostile entries skip the mirror's checks, so the real ends are compared
+            // here.
+            let reg = crate::prototype::mirror::reg();
+            let real: Vec<_> = p
+                .log()
+                .branches()
+                .iter()
+                .map(|b| {
+                    let view = p
+                        .real
+                        .0
+                        .create_view_at(&reg, crate::prototype::mirror::branch(b), u64::MAX)
+                        .unwrap();
+                    crate::prototype::mirror::shown_by_real(&view)
+                })
+                .collect();
+            let mut real_refused = p.real.0.refused().to_vec();
+            real_refused.sort();
+            ends.push((
+                (p.snapshot(), refused, p.conflicts(), p.waiting()),
+                (real, real_refused, p.real.0.waiting().count()),
+            ));
         }
         assert!(ends.iter().all(|e| *e == ends[0]), "seed {seed}");
     }

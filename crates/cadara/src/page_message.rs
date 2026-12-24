@@ -2,7 +2,7 @@
 //! button.
 
 use crate::home::{ActiveTab, HomeView};
-use crate::project_io::ErrorOn;
+use crate::project_io::{ErrorOn, Unsaved};
 use crate::App;
 use workspace_kit::ui::library;
 
@@ -31,11 +31,11 @@ impl App {
         if self.file_error.is_none() && !self.kept_messages.is_empty() {
             self.end_message();
         }
-        let shown = match self.file_error {
+        let shown = match &self.file_error {
             Some((_, _, ErrorOn::Shell | ErrorOn::Notice)) => true,
-            Some((_, _, ErrorOn::Tab(data))) => {
+            Some((_, _, ErrorOn::Tab(on))) => {
                 self.active_tab == ActiveTab::Document
-                    && self.tab().is_some_and(|tab| tab.data == data)
+                    && self.tab().is_some_and(|tab| tab.shown() == *on)
             }
             _ => return,
         };
@@ -58,7 +58,7 @@ impl App {
     /// another project's next try would report again, and the notice of something that went well.
     pub(crate) fn end_messages_of_deleted_project(&mut self) {
         if !self.save_waits() {
-            self.end_messages_on(ErrorOn::Saving);
+            self.end_messages_on(&ErrorOn::Saving);
         }
         if self.message_page.is_some()
             && matches!(
@@ -71,9 +71,9 @@ impl App {
     }
 
     /// Ends the message shown and those behind it that show where `on` says.
-    pub(crate) fn end_messages_on(&mut self, on: ErrorOn) {
-        self.kept_messages.retain(|(_, _, kept_on)| *kept_on != on);
-        if matches!(self.file_error, Some((_, _, shown_on)) if shown_on == on) {
+    pub(crate) fn end_messages_on(&mut self, on: &ErrorOn) {
+        self.kept_messages.retain(|(_, _, kept_on)| kept_on != on);
+        if matches!(&self.file_error, Some((_, _, shown_on)) if shown_on == on) {
             self.end_message();
         }
     }
@@ -81,19 +81,17 @@ impl App {
     /// Whether a project's last write failed, or is held back since another window replaced its
     /// log and joining it failed.
     pub(crate) fn save_waits(&self) -> bool {
-        self.autosave
-            .iter()
-            .chain(self.open_projects.iter().map(|open| &open.autosave))
+        self.autosaves()
             .any(|autosave| autosave.held() || autosave.failed())
     }
 
     /// Takes down the message shown for `message`, `false` when that one was dismissed and stands
     /// behind it.
-    pub(crate) fn make_way_for(&mut self, message: &str, on: ErrorOn) -> bool {
+    pub(crate) fn make_way_for(&mut self, message: &str, on: &ErrorOn) -> bool {
         let dismissed = self
             .kept_messages
             .iter()
-            .any(|(kept, dismissed, kept_on)| *dismissed && kept == message && *kept_on == on);
+            .any(|(kept, dismissed, kept_on)| *dismissed && kept == message && kept_on == on);
         if !dismissed {
             self.keep_replaced_message(on);
             self.message_page = None;
@@ -102,19 +100,24 @@ impl App {
     }
 
     /// Puts the message shown behind the next one, shown where `on` says: one that is told only
-    /// once, to show again, and a dismissed failed save, which its next try would report again.
-    fn keep_replaced_message(&mut self, on: ErrorOn) {
-        self.kept_messages.retain(|(_, _, kept_on)| *kept_on != on);
+    /// once, to show again, and a dismissed failed or slow save, which its next try would report again.
+    fn keep_replaced_message(&mut self, on: &ErrorOn) {
+        self.kept_messages.retain(|(_, _, kept_on)| kept_on != on);
         self.kept_messages
             .extend(
                 self.file_error
                     .take()
                     .filter(|(_, dismissed, shown_on)| match shown_on {
                         ErrorOn::Copy | ErrorOn::Reset => !dismissed,
-                        ErrorOn::Saving => *dismissed && on != ErrorOn::Saving,
+                        ErrorOn::Saving | ErrorOn::SlowSave => *dismissed && on != shown_on,
                         _ => false,
                     }),
             );
+    }
+
+    /// Forgets that the message of a failed save was dismissed behind a later one.
+    pub(crate) fn show_failed_save_again(&mut self) {
+        (self.kept_messages).retain(|(_, _, kept_on)| *kept_on != ErrorOn::Saving);
     }
 
     /// Dismisses the message shown and shows the last one behind it.
@@ -125,7 +128,7 @@ impl App {
         let behind = self.kept_messages.iter().rposition(|(_, gone, _)| !gone);
         if let Some(behind) = behind {
             let next = self.kept_messages.remove(behind);
-            self.keep_replaced_message(next.2);
+            self.keep_replaced_message(&next.2);
             self.file_error = Some(next);
         }
         self.tell_user_reset();
@@ -151,7 +154,10 @@ impl App {
         if !self.unsaved_projects().iter().any(|path| path == gone) {
             return message;
         }
-        format!("{message} Your unsaved changes stay open here, and closing CADara keeps them as a new project named \u{201c}{name}\u{201d} with the date and time.")
+        if self.close_refused == Some(Unsaved::Changes) {
+            return format!("{message}{}", self.closing_keeps());
+        }
+        format!("{message} Your unsaved changes stay open here, and closing CADara tries to keep them as a new project named \u{201c}{name}\u{201d} with the date and time.")
     }
 
     /// An open project whose folder is gone while the projects folder is still there, one with
@@ -162,9 +168,7 @@ impl App {
             return None;
         }
         let unsaved = self.unsaved_projects();
-        self.autosave
-            .iter()
-            .chain(self.open_projects.iter().map(|open| &open.autosave))
+        self.autosaves()
             .map(storage::files::Autosave::path)
             .filter(|path| !store.exists(path))
             .max_by_key(|path| unsaved.iter().any(|unsaved| unsaved == path))

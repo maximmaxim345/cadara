@@ -219,7 +219,7 @@ fn a_project_deleted_elsewhere_says_so_and_where_the_changes_go() {
     shell.msg("save");
     let banner = shell.file_banner().expect("it still shows").to_owned();
     assert!(
-        banner.ends_with("closing CADara keeps them as a new project named \u{201c}New project\u{201d} with the date and time."),
+        banner.ends_with("closing CADara tries to keep them as a new project named \u{201c}New project\u{201d} with the date and time."),
         "{banner}"
     );
     assert!(!banner.contains("os error"), "{banner}");
