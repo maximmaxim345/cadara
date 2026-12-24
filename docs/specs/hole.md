@@ -87,22 +87,23 @@ frames (sketch.md).
    the Depth row that picks one face or datum plane and ends picking,
    and greys the Tip row, and leaving To face picks into the field the
    dialog opens with. Each hole then runs from its center along the
-   drilling direction to where its axis meets that flat face's or datum's
-   plane and ends flat there, so a hole drills to the floor of a pocket or
-   through to a face behind a gap. A curved face ends the hole on the face
-   itself, like Extrude's To face (`sketch.md` section 7), and the bottom
-   takes the face's shape, so a hole into a tunnel opens into it and one
-   across a shaft leaves no material on the far side. Where the border of
-   the face runs through the hole and the next face joins it smoothly
-   there, as at the edge of a fillet or on an imported wall made of two
-   halves, the hole ends on both. A hole that still meets the face only in
-   part fails. A hole that has gone through no material when it first meets
+   drilling direction to where its axis meets that flat face's or datum's plane
+   and ends flat there, so a hole drills to the floor of a pocket or through to
+   a face behind a gap. An End face an earlier step split into pieces still
+   gives its plane (`naming.md` section 13). A curved
+   face ends the hole on the face itself, like Extrude's To face (`sketch.md`
+   section 7), and the bottom takes the face's shape, so a hole into a tunnel
+   opens into it and one across a shaft leaves no material on the far side.
+   Where the border of the face runs through the hole and the next face joins
+   it smoothly there, as at the edge of a fillet or on an imported wall made
+   of two halves, the hole ends on both. A hole that still meets the face only
+   in part fails. A hole that has gone through no material when it first meets
    the curved face, as one drilled from beside or on top of a round shaft
-   does, goes on to where it meets the face again, and one that meets it
-   only once ends there and removes nothing, with a warning. Pressing To
-   face before a face is picked keeps the old extent until the pick, and
-   Finish waits for it ("Pick the face or plane to drill to."), like
-   Extrude's To face. All goes through
+   does, goes on to where it meets the face again, and one that meets it only
+   once ends there and removes nothing, with a warning. Pressing To face
+   before a face is picked keeps the old extent until the pick, and Finish
+   waits for it ("Pick the face or plane to drill to."), like Extrude's To
+   face. All goes through
    every body in the drilling direction and greys the Tip row, Depth
    reading "Through all" and Tip angle "No tip", so the rows below keep
    their place.

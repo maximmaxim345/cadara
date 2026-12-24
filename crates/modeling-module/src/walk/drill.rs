@@ -300,13 +300,14 @@ impl WalkState<'_> {
             }
             ExtrudeExtent::UpToFace(reference) => {
                 let face = self
-                    .names
-                    .resolve_single(reference)
-                    .and_then(Shape::as_face)
-                    .ok_or(HoleError::MissingEndFace)?;
-                let Some(plane) = face.surface().as_plane() else {
+                    .end_face(reference)
+                    .map_err(|_| HoleError::MissingEndFace)?;
+                let Some((on, normal)) = face.plane() else {
+                    if face.is_in_pieces() {
+                        return Err(HoleError::MissingEndFace);
+                    }
                     let reach = self.body_reach(frame).ok_or(HoleError::Kernel)?;
-                    let end = Shape::from_face(&face);
+                    let end = face.shape();
                     return (0..)
                         .zip(centers)
                         .map(|(index, center)| {
@@ -316,9 +317,8 @@ impl WalkState<'_> {
                         })
                         .collect();
                 };
-                let (x, y, z) = plane.axis().get_components();
                 let errors = (HoleError::EndFaceBehind, HoleError::EndFaceParallel);
-                (point3(&plane.location()), Vector3::new(x, y, z), errors)
+                (on, normal, errors)
             }
             ExtrudeExtent::UpToDatum(id) => {
                 let datum = self
