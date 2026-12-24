@@ -1053,8 +1053,9 @@ of its steps as the last thing, so the view, picking, sections and meshes
 show the parts apart without knowing about it, and keeps the real places in
 `BuiltAssembly::together`. An occurrence's placement is only where a part
 shows: what stores or exports a place reads `BuiltAssembly::placement`
-(Ground in `src/assembly.rs`, `workspace-kit/src/export.rs`) or a build
-that ignores the session (`ModelCache::built`). Tools that place parts or
+(Ground in `src/assembly.rs`, `workspace-kit/src/export.rs`, Measure in
+`workspace-kit/src/analysis/measure.rs`) or a build that ignores the
+session (`ModelCache::built`). Tools that place parts or
 compare places call `AssemblyWorkspace::put_together`
 (`crates/assembly-workspace/src/explode.rs`) first. `src/tool/explode.rs`
 holds the Explode dialog without UI: the step edits, the way a part leaves

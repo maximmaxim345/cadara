@@ -53,6 +53,9 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - The view draws the shortest distance only.
 - Parts selected in an Assembly count as picks, and two of them measure
   their minimum distance.
+- Picks on a placed part go along when the part moves, by a joint, a drag
+  or an exploded view. While an exploded view shows two picks apart from
+  each other nothing is measured between them (`assembly.md` section 12).
 - A pick after two starts a new measurement, like Fusion.
 - Esc drops Measure's picks, the next Esc closes it.
 

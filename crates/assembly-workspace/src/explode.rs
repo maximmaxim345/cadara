@@ -535,8 +535,8 @@ impl AssemblyWorkspace {
     }
 
     /// Shows the parts of the open step as picked in the view, with the arrows that move them,
-    /// puts the assembly together once the exploded view it shows is gone, and closes Measure
-    /// and Interference while it shows apart.
+    /// puts the assembly together once the exploded view it shows is gone, and closes
+    /// Interference while it shows apart.
     pub(crate) fn sync_explode(&mut self, cx: &mut Cx<'_>) {
         if Self::close_deleted_explosion(cx) {
             cx.request(workspace::Request::Notice(
@@ -546,8 +546,7 @@ impl AssemblyWorkspace {
         }
         let read = cx.read();
         if Self::session(&read).exploded.is_some() {
-            // Both compare where the parts really stand.
-            self.analysis.close_measure(cx.viewport);
+            // It compares where the parts really stand.
             self.analysis.close_interference(cx.viewport);
         }
         let tool = Self::tool(&read);

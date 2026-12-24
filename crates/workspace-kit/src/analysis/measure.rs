@@ -11,15 +11,16 @@ use crate::analysis::{Analysis, AnalysisMessage};
 use job::Job;
 use model_io::measure::{Answer, BodyProperties, Measurement, Quantity, Question, Target};
 use model_mesh::mesh_cache::SharedModel;
+use model_mesh::snap::SnapPoint;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{AngleUnit, Units};
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::topo::name::{SubshapeKind, TopoName};
+use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName, NOISE};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, SelectedPick, SnapPick,
 };
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Vector3};
 use occara::shape::Shape;
 use std::collections::BTreeSet;
 
@@ -95,6 +96,11 @@ pub struct MeasureTool {
     body: Option<BodyJob>,
     /// The densities of the body measured alone.
     densities: Option<Densities>,
+    /// From where the picks show back to where their parts stand in the assembly.
+    back: Vector3<f64>,
+    /// The two picks lie on parts an exploded view shows apart from each other, so nothing
+    /// between them is measured.
+    apart: bool,
 }
 
 impl MeasureTool {
@@ -130,6 +136,11 @@ impl MeasureTool {
             .measurement()
             .map_or_default(|measurement| measurement.quantities.clone());
         quantities.extend(self.properties().map_or_default(|p| p.quantities()));
+        for quantity in &mut quantities {
+            if let Quantity::Position(at) | Quantity::CenterOfMass(at) = quantity {
+                *at = (Vector3::from(*at) + self.back).into();
+            }
+        }
         quantities
     }
 
@@ -141,6 +152,88 @@ impl MeasureTool {
                 .mass(densities)
                 .map(|(grams, _)| Ok(crate::materials::mass_text(grams))),
             Err(why) => (!why.is_empty()).then_some(Err(why)),
+        }
+    }
+
+    /// Puts the picks where the parts they lie on went from the model last measured to `model`,
+    /// and returns the old and new pick of each that moved.
+    fn follow(&mut self, model: &BuiltModel) -> Vec<(Pick, Pick)> {
+        let Some(before) = &self.measured else {
+            return Vec::new();
+        };
+        let mut moved = Vec::new();
+        for pick in &mut self.picks {
+            if let Some(new) = pick.moved(&before.0, model) {
+                moved.push((std::mem::replace(pick, new.clone()), new));
+            }
+        }
+        moved
+    }
+}
+
+/// Where `built` shows the placed part `part`.
+fn placement(built: &BuiltModel, part: uuid::Uuid) -> Option<Isometry3<f64>> {
+    let mut placed = built.occurrences.iter();
+    Some(placed.find(|o| o.id == part)?.placement)
+}
+
+/// The placed part `pick` lies on.
+fn part_of(pick: &SelectedPick) -> Option<uuid::Uuid> {
+    (pick.name.tag == NameTag::Inserted).then_some(pick.name.step)
+}
+
+/// `pick` on `model` once its part moved by `by`, `None` when nothing lies there.
+fn moved_entity(
+    pick: &SelectedPick,
+    by: &Isometry3<f64>,
+    model: &BuiltModel,
+) -> Option<SelectedPick> {
+    let expected = pick.fingerprint.transformed(by);
+    let live = model.names.resolve(&pick.name).iter();
+    let fingerprint = live
+        .map(|live| live.fingerprint)
+        .min_by(|a, b| a.distance(&expected).total_cmp(&b.distance(&expected)))
+        .filter(|found| found.distance(&expected) < NOISE)?;
+    Some(SelectedPick {
+        fingerprint,
+        ..pick.clone()
+    })
+}
+
+impl Pick {
+    /// The placed part the pick lies on or is.
+    fn part(&self) -> Option<uuid::Uuid> {
+        match self {
+            Self::Entity(entity) => part_of(entity),
+            Self::Point(snap) => part_of(&snap.pick),
+            Self::Part(part) => Some(*part),
+            Self::Body(_) | Self::Datum(_) => None,
+        }
+    }
+
+    /// The pick in `after` when its part shows elsewhere there than in `before`.
+    fn moved(&self, before: &BuiltModel, after: &BuiltModel) -> Option<Self> {
+        let part = self.part()?;
+        let (from, to) = (placement(before, part)?, placement(after, part)?);
+        if from == to {
+            return None;
+        }
+        let by = to * from.inverse();
+        match self {
+            Self::Entity(entity) => Some(Self::Entity(Box::new(moved_entity(entity, &by, after)?))),
+            Self::Point(snap) => {
+                let at = by * nalgebra::Point3::from(snap.point.at.as_dvec3().to_array());
+                let on = snap.on.as_ref();
+                Some(Self::Point(Box::new(SnapPick {
+                    pick: moved_entity(&snap.pick, &by, after)?,
+                    point: SnapPoint {
+                        at: glam::DVec3::new(at.x, at.y, at.z).as_vec3(),
+                        ..snap.point
+                    },
+                    on: on.and_then(|on| moved_entity(on, &by, after)),
+                })))
+            }
+            Self::Part(_) | Self::Body(_) | Self::Datum(_) => None,
         }
     }
 }
@@ -196,12 +289,57 @@ impl Analysis {
         true
     }
 
+    /// Keeps the picks on parts that moved since they were last measured, in the view too.
+    fn follow_moved_parts(&mut self, viewport: &viewport::Viewport) {
+        let Some(tool) = &mut self.measure else {
+            return;
+        };
+        let state = viewport.state.plugin_state::<ModelingViewportState>();
+        let Some(model) = state.and_then(|s| s.view.model.clone()) else {
+            return;
+        };
+        if tool.measured.as_ref() == Some(&model) {
+            return;
+        }
+        let moved = tool.follow(&model.0);
+        if moved.is_empty() {
+            return;
+        }
+        viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                for (old, new) in moved {
+                    match (old, new) {
+                        (Pick::Entity(old), Pick::Entity(new)) => {
+                            if s.view.selected.remove(&*old) {
+                                s.view.selected.insert(*new);
+                            }
+                        }
+                        (Pick::Point(old), Pick::Point(new)) => {
+                            let mut snaps = s.view.picked_snaps.iter_mut();
+                            if let Some(snap) = snaps.find(|snap| **snap == *old) {
+                                *snap = *new;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            });
+    }
+
     /// Follows the viewport picks, keeping the two newest, and measures them when they change.
+    ///
+    /// `stands` tells where a placed part stands when an exploded view shows it elsewhere.
     #[expect(
         clippy::too_many_lines,
         reason = "keeps the two newest picks of every kind Measure takes in one place"
     )]
-    pub fn sync_measure(&mut self, viewport: &viewport::Viewport) {
+    pub fn sync_measure(
+        &mut self,
+        viewport: &viewport::Viewport,
+        stands: impl Fn(uuid::Uuid) -> Option<Isometry3<f64>>,
+    ) {
+        self.follow_moved_parts(viewport);
         let Some(tool) = &self.measure else {
             return;
         };
@@ -285,7 +423,17 @@ impl Analysis {
         if unchanged {
             return;
         }
-        let targets = (!targets.is_empty()).then(|| Job::ask(Question::Targets(targets)));
+        let back = |pick: &Pick| {
+            let part = pick.part()?;
+            let shown = placement(&model.as_ref()?.0, part)?;
+            Some(stands(part)?.translation.vector - shown.translation.vector)
+        };
+        let backs: Vec<Vector3<f64>> = picks
+            .iter()
+            .map(|pick| back(pick).unwrap_or_default())
+            .collect();
+        let apart = matches!(backs.as_slice(), [a, b] if (a - b).norm() > NOISE);
+        let targets = (!apart && !targets.is_empty()).then(|| Job::ask(Question::Targets(targets)));
         let faces = model
             .as_ref()
             .map_or_default(|model| picked_body_faces(&model.0, &picks));
@@ -305,6 +453,8 @@ impl Analysis {
             measured: model,
             body,
             densities: None,
+            back: backs.first().copied().unwrap_or_default(),
+            apart,
         });
     }
 
@@ -359,10 +509,11 @@ impl Analysis {
         let computing =
             tool.measures() || (tool.body.as_ref()).is_some_and(|body| body.properties().is_none());
         Some(format!(
-            "debug dump measure: picks={} quantities={:?} mass={:?} computing={computing}",
+            "debug dump measure: picks={} quantities={:?} mass={:?} computing={computing} apart={}",
             tool.picks.len(),
             tool.quantities(),
             tool.mass(),
+            tool.apart,
         ))
     }
 }
@@ -430,6 +581,14 @@ impl Analysis {
                 })
                 .collect();
             body = body.push(result_row("Selection", names.join(", ")));
+        }
+        if tool.apart {
+            body = body
+                .push(text("These parts are apart.").size(icara::theme::TEXT_SMALL))
+                .push(icara::pill_button(
+                    "Put together",
+                    Some(AnalysisMessage::PutTogether),
+                ));
         }
         let length = |v: f64| crate::ui::numbers::value_text(units, Unit::Millimeter, v);
         let suffix = units.length.suffix();

@@ -721,7 +721,6 @@ fn tools_that_place_parts_show_them_together_and_say_so_once() {
         ("joint", PLACED),
         ("editjoint:0", PLACED),
         ("partinplace:1", PLACED),
-        ("measure", "Shown together again to measure."),
         ("interference", "Shown together again to find overlaps."),
         ("animate:0", "Shown together again to play the joints."),
     ] {
@@ -737,7 +736,13 @@ fn tools_that_place_parts_show_them_together_and_say_so_once() {
             });
         }
     }
-    for tool in ["parthide:0", "partrename:0", "section", "partparams:0"] {
+    for tool in [
+        "parthide:0",
+        "partrename:0",
+        "section",
+        "measure",
+        "partparams:0",
+    ] {
         let mut assembly = apart();
         assembly.msg(tool);
         assert!(session(&assembly).exploded.is_some(), "{tool} stays apart");
@@ -746,23 +751,156 @@ fn tools_that_place_parts_show_them_together_and_say_so_once() {
 }
 
 #[test]
-fn showing_the_parts_apart_closes_measure_and_interference() {
+fn showing_the_parts_apart_closes_interference() {
     let open = |assembly: &WorkspaceHarness| {
-        let interference = assembly
-            .dump()
-            .iter()
-            .any(|line| line.contains("dump interference:"));
-        interference || assembly.view_state().inbox.pick_mode == PickMode::Measure
+        let mut lines = assembly.dump().into_iter();
+        lines.any(|line| line.contains("dump interference:"))
     };
-    for tool in ["measure", "interference"] {
-        let mut assembly = apart();
-        assembly.msg("puttogether");
-        assembly.msg(tool);
-        assert!(open(&assembly), "{tool}");
-        assembly.msg("explosioneye:0");
-        assert!(session(&assembly).exploded.is_some(), "{tool}");
-        assert!(!open(&assembly), "{tool} would read the parts apart");
+    let mut assembly = apart();
+    assembly.msg("puttogether");
+    assembly.msg("interference");
+    assert!(open(&assembly));
+    assembly.msg("explosioneye:0");
+    assert!(session(&assembly).exploded.is_some());
+    assert!(!open(&assembly), "it would read the parts apart");
+}
+
+/// What Measure lists: how many picks, whether they stand apart, the names of the quantities
+/// and their numbers.
+fn measured(assembly: &WorkspaceHarness) -> (usize, bool, Vec<String>, Vec<f64>) {
+    let line = loop {
+        let mut lines = assembly.dump().into_iter();
+        let line = lines
+            .find(|line| line.starts_with("debug dump measure:"))
+            .expect("Measure is open");
+        if line.contains("computing=false") {
+            break line;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let between = |from: &str, to: &str| {
+        let rest = line.split_once(from).expect("the line has the field").1;
+        rest.split_once(to).map_or(rest, |(field, _)| field)
+    };
+    let quantities = between("quantities=", " computing");
+    let words: Vec<&str> = quantities
+        .split(|c: char| !(c.is_alphanumeric() || ".-".contains(c)))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let (numbers, names): (Vec<&str>, Vec<&str>) = words
+        .into_iter()
+        .partition(|word| word.parse::<f64>().is_ok());
+    (
+        between("picks=", " ").parse().expect("a count"),
+        between("apart=", " ") == "true",
+        names.into_iter().map(str::to_owned).collect(),
+        numbers
+            .iter()
+            .map(|n| n.parse().expect("a number"))
+            .collect(),
+    )
+}
+
+fn assert_measures(assembly: &WorkspaceHarness, expected: &(usize, bool, Vec<String>, Vec<f64>)) {
+    let now = measured(assembly);
+    assert_eq!(
+        (now.0, now.1, &now.2),
+        (expected.0, expected.1, &expected.2)
+    );
+    assert_eq!(now.3.len(), expected.3.len());
+    for (now, expected) in now.3.iter().zip(&expected.3) {
+        assert!((now - expected).abs() < 1e-3, "{now} is not {expected}");
     }
+}
+
+#[test]
+fn a_part_measures_the_same_apart_and_together_and_reads_where_it_stands() {
+    let mut assembly = apart();
+    assembly.msg("puttogether");
+    assembly.msg("part:2");
+    assembly.msg("measure");
+    let together = measured(&assembly);
+    assert_eq!(together.0, 1);
+    assert!(
+        together.2.contains(&"CenterOfMass".to_string()),
+        "{together:?}"
+    );
+    assembly.msg("explosioneye:0");
+    assert_measures(&assembly, &together);
+    assembly.msg("slide:300");
+    assert_measures(&assembly, &together);
+    assembly.msg("puttogether");
+    assert_measures(&assembly, &together);
+}
+
+#[test]
+fn picks_on_a_part_shown_apart_stay_when_it_goes_together() {
+    let mut assembly = apart();
+    assembly.msg("measure");
+    assert!(session(&assembly).exploded.is_some());
+    let (low, high) = {
+        let state = assembly.view_state();
+        let model = &state
+            .view
+            .model
+            .as_ref()
+            .expect("the view shows the plates")
+            .0;
+        let (shape, _) = model.occurrences[2].placed().expect("the plate builds");
+        shape.bounding_box().expect("the plate has a size")
+    };
+    let corner = [high[0], low[1], high[2]];
+    assembly.click_world(corner);
+    let point = measured(&assembly);
+    assert_eq!(
+        (point.0, point.1, point.2),
+        (1, false, vec!["Position".into()])
+    );
+    let stands = [corner[0], corner[1], corner[2] - 40.0];
+    assert_eq!(point.3.len(), 3);
+    // The box around a meshed plate is up to a hundredth larger than the plate.
+    for (at, stands) in point.3.iter().zip(stands) {
+        assert!((at - stands).abs() < 1e-2, "{at} is not {stands}");
+    }
+
+    assembly.wait(1000);
+    assembly.click_world([low[0] + 10.0, high[1] - 10.0, high[2]]);
+    let pair = measured(&assembly);
+    assert_eq!((pair.0, pair.1), (2, false), "both lie on one part");
+    assert_eq!(pair.2[0], "Distance");
+    assembly.msg("puttogether");
+    assert_measures(&assembly, &pair);
+    assembly.msg("explosioneye:0");
+    assert_measures(&assembly, &pair);
+}
+
+#[test]
+fn parts_shown_apart_from_each_other_measure_nothing_until_they_are_together() {
+    let mut assembly = apart();
+    assembly.msg("measure");
+    assembly.msg("part:1");
+    assembly.msg("part:2");
+    assert_eq!(measured(&assembly), (2, true, Vec::new(), Vec::new()));
+    assert!(assembly.ui_text("These parts are apart.").is_some());
+    assembly.msg("puttogether");
+    let together = measured(&assembly);
+    assert_eq!((together.0, together.1), (2, false), "both picks stay");
+    assert_eq!(together.2[0], "Distance");
+    assert!(assembly.ui_text("These parts are apart.").is_none());
+    assembly.msg("measure");
+
+    assembly.msg("escape");
+    assembly.msg("explode");
+    assembly.msg("part:1");
+    assembly.msg("part:2");
+    assembly.msg("along:z");
+    assembly.msg("value:distance=30");
+    assembly.msg("accept");
+    assembly.msg("measure");
+    assembly.msg("part:1");
+    assembly.msg("part:2");
+    assert_eq!(amount(&assembly), Some(Extent::FULL));
+    assert_measures(&assembly, &together);
 }
 
 #[test]
@@ -993,7 +1131,7 @@ fn a_named_view_recalls_its_exploded_view_in_history() {
 }
 
 #[test]
-fn a_recall_leaves_an_open_dialog_together_and_closes_measure() {
+fn a_recall_leaves_an_open_dialog_together() {
     let mut assembly = apart();
     assembly.msg("saveview");
     assembly.msg("move:2");
@@ -1002,11 +1140,8 @@ fn a_recall_leaves_an_open_dialog_together_and_closes_measure() {
     assert!(session(&assembly).draft.is_some(), "the dialog stays open");
     assert_eq!(session(&assembly).exploded, None, "it places parts");
     assembly.msg("cancel");
-
-    assembly.msg("measure");
     assembly.msg("recallview:View 1");
     assert_eq!(amount(&assembly), Some(Extent::FULL));
-    assert_ne!(assembly.view_state().inbox.pick_mode, PickMode::Measure);
 }
 
 /// The shell showing the Assembly of the pair of plates in a window of 1440 by 900.

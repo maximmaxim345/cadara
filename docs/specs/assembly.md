@@ -999,13 +999,16 @@ What the other tools do while the parts show apart:
 - Select, Hide, Show, Rename, Parameters, Open, Delete, Undo and Redo work,
   and the parts stay apart.
 - Ground grounds the part at its real place.
-- Insert, New part, Move, Joint, Edit in place, Measure, Interference and
-  playing joints show the parts together first and say so once: "Shown
-  together again to place parts." (to measure, to find overlaps, to play the
-  joints).
-- Opening an eye closes Measure and Interference, which compare where the
-  parts really stand. Interference checks only once the view draws them
-  together again.
+- Insert, New part, Move, Joint, Edit in place, Interference and playing
+  joints show the parts together first and say so once: "Shown together
+  again to place parts." (to find overlaps, to play the joints).
+- Opening an eye closes Interference, which compares where the parts really
+  stand and checks only once the view draws them together again.
+- Measure works inside one part, and between parts the exploded view moves
+  together. Position and Center of mass read where the part stands. Picks on
+  parts shown apart from each other show no numbers but "These parts are
+  apart." with `Put together`, which keeps the picks and measures them where
+  they stand (`section-measure.md`).
 - A drag on a part moves the camera, not the part, and a selected part shows
   no handles.
 - Section cuts what shows, where it shows. A new one starts in the middle
@@ -1027,8 +1030,7 @@ When parts change:
   again as the dialog has it.
 - A placed assembly moves as one piece, its own exploded views don't show.
 
-Not built: Measure while apart, suggested
-steps, exploded views on drawings.
+Not built: suggested steps, exploded views on drawings.
 
 ## 13. Patterns of placed parts
 

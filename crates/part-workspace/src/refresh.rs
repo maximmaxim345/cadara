@@ -256,7 +256,7 @@ impl PartWorkspace {
         self.sync_dialog_frame(cx);
         self.request_typed_fit(&cx.read());
         Self::drop_hidden_measured(&cx.read());
-        self.analysis.sync_measure(cx.viewport);
+        self.analysis.sync_measure(cx.viewport, |_| None);
         self.sync_densities(&cx.read());
         self.sync_single_pick(&cx.read());
         self.sync_step_highlight(&cx.read());
