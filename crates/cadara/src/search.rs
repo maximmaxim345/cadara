@@ -8,8 +8,11 @@ use workspace_kit::ui::library::{self, ProjectCard};
 
 /// Id of the header search field.
 pub const SEARCH_ID: &str = "home-search";
-/// Width of the header search field and its results.
-pub const SEARCH_WIDTH: f32 = 340.0;
+/// Width of the header search field where the window has room for it, and of its results.
+const SEARCH_WIDTH: f32 = 340.0;
+/// The narrowest the header search field gets for the names beside it, room for its scope chip
+/// and a word.
+const LEAST_SEARCH: f32 = 200.0;
 /// Results shown per group.
 const PER_GROUP: usize = 5;
 
@@ -36,6 +39,10 @@ pub enum SearchMessage {
 
 /// One search result.
 struct Hit {
+    /// The project holding it.
+    path: std::path::PathBuf,
+    /// Only the description or a tag matches, so it lists after the names that do.
+    described: bool,
     name: String,
     location: String,
     document: Option<project::DocumentId>,
@@ -73,6 +80,9 @@ impl App {
                 let mut card = p.clone();
                 if let Some((project, view)) = self.project_of(&p.path) {
                     (card.documents, card.folders) = library::summarize(project, view);
+                    let info = project_info::info(view, project_info::info_id(project));
+                    card.tags = info.shown_tags();
+                    card.description = info.description;
                 }
                 card
             })
@@ -91,8 +101,14 @@ impl App {
                     .collect::<Vec<_>>()
                     .join(" / ")
             };
-            if card.name.to_lowercase().contains(&needle) {
+            let named = card.name.to_lowercase().contains(&needle);
+            if named
+                || (card.tags.iter().chain([&card.description]))
+                    .any(|text| text.to_lowercase().contains(&needle))
+            {
                 projects.push(Hit {
+                    path: card.path.clone(),
+                    described: !named,
                     name: card.name.clone(),
                     location: card.collection.clone(),
                     document: card.last_edited().map(|d| d.id),
@@ -103,6 +119,8 @@ impl App {
             for folder in &card.folders {
                 if folder.get_name().to_lowercase().contains(&needle) {
                     folders.push(Hit {
+                        path: card.path.clone(),
+                        described: false,
                         name: folder.get_name().into_owned(),
                         location: within(&folder.parent()),
                         document: None,
@@ -117,6 +135,8 @@ impl App {
             for document in &card.documents {
                 if document.name.to_lowercase().contains(&needle) {
                     documents.push(Hit {
+                        path: card.path.clone(),
+                        described: false,
                         name: document.name.clone(),
                         location: within(&document.folder),
                         document: Some(document.id),
@@ -128,6 +148,8 @@ impl App {
                     let name = format!("{} in {}", part.name, document.name);
                     if name.to_lowercase().contains(&needle) {
                         documents.push(Hit {
+                            path: card.path.clone(),
+                            described: false,
                             name,
                             location: within(&document.folder),
                             document: Some(document.id),
@@ -139,7 +161,10 @@ impl App {
             }
         }
         for hits in [&mut projects, &mut folders, &mut documents] {
-            hits.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.name, &b.name));
+            hits.sort_by(|a, b| {
+                (a.described.cmp(&b.described))
+                    .then_with(|| workspace_kit::ui::library::name_order(&a.name, &b.name))
+            });
             hits.truncate(PER_GROUP);
         }
         [
@@ -155,9 +180,13 @@ impl App {
             .into_iter()
             .flat_map(|(_, hits)| hits)
             .collect();
-        let parts: Vec<_> = hits.iter().filter_map(|hit| hit.part).collect();
-        self.load_thumbnails(hits.into_iter().filter_map(|hit| hit.document));
-        self.load_data_thumbnails(parts);
+        for hit in hits {
+            match (hit.part, hit.document) {
+                (Some(part), _) => self.load_data_thumbnail(&hit.path, part),
+                (None, Some(document)) => self.load_thumbnail(&hit.path, document),
+                (None, None) => {}
+            }
+        }
     }
 
     pub(crate) fn update_search(&mut self, message: SearchMessage) -> iced::Task<Message> {
@@ -190,7 +219,10 @@ impl App {
                     return self.update_search(SearchMessage::Open(Box::new(hit.open)));
                 }
             }
-            SearchMessage::Focus => return icara::system_keyboard::focus(SEARCH_ID),
+            SearchMessage::Focus => {
+                self.submit_typed_text();
+                return icara::system_keyboard::focus(SEARCH_ID);
+            }
             SearchMessage::Open(open) => {
                 self.home.search = HeaderSearch::default();
                 return self.update_home(*open);
@@ -222,21 +254,26 @@ impl App {
         self.home.search.highlight = 0;
     }
 
-    /// The header search field with its scope chip.
-    pub(crate) fn search_field(&self, width: iced::Length) -> iced::Element<'_, Message> {
+    /// The header search field with its scope chip, filling its place.
+    pub(crate) fn search_field(&self) -> icara::SearchField<'_, Message> {
         let search = |m: SearchMessage| Message::Home(HomeMessage::Search(m));
-        iced::widget::container(
-            icara::search_field("Search", &self.home.search.text)
-                .id(SEARCH_ID)
-                .on_input(move |t| search(SearchMessage::Input(t)))
-                .on_submit(search(SearchMessage::Submit))
-                .scope(
-                    self.search_scope()
-                        .map(|name| (format!("in {name}"), search(SearchMessage::RemoveScope))),
-                ),
-        )
-        .width(width)
-        .into()
+        icara::search_field("Search", &self.home.search.text)
+            .id(SEARCH_ID)
+            .on_input(move |t| search(SearchMessage::Input(t)))
+            .on_submit(search(SearchMessage::Submit))
+            .scope(
+                self.search_scope()
+                    .map(|name| (format!("in {name}"), search(SearchMessage::RemoveScope))),
+            )
+    }
+
+    /// Width of the search field in the header, narrower where the names of the path beside it
+    /// need the room. It counts the names, not their letters, so the header stays as it is
+    /// between pages as deep as each other.
+    pub(crate) fn search_width(&self) -> f32 {
+        let names = self.breadcrumb().len() - 1;
+        let beside = crate::home::header_controls() + icara::breadcrumb_room(names);
+        (self.page().window.width - beside).clamp(LEAST_SEARCH, SEARCH_WIDTH)
     }
 
     /// The results dropdown under the header search, while typing.
@@ -259,18 +296,19 @@ impl App {
                             kept: false,
                             preview: match (hit.part, hit.document) {
                                 (Some(part), _) => icara::thumbnail(
-                                    self.thumbnails.handle(part).as_ref(),
+                                    self.thumbnails.handle(&hit.path, part).as_ref(),
                                     icara::Icon::Part,
                                     40.0,
                                     26.0,
                                 ),
-                                (None, Some(d)) => self.document_preview(d, 40.0, 26.0),
+                                (None, Some(d)) => self.document_preview(&hit.path, d, 40.0, 26.0),
                                 (None, None) => {
                                     icara::thumbnail(None, icara::Icon::Part, 40.0, 26.0)
                                 }
                             },
                             name: hit.name,
                             location: hit.location,
+                            key: None,
                             highlighted,
                             on_press: Some(Message::Home(HomeMessage::Search(
                                 SearchMessage::Open(Box::new(hit.open)),

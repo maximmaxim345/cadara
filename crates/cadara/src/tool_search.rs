@@ -51,10 +51,12 @@ impl App {
     pub(crate) fn update_tool_search(&mut self, message: ToolSearchMessage) -> iced::Task<Message> {
         match message {
             ToolSearchMessage::Open => {
-                let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
+                let busy = self
+                    .tab()
+                    .is_some_and(|tab| tab.doc_rename.is_some() || tab.workspace.asks());
                 let Some(on) = self
                     .searched_tab()
-                    .filter(|_| !renaming && !self.history_only())
+                    .filter(|_| !busy && !self.history_only())
                 else {
                     return iced::Task::none();
                 };
@@ -227,7 +229,13 @@ impl App {
             } else {
                 String::new()
             };
-            log::error!("debug dump tool search row: {mark} {}{greyed}", tool.label);
+            let key = tool
+                .key
+                .map_or_else(String::new, |key| format!(" key: {key}"));
+            log::error!(
+                "debug dump tool search row: {mark} {}{greyed}{key}",
+                tool.label
+            );
         }
     }
 
@@ -263,6 +271,7 @@ impl App {
                 name: tool.label,
                 kept: false,
                 location: tool.reason.unwrap_or(tool.group),
+                key: tool.key,
                 highlighted: row == search.highlight,
                 on_press: tool
                     .on_press

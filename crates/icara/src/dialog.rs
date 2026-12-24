@@ -3,13 +3,19 @@
 use crate::button::button;
 use crate::floating::{bottom_sheet_style, drawer_style};
 use crate::icon::{inline_icon, Icon};
-use crate::panel::{accept_bar, footed_panel, footer_button, hairline, heading, FOOTER_CORNER};
+use crate::panel::{
+    accept_bar, footed_panel_edge_to_edge, footer_button, hairline, heading, CONTENT_BOTTOM,
+    CONTENT_INSET, CONTENT_TOP, FOOTER_CORNER,
+};
 use crate::theme::{
     panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, TEXT_BODY, TEXT_SMALL,
     WARNING_INK,
 };
 use iced::widget::{column, container, mouse_area, row, scrollable, space, text};
 use iced::{Element, Length};
+
+/// The scrolling inputs of an open dialog or sheet.
+pub const DIALOG_INPUTS: iced::widget::Id = iced::widget::Id::new("dialog-inputs");
 
 /// How a bottom sheet shows its inputs.
 pub struct SheetHeight<Message> {
@@ -49,6 +55,8 @@ pub fn key_of(key: &impl std::hash::Hash) -> u64 {
 /// A dialog's title, inputs and footer, laid out by whoever places it.
 pub struct Dialog<'a, Message> {
     pub title: text::Fragment<'a>,
+    /// Inputs over the body, which stay in view in a sheet.
+    pinned: Option<Element<'a, Message>>,
     /// The status block and the inputs.
     pub body: Element<'a, Message>,
     /// Cancel and Accept, which stay in view in a sheet.
@@ -65,6 +73,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     pub fn new(title: impl text::IntoFragment<'a>, body: impl Into<Element<'a, Message>>) -> Self {
         Self {
             title: title.into_fragment(),
+            pinned: None,
             body: body.into(),
             footer: None,
             hint: None,
@@ -77,6 +86,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     #[must_use]
     pub fn hold(mut self, key: &impl std::hash::Hash) -> Self {
         self.hold = Some(key_of(key));
+        self
+    }
+
+    /// Shows `pinned` over the body, where a sheet keeps it in view while the body scrolls.
+    #[must_use]
+    pub fn pinned(mut self, pinned: impl Into<Element<'a, Message>>) -> Self {
+        self.pinned = Some(pinned.into());
         self
     }
 
@@ -118,6 +134,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     pub fn map<B: 'a>(self, f: impl Fn(Message) -> B + Clone + 'a) -> Dialog<'a, B> {
         Dialog {
             title: self.title,
+            pinned: self.pinned.map(|pinned| pinned.map(f.clone())),
             body: self.body.map(f.clone()),
             footer: self.footer.map(|footer| match footer {
                 Footer::Actions((secondary, on_secondary), (primary, on_primary)) => {
@@ -154,10 +171,9 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         Message: Clone,
     {
         let accepts = self.accepts();
-        let name = text(self.title).size(TEXT_BODY).font(iced::Font {
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::DEFAULT
-        });
+        let name = text(self.title)
+            .size(TEXT_BODY)
+            .font(crate::fonts::SANS_SEMIBOLD);
         let label = row![inline_icon(chip.icon, 18.0), name]
             .push(
                 chip.detail
@@ -182,8 +198,12 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             return (button, chip.note);
         }
         let body = container(
-            scrollable(container(self.body).padding([10, 12]).width(Length::Fill))
-                .width(Length::Fill),
+            scrollable(
+                container(under_pinned(self.pinned, self.body))
+                    .padding([10, 12])
+                    .width(Length::Fill),
+            )
+            .width(Length::Fill),
         )
         .padding(iced::Padding::new(POPOVER_INSET).bottom(0))
         .into();
@@ -211,7 +231,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         (button, Some(dialog_area(popover, accepts)))
     }
 
-    /// The dialog as a floating panel `width` wide.
+    /// The dialog as a floating panel `width` wide, its inputs scrolling in a short window.
     pub fn floating(self, width: f32) -> Element<'a, Message>
     where
         Message: Clone,
@@ -220,18 +240,33 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let hint = self
             .hint
             .map(|hint| container(hint).padding(iced::Padding::ZERO.top(8)));
-        let column = match self.hold {
-            Some(key) => column![
-                self.body,
-                crate::held_height::held_height(column![].push(hint), key)
-            ],
-            None => column![self.body].push(hint),
+        let hint = match self.hold {
+            Some(key) => crate::held_height::held_height(column![].push(hint), key),
+            None => column![].push(hint).into(),
         };
+        let inset = iced::Padding::ZERO.horizontal(CONTENT_INSET);
+        // The inputs give up height first, so the hint and the footer stay in a short window.
+        let content = crate::share_column(
+            vec![
+                scrollable(
+                    container(under_pinned(self.pinned, self.body))
+                        .padding(inset.top(CONTENT_TOP))
+                        .width(Length::Fill),
+                )
+                .id(DIALOG_INPUTS)
+                .into(),
+                container(hint).padding(inset.bottom(CONTENT_BOTTOM)).into(),
+            ],
+            0,
+            0.0,
+            f32::INFINITY,
+            0.0,
+        );
         let footer = self
             .footer
             .map(|footer| footer.render(FOOTER_CORNER, FOOTER_CORNER));
         dialog_area(
-            footed_panel(self.title, column, column![].push(footer))
+            footed_panel_edge_to_edge(self.title, content, column![].push(footer))
                 .style(panel_translucent_style)
                 .width(width),
             accepts,
@@ -242,6 +277,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     /// height and of their height down to the first number field, else the first input.
     pub fn bottom_sheet(
         self,
+        key: u64,
         height: SheetHeight<Message>,
         on_measure: impl Fn(f32, f32) -> Message + 'a,
         on_drag: impl Fn(f32) -> Message + 'a,
@@ -283,12 +319,18 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 accepts,
             );
         }
-        let body = crate::first_input::measure(
-            container(self.body).padding([8, 12]).width(Length::Fill),
-            4.0,
-            on_measure,
-        );
-        let inputs = container(scrollable(body).width(Length::Fill)).max_height(height.inputs);
+        let body = container(self.body).padding([8, 12]).width(Length::Fill);
+        // What scrolls under pinned inputs is long, so the sheet opens as tall as it gets.
+        let body = crate::first_input::body(if self.pinned.is_some() {
+            crate::first_input::short_end(body)
+        } else {
+            body.into()
+        });
+        let inputs = column![]
+            .push(self.pinned.map(pinned_row))
+            .push(sheet_scroll(body));
+        let inputs = container(crate::first_input::measure(inputs, key, 4.0, on_measure))
+            .max_height(height.inputs);
         dialog_area(
             container(
                 column![
@@ -306,13 +348,9 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         )
     }
 
-    /// The dialog across the bottom of the window, `pinned` under its title, its inputs taking
-    /// `height` and scrolling past it.
-    pub fn full_sheet(
-        self,
-        height: f32,
-        pinned: Option<Element<'a, Message>>,
-    ) -> Element<'a, Message>
+    /// The dialog across the bottom of the window, its inputs taking `height` and scrolling past
+    /// it.
+    pub fn full_sheet(self, height: f32) -> Element<'a, Message>
     where
         Message: Clone,
     {
@@ -323,14 +361,11 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                     container(heading(self.title)).padding([10, 12]),
                     hairline(OUTLINE),
                 ]
-                .push(pinned.map(|pinned| {
-                    container(pinned).padding(iced::Padding::from([8, 12]).bottom(0))
-                }))
+                .push(self.pinned.map(pinned_row))
                 .push(
-                    container(
-                        scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
-                            .width(Length::Fill),
-                    )
+                    container(sheet_scroll(
+                        container(self.body).padding([8, 12]).width(Length::Fill),
+                    ))
                     .height(height),
                 )
                 .push(self.hint.map(sheet_hint))
@@ -375,20 +410,47 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         }
         dialog_area(
             container(
-                column![
-                    head,
-                    hairline(OUTLINE),
-                    scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
-                        .height(Length::Fill),
-                ]
-                .push(self.hint.map(sheet_hint))
-                .push(self.footer.map(|f| f.in_sheet(FOOTER_CORNER))),
+                column![head, hairline(OUTLINE),]
+                    .push(self.pinned.map(pinned_row))
+                    .push(
+                        sheet_scroll(container(self.body).padding([8, 12]).width(Length::Fill))
+                            .height(Length::Fill),
+                    )
+                    .push(self.hint.map(sheet_hint))
+                    .push(self.footer.map(|f| f.in_sheet(FOOTER_CORNER))),
             )
             .style(drawer_style)
             .width(width)
             .height(Length::Fill),
             accepts,
         )
+    }
+}
+
+/// The part of a sheet's inputs that scrolls, one per window.
+pub const SHEET_INPUTS: &str = "icara-sheet-inputs";
+
+fn sheet_scroll<'a, Message: 'a>(
+    body: impl Into<Element<'a, Message>>,
+) -> iced::widget::Scrollable<'a, Message> {
+    scrollable(body).id(SHEET_INPUTS).width(Length::Fill)
+}
+
+/// The inputs a sheet keeps in view, over those it scrolls.
+fn pinned_row<Message>(pinned: Element<'_, Message>) -> container::Container<'_, Message> {
+    container(pinned)
+        .padding(iced::Padding::from([8, 12]).bottom(0))
+        .width(Length::Fill)
+}
+
+/// `body` under the inputs over it, where they scroll or show together.
+fn under_pinned<'a, Message: 'a>(
+    pinned: Option<Element<'a, Message>>,
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    match pinned {
+        Some(pinned) => column![pinned, body].spacing(8).into(),
+        None => body,
     }
 }
 

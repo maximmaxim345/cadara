@@ -1,10 +1,18 @@
 use iced::wgpu::{self, util::DeviceExt};
 
 use crate::viewport::overlay_layer::strokes::Stroke;
+use crate::viewport::overlays::{HOVER_TINT, SELECTED_TINT};
+
+const fn opaque([r, g, b]: [f32; 3]) -> [f32; 4] {
+    [r, g, b, 1.0]
+}
 
 /// Highlight and edge colors.
-const HOVER_COLOR: [f32; 4] = [0.35, 0.55, 0.85, 1.0];
-const SELECTED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 1.0];
+const HOVER_COLOR: [f32; 4] = opaque(HOVER_TINT);
+const SELECTED_COLOR: [f32; 4] = opaque(SELECTED_TINT);
+/// The tints of faces nearly the color above, lighter than such a face is ever lit.
+const PALE_HOVER_COLOR: [f32; 4] = [0.72, 0.85, 1.0, 1.0];
+const PALE_SELECTED_COLOR: [f32; 4] = [1.0, 0.86, 0.62, 1.0];
 const EDGE_COLOR: [f32; 4] = [0.15, 0.15, 0.15, 1.0];
 /// Ink around the hatched caps of a section.
 const CUT_COLOR: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
@@ -35,20 +43,20 @@ const PREVIEW_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 0.55];
 /// Material a previewed draft adds or removes, and its edges.
 const GHOST_ADD_COLOR: [f32; 4] = [0.30, 0.70, 0.35, 0.30];
 const GHOST_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 0.30];
-const GHOST_ADD_EDGE_COLOR: [f32; 4] = [0.18, 0.48, 0.22, 0.9];
-const GHOST_SUB_EDGE_COLOR: [f32; 4] = [0.65, 0.18, 0.14, 0.9];
+const GHOST_ADD_EDGE_COLOR: [f32; 4] = [0.162, 0.432, 0.198, 1.0];
+const GHOST_SUB_EDGE_COLOR: [f32; 4] = [0.585, 0.162, 0.126, 1.0];
 /// What overlapping parts share, stronger than removed material since parts always hide it.
 const INTERFERENCE_COLOR: [f32; 4] = [0.85, 0.20, 0.15, 0.85];
 const INTERFERENCE_EDGE_COLOR: [f32; 4] = [0.65, 0.10, 0.08, 1.0];
 /// Curves of sketches that are not being edited.
 const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
-/// Datum plane fill and outline.
+/// Datum plane fill, and its outline with the datum axes and points.
 const DATUM_FILL_COLOR: [f32; 4] = [0.45, 0.55, 0.70, 0.12];
-const DATUM_EDGE_COLOR: [f32; 4] = [0.35, 0.45, 0.60, 0.9];
+const DATUM_EDGE_COLOR: [f32; 4] = [0.315, 0.405, 0.54, 1.0];
 /// Origin planes offered while choosing a sketch plane, `ACCENT` tints.
 const PLANE_FILL_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.15];
 const PLANE_HOVER_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.30];
-const PLANE_EDGE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.9];
+const PLANE_EDGE_COLOR: [f32; 4] = [0.27, 0.495, 0.81, 1.0];
 /// The plane a plane field holds, `SELECTED_COLOR` tint.
 const PLANE_PICKED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.30];
 /// Ground grid lines and the colored world axes on it.
@@ -74,6 +82,8 @@ pub(super) const VIEW_CUBE_LABEL_COLOR: [f32; 4] = [0.08, 0.08, 0.08, 1.0];
 pub(super) struct Colors {
     pub(super) hover: ColorBinding,
     pub(super) selected: ColorBinding,
+    pub(super) pale_hover: ColorBinding,
+    pub(super) pale_selected: ColorBinding,
     pub(super) edge: ColorBinding,
     cut: ColorBinding,
     slice: ColorBinding,
@@ -118,10 +128,11 @@ impl Colors {
             Stroke::Ruler | Stroke::Faded => &self.ruler_line.bind_group,
             Stroke::Conflict => &self.conflict_line.bind_group,
             Stroke::Idle => &self.idle_sketch.bind_group,
+            Stroke::Datum => &self.datum_edge.bind_group,
             Stroke::Hovered => &self.hover.bind_group,
             Stroke::Edge => &self.edge.bind_group,
             Stroke::Cut => &self.cut.bind_group,
-            Stroke::Slice => &self.slice.bind_group,
+            Stroke::Slice | Stroke::Trail => &self.slice.bind_group,
             Stroke::Selected => &self.selected.bind_group,
             Stroke::Snap => &self.snap.bind_group,
             Stroke::Halo => &self.halo.bind_group,
@@ -136,6 +147,8 @@ impl Colors {
         Self {
             hover: color(HOVER_COLOR),
             selected: color(SELECTED_COLOR),
+            pale_hover: color(PALE_HOVER_COLOR),
+            pale_selected: color(PALE_SELECTED_COLOR),
             edge: color(EDGE_COLOR),
             cut: color(CUT_COLOR),
             slice: color(SLICE_COLOR),

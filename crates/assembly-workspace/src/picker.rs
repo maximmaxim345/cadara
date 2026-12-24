@@ -87,6 +87,7 @@ impl AssemblyWorkspace {
             return iced::Task::none();
         }
         self.close_analysis(&cx.read());
+        Self::put_together(cx, "place parts");
         workspace_kit::box_select::end_box_next(cx.viewport);
         self.picker = Some(InsertPicker {
             selected: selected.filter(|d| Self::insertable(&cx.read(), *d).is_ok()),
@@ -280,7 +281,7 @@ impl AssemblyWorkspace {
             filter
         ]
         .align_y(iced::Alignment::Center);
-        let footer = icara::dialog_footer(
+        let footer = icara::action_footer(
             ("Cancel", Some(Message::Picker(PickerMessage::Close))),
             (
                 "Insert",

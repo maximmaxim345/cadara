@@ -73,7 +73,10 @@ pub fn panel_button<'a, Message: Clone + 'a>(
                     },
                     ..button_style(status, shown, if floating { 1.5 } else { 0.0 }, RADIUS_MD)
                 })
-                .padding([crate::density::padding(4.0, 20.0), 6.0])
+                .padding([
+                    crate::density::padding(4.0, 20.0),
+                    crate::density::padding(6.0, 20.0),
+                ])
                 .on_press(on_press)
         }
     };

@@ -1,5 +1,5 @@
 //! The page around the dialogs with the keyboard: its toolbar, title box, suggestion bar, buttons
-//! and tabs (`docs/specs/ux-core.md`, section 6.4).
+//! and tabs (`docs/specs/ux-core.md`, section 6.5).
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;

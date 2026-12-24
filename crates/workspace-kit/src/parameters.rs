@@ -121,7 +121,7 @@ pub fn value_parameter_text(units: Units, unit: Unit, value: f64) -> String {
         (Unit::Millimeter, _) => (units.length.suffix(), "mm"),
         (Unit::Degree, AngleUnit::Degree) => ("deg", "deg"),
         (Unit::Degree, AngleUnit::Radian) => ("rad", "deg"),
-        (Unit::Count | Unit::Percent | Unit::Turns, _) => ("", ""),
+        (Unit::Count | Unit::Percent | Unit::Turns | Unit::Factor, _) => ("", ""),
     };
     let shown = crate::ui::numbers::value_text(units, unit, value);
     let exact = shown
@@ -414,14 +414,18 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 move |t| wrap(on_input(t)),
                 wrap(ParamMessage::Commit),
             );
-            icara::system_keyboard(
-                icara::select_on_focus(
-                    input.width(iced::Length::FillPortion(portion)),
-                    None,
-                    None,
-                    None,
-                ),
+            icara::focus::field(
+                hint,
                 value,
+                icara::system_keyboard(
+                    icara::select_on_focus(
+                        input.width(iced::Length::FillPortion(portion)),
+                        None,
+                        None,
+                        None,
+                    ),
+                    value,
+                ),
             )
         };
         let fields = icara::tab_between(
@@ -472,10 +476,11 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             .size(icara::theme::TEXT_ROW)
             .width(iced::Length::Fill);
         let expression: iced::Element<'a, M> = match on_value {
-            Some(message) => icara::tap_area(expression)
-                .on_press(message)
-                .interaction(iced::mouse::Interaction::Text)
-                .into(),
+            Some(message) => icara::touch_target(
+                icara::tap_area(expression)
+                    .on_press(message)
+                    .interaction(iced::mouse::Interaction::Text),
+            ),
             None => expression.into(),
         };
         iced::widget::row![name_cell, expression]
@@ -583,10 +588,13 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 .padding([4, 6]),
             );
             for row in &outer.rows {
-                rows = rows.push(icara::tree_row(
-                    icara::RowIcon::Icon(icara::Icon::Parameter),
-                    icara::NameCell::Editor(Self::line(row, name_column, None).into()),
-                ));
+                rows = rows.push(
+                    icara::tree_row(
+                        icara::RowIcon::Icon(icara::Icon::Parameter),
+                        icara::NameCell::Editor(Self::line(row, name_column, None).into()),
+                    )
+                    .control(row.name.clone()),
+                );
             }
         }
         icara::collapsible_panel(

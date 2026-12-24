@@ -1,6 +1,6 @@
 //! The keyboard's ring without the app: where it goes, and what takes it away.
 
-use icara::focus::{self, Area, Direction, Part, Walk};
+use icara::focus::{self, Area, Direction, Part, Role, Walk};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::operation::Outcome;
 use iced::advanced::widget::Operation;
@@ -18,6 +18,18 @@ struct Page<F> {
     view: F,
     cache: Option<Cache>,
     renderer: iced::Renderer,
+    /// A screen reader asks for it.
+    read: bool,
+}
+
+thread_local! {
+    /// What a page that is read told last.
+    static TOLD: std::cell::RefCell<Vec<focus::Seen>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn tell(seen: Vec<focus::Seen>) -> &'static str {
+    TOLD.set(seen);
+    "told"
 }
 
 impl<F: Fn() -> Element<'static, &'static str>> Page<F> {
@@ -32,6 +44,7 @@ impl<F: Fn() -> Element<'static, &'static str>> Page<F> {
             view,
             cache: Some(Cache::default()),
             renderer,
+            read: false,
         }
     }
 
@@ -43,7 +56,10 @@ impl<F: Fn() -> Element<'static, &'static str>> Page<F> {
         ) -> R,
     ) -> R {
         let cache = self.cache.take().expect("the cache is back");
-        let page = focus::root((self.view)());
+        let tell = self
+            .read
+            .then_some(tell as fn(Vec<focus::Seen>) -> &'static str);
+        let page = focus::root((self.view)()).on_seen_maybe(tell);
         let mut ui = UserInterface::build(page, WINDOW, cache, &mut self.renderer);
         let result = run(&mut ui, &mut self.renderer);
         self.cache = Some(ui.into_cache());
@@ -86,6 +102,23 @@ impl<F: Fn() -> Element<'static, &'static str>> Page<F> {
     fn ring(&mut self) -> Option<String> {
         self.operate(&mut Walk::default());
         focus::shown().map(|ring| ring.name)
+    }
+
+    /// What a screen reader is told.
+    fn seen(&mut self) -> Vec<focus::Seen> {
+        let mut walk = Walk::reading();
+        self.operate(&mut walk);
+        walk.seen().into_iter().map(|(_, seen)| seen).collect()
+    }
+
+    /// Asks for the control `name` as a screen reader does.
+    fn ask(&mut self, name: &str, press: bool) {
+        let seen = self.seen();
+        let control = seen.iter().find(|s| s.role.is_some() && s.name == name);
+        let id = control
+            .unwrap_or_else(|| panic!("no {name} in {seen:?}"))
+            .id;
+        self.run(focus::ask(id, press).discard());
     }
 
     fn operate(&mut self, operation: &mut dyn Operation) {
@@ -1000,11 +1033,11 @@ fn next_frame(page: &mut Page<impl Fn() -> Element<'static, &'static str>>) -> V
 fn a_list_starts_on_its_selected_row_and_arrows_select() {
     let (mut page, selected) = lists(false);
     assert_eq!(page.step(Direction::Forward).as_deref(), Some("One"));
-    assert_eq!(next_frame(&mut page), ["select"]);
-    assert!(next_frame(&mut page).is_empty(), "once");
+    assert!(next_frame(&mut page).is_empty(), "Tab only passes it");
     page.key(Named::ArrowDown);
     assert_eq!(page.ring().as_deref(), Some("Two"));
     assert_eq!(next_frame(&mut page), ["select"]);
+    assert!(next_frame(&mut page).is_empty(), "once");
     page.key(Named::ArrowUp);
     page.key(Named::ArrowUp);
     assert_eq!(page.ring().as_deref(), Some("Title"));
@@ -1052,8 +1085,11 @@ fn a_row_keeps_the_keys_of_rows_from_the_page_unless_the_page_selected_it() {
         });
         page.step(Direction::Forward);
         next_frame(&mut page);
+        // The first of them selects a row that Tab only passed.
+        let mut selects = if leaves { vec!["select"] } else { Vec::new() };
         for key in [Named::F2, Named::Delete, Named::Backspace] {
-            assert_eq!(page.send(press(key, false), None), (Vec::new(), status));
+            let sent = page.send(press(key, false), None);
+            assert_eq!(sent, (std::mem::take(&mut selects), status));
         }
         assert_eq!(page.send(hide.clone(), None), (Vec::new(), status));
         let other = page.send(press(Named::F6, false), None).1;
@@ -1114,4 +1150,141 @@ fn a_list_in_a_dialog_is_one_stop() {
     page.step(Direction::Back);
     page.key(Named::ArrowDown);
     assert_eq!(page.ring().as_deref(), Some("Two"));
+}
+
+#[test]
+fn a_checked_box_is_no_place_to_start_at() {
+    let mut page = Page::new(|| {
+        let checked = icara::checkbox("Checked", true, |_| "Checked");
+        focus::area(row![pill("One"), checked], Area::Part(Part::Toolbar), 1)
+    });
+    assert_eq!(page.jump(Direction::Forward).as_deref(), Some("One"));
+}
+
+/// A page of two buttons, the first named and greyed as the cells say.
+fn asked() -> (
+    Page<impl Fn() -> Element<'static, &'static str>>,
+    Shared<&'static str>,
+    Shared<bool>,
+) {
+    let name = std::rc::Rc::new(std::cell::Cell::new("One"));
+    let greyed: Shared<bool> = std::rc::Rc::default();
+    let (named, grey) = (std::rc::Rc::clone(&name), std::rc::Rc::clone(&greyed));
+    let page = Page::new(move || {
+        let name = named.get();
+        let first = icara::pill_button(name, (!grey.get()).then_some(name)).explains();
+        focus::part(row![first, pill("Two")], Part::Toolbar, 0)
+    });
+    (page, name, greyed)
+}
+
+#[test]
+fn a_press_that_waits_goes_to_no_other_control() {
+    let (mut page, name, greyed) = asked();
+    page.ask("One", true);
+    assert_eq!(next_frame(&mut page), ["One"]);
+
+    page.ask("One", true);
+    name.set("Other");
+    assert!(next_frame(&mut page).is_empty(), "another control");
+
+    page.ask("Other", true);
+    greyed.set(true);
+    page.seen();
+    greyed.set(false);
+    assert!(next_frame(&mut page).is_empty(), "greyed since");
+}
+
+#[test]
+fn a_press_waits_through_the_next_request() {
+    let (mut page, ..) = asked();
+    page.ask("One", true);
+    page.ask("Two", false);
+    assert_eq!(next_frame(&mut page), ["One"]);
+    assert_eq!(page.ring().as_deref(), Some("Two"));
+}
+
+#[test]
+fn a_greyed_control_takes_the_ring_but_no_press() {
+    let (mut page, _, greyed) = asked();
+    greyed.set(true);
+    page.ask("One", true);
+    assert_eq!(page.ring(), None);
+    page.ask("One", false);
+    assert_eq!(page.ring().as_deref(), Some("One"));
+    assert!(next_frame(&mut page).is_empty());
+}
+
+#[test]
+fn a_greyed_control_says_why_and_another_keeps_its_tip() {
+    let greyed: Shared<bool> = std::rc::Rc::default();
+    let grey = std::rc::Rc::clone(&greyed);
+    let mut page = Page::new(move || {
+        let button = icara::pill_button("One", (!grey.get()).then_some("One"));
+        focus::part(
+            icara::tooltip(button, "Pick a face first"),
+            Part::Toolbar,
+            0,
+        )
+    });
+    assert_eq!(page.seen()[0].value, "");
+    greyed.set(true);
+    assert_eq!(page.seen()[0].value, "Pick a face first");
+}
+
+#[test]
+fn what_is_scrolled_out_has_no_place_on_screen() {
+    let (mut page, _) = lists(false);
+    let rows = |page: &mut Page<_>| {
+        let mut seen = page.seen();
+        seen.retain(|seen| seen.role == Some(Role::Row));
+        assert_eq!(seen.len(), 12);
+        seen
+    };
+    let top = rows(&mut page);
+    let first = top[0].bounds.expect("it shows");
+    let bottom = first.y + 150.0;
+    assert_eq!(top[11].bounds, None);
+    for row in top.iter().filter_map(|row| row.bounds) {
+        assert!(row.y >= first.y && row.y + row.height <= bottom, "{row:?}");
+    }
+    page.step(Direction::Forward);
+    page.key(Named::End);
+    let end = rows(&mut page);
+    assert_eq!(end[0].bounds, None);
+    assert!(end[11].bounds.is_some());
+}
+
+#[test]
+fn a_field_called_like_its_text_is_told_with_it() {
+    let text: Shared<&'static str> = std::rc::Rc::default();
+    let typed = std::rc::Rc::clone(&text);
+    let mut page = Page::new(move || {
+        let input = iced::widget::text_input("Name", typed.get());
+        focus::part(icara::name_field(input, typed.get()), Part::Title, 0)
+    });
+    assert_eq!(page.seen()[0].value, "", "only the hint shows");
+    text.set("Name");
+    assert_eq!(page.seen()[0].value, "Name");
+}
+
+#[test]
+fn an_alert_waits_for_the_end_of_a_drag() {
+    let failed: Shared<bool> = std::rc::Rc::default();
+    let fails = std::rc::Rc::clone(&failed);
+    let mut page = Page::new(move || {
+        let alert = fails.get().then(|| focus::alert(text("Too thin")));
+        focus::part(column![pill("One")].push(alert), Part::View, 0)
+    });
+    page.read = true;
+    let told = || TOLD.with_borrow(|told| told.iter().any(|s| s.name == "Too thin" && s.alert));
+    let button = iced::mouse::Button::Left;
+    let at = Some(Point::new(390.0, 290.0));
+    page.send(Event::Mouse(iced::mouse::Event::ButtonPressed(button)), at);
+    failed.set(true);
+    next_frame(&mut page);
+    assert!(!told(), "the drag goes on");
+    page.send(Event::Mouse(iced::mouse::Event::ButtonReleased(button)), at);
+    next_frame(&mut page);
+    assert!(told());
 }

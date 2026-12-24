@@ -259,6 +259,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Mess
             .layout(&mut tree.children[0], renderer, limits)
     }
 
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
     fn draw(
         &self,
         tree: &Tree,

@@ -27,10 +27,14 @@ pub struct DebugDriver {
     pub build_wait: Option<iced::time::Instant>,
     /// How many frames the view had drawn when the next line started waiting.
     pub wait_frames: Option<u64>,
+    /// The size the last `resize` asked for and when, until the window has it.
+    pub resizing: Option<(iced::Size, iced::time::Instant)>,
     /// Whether the next line saw something still run, so what landed gets a tick to show.
     pub landing: bool,
     /// Ticks the pending lines still wait after a `tick` line.
     pub skip_ticks: u32,
+    /// The path of the shot being taken and since when, which later lines wait for.
+    pub shot: Option<(String, iced::time::Instant)>,
 }
 
 impl DebugDriver {
@@ -47,8 +51,10 @@ impl DebugDriver {
             fingers: std::collections::HashMap::new(),
             build_wait: None,
             wait_frames: None,
+            resizing: None,
             landing: false,
             skip_ticks: 0,
+            shot: None,
         })
     }
 
@@ -236,6 +242,8 @@ pub fn ring() -> String {
 pub struct UiInjector {
     pub queue: Arc<Mutex<Vec<Queued>>>,
     pub cursor: Arc<Mutex<Option<iced::Point>>>,
+    /// The window to capture once its next frame is drawn.
+    pub capture: Arc<Mutex<Option<iced::window::Id>>>,
 }
 
 impl UiInjector {
@@ -255,15 +263,18 @@ impl UiInjector {
 /// Wraps the application root and replays queued synthetic events into it
 /// with the injector's cursor, so the debug driver can click real widgets.
 /// Each replayed event then goes to every `listeners` entry with its capture
-/// status, like the runtime hands events to subscriptions.
+/// status, like the runtime hands events to subscriptions. The frame drawn for a shot sends
+/// `capture`.
 pub fn inject<'a, Message: 'a>(
     content: impl Into<iced::Element<'a, Message>>,
     injector: UiInjector,
+    capture: fn(iced::window::Id) -> Message,
     listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
 ) -> iced::Element<'a, Message> {
     iced::Element::new(Inject {
         content: content.into(),
         injector,
+        capture,
         listeners,
     })
 }
@@ -271,6 +282,7 @@ pub fn inject<'a, Message: 'a>(
 struct Inject<'a, Message> {
     content: iced::Element<'a, Message>,
     injector: UiInjector,
+    capture: fn(iced::window::Id) -> Message,
     listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
 }
 
@@ -391,6 +403,14 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         shell: &mut iced::advanced::Shell<'_, Message>,
         viewport: &iced::Rectangle,
     ) {
+        // A window action sent while a frame is drawn runs right after it, before the next update.
+        // The renderer drops texts the page changed since the frame, so a later capture lacks them.
+        if let iced::Event::Window(iced::window::Event::RedrawRequested(_)) = event {
+            let window = self.injector.capture.lock().unwrap().take();
+            if let Some(window) = window {
+                shell.publish((self.capture)(window));
+            }
+        }
         let cursor = self.injector.cursor_or(cursor);
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,

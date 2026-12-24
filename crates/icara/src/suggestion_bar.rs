@@ -216,6 +216,7 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
         };
         column![
             container(text(line).size(TEXT_SMALL).color(dim))
+                .id(crate::NO_CONTROL)
                 .padding([0, 4])
                 .height(LABEL_LINE)
                 .clip(true),
@@ -235,7 +236,11 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
                 .wrapping(text::Wrapping::WordOrGlyph)
         }))
         .spacing(2);
-        row![container(label).padding([0, 6]).width(LABEL_WIDTH), tiles]
+        let label = container(label)
+            .id(crate::NO_CONTROL)
+            .padding([0, 6])
+            .width(LABEL_WIDTH);
+        row![label, tiles]
             .spacing(SPACING)
             .align_y(Alignment::Center)
             .into()

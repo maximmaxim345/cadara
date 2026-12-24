@@ -5,24 +5,6 @@ use iced::border::Radius;
 use iced::widget::container;
 use iced::{Background, Border, Color, Shadow, Theme, Vector};
 
-/// Serif family of headings.
-pub const SERIF: iced::font::Family = iced::font::Family::Name("Source Serif 4");
-/// Regular and Semibold of the [`SERIF`] family, for the app to load.
-pub const SERIF_FONTS: [&[u8]; 2] = [
-    include_bytes!("../fonts/SourceSerif4-Regular.ttf"),
-    include_bytes!("../fonts/SourceSerif4-Semibold.ttf"),
-];
-
-/// Sans family of body text.
-pub const SANS: iced::font::Family = iced::font::Family::Name("Fira Sans");
-/// Semibold and Italic of the [`SANS`] family, for the app to load next to the Regular iced bundles.
-pub const SANS_FONTS: [&[u8]; 2] = [
-    include_bytes!("../fonts/FiraSans-SemiBold.ttf"),
-    include_bytes!("../fonts/FiraSans-Italic.ttf"),
-];
-/// `DejaVu Sans` cut down to symbols the text fonts lack, like the diameter sign.
-pub const SYMBOL_FONT: &[u8] = include_bytes!("../fonts/DejaVuSans-Symbols.ttf");
-
 /// Paper-gray application canvas behind the viewport.
 pub const CANVAS: Color = Color::from_rgb(0.795, 0.795, 0.795);
 /// Window-top strip holding the document tabs.

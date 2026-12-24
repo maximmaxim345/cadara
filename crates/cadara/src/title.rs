@@ -17,6 +17,8 @@ pub enum TitleMessage {
     ShowAssembly,
     /// Moves the inline part on screen into a Part document of its own.
     MoveToOwnDocument,
+    /// Copies the document on screen into a new tab.
+    Duplicate,
     DocRenameDraft(String),
     CommitDocRename,
 }
@@ -102,6 +104,14 @@ impl App {
                 let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
                 self.open_data(&path, document, host);
             }
+            TitleMessage::Duplicate => {
+                self.tabs[index].menu = None;
+                if self.inline_of(&self.tabs[index]).is_some() {
+                    return iced::Task::none();
+                }
+                let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
+                return self.duplicate(&path, document, true);
+            }
             TitleMessage::MoveToOwnDocument => {
                 self.tabs[index].menu = None;
                 let Some((host, _, _)) = self.inline_of(&self.tabs[index]) else {
@@ -121,7 +131,7 @@ impl App {
             return iced::widget::container(
                 iced::widget::column![
                     icara::commit_outside(
-                        icara::system_keyboard(
+                        icara::name_field(
                             icara::inline_text(
                                 DOC_TITLE_ID,
                                 draft,
@@ -273,12 +283,20 @@ impl App {
             })
             .into_iter()
             .flatten();
+        let duplicate = (!inline).then(|| {
+            writes(menu_item(
+                "Duplicate",
+                Some(Message::Title(TitleMessage::Duplicate)),
+            ))
+        });
         std::iter::once(writes(menu_item(
             "Rename",
             Some(Message::Title(TitleMessage::StartDocRename)),
         )))
+        .chain(duplicate)
         .chain(inline_entries)
         .chain(entries)
+        .chain(self.lesson_menu_item())
         .chain(export.map(|(export, blocker)| {
             blocker.map_or_else(
                 || {
@@ -312,7 +330,7 @@ fn title_box<'a>(
     lead: Option<iced::Element<'a, Message>>,
     back: Option<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
-    let padding = if lead.is_some() { [4, 8] } else { [8, 12] };
+    let title = icara::density::line(icara::theme::TEXT_TITLE);
     let body = move |hovered: bool| {
         let name =
             iced::widget::column![iced::widget::text(label.clone()).size(icara::theme::TEXT_TITLE)]
@@ -338,7 +356,7 @@ fn title_box<'a>(
                 border: iced::Border::default().rounded(icara::theme::RADIUS_MD),
                 ..iced::widget::container::Style::default()
             })
-            .padding(padding)
+            .padding([icara::density::padding(4.0, title), 8.0])
             .width(iced::Length::Fill)
     };
     let menu = on_press.clone();
@@ -351,7 +369,6 @@ fn title_box<'a>(
             (*key == Key::Named(Named::F2)).then_some(Message::Title(TitleMessage::StartDocRename))
         })
         .radius(|_theme| icara::theme::RADIUS_MD.into());
-    let inset = if lead.is_some() { 4 } else { 0 };
     let row = iced::widget::row![]
         .push(lead)
         .push(name)
@@ -359,7 +376,7 @@ fn title_box<'a>(
         .align_y(iced::Alignment::Center);
     iced::widget::container(iced::widget::column![].push(back).push(row).spacing(2))
         .style(icara::theme::panel_translucent_style)
-        .padding(inset)
+        .padding(4)
         .width(iced::Length::Fill)
         .into()
 }

@@ -335,3 +335,19 @@ fn tab_closes_the_recent_documents_and_goes_on() {
     assert!(shell.ui_ring().is_some());
     assert_ne!(shell.ui_ring(), entry);
 }
+
+#[test]
+fn a_typed_description_is_kept_once_the_keys_open_another_field() {
+    let _serial = serial();
+    let mut shell = project();
+    until(&mut shell, "Tab", "Add description");
+    shell.ui_key("Enter");
+    for letter in ["j", "i", "g"] {
+        shell.ui_key(letter);
+    }
+    until(&mut shell, "Tab", "+ Add tag");
+    shell.ui_key("Enter");
+    assert!(shell.shows_text("jig"), "{:?}", shell.texts());
+    assert!(shell.shows_text("Edit description"));
+    assert!(!shell.shows_text("+ Add tag"), "the tag has its field");
+}

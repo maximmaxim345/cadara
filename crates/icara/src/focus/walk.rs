@@ -1,6 +1,13 @@
 //! Finding the stops on screen, and moving the ring to one of them.
 
-use super::area::{AreaMark, EndOfArea, EndOfUnreachable, Unreachable};
+mod seen;
+
+pub use seen::{Ask, Seen};
+
+use super::area::{
+    Alert, AreaMark, EndOfAlert, EndOfArea, EndOfTip, EndOfUnreachable, Field, Said, Tip,
+    Unreachable,
+};
 use super::stop::{EndOfStop, Mark};
 use super::{Area, Back, Direction, Last, Memory, Part, Reached, Role, Shown};
 use iced::advanced::widget::operation::scrollable::AbsoluteOffset;
@@ -33,6 +40,10 @@ pub struct Walk {
     inside: Option<usize>,
     /// The stop of the text field visited now.
     text: Option<usize>,
+    /// The name and the text of the text field visited next.
+    label: Option<Field>,
+    /// What it notes for a screen reader, if it does.
+    reading: Option<seen::Reading>,
 }
 
 /// An area on screen.
@@ -51,6 +62,7 @@ struct Scroll {
 }
 
 #[derive(Clone)]
+#[allow(clippy::struct_excessive_bools)]
 struct FoundStop {
     area: Option<usize>,
     name: String,
@@ -59,6 +71,15 @@ struct FoundStop {
     enabled: bool,
     /// In an [`unreachable`](super::unreachable) part, like the chevron in the row of a folder.
     hidden: bool,
+    /// It can be named to a screen reader.
+    told: bool,
+    greyed: bool,
+    /// The name of a text field, which the ring doesn't go by.
+    label: Option<String>,
+    /// The texts in it, for a screen reader.
+    words: Vec<String>,
+    /// The tip of a row, or why a greyed control is greyed.
+    tip: Option<String>,
     focus: Focus,
     bounds: Rectangle,
     /// The scrollables around it, the outermost first.
@@ -263,7 +284,7 @@ impl Walk {
         let chosen = groups[next]
             .iter()
             .copied()
-            .find(|index| self.stops[*index].active)
+            .find(|index| self.stops[*index].is_chosen())
             .unwrap_or(groups[next][0]);
         let number = self
             .number_from(&groups, next)
@@ -385,7 +406,7 @@ impl Walk {
             .iter()
             .find(|place| place.area == self.areas[area].key);
         let chosen = || {
-            let chosen = |index: &usize| self.stops[*index].active;
+            let chosen = |index: &usize| self.stops[*index].is_chosen();
             self.is_part(area)
                 .then(|| entries.iter().copied().find(chosen))
                 .flatten()
@@ -523,7 +544,7 @@ impl Walk {
             _ => return None,
         };
         let opener = self.stops.iter().position(|stop| {
-            stop.active
+            stop.is_chosen()
                 && stop
                     .area
                     .is_some_and(|area| area != top && self.areas[area].area == Area::Menu)
@@ -582,6 +603,14 @@ impl Walk {
 
     /// Where the arrow or end `key` moves the ring in its menu or its row, `None` outside both.
     pub(super) fn along(&self, key: Named) -> Option<Place> {
+        let place = self.place_along(key)?;
+        Some(Place {
+            along: true,
+            ..place
+        })
+    }
+
+    fn place_along(&self, key: Named) -> Option<Place> {
         let ring = self.ring()?;
         let area = self.stops[ring].area?;
         if self.areas[area].area == Area::Menu {
@@ -725,6 +754,7 @@ impl Walk {
                 last: self.last(index),
             }),
             reached: Reached { number },
+            along: false,
             select: false,
             stops: 0,
             scrolls: 0,
@@ -738,6 +768,11 @@ impl FoundStop {
     /// What tells it from the other stops of its area.
     fn id(&self) -> (String, Role) {
         (self.name.clone(), self.role)
+    }
+
+    /// Whether it is the chosen one of its area. A checked box is no choice among the others.
+    fn is_chosen(&self) -> bool {
+        self.active && self.role != Role::Check
     }
 
     fn reachable(&self) -> bool {
@@ -790,7 +825,12 @@ impl<T> Operation<T> for Walk {
         });
     }
 
-    fn text_input(&mut self, id: Option<&Id>, bounds: Rectangle, _state: &mut dyn TextInput) {
+    fn text_input(&mut self, id: Option<&Id>, bounds: Rectangle, state: &mut dyn TextInput) {
+        let label = self.label.take();
+        let (label, value) = label.map_or_else(
+            || (None, state.text().to_owned()),
+            |field| (Some(field.name), field.value),
+        );
         let index = self.inside.unwrap_or(self.stops.len());
         if self.inside.is_none() {
             self.stops.push(FoundStop {
@@ -800,11 +840,20 @@ impl<T> Operation<T> for Walk {
                 active: false,
                 enabled: self.unreachable == 0,
                 hidden: self.unreachable > 0,
+                told: self.unreachable == 0,
+                greyed: false,
+                label,
+                words: vec![value],
+                tip: None,
                 focus: Focus::Nothing,
                 bounds,
                 scrolls: self.open_scrolls.clone(),
                 field: None,
             });
+        } else if self.stops[index].role == Role::Row {
+            self.read_field(bounds, label.unwrap_or_default(), value);
+        } else if self.reading.is_some() {
+            self.stops[index].words.push(value);
         }
         self.stops[index].field = id.cloned();
         self.text = Some(index);
@@ -814,6 +863,7 @@ impl<T> Operation<T> for Walk {
         if let Some(index) = self.text.take() {
             if state.is_focused() {
                 self.stops[index].focus = Focus::Caret;
+                self.read_caret(index);
             }
         }
     }
@@ -850,19 +900,51 @@ impl<T> Operation<T> for Walk {
             }
         } else if state.is::<EndOfArea>() {
             self.open_areas.pop();
-        } else if state.is::<Unreachable>() {
+        } else if let Some(part) = state.downcast_ref::<Unreachable>() {
             self.unreachable += 1;
-        } else if state.is::<EndOfUnreachable>() {
+            if let Some(reading) = &mut self.reading {
+                reading.silent += usize::from(!part.told);
+            }
+        } else if let Some(part) = state.downcast_ref::<EndOfUnreachable>() {
             self.unreachable -= 1;
+            if let Some(reading) = &mut self.reading {
+                reading.silent -= usize::from(!part.told);
+            }
+        } else if let Some(field) = state.downcast_ref::<Field>() {
+            self.label = Some(field.clone());
+        } else if let Some(word) = state.downcast_ref::<Said>() {
+            self.read(bounds, &word.0);
+        } else if let Some(tip) = state.downcast_ref::<Tip>() {
+            if let Some(reading) = &mut self.reading {
+                reading.tips.push(tip.0.clone());
+            }
+        } else if state.is::<EndOfTip>() {
+            if let Some(reading) = &mut self.reading {
+                reading.tips.pop();
+            }
+        } else if state.is::<Alert>() || state.is::<EndOfAlert>() {
+            if let Some(reading) = &mut self.reading {
+                reading.alert = state.is::<Alert>();
+            }
         } else if let Some(mark) = state.downcast_ref::<Mark>() {
             self.inside = Some(self.stops.len());
+            let tip = self.reading.as_mut().and_then(|reading| {
+                reading.within.push(self.stops.len());
+                let told = mark.greyed || mark.role == Role::Row;
+                reading.tips.last().filter(|_| told).cloned()
+            });
             self.stops.push(FoundStop {
                 area: self.area(),
                 name: mark.name.clone(),
                 role: mark.role,
                 active: mark.active,
-                enabled: mark.enabled && self.unreachable == 0,
-                hidden: self.unreachable > 0,
+                enabled: mark.enabled && !mark.spoken && self.unreachable == 0,
+                hidden: self.unreachable > 0 || mark.spoken,
+                told: self.unreachable == 0,
+                greyed: mark.greyed,
+                label: None,
+                words: Vec::new(),
+                tip,
                 focus: if mark.ring {
                     Focus::Ring
                 } else {
@@ -874,7 +956,14 @@ impl<T> Operation<T> for Walk {
             });
         } else if state.is::<EndOfStop>() {
             self.inside = None;
+            if let Some(reading) = &mut self.reading {
+                reading.within.pop();
+            }
         }
+    }
+
+    fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+        self.read(bounds, text);
     }
 }
 
@@ -890,6 +979,8 @@ impl Walk {
 pub struct Place {
     to: Option<Target>,
     reached: Reached,
+    /// An arrow key moves the ring, which chooses a row it reaches.
+    along: bool,
     /// Only selects the text of the field to reach, a second pass since taking the focus undoes it.
     select: bool,
     /// How many stops and scrollables were visited, counted as [`Walk`] counts them.
@@ -914,6 +1005,7 @@ impl Place {
         Self {
             to: None,
             reached: Reached { number: None },
+            along: false,
             select: false,
             stops: 0,
             scrolls: 0,
@@ -984,6 +1076,7 @@ impl Operation<Reached> for Place {
             let reached = self.next_stop();
             if !self.select {
                 mark.ring = reached;
+                mark.came_along = reached && (mark.came_along || self.along);
             }
             self.inside = true;
         } else if state.is::<EndOfStop>() {

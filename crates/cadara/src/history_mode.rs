@@ -13,13 +13,13 @@ use crate::{home, App, Message};
 use icara::theme::{DIMMED_INK, INK, TEXT_BODY, TEXT_SMALL};
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
-use local_time::Local;
+pub use local_time::Local;
 use model_cache::ModelCache;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{
     Change, DataId, EntryDescription, EntryKind, History, LogKey, ModuleRegistry, Project,
-    ProjectSource, ProjectView, Relation, UserStateAt,
+    ProjectView, Relation, UserStateAt,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -46,11 +46,20 @@ const PHONE_WORDS: f32 = 40.0;
 /// Width the tag takes beside the view cube at least, else it goes below it.
 const TAG_ROOM: f32 = 160.0;
 
+/// How long a drag rests on a point whose model is not kept before it builds.
+pub const REST: iced::time::Duration = iced::time::Duration::from_millis(120);
+
+/// A copy of the project at a point with its view and its log's length before it took over what
+/// the last copy kept for the user.
+type Copied = (Project, Arc<ProjectView>, usize);
+
 /// How far the view is in drawing the selected point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Landing {
     /// The point on screen is the selected one.
     Landed,
+    /// A drag passes the selected point, whose copy waits in [`HistoryMode::passing`].
+    Passing,
     /// The workspace has not taken up the selected point's copy yet.
     Taking,
     /// The workspace took up the copy with this viewport version.
@@ -70,6 +79,9 @@ pub enum HistoryMessage {
     /// Goes to `Present`, or to the first change while `false`.
     End(bool),
     Timeline(timeline::Event),
+    /// Goes to the point of this index, for the debug driver.
+    #[cfg(debug_driver)]
+    Point(usize),
     /// Opens the gallery of the tools History allows, on Phone.
     Tools,
 }
@@ -93,6 +105,8 @@ pub struct HistoryMode {
     /// The copy of the project at the selected point the tab's workspace reads and writes.
     pub project: Project,
     pub view: Arc<ProjectView>,
+    /// The point the copy was taken at.
+    taken: usize,
     /// Length of the copy's log before it took over what the last copy kept for the user.
     since: usize,
     /// The tab's own workspace and viewport while the copy's show.
@@ -104,9 +118,11 @@ pub struct HistoryMode {
     selected: usize,
     /// The point whose model is on screen.
     on_screen: usize,
-    /// The points selected since that one, with the project ids of their copies: the model of
-    /// one passed on the way can land and show before the selected one's.
-    asked: Vec<(usize, uuid::Uuid)>,
+    /// The points taken up since that one, with the views of their copies: the model of one
+    /// passed on the way can land and show before the selected one's.
+    asked: Vec<(usize, Arc<ProjectView>)>,
+    /// The copy at the selected point while a drag passes it, taken up once the pointer rests.
+    passing: Option<(iced::time::Instant, Copied)>,
     landing: Landing,
     /// The camera and view settings still to take over from the tab's own viewport.
     carry: bool,
@@ -143,12 +159,14 @@ impl HistoryMode {
     }
 
     /// Shows `copy`, taken at `point` with its view and its log's length, once its model lands.
-    fn take(&mut self, point: usize, (project, view, since): (Project, Arc<ProjectView>, usize)) {
-        self.asked.push((point, view.uuid()));
+    fn take(&mut self, point: usize, (project, view, since): Copied) {
+        self.asked.push((point, Arc::clone(&view)));
+        self.passing = None;
         self.project = project;
         self.view = view;
         self.since = since;
         self.selected = point;
+        self.taken = point;
         self.landing = Landing::Taking;
     }
 
@@ -157,7 +175,7 @@ impl HistoryMode {
         let drawn = self
             .asked
             .iter()
-            .rposition(|(_, copy)| cache.built_from(model, *copy, data));
+            .rposition(|(_, view)| cache.is_shown(model, view, data));
         if let Some(drawn) = drawn {
             self.on_screen = self.asked[drawn].0;
             self.asked.drain(..drawn);
@@ -188,11 +206,11 @@ impl HistoryMode {
         }
     }
 
-    /// The date and time the file name of an export of the selected point carries, none at
-    /// `Present` (open point 13).
+    /// The date and time the file name of an export carries, that of the point the exported copy
+    /// was taken at, none at `Present` (open point 13).
     fn stamp(&self) -> Option<String> {
-        (self.selected != self.present())
-            .then(|| self.points[self.selected].time)
+        (self.taken != self.present())
+            .then(|| self.points[self.taken].time)
             .flatten()
             .map(|time| Local::of(time).stamp())
     }
@@ -363,7 +381,7 @@ fn copy_at(
     reg: &ModuleRegistry,
     key: LogKey,
     from: Option<(&Project, usize)>,
-) -> Option<(Project, Arc<ProjectView>, usize)> {
+) -> Option<Copied> {
     let mut copy = project.read_only_at(reg, Some(key), USER_STATE).ok()?;
     let since = copy.log_len();
     if let Some((from, since)) = from {
@@ -518,9 +536,12 @@ impl App {
                 });
                 self.select_point(index, point);
             }
-            HistoryMessage::Timeline(timeline::Event::Pick(point)) => {
-                self.select_point(index, point);
+            HistoryMessage::Timeline(timeline::Event::Drag(point)) => {
+                self.drag_to_point(index, point);
             }
+            HistoryMessage::Timeline(timeline::Event::Rest) => self.take_passed(index),
+            #[cfg(debug_driver)]
+            HistoryMessage::Point(point) => self.select_point(index, point),
             HistoryMessage::Timeline(timeline::Event::Scaled(scale)) => {
                 if let Some(history) = &mut self.tabs[index].history {
                     history.scale = scale;
@@ -603,6 +624,7 @@ impl App {
         tab.history = Some(Box::new(HistoryMode {
             project,
             view,
+            taken: selected,
             since,
             present: Some(present),
             log_len: self.project.log_len(),
@@ -611,6 +633,7 @@ impl App {
             selected,
             on_screen: selected,
             asked: Vec::new(),
+            passing: None,
             landing: Landing::Landed,
             carry: true,
             panels: false,
@@ -640,6 +663,13 @@ impl App {
             tab.viewport = viewport;
         }
         tab.menu = None;
+        let path = tab.path.clone();
+        let browsed = |tab: &crate::tabs::Tab| tab.path == path && tab.history.is_some();
+        if !self.tabs.iter().any(browsed) {
+            if let Some(cache) = self.model_cache_of(&path) {
+                cache.release_copies();
+            }
+        }
         if active {
             self.gallery = None;
             self.tool_search = None;
@@ -672,26 +702,71 @@ impl App {
 
     /// Shows `point` in the tab at `index`, keeping the model on screen until its own lands.
     fn select_point(&mut self, index: usize, point: usize) {
-        let width = line_width(self.page());
-        let Some(history) = self.tabs[index].history.as_deref_mut() else {
+        if let Some((point, copy)) = self.go_to_point(index, point) {
+            self.take_copy(index, point, copy);
+        } else {
+            self.take_passed(index);
+        }
+    }
+
+    /// Selects `point` while a drag goes on: its model shows at once when it is kept, else it
+    /// builds only once the pointer rests there.
+    fn drag_to_point(&mut self, index: usize, point: usize) {
+        let Some((point, copy)) = self.go_to_point(index, point) else {
             return;
         };
+        let data = self.tabs[index].data;
+        if self.model_cache.shown_landed(&copy.1, data) {
+            self.take_copy(index, point, copy);
+        } else if let Some(history) = &mut self.tabs[index].history {
+            history.selected = point;
+            history.landing = Landing::Passing;
+            history.passing = Some((iced::time::Instant::now(), copy));
+        }
+    }
+
+    /// Scrolls the timeline of the tab at `index` to `point` and copies the project there, `None`
+    /// when the point is selected already.
+    fn go_to_point(&mut self, index: usize, point: usize) -> Option<(usize, Copied)> {
+        let width = line_width(self.page());
+        let history = self.tabs[index].history.as_deref_mut()?;
         let point = point.min(history.present());
         history.scale.width = width;
         history.scale = history.scale.reveal(point, history.points.len());
         if point == history.selected {
-            return;
+            return None;
         }
-        let Some(copy) = copy_at(
+        let copy = copy_at(
             &self.project,
             &self.reg,
             history.points[point].key,
             Some((&history.project, history.since)),
-        ) else {
+        )?;
+        Some((point, copy))
+    }
+
+    /// Takes up the selected point in the tab at `index` when a drag left it waiting.
+    fn take_passed(&mut self, index: usize) {
+        let Some(history) = self.tabs[index].history.as_deref_mut() else {
             return;
         };
-        history.take(point, copy);
-        self.with_workspace(WorkspaceState::point_changed);
+        if let Some((_, copy)) = history.passing.take() {
+            let point = history.selected;
+            self.take_copy(index, point, copy);
+        }
+    }
+
+    fn take_copy(&mut self, index: usize, point: usize, copy: Copied) {
+        if let Some(history) = &mut self.tabs[index].history {
+            history.take(point, copy);
+            self.with_workspace(WorkspaceState::point_changed);
+        }
+    }
+
+    /// Whether the tab on screen waits for a drag along the timeline to rest.
+    pub(crate) fn passes_point(&self) -> bool {
+        self.shown_history()
+            .is_some_and(|history| history.passing.is_some())
     }
 
     /// Follows the tab on screen in History: takes the camera over once its view exists,
@@ -709,6 +784,13 @@ impl App {
             .is_some_and(|history| history.log_len != self.project.log_len())
         {
             self.add_new_points(index);
+        }
+        let rested = |history: &HistoryMode| {
+            let passing = history.passing.as_ref();
+            passing.is_some_and(|(since, _)| since.elapsed() >= self.drag_rest)
+        };
+        if self.tabs[index].history.as_deref().is_some_and(rested) {
+            self.take_passed(index);
         }
         let building = self.model_cache.building(self.tabs[index].data);
         let tab = &mut self.tabs[index];
@@ -764,7 +846,7 @@ impl App {
                         Landing::Missing(version)
                     };
             }
-            Landing::Landed => {}
+            Landing::Landed | Landing::Passing => {}
         }
     }
 
@@ -793,12 +875,13 @@ impl App {
         for (point, _) in &mut history.asked {
             *point = find(history.points[*point].key);
         }
+        history.taken = find(history.points[history.taken].key);
         history.selected = selected;
         history.on_screen = on_screen;
         history.dots = dots(&fresh);
         history.scale = history.scale.clamped(fresh.len());
         history.points = fresh;
-        if moved {
+        if moved || history.passing.is_some() {
             let Some(copy) = copy_at(
                 &self.project,
                 &self.reg,
@@ -807,8 +890,7 @@ impl App {
             ) else {
                 return;
             };
-            history.take(selected, copy);
-            self.with_workspace(WorkspaceState::point_changed);
+            self.take_copy(index, selected, copy);
         }
     }
 
@@ -1048,8 +1130,13 @@ impl App {
             "historypoint" if arg == "present" => HistoryMessage::End(true),
             "historypoint" => {
                 let point = arg.parse::<usize>().ok()?.checked_sub(1)?;
-                HistoryMessage::Timeline(timeline::Event::Pick(point))
+                HistoryMessage::Point(point)
             }
+            "historydrag" => {
+                let point = arg.parse::<usize>().ok()?.checked_sub(1)?;
+                HistoryMessage::Timeline(timeline::Event::Drag(point))
+            }
+            "historyrest" => HistoryMessage::Timeline(timeline::Event::Rest),
             "historyzoom" => {
                 let history = self.shown_history()?;
                 let factor = arg.parse::<f32>().ok()?;
@@ -1061,6 +1148,13 @@ impl App {
             _ => return None,
         };
         Some(Message::History(message))
+    }
+
+    /// The tip of each mark of the timeline on screen.
+    pub(crate) fn debug_history_tips(&self) -> Vec<String> {
+        self.shown_history().map_or_else(Vec::new, |history| {
+            history.dots.iter().map(|dot| dot.tip.clone()).collect()
+        })
     }
 
     /// The `dump` lines of the tab on screen in History.
@@ -1111,6 +1205,12 @@ impl App {
                 point.label,
             )
         }));
+        let kept = self.model_cache.copies().held();
+        lines.push(format!(
+            "debug dump history: keeps {} models of points visited, about {} kB",
+            kept.count,
+            kept.bytes / 1024,
+        ));
         lines
     }
 }

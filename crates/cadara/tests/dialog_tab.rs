@@ -98,6 +98,14 @@ fn last_step(part: &WorkspaceHarness) -> ModelingOperation {
     last.expect("the part has steps").operation.clone()
 }
 
+/// The taper of the drafted Extrude in degrees.
+fn taper(part: &WorkspaceHarness) -> f64 {
+    match drafted(part) {
+        ModelingOperation::Extrude(extrude) => extrude.taper.to_degrees(),
+        other => panic!("expected an Extrude, got {other:?}"),
+    }
+}
+
 /// The depth of the drafted Extrude, below 0 once it is flipped.
 fn depth(part: &WorkspaceHarness) -> f64 {
     match drafted(part) {
@@ -301,6 +309,18 @@ fn space_checks_and_unchecks_a_limit_and_keeps_the_ring() {
     slider.ui_type("5");
     let texts = slider.ui_field_texts();
     assert!(texts.contains(&"5".to_owned()), "on the number: {texts:?}");
+}
+
+#[test]
+fn export_and_insert_come_before_cancel() {
+    let mut part = part_with_a_box();
+    part.ui_msg("export");
+    let visited = walk(&mut part, "export");
+    assert!(visited.ends_with(&["Export".into(), "Cancel".into()]));
+    let mut picker = assembly();
+    picker.ui_msg("add:insert");
+    let visited = walk(&mut picker, "insert with nothing chosen");
+    assert!(visited.ends_with(&["Insert".into(), "Cancel".into()]));
 }
 
 #[test]
@@ -746,7 +766,13 @@ fn a_digit_and_a_press_in_one_frame_type_into_the_next_number() {
         fast.ui_keys_at_once(&["5", key]);
         for part in [&slow, &fast] {
             assert!(part.has_dialog(), "{key} is part of the typing on {name}");
-            assert!((depth(part) - 5.0).abs() < 1e-9, "5, {key} on {name}");
+            // The next number after Flip is the Taper angle, from the end it is the Depth.
+            let next = if name == "Flip" {
+                taper(part)
+            } else {
+                depth(part)
+            };
+            assert!((next - 5.0).abs() < 1e-9, "5, {key} on {name}");
         }
     }
 }
@@ -831,14 +857,12 @@ fn enter_and_digits_reach_no_sketch_pattern_under_a_question() {
     let before = model(&part);
     part.ui_msg("delparam:w");
     assert!(asks_to_delete(&mut part), "a step uses it");
-    for key in ["5", "Enter"] {
-        part.ui_key(key);
-        assert_eq!(model(&part), before, "{key}");
-        assert!(asks_to_delete(&mut part), "{key}");
-    }
-    ring_to(&mut part, "Cancel");
-    part.ui_key("Space");
-    assert!(!asks_to_delete(&mut part));
+    part.ui_key("5");
+    assert_eq!(model(&part), before, "5");
+    assert!(asks_to_delete(&mut part));
+    part.ui_key("Enter");
+    assert!(!asks_to_delete(&mut part), "Enter answers the question");
+    assert_eq!(model(&part), before, "and leaves the pattern open");
     part.ui_key("Enter");
     assert_ne!(model(&part), before, "without the question Enter accepts");
 }
@@ -861,6 +885,49 @@ fn tab_stays_in_the_question_before_deleting_a_parameter_of_an_assembly() {
     assert!(!asks_to_delete(&mut assembly), "Cancel closes it");
     assembly.ui_msg("delparam:gap");
     assert!(asks_to_delete(&mut assembly), "and keeps the parameter");
+}
+
+#[test]
+fn keys_and_undo_wait_for_the_question_before_deleting_a_parameter() {
+    let mut part = part_with_a_box();
+    part.msg("addparam:w=10 mm");
+    part.msg("edit:1");
+    part.msg("value:w");
+    part.msg("accept");
+    part.ui_msg("row:1");
+    part.ui_msg("delparam:w");
+    assert!(asks_to_delete(&mut part), "the extrude uses it");
+    let before = part.dump();
+    for key in ["v", "u", "F2", "Delete", "h", "ArrowUp"] {
+        part.ui_key(key);
+        assert_eq!(part.dump(), before, "{key}");
+        assert!(asks_to_delete(&mut part), "{key}");
+    }
+    assert_eq!(part.undo_notice(false), None);
+    assert_eq!(part.dump(), before, "Undo");
+    part.ui_key("Escape");
+    part.ui_key("v");
+    assert_ne!(part.dump(), before, "without the question V opens Section");
+}
+
+#[test]
+fn letters_start_no_sketch_tool_behind_the_question_before_deleting_a_parameter() {
+    let mut part = extrude();
+    part.msg("addparam:w=10 mm");
+    part.msg("value:w");
+    part.msg("accept");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.ui_msg("delparam:w");
+    assert!(asks_to_delete(&mut part), "a step uses it");
+    let before = part.dump();
+    for key in ["l", "r", "d", "x"] {
+        part.ui_key(key);
+        assert_eq!(part.dump(), before, "{key}");
+    }
+    part.ui_key("Escape");
+    part.ui_key("l");
+    assert_ne!(part.dump(), before, "without the question L draws lines");
 }
 
 #[test]

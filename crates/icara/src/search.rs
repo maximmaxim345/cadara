@@ -7,45 +7,138 @@ use crate::theme::{
     RADIUS_XL, TEXT_BODY, TEXT_CAPTION, TEXT_GLYPH, TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
 };
 use iced::widget::{column, container, row, text, text_input};
-use iced::{Background, Border, Element, Length, Shadow};
+use iced::{Background, Border, Color, Element, Length, Shadow};
 
 /// Clickable path segments after a `root` crumb the keyboard knows by its name, the last one is
 /// plain text.
 /// The segment `menu` counts after the root sends its message on a right press.
+///
+/// The path takes the width it is given. The longest names give way where it doesn't fit, the last
+/// one only down to about 12 letters while the others have room to, each cut with an ellipsis and
+/// whole in its tip.
 pub fn breadcrumb<'a, Message: Clone + 'a>(
     root: (&'a str, Element<'a, Message>, Message),
     segments: Vec<(String, Message)>,
-    mut menu: Option<(usize, Message)>,
+    menu: Option<(usize, Message)>,
 ) -> Element<'a, Message> {
-    let count = segments.len() + 1;
-    let (name, root, open) = root;
-    let labels = std::iter::once((name.to_owned(), root, open)).chain(segments.into_iter().map(
-        |(label, message)| {
-            let shown = text(label.clone()).size(TEXT_GLYPH).color(INK).into();
-            (label, shown, message)
-        },
-    ));
-    let mut crumbs = row![].spacing(10).align_y(iced::Alignment::Center);
-    for (index, (name, label, message)) in labels.enumerate() {
-        if index > 0 {
-            crumbs = crumbs.push(text("/").size(18).color(INK));
-        }
-        let crumb: Element<'a, Message> = if index + 1 == count {
-            container(label).padding([2, 4]).into()
-        } else {
-            button(label)
-                .style(ghost_button_style)
-                .padding([2, 4])
+    let (name, root, open_root) = root;
+    let alone = segments.is_empty();
+    let root = if alone {
+        crumb(name.to_owned(), root, None)
+    } else {
+        // Taller than a name, so padded like one it would not fit the header.
+        crate::touch_target(
+            button(root)
                 .name(name)
-                .on_press(message)
-                .into()
-        };
-        crumbs = crumbs.push(match menu.take_if(|(at, _)| *at + 1 == index) {
-            Some((_, open)) => crate::tap_area(crumb).on_right_press(open).into(),
-            None => crumb,
-        });
+                .style(ghost_button_style)
+                .padding([2.0, CRUMB_PAD / 2.0])
+                .on_press(open_root),
+        )
+    };
+    let path = iced::widget::responsive(move |room| {
+        #[allow(clippy::cast_precision_loss, reason = "a path has few segments")]
+        let names = (-separator_width()).mul_add(segments.len() as f32, room.width);
+        let widths: Vec<f32> = (segments.iter())
+            .map(|(label, _)| crate::text_width(label, TEXT_GLYPH))
+            .collect();
+        let (others, last_name) = name_widths(&widths, names);
+        let mut path = row![].spacing(CRUMB_GAP).align_y(iced::Alignment::Center);
+        for (index, (label, open)) in segments.iter().enumerate() {
+            let last = index + 1 == segments.len();
+            let widest = if last { last_name } else { others };
+            let shown = crate::cut_line(label, TEXT_GLYPH, crate::TEXT_FONT, widest);
+            let crumb = crumb(label.clone(), shown, (!last).then(|| open.clone()));
+            path = path
+                .push(text("/").size(SEPARATOR_SIZE).color(INK))
+                .push(match &menu {
+                    Some((at, menu)) if *at == index => {
+                        crate::tap_area(crumb).on_right_press(menu.clone()).into()
+                    }
+                    _ => crumb,
+                });
+        }
+        path.into()
+    })
+    .height(Length::Shrink);
+    row![root, path]
+        .spacing(CRUMB_GAP)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
+const SEPARATOR_SIZE: f32 = 18.0;
+const CRUMB_GAP: f32 = 10.0;
+/// Left and right padding of a crumb together.
+const CRUMB_PAD: f32 = 8.0;
+/// The narrowest a name of a path gets, room for its ellipsis and two letters.
+const LEAST_NAME: f32 = 32.0;
+/// What the last name of a path keeps before the others, about 12 letters.
+const KEPT_NAME: f32 = 110.0;
+
+/// Width a name of a path takes beside its letters, with the separator before it.
+fn separator_width() -> f32 {
+    crate::text_width("/", SEPARATOR_SIZE) + 2.0f32.mul_add(CRUMB_GAP, CRUMB_PAD)
+}
+
+/// Width `count` names of a path take after its root with room for about 12 letters each.
+#[must_use]
+pub fn breadcrumb_room(count: usize) -> f32 {
+    #[allow(clippy::cast_precision_loss, reason = "a path has few segments")]
+    let count = count as f32;
+    count * (separator_width() + KEPT_NAME)
+}
+
+/// The widths the names before the last one of `widths` and the last one are cut to in `room`.
+fn name_widths(widths: &[f32], room: f32) -> (f32, f32) {
+    let shared = share_width(widths, room).max(LEAST_NAME);
+    let Some((last, others)) = widths.split_last() else {
+        return (shared, shared);
+    };
+    #[allow(clippy::cast_precision_loss, reason = "a path has few segments")]
+    let spare = LEAST_NAME.mul_add(-(others.len() as f32), room);
+    let kept = last.min(KEPT_NAME).min(spare).max(shared);
+    if kept > shared {
+        (share_width(others, room - kept).max(LEAST_NAME), kept)
+    } else {
+        (shared, shared)
     }
-    crumbs.into()
+}
+
+/// One `name` of a path shown as `label`, a button sending `open` or plain text without it.
+fn crumb<'a, Message: Clone + 'a>(
+    name: String,
+    label: Element<'a, Message>,
+    open: Option<Message>,
+) -> Element<'a, Message> {
+    match open {
+        Some(open) => button(crate::hit_area::touch_wide(label, CRUMB_PAD / 2.0))
+            .style(ghost_button_style)
+            .padding([
+                crate::density::padding(2.0, crate::density::line(TEXT_GLYPH)),
+                CRUMB_PAD / 2.0,
+            ])
+            .name(name)
+            .on_press(open)
+            .into(),
+        None => container(label).padding([2.0, CRUMB_PAD / 2.0]).into(),
+    }
+}
+
+/// The width the widest of `widths` are cut to so that all of them fit `room`.
+fn share_width(widths: &[f32], room: f32) -> f32 {
+    let mut widths = widths.to_vec();
+    widths.sort_by(f32::total_cmp);
+    let (mut left, mut over) = (room, widths.len());
+    for width in widths {
+        #[allow(clippy::cast_precision_loss, reason = "a path has few segments")]
+        let share = left / over as f32;
+        if width > share {
+            return share;
+        }
+        left -= width;
+        over -= 1;
+    }
+    f32::INFINITY
 }
 
 /// An outlined search field with a magnifier, built with [`search_field`].
@@ -57,7 +150,13 @@ pub struct SearchField<'a, Message> {
     on_submit: Option<Message>,
     on_escape: Option<Message>,
     scope: Option<(String, Message)>,
+    width: Option<f32>,
 }
+
+/// The widest the label of a scope chip gets, so the typed text keeps room beside it.
+const SCOPE_WIDTH: f32 = 130.0;
+/// What a search field with a scope chip needs beside its label, with room for a word.
+const BESIDE_SCOPE: f32 = 144.0;
 
 /// A search field showing `value`, or `placeholder` while it is empty.
 #[must_use]
@@ -70,6 +169,7 @@ pub fn search_field<'a, Message>(placeholder: &'a str, value: &'a str) -> Search
         on_submit: None,
         on_escape: None,
         scope: None,
+        width: None,
     }
 }
 
@@ -106,16 +206,27 @@ impl<'a, Message> SearchField<'a, Message> {
         self.scope = scope;
         self
     }
+
+    /// Makes the field `width` wide, which shortens the label of the scope chip in a narrow one.
+    /// It fills its place without.
+    #[must_use]
+    pub const fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Message> {
     fn from(field: SearchField<'a, Message>) -> Self {
-        let mut input = text_input(field.placeholder, field.value)
+        let mut input = crate::one_line::line_input(field.placeholder, field.value)
             .size(TEXT_LARGE)
-            .padding([4, 2])
+            .padding([
+                crate::density::padding(4.0, crate::density::line(TEXT_LARGE)),
+                2.0,
+            ])
             .style(|theme, status| {
                 let mut style = text_input::default(theme, status);
-                style.background = Background::Color(PANEL);
+                style.background = Background::Color(Color::TRANSPARENT);
                 style.border = Border::default();
                 style.placeholder = DISABLED_INK;
                 style
@@ -132,13 +243,18 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
         let mut content = row![icon(Icon::Search, 20.0, INK)]
             .spacing(8)
             .align_y(iced::Alignment::Center);
+        let scope_width = field.width.map_or(SCOPE_WIDTH, |width| {
+            (width - BESIDE_SCOPE).clamp(LEAST_NAME, SCOPE_WIDTH)
+        });
         if let Some((label, on_remove)) = field.scope {
-            let name = label.clone();
-            content = content.push(
+            content = content.push(crate::touch_target(
                 button(
-                    row![text(label).size(TEXT_SMALL), icon(Icon::Close, 12.0, INK)]
-                        .spacing(6)
-                        .align_y(iced::Alignment::Center),
+                    row![
+                        crate::cut_line(&label, TEXT_SMALL, crate::TEXT_FONT, scope_width),
+                        icon(Icon::Close, 12.0, INK)
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center),
                 )
                 .style(|_theme, _status| button::Style {
                     background: Some(Background::Color(ACTIVE_FILL)),
@@ -151,27 +267,32 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
                     snap: false,
                 })
                 .padding([2, 8])
-                .name(name)
+                .name(label.clone())
                 .on_press(on_remove),
-            );
+            ));
         }
         let input = match field.on_escape {
             Some(message) => crate::select_on_focus(input, None, None, Some(message)),
             None => input.into(),
         };
-        container(content.push(crate::system_keyboard(input, field.value)))
-            .padding([4, 12])
-            .width(Length::Fill)
-            .style(|_theme| container::Style {
-                background: Some(Background::Color(PANEL)),
-                border: Border {
-                    color: OUTLINE,
-                    width: 1.5,
-                    radius: RADIUS_XL.into(),
-                },
-                ..container::Style::default()
-            })
-            .into()
+        let rim = if crate::density::touch() { 0.0 } else { 4.0 };
+        container(content.push(crate::focus::field(
+            field.placeholder,
+            field.value,
+            crate::system_keyboard(input, field.value),
+        )))
+        .padding([rim, 12.0])
+        .width(field.width.map_or(Length::Fill, Length::Fixed))
+        .style(|_theme| container::Style {
+            background: Some(Background::Color(PANEL)),
+            border: Border {
+                color: OUTLINE,
+                width: 1.5,
+                radius: RADIUS_XL.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
     }
 }
 
@@ -183,6 +304,8 @@ pub struct SearchResult<'a, Message> {
     pub kept: bool,
     /// Where the result lives, like `Personal / Engine / Parts`.
     pub location: String,
+    /// The key that does the same, shown at the right edge.
+    pub key: Option<&'static str>,
     pub highlighted: bool,
     /// Greys the result when `None`.
     pub on_press: Option<Message>,
@@ -239,8 +362,14 @@ pub fn results_list<'a, Message: Clone + 'a>(
                         .align_y(iced::Alignment::Center),
                     text(result.location).size(TEXT_CAPTION).color(DISABLED_INK),
                 ]
-                .spacing(1),
+                .spacing(1)
+                .width(Length::Fill),
             ]
+            .push(
+                result
+                    .key
+                    .map(|key| text(key).size(TEXT_SMALL).color(DISABLED_INK)),
+            )
             .spacing(10)
             .align_y(iced::Alignment::Center);
             list = list.push(

@@ -23,12 +23,17 @@ use uuid::Uuid;
 /// A module whose user data keeps sections.
 pub trait UserSections: module::Module {
     fn sections(user: &Self::PersistentUserData) -> &[SectionView];
+    fn set_sections(user: &mut Self::PersistentUserData, sections: Vec<SectionView>);
     fn section_change(change: SectionChange) -> <Self::PersistentUserData as DataSection>::Args;
 }
 
 impl UserSections for modeling_module::ModelingModule {
     fn sections(user: &Self::PersistentUserData) -> &[SectionView] {
         &user.sections
+    }
+
+    fn set_sections(user: &mut Self::PersistentUserData, sections: Vec<SectionView>) {
+        user.sections = sections;
     }
 
     fn section_change(change: SectionChange) -> <Self::PersistentUserData as DataSection>::Args {
@@ -39,6 +44,10 @@ impl UserSections for modeling_module::ModelingModule {
 impl UserSections for assembly_module::AssemblyModule {
     fn sections(user: &Self::PersistentUserData) -> &[SectionView] {
         &user.sections
+    }
+
+    fn set_sections(user: &mut Self::PersistentUserData, sections: Vec<SectionView>) {
+        user.sections = sections;
     }
 
     fn section_change(change: SectionChange) -> <Self::PersistentUserData as DataSection>::Args {
@@ -159,6 +168,16 @@ impl Analysis {
     #[must_use]
     pub fn section_edited(&self) -> Option<Uuid> {
         self.section.as_ref().map(|s| s.id)
+    }
+
+    /// The sections that cut the view with `saved` as the saved ones, the most important first:
+    /// the draft of the open panel, in place of the section it edits, then the shown ones.
+    #[must_use]
+    pub fn cutting_sections(&self, saved: &[SectionView]) -> Vec<SectionView> {
+        let drafted = self.section.as_ref().and_then(SectionPanel::section);
+        let edited = drafted.as_ref().map(|d| d.id);
+        let shown = saved.iter().filter(|s| s.shown && Some(s.id) != edited);
+        drafted.iter().chain(shown).cloned().collect()
     }
 
     /// Whether clicks in the view pick the section's plane.
@@ -356,13 +375,14 @@ impl Analysis {
     /// Saves the section changes of the data on screen for this user, takes a
     /// plane clicked in the view, and shows the cut, closing the panel while `covered`.
     /// `built` builds the data to its end, the model a new plane cuts through the
-    /// middle of and a lost face or datum is missing from.
+    /// middle of, and `shown` the one the view shows, which a lost face or datum is missing from.
     pub fn sync_sections<M: UserSections, S>(
         &mut self,
         cx: &mut workspace::Context<'_, S>,
         covered: bool,
         units: Units,
         built: impl FnOnce(&Arc<ProjectView>, DataId) -> Option<Arc<BuiltModel>>,
+        shown: impl FnOnce(&Arc<ProjectView>, DataId) -> Option<Arc<BuiltModel>>,
     ) {
         if covered {
             self.hide_section_panel(cx.viewport);
@@ -403,16 +423,8 @@ impl Analysis {
             .view
             .open_data_by_id::<M>(cx.data)
             .map_or_default(|data| M::sections(data.persistent_user).to_vec());
-        let centering = self.section.as_ref().is_some_and(|s| s.centering);
-        let model = (centering
-            || stored
-                .iter()
-                .map(|s| &s.plane)
-                .chain(self.section.as_ref().and_then(|s| s.plane.as_ref()))
-                .any(|plane| !matches!(plane, SectionPlane::World(_))))
-        .then(|| built(cx.view, cx.data))
-        .flatten();
         if let Some(panel) = self.section.as_mut().filter(|s| s.centering) {
+            let model = built(cx.view, cx.data);
             panel.centering = false;
             panel.offset = panel
                 .plane
@@ -423,6 +435,13 @@ impl Analysis {
             panel.offset_input =
                 crate::ui::numbers::value_text(units, Unit::Millimeter, panel.offset);
         }
+        let model = stored
+            .iter()
+            .map(|s| &s.plane)
+            .chain(self.section.as_ref().and_then(|s| s.plane.as_ref()))
+            .any(|plane| !matches!(plane, SectionPlane::World(_)))
+            .then(|| shown(cx.view, cx.data))
+            .flatten();
         let drafted = self.section.as_ref().and_then(SectionPanel::section);
         self.sections_lost = model.map_or_else(Vec::new, |model| {
             stored
@@ -431,17 +450,14 @@ impl Analysis {
                 .filter(|s| match &s.plane {
                     SectionPlane::World(_) => false,
                     SectionPlane::Datum(id) => !model.datum_frames.iter().any(|(d, _)| d == id),
-                    SectionPlane::Face(name) => model.names.resolve_or_twins(name).is_empty(),
+                    SectionPlane::Face(name) => {
+                        model.names.beside(name).resolve_or_twins(name).is_empty()
+                    }
                 })
                 .map(|s| s.id)
                 .collect()
         });
-        let mut shown: Vec<SectionView> = drafted.iter().cloned().collect();
-        shown.extend(
-            stored
-                .into_iter()
-                .filter(|s| s.shown && drafted.as_ref().is_none_or(|d| d.id != s.id)),
-        );
+        let mut shown = self.cutting_sections(&stored);
         self.sections_uncut = shown
             .split_off(shown.len().min(MAX_CLIP_PLANES))
             .into_iter()
