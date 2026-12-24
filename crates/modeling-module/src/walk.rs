@@ -1019,6 +1019,24 @@ struct Check {
 }
 
 impl Check {
+    const fn empty() -> Self {
+        Self {
+            volume: 0.0,
+            samples: Vec::new(),
+        }
+    }
+
+    /// Adds a tool of `volume`, whose `samples` weigh in proportion to it.
+    fn add(&mut self, volume: f64, samples: Vec<([f64; 3], f64)>) {
+        let total: f64 = samples.iter().map(|(_, weight)| weight).sum();
+        self.volume += volume;
+        self.samples.extend(
+            samples
+                .into_iter()
+                .map(|(point, weight)| (point, weight / total * volume)),
+        );
+    }
+
     /// Whether a sample lies in `solid`, which the overlap test can miss where the boolean does.
     fn reaches(&self, solid: &Shape) -> bool {
         let points: Vec<[f64; 3]> = self.samples.iter().map(|(point, _)| *point).collect();

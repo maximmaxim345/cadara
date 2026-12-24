@@ -88,7 +88,6 @@ type Outline = Vec<(Along, Option<ThreadFace>)>;
 /// What a thread removes, as outlines in the half plane through the axis.
 struct Cut {
     profile: ThreadProfile,
-    boss: bool,
     /// What the turning removes. Empty when it removes nothing.
     turned: Vec<Outline>,
     /// Where the groove is cut.
@@ -154,15 +153,13 @@ impl WalkState<'_> {
         walls: &[&Wall],
     ) -> Result<(), ThreadError> {
         let mut tools = Vec::new();
-        let mut check = Check {
-            volume: 0.0,
-            samples: Vec::new(),
-        };
+        let mut check = Check::empty();
         for wall in walls {
             let cut = Cut::of(thread, wall)?;
             let mut names = NameRegistry::default();
+            let frame = cut.frame(wall, thread.left_handed);
             let tool = cut
-                .tool(wall, thread.left_handed, step, &mut names)
+                .tool(&frame, step, &mut names)
                 .ok_or(ThreadError::Kernel)?;
             // What is left of a turned wall takes all of its names, which join the ones there.
             for (name, live) in names.entries() {
@@ -174,16 +171,7 @@ impl WalkState<'_> {
                     }
                 }
             }
-            let volume = tool.volume();
-            let samples = cut.samples(wall, thread.left_handed);
-            // The samples of every tool weigh in proportion to its volume.
-            let total: f64 = samples.iter().map(|(_, weight)| weight).sum();
-            check.volume += volume;
-            check.samples.extend(
-                samples
-                    .into_iter()
-                    .map(|(point, weight)| (point, weight / total * volume)),
-            );
+            check.add(tool.volume(), cut.samples(&frame));
             tools.push(tool);
         }
         let solids: Vec<Shape> = walls.iter().map(|wall| wall.solid.clone()).collect();
@@ -328,7 +316,9 @@ impl WalkState<'_> {
             solid: &solid,
             radius,
             boss: span.boss,
-            profile,
+            crest: profile.crest,
+            lead: lead_depth(&profile),
+            pitch: thread.pitch,
         };
         let (at_low, low_past) = probe.end(&low, &-up);
         let (at_high, high_past) = probe.end(&high, &up);
@@ -468,7 +458,11 @@ struct Probe<'a> {
     solid: &'a Shape,
     radius: f64,
     boss: bool,
-    profile: ThreadProfile,
+    /// The radius the depths count from.
+    crest: f64,
+    /// How deep the thread's lead in goes.
+    lead: f64,
+    pitch: f64,
 }
 
 impl Probe<'_> {
@@ -507,11 +501,11 @@ impl Probe<'_> {
     /// How the wall ends at `at`, looking `away` from it, and how far past that the part itself ends.
     fn end(&self, at: &Point3<f64>, away: &Vector3<f64>) -> (End, f64) {
         const STEPS: u32 = 30;
-        let pitch = self.profile.pitch;
+        let pitch = self.pitch;
         let into: f64 = if self.boss { -1.0 } else { 1.0 };
         let past: Vec<f64> = (1..=STEPS).map(|k| f64::from(k) * 0.1 * pitch).collect();
         let material = |depth: f64, past: &[f64]| {
-            let radius = into.mul_add(depth, self.profile.crest);
+            let radius = into.mul_add(depth, self.crest);
             self.material(at, away, radius, past)
         };
         let beside = (0.005 * into).mul_add(-pitch, self.radius);
@@ -543,7 +537,7 @@ impl Probe<'_> {
             }
             Some(high)
         };
-        let lead = lead_depth(&self.profile);
+        let lead = self.lead;
         let Some(end) = ends(lead) else {
             return (End::Closed, 0.0);
         };
@@ -735,7 +729,6 @@ impl Cut {
         let margin = 0.6 * pitch;
         Ok(Self {
             profile,
-            boss: wall.boss,
             from: reach(f64::min, f64::INFINITY) - margin,
             to: reach(f64::max, f64::NEG_INFINITY) + margin,
             turned,
@@ -744,37 +737,22 @@ impl Cut {
         })
     }
 
-    fn radius(&self, depth: f64) -> f64 {
-        if self.boss {
-            self.profile.crest - depth
-        } else {
-            self.profile.crest + depth
+    /// Where the depths of the cut lie on `wall`.
+    const fn frame<'a>(&self, wall: &'a Wall, left_handed: bool) -> Frame<'a> {
+        Frame {
+            wall,
+            crest: self.profile.crest,
+            left_handed,
         }
     }
 
-    /// The solid the thread removes from `wall`, its faces named into `names`.
-    fn tool(
-        &self,
-        wall: &Wall,
-        left_handed: bool,
-        step: Uuid,
-        names: &mut NameRegistry,
-    ) -> Option<Shape> {
-        let wall_name = wall.names.first();
-        let name = |face: ThreadFace, turn: u32| match (face, wall_name) {
-            (ThreadFace::Crest, Some(wall)) => wall.clone(),
-            _ => TopoName {
-                step,
-                kind: SubshapeKind::Face,
-                tag: NameTag::Thread { face, turn },
-                parents: wall_name.into_iter().cloned().collect(),
-            },
-        };
+    /// The solid the thread removes from the wall of `frame`, its faces named into `names`.
+    fn tool(&self, frame: &Frame<'_>, step: Uuid, names: &mut NameRegistry) -> Option<Shape> {
         let mut found = NameRegistry::default();
-        let groove = self.groove(wall, left_handed, &name, &mut found)?;
+        let groove = self.groove(frame, step, &mut found)?;
         let mut rings = Vec::new();
         for outline in &self.turned {
-            rings.push(self.ring(outline, wall, &name, &mut found)?);
+            rings.push(frame.ring(outline, step, &mut found)?);
         }
         let tool = if rings.is_empty() {
             groove
@@ -788,47 +766,8 @@ impl Cut {
         Some(tool)
     }
 
-    /// The point `along` and `depth` show in the half plane on the side `out` of the axis.
-    fn at(&self, wall: &Wall, out: &Vector3<f64>, [along, depth]: Along) -> Point {
-        kernel_point(&(wall.origin + wall.along * along + out * self.radius(depth)))
-    }
-
-    /// The solid `outline` makes turned around the axis.
-    fn ring(
-        &self,
-        outline: &[(Along, Option<ThreadFace>)],
-        wall: &Wall,
-        name: &dyn Fn(ThreadFace, u32) -> TopoName,
-        found: &mut NameRegistry,
-    ) -> Option<Shape> {
-        let out = wall.out * SEAM.cos() + wall.along.cross(&wall.out) * SEAM.sin();
-        let at = |point: Along| self.at(wall, &out, point);
-        let edges = outline
-            .iter()
-            .zip(outline.iter().cycle().skip(1))
-            .map(|((from, _), (to, _))| Edge::line(&at(*from), &at(*to)).ok())
-            .collect::<Option<Vec<_>>>()?;
-        let (face, sides) = face_of(&edges)?;
-        let along = kernel_direction(&wall.along).ok()?;
-        let turned = face.revolve_op(&Axis::new(&kernel_point(&wall.origin), &along), TAU);
-        let solid = turned.shape().ok()?;
-        for (side, (_, made)) in sides.iter().zip(outline) {
-            let Some(made) = made else { continue };
-            for shape in turned.generated(&Shape::from_edge(side)) {
-                found.insert(name(*made, 0), shape);
-            }
-        }
-        Some(solid)
-    }
-
     /// The solid of the groove, cut to its trim.
-    fn groove(
-        &self,
-        wall: &Wall,
-        left_handed: bool,
-        name: &dyn Fn(ThreadFace, u32) -> TopoName,
-        found: &mut NameRegistry,
-    ) -> Option<Shape> {
+    fn groove(&self, frame: &Frame<'_>, step: Uuid, found: &mut NameRegistry) -> Option<Shape> {
         let deep = self.profile.depth;
         let points = [
             (-self.above, -1.0),
@@ -838,60 +777,38 @@ impl Cut {
         ]
         .map(|(depth, side)| {
             let along = self.profile.half_width(depth).mul_add(side, self.from);
-            self.at(wall, &wall.out, [along, depth])
+            frame.at(&frame.wall.out, [along, depth])
         });
         // The fourth side lies above the wall, so none of its face is left.
         let faces = [
-            ThreadFace::Flank {
+            Some(ThreadFace::Flank {
                 side: CapSide::Start,
-            },
-            ThreadFace::Root,
-            ThreadFace::Flank { side: CapSide::End },
+            }),
+            Some(ThreadFace::Root),
+            Some(ThreadFace::Flank { side: CapSide::End }),
+            None,
         ];
-        let edges = (0..4)
-            .map(|i| Edge::line(&points[i], &points[(i + 1) % 4]).ok())
+        let section = (0..4)
+            .map(|i| Some((Edge::line(&points[i], &points[(i + 1) % 4]).ok()?, faces[i])))
             .collect::<Option<Vec<_>>>()?;
-        let (face, sides) = face_of(&edges)?;
-        let along = kernel_direction(&wall.along).ok()?;
-        let start = kernel_point(&(wall.origin + wall.along * self.from));
-        let pipe = PipeShell::coil(
-            &face,
-            &Axis::new(&start, &along),
-            &kernel_direction(&wall.out).ok()?,
-            self.radius(deep / 2.0),
-            self.profile.pitch,
-            (self.to - self.from) / self.profile.pitch,
-        );
-        let mut swept = pipe.shape().ok()?;
-        for (side, made) in sides.iter().zip(faces) {
-            for (turn, shape) in (0..).zip(pipe.generated(&Shape::from_edge(side))) {
-                found.insert(name(made, turn), shape);
-            }
-        }
-        if left_handed {
-            let mirror = PlaneAxis::new(
-                &kernel_point(&wall.origin),
-                &kernel_direction(&wall.along.cross(&wall.out)).ok()?,
-            );
-            let op = swept.transform_op(&Transformation::plane_mirror(&mirror));
-            swept = op.shape().ok()?;
-            found.apply_history(&op, &swept);
-        }
-        let trim = self.ring(&self.trim, wall, name, found)?;
-        let op = swept.intersect_op(&trim);
-        let groove = op.shape().ok()?;
-        found.apply_history(&op, &groove);
-        let expected = self.groove_volume();
+        let winding = Winding {
+            from: self.from,
+            to: self.to,
+            middle: deep / 2.0,
+            pitch: self.profile.pitch,
+        };
+        let groove = frame.wound(&section, winding, &self.trim, step, found)?;
+        let expected = self.groove_volume(frame);
         ((groove.volume() - expected).abs() <= expected * 1e-3).then_some(groove)
     }
 
     /// The volume of the groove inside its trim, which covers the same share of a turn at every place along it.
-    fn groove_volume(&self) -> f64 {
+    fn groove_volume(&self, frame: &Frame<'_>) -> f64 {
         let (low, high) = (-self.above, self.profile.depth);
         // Along the depth the trim's length and the groove's width are straight, so Simpson's rule is exact.
         let at = |depth: f64| {
             let [from, to] = self.trimmed(depth);
-            TAU * self.radius(depth) * 2.0 * self.profile.half_width(depth) / self.profile.pitch
+            TAU * frame.radius(depth) * 2.0 * self.profile.half_width(depth) / self.profile.pitch
                 * (to - from)
         };
         (high - low) / 6.0 * 4.0_f64.mul_add(at(f64::midpoint(low, high)), at(low) + at(high))
@@ -903,8 +820,7 @@ impl Cut {
     }
 
     /// Points spread evenly through the tool, each with its share of the volume.
-    fn samples(&self, wall: &Wall, left_handed: bool) -> Vec<([f64; 3], f64)> {
-        let side = wall.along.cross(&wall.out) * if left_handed { -1.0 } else { 1.0 };
+    fn samples(&self, frame: &Frame<'_>) -> Vec<([f64; 3], f64)> {
         let depths = self
             .turned
             .iter()
@@ -939,12 +855,139 @@ impl Cut {
             if !(turned || grooved) {
                 continue;
             }
-            let radius = self.radius(depth);
-            let (sin, cos) = (turn * TAU).sin_cos();
-            let point = wall.origin + wall.along * along + (wall.out * cos + side * sin) * radius;
-            samples.push(([point.x, point.y, point.z], radius));
+            samples.push(frame.sample(turn, [along, depth]));
         }
         samples
+    }
+}
+
+/// The half plane through the axis of `wall` a thread is drawn in, its depths counted from `crest` into the material.
+struct Frame<'a> {
+    wall: &'a Wall,
+    /// The radius at depth 0.
+    crest: f64,
+    left_handed: bool,
+}
+
+/// How a section winds around the axis.
+#[derive(Clone, Copy)]
+struct Winding {
+    /// Where the section's middle starts and ends along the axis.
+    from: f64,
+    to: f64,
+    /// The depth of the helix it follows.
+    middle: f64,
+    pitch: f64,
+}
+
+impl Frame<'_> {
+    fn radius(&self, depth: f64) -> f64 {
+        if self.wall.boss {
+            self.crest - depth
+        } else {
+            self.crest + depth
+        }
+    }
+
+    /// The point `along` and `depth` show in the half plane on the side `out` of the axis.
+    fn at(&self, out: &Vector3<f64>, [along, depth]: Along) -> Point {
+        let wall = self.wall;
+        kernel_point(&(wall.origin + wall.along * along + out * self.radius(depth)))
+    }
+
+    /// The point `turn` around the axis from where the thread starts, weighing its share of a turn.
+    fn sample(&self, turn: f64, [along, depth]: Along) -> ([f64; 3], f64) {
+        let wall = self.wall;
+        let side = wall.along.cross(&wall.out) * if self.left_handed { -1.0 } else { 1.0 };
+        let radius = self.radius(depth);
+        let (sin, cos) = (turn * TAU).sin_cos();
+        let point = wall.origin + wall.along * along + (wall.out * cos + side * sin) * radius;
+        ([point.x, point.y, point.z], radius)
+    }
+
+    /// The name of a face `step` makes on the wall.
+    fn name(&self, step: Uuid, face: ThreadFace, turn: u32) -> TopoName {
+        match (face, self.wall.names.first()) {
+            (ThreadFace::Crest, Some(wall)) => wall.clone(),
+            (_, wall) => TopoName {
+                step,
+                kind: SubshapeKind::Face,
+                tag: NameTag::Thread { face, turn },
+                parents: wall.into_iter().cloned().collect(),
+            },
+        }
+    }
+
+    /// The solid `outline` makes turned around the axis.
+    fn ring(
+        &self,
+        outline: &[(Along, Option<ThreadFace>)],
+        step: Uuid,
+        found: &mut NameRegistry,
+    ) -> Option<Shape> {
+        let wall = self.wall;
+        let out = wall.out * SEAM.cos() + wall.along.cross(&wall.out) * SEAM.sin();
+        let at = |point: Along| self.at(&out, point);
+        let edges = outline
+            .iter()
+            .zip(outline.iter().cycle().skip(1))
+            .map(|((from, _), (to, _))| Edge::line(&at(*from), &at(*to)).ok())
+            .collect::<Option<Vec<_>>>()?;
+        let (face, sides) = face_of(edges.iter())?;
+        let along = kernel_direction(&wall.along).ok()?;
+        let turned = face.revolve_op(&Axis::new(&kernel_point(&wall.origin), &along), TAU);
+        let solid = turned.shape().ok()?;
+        for (side, (_, made)) in sides.iter().zip(outline) {
+            let Some(made) = made else { continue };
+            for shape in turned.generated(&Shape::from_edge(side)) {
+                found.insert(self.name(step, *made, 0), shape);
+            }
+        }
+        Some(solid)
+    }
+
+    /// The solid of `section`, whose edges name the face each sweeps, wound around the axis and cut to `trim`.
+    fn wound(
+        &self,
+        section: &[(Edge, Option<ThreadFace>)],
+        winding: Winding,
+        trim: &[(Along, Option<ThreadFace>)],
+        step: Uuid,
+        found: &mut NameRegistry,
+    ) -> Option<Shape> {
+        let wall = self.wall;
+        let (face, sides) = face_of(section.iter().map(|(edge, _)| edge))?;
+        let along = kernel_direction(&wall.along).ok()?;
+        let start = kernel_point(&(wall.origin + wall.along * winding.from));
+        let pipe = PipeShell::coil(
+            &face,
+            &Axis::new(&start, &along),
+            &kernel_direction(&wall.out).ok()?,
+            self.radius(winding.middle),
+            winding.pitch,
+            (winding.to - winding.from) / winding.pitch,
+        );
+        let mut swept = pipe.shape().ok()?;
+        for (side, (_, made)) in sides.iter().zip(section) {
+            let Some(made) = made else { continue };
+            for (turn, shape) in (0..).zip(pipe.generated(&Shape::from_edge(side))) {
+                found.insert(self.name(step, *made, turn), shape);
+            }
+        }
+        if self.left_handed {
+            let mirror = PlaneAxis::new(
+                &kernel_point(&wall.origin),
+                &kernel_direction(&wall.along.cross(&wall.out)).ok()?,
+            );
+            let op = swept.transform_op(&Transformation::plane_mirror(&mirror));
+            swept = op.shape().ok()?;
+            found.apply_history(&op, &swept);
+        }
+        let trim = self.ring(trim, step, found)?;
+        let op = swept.intersect_op(&trim);
+        let wound = op.shape().ok()?;
+        found.apply_history(&op, &wound);
+        Some(wound)
     }
 }
 
@@ -988,12 +1031,11 @@ fn within(outline: &[(Along, Option<ThreadFace>)], [along, depth]: Along) -> boo
 }
 
 /// The flat face within `edges` and its own edges in the same order, which the history of a sweep knows.
-fn face_of(edges: &[Edge]) -> Option<(Face, Vec<Edge>)> {
-    let wire: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as &dyn AddableToWire).collect();
+fn face_of<'a>(edges: impl Iterator<Item = &'a Edge> + Clone) -> Option<(Face, Vec<Edge>)> {
+    let wire: Vec<&dyn AddableToWire> = edges.clone().map(|e| e as &dyn AddableToWire).collect();
     let face = Face::from_wires(&Wire::new(&wire).ok()?, &[]).ok()?;
     let mut own: Vec<Option<Edge>> = Shape::from_face(&face).edges().map(Some).collect();
     let ordered = edges
-        .iter()
         .map(|edge| {
             let middle = point3(&edge.centroid()?);
             own.iter_mut()
