@@ -627,6 +627,7 @@ impl PartWorkspace {
     }
 
     /// Sketch annotations: dimension pills and constraint glyphs clear of them.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn annotation_overlays<'a>(
         &'a self,
         cx: &ViewCx<'a>,

@@ -501,6 +501,7 @@ impl AssemblyWorkspace {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn update_draft(&mut self, cx: &mut Cx<'_>, message: DraftMessage) -> iced::Task<Message> {
         match message {
             DraftMessage::Accept => self.accept_draft(cx),
