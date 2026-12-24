@@ -225,6 +225,8 @@ fn an_edge_pick_shows_on_its_half_while_its_fillet_previews() {
     let fillet = Fillet {
         radius: 0.1,
         target: FilletTarget::Edges(vec![picked.reference()]),
+        more_sets: vec![],
+        end: None,
     };
     add(&mut steps, 5, ModelingOperation::Fillet(fillet));
     let filleted = steps.build();

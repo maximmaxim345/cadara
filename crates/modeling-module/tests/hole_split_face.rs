@@ -85,7 +85,7 @@ fn a_hole_to_pieces_on_different_planes_fails() {
 }
 
 #[test]
-fn a_hole_to_a_curved_face_fails_whole_and_in_pieces() {
+fn a_hole_past_a_curved_face_fails_whole_and_in_pieces() {
     let mut pd = disc();
     let built = pd.build();
     let side = built
@@ -104,7 +104,7 @@ fn a_hole_to_a_curved_face_fails_whole_and_in_pieces() {
         assert_eq!(errors.len(), 1, "{errors:?}");
         errors[0].error.clone()
     };
-    assert_eq!(error(&pd), HoleError::CurvedEndFace.into());
+    assert_eq!(error(&pd), HoleError::NeverMeetsEndFace.into());
     cut_box(&mut pd, CUT, (-2.0, 12.0), (2.0, 40.0), None);
     cut_box(&mut pd, SECOND_CUT, (-2.0, -40.0), (2.0, -12.0), None);
     assert_eq!(error(&pd), HoleError::MissingEndFace.into());

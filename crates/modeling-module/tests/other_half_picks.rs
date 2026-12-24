@@ -284,6 +284,8 @@ fn a_fillet_all_around_a_half_does_not_move_a_pick_of_its_top_to_the_other_half(
     let fillet = ModelingOperation::Fillet(Fillet {
         radius: 0.5,
         target: FilletTarget::Edges(around),
+        more_sets: vec![],
+        end: None,
     });
     add(&mut pd, FILLET, fillet);
     let after = pd.build();
@@ -443,6 +445,8 @@ fn a_fillet_on_a_half_warns_and_looks_right_keeps_its_edge() {
     let fillet = ModelingOperation::Fillet(Fillet {
         radius: 0.5,
         target: FilletTarget::Edges(vec![edge]),
+        more_sets: vec![],
+        end: None,
     });
     add(&mut pd, FILLET, fillet.clone());
     let right = |built: &BuiltModel| {

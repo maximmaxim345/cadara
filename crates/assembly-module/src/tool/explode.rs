@@ -166,9 +166,9 @@ impl<'a> ItemTool<'a> {
             .joint_moves
             .iter()
             .zip(&built.applied)
-            .filter(|(_, joint)| joint.parts.contains(&part))
+            .filter(|(_, joint)| joint.parts().contains(&part))
             .min_by_key(|((_, moved), _)| *moved != Some(part))?;
-        let other = joint.parts.into_iter().find(|p| *p != part)?;
+        let other = joint.parts().into_iter().find(|p| *p != part)?;
         let snap = self
             .assembly
             .joint(*id)

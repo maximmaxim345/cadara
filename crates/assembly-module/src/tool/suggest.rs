@@ -109,7 +109,7 @@ fn parents(
         let Some(moved) = moved.filter(|part| !stays.contains(part)) else {
             continue;
         };
-        if let Some(other) = joint.parts.into_iter().find(|part| *part != moved) {
+        if let Some(other) = joint.parts().into_iter().find(|part| *part != moved) {
             parents.entry(moved).or_insert(other);
         }
     }
@@ -124,10 +124,10 @@ fn parents(
     let hung = copies.filter_map(|copy| {
         let other = *parents.get(&copy.of)?;
         let beside = lies(other, copy.of)?;
-        let copied = parts.iter().filter(|part| part.of == other).find(|part| {
+        let same = parts.iter().filter(|part| part.of == other).find(|part| {
             lies(part.id, copy.id).is_some_and(|at| (at - beside).amax() < SAME_PLACE)
         });
-        Some((copy.id, copied.map_or(other, |part| part.id)))
+        Some((copy.id, same.map_or(other, |part| part.id)))
     });
     let hung: Vec<(Uuid, Uuid)> = hung.collect();
     parents.extend(hung);

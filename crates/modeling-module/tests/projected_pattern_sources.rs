@@ -423,6 +423,7 @@ fn a_projected_line_that_becomes_an_arc_keeps_the_offset_outside_its_outline() {
             distance: 1.0,
             right: Vec::new(),
         },
+        mixed_ids: false,
     };
     pattern.resolve_offset_sides(&outline, None);
     // The right side bulges out by half a circle.

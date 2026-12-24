@@ -112,6 +112,8 @@ fn modeled(sketch: Sketch) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -134,6 +136,8 @@ fn modeled(sketch: Sketch) -> PersistentData {
         ModelingOperation::Fillet(Fillet {
             radius: 3.0,
             target: FilletTarget::Edges(vec![pick]),
+            more_sets: vec![],
+            end: None,
         }),
     );
     pd

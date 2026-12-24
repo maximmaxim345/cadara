@@ -333,6 +333,8 @@ fn a_closed_spline_makes_a_body_that_takes_a_fillet_and_a_shell() {
         ModelingOperation::Fillet(Fillet {
             radius: 2.0,
             target: FilletTarget::Edges(edges),
+            more_sets: vec![],
+            end: None,
         }),
     );
     let rounded = built(&pd);
@@ -367,6 +369,8 @@ fn a_fillet_beside_a_spline_side_holds_after_a_point_moved() {
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(edges),
+            more_sets: vec![],
+            end: None,
         }),
     );
     let before = built(&pd).shape.volume();
@@ -453,6 +457,7 @@ fn a_mirrored_spline_is_the_same_curve() {
             kind: PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::Y_AXIS,
             },
+            mixed_ids: false,
         },
     });
     let (own, copy) = (
@@ -607,6 +612,7 @@ fn closing_a_spline_keeps_what_another_writer_changed() {
             kind: PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::Y_AXIS,
             },
+            mixed_ids: false,
         },
     });
     shaped.apply_change(CLOSE);
@@ -869,6 +875,7 @@ fn a_mirrored_spline_follows_an_arm_at_an_end() {
             kind: PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::Y_AXIS,
             },
+            mixed_ids: false,
         },
     });
     let mirrored = |sketch: &Sketch, says: &str| {
@@ -1118,6 +1125,7 @@ fn shared_part() -> (Project, ModuleRegistry, DataId) {
         name: "Sketch 1".into(),
         operation: ModelingOperation::Sketch(edited([])),
         part_number: None,
+        folder: None,
     });
     commit(&mut project, &reg, data, vec![create]);
     (project, reg, data)
@@ -1373,6 +1381,7 @@ fn a_copy_shows_the_carried_arm_of_its_source() {
             kind: PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::Y_AXIS,
             },
+            mixed_ids: false,
         },
     });
     let moved = solve_drag(&sketch, id(2), Point2D::new(14.0, 25.0), &[], &[]).expect("it solves");

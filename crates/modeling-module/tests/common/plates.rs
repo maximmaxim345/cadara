@@ -27,7 +27,7 @@ impl ProjectInputs for Files {
 pub fn imported(solid: &Shape) -> (Files, PersistentData) {
     let product = occara::step::Product {
         name: "Part".into(),
-        content: occara::step::Content::Part(solid.clone()),
+        content: occara::step::Content::Part(solid.clone(), None),
     };
     let reg = project::ModuleRegistry::new();
     let mut project = project::Project::new();

@@ -359,6 +359,7 @@ fn assembly_around_an_old_sketch() -> (WorkspaceHarness, DataId) {
             name: step.name,
             operation: step.operation,
             part_number: None,
+            folder: None,
         }),
         &mut cb,
     );

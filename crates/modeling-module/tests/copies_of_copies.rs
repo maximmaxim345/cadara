@@ -488,6 +488,7 @@ fn bound(mut sketch: Sketch, value: f64) -> PersistentData {
             name: "Sketch 1".into(),
             operation: ModelingOperation::Sketch(sketch),
             part_number: None,
+            folder: None,
         }),
         ModelingTransaction::SetParameter(Parameter::new("long", value.to_string())),
         ModelingTransaction::SetExpression {
@@ -643,6 +644,7 @@ fn built(sketch: &Sketch) -> Sketch {
         name: "Sketch 1".into(),
         operation: ModelingOperation::Sketch(sketch.clone()),
         part_number: None,
+        folder: None,
     }));
     data.build().sketches[0].1.clone()
 }
