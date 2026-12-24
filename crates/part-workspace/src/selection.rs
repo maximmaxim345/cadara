@@ -4,7 +4,7 @@ use crate::{Cx, PartWorkspace, ViewCx};
 use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
-use modeling_module::body::{Body, BodyId};
+use modeling_module::body::{replace_ids, Body, BodyId};
 use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
@@ -1351,6 +1351,7 @@ impl PickField {
             }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 // A pick on another body than the current one replaces it.
+                let current = m.body.as_ref().and_then(|id| context.body_now(id));
                 let picked: Vec<_> = state
                     .view
                     .selected
@@ -1359,7 +1360,7 @@ impl PickField {
                     .collect();
                 let Some((pick, body)) = picked
                     .iter()
-                    .find(|(_, body)| m.body.as_ref() != Some(&body.id))
+                    .find(|(_, body)| current.as_ref() != Some(&body.id))
                     .or_else(|| picked.first())
                     .cloned()
                 else {
@@ -1371,6 +1372,7 @@ impl PickField {
             }
             (Self::Target, ModelingOperation::Combine(c)) => {
                 // A pick on another body than the current one replaces it.
+                let current = c.target.as_ref().and_then(|id| context.body_now(id));
                 let picked: Vec<Body> = state
                     .view
                     .selected
@@ -1379,7 +1381,7 @@ impl PickField {
                     .collect();
                 let Some(body) = picked
                     .iter()
-                    .find(|body| c.target.as_ref() != Some(&body.id))
+                    .find(|body| current.as_ref() != Some(&body.id))
                     .or_else(|| picked.first())
                 else {
                     return;
@@ -1388,7 +1390,8 @@ impl PickField {
                     .iter()
                     .map(|face| to_pick(face, SubshapeKind::Face))
                     .collect();
-                c.tools.retain(|tool| *tool != body.id);
+                c.tools
+                    .retain(|tool| context.body_now(tool).as_ref() != Some(&body.id));
                 c.target = Some(body.id.clone());
             }
             (Self::Tools, ModelingOperation::Combine(c)) => {
@@ -1421,6 +1424,13 @@ struct ReadContext<'a> {
     circle_center: &'a dyn Fn(&TopoRef, Option<&TopoRef>) -> Option<PointPick>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
     body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
+}
+
+impl ReadContext<'_> {
+    /// The id the body picked as `id` has now, `None` when it is gone.
+    fn body_now(&self, id: &BodyId) -> Option<BodyId> {
+        self.model.body(id).map(|body| body.id.clone())
+    }
 }
 
 /// The selection made before a tool opens, which seeds the tool's pick fields.
@@ -1725,6 +1735,8 @@ fn no_picks(state: &ModelingViewportState) -> bool {
 /// Picks every body with a picked face and selects all its faces. A face
 /// clicked off a picked body unpicks the whole body.
 fn read_bodies(bodies: &mut Vec<BodyId>, state: &mut ModelingViewportState, context: &ReadContext) {
+    // A body found again under another id is one the picks below may name.
+    replace_ids(bodies, |id| context.body_now(id));
     let picked: Vec<TopoName> = state
         .view
         .selected

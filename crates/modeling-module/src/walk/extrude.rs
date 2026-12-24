@@ -23,7 +23,8 @@ use crate::step_error::{
     ExtentError, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
 };
 use crate::topo::name::{
-    sort_by_fingerprint, untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef,
+    sort_by_fingerprint, untwined_parents, CapSide, NameTag, RegionKey, SubshapeKind, TopoName,
+    TopoRef,
 };
 use crate::topo::registry::{NameRegistry, ShapeMap};
 use nalgebra::{Point3, Vector3};
@@ -793,9 +794,14 @@ impl WalkState<'_> {
             missing,
             found_again,
         } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
+        let picked: Vec<RegionKey> = chosen
+            .iter()
+            .map(|(region, _)| region.key.clone())
+            .collect();
         // Adjacent picks union into one profile: no interior seams to
         // split faces and hinder later fillets/chamfers.
         let selected = merge_regions(sketch_id, &sketch.sketch, &sketch.frame, chosen);
+        self.bodies.sweep(step, &selected, &picked, &sketch.regions);
         if let Some(now) = found_again {
             let regions = RegionSelection::Regions(now);
             let change = match feature {

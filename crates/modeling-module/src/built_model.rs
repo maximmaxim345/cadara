@@ -374,7 +374,8 @@ impl BuiltModel {
         solids
     }
 
-    /// The body with identity `id`, also after a reorder changed its id but kept its index.
+    /// The body with identity `id`, also after a reorder changed its id but kept its index, or
+    /// its profile was redrawn or picked again.
     #[must_use]
     pub fn body(&self, id: &crate::body::BodyId) -> Option<&crate::body::Body> {
         self.origins.find(&self.bodies, id, true)
@@ -393,7 +394,7 @@ impl BuiltModel {
         self.origins.came_from(id)
     }
 
-    /// The entries of `parts` that are the body `id`, also under ids a reorder changed.
+    /// The entries of `parts` that are the body `id`, also under ids it no longer has.
     pub fn parts_of<'a>(
         &'a self,
         parts: &'a std::collections::BTreeSet<crate::body::PartId>,
@@ -621,15 +622,12 @@ impl BuiltModel {
     /// References to the named faces of the body `id`.
     #[must_use]
     pub fn body_faces(&self, id: &crate::body::BodyId) -> Vec<TopoRef> {
-        self.bodies
-            .iter()
-            .find(|body| body.id == *id)
-            .map_or_default(|body| {
-                body.shape
-                    .faces()
-                    .filter_map(|f| self.names.reference(&Shape::from_face(&f), &body.shape))
-                    .collect()
-            })
+        self.body(id).map_or_default(|body| {
+            body.shape
+                .faces()
+                .filter_map(|f| self.names.reference(&Shape::from_face(&f), &body.shape))
+                .collect()
+        })
     }
 
     /// References to the named edges bounding a face, outer and inner loops.

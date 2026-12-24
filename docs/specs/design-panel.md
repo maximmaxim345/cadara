@@ -317,8 +317,9 @@ Rules:
   Design. Renaming a part is undoable.
 - A part keeps its name and its eye when its body gets another id, the way
   a Move finds the body it picked: a copy made by a body Pattern keeps them
-  when a step on its source moves above the Pattern. Export names the part
-  the same way.
+  when a step on its source moves above the Pattern, and a part keeps them
+  when a line of its profile is drawn again (`naming.md` section 16).
+  Export names the part the same way.
 - The cube glyph is filled with the color of the part's material, a near
   black one a little lighter so its lines stay readable, and stays an
   outline on a part without a material. The tip of the row names the

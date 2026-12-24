@@ -4,10 +4,14 @@
 use crate::body::PartId;
 use crate::built_model::{BuiltModel, ToolPreview, WallThread};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
+use crate::operation::combine::CombineChange;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
-use crate::operation::ModelingOperation;
+use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
-use crate::step_error::{InputError, ProfileError, StepError, StepNote, StepWarning, WalkError};
+use crate::step_error::{
+    CombineError, InputError, MoveError, PatternError, ProfileError, StepError, StepNote,
+    StepWarning, WalkError,
+};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::{NameRegistry, ShapeMap};
 use nalgebra::{Point3, Vector3};
@@ -856,7 +860,41 @@ impl<'a> WalkState<'a> {
             let pick_again = step.operation.pick_again(first);
             self.warn_of_repair(step, &found, "position", pick_again);
         }
+        self.warn_of_redrawn_bodies(step);
         true
+    }
+
+    /// Warns about each field of `step` holding a body found again from its profile, with Looks right storing the body it is now.
+    fn warn_of_redrawn_bodies(&mut self, step: &Step) {
+        if !matches!(
+            step.operation,
+            ModelingOperation::Pattern(_)
+                | ModelingOperation::Move(_)
+                | ModelingOperation::Combine(_)
+        ) {
+            return;
+        }
+        let mut now = step.operation.clone();
+        now.replace_bodies(|id| self.bodies.redrawn(id).map(|body| body.id.clone()));
+        for change in step.operation.changes_to(&now) {
+            let pick_again = match &change {
+                ModelingChange::Pattern(_) => PatternError::MissingBody.into(),
+                ModelingChange::Move(_) => MoveError::MissingBody.into(),
+                ModelingChange::Combine(CombineChange::SetTarget(_)) => {
+                    CombineError::MissingTarget.into()
+                }
+                _ => CombineError::MissingTool.into(),
+            };
+            self.warnings.push(StepWarning {
+                step: step.id,
+                message: "A picked body was repaired from its profile, check it.".into(),
+                accept: Some(ModelingTransaction::Edit {
+                    step_id: step.id,
+                    change,
+                }),
+                pick_again: Some(pick_again),
+            });
+        }
     }
 
     /// Warns that `step` resolved `repaired` from their `by`, with Looks right storing what they resolve to now.
