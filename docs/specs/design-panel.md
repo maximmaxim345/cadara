@@ -274,7 +274,9 @@ every part that exists at the cursor position.
   sketch region (projects saved before module version 3:
   `saved-format.md` section 11).
 - Subtract that splits a part into disjoint pieces yields the original name
-  for the largest piece and new default names for the rest.
+  for the piece with the oldest faces and new default names for the rest.
+  The oldest faces stay with one piece when a dimension changes, where the
+  largest piece could flip (`materials.md`, open question 3).
 - Names persist across rebuilds as long as the part traces back to the same
   originating feature. Default names are `Part N`, N counting up per document
   and never reused.

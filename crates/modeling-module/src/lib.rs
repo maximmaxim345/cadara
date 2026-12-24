@@ -7,6 +7,7 @@ pub mod body;
 mod built_model;
 mod dependencies;
 pub mod expression;
+pub mod fields;
 pub mod inputs;
 pub mod number;
 pub mod occurrence;
@@ -54,6 +55,6 @@ impl module::Module for ModelingModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        14
+        15
     }
 }

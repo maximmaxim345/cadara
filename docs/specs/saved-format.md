@@ -1380,8 +1380,9 @@ module that does not have it:
 - the field writes of a transaction: for its args, each field it sets as
   a target and the stored value, and the args that write a chosen value.
   The review derives competing writes from it (`history-semantics.md`
-  section 6). Materials (section 15) and the Render setup (14.17) have it,
-  the Part and the Assembly not yet (steps 22 and 25).
+  section 6). Materials (section 15), the Render setup (14.17) and the
+  Part, for the material of a body (section 16), have it, the Assembly
+  not yet (steps 22 and 25).
 - the histories its args take: for a pin, the branch and the `taken`
   list, which receiving checks against `seen` (`history-semantics.md`
   section 3). No module has it yet (step 36). The module that adds it
@@ -1593,6 +1594,46 @@ What an older build does with a project holding the library:
   refuses it the same way. Which sentence shows when a newer modeling
   module is named as well depends on the module checked first, in id
   order (`materials.md` section 2).
+
+## 16. The material of a body
+
+A Part stores the material of each of its bodies (`materials.md` section
+2) in a field of the modeling module's persistent data, written by a new
+transaction. Both are additive and raise the modeling module's version by
+one, from 2 to 3, without a migration step: a version 2 file reads with no
+assignments, and a build of version 2 refuses a file of version 3 with
+"This project was saved by a newer CADara. Update CADara to open it."
+instead of opening it and saving it without them.
+
+The transaction, `B` a `BodyId` (the step that made the body, the
+smallest name among its faces then or `null`, and an index), `P` a
+material's id:
+
+    {"SetBodyMaterial":{"id":{"step":"S","seed":{...},"index":0},"material":"P"}}
+    {"SetBodyMaterial":{"id":{"step":"S","seed":{...},"index":0},"material":null}}
+
+`null` is no material on purpose, which stops the body from following the
+body it came from (`materials.md` section 3, rule 2). The Material dialog
+writes one per body, all of one Accept in one entry, and a Delete of a
+material writes one per stored assignment naming it, in the entry of the
+`Delete`, in the scope of the tab it was made in. A Part's undo history
+takes an assignment back like any change of that Part.
+
+The persistent data holds the assignments in the order first written,
+one per body id, a later write replacing the material in place:
+
+    "body_materials":[[B1,"P"],[B2,null]]
+
+A Part without assignments leaves the field out and so writes the same
+bytes as before it. No build reads the field: the walk, the mesh and every
+cached build compare the Part without it (`DataSection::part_eq`), so an
+assignment rebuilds nothing.
+
+A field write (14.15) of a `SetBodyMaterial` names `["body_material", B]`
+with the stored material, `"P"` or `null`, and no value for a body
+without an entry. Two peers setting one body without having seen each other end with
+the higher key's material and one review item. A `Resolve` of it writes a
+`SetBodyMaterial` as its `args`.
 
 ## Branches and history: what the format needs now
 

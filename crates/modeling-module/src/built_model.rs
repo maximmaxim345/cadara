@@ -313,6 +313,12 @@ impl BuiltModel {
         self.origins.find(&self.bodies, id, true)
     }
 
+    /// The body `id` was cut from or copied from by the step that made it, also one gone since.
+    #[must_use]
+    pub fn came_from(&self, id: &crate::body::BodyId) -> Option<&crate::body::BodyId> {
+        self.origins.came_from(id)
+    }
+
     /// The entries of `parts` that are the body `id`, also under ids a reorder changed.
     pub fn parts_of<'a>(
         &'a self,

@@ -122,6 +122,44 @@ fn a_build_a_replica_landed_holds_until_the_part_changes() {
     assert!(cache.building(part));
 }
 
+#[test]
+fn a_body_rename_and_material_after_a_landed_build_send_nothing_to_the_replica() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    let landed = cache.shown_ready(&f.view(), part).unwrap();
+
+    let id = landed.model().bodies[0].id.clone();
+    f.part_change(
+        part,
+        ModelingTransaction::RenameBody(modeling_module::persistent_data::RenameBody {
+            id,
+            new_name: "Bracket".into(),
+        }),
+    );
+    let id = landed.model().bodies[0].id.clone();
+    f.part_change(
+        part,
+        ModelingTransaction::SetBodyMaterial(modeling_module::persistent_data::SetBodyMaterial {
+            id,
+            material: Some(uuid::Uuid::from_u128(0x91a)),
+        }),
+    );
+    let renamed = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(Arc::ptr_eq(landed.model(), renamed.model()));
+    assert!(!cache.building(part));
+    assert!(wire.sent.lock().unwrap().is_empty());
+
+    f.cube(part, 6.0, 5);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(cache.building(part));
+}
+
 /// The name of each face and edge of `model` with the fingerprints it holds, in shape order.
 fn names(model: &BuiltModel) -> Vec<String> {
     let subshapes = model.shape.faces().map(|f| Shape::from_face(&f));

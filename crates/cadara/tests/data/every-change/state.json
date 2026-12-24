@@ -5,6 +5,62 @@
         {
           "id": "da7a0000-0000-4000-8000-000000000001",
           "part": {
+            "body_materials": [
+              [
+                {
+                  "index": 2,
+                  "seed": {
+                    "kind": "Face",
+                    "parents": [
+                      {
+                        "kind": "Vertex",
+                        "parents": [
+                          {
+                            "kind": "Edge",
+                            "parents": [],
+                            "step": "8e9e9fd0-bc4e-7da0-df4d-c372d3ab895b",
+                            "tag": {
+                              "SweepSide": {
+                                "path": {
+                                  "entity": "8a725146-d63d-8997-bcf6-f5148b497744",
+                                  "start": "Own"
+                                },
+                                "profile": {
+                                  "entity": "e9777583-f0a6-e992-0cc8-821f024d80c1",
+                                  "start": "Own"
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "step": "0b8d1a7b-4c3d-6fc7-47a5-c71711b604d8",
+                        "tag": {
+                          "FaceExtrudeCap": {
+                            "side": "Start"
+                          }
+                        }
+                      }
+                    ],
+                    "step": "76a62bf8-4783-a8f6-9022-d4be86b65227",
+                    "tag": {
+                      "Twin": {
+                        "index": 1
+                      }
+                    }
+                  },
+                  "step": "5188ea8b-0693-d9d6-3edb-a7e958984be5"
+                },
+                "0bde1447-db36-4322-9228-e4c800b784d9"
+              ],
+              [
+                {
+                  "index": 0,
+                  "seed": null,
+                  "step": "5e7b0d1e-0000-4000-8000-000000000001"
+                },
+                null
+              ]
+            ],
             "body_names": [
               [
                 {

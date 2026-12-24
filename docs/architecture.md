@@ -577,7 +577,12 @@ the file format.
   history) or `apply_user_state` (no undo, `UserState` payload).
 - `TrackedProjectView` (`tracked.rs`) records every read into an
   `AccessRecorder`, frozen into a validator. The model cache and the scene
-  graph's `ProjectState` rely on it.
+  graph's `ProjectState` rely on it. A read can be narrower than the whole
+  persistent data: `TrackedDataView::persistent_part` records one named
+  part of it (`AccessEvent::AccessPersistentPart`), which holds while the
+  module's `DataSection::part_eq` finds the part equal, and `reaches`
+  records only the references of each data it visits
+  (`AccessEvent::References`).
 - Saved format: `format.rs` (`encode`, `decode`) writes `CADARA`, a `u16`
   `FORMAT_VERSION` and zlib deflated JSON. `saved.rs`
   (`Project::to_bytes`, `from_bytes`) puts the module versions of every
@@ -622,7 +627,7 @@ tests that need them call it. The
 module crates' own tests register what they use, and `model-cache` takes
 the registry from its caller. What each keeps where:
 
-- `PersistentData`: the steps, body names, parameters and units of a part
+- `PersistentData`: the steps, body names and materials, parameters and units of a part
   (`persistent_data.rs`), the instances, joints and inline parts of an
   assembly (`Assembly`, `assembly.rs`), the materials of a project
   (`Library`, `crates/materials/src/library.rs`).
@@ -651,9 +656,17 @@ deletes go in the scope of the tab they were made in. A built in material
 values, so a project never reads the app's list again. Each `Edit` sets one
 field, and the module's field writes (`crates/materials/src/fields.rs`)
 name it `["<material id>", "<field>"]`, so two writers of one field open a
-review item and writers of different fields merge. Nothing assigns,
-draws or weighs a material yet, and the app reaches the library only
-through debug driver messages (`crates/cadara/src/debug_materials.rs`).
+review item and writers of different fields merge. A Part stores the
+material of each body by `BodyId` beside its body names (`body_materials`,
+`SetBodyMaterial`), and the modeling module's field writes
+(`crates/modeling-module/src/fields.rs`) name it `["body_material", <id>]`.
+A body without its own entry takes the material of the body it came from,
+which the walk records for every new body (`Origins::came_from`,
+`crates/modeling-module/src/body.rs`) and which crosses to the worker with
+the built model. A Delete clears the material from every Part in the same
+change (`plan_clear_material`). Nothing draws or weighs a material yet,
+and the app reaches the library and the assignments only through debug
+driver messages (`crates/cadara/src/debug_materials.rs`).
 
 **The render setup.** `RenderSetup` (`crates/render-setup/src/data.rs`)
 holds the named views of one document in its persistent data, created by
@@ -939,7 +952,8 @@ registered for its module (`src/kind.rs`): `PartKind` (`src/part.rs`) and
 (`ModelCache::new`, `in_background`, `remote`, `Replica::new`). A kind
 builds through `KindBuild` (the view, the session or not, the inputs and
 `prepare`), says when the session changes what it shows, records what a
-build reads, gives the model that stands in for a first build, and writes
+build reads (a part's build reads `persistent_part(WALKED)`, the steps,
+parameters and units, so a body name or material changes no build), gives the model that stands in for a first build, and writes
 and reads its build for the web worker. A `Shown` is the model plus what
 the kind built beside it, `BuiltAssembly` for an assembly, read with
 `Shown::output`. Three builds per data: `Built` (to the

@@ -2448,6 +2448,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "blake3",
+ "materials",
  "model-mesh",
  "modeling-module",
  "module",
@@ -2528,6 +2529,7 @@ dependencies = [
  "image",
  "js-sys",
  "log",
+ "materials",
  "metal",
  "model-cache",
  "model-mesh",

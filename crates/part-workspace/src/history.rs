@@ -172,6 +172,7 @@ impl PartWorkspace {
     pub(crate) fn changes_name(cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
         use modeling_module::persistent_data::{
             Delete, ModelingTransaction as T, PersistentData, Rename, RenameBody, Reorder,
+            SetBodyMaterial,
         };
         use module::DataSection;
         let steps = Self::steps(cx);
@@ -214,6 +215,14 @@ impl PartWorkspace {
                     T::Edit { step_id: id, .. }
                     | T::SetExpression { step_id: id, .. }
                     | T::ReplaceReferences { step_id: id, .. } => Some(*id),
+                    T::SetBodyMaterial(SetBodyMaterial { id, .. }) => {
+                        let part = modeling_module::body::PartId::Body(id.clone());
+                        let name = Self::part_title(cx, &part);
+                        if !name.is_empty() {
+                            return format!("setting the material of {name}");
+                        }
+                        None
+                    }
                     T::SetUnits(_) => None,
                 };
                 step.and_then(|id| steps.iter().find(|s| s.id == id))

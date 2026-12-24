@@ -226,6 +226,136 @@ fn a_split_keeps_the_old_identity_on_one_piece_and_both_stay_stable() {
 }
 
 #[test]
+fn a_split_piece_and_a_piece_of_it_came_from_the_body_they_were_cut_from() {
+    let ids: [Uuid; 6] = std::array::from_fn(|_| Uuid::new_v4());
+    let [sketch, boss, cut_sketch, cut, second_sketch, second] = ids;
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(rectangles(&[(0.0, 0.0, 5.0, 1.0)])),
+    );
+    add(
+        &mut pd,
+        boss,
+        extrude(
+            sketch,
+            ExtrudeExtent::Blind { depth: 1.0 },
+            ExtrudeMode::Add,
+        ),
+    );
+    let original = pd.build().bodies[0].id.clone();
+    add(
+        &mut pd,
+        cut_sketch,
+        ModelingOperation::Sketch(rectangles(&[(1.0, -1.0, 1.2, 2.0)])),
+    );
+    add(
+        &mut pd,
+        cut,
+        extrude(cut_sketch, ExtrudeExtent::ThroughAll, ExtrudeMode::Subtract),
+    );
+    let built = pd.build();
+    let piece = built
+        .bodies
+        .iter()
+        .find(|b| b.id.step == cut)
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(built.came_from(&piece), Some(&original));
+    assert_eq!(built.came_from(&original), None);
+
+    // Either side may keep the original's id, so the second cut goes through the piece.
+    let left = bodies_by_x(&pd)[0].0 == piece;
+    let x = if left { 0.4 } else { 3.0 };
+    add(
+        &mut pd,
+        second_sketch,
+        ModelingOperation::Sketch(rectangles(&[(x, -1.0, x + 0.2, 2.0)])),
+    );
+    add(
+        &mut pd,
+        second,
+        extrude(
+            second_sketch,
+            ExtrudeExtent::ThroughAll,
+            ExtrudeMode::Subtract,
+        ),
+    );
+    let built = pd.build();
+    assert_eq!(built.bodies.len(), 3);
+    let smaller = built.bodies.iter().find(|b| b.id.step == second).unwrap();
+    assert_eq!(built.came_from(&smaller.id), Some(&piece));
+    assert_eq!(built.came_from(&piece), Some(&original));
+}
+
+/// A part with a bar over each of `bars` as a body of its own.
+fn bars(bars: &[(f64, f64, f64, f64)]) -> PersistentData {
+    let mut pd = PersistentData::default();
+    for &bar in bars {
+        let (sketch, boss) = (Uuid::new_v4(), Uuid::new_v4());
+        add(
+            &mut pd,
+            sketch,
+            ModelingOperation::Sketch(rectangles(&[bar])),
+        );
+        let extent = ExtrudeExtent::Blind { depth: 1.0 };
+        add(&mut pd, boss, extrude(sketch, extent, ExtrudeMode::NewBody));
+    }
+    pd
+}
+
+/// Cuts `slots` through every body in one step, which it returns.
+fn cut_at_once(pd: &mut PersistentData, slots: &[(f64, f64, f64, f64)]) -> Uuid {
+    let (sketch, cut) = (Uuid::new_v4(), Uuid::new_v4());
+    add(pd, sketch, ModelingOperation::Sketch(rectangles(slots)));
+    add(
+        pd,
+        cut,
+        extrude(sketch, ExtrudeExtent::ThroughAll, ExtrudeMode::Subtract),
+    );
+    cut
+}
+
+#[test]
+fn every_piece_of_one_cut_came_from_the_body_it_was_cut_from() {
+    let bar = [(0.0, 0.0, 5.0, 1.0)];
+    let slots = [(1.0, -1.0, 1.2, 9.0), (3.0, -1.0, 3.2, 9.0)];
+    let cross = [(1.0, -1.0, 1.2, 9.0), (-1.0, 0.4, 9.0, 0.6)];
+    let end_and_slot = [(-1.0, -1.0, 0.5, 2.0), (3.0, -1.0, 3.2, 2.0)];
+    let two_bars = [(0.0, 0.0, 5.0, 1.0), (0.0, 5.0, 5.0, 6.0)];
+    for (made, cuts, pieces) in [
+        (&bar[..], slots, 3),
+        (&bar, cross, 4),
+        (&bar, end_and_slot, 2),
+        (&two_bars, slots, 6),
+    ] {
+        let mut pd = bars(made);
+        let whole = pd.build();
+        let cut = cut_at_once(&mut pd, &cuts);
+        let built = pd.build();
+        assert_eq!(built.bodies.len(), pieces, "{cuts:?}");
+        for piece in built.bodies.iter().filter(|b| b.id.step == cut) {
+            let at = piece.shape.bounding_box().unwrap().0[1];
+            let source = whole
+                .bodies
+                .iter()
+                .find(|b| {
+                    let (min, max) = b.shape.bounding_box().unwrap();
+                    min[1] - 0.1 < at && at < max[1]
+                })
+                .unwrap();
+            assert_eq!(
+                built.came_from(&piece.id),
+                Some(&source.id),
+                "{cuts:?} {at}"
+            );
+        }
+    }
+}
+
+#[test]
 fn split_pieces_share_no_names() {
     let (sketch, boss, cut_sketch, cut) = (
         Uuid::new_v4(),

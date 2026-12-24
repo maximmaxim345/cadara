@@ -143,6 +143,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    body_materials: "body-materials",
     coil: "coil",
     draft: "draft",
     taper: "taper",

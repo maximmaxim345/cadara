@@ -416,6 +416,11 @@ fn a_part_and_an_assembly_with_named_views_build_as_recorded() {
 }
 
 #[test]
+fn split_bars_with_assigned_materials_build_as_recorded() {
+    check("body-materials");
+}
+
+#[test]
 fn tester_a_jar_keeps_its_numbered_names() {
     compare("tester-a Jar", "tester-a-jar-names", || {
         serde_json::to_value(names_of("tester-a.cadara", "Jar")).expect("a record serializes")

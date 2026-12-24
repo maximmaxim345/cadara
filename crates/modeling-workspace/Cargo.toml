@@ -58,6 +58,7 @@ web-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+materials.workspace = true
 module.workspace = true
 modules.workspace = true
 serde.workspace = true
