@@ -64,7 +64,8 @@ Afterwards:
   extrude` leave the text out while curves close an area, and fill the letters
   when there are none.
 - In Extrude, Revolve and Sweep one click on a letter picks the whole text,
-  whatever it says later. A letter within an area picked with it is part of
+  whatever it says later. Opened after a sketch whose only content to build
+  from is one text, they start with that text picked. A letter within an area picked with it is part of
   that area, and one across a slot or hole of the area bridges it. What else
   is picked in a sketch never turns into a letter that lies over it.
 - A changed or added letter keeps the faces of all letters unlike it, so a
