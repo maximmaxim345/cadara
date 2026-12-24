@@ -280,6 +280,9 @@ Rules:
   handle moves typing. The fields of a part's parameters in the Insert and
   Parameters dialogs take typing the same way, and Tab in one moves to the
   next, after the last to the dialog's first number.
+- A typed Rotate value also moves the part's position, since the part turns
+  about its middle. X, Y and Z show the new position in place of what was
+  typed into them, and one Undo takes back the turn and the move together.
 - Text a number of the Insert, Move or Joint dialog refuses, typed into
   its field or the Offset box, moves the part back to the value the number
   held before the typing, and Esc in the field puts that value back. The
