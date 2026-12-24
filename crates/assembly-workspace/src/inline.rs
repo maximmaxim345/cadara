@@ -15,6 +15,7 @@ impl AssemblyWorkspace {
         }
         self.picker = None;
         self.close_analysis(&cx.read());
+        Self::put_together(cx, "place parts");
         let view = Arc::clone(cx.view);
         let placement = self
             .cache
@@ -25,11 +26,12 @@ impl AssemblyWorkspace {
         let mut cb = ChangeBuilder::from(view.as_ref());
         match assembly_module::new_inline_part(&view, &mut cb, cx.data, placement) {
             Ok(part) => {
-                cx.commit(cb);
-                cx.request(Request::OpenTab {
-                    document: cx.document,
-                    data: part,
-                });
+                if cx.commit(cb) {
+                    cx.request(Request::OpenTab {
+                        document: cx.document,
+                        data: part,
+                    });
+                }
             }
             Err(e) => cx.request(Request::FileError(format!("Making the part failed. {e}"))),
         }
@@ -40,7 +42,9 @@ impl AssemblyWorkspace {
         let view = Arc::clone(cx.view);
         let mut cb = ChangeBuilder::from(view.as_ref());
         match assembly_module::move_to_own_document(&view, &mut cb, cx.data, part) {
-            Ok(_) => cx.commit(cb),
+            Ok(_) => {
+                cx.commit(cb);
+            }
             Err(e) => cx.request(Request::FileError(format!(
                 "Moving the part to its own document failed. {e}"
             ))),

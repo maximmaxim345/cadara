@@ -105,3 +105,14 @@ fn a_shortcut_goes_to_the_workspace_of_the_tab_on_screen() {
         shell.dump()
     );
 }
+
+#[test]
+fn undo_on_the_page_takes_back_a_new_assembly_whose_tab_was_on_screen() {
+    let _serial = serial();
+    let mut shell = empty_project();
+    shell.msg("newassembly");
+    shell.msg("tab:0");
+    shell.command_key("z");
+    assert!(shell.document_names().is_empty());
+    assert_eq!(shell.tab_count(), 0);
+}

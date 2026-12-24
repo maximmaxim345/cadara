@@ -1,7 +1,6 @@
-//! A project this build saves holds the modeling module at version 2 and the assembly module at
-//! version 4. A build that registers them at version 1, as every build did before the additions of
-//! `docs/specs/saved-format.md` section 2 raised them, refuses it as saved by a newer `CADara`,
-//! and a project saved at version 1 opens.
+//! A project this build saves holds the module versions of `docs/specs/saved-format.md` section 2,
+//! a build that registers an older one refuses it as saved by a newer `CADara`, and a project
+//! saved at version 1 opens.
 
 use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
@@ -11,11 +10,11 @@ use serde_json::Value;
 use std::io::Read;
 use std::marker::PhantomData;
 
-/// `M` as a build before the bump registered it.
+/// `M` as a build at its version `V` registered it.
 #[derive(Clone, Default, Debug)]
-struct AtVersion1<M>(PhantomData<M>);
+struct AtVersion<M, const V: u32>(PhantomData<M>);
 
-impl<M: Module> Module for AtVersion1<M> {
+impl<M: Module, const V: u32> Module for AtVersion<M, V> {
     type PersistentData = M::PersistentData;
     type PersistentUserData = M::PersistentUserData;
     type SessionData = M::SessionData;
@@ -30,14 +29,14 @@ impl<M: Module> Module for AtVersion1<M> {
     }
 
     fn version() -> u32 {
-        1
+        V
     }
 }
 
-fn registry_at_version_1() -> ModuleRegistry {
+fn registry_at<const V: u32>() -> ModuleRegistry {
     let mut reg = ModuleRegistry::new();
-    reg.register::<AtVersion1<ModelingModule>>();
-    reg.register::<AtVersion1<AssemblyModule>>();
+    reg.register::<AtVersion<ModelingModule, V>>();
+    reg.register::<AtVersion<AssemblyModule, V>>();
     reg
 }
 
@@ -80,24 +79,29 @@ fn baseline(name: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_new_project_holds_each_module_at_its_version() {
+fn a_new_project_holds_today_s_module_versions() {
     let modules = modules_of(&saved_project());
-    assert_eq!(modules[ModelingModule::uuid().to_string()], 2);
-    assert_eq!(modules[AssemblyModule::uuid().to_string()], 4);
-}
-
-#[test]
-fn a_build_before_the_bump_refuses_a_new_project() {
-    let error = Project::from_bytes(&saved_project(), &registry_at_version_1())
-        .expect_err("version 1 builds refuse newer files");
     assert_eq!(
-        error.to_string(),
-        "This project was saved by a newer CADara. Update CADara to open it."
+        modules[ModelingModule::uuid().to_string()],
+        ModelingModule::version()
+    );
+    assert_eq!(
+        modules[AssemblyModule::uuid().to_string()],
+        AssemblyModule::version()
     );
 }
 
 #[test]
-fn a_project_saved_at_version_1_opens_and_saves_at_the_newest() {
+fn a_build_before_a_bump_refuses_a_new_project() {
+    for older in [registry_at::<1>(), registry_at::<2>()] {
+        let error = Project::from_bytes(&saved_project(), &older)
+            .expect_err("older builds refuse files of this one");
+        assert_eq!(error.to_string(), project::format::NEWER_CADARA);
+    }
+}
+
+#[test]
+fn a_project_saved_at_version_1_opens_and_saves_at_today_s_versions() {
     let old = baseline("example-desk-lamp");
     let modeling = ModelingModule::uuid().to_string();
     let assembly = AssemblyModule::uuid().to_string();
@@ -107,6 +111,6 @@ fn a_project_saved_at_version_1_opens_and_saves_at_the_newest() {
     let project = Project::from_bytes(&old, &reg).expect("a version 1 project opens");
     project.create_view(&reg).expect("it replays");
     let resaved = project.to_bytes(&reg).expect("it saves");
-    assert_eq!(modules_of(&resaved)[&modeling], 2);
-    assert_eq!(modules_of(&resaved)[&assembly], 4);
+    assert_eq!(modules_of(&resaved)[&modeling], ModelingModule::version());
+    assert_eq!(modules_of(&resaved)[&assembly], AssemblyModule::version());
 }
