@@ -537,8 +537,8 @@ impl PartWorkspace {
             (1, 0) if faces[0].planar => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
-                Some(Candidate::Comment),
                 Some(Candidate::Tool(StepKind::Shell, "Shell, face open")),
+                Some(Candidate::Comment),
                 Some(Candidate::Tool(StepKind::DeleteFace, "Delete face")),
                 Some(Candidate::Measure),
                 fillet,
