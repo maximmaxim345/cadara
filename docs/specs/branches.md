@@ -560,8 +560,9 @@ keeps the source frozen while the review is open (section 5).
   document of the project and one state, the branch as it is, so without
   the switch above the list. A choice is written at once and shows in the
   view, and the item leaves the list. The line above the footer says where
-  to take it back: "Offset of Datum 1 is settled. Undo it in Bracket." With
-  the last one settled the list says "Nothing is left to review."
+  to take it back: "Offset of Datum 1 is settled. Undo it in Bracket.", for
+  an inline part "Undo it in Leg (in Table)." It goes once the choice is
+  undone. With the last one settled the list says "Nothing is left to review."
 - The footer has only `Close`, across its whole width, as nothing waits to
   be written. `Close` and Esc show the point of History from before the
   review, or the present with the choices made when it was that.
@@ -570,6 +571,7 @@ keeps the source frozen while the review is open (section 5).
   Main, 70 mm on Tall, 90 mm on Wide."), and after a merge of a branch that
   had the item open itself. One no merge brought names who made it once the
   app knows users by name (plan decision 19).
+- Pressing the item of a saved view shows its document.
 - Open items stay with the branch they were merged into, or made on, also
   after leaving History, closing the project and a restart. `Review 1
   item` and a count in the title box's small line lead back to them.

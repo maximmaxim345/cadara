@@ -290,7 +290,7 @@ impl MergeReview {
         if collapsed {
             lines.push(quiet(self.count()));
         }
-        lines.extend(self.settled.clone().map(quiet));
+        lines.extend(self.settled.clone().map(|(_, line)| quiet(line)));
         if let Some(progress) = self.progress {
             lines.push(quiet(format!(
                 "Checking the models, {} of {}.",

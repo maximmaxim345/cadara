@@ -83,7 +83,7 @@ impl MergeReview {
         let more = brings
             .chain(failed)
             .chain(checking)
-            .chain(self.settled.clone())
+            .chain(self.settled.iter().map(|(_, line)| line.clone()))
             .chain(self.notes.iter().cloned())
             .chain(unbuilt)
             .chain(refused)

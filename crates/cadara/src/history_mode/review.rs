@@ -104,8 +104,8 @@ pub struct MergeReview {
     merging: bool,
     working_since: Instant,
     refused: Option<(ReviewItem, String)>,
-    /// The item settled last, of those left.
-    settled: Option<String>,
+    /// The item settled last, of those left, with what tells of it.
+    settled: Option<(ReviewItem, String)>,
     /// What changed without a press: the open branch, and the choices given back.
     notes: Vec<String>,
     progress: Option<Progress>,

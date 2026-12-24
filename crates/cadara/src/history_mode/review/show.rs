@@ -63,9 +63,10 @@ impl App {
         else {
             return;
         };
-        review.selects = review.selected.is_some();
+        // A saved view has no workspace of its own, and nothing in that of its document to select.
+        let data = view.home_of(review.data);
+        review.selects = review.selected.is_some() && data == review.data;
         review.missing = false;
-        let data = review.data;
         let owner = view.owner_of(data);
         review.absent = owner.is_none();
         let Some(document) = owner else {

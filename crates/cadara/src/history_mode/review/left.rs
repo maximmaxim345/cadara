@@ -1,12 +1,13 @@
 //! The review of the items the open branch still has (`docs/specs/branches.md` section 7), which
 //! shows the branch as it is and writes each choice at once.
 
+use super::super::inline_part_name;
 use super::work::{Choice, Listed, Step};
 use super::{dialog, review_in, MergeReview};
 use crate::project_io::EditProjectError;
 use crate::App;
 use iced::time::Instant;
-use merge_review::About;
+use merge_review::{About, Group, Item};
 use project::{ReviewItem, UserStateAt};
 use serde_json::Value;
 
@@ -22,21 +23,29 @@ impl MergeReview {
         self.failed = false;
         if !self.changed {
             self.choices.clear();
+            // Undone, its item is back.
+            let settled = self.settled.take();
+            self.settled = settled.filter(|(item, _)| self.group_of(item).is_none());
         }
     }
 
-    /// What settled `item`, and where Undo takes it back.
-    fn settled_text(&self, item: &ReviewItem) -> Option<String> {
+    /// The document that lists `item`.
+    fn group_of(&self, item: &ReviewItem) -> Option<&Group> {
+        let is_item = |listed: &Item| matches!(&listed.about, About::Field(field) if field.item.is_same_as(item));
+        let mut groups = self.listed.as_ref()?.review.groups.iter();
+        groups.find(|group| group.items.iter().any(is_item))
+    }
+
+    /// What settled `item`, and where Undo takes it back, with the name of the `inline` part that
+    /// holds it.
+    fn settled_text(&self, item: &ReviewItem, inline: Option<String>) -> Option<String> {
         let name = self.field_name(item)?;
-        let groups = &self.listed.as_ref()?.review.groups;
-        let lists = |group: &&merge_review::Group| {
-            let mut items = group.items.iter();
-            items.any(|listed| {
-                matches!(&listed.about, About::Field(field) if field.item.is_same_as(item))
-            })
-        };
-        let document = dialog::document(groups.iter().find(lists)?);
-        Some(format!("{name} is settled. Undo it in {document}."))
+        let document = dialog::document(self.group_of(item)?);
+        let place = inline.map_or_else(
+            || document.to_owned(),
+            |part| format!("{part} (in {document})"),
+        );
+        Some(format!("{name} is settled. Undo it in {place}."))
     }
 }
 
@@ -75,7 +84,9 @@ impl App {
         review.refused = None;
         review.settled = None;
         let path = self.tabs[index].path.clone();
-        let written = self.write_project(&path, |project, _, reg| {
+        let mut inline = None;
+        let written = self.write_project(&path, |project, view, reg| {
+            inline = inline_part_name(item.data, view);
             project.choose(reg, &item, &value).map(drop)
         });
         let Some(review) = review_in(&mut self.tabs, index) else {
@@ -83,7 +94,8 @@ impl App {
         };
         match written {
             Ok(()) => {
-                review.settled = review.settled_text(&item);
+                let text = review.settled_text(&item, inline);
+                review.settled = text.map(|text| (item.clone(), text));
                 review.choices.push_back((item, Some(value)));
             }
             Err(EditProjectError::Edit(error)) => {

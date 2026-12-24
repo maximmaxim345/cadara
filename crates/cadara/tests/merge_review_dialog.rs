@@ -751,6 +751,7 @@ fn an_item_undone_in_another_tab_is_listed_again() {
     shell.msg("tab:1");
     shell.settle_review();
     assert!(has(&review(&shell), "item 2"), "{:?}", review(&shell));
+    assert!(!has(&shell.texts(), "is settled"), "{:?}", shell.texts());
 }
 
 #[test]
@@ -811,4 +812,88 @@ fn a_phone_reviews_the_items_left_in_a_sheet() {
     assert!(close.width > 350.0 && close.height >= 44.0, "{close:?}");
     shell.click_text("Close");
     assert!(review(&shell).is_empty());
+}
+
+/// What the views of the document on screen hold.
+fn views(shell: &ShellHarness) -> Vec<String> {
+    let mut dump = shell.dump();
+    dump.retain(|line| line.contains("dump view: "));
+    assert_eq!(dump.len(), 1);
+    dump
+}
+
+#[test]
+fn a_choice_for_a_saved_view_is_undone_in_its_document() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.workspace_msg("saveview");
+    shell.key("Escape");
+    let update = |shell: &mut ShellHarness, change: &str| {
+        shell.workspace_msg(change);
+        shell.workspace_msg("updateview:View 1");
+        views(shell)
+    };
+    shell.msg("branch:new:Tall");
+    let tall = update(&mut shell, "projection");
+    shell.msg("branch:switch:Main");
+    let main = update(&mut shell, "eye:0");
+    assert_ne!(tall, main);
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    assert_eq!(views(&shell), main);
+
+    review_left(&mut shell);
+    shell.msg("reviewitem:1");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "tag \"Main\""), "the part shows: {dump:?}");
+    assert!(!has(&dump, "exist"), "{dump:?}");
+    shell.click_text("As on Tall");
+    shell.settle_review();
+    let texts = shell.texts();
+    assert!(has(&texts, "is settled. Undo it in Bracket."), "{texts:?}");
+    shell.click_text("Close");
+    shell.key("Escape");
+    assert_eq!(views(&shell), tall);
+    shell.msg("undo");
+    assert_eq!(views(&shell), main, "its tab undoes the choice");
+
+    let later = update(&mut shell, "eye:1");
+    review_left(&mut shell);
+    shell.click_text("Keep what Main has now");
+    shell.settle_review();
+    assert!(shell.shows_text("Nothing is left to review."));
+    shell.click_text("Close");
+    shell.key("Escape");
+    assert_eq!(views(&shell), later);
+}
+
+#[test]
+fn a_choice_for_an_inline_part_says_which_part_undoes_it() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Workshop");
+    shell.msg("newassembly");
+    name_document(&mut shell, "Table");
+    shell.workspace_msg("newpart");
+    shell.settle_view();
+    add_datum(&mut shell, 10);
+    shell.msg("branch:new:Tall");
+    set_offset(&mut shell, 0, 30);
+    shell.msg("branch:switch:Main");
+    set_offset(&mut shell, 0, 20);
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    review_left(&mut shell);
+    shell.click_text("30 mm");
+    shell.settle_review();
+    let texts = shell.texts();
+    let place = "Undo it in Part 1 (in Table).";
+    assert!(has(&texts, place), "{texts:?}");
+    shell.click_text("Close");
+    shell.key("Escape");
+    assert!(steps(&shell).contains("30.0"));
+    shell.msg("undo");
+    assert!(steps(&shell).contains("20.0"), "{}", steps(&shell));
 }
