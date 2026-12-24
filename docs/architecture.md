@@ -1945,6 +1945,15 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Text widths** (`text_width`, `crates/icara/src/ellipsized.rs`), one per
   thread: the widths of up to 4096 texts by text and size, all dropped when
   a font loads or one more would not fit.
+- **Reference images** (`ImageRenderer`,
+  `viewport/overlay_layer/reference_images.rs`), one per window: the texture
+  of each image file an open document shows. A missing one decodes away from
+  the drawing thread, one file at a time (`Decode`, `reference_images/decode.rs`): on a
+  native thread, or in a Web Worker started for the file and ended with it, which frees
+  what decoding took. A file dropped while it decodes ends on its thread before the
+  next one starts. The page holds the levels until they are uploaded, the first of
+  them the full size image unless it is larger than a texture can be. The view draws the image's outline until the levels land,
+  which asks for a frame with `appearance::refine`, and uploads them in that frame.
 - **Ray tracing** (`rendering/tracer/`), one shown scene per window.
   The portable backend builds a bounding volume hierarchy (BVH) per
   source mesh and a tree over its instances on a native thread or in a
@@ -2774,7 +2783,7 @@ The contract in `Surface` specifies the color format, `Depth32Float`, one
 sample, the viewport offset, the background and how close the depth must
 come to the rasterizer's for tints and lines to show without speckles.
 The tracer requests another frame with `appearance::refine` while it
-needs one.
+needs one, and so does a reference image that decoded.
 The tracer is built on the rasterizer, not beside it. The rasterizer
 updates every frame, also while the tracer draws, and draws while the
 tracer prepares or cannot trace the view. The tracer's visibility pass

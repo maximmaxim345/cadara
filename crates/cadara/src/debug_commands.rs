@@ -190,6 +190,9 @@ impl App {
         if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
         }
+        if modeling_workspace::viewport::reference_images::image_decoding() {
+            running.push("a reference image decoding".into());
+        }
         let on_projects = self.active_tab != crate::home::ActiveTab::Document;
         if on_projects && self.page_thumbnails_rendering() {
             running.push("thumbnails of the Projects page".into());

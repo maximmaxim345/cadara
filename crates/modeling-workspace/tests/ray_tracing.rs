@@ -18,11 +18,13 @@ use modeling_workspace::viewport::{
     appearance::{Finish, RenderStatus},
     camera::{Camera, StandardView},
     overlays::OverlayContent,
+    reference_images::{image_decoding, ImageFile, ImageQuad},
     scene_nodes::SceneGeometryNode,
     state::ModelingViewportState,
     RenderPrimitive,
 };
 use module::DataSection;
+use project::{Attachment, AttachmentId, ChangeBuilder, Project};
 use scene::{Clip, ClipPlane, Geometry, Projection, Scene};
 use uuid::Uuid;
 
@@ -439,6 +441,129 @@ fn empty_view() -> RenderPrimitive {
     let mut part = top_view(fixture::shown(&Arc::new(empty)), 20.0);
     part.appearance.studio = true;
     part
+}
+
+/// The empty view with the image `files`, all over the middle of it.
+fn view_of_images(files: &[Arc<[u8]>]) -> RenderPrimitive {
+    let mut view = empty_view();
+    view.appearance.ray_traced = false;
+    view.overlays.images.images = files
+        .iter()
+        .map(|file| ImageQuad {
+            image: AttachmentId::of(file),
+            file: None,
+            corners: [(3.0, 0.0), (13.0, 0.0), (13.0, 6.0), (3.0, 6.0)]
+                .map(|(x, y)| Vec3::new(x, y, 0.0)),
+            opacity: 1.0,
+        })
+        .collect();
+    view
+}
+
+fn red_png(size: [u32; 2]) -> Arc<[u8]> {
+    let mut file = std::io::Cursor::new(Vec::new());
+    RgbaImage::from_pixel(size[0], size[1], RED)
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    file.into_inner().into()
+}
+
+const RED: image::Rgba<u8> = image::Rgba([255, 0, 0, 255]);
+
+/// The pixel in the middle of the view once it is red, whatever it is after 20 s.
+fn middle_once_red(gpu: &mut Gpu, view: &RenderPrimitive) -> image::Rgba<u8> {
+    let start = Instant::now();
+    loop {
+        prepare_once(gpu, view);
+        let middle = *gpu.pixels(view).get_pixel(160, 80);
+        if middle == RED || start.elapsed() > Duration::from_secs(20) {
+            return middle;
+        }
+    }
+}
+
+#[test]
+fn a_reference_image_shows_its_outline_while_it_decodes() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    let file = red_png([3000, 1800]);
+    let mut view = view_of_images(std::slice::from_ref(&file));
+    prepare_once(&mut gpu, &view);
+    let without_file = gpu.pixels(&view);
+
+    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    prepare_once(&mut gpu, &view);
+    assert!(
+        gpu.pixels(&view) == without_file,
+        "the first frame waited for the image"
+    );
+    assert_eq!(middle_once_red(&mut gpu, &view), RED);
+
+    view.overlays.images.images[0].opacity = 0.5;
+    prepare_once(&mut gpu, &view);
+    let faded = gpu.pixels(&view);
+    assert_ne!(*faded.get_pixel(160, 80), RED);
+    assert!(faded != without_file, "it decoded again");
+}
+
+#[test]
+fn an_image_that_decoded_is_done_before_a_frame_takes_it() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    let file = red_png([3000, 1800]);
+    let mut view = view_of_images(std::slice::from_ref(&file));
+    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    prepare_once(&mut gpu, &view);
+    assert!(image_decoding());
+    let start = Instant::now();
+    // The Projects page draws no view that would take the image.
+    while image_decoding() {
+        assert!(start.elapsed() < Duration::from_secs(20), "never done");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(middle_once_red(&mut gpu, &view), RED);
+}
+
+#[test]
+fn an_image_dropped_while_it_decodes_keeps_no_later_one_from_showing() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    let (dropped, file) = (red_png([3000, 1800]), red_png([40, 24]));
+    for file in [dropped, file.clone()] {
+        let mut view = view_of_images(std::slice::from_ref(&file));
+        view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+        prepare_once(&mut gpu, &view);
+    }
+    let mut view = view_of_images(std::slice::from_ref(&file));
+    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    assert_eq!(middle_once_red(&mut gpu, &view), RED);
+}
+
+/// `file` as a project shares it.
+fn stored(file: &[u8]) -> Arc<Attachment> {
+    let reg = modules::registry();
+    let mut project = Project::new();
+    let mut changes = ChangeBuilder::from(&project.create_view(&reg).unwrap());
+    changes.add_attachment(file.to_vec());
+    project.apply_changes(changes, &reg).unwrap();
+    let (_, stored) = project.attachments().next().unwrap();
+    Arc::clone(stored)
+}
+
+#[test]
+fn a_damaged_reference_image_keeps_no_later_one_from_showing() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    let damaged: Arc<[u8]> = b"no image".as_slice().into();
+    let file = red_png([40, 24]);
+    let mut view = view_of_images(&[damaged.clone(), file.clone()]);
+    view.overlays.images.images[0].file = Some(ImageFile(stored(&damaged)));
+    view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
+    assert_eq!(middle_once_red(&mut gpu, &view), RED);
 }
 
 #[test]
