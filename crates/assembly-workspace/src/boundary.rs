@@ -69,7 +69,6 @@ pub enum Message {
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
     ToggleJointsPanel,
-    ToggleExplosionsPanel,
     /// Folds the Views or the Parameters panel to its title.
     FoldLookUp(LookUp),
     OpenLookUp(LookUp),
@@ -347,7 +346,6 @@ impl AssemblyWorkspace {
                     | Message::ParamMenu(..)
                     | Message::TogglePartsPanel
                     | Message::ToggleJointsPanel
-                    | Message::ToggleExplosionsPanel
                     | Message::PutTogether
                     | Message::FoldLookUp(_)
                     | Message::OpenLookUp(_)
@@ -436,9 +434,6 @@ impl AssemblyWorkspace {
             }
             Message::Explode => self.open_explode(cx, None),
             Message::PutTogether => Self::commit_session(cx, SessionChange::Explode(None)),
-            Message::ToggleExplosionsPanel => {
-                cx.shared.explosions_collapsed = !cx.shared.explosions_collapsed;
-            }
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
             Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
             Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
@@ -1193,7 +1188,6 @@ impl AssemblyWorkspace {
             side: [
                 Some(self.parts_panel(cx).into()),
                 Some(self.joints_panel(cx).into()),
-                self.explosions_panel(cx).map(Into::into),
                 self.views_side(cx),
                 Some(self.parameters_side(cx)),
             ]

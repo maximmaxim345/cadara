@@ -1,5 +1,5 @@
-//! Exploded views: the Explode dialog with its arrows and part picks, the Exploded views panel
-//! with its eyes, and putting the assembly together again for the tools that place parts.
+//! Exploded views: the Explode dialog with its arrows and part picks, the rows of the
+//! Views panel with their eyes, and putting the assembly together again for the tools that place parts.
 //!
 //! An exploded view only changes where parts show. What a tool stores reads
 //! `BuiltAssembly::placement`, never the place of an occurrence (`docs/specs/assembly.md`).
@@ -32,6 +32,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Read;
+use workspace_kit::look_up::LookUp;
 
 /// The tallest the dialog's step list grows before it scrolls.
 const STEPS_HEIGHT: f32 = 150.0;
@@ -673,7 +674,7 @@ impl AssemblyWorkspace {
         Self::commit_session(cx, SessionChange::Explode(exploded));
     }
 
-    /// Actions of a row of the Exploded views panel.
+    /// Actions of the row of an exploded view.
     pub(crate) fn update_explosion_row(&mut self, cx: &mut Cx<'_>, id: Uuid, message: &RowMessage) {
         let read = cx.read();
         let Some(explosion) = Self::assembly(&read).explosion(id) else {
@@ -690,6 +691,7 @@ impl AssemblyWorkspace {
                     assembly_module::tool::explode::next_explosion_name(Self::assembly(&cx.read()));
                 let copy = explosion.duplicate(name);
                 Self::commit_tx(cx, AssemblyTransaction::AddExplosion(copy));
+                cx.shared.look_ups.open(LookUp::Views);
             }
             RowMessage::DeleteExplosion(_) => {
                 let shown = Self::session(&read)
@@ -940,12 +942,11 @@ impl AssemblyWorkspace {
         Some(icara::StatusLine::warning(problem.to_string()).action("Pick again", pick))
     }
 
-    /// The Exploded views panel, once the assembly has one.
-    pub(crate) fn explosions_panel<'a>(
+    /// One row per exploded view in the Views panel, `None` while the assembly has none.
+    pub(crate) fn explosion_rows<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        use iced::widget::{column, container, scrollable};
         let explosions = Self::assembly(cx).explosions();
         if explosions.is_empty() {
             return None;
@@ -982,22 +983,7 @@ impl AssemblyWorkspace {
             .on_right_press(move |at| Message::OpenMenu(target, at));
             crate::panels::with_tip(row, (!problems.is_empty()).then(|| problems.join("\n")))
         });
-        let body = scrollable(container(column(rows)).padding(iced::Padding {
-            left: icara::timeline::GUTTER,
-            ..iced::Padding::ZERO
-        }));
-        Some(
-            icara::collapsible_panel(
-                "Exploded views",
-                cx.shared.explosions_collapsed,
-                Message::ToggleExplosionsPanel,
-                None,
-                body,
-            )
-            .style(icara::theme::panel_translucent_style)
-            .width(iced::Length::Fill)
-            .into(),
-        )
+        Some(iced::widget::column(rows).into())
     }
 
     /// The menu of a step's row, in the open dialog.

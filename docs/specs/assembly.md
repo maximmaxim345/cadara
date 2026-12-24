@@ -1048,12 +1048,13 @@ Making one:
   Cancel shows what showed before, also after Undo opened the dialog again.
 
 Showing one:
-- The Exploded views panel sits between Joints and Views once one
-  exists. The eye of a row shows its parts apart, one view at a time. The
-  row menu has `Edit`, `Rename`, `Duplicate` and `Delete`, and a double
-  click edits. With the keyboard's ring on a row F2 renames, Delete or
-  Backspace deletes and H does what the eye does. A row whose steps lost their parts or their direction shows
-  the warning mark with the reason.
+- Each one is a row in the Views panel, above the sections and the named
+  views (`ux-core.md` section 5.1). The eye of a row shows its parts apart,
+  one view at a time. The row menu has `Edit`, `Rename`, `Duplicate` and
+  `Delete`, and a double click edits. With the keyboard's ring on a row F2
+  renames, Delete or Backspace deletes and H does what the eye does. A row
+  whose steps lost their parts or their direction shows the warning mark
+  with the reason.
 - Controls above the suggestion bar slide the parts while a view shows: its
   name, Play, a slider from `Together` to `Apart` and `Put together`, which
   closes the view. On a phone held upright they take two lines, and a phone

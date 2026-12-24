@@ -1,6 +1,7 @@
 //! Named views in an Assembly: the Views panel, its row menu and the `View` menu entries, and a
 //! recall setting the user's eyes and sections (`docs/specs/named-views.md`).
 
+use crate::panels::RowTarget;
 use crate::{AssemblyWorkspace, Cx, Message, ViewCx};
 use assembly_module::session::SessionChange;
 use assembly_module::user_data::UserChange;
@@ -17,7 +18,8 @@ impl AssemblyWorkspace {
         views::setup_of(cx.view, cx.document, cx.data)
     }
 
-    /// The Views panel with the user's sections and the document's views, shown once there is one.
+    /// The Views panel with the exploded views, the user's sections and the document's views, shown
+    /// once there is one.
     pub(crate) fn views_side<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -26,6 +28,7 @@ impl AssemblyWorkspace {
         let sections = &Self::user(cx).sections;
         views::panel(
             [
+                self.explosion_rows(cx),
                 self.analysis
                     .section_rows(sections, Self::draft(cx).is_some())
                     .map(|rows| rows.map(Message::Analysis)),
@@ -33,9 +36,11 @@ impl AssemblyWorkspace {
                     .rows(setup, None)
                     .map(|rows| rows.map(Message::Views)),
             ],
-            sections.len() + setup.map_or(0, |setup| setup.views().len()),
+            Self::assembly(cx).explosions().len()
+                + sections.len()
+                + setup.map_or(0, |setup| setup.views().len()),
             cx.shared.look_ups,
-            self.views.renaming(),
+            self.views.renaming() || matches!(self.renaming, Some((RowTarget::Explosion(_), _))),
             [
                 Message::FoldLookUp(LookUp::Views),
                 Message::OpenLookUp(LookUp::Views),

@@ -57,10 +57,10 @@ section 4), the camera convention of the compatibility promise
 
 ### The Views panel
 
-- A panel `Views` in the left column, before Parameters, lists the user's
-  sections (`section-measure.md`) and below them the document's views. It
-  shows once there is one of either and folds as in `ux-core.md` section
-  5.1.
+- A panel `Views` in the left column, before Parameters, lists an
+  Assembly's exploded views (`assembly.md` section 12), the user's sections
+  (`section-measure.md`) and below them the document's views. It shows once
+  there is one of them and folds as in `ux-core.md` section 5.1.
 
 ```
  Views
@@ -567,8 +567,8 @@ Taken on 2026-12-20 with the pick of each question of the draft:
 1. The `View ▾` menu offers `Save view`, and a Views panel lists and
    manages the views (1A). Lost: the menu alone with rename and delete in
    a submenu, and a folder in the Design tree like Fusion's Named Views.
-   Changed on 2026-12-24: the panel holds the sections too, in place of a
-   Sections panel of their own, and the menu no longer lists the views, so
+   Changed on 2026-12-24: the panel holds the sections and exploded views too,
+   in place of a panel for each, and the menu no longer lists the views, so
    neither the side bar nor the menu grows by a feature (issue #919).
 2. A recall puts copies of the view's sections into the user's list and
    shows them, hiding the user's other sections (2A). Lost: sections that

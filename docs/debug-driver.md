@@ -1071,8 +1071,8 @@ janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
 any other action stop it too.
 
 `msg explode` opens the Explode dialog with the selected parts,
-`msg explode:<n>` the n-th exploded view, counted from 0 in the Exploded
-views panel. In the dialog `msg part:<n>` and clicks on parts take parts
+`msg explode:<n>` the n-th exploded view, counted from 0 in the Views
+panel. In the dialog `msg part:<n>` and clicks on parts take parts
 into the open step or out of it, `msg along:<x|y|z>` sets the direction,
 `msg along` picks it from an edge or face (again stops picking), `msg flip`
 turns it, `msg value:distance=<mm>` types the distance, `msg nextstep`

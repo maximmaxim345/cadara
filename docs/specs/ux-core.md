@@ -730,12 +730,13 @@ switcher next to the panel button, on the Projects page too (5.6).
 ### 5.1 Panels and drawer
 
 - The side panels scroll as one list: the title box, then Design, Parts,
-  Views and Parameters in a Part, Parts, Joints, Exploded views (`assembly.md`),
-  Views and Parameters in an Assembly. On Wide they are today's column, on the smaller sizes a drawer
+  Views and Parameters in a Part, Parts, Joints, Views and Parameters in an
+  Assembly. On Wide they are today's column, on the smaller sizes a drawer
   over the view. Neither has a close button.
-- Views lists the user's sections (`section-measure.md`), then the
-  document's named views (`named-views.md`), each row with its own icon,
-  eye and menu. It shows once there is one of either.
+- Views lists an Assembly's exploded views (`assembly.md` section 12), then
+  the user's sections (`section-measure.md`), then the document's named
+  views (`named-views.md`), each row with its own icon, eye and menu. It
+  shows once there is one of them.
 - Parameters without a row is only its title with `+ Parameter`, the one
   way to the first parameter, also where the panels don't fit.
 - One panel button shows and hides them on every size: a sidebar glyph (a
@@ -773,7 +774,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A press on a folded title opens that panel and lets the other of the two
   fold, for the session and every tab of the workspace. Adding or editing
   a parameter opens Parameters the same way, saving or renaming a view
-  opens Views. A panel folded with its chevron stays folded until it is
+  or an exploded view opens Views. A panel folded with its chevron stays folded until it is
   opened.
 - When they still don't fit, the first panel (Design, an Assembly's Parts)
   keeps at least the lower of its content and 40 % of the column, and the
