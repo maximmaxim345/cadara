@@ -9,7 +9,7 @@ use iced::widget::{column, container, row, text};
 use iced::{Background, Border, Element, Length};
 
 /// Width of the chip showing what is picked.
-const CHIP_WIDTH: f32 = 180.0;
+pub(crate) const CHIP_WIDTH: f32 = 180.0;
 
 /// A labelled chip showing what a dialog input holds, built with [`selection_field`].
 pub struct SelectionField<'a, Message> {
@@ -21,6 +21,7 @@ pub struct SelectionField<'a, Message> {
     on_clear: Option<Message>,
     error: Option<&'a str>,
     hint: Option<std::borrow::Cow<'a, str>>,
+    kept_end: usize,
 }
 
 /// A field showing `summary`, or `placeholder` while nothing is picked.
@@ -39,6 +40,7 @@ pub fn selection_field<'a, Message>(
         on_clear: None,
         error: None,
         hint: None,
+        kept_end: 0,
     }
 }
 
@@ -77,6 +79,14 @@ impl<'a, Message> SelectionField<'a, Message> {
         self.hint = hint;
         self
     }
+
+    /// Keeps the last `bytes` of a summary too long for its chip whole and cuts the text before
+    /// them, in place of its middle.
+    #[must_use]
+    pub const fn kept_end(mut self, bytes: usize) -> Self {
+        self.kept_end = bytes;
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, Message> {
@@ -90,13 +100,22 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             on_clear,
             error,
             hint,
+            kept_end,
         } = field;
         let picked = summary.is_some();
-        let summary = summary.map_or_else(
-            || text(placeholder).size(TEXT_BODY).color(DISABLED_INK),
-            |s| text(s).size(TEXT_BODY).color(INK),
+        // One line, cut in its middle or before its kept end, so a long pick moves no row below it.
+        let summary: Element<'a, Message> = summary.map_or_else(
+            || {
+                text(placeholder)
+                    .size(TEXT_BODY)
+                    .color(DISABLED_INK)
+                    .wrapping(text::Wrapping::None)
+                    .into()
+            },
+            |s| crate::ellipsized_before(s, TEXT_BODY, kept_end),
         );
         let mut chip = row![button(summary)
+            .name(label.clone())
             .style(ghost_button_style)
             .padding([
                 crate::density::padding(2.0, crate::density::line(TEXT_BODY) + 2.0),
@@ -106,12 +125,16 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             .on_press_maybe(on_activate)]
         .align_y(iced::Alignment::Center);
         if let Some(on_clear) = on_clear.filter(|_| picked) {
-            chip = chip.push(
+            chip = chip.push(crate::hit_area(
                 button(crate::icon(crate::Icon::Close, 12.0, INK))
+                    .name(format!("Clear {label}"))
                     .style(ghost_button_style)
-                    .padding([0, 4])
+                    .padding([
+                        crate::density::padding(0.0, 12.0 + 2.0),
+                        crate::density::padding(4.0, 12.0),
+                    ])
                     .on_press(on_clear),
-            );
+            ));
         }
         let invalid = error.is_some();
         let chip = container(chip)
@@ -137,8 +160,11 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
                 ..container::Style::default()
             })
             .padding(1)
-            .width(CHIP_WIDTH);
-        let line = row![text(label).size(TEXT_SMALL).width(Length::Fill), chip]
+            .width(Length::FillPortion(7));
+        // A share of the row and not its own width, so the chips of a dialog start on one line. The
+        // widest label, "Faces to remove", fits it.
+        let label = text(label).size(TEXT_SMALL).width(Length::FillPortion(3));
+        let line = row![label, chip]
             .spacing(4)
             .align_y(iced::Alignment::Center);
         crate::first_input::input(

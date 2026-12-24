@@ -35,10 +35,12 @@ fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOp
         sketch_id: Uuid::from_u128(sketch),
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -203,6 +205,9 @@ fn drillings() -> Vec<(&'static str, PersistentData)> {
             points: None,
             references: Vec::new(),
             drill,
+            size: None,
+            thread: None,
+            concentric: None,
         };
         add(&mut data, HOLE, ModelingOperation::Hole(hole));
         (name, data)
@@ -552,6 +557,7 @@ fn the_bore_of_a_cup_points_out_of_its_opening() {
             axis: Some(Axis::world(WorldAxis::Z)),
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         };

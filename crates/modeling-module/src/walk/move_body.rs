@@ -137,7 +137,7 @@ impl WalkState<'_> {
                     step,
                     message: "The end a picked axis points to is gone, check which way it looks."
                         .into(),
-                    accept: None,
+                    accept: vec![],
                     pick_again: Some(pick_again.into()),
                 });
             }

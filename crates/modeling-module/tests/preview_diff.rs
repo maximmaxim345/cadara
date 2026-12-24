@@ -3,9 +3,9 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, PersistentData, Step};
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::placement::Placement;
-use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::session_data::SessionData;
 use modeling_module::step_error::{FilletError, PickedEdge, StepError, WalkError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -15,7 +15,7 @@ use uuid::Uuid;
 use web_time::Instant;
 
 mod common;
-use common::{add, rect_sketch, Stopped};
+use common::{add, drafting, rect_sketch, Stopped};
 
 /// A 2 x 2 x 2 box standing on the XY plane.
 fn cube() -> PersistentData {
@@ -68,26 +68,6 @@ fn previewed(pd: &PersistentData, operation: ModelingOperation) -> BuiltModel {
     pd.build_session(&drafting(operation))
 }
 
-fn drafting(operation: ModelingOperation) -> SessionData {
-    SessionData {
-        draft: Some(Draft {
-            item: Step {
-                id: Uuid::from_u128(9),
-                name: String::new(),
-                operation,
-                part_number: None,
-                expressions: vec![],
-                suppressed: false,
-            },
-            origin: DraftOrigin::New(None),
-            preview: true,
-            history: vec![],
-            redo: vec![],
-        }),
-        ..SessionData::default()
-    }
-}
-
 fn volume(shapes: &[Shape]) -> f64 {
     shapes.iter().map(Shape::volume).sum()
 }
@@ -99,10 +79,7 @@ fn a_previewed_fillet_shows_the_material_it_rounds_off() {
     let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
     let built = previewed(
         &pd,
-        ModelingOperation::Fillet(Fillet {
-            radius,
-            target: FilletTarget::Edges(vec![edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(vec![edge]))),
     );
     let preview = built.preview.expect("the session previews its draft");
     let rounded_off = (1.0 - PI / 4.0) * radius * radius * 2.0;
@@ -116,10 +93,10 @@ fn a_previewed_fillet_shows_the_material_it_rounds_off() {
 fn a_fillet_draft_outside_the_preview_still_reports_its_failure() {
     let pd = cube();
     let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
-    let mut session = drafting(ModelingOperation::Fillet(Fillet {
-        radius: 5.0,
-        target: FilletTarget::Edges(vec![edge]),
-    }));
+    let mut session = drafting(ModelingOperation::Fillet(Fillet::new(
+        5.0,
+        FilletTarget::Edges(vec![edge]),
+    )));
     session.draft.as_mut().expect("drafting").preview = false;
     let built = pd.build_session_with(&session, &Stopped(Instant::now()));
     let [StepError { step, error, .. }] = built.errors.as_slice() else {
@@ -145,10 +122,10 @@ fn a_fillet_failing_during_a_handle_drag_says_why_only_after_the_release() {
     let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
     let session = SessionData {
         handle_drag: true,
-        ..drafting(ModelingOperation::Fillet(Fillet {
-            radius: 5.0,
-            target: FilletTarget::Edges(vec![edge]),
-        }))
+        ..drafting(ModelingOperation::Fillet(Fillet::new(
+            5.0,
+            FilletTarget::Edges(vec![edge]),
+        )))
     };
     let errors: Vec<WalkError> = pd
         .build_session(&session)
@@ -165,10 +142,10 @@ fn a_handle_drag_leaves_the_difference_out() {
     let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
     let session = SessionData {
         handle_drag: true,
-        ..drafting(ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(vec![edge]),
-        }))
+        ..drafting(ModelingOperation::Fillet(Fillet::new(
+            0.5,
+            FilletTarget::Edges(vec![edge]),
+        )))
     };
     let preview = pd
         .build_session(&session)

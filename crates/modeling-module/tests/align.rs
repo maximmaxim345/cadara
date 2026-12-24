@@ -163,7 +163,7 @@ fn placed(shape: &Shape, pose: &Isometry3<f64>) -> Shape {
 fn imported(shape: Shape) -> Part {
     let bytes = occara::step::write(&Product {
         name: "Board".into(),
-        content: Content::Part(shape),
+        content: Content::Part(shape, None),
     })
     .unwrap();
     let reg = project::ModuleRegistry::new();
@@ -224,10 +224,12 @@ fn extruded(sketch: u128, depth: f64) -> ModelingOperation {
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -258,6 +260,9 @@ fn plate_and_peg(thick: f64, hole: f64, peg: f64) -> Part {
             points: None,
             references: Vec::new(),
             drill: None,
+            size: None,
+            thread: None,
+            concentric: None,
         }),
     );
     add(
@@ -711,10 +716,12 @@ fn the_axis_of_a_round_face_turns_with_its_body_through_moves_booleans_and_sizes
                 sketch_id: Uuid::from_u128(TILT + 1),
                 extent: ExtrudeExtent::Blind { depth: 9.0 },
                 picked_mode: Some(ExtrudeMode::Subtract),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             });
             add(&mut part.data, TILT + 2, cut);
             assert!((along(&part.build()) - start).abs() < 1e-9, "{what} cut");
