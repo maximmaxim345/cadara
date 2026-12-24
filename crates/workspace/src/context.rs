@@ -22,6 +22,8 @@ pub enum Request {
     Notice(String),
     /// Opens the dialog's sheet to its short height when it shows only its title row.
     ShowDialogInputs,
+    /// Brings the dialog's bottom sheet back to its short height, so the view shows what to pick.
+    ShortenDialog,
     /// Closes the popover of a dialog shown as a chip, so the view takes a pick.
     HideDialogPopover,
     /// Closes the drawer on Compact and Phone, so the view shows.
@@ -88,11 +90,20 @@ impl<S> Context<'_, S> {
     /// # Panics
     /// Panics when `cb` was not planned against this project or uses an unregistered module.
     pub fn commit(&mut self, cb: ChangeBuilder) -> bool {
+        self.commit_in(cb, self.data)
+    }
+
+    /// Applies `cb` into the undo history of `scope` and refreshes `view`. False, with the
+    /// reason shown and nothing applied, when the project takes no change now.
+    ///
+    /// # Panics
+    /// Panics when `cb` was not planned against this project or uses an unregistered module.
+    pub fn commit_in(&mut self, cb: ChangeBuilder, scope: DataId) -> bool {
         if self.read_only && cb.writes_log() {
             self.request(Request::Notice(READ_ONLY.into()));
             return false;
         }
-        match self.project.apply_changes_in(cb, self.data, self.reg) {
+        match self.project.apply_changes_in(cb, scope, self.reg) {
             Err(ApplyError::Refused(refusal)) => {
                 self.request(Request::FileError(refusal.to_string()));
                 return false;

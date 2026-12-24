@@ -210,7 +210,7 @@ fn a_build_that_does_not_know_drawings_refuses_the_project() {
     let error = Project::from_bytes(&bytes, &older).expect_err("the module is unknown");
     assert_eq!(
         error.to_string(),
-        "The project uses a module this version does not know."
+        "This project was saved by a newer CADara. Update CADara to open it."
     );
 }
 

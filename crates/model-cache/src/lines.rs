@@ -6,7 +6,7 @@ use crate::{shown_build, Build, Halt, ModelCache, PartStep, Replica, Shown, Soon
 use assembly_module::build::BuiltAssembly;
 use assembly_module::AssemblyModule;
 use modeling_module::body::BodyId;
-use modeling_module::occurrence::Occurrence;
+use modeling_module::occurrence::{location, Occurrence};
 use modeling_module::persistent_data::BuiltModel;
 use occara::shape::Shape;
 use occara::step::{Location, IDENTITY};
@@ -35,10 +35,10 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 pub enum ViewParts {
     /// Everything in a part or an assembly built to its end, whatever its session hides or drags.
     All,
-    /// Bodies of a part built to its end.
+    /// Bodies of a part built up to its rollback marker, without an open step.
     Bodies(Vec<BodyId>),
-    /// Instances of an assembly where its session places them, together also while it shows an
-    /// exploded view.
+    /// Instances of an assembly where its session places them, also while an exploded view shows
+    /// them apart.
     Instances(Vec<Uuid>),
     /// Everything in an assembly built to its end, its parts apart as its exploded view of this id
     /// shows them. They stand together once the assembly has none of that id.
@@ -66,7 +66,8 @@ impl ViewParts {
 
     fn build(&self, cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Option<Build> {
         match self {
-            Self::All | Self::Bodies(_) | Self::Apart(_) => Some(Build::Built),
+            Self::All | Self::Apart(_) => Some(Build::Built),
+            Self::Bodies(_) => Some(crate::rolled_back_build(view, data)),
             Self::Instances(_) => shown_build(&cache.kinds, view, data),
         }
     }
@@ -120,7 +121,7 @@ fn instances(
 ) -> Vec<(Shape, Vec<Location>)> {
     let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
     for occurrence in occurrences.iter().filter(|o| wanted(&o.id)) {
-        let (source, location) = (&occurrence.source, occurrence.location());
+        let (source, location) = (&occurrence.source, location(&occurrence.placement));
         match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
             Some((_, places)) => places.push(location),
             None => sources.push((source, vec![location])),
@@ -253,7 +254,7 @@ impl ModelCache {
                 parts,
                 from,
                 smooth,
-                halts: self.halted(),
+                halts: self.listed_halts(),
             };
             let question = serde_json::to_vec(&question).expect("ids serialize to JSON");
             let request = link.next_request();

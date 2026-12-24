@@ -661,6 +661,7 @@ fn add_failing_hole(shell: &mut ShellHarness, data: DataId) {
                 ..Hole::new(5.0)
             }),
             part_number: None,
+            folder: None,
         };
         (part.expect("the project holds the part"))
             .apply_persistent(ModelingTransaction::Create(create), cb);
@@ -1979,6 +1980,7 @@ fn lifted(shell: &ShellHarness, assembly: DataId, height: f64) -> Vec<ExplodeSte
         instances: [part].into(),
         along: Along::of_assembly([0.0, 0.0, 1.0]),
         distance: height,
+        evenly: false,
     }]
 }
 

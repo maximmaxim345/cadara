@@ -53,7 +53,7 @@ impl Kind for AssemblyKind {
         let session = view.open_data_by_id::<AssemblyModule>(data)?.session_data;
         Some(
             session.draft.is_none()
-                && session.drag.is_none()
+                && session.drag.is_empty()
                 && session.animated.is_empty()
                 && session.hidden.is_empty()
                 && session.exploded.is_none(),

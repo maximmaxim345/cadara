@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use view_lines::{Direction, LineKind};
 
-use assembly_module::explosion::Exploded;
+use assembly_module::explosion::{Exploded, Extent};
 use assembly_module::session::SessionChange;
 use assembly_module::AssemblyModule;
 
@@ -222,7 +222,7 @@ fn a_view_of_an_assembly_shows_its_instances_in_place() {
     f.change(assembly, common::pulled_apart(id, 2, [7.0, 0.0, 0.0]));
     let exploded = Exploded {
         explosion: id,
-        until: None,
+        extent: Extent::APART,
     };
     f.session::<AssemblyModule>(assembly, SessionChange::Explode(Some(exploded)));
     let view = f.view();

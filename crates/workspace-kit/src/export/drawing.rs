@@ -11,7 +11,7 @@ use std::time::Duration;
 use view_lines::Direction;
 
 /// What a DXF file holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Contents {
     /// The face or sketch selected before the dialog opened.
     Selection,
@@ -20,7 +20,7 @@ pub enum Contents {
 }
 
 /// The choices of a DXF file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DrawingChoices {
     /// `None` until chosen by hand.
     pub contents: Option<Contents>,
@@ -106,12 +106,12 @@ impl DrawingCache {
         }
         let now = wait.is_zero();
         let model = match parts {
-            ViewParts::All | ViewParts::Bodies(_) | ViewParts::Apart(_) if now => {
+            ViewParts::All | ViewParts::Apart(_) if now => {
                 landed(Some(cache.built_now(view, data)))?
             }
-            ViewParts::All | ViewParts::Bodies(_) | ViewParts::Apart(_) => {
-                landed(Some(cache.built_soon(view, data)))?
-            }
+            ViewParts::All | ViewParts::Apart(_) => landed(Some(cache.built_soon(view, data)))?,
+            ViewParts::Bodies(_) if now => landed(Some(cache.rolled_back_now(view, data)))?,
+            ViewParts::Bodies(_) => landed(Some(cache.rolled_back_soon(view, data)))?,
             ViewParts::Instances(_) => {
                 let shown = if now {
                     cache.shown_now(view, data)

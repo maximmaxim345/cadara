@@ -194,7 +194,7 @@ pub fn teardrop() -> Shape {
 
 /// `solid` with its faces turned to look into it, as a file can hold it.
 pub fn inside_out(solid: &Shape) -> Shape {
-    let mut bytes = solid.write_binary().unwrap();
+    let mut bytes = solid.write_binary_untriangulated().unwrap();
     // The kernel's format ends with the way round of the shape, its number and that of its place.
     let way = bytes.len() - 9;
     assert_eq!(bytes[way], 0);
