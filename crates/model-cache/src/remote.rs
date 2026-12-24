@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 use uuid::Uuid;
 
 /// Carries build requests to a [`Replica`], whose replies the host hands to [`ModelCache::land`].
@@ -269,7 +270,21 @@ impl ModelCache {
     /// background build for it when none holds, and waiting up to a second
     /// for a background build. It builds here only while builds never run away.
     pub fn built_soon(self: &Arc<Self>, view: &Arc<ProjectView>, data: DataId) -> Soon {
-        match self.soon(view, (data, Build::Built)) {
+        self.built_within(view, data, crate::background::SOON_WAIT)
+    }
+
+    /// Like [`Self::built_soon`], without waiting for a background build.
+    pub fn built_or_asked(self: &Arc<Self>, view: &Arc<ProjectView>, data: DataId) -> Soon {
+        self.built_within(view, data, Duration::ZERO)
+    }
+
+    fn built_within(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        wait: Duration,
+    ) -> Soon {
+        match self.soon(view, (data, Build::Built), wait) {
             Soon::Built(built) => Soon::Built(built.map(|shown| Arc::clone(shown.model()))),
             Soon::Building => Soon::Building,
             Soon::Failed => Soon::Failed,
@@ -283,10 +298,26 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         data: DataId,
     ) -> Option<Soon<Shown>> {
-        Some(self.soon(view, (data, crate::shown_build(&self.kinds, view, data)?)))
+        let key = (data, crate::shown_build(&self.kinds, view, data)?);
+        Some(self.soon(view, key, crate::background::SOON_WAIT))
     }
 
-    fn soon(self: &Arc<Self>, view: &Arc<ProjectView>, key: (DataId, Build)) -> Soon<Shown> {
+    /// Like [`Self::shown_soon`], without waiting for a background build.
+    pub fn shown_or_asked(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Soon<Shown>> {
+        let key = (data, crate::shown_build(&self.kinds, view, data)?);
+        Some(self.soon(view, key, Duration::ZERO))
+    }
+
+    fn soon(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        key: (DataId, Build),
+        wait: Duration,
+    ) -> Soon<Shown> {
         if let Some(found) = self.cached(view, key) {
             return Soon::Built(found.value);
         }
@@ -312,7 +343,7 @@ impl ModelCache {
         match self.background.clone() {
             Some(background) => {
                 self.request(view, key, background);
-                if let Some(found) = self.wait(view, key, crate::background::SOON_WAIT) {
+                if let Some(found) = self.wait(view, key, wait) {
                     return Soon::Built(found.value);
                 }
             }

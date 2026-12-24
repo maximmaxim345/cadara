@@ -169,6 +169,14 @@ pub trait EditsObjects: Module {
     fn moves(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value> {
         Vec::new()
     }
+    /// Whether an object `data` has can be gone once `args` applied to it, also one that goes
+    /// along with what it was made of.
+    fn removes(
+        _data: &Self::PersistentData,
+        _args: &<Self::PersistentData as DataSection>::Args,
+    ) -> bool {
+        true
+    }
     /// The objects of `data` another transaction can name to set or to follow, with how each went
     /// once `args` applied to it. One that went to no other place counts only when it is gone
     /// then.
@@ -339,6 +347,7 @@ pub struct ObjectHooks {
     pub releases: ObjectsFn,
     pub moves: ObjectsFn,
     pub exists: fn(&ErasedData, &Value) -> bool,
+    pub removes: fn(&ErasedData, &ErasedDataTransactionArgs) -> bool,
     pub takes:
         fn(&ErasedData, &ErasedDataTransactionArgs) -> Vec<TakenObject<ErasedDataTransactionArgs>>,
     pub put_back: PutBackFn,
@@ -477,6 +486,10 @@ impl ModuleRegistry {
             exists: |data, object| {
                 data.downcast_ref::<M>()
                     .is_none_or(|data| M::exists(&data.persistent, object))
+            },
+            removes: |data, args| {
+                let removes = data.downcast_ref::<M>().zip(args.downcast_ref::<M>());
+                removes.is_none_or(|(data, args)| M::removes(&data.persistent, &args.0))
             },
             takes: |data, args| {
                 let Some(data) = data.downcast_ref::<M>() else {

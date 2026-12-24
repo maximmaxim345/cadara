@@ -313,4 +313,16 @@ impl EditsObjects for AssemblyModule {
             _ => Vec::new(),
         }
     }
+
+    fn removes(_data: &Assembly, args: &AssemblyTransaction) -> bool {
+        !matches!(
+            args,
+            AssemblyTransaction::AddInstance(_)
+                | AssemblyTransaction::EditInstance { .. }
+                | AssemblyTransaction::AddJoint(_)
+                | AssemblyTransaction::EditJoint { .. }
+                | AssemblyTransaction::AddInlinePart(_)
+                | AssemblyTransaction::RenameInlinePart { .. }
+        )
+    }
 }

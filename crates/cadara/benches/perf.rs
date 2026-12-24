@@ -18,7 +18,7 @@ use assembly_module::session::{DraftItem, SessionChange as AssemblySessionChange
 use assembly_module::AssemblyModule;
 use iced::widget::shader::Program;
 use iced::{keyboard, mouse, Point, Rectangle};
-use merge_review::{review_merge, Builds};
+use merge_review::Session;
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::MeshCache;
 use model_mesh::mesh_cache::SharedModel;
@@ -1346,27 +1346,36 @@ fn merge_review(table: &mut Table, name: &str, changes: u32) {
     let propose = || project.propose_merge(&reg, tall).expect("it merges");
     let made = (0..5).map(|_| time(propose).1).collect();
     table.add(format!("{name}: proposal"), made);
-    let mut proposal = propose();
-    let review = |proposal: &_, builds: Option<&Builds>| {
-        time(|| review_merge(proposal, &reg, builds).expect("it replays"))
+    let list = |proposal| time(|| Session::new(proposal, &reg).expect("it replays"));
+    let listed = (0..5).map(|_| list(propose()).1).collect();
+    table.add(format!("{name}: list"), listed);
+    let mut session = list(propose()).0;
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let check = |session: &mut Session| {
+        let run = || {
+            while session.checking().is_some() {
+                session.check(&reg, &cache, None);
+            }
+        };
+        time(run).1
     };
-    let listed = (0..5).map(|_| review(&proposal, None).1).collect();
-    table.add(format!("{name}: items without builds"), listed);
-    let builds = Builds::new(&modules::kinds());
-    let (listed, first) = review(&proposal, Some(&builds));
-    eprintln!("{name}: {} items to choose", listed.left());
-    table.add(format!("{name}: items with first builds"), vec![first]);
+    table.add(format!("{name}: first check"), vec![check(&mut session)]);
+    let left = session.review().left();
+    eprintln!("{name}: {left} items to choose, {}", session.brings());
     let mut chosen = Vec::new();
     let mut again = Vec::new();
-    for item in proposal.items().iter().take(5).cloned().collect::<Vec<_>>() {
+    let items = session.proposal().items().iter().take(5).cloned();
+    for item in items.collect::<Vec<_>>() {
         let value = item.alternatives[0].1.clone();
-        let choice = time(|| proposal.choose(&reg, &item, Some(value)));
+        let choice = time(|| session.choose(&reg, &item, Some(value)));
         choice.0.expect("the item is there");
         chosen.push(choice.1);
-        again.push(review(&proposal, Some(&builds)).1);
+        again.push(check(&mut session));
     }
     table.add(format!("{name}: choice"), chosen);
-    table.add(format!("{name}: items after a choice"), again);
+    table.add(format!("{name}: check after a choice"), again);
+    let accepted = time(|| session.accept(&mut project).expect("nothing changed since")).1;
+    table.add(format!("{name}: merge"), vec![accepted]);
 }
 
 /// Opens a log of `entries` entries in which two writers offline moved the point of one sketch

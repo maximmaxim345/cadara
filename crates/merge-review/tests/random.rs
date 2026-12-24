@@ -5,7 +5,8 @@
 #[path = "../../modules/tests/common/peers.rs"]
 mod peers;
 
-use merge_review::{review_left, review_merge, About, Builds, Review};
+use merge_review::{review_left, About, Review, Session};
+use model_cache::ModelCache;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
@@ -17,7 +18,8 @@ use peers::{
     bracket_of, depth, line, new_part, plain_rectangle, point, sketch_edit, user, Peer, EXTRUDE,
     FILLET,
 };
-use project::{BranchId, LogEntry, ModuleRegistry};
+use project::{BranchId, LogEntry, MergeProposal, ModuleRegistry};
+use std::sync::Arc;
 use uuid::Uuid;
 
 struct Rng(u64);
@@ -131,6 +133,16 @@ fn received(rng: &mut Rng, base: &Peer, all: &[LogEntry], reg: &ModuleRegistry) 
     peer
 }
 
+/// The review of `session`, with its models checked where there is a `cache`.
+fn listed(session: &mut Session, reg: &ModuleRegistry, cache: Option<&Arc<ModelCache>>) -> Review {
+    if let Some(cache) = cache {
+        while session.checking().is_some() {
+            session.check(reg, cache, None);
+        }
+    }
+    session.review().clone()
+}
+
 #[test]
 fn a_review_never_depends_on_the_order_its_entries_arrived_in_and_writes_nothing() {
     let reg = modules::registry();
@@ -166,14 +178,16 @@ fn a_review_never_depends_on_the_order_its_entries_arrived_in_and_writes_nothing
         let mut peers: Vec<Peer> = (0..3)
             .map(|_| received(&mut rng, &base, &all, &reg))
             .collect();
-        let builds = (seed % 6 == 0).then(|| Builds::new(&kinds));
+        let cache = (seed % 6 == 0).then(|| Arc::new(ModelCache::new(kinds.clone())));
+        let cache = cache.as_ref();
         let reviews: Vec<Review> = peers
             .iter()
             .map(|peer| {
                 let log = peer.project.log().len();
                 let proposal = peer.project.propose_merge(&reg, tall).unwrap();
-                let review = review_merge(&proposal, &reg, builds.as_ref()).unwrap();
-                drop(proposal);
+                let mut session = Session::new(proposal, &reg).unwrap();
+                let review = listed(&mut session, &reg, cache);
+                drop(session);
                 assert_eq!(
                     peer.project.log().len(),
                     log,
@@ -187,7 +201,15 @@ fn a_review_never_depends_on_the_order_its_entries_arrived_in_and_writes_nothing
         seen.extend(reviews[0].items().map(|item| kind(&item.about)));
 
         let first = &mut peers[0];
-        let mut proposal = first.project.propose_merge(&reg, tall).unwrap();
+        let propose = || -> MergeProposal { first.project.propose_merge(&reg, tall).unwrap() };
+        let mut session = Session::new(propose(), &reg).unwrap();
+        let mut proposal = propose();
+        let main = BranchId::main();
+        assert_eq!(
+            proposal.result().lost_edits(&reg, main).unwrap(),
+            proposal.result().lost_edits_in_full(&reg, main).unwrap(),
+            "seed {seed}"
+        );
         for _ in 0..rng.below(6) {
             if proposal.items().is_empty() {
                 break;
@@ -196,17 +218,25 @@ fn a_review_never_depends_on_the_order_its_entries_arrived_in_and_writes_nothing
             let (_, value) = rng.pick(&item.alternatives).clone();
             let value = (rng.below(5) > 0).then_some(value);
             let before = proposal.items().len();
-            proposal.choose(&reg, &item, value).unwrap();
+            let gone = proposal.choose(&reg, &item, value.clone()).unwrap();
             changed += usize::from(proposal.items().len() != before);
+            assert_eq!(session.choose(&reg, &item, value).unwrap(), gone);
+            listed(&mut session, &reg, cache);
         }
-        let shown = proposal.result().create_view(&reg).unwrap();
-        let shown = shown
+        let open = proposal.left().count();
+        let mut again = Session::new(proposal, &reg).unwrap();
+        assert_eq!(
+            listed(&mut session, &reg, cache),
+            listed(&mut again, &reg, cache),
+            "seed {seed}: as if opened with these choices"
+        );
+        let shown = session
+            .result()
             .open_data_by_id::<modeling_module::ModelingModule>(first.part)
             .unwrap()
             .persistent
             .clone();
-        let open = proposal.left().count();
-        proposal.accept(&mut first.project, &reg).unwrap();
+        session.accept(&mut first.project).unwrap();
         assert_eq!(first.data(&reg), shown, "seed {seed}: as the review showed");
         let left = review_left(&first.project, &reg).unwrap();
         assert_eq!(left.left(), open, "seed {seed}");

@@ -4,7 +4,7 @@
 use crate::branch::BranchId;
 use crate::history::LogKey;
 use crate::module_data::ModuleRegistry;
-use crate::oplog::{LogEntry, LogPayload};
+use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::replay::Upto;
 use crate::review::{Choice, Reviewed};
 use crate::rules::Rules;
@@ -321,8 +321,33 @@ impl MergeProposal {
     /// Whether the source has nothing the open branch lacks, so the merge changes nothing.
     #[must_use]
     pub fn brings_nothing(&self, reg: &ModuleRegistry) -> bool {
-        self.before.applied_changes(reg, self.into)
-            == self.merged.project.applied_changes(reg, self.into)
+        self.brings(reg).is_empty()
+    }
+
+    /// The changes the merge adds to the open branch and those it takes back, as the source undid
+    /// them since an earlier merge, in key order. Changes every branch shows anyway, such as the
+    /// name of the source in the branch list, are none.
+    #[must_use]
+    pub fn brings(&self, reg: &ModuleRegistry) -> Vec<LogKey> {
+        let before = self.before.applied_changes(reg, self.into);
+        let after = self.merged.project.applied_changes(reg, self.into);
+        let wide = |change: &Change| {
+            let module = change.module();
+            module.is_some_and(|module| reg.hooks(module).project_wide)
+        };
+        let log = self.merged.project.log.iter();
+        let everywhere: BTreeSet<LogKey> = log
+            .filter(|entry| {
+                matches!(&entry.payload, LogPayload::Changes(changes)
+                    if changes.iter().all(wide))
+            })
+            .map(LogEntry::key)
+            .collect();
+        let brought = before.symmetric_difference(&after);
+        brought
+            .filter(|key| !everywhere.contains(key))
+            .copied()
+            .collect()
     }
 
     /// Which of the two branches hold the change at each of `keys`, `None` for one neither
@@ -429,16 +454,13 @@ impl MergeProposal {
     }
 
     /// Writes the merge to `project` as one step of its Undo, then each choice as a change of the
-    /// data holding its field.
+    /// data holding its field. The changes are those the result was made with, so nothing is
+    /// replayed.
     ///
     /// # Errors
     /// Returns [`AcceptMergeError::Moved`] when the open branch changed since, before
     /// [`MergeProposal::refresh`], and writes nothing then.
-    pub fn accept(
-        &self,
-        project: &mut Project,
-        reg: &ModuleRegistry,
-    ) -> Result<Merged, AcceptMergeError> {
+    pub fn accept(&self, project: &mut Project) -> Result<Merged, AcceptMergeError> {
         if let Some(refusal) = project.write_refusal() {
             return Err(MergeBranchError::Refused(refusal).into());
         }
@@ -446,13 +468,13 @@ impl MergeProposal {
             return Err(AcceptMergeError::Moved);
         }
         project.merge_branch_at(self.from, self.into, self.taken.clone())?;
-        if self.choices.is_empty() {
-            return Ok(Merged { settled: 0 });
+        for entry in &self.result.log[self.merged.project.log.len()..] {
+            if matches!(entry.payload, LogPayload::Changes(_)) {
+                project.write_entry(entry.scope, entry.payload.clone());
+            }
         }
-        let reviewed = project.review(reg, self.into);
-        let settled = reviewed.and_then(|r| project.settle(reg, r, self.choices.clone()));
         Ok(Merged {
-            settled: settled.map_or(0, |settled| settled.kept.len()),
+            settled: self.choices.len(),
         })
     }
 }

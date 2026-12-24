@@ -304,8 +304,12 @@ impl Peer {
         self.project.review_items(reg, BranchId::main()).unwrap()
     }
 
+    /// The lost edits, which a search for all that is gone after every change finds alike.
     pub fn lost(&self, reg: &ModuleRegistry) -> Vec<LostEdit> {
-        self.project.lost_edits(reg, BranchId::main()).unwrap()
+        let lost = self.project.lost_edits(reg, BranchId::main()).unwrap();
+        let in_full = self.project.lost_edits_in_full(reg, BranchId::main());
+        assert_eq!(lost, in_full.unwrap());
+        lost
     }
 
     pub fn reports(&self, reg: &ModuleRegistry) -> Vec<ViewReport> {

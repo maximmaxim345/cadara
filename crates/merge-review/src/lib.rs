@@ -7,23 +7,28 @@
 //! branches set to different inputs, the changes the merge left without effect and what fails or
 //! was repaired in the result alone, grouped by document and worded for the user.
 //!
-//! [`review_merge`] reads a [`MergeProposal`] and [`review_left`] the items a branch still has
-//! open. Both replay the project and [`review_merge`] also builds models, so an app calls them
-//! away from the thread it draws on.
+//! A [`Session`] is an open review of a [`project::MergeProposal`], and [`review_left`] lists the
+//! items a branch still has open. Both replay the project, so an app calls them away from the
+//! thread it draws on where it has another.
 
+mod brings;
+mod check;
 mod findings;
 mod lost;
 mod places;
+mod session;
 mod states;
 
-pub use findings::Builds;
+pub use check::Progress;
+pub use session::Session;
+
 use project::{
-    DataId, DocumentId, LogKey, MergeProposal, MergeSide, ModuleRegistry, Project, ProjectView,
-    ProjectViewError, ReviewItem, UserId,
+    DataId, DocumentId, LogKey, MergeSide, ModuleRegistry, Project, ProjectView, ProjectViewError,
+    ReviewItem, UserId,
 };
 use serde_json::Value;
-use states::{States, Writers};
-use std::collections::{BTreeMap, BTreeSet};
+use states::Writers;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -184,53 +189,6 @@ impl Item {
     const fn needs_field(&self) -> bool {
         matches!(self.about, About::Field(_))
     }
-}
-
-/// What `proposal` brings for the user to look at, with the choices made so far.
-///
-/// With `builds` it also lists what fails or was repaired in the result alone, building the
-/// documents both branches change. Without them it lists what the changes alone tell, to show
-/// while the models build.
-///
-/// # Errors
-/// Returns an error if a module the project uses is not registered.
-pub fn review_merge(
-    proposal: &MergeProposal,
-    reg: &ModuleRegistry,
-    builds: Option<&Builds>,
-) -> Result<Review, ProjectViewError> {
-    let states = States::of(proposal, reg)?;
-    let fields = states.fields();
-    let mut items: Vec<Item> = proposal
-        .items()
-        .iter()
-        .map(|item| {
-            let chosen = proposal.chosen(item);
-            field_item(&fields, reg, item, chosen, false)
-        })
-        .collect();
-    let renamed = lost::renamed(&states, reg);
-    let mut lost = lost::without_effect(&states, reg)?;
-    lost.retain(|lost| {
-        let name = lost
-            .object
-            .as_ref()
-            .and_then(|object| object.get("parameter")?.as_str());
-        let told = |(item, typed): &(Item, _)| {
-            item.data == lost.data && name.is_some_and(|name| BTreeSet::contains(typed, name))
-        };
-        !renamed.iter().any(told)
-    });
-    items.extend(renamed.into_iter().map(|(item, _)| item));
-    items.extend(lost);
-    let (numbered, mut folders) = lost::reported(&states, reg);
-    items.extend(numbered);
-    items.extend(places::documents(&states));
-    folders.extend(places::folders(&states));
-    if let Some(builds) = builds {
-        items.extend(findings::only_in_result(&states, builds, reg));
-    }
-    Ok(Review::of(&states.views(), items, folders))
 }
 
 /// The items the open branch of `project` has open, whichever merge or writers left them

@@ -1,87 +1,72 @@
 //! What fails or was repaired in the result of a merge and in neither of its branches.
 
 use crate::states::{assembly, States};
-use crate::{About, Item};
+use crate::About;
 use assembly_module::build::{BuiltAssembly, JointError, SourceError};
 use assembly_module::names::inline_host;
 use assembly_module::tool::joint::SnapField;
 use assembly_module::AssemblyModule;
-use model_cache::{Kinds, ModelCache};
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
+use model_cache::{ModelCache, Soon};
+use modeling_module::expression::Parameter;
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::snap::SnapError;
 use modeling_module::ModelingModule;
-use project::{DataId, ModuleRegistry, ProjectView};
+use project::{DataId, ProjectView};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashSet};
-use std::mem::discriminant;
+use std::collections::BTreeSet;
+use std::mem::{discriminant, Discriminant};
 use std::sync::Arc;
 use uuid::Uuid;
 
-/// The models of the three states of a merge, kept apart from those of the tabs, so a review
-/// made again after a choice builds only what the choice changed.
-#[derive(Debug)]
-pub struct Builds {
-    before: ModelCache,
-    source: ModelCache,
-    result: ModelCache,
-}
-
-impl Builds {
-    /// Builds of `kinds`, made on the thread that asks for the review.
-    #[must_use]
-    pub fn new(kinds: &Kinds) -> Self {
-        let cache = || ModelCache::new(kinds.clone());
-        Self {
-            before: cache(),
-            source: cache(),
-            result: cache(),
-        }
-    }
-}
-
 /// Something a build tells of an object of its data.
-struct Finding {
-    object: Value,
-    about: About,
-    text: String,
+#[derive(Debug)]
+pub struct Finding {
+    pub object: Value,
+    pub about: About,
+    pub text: String,
 }
 
-/// The findings of the result that neither branch has, building only the data both branches
-/// had a part in.
-pub fn only_in_result(states: &States, builds: &Builds, reg: &ModuleRegistry) -> Vec<Item> {
-    let mut items = Vec::new();
-    let mut data: Vec<DataId> = states.result.data_ids().collect();
-    data.sort_unstable();
-    for data in data {
-        let reads = reads(&states.result, data);
-        let changed =
-            |from: &ProjectView| reads.iter().any(|id| differs(&states.result, from, *id));
-        if !changed(&states.before) || !changed(&states.source) {
-            continue;
-        }
-        let mut found = findings(&builds.result, &states.result, data);
-        for (cache, view) in [
-            (&builds.before, &states.before),
-            (&builds.source, &states.source),
-        ] {
-            if found.is_empty() {
-                break;
-            }
-            let known: HashSet<_> = findings(cache, view, data)
-                .into_iter()
-                .map(|known| (known.object.to_string(), discriminant(&known.about)))
-                .collect();
-            found.retain(|f| !known.contains(&(f.object.to_string(), discriminant(&f.about))));
-        }
-        items.extend(found.into_iter().map(|found| Item {
-            data: Some(data),
-            name: crate::states::object_name(&states.views(), reg, data, &found.object),
-            object: Some(found.object),
-            about: found.about,
-            text: found.text,
-        }));
+/// What two findings of one object share whatever their words.
+pub type Key = (String, Discriminant<About>);
+
+impl Finding {
+    pub fn key(&self) -> Key {
+        (self.object.to_string(), discriminant(&self.about))
     }
-    items
+}
+
+/// What a model tells.
+pub enum Told {
+    Findings(Vec<Finding>),
+    /// The cache builds it.
+    Building,
+    /// Its build was stopped or crashed.
+    Unbuilt,
+}
+
+/// The parts and assemblies of the result both branches had a part in, whose build alone can tell
+/// something neither branch has.
+pub fn of_both(states: &States) -> Vec<DataId> {
+    let result = states.result;
+    let mut data: Vec<DataId> = result.data_ids().collect();
+    data.retain(|data| {
+        let reads = reads(result, *data);
+        let apart = |view| reads.iter().any(|id| differs(result, view, *id));
+        (is_part(result, *data) || assembly(result, *data).is_some())
+            && apart(states.before)
+            && apart(states.source)
+    });
+    data.sort_unstable();
+    data
+}
+
+fn is_part(view: &ProjectView, data: DataId) -> bool {
+    view.open_data_by_id::<ModelingModule>(data).is_some()
+}
+
+/// Whether `data` builds in `a` from what it builds from in `b`.
+pub fn builds_alike(a: &ProjectView, b: &ProjectView, data: DataId) -> bool {
+    !reads(a, data).iter().any(|id| differs(a, b, *id))
 }
 
 /// `data` and everything its build reads, further down included.
@@ -99,31 +84,45 @@ fn reads(view: &ProjectView, data: DataId) -> BTreeSet<DataId> {
     seen
 }
 
-/// Whether `data` builds from something else in `a` than in `b`.
-fn differs(a: &ProjectView, b: &ProjectView, data: DataId) -> bool {
-    let part = |view: &ProjectView| {
-        let part = view.open_data_by_id::<ModelingModule>(data);
-        part.map(|part| part.persistent.clone())
-    };
-    // An inline part reads the parameters of its assembly.
-    let outer = |view: &ProjectView| {
-        let (host, _) = inline_host(view, data)?;
-        Some(assembly(view, host)?.parameters().to_vec())
-    };
-    assembly(a, data) != assembly(b, data) || part(a) != part(b) || outer(a) != outer(b)
+fn part(view: &ProjectView, data: DataId) -> Option<&PersistentData> {
+    Some(view.open_data_by_id::<ModelingModule>(data)?.persistent)
 }
 
-fn findings(cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Vec<Finding> {
+/// The parameters of the assembly around an inline part, which its build reads.
+fn outer(view: &ProjectView, data: DataId) -> Option<&[Parameter]> {
+    let (host, _) = inline_host(view, data)?;
+    Some(assembly(view, host)?.parameters())
+}
+
+/// Whether `data` builds from something else in `a` than in `b`.
+fn differs(a: &ProjectView, b: &ProjectView, data: DataId) -> bool {
+    assembly(a, data) != assembly(b, data)
+        || part(a, data) != part(b, data)
+        || outer(a, data) != outer(b, data)
+}
+
+/// What the model of `data` on `view` tells, asking `cache` to build it.
+pub fn of_model(cache: &Arc<ModelCache>, view: &Arc<ProjectView>, data: DataId) -> Told {
     if view.open_data_by_id::<AssemblyModule>(data).is_some() {
-        let shown = cache.shown(view, data);
-        let built = shown.and_then(|shown| shown.output::<BuiltAssembly>());
-        return built.map_or_else(Vec::new, |built| of_assembly(view, data, &built));
+        return match cache.shown_or_asked(view, data) {
+            Some(Soon::Built(Ok(shown))) => {
+                let built = shown.output::<BuiltAssembly>();
+                built.map_or(Told::Unbuilt, |built| {
+                    Told::Findings(of_assembly(view, data, &built))
+                })
+            }
+            Some(Soon::Building) => Told::Building,
+            _ => Told::Unbuilt,
+        };
     }
-    if view.open_data_by_id::<ModelingModule>(data).is_none() {
-        return Vec::new();
+    if !is_part(view, data) {
+        return Told::Findings(Vec::new());
     }
-    let built = cache.built(view, data);
-    built.map_or_else(|_| Vec::new(), |built| of_part(&built))
+    match cache.built_or_asked(view, data) {
+        Soon::Built(Ok(built)) => Told::Findings(of_part(&built)),
+        Soon::Building => Told::Building,
+        Soon::Built(Err(_)) | Soon::Failed => Told::Unbuilt,
+    }
 }
 
 fn of_part(built: &BuiltModel) -> Vec<Finding> {

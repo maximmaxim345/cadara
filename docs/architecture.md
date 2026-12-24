@@ -524,11 +524,18 @@ the file format.
   copies (`Project::propose_merge`): the open branch before it, the source
   as taken and the result, on which the choices of the review apply at once.
   Only `MergeProposal::accept` writes to the project, the merge as one entry
-  and one entry per choice. `merge_behind` finds the merge that brought an
-  item. The crate `merge-review` words these items, the lost edits and the
-  view reports, and builds the three states in caches of its own
-  (`Builds`) to list what fails in the result alone. All of it replays the
-  project and belongs off the drawing thread. No UI shows it yet.
+  and one entry per choice, copied from the result, so nothing replays again.
+  `merge_behind` finds the merge that brought an item.
+- The crate `merge-review` words these items, the lost edits and the view
+  reports. `Session` is an open review: the proposal, a view of each of its
+  three states and the list. Opening it, a choice and `refresh` (the open
+  branch changed) replay the project and belong off the drawing thread.
+  `Session::check` stays on it: it asks the project's own `ModelCache` for one
+  model after the other (`built_or_asked`, `shown_or_asked`), without waiting
+  where the cache builds in the background, the result first and the two branches only where the
+  result shows a problem, and lists what fails or was repaired in the result
+  alone once the last one is checked. The models stay in the cache until
+  `release_copies`, also when the session is dropped. No UI shows it yet.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and

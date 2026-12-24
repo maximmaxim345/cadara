@@ -89,15 +89,11 @@ pub fn without_effect(
     reg: &ModuleRegistry,
 ) -> Result<Vec<Item>, ProjectViewError> {
     let merge = states.proposal;
-    let known: HashSet<(DataId, _, String)> = [
-        merge.before().lost_edits(reg, merge.into())?,
-        merge.source().lost_edits(reg, merge.from())?,
-    ]
-    .into_iter()
-    .flatten()
-    .map(|lost| (lost.data, lost.entry, lost.object.to_string()))
-    .collect();
     let lost = merge.result().lost_edits(reg, merge.into())?;
+    if lost.is_empty() {
+        return Ok(Vec::new());
+    }
+    let known = states.known_lost(reg)?;
     let whole: HashSet<(DataId, String)> = lost
         .iter()
         .filter(|lost| lost.object.get("sketch").is_none())
@@ -160,8 +156,8 @@ fn lost_item(states: &States, reg: &ModuleRegistry, lost: &LostEdit, side: Merge
     });
     let used = entry.map_or(Use::Edits, |entry| used(entry, &lost.object));
     let there = match by {
-        MergeSide::Into => &states.before,
-        _ => &states.source,
+        MergeSide::Into => states.before,
+        _ => states.source,
     };
     // A curve that is still on the other branch went with the point it was moved to.
     let along = match used {
@@ -267,12 +263,12 @@ pub fn renamed(states: &States, reg: &ModuleRegistry) -> Vec<(Item, BTreeSet<Str
             };
             parameters.iter().find(|p| p.name == name).map(|p| p.id)
         };
-        if id(&states.before, a) != id(&states.source, b) {
+        if id(states.before, a) != id(states.source, b) {
             return None;
         }
         let now = [a, b]
             .into_iter()
-            .find(|name| has_parameter(&states.result, reg, *data, name))?;
+            .find(|name| has_parameter(states.result, reg, *data, name))?;
         let item = Item {
             data: Some(*data),
             object: Some(json!({ "parameter": now })),
@@ -329,7 +325,7 @@ pub fn reported(states: &States, reg: &ModuleRegistry) -> (Vec<Item>, Vec<Item>)
             ViewReport::NameNumbered {
                 data, asked, now, ..
             } => {
-                let Some(name) = object_name(&[&states.result], reg, *data, now) else {
+                let Some(name) = object_name(&[states.result], reg, *data, now) else {
                     continue;
                 };
                 let asked = asked.get("parameter").and_then(Value::as_str);
