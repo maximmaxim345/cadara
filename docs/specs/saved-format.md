@@ -108,6 +108,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 5: the Thread step and its names (`thread.md`). Older args and drafts
     read unchanged.
+  - 6: the Jar lid kind of a Thread and the names of its ridge (`thread.md`).
+    Older args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
