@@ -6,6 +6,7 @@ use workspace_kit::analysis::SectionEscape;
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::numbers::starts_number;
 
+use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
@@ -13,10 +14,29 @@ use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::sketch_polygons::PolygonMessage;
+use crate::suggestions::Suggest;
 use crate::{design_panel, parameters};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::session_data::{Draft, SessionChange, SketchTool};
+use modeling_module::session_data::{ConstraintKind, Draft, SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
+
+/// Whether a tool or constraint pressed with `message` works on the sketch selection made before it.
+///
+/// Dimension starts anew, as the value field it closes just dimensioned that selection.
+const fn reads_selection(message: &Message) -> bool {
+    match message {
+        Message::Constraint(ConstraintMessage::ConstraintButton(kind))
+        | Message::Sketch(
+            SketchMessage::ToolButton(SketchTool::Constrain(kind))
+            | SketchMessage::SetTool(SketchTool::Constrain(kind)),
+        ) => !matches!(kind, ConstraintKind::Dimension),
+        Message::Sketch(SketchMessage::ToggleConstruction)
+        | Message::Suggest(Suggest::Constrain(..))
+        | Message::SketchPattern(PatternMessage::Open(_))
+        | Message::SketchFillet(FilletMessage::Open(_)) => true,
+        _ => false,
+    }
+}
 
 impl PartWorkspace {
     /// Handles the keys the delete confirm, the pattern dialog or a focused panel takes, `None` for the rest.
@@ -110,8 +130,48 @@ impl PartWorkspace {
                 let name = self.params.selected.clone().unwrap_or_default();
                 Some(self.update_parameters(cx, parameters::ParamMessage::Edit(name)))
             }
-            _ => None,
+            _ => self.leave_value_field(cx, message),
         }
+    }
+
+    /// Counts a tool or constraint pressed with `message`, in the toolbar, the gallery or the bar
+    /// or by its key, as a click away from the open value field. Holding text it can't read the
+    /// field keeps the keys and `message` ends here, `None` lets it go on.
+    fn leave_value_field(
+        &mut self,
+        cx: &mut Cx<'_>,
+        message: &Message,
+    ) -> Option<iced::Task<Message>> {
+        let presses_tool = matches!(
+            message,
+            Message::Sketch(
+                SketchMessage::ToolButton(_)
+                    | SketchMessage::ToolKey(_)
+                    | SketchMessage::SetTool(_)
+                    | SketchMessage::ToggleConstruction
+                    | SketchMessage::Done,
+            ) | Message::Constraint(ConstraintMessage::ConstraintButton(_))
+                | Message::Suggest(Suggest::Constrain(..))
+                | Message::Select
+                | Message::Analysis(workspace_kit::analysis::AnalysisMessage::BoxSelect)
+                | Message::SketchPattern(PatternMessage::Open(_))
+                | Message::SketchFillet(FilletMessage::Open(_))
+        );
+        if !presses_tool || self.dimension_edit.is_none() {
+            return None;
+        }
+        let selection = Self::sketch_picks(&cx.read()).0;
+        if !self.finish_dimension_edit(cx) {
+            return Some(self.keep_dimension_keyboard());
+        }
+        if reads_selection(message) {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.tools.sketch_selection = selection;
+                });
+        }
+        None
     }
 
     /// Typing in sketch mode that no value takes: says what to do.
@@ -131,9 +191,7 @@ impl PartWorkspace {
         }
         let hint = if Self::ruler(cx).is_some() {
             "Press D to dimension the selection"
-        } else if Self::armed_constraint(cx)
-            == Some(modeling_module::session_data::ConstraintKind::Dimension)
-        {
+        } else if Self::armed_constraint(cx) == Some(ConstraintKind::Dimension) {
             "Pick what to dimension first"
         } else {
             "Press D, then pick what to dimension"
@@ -197,7 +255,7 @@ impl PartWorkspace {
             if Self::ruler(&cx.read()).is_some() {
                 return self.convert_ruler(cx);
             }
-            self.press_constraint(cx, modeling_module::session_data::ConstraintKind::Dimension);
+            self.press_constraint(cx, ConstraintKind::Dimension);
         }
         iced::Task::none()
     }

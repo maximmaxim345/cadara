@@ -432,7 +432,12 @@ Converting:
    dimension), on a toolbar tool and on changing the plane, until it reads
    or Esc, Undo, Cancel, Delete dimension or deleting what it measures
    closes it. The field keeps the keyboard through such a click, so the
-   next keys still type into it. Every Finish is disabled meanwhile.
+   next keys still type into it, and a tool or constraint pressed in the
+   toolbar, the tool gallery or the suggestion bar, a tool's key and Box
+   select do nothing until the field reads. With text the field reads,
+   such a press commits it like a click away and then runs, a constraint,
+   Construction, a pattern, Fillet or Chamfer on the selection the value
+   measured. Every Finish is disabled meanwhile.
 4. Esc during step 2 or 3: no dimension is created, the ruler returns.
 5. A distance between two points that are not the ends of one line
    measures the way its value is placed (`DistanceAxis::placed`), live
