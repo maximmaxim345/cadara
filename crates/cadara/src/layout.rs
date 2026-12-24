@@ -54,6 +54,17 @@ impl SizeClass {
     }
 }
 
+/// Width the bottom row of a phone held upright takes besides the switcher's name: its margins,
+/// the panel button, the switcher's glyph, padding and chevron, and the two round buttons at the
+/// right, with their gaps.
+pub const PHONE_ROW: f32 = 242.0;
+/// Part of [`PHONE_ROW`] the switcher takes without a name, with its gap.
+const SWITCHER_BARE: f32 = 70.0;
+/// Space a floating button keeps left and right of its name.
+const BUTTON_PADDING: f32 = 24.0;
+/// Most width of the name on the button back to an assembly, which with the switcher then without
+/// its name takes no more than `FLOATING_LEFT`.
+const MAX_BACK_LABEL: f32 = 118.0;
 /// Most width of the floating `Finish` button with its gap.
 pub const FINISH_WIDTH: f32 = 90.0;
 /// Gap between the tool strip and the suggestion bar under it.
@@ -332,6 +343,21 @@ impl Page {
             bar_between_beside_sheet: between(sheet, false),
             strip_between: between(0.0, true),
         }
+    }
+
+    /// Most width of the name on the button back to the assembly of a part edited in place, beside
+    /// the `finish` button of a sketch. Undo and Redo keep their place on a phone held upright.
+    pub fn back_label(self, finish: bool) -> f32 {
+        if self.class != SizeClass::Phone || self.landscape {
+            return MAX_BACK_LABEL;
+        }
+        // The document switcher hides beside `Finish`.
+        let others = if finish {
+            PHONE_ROW - SWITCHER_BARE + FINISH_WIDTH
+        } else {
+            PHONE_ROW
+        };
+        (self.window.width - others - 8.0 - BUTTON_PADDING).clamp(0.0, MAX_BACK_LABEL)
     }
 
     /// The suggestion bar's shape, and whether on Compact and Phone it sits

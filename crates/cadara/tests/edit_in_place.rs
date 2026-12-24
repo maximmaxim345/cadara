@@ -368,6 +368,61 @@ fn a_phone_goes_back_with_the_floating_button() {
     assert_eq!(shell.tab_kind(), Some("Assembly"));
 }
 
+/// The points of the sketch being edited, as `dump` lists them.
+fn sketch_points(shell: &ShellHarness) -> String {
+    shell
+        .dump()
+        .into_iter()
+        .find(|line| line.starts_with("debug dump points: "))
+        .expect("a sketch is being edited")
+}
+
+#[test]
+fn undo_and_redo_keep_their_place_on_a_phone() {
+    let _serial = serial();
+    for width in [390.0, 360.0] {
+        let mut shell = sized(width, 844.0);
+        let ids = pair(&shell);
+        let redo = iced::Point::new(width - 34.0, 844.0 - 34.0);
+        let undo = iced::Point::new(redo.x - 52.0, redo.y);
+        // The outer pixels of Redo take the press too, so it has its whole size.
+        let redo_edge = iced::Point::new(redo.x + 20.0, redo.y);
+        enter(&mut shell);
+
+        shell.driver_msg("edit:0");
+        shell.settle_builds();
+        assert!(shell.shows_text("Finish"));
+        let before = sketch_points(&shell);
+        shell.driver_msg("tool:circle");
+        shell.click_view(iced::Point::new(60.0, 300.0));
+        shell.click_view(iced::Point::new(90.0, 300.0));
+        let drawn = sketch_points(&shell);
+        assert_ne!(drawn, before);
+        shell.click_at(undo);
+        assert_eq!(sketch_points(&shell), before, "Undo at {width} px");
+        shell.click_at(redo_edge);
+        assert_eq!(sketch_points(&shell), drawn, "Redo at {width} px");
+
+        shell.click_text("Finish");
+        shell.settle();
+        assert_eq!(steps_and_draft(&shell, ids.part), (2, false));
+        let steps = |shell: &ShellHarness| {
+            let view = shell.project_view().expect("a tab is on screen");
+            let part = view.open_data_by_id::<ModelingModule>(ids.part);
+            format!("{:?}", part.expect("the part is there").persistent.steps())
+        };
+        let finished = steps(&shell);
+        shell.click_at(undo);
+        assert_ne!(steps(&shell), finished, "Undo at {width} px");
+        shell.click_at(redo_edge);
+        assert_eq!(steps(&shell), finished, "Redo at {width} px");
+        shell.settle();
+        shell.click_text("‹ Untitled 2");
+        shell.settle();
+        assert_eq!(shell.tab_kind(), Some("Assembly"));
+    }
+}
+
 #[test]
 fn back_keeps_the_draft_and_editing_in_place_again_shows_it() {
     let _serial = serial();
