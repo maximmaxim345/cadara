@@ -2,12 +2,15 @@
 //! dialogs.
 
 use crate::assembly::{Assembly, InstanceTarget};
-use crate::history_hooks::{find, read, shown_number, Object};
+use crate::explosion::ExplodeStep;
+use crate::history_hooks::{find, place, read, shown_number, Object};
 use crate::joint::{JointAxis, JointKind, JointLimits, Limits, Snap};
 use crate::number::{axis_index, Number};
+use crate::pattern::{CopyKey, InstancePattern, InstancePatternKind, PatternAxis};
 use modeling_module::expression::{is_literal, Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::Unit;
 use modeling_module::number_text::{shown_unit, value_in, with_unit};
+use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -24,6 +27,8 @@ pub fn object_name(data: &Assembly, object: &Value) -> Option<String> {
         Object::Joint(joint) => &joint.name,
         Object::Part(_, name) => name,
         Object::Parameter(parameter) => &parameter.name,
+        Object::Pattern(pattern) => &pattern.name,
+        Object::Explosion(explosion) => &explosion.name,
     };
     (!name.is_empty()).then(|| name.to_string())
 }
@@ -40,8 +45,24 @@ pub fn field_name(data: &Assembly, target: &Value) -> Option<String> {
         };
         return Some(read::<Number>(input)?.label(axis).into());
     }
+    let of_pattern = target.get("pattern").is_some();
     let label = match target.get("field")?.as_str()? {
         "name" => "Name",
+        "parts" => "Parts",
+        "kind" if of_pattern => "Type",
+        "axis" if of_pattern => match find(data, target) {
+            Some(Object::Pattern(InstancePattern {
+                kind: InstancePatternKind::Linear { .. },
+                ..
+            })) => "Direction",
+            _ => "Axis",
+        },
+        "skipped" => {
+            let CopyKey::Index(index) = place(target)?;
+            return Some(format!("Copy {index} left out"));
+        }
+        "steps" => "Steps",
+        "trails" => "Trail lines",
         "grounded" => "Grounded",
         "target" => "Placed body",
         "overrides" => "Parameters",
@@ -116,6 +137,61 @@ fn limits(limits: &JointLimits) -> String {
     }
 }
 
+/// `count` of `one`, as `1 step` and `3 steps`.
+fn counted(count: usize, one: &str) -> String {
+    match count {
+        1 => format!("1 {one}"),
+        n => format!("{n} {one}s"),
+    }
+}
+
+/// How many steps an exploded view has, with how far they move the parts while those are few.
+fn steps(steps: &[ExplodeStep]) -> String {
+    let count = counted(steps.len(), "step");
+    if !(1..=3).contains(&steps.len()) {
+        return count;
+    }
+    let distances = steps
+        .iter()
+        .map(|step| with_unit(UNITS, Unit::Millimeter, step.distance));
+    format!("{count}: {}", distances.collect::<Vec<_>>().join(", "))
+}
+
+/// The names of the instances and patterns `parts`, their number when one has none.
+fn parts(data: &Assembly, parts: &[Uuid]) -> String {
+    let name = |id: &Uuid| {
+        let pattern = data.pattern(*id).map(|pattern| &pattern.name);
+        let name = pattern.or_else(|| data.instance(*id).map(|instance| &instance.name))?;
+        (!name.is_empty()).then_some(name.as_str())
+    };
+    let names: Option<Vec<&str>> = parts.iter().map(name).collect();
+    names
+        .filter(|names| !names.is_empty())
+        .map_or_else(|| counted(parts.len(), "part"), |names| names.join(", "))
+}
+
+/// What the field of an axis shows, with the way it runs, which a button beside it tells.
+fn pattern_axis(data: &Assembly, axis: &PatternAxis) -> Option<String> {
+    let what = match &axis.reference {
+        AxisRef::World(WorldAxis::X) => "X axis",
+        AxisRef::World(WorldAxis::Y) => "Y axis",
+        AxisRef::World(WorldAxis::Z) => "Z axis",
+        AxisRef::Edge(_) => "Edge",
+        AxisRef::Face(_) => "Face",
+        AxisRef::Datum(_) | AxisRef::DatumAxis(_) => "Datum",
+        AxisRef::SketchLine { .. } => "Line",
+    };
+    let on = match axis.on {
+        Some(on) => {
+            let name = &data.instance(on)?.name;
+            (!name.is_empty()).then(|| format!(" on {name}"))?
+        }
+        None => String::new(),
+    };
+    let flip = if axis.flip { ", flipped" } else { "" };
+    Some(format!("{what}{on}{flip}"))
+}
+
 const fn yes(yes: bool) -> &'static str {
     if yes {
         "Yes"
@@ -153,9 +229,17 @@ pub fn value_text(data: &Assembly, target: &Value, value: &Value) -> Option<Stri
             |number| Some(with_unit(UNITS, unit, number)),
         );
     }
+    let of_pattern = target.get("pattern").is_some();
     let text = match target.get("field")?.as_str()? {
         "name" => return value.as_str().map(str::to_string),
-        "grounded" | "flip" | "together" => yes(value.as_bool()?),
+        "grounded" | "flip" | "together" | "skipped" | "trails" => yes(value.as_bool()?),
+        "parts" => return Some(parts(data, &read::<Vec<Uuid>>(value)?)),
+        "steps" => return Some(steps(&read::<Vec<ExplodeStep>>(value)?)),
+        "kind" if of_pattern => match read(value)? {
+            InstancePatternKind::Linear { .. } => "Linear",
+            InstancePatternKind::Circular { .. } => "Circular",
+        },
+        "axis" if of_pattern => return pattern_axis(data, &read(value)?),
         "target" => match read(value)? {
             InstanceTarget::Whole => "The whole part",
             InstanceTarget::Body(_) => "One body",

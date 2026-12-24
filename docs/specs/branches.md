@@ -467,6 +467,12 @@ keeps the source frozen while the review is open (section 5).
   the numbers of its patterns, the sides of a polygon and the diameter of a
   circle without a dimension. Where a point lies is no field: a point
   dragged on both branches gives no item.
+- A pattern of placed parts has its Type, Parts, Direction or Axis, Count,
+  Spacing or Angle, its name and each copy it leaves out as fields. An
+  exploded view has its Steps, Trail lines and name. Its steps are one
+  field, as every edit writes the whole list: two branches that changed them
+  give one item, "1 step: 40 mm" and "2 steps: 40 mm, 25 mm", and the branch
+  not chosen loses its steps. More than three steps read as their number.
 - Only a field needs a choice. Everything else tells what happened, says
   so in full sentences and does not count as left open. Edits of one
   deleted object on one branch are one item, and a deleted document stands

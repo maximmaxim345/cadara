@@ -4,15 +4,21 @@
 //! A number is one field however it was typed, as in a part: `{"joint": .., "input": ..}` holds
 //! a plain number, the expression it was typed as, or null where a writer dropped its expression
 //! and kept the stored number.
+//!
+//! Every match on a transaction or a change names all of them, so that a new one does not
+//! compile before it says which fields it sets and which objects it edits.
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use crate::explosion::{Explosion, ExplosionChange};
 use crate::joint::{Joint, JointChange};
 use crate::number::{axis_index, Number, Numbered};
+use crate::pattern::{CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind};
 use crate::AssemblyModule;
 use modeling_module::expression::{Expression, Parameter, Units};
 use project::{DataId, EditsObjects, FieldWrite, FieldWrites};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
+use std::mem::discriminant;
 use uuid::Uuid;
 
 pub fn read<T: DeserializeOwned>(value: &Value) -> Option<T> {
@@ -25,6 +31,8 @@ pub enum Object<'d> {
     Joint(&'d Joint),
     Part(DataId, &'d str),
     Parameter(&'d Parameter),
+    Pattern(&'d InstancePattern),
+    Explosion(&'d Explosion),
 }
 
 /// The object of `data` that `object` names, `None` when it is gone.
@@ -38,6 +46,12 @@ pub fn find<'d>(data: &'d Assembly, object: &Value) -> Option<Object<'d>> {
     }
     if let Some(id) = object.get("joint") {
         return data.joint(read(id)?).map(Object::Joint);
+    }
+    if let Some(id) = object.get("pattern") {
+        return data.pattern(read(id)?).map(Object::Pattern);
+    }
+    if let Some(id) = object.get("explosion") {
+        return data.explosion(read(id)?).map(Object::Explosion);
     }
     let id: DataId = read(object.get("part")?)?;
     let part = data.parts().iter().find(|p| p.data == id)?;
@@ -54,6 +68,14 @@ fn joint(id: Uuid) -> Value {
 
 fn part(id: DataId) -> Value {
     json!({ "part": id })
+}
+
+fn pattern(id: Uuid) -> Value {
+    json!({ "pattern": id })
+}
+
+fn explosion(id: Uuid) -> Value {
+    json!({ "explosion": id })
 }
 
 /// `object` with the name of its field.
@@ -140,6 +162,86 @@ fn joint_writes(id: Uuid, change: &JointChange) -> Vec<FieldWrite> {
     vec![FieldWrite { target, value }]
 }
 
+fn pattern_writes(id: Uuid, change: &InstancePatternChange) -> Vec<FieldWrite> {
+    let object = pattern(id);
+    let (target, value) = match change {
+        InstancePatternChange::Rename(name) => (field(object, "name"), json!(name)),
+        InstancePatternChange::SetParts(parts) => (field(object, "parts"), json!(parts)),
+        // The pattern keeps its count and its axis, whatever the new kind holds.
+        InstancePatternChange::SetKind(kind) => {
+            let (number, value) = match kind {
+                InstancePatternKind::Linear { spacing, .. } => (Number::Spacing, spacing),
+                InstancePatternKind::Circular { angle_deg, .. } => (Number::Angle, angle_deg),
+            };
+            return vec![
+                FieldWrite {
+                    target: field(object.clone(), "kind"),
+                    value: json!(kind),
+                },
+                FieldWrite {
+                    target: input(object, number),
+                    value: json!(value),
+                },
+            ];
+        }
+        InstancePatternChange::SetAxis(axis) => (field(object, "axis"), json!(axis)),
+        InstancePatternChange::SetCount(count) => {
+            (input(object, Number::Count), json!(f64::from(*count)))
+        }
+        InstancePatternChange::SetSpacing(spacing) => {
+            (input(object, Number::Spacing), json!(spacing))
+        }
+        InstancePatternChange::SetAngle(angle) => (input(object, Number::Angle), json!(angle)),
+        InstancePatternChange::SetSkipped(key, skipped) => {
+            let mut target = field(object, "skipped");
+            target["place"] = json!(key);
+            (target, json!(skipped))
+        }
+        InstancePatternChange::SetExpression(number, expression) => {
+            (input(object, *number), typed(*number, expression.as_ref()))
+        }
+    };
+    vec![FieldWrite { target, value }]
+}
+
+fn explosion_writes(id: Uuid, change: &ExplosionChange) -> Vec<FieldWrite> {
+    let (name, value) = match change {
+        ExplosionChange::Rename(name) => ("name", json!(name)),
+        ExplosionChange::SetSteps(steps) => ("steps", json!(steps)),
+        ExplosionChange::SetTrails(trails) => ("trails", json!(trails)),
+    };
+    vec![FieldWrite {
+        target: field(explosion(id), name),
+        value,
+    }]
+}
+
+/// The place of a pattern a field names.
+pub fn place(target: &Value) -> Option<CopyKey> {
+    read(target.get("place")?)
+}
+
+/// `kind` with the number `pattern` holds, a field of its own, when it is of this kind already.
+const fn with_held_number(
+    mut kind: InstancePatternKind,
+    pattern: &InstancePattern,
+) -> InstancePatternKind {
+    match (&mut kind, &pattern.kind) {
+        (
+            InstancePatternKind::Linear { spacing, .. },
+            InstancePatternKind::Linear { spacing: held, .. },
+        ) => *spacing = *held,
+        (
+            InstancePatternKind::Circular { angle_deg, .. },
+            InstancePatternKind::Circular {
+                angle_deg: held, ..
+            },
+        ) => *angle_deg = *held,
+        _ => {}
+    }
+    kind
+}
+
 /// The value a number field shows for `value`, one some write of it stores.
 pub fn shown_number(object: &Object, value: &Value) -> Option<f64> {
     if let Some(value) = value.as_f64() {
@@ -165,7 +267,23 @@ impl FieldWrites for AssemblyModule {
                 json!({ "parameter": parameter.name }),
                 json!(parameter.expression),
             ),
-            _ => return Vec::new(),
+            AssemblyTransaction::EditPattern { id, change } => return pattern_writes(*id, change),
+            AssemblyTransaction::EditExplosion { id, change } => {
+                return explosion_writes(*id, change);
+            }
+            // They add, remove or rename an object instead of setting a field of one.
+            AssemblyTransaction::AddInstance(_)
+            | AssemblyTransaction::RemoveInstance(_)
+            | AssemblyTransaction::AddJoint(_)
+            | AssemblyTransaction::RemoveJoint(_)
+            | AssemblyTransaction::AddInlinePart(_)
+            | AssemblyTransaction::RemoveInlinePart(_)
+            | AssemblyTransaction::RenameParameter { .. }
+            | AssemblyTransaction::DeleteParameter { .. }
+            | AssemblyTransaction::AddPattern(_)
+            | AssemblyTransaction::RemovePattern(_)
+            | AssemblyTransaction::AddExplosion(_)
+            | AssemblyTransaction::RemoveExplosion(_) => return Vec::new(),
         };
         vec![FieldWrite { target, value }]
     }
@@ -239,6 +357,39 @@ impl FieldWrites for AssemblyModule {
                 name: read(value)?,
             }),
             Object::Parameter(_) => None,
+            Object::Pattern(pattern) => {
+                let change = match (number, name) {
+                    (Some(number), _) => {
+                        InstancePatternChange::SetExpression(number, expression()?)
+                    }
+                    (None, Some("name")) => InstancePatternChange::Rename(read(value)?),
+                    (None, Some("parts")) => InstancePatternChange::SetParts(read(value)?),
+                    (None, Some("kind")) => {
+                        InstancePatternChange::SetKind(with_held_number(read(value)?, pattern))
+                    }
+                    (None, Some("axis")) => InstancePatternChange::SetAxis(read(value)?),
+                    (None, Some("skipped")) => {
+                        InstancePatternChange::SetSkipped(place(target)?, value.as_bool()?)
+                    }
+                    _ => return None,
+                };
+                Some(AssemblyTransaction::EditPattern {
+                    id: pattern.id,
+                    change,
+                })
+            }
+            Object::Explosion(explosion) => {
+                let change = match name? {
+                    "name" => ExplosionChange::Rename(read(value)?),
+                    "steps" => ExplosionChange::SetSteps(read(value)?),
+                    "trails" => ExplosionChange::SetTrails(value.as_bool()?),
+                    _ => return None,
+                };
+                Some(AssemblyTransaction::EditExplosion {
+                    id: explosion.id,
+                    change,
+                })
+            }
         }
     }
 
@@ -280,12 +431,34 @@ impl FieldWrites for AssemblyModule {
                 "together" => json!(joint.together),
                 _ => return None,
             },
+            (Object::Pattern(pattern), Some(number), _) => {
+                held(pattern.expressions.get(number), pattern.value(number))?
+            }
+            (Object::Pattern(pattern), None, Some(name)) => match name {
+                "name" => json!(pattern.name),
+                "parts" => json!(pattern.parts),
+                "kind" => json!(pattern.kind),
+                "axis" => json!(pattern.kind.axis()),
+                "skipped" => json!(pattern.skipped.contains(&place(target)?)),
+                _ => return None,
+            },
+            (Object::Explosion(explosion), None, Some(name)) => match name {
+                "name" => json!(explosion.name),
+                "steps" => json!(explosion.steps),
+                "trails" => json!(explosion.trails),
+                _ => return None,
+            },
             _ => return None,
         };
         Some(value)
     }
 
     fn same_value(data: &Assembly, target: &Value, a: &Value, b: &Value) -> bool {
+        if target.get("pattern").is_some() && target.get("field") == Some(&json!("kind")) {
+            // The number, the count and the axis are fields of their own.
+            let kinds = read::<InstancePatternKind>(a).zip(read::<InstancePatternKind>(b));
+            return kinds.is_some_and(|(a, b)| discriminant(&a) == discriminant(&b));
+        }
         // An offset is stored as three numbers or, typed, as the one along the axis.
         let mixed = target.get("input").is_some() && a.is_array() != b.is_array();
         let same = || {
@@ -297,15 +470,29 @@ impl FieldWrites for AssemblyModule {
     }
 }
 
-// An edit of an instance, a joint, an inline part or a parameter that is gone has no effect when
-// it applies, so what a replay shows is the same with these hooks as without them.
+// An edit of an object that is gone has no effect when it applies, so what a replay shows is the
+// same with these hooks as without them.
 impl EditsObjects for AssemblyModule {
     fn edits(args: &AssemblyTransaction) -> Vec<Value> {
         match args {
             AssemblyTransaction::EditInstance { id, .. } => vec![instance(*id)],
             AssemblyTransaction::EditJoint { id, .. } => vec![joint(*id)],
             AssemblyTransaction::RenameInlinePart { data, .. } => vec![part(*data)],
-            _ => Vec::new(),
+            AssemblyTransaction::EditPattern { id, .. } => vec![pattern(*id)],
+            AssemblyTransaction::EditExplosion { id, .. } => vec![explosion(*id)],
+            AssemblyTransaction::AddInstance(_)
+            | AssemblyTransaction::RemoveInstance(_)
+            | AssemblyTransaction::AddJoint(_)
+            | AssemblyTransaction::RemoveJoint(_)
+            | AssemblyTransaction::AddInlinePart(_)
+            | AssemblyTransaction::RemoveInlinePart(_)
+            | AssemblyTransaction::SetParameter(_)
+            | AssemblyTransaction::RenameParameter { .. }
+            | AssemblyTransaction::DeleteParameter { .. }
+            | AssemblyTransaction::AddPattern(_)
+            | AssemblyTransaction::RemovePattern(_)
+            | AssemblyTransaction::AddExplosion(_)
+            | AssemblyTransaction::RemoveExplosion(_) => Vec::new(),
         }
     }
 
@@ -318,7 +505,21 @@ impl EditsObjects for AssemblyModule {
             AssemblyTransaction::AddInstance(added) => vec![instance(added.id)],
             AssemblyTransaction::AddJoint(added) => vec![joint(added.id)],
             AssemblyTransaction::AddInlinePart(added) => vec![part(added.data)],
-            _ => Vec::new(),
+            AssemblyTransaction::AddPattern(added) => vec![pattern(added.id)],
+            AssemblyTransaction::AddExplosion(added) => vec![explosion(added.id)],
+            AssemblyTransaction::EditInstance { .. }
+            | AssemblyTransaction::EditJoint { .. }
+            | AssemblyTransaction::RenameInlinePart { .. }
+            | AssemblyTransaction::SetParameter(_)
+            | AssemblyTransaction::RenameParameter { .. }
+            | AssemblyTransaction::DeleteParameter { .. }
+            | AssemblyTransaction::EditPattern { .. }
+            | AssemblyTransaction::EditExplosion { .. }
+            | AssemblyTransaction::RemoveInstance(_)
+            | AssemblyTransaction::RemoveJoint(_)
+            | AssemblyTransaction::RemoveInlinePart(_)
+            | AssemblyTransaction::RemovePattern(_)
+            | AssemblyTransaction::RemoveExplosion(_) => Vec::new(),
         }
     }
 
@@ -327,7 +528,21 @@ impl EditsObjects for AssemblyModule {
             AssemblyTransaction::RemoveInstance(id) => vec![instance(*id)],
             AssemblyTransaction::RemoveJoint(id) => vec![joint(*id)],
             AssemblyTransaction::RemoveInlinePart(data) => vec![part(*data)],
-            _ => Vec::new(),
+            AssemblyTransaction::RemovePattern(id) => vec![pattern(*id)],
+            AssemblyTransaction::RemoveExplosion(id) => vec![explosion(*id)],
+            AssemblyTransaction::EditInstance { .. }
+            | AssemblyTransaction::EditJoint { .. }
+            | AssemblyTransaction::RenameInlinePart { .. }
+            | AssemblyTransaction::SetParameter(_)
+            | AssemblyTransaction::RenameParameter { .. }
+            | AssemblyTransaction::DeleteParameter { .. }
+            | AssemblyTransaction::EditPattern { .. }
+            | AssemblyTransaction::EditExplosion { .. }
+            | AssemblyTransaction::AddInstance(_)
+            | AssemblyTransaction::AddJoint(_)
+            | AssemblyTransaction::AddInlinePart(_)
+            | AssemblyTransaction::AddPattern(_)
+            | AssemblyTransaction::AddExplosion(_) => Vec::new(),
         }
     }
 
@@ -340,6 +555,10 @@ impl EditsObjects for AssemblyModule {
                 | AssemblyTransaction::EditJoint { .. }
                 | AssemblyTransaction::AddInlinePart(_)
                 | AssemblyTransaction::RenameInlinePart { .. }
+                | AssemblyTransaction::AddPattern(_)
+                | AssemblyTransaction::EditPattern { .. }
+                | AssemblyTransaction::AddExplosion(_)
+                | AssemblyTransaction::EditExplosion { .. }
         )
     }
 }

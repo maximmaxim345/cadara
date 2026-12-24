@@ -8,12 +8,17 @@ mod peers;
 
 use assemblies::{assemble, instance, joint, new_assembly, origin, JOINT, LEG, TOP};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::explosion::{Along, ExplodeStep, Explosion, ExplosionChange};
 use assembly_module::joint::{Joint, JointChange, JointKind};
 use assembly_module::number::Number as AssemblyNumber;
+use assembly_module::pattern::{
+    CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind, PatternAxis,
+};
 use assembly_module::AssemblyModule;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::Input;
 use modeling_module::operation::move_body::{MoveBody, MoveBodyChange};
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::shell::{Shell, ShellChange};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
@@ -36,6 +41,8 @@ const SHELL: Uuid = Uuid::from_u128(0x601);
 const CIRCLE: Uuid = Uuid::from_u128(0x602);
 const CENTER: Uuid = Uuid::from_u128(0x603);
 const DIAMETER: Uuid = Uuid::from_u128(0x604);
+const COPIES: Uuid = Uuid::from_u128(0x60a);
+const EXPLOSION: Uuid = Uuid::from_u128(0x606);
 
 /// `/Bracket` and `/Table`, which places it as Leg and as Top, with the branch Tall once
 /// `branch` makes it.
@@ -624,4 +631,218 @@ fn a_move_step_and_a_sketch_compete_only_for_what_changed() {
     let items = sketched(made.collect(), row(4, 30.0), row(3, 50.0), |_, _, _| {});
     let count = item("Count", ["4 total", "3 total"], "3 total");
     assert_eq!(items, [count]);
+}
+
+/// A workshop whose table has three copies of Top along X, 20 mm apart, and an exploded view.
+fn copied() -> Workshop {
+    let mut shop = Workshop::new();
+    let pattern = InstancePattern {
+        id: COPIES,
+        name: "Pattern 1".into(),
+        parts: vec![TOP],
+        kind: InstancePatternKind::Linear {
+            direction: PatternAxis::world(WorldAxis::X),
+            count: 3,
+            spacing: 20.0,
+        },
+        skipped: Vec::new(),
+        expressions: Default::default(),
+    };
+    let explosion = Explosion {
+        id: EXPLOSION,
+        name: "Exploded 1".into(),
+        steps: Vec::new(),
+        trails: true,
+    };
+    let added = [
+        AssemblyTransaction::AddPattern(pattern),
+        AssemblyTransaction::AddExplosion(explosion),
+    ];
+    assemble(&mut shop.peer, &shop.reg, shop.table, added);
+    shop
+}
+
+const fn pattern(change: InstancePatternChange) -> AssemblyTransaction {
+    AssemblyTransaction::EditPattern { id: COPIES, change }
+}
+
+const fn exploded(change: ExplosionChange) -> AssemblyTransaction {
+    AssemblyTransaction::EditExplosion {
+        id: EXPLOSION,
+        change,
+    }
+}
+
+const fn circular(angle_deg: f64) -> InstancePatternChange {
+    InstancePatternChange::SetKind(InstancePatternKind::Circular {
+        axis: PatternAxis::world(WorldAxis::Z),
+        count: 6,
+        angle_deg,
+    })
+}
+
+const fn linear(spacing: f64) -> InstancePatternChange {
+    InstancePatternChange::SetKind(InstancePatternKind::Linear {
+        direction: PatternAxis::world(WorldAxis::Z),
+        count: 6,
+        spacing,
+    })
+}
+
+impl Merge {
+    /// The table once `input` is chosen for the item at `at`, which leaves none for its field.
+    fn chosen(&mut self, at: usize, input: usize) -> assembly_module::assembly::Assembly {
+        let reg = &self.shop.reg;
+        let item = self.proposal.items()[at].clone();
+        let value = item.alternatives[input].1.clone();
+        self.proposal.choose(reg, &item, Some(value)).unwrap();
+        let result = self.proposal.result();
+        let open = result.review_items(reg, BranchId::main()).unwrap();
+        assert!(open.iter().all(|open| open.target != item.target));
+        let view = result.create_view(reg).unwrap();
+        let table = view.open_data_by_id::<AssemblyModule>(self.shop.table);
+        let table = table.unwrap().persistent.clone();
+        self.proposal.choose(reg, &item, None).unwrap();
+        table
+    }
+}
+
+#[test]
+fn each_setting_of_a_pattern_of_placed_parts_is_a_field() {
+    use InstancePatternChange::{Rename, SetAxis, SetCount, SetParts, SetSkipped, SetSpacing};
+    let along = |axis, flip| PatternAxis {
+        flip,
+        ..PatternAxis::world(axis)
+    };
+    let main = [
+        Rename("Legs".into()),
+        SetParts(vec![LEG]),
+        SetAxis(along(WorldAxis::Y, false)),
+        SetCount(4),
+        SetSpacing(25.0),
+        SetSkipped(CopyKey::Index(1), true),
+    ];
+    let tall = [
+        Rename("Feet".into()),
+        SetParts(vec![LEG, TOP]),
+        SetAxis(along(WorldAxis::Y, true)),
+        SetCount(5),
+        SetSpacing(30.0),
+        SetSkipped(CopyKey::Index(1), false),
+    ];
+    let mut merge = copied().tables(&main.clone().map(pattern), &tall.map(pattern));
+    let expected = [
+        item(
+            "Direction",
+            ["Y axis", "Y axis, flipped"],
+            "Y axis, flipped",
+        ),
+        item("Name", ["Legs", "Feet"], "Feet"),
+        item("Parts", ["Leg", "Leg, Top"], "Leg, Top"),
+        item("Copy 1 left out", ["Yes", "No"], "No"),
+        item("Count", ["4 total", "5 total"], "5 total"),
+        item("Spacing", ["25 mm", "30 mm"], "30 mm"),
+    ];
+    assert_eq!(merge.items(), expected);
+    // The later writer's settings hold.
+    let was = merge.chosen(0, 1).patterns()[0].clone();
+    for (at, change) in [2, 0, 1, 5, 3, 4].into_iter().enumerate() {
+        let mut expected = was.clone();
+        expected.apply_change(main[change].clone());
+        assert_eq!(merge.chosen(at, 0).patterns(), [expected]);
+    }
+}
+
+#[test]
+fn a_switched_type_of_a_pattern_competes_with_another_type_alone() {
+    // The new type leaves the count, the axis and the number of the old type to the other branch.
+    let others = [
+        InstancePatternChange::SetCount(5),
+        InstancePatternChange::SetSpacing(30.0),
+        InstancePatternChange::SetAxis(PatternAxis::world(WorldAxis::Y)),
+    ];
+    for other in others {
+        let (switch, other) = ([pattern(circular(180.0))], [pattern(other)]);
+        assert_eq!(copied().tables(&switch, &other).items(), []);
+        assert_eq!(copied().tables(&other, &switch).items(), []);
+    }
+    let angles = copied().tables(&[pattern(circular(180.0))], &[pattern(circular(90.0))]);
+    assert_eq!(
+        angles.items(),
+        [item("Angle", ["180 deg", "90 deg"], "90 deg")]
+    );
+
+    let (main, tall) = ([pattern(circular(180.0))], [pattern(linear(30.0))]);
+    let mut merge = copied().tables(&main, &tall);
+    assert_eq!(
+        merge.items(),
+        [item("Type", ["Circular", "Linear"], "Linear")]
+    );
+    let kind = |axis, count, number: Option<f64>, angle_deg| match number {
+        Some(spacing) => InstancePatternKind::Linear {
+            direction: axis,
+            count,
+            spacing,
+        },
+        None => InstancePatternKind::Circular {
+            axis,
+            count,
+            angle_deg,
+        },
+    };
+    let x = PatternAxis::world(WorldAxis::X);
+    let circle = kind(x.clone(), 3, None, 180.0);
+    assert_eq!(merge.chosen(0, 0).patterns()[0].kind, circle);
+    let line = kind(x, 3, Some(30.0), 0.0);
+    assert_eq!(merge.chosen(0, 1).patterns()[0].kind, line);
+}
+
+#[test]
+fn a_count_of_a_pattern_typed_and_stepped_is_one_input() {
+    let count = Expression::new("5", Units::default());
+    let typed = InstancePatternChange::SetExpression(AssemblyNumber::Count, Some(count));
+    let stepped = |count| [pattern(InstancePatternChange::SetCount(count))];
+    let merge = copied().tables(&stepped(5), &[pattern(typed.clone())]);
+    assert_eq!(merge.items(), []);
+    let merge = copied().tables(&stepped(4), &[pattern(typed)]);
+    assert_eq!(
+        merge.items(),
+        [item("Count", ["4 total", "5 total"], "5 total")]
+    );
+}
+
+#[test]
+fn the_name_the_steps_and_the_lines_of_an_exploded_view_are_fields() {
+    let step = |id, distance| ExplodeStep {
+        id: Uuid::from_u128(id),
+        instances: [TOP].into(),
+        along: Along::of_assembly([0.0, 0.0, 1.0]),
+        distance,
+        evenly: false,
+    };
+    let steps = |steps: &[ExplodeStep]| exploded(ExplosionChange::SetSteps(steps.to_vec()));
+    let first = step(1, 20.0);
+    let main = [
+        exploded(ExplosionChange::Rename("Open".into())),
+        steps(std::slice::from_ref(&first)),
+        exploded(ExplosionChange::SetTrails(false)),
+    ];
+    let tall = [
+        exploded(ExplosionChange::Rename("Apart".into())),
+        steps(&[step(2, 30.0), step(3, 10.0)]),
+    ];
+    let mut merge = copied().tables(&main, &tall);
+    let expected = [
+        item("Name", ["Open", "Apart"], "Apart"),
+        item(
+            "Steps",
+            ["1 step: 20 mm", "2 steps: 30 mm, 10 mm"],
+            "2 steps: 30 mm, 10 mm",
+        ),
+    ];
+    assert_eq!(merge.items(), expected);
+    assert_eq!(merge.chosen(0, 0).explosions()[0].name, "Open");
+    let table = merge.chosen(1, 0);
+    assert_eq!(table.explosions()[0].steps, [first]);
+    assert!(!table.explosions()[0].trails);
 }

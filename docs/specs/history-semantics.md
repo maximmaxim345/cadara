@@ -1447,9 +1447,10 @@ a step and each sketch dimension, typed as a number or as an expression, the
 plane of a sketch, its offset, the numbers of its patterns, the sides of its
 polygons and the radius of a circle without a dimension, a step's other
 settings one field per kind of change, its name and
-suppression, the expression of each parameter and the units. The assembly
-module declares each number of a placement or joint the same way, the other
-settings of both, the names of instances, joints and inline parts, and the
+suppression, the expression of each parameter and the units. The assembly module declares each number of a placement, a joint or a
+pattern of placed parts the same way, the other settings of the three, each
+place such a pattern leaves out, the steps of an exploded view as one field,
+its trail lines, the names of all these and of inline parts, and the
 parameters. Two of those set apart open an item, alike on every peer.
 A field is named as it is named now, so a parameter keeps its item through a
 rename, and a field of what is gone has none. Names given to bodies apart
