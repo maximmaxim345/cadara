@@ -250,7 +250,8 @@ pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use follower::{CatchUpError, CaughtUp, Follower, News, NotCaughtUp};
 pub use growing::GrowingLog;
 pub use history::{
-    ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
+    entry_label, ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey,
+    Mark, Relation,
 };
 pub use hooks::{
     Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,

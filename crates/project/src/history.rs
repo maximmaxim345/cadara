@@ -14,7 +14,7 @@ use crate::references::ReferenceFns;
 use crate::replay::{Replay, Upto};
 use crate::snapshots::Line;
 use crate::user::{SessionId, UserId};
-use crate::{resolve, DataId, DocumentId, Project, ProjectViewError};
+use crate::{resolve, DataId, DocumentId, Project, ProjectView, ProjectViewError};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -536,81 +536,114 @@ fn describe(
     after: &Shape,
 ) -> ChangeDescription {
     let owner = |data: DataId| after.owner(data).or_else(|| before.owner(data));
-    let name = |document: DocumentId| {
-        after
-            .name(document)
-            .or_else(|| before.name(document))
-            .unwrap_or_else(|| "Untitled".into())
+    let label = change_label(change, reg, &|document| {
+        after.name(document).or_else(|| before.name(document))
+    });
+    let (data, document) = match change {
+        Change::CreateDocument { id, primary, .. } => (Some(*primary), Some(*id)),
+        Change::DeleteDocument(id)
+        | Change::RenameDocument { id, .. }
+        | Change::MoveDocument { id, .. } => {
+            (before.documents.get(id).map(|d| d.primary), Some(*id))
+        }
+        Change::CreateFolder(_)
+        | Change::DeleteFolder(_)
+        | Change::MoveFolder { .. }
+        | Change::AddAttachment(_) => (None, None),
+        Change::CreateData { id, .. }
+        | Change::EnsureData { id, .. }
+        | Change::DeleteData(id)
+        | Change::MoveData { id, .. }
+        | Change::Transaction { id, .. }
+        | Change::UserTransaction { id, .. } => (Some(*id), owner(*id)),
+        Change::Resolve { id, .. } => (*id, id.and_then(owner)),
+        Change::DuplicateDocument { document, .. } => (None, Some(*document)),
     };
+    ChangeDescription {
+        label,
+        data,
+        document,
+    }
+}
+
+/// What `change` did, `name` telling what a document is called.
+fn change_label(
+    change: &Change,
+    reg: &ModuleRegistry,
+    name: &dyn Fn(DocumentId) -> Option<String>,
+) -> String {
+    let name = |document| name(document).unwrap_or_else(|| "Untitled".into());
     let named = |module, name: &dyn Fn(&ModuleRegistryEntry) -> Option<String>| {
         reg.0
             .get(module)
             .and_then(name)
             .filter(|name| !name.is_empty())
     };
-    let (label, data, document) = match change {
-        Change::CreateDocument { id, path, primary } => (
-            format!("Create {}", path.get_name()),
-            Some(*primary),
-            Some(*id),
-        ),
-        Change::DeleteDocument(id) => (
-            format!("Delete {}", name(*id)),
-            before.documents.get(id).map(|d| d.primary),
-            Some(*id),
-        ),
-        Change::RenameDocument { id, new_name } => (
-            format!("Rename to {new_name}"),
-            before.documents.get(id).map(|d| d.primary),
-            Some(*id),
-        ),
-        Change::MoveDocument { id, .. } => (
-            format!("Move {}", name(*id)),
-            before.documents.get(id).map(|d| d.primary),
-            Some(*id),
-        ),
-        Change::CreateFolder(path) => (format!("Create folder {}", path.get_name()), None, None),
-        Change::DeleteFolder(path) => (format!("Delete folder {}", path.get_name()), None, None),
-        Change::MoveFolder { old_path, .. } => {
-            (format!("Move folder {}", old_path.get_name()), None, None)
-        }
-        Change::CreateData { id, .. } | Change::EnsureData { id, .. } => {
-            ("Create data".into(), Some(*id), owner(*id))
-        }
-        Change::DeleteData(id) => ("Delete data".into(), Some(*id), owner(*id)),
-        Change::MoveData { id, .. } => ("Move data".into(), Some(*id), owner(*id)),
-        Change::Transaction { id, args } => (
+    match change {
+        Change::CreateDocument { path, .. } => format!("Create {}", path.get_name()),
+        Change::DeleteDocument(id) => format!("Delete {}", name(*id)),
+        Change::RenameDocument { new_name, .. } => format!("Rename to {new_name}"),
+        Change::MoveDocument { id, .. } => format!("Move {}", name(*id)),
+        Change::CreateFolder(path) => format!("Create folder {}", path.get_name()),
+        Change::DeleteFolder(path) => format!("Delete folder {}", path.get_name()),
+        Change::MoveFolder { old_path, .. } => format!("Move folder {}", old_path.get_name()),
+        Change::CreateData { .. } | Change::EnsureData { .. } => "Create data".into(),
+        Change::DeleteData(_) => "Delete data".into(),
+        Change::MoveData { .. } => "Move data".into(),
+        Change::Transaction { args, .. } => {
             named(&args.module, &|entry| (entry.history_name)(args))
-                .unwrap_or_else(|| "Edit".into()),
-            Some(*id),
-            owner(*id),
-        ),
-        Change::UserTransaction { id, args } => (
+                .unwrap_or_else(|| "Edit".into())
+        }
+        Change::UserTransaction { args, .. } => {
             named(&args.module, &|entry| (entry.user_history_name)(args))
-                .unwrap_or_else(|| "Edit view".into()),
-            Some(*id),
-            owner(*id),
-        ),
-        Change::AddAttachment(_) => ("Add attachment".into(), None, None),
-        Change::Resolve { id, args, .. } => (
-            args.as_ref()
-                .and_then(|args| named(&args.module, &|entry| (entry.history_name)(args)))
-                .unwrap_or_else(|| "Resolve".into()),
-            *id,
-            id.and_then(owner),
-        ),
-        Change::DuplicateDocument {
-            source, document, ..
-        } => (
-            format!("Duplicate {}", name(*source)),
-            None,
-            Some(*document),
-        ),
+                .unwrap_or_else(|| "Edit view".into())
+        }
+        Change::AddAttachment(_) => "Add attachment".into(),
+        Change::Resolve { args, .. } => args
+            .as_ref()
+            .and_then(|args| named(&args.module, &|entry| (entry.history_name)(args)))
+            .unwrap_or_else(|| "Resolve".into()),
+        Change::DuplicateDocument { source, .. } => format!("Duplicate {}", name(*source)),
+    }
+}
+
+/// What `entry` did like [`EntryDescription::label`] says it, with the names `view` has. It replays
+/// nothing, so of an Undo or a Redo it says no more.
+#[must_use]
+pub fn entry_label(entry: &LogEntry, view: &ProjectView, reg: &ModuleRegistry) -> String {
+    let changes = match &entry.payload {
+        LogPayload::Changes(changes) | LogPayload::UserState(changes) => changes,
+        LogPayload::Undo => return "Undo".into(),
+        LogPayload::Redo => return "Redo".into(),
+        LogPayload::MergeBranch { .. } => return "Merge".into(),
+        LogPayload::NewSession { .. } => return "Start session".into(),
+        LogPayload::Checkpoint(_) => return "Checkpoint".into(),
     };
-    ChangeDescription {
-        label,
-        data,
-        document,
+    let name = |document| {
+        let document = view.open_document(document)?;
+        Some(document.name().into_owned())
+    };
+    let Some(change) = changes.iter().min_by_key(|change| rank(change)) else {
+        return String::new();
+    };
+    change_label(change, reg, &name)
+}
+
+/// Which change of an entry names it, the lowest first.
+const fn rank(change: &Change) -> u8 {
+    match change {
+        Change::CreateDocument { .. }
+        | Change::DeleteDocument(_)
+        | Change::RenameDocument { .. }
+        | Change::MoveDocument { .. }
+        | Change::DuplicateDocument { .. } => 0,
+        Change::Transaction { .. } | Change::UserTransaction { .. } | Change::Resolve { .. } => 1,
+        Change::CreateFolder(_) | Change::DeleteFolder(_) | Change::MoveFolder { .. } => 2,
+        Change::CreateData { .. }
+        | Change::EnsureData { .. }
+        | Change::DeleteData(_)
+        | Change::MoveData { .. } => 3,
+        Change::AddAttachment(_) => 4,
     }
 }
 
@@ -686,20 +719,6 @@ fn summarize(
                 .filter_map(|d| after.owner(*d).or_else(|| before.owner(*d))),
         )
         .collect();
-    let rank = |change: &Change| match change {
-        Change::CreateDocument { .. }
-        | Change::DeleteDocument(_)
-        | Change::RenameDocument { .. }
-        | Change::MoveDocument { .. }
-        | Change::DuplicateDocument { .. } => 0,
-        Change::Transaction { .. } | Change::UserTransaction { .. } | Change::Resolve { .. } => 1,
-        Change::CreateFolder(_) | Change::DeleteFolder(_) | Change::MoveFolder { .. } => 2,
-        Change::CreateData { .. }
-        | Change::EnsureData { .. }
-        | Change::DeleteData(_)
-        | Change::MoveData { .. } => 3,
-        Change::AddAttachment(_) => 4,
-    };
     let label = raw
         .iter()
         .zip(changes)

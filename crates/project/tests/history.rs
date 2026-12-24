@@ -1431,3 +1431,15 @@ fn a_random_history_equals_one_replayed_whole_at_each_position() {
         check_random_history(seed, seed % 2 == 0);
     }
 }
+
+#[test]
+fn an_entry_is_named_without_a_replay_like_in_the_history() {
+    let (project, reg, _) = edited(3);
+    let history = project.history(&reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    for entry in project.log() {
+        let position = history.position_of(entry.key()).unwrap();
+        let label = &history.entry(position).unwrap().label;
+        assert_eq!(&project::entry_label(entry, &view, &reg), label);
+    }
+}
