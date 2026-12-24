@@ -1,19 +1,23 @@
 use computegraph::node;
 use modeling_module::operation::sketch::{
-    compute_regions, projected_point_ids, ResolvedFrame, Sketch, SketchEntity,
+    projected_point_ids, ResolvedFrame, Sketch, SketchEntity,
 };
 use modeling_module::operation::sketch_freedom::SketchFreedom;
 use modeling_module::operation::sketch_solve::{
     sketch_definition, sketch_freedom, SketchDefinition,
 };
-use modeling_module::persistent_data::BuiltModel;
-use modeling_module::profile::too_busy_for_regions;
-use modeling_module::topo::name::{CurveFragmentKey, RegionKey};
+use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::session_data::SessionData;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 use viewport::ProjectState;
 
-use super::{inference::ModelSnaps, plane_pick, sketch_mode::entity_strokes};
+use super::{
+    inference::ModelSnaps,
+    plane_pick,
+    sketch_mode::entity_strokes,
+    sketch_regions::{RegionMesh, ShownRegions},
+};
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::rich_mesh::RichMesh;
 
@@ -74,8 +78,14 @@ pub struct SketchDrawData {
     pub idle_lone: Vec<(Uuid, Uuid)>,
     /// Corner quads of visible datum planes.
     pub datum_planes: Vec<[glam::Vec3; 4]>,
+    /// Both ends of every visible datum axis, by its step.
+    pub datum_axes: Vec<(Uuid, [glam::Vec3; 2])>,
+    /// The visible datum points, by their step.
+    pub datum_points: Vec<(Uuid, glam::Vec3)>,
     /// Sketches whose curves cross too often to show their regions.
     pub regions_hidden: Vec<Uuid>,
+    /// The regions found last, whose profiles picks read.
+    pub regions: ShownRegions,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,13 +105,6 @@ pub struct ActiveSketchDraw {
     freedom: Arc<OnceLock<SketchFreedom>>,
     /// Projected entities and their points.
     pub projected: Vec<Uuid>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct RegionMesh {
-    pub vertices: Vec<glam::Vec3>,
-    pub indices: Vec<u32>,
-    pub boundary: Vec<CurveFragmentKey>,
 }
 
 /// The sketch draw data shared by reference count, so each frame shares it instead of copying it.
@@ -125,6 +128,7 @@ fn run(
     model: &SharedModel,
     mesh: &std::sync::Arc<RichMesh>,
     definition: &SketchDefinition,
+    regions: &ShownRegions,
 ) -> SketchDrawData {
     let Some(data_view) =
         project.open_data_by_id::<modeling_module::ModelingModule>(self.data_uuid)
@@ -145,43 +149,31 @@ fn run(
     let mut idle_points: Vec<(Uuid, Uuid, glam::Vec3)> = Vec::new();
     let mut idle_lone: Vec<(Uuid, Uuid)> = Vec::new();
     let mut regions_hidden: Vec<Uuid> = Vec::new();
-    for step in persistent.steps() {
-        let drafted = session.draft.as_ref().is_some_and(|d| d.item.id == step.id);
-        if Some(step.id) == active_id || drafted || hidden.contains(&step.id) {
-            continue;
-        }
-        let modeling_module::operation::ModelingOperation::Sketch(sk) = &step.operation else {
-            continue;
-        };
-        let sk = &resolved_sketch(&model.0, step, sk);
-        let Some(frame) = model.0.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
-            continue;
-        };
-        match region_meshes(step.id, sk, &frame.1) {
-            Some(meshes) => idle_regions.extend(meshes.into_iter().map(|mesh| (step.id, mesh))),
-            None => regions_hidden.push(step.id),
+    for (step_id, sk, frame) in idle_sketches(session, persistent.steps(), &model.0) {
+        let sk = &sk;
+        if active_id.is_none() {
+            match regions.of(step_id).map(|regions| regions.drawn(sk, frame)) {
+                Some(Some(meshes)) => {
+                    idle_regions.extend(meshes.into_iter().map(|mesh| (step_id, mesh)));
+                }
+                Some(None) => regions_hidden.push(step_id),
+                None => {}
+            }
         }
         for (point_id, point) in sk.drawn_points() {
-            idle_points.push((step.id, *point_id, lifted(&frame.1, point.pos)));
+            idle_points.push((step_id, *point_id, lifted(frame, point.pos)));
         }
-        idle_lone.extend(sk.lone_points().into_iter().map(|point| (step.id, point)));
+        idle_lone.extend(sk.lone_points().into_iter().map(|point| (step_id, point)));
         for (entity_id, _) in &sk.entities {
             for polyline in entity_strokes(sk, *entity_id, &[], &[]) {
-                idle_curve_ids.push((step.id, *entity_id));
+                idle_curve_ids.push((step_id, *entity_id));
                 idle_construction.push(sk.construction.contains(entity_id));
-                idle_curves.push(polyline.iter().map(|p| lifted(&frame.1, *p)).collect());
+                idle_curves.push(polyline.iter().map(|p| lifted(frame, *p)).collect());
             }
         }
     }
-    let half = plane_pick::datum_half(mesh);
-    let mut datum_planes: Vec<[glam::Vec3; 4]> = Vec::new();
-    for (id, frame) in &mesh.datum_frames {
-        if hidden.contains(id) {
-            continue;
-        }
-        datum_planes.push(plane_pick::quad(frame, half));
-    }
-    let datum_for_idle = datum_planes.clone();
+    let datums = shown_datums(mesh, |id| !hidden.contains(id));
+    let datums_for_idle = datums.clone();
     let construction_for_idle = idle_construction.clone();
     let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
         sketch: None,
@@ -191,8 +183,9 @@ fn run(
         idle_regions,
         idle_points,
         idle_lone,
-        datum_planes: datum_for_idle,
         regions_hidden,
+        regions: regions.clone(),
+        ..datums_for_idle
     };
 
     let Some(step_id) = active_id else {
@@ -215,7 +208,7 @@ fn run(
     else {
         return idle(idle_curves);
     };
-    let active = ActiveSketchDraw::new(step, frame, sketch, &model.0, definition);
+    let active = ActiveSketchDraw::new(step, frame, sketch, &model.0, definition, regions);
     SketchDrawData {
         regions_hidden: active
             .region_meshes
@@ -225,12 +218,28 @@ fn run(
             .collect(),
         sketch: Some(active),
         idle_curves,
-        idle_curve_ids: Vec::new(),
         idle_construction,
-        idle_regions: Vec::new(),
-        idle_points: Vec::new(),
-        idle_lone: Vec::new(),
-        datum_planes,
+        regions: regions.clone(),
+        ..datums
+    }
+}
+
+/// The datums whose step is `shown`, without any sketch.
+fn shown_datums(mesh: &RichMesh, shown: impl Fn(&Uuid) -> bool) -> SketchDrawData {
+    SketchDrawData {
+        datum_planes: plane_pick::datum_quads(mesh)
+            .into_iter()
+            .filter(|(id, _)| shown(id))
+            .map(|(_, quad)| quad)
+            .collect(),
+        datum_axes: plane_pick::datum_axes(mesh)
+            .into_iter()
+            .filter(|(id, _)| shown(id))
+            .collect(),
+        datum_points: plane_pick::datum_points(mesh)
+            .filter(|(id, _)| shown(id))
+            .collect(),
+        ..SketchDrawData::default()
     }
 }
 
@@ -241,6 +250,7 @@ impl ActiveSketchDraw {
         stored: &Sketch,
         model: &BuiltModel,
         definition: &SketchDefinition,
+        regions: &ShownRegions,
     ) -> Self {
         let step_id = step.id;
         let projected = stored
@@ -250,12 +260,14 @@ impl ActiveSketchDraw {
             .flat_map(|(id, _)| std::iter::once(*id).chain(projected_point_ids(*id)))
             .collect();
         let sketch = resolved_sketch(model, step, stored);
-        let started = web_time::Instant::now();
-        let region_meshes = region_meshes(step_id, &sketch, &frame);
+        let regions = regions.of(step_id);
         Self {
             step_id,
-            region_meshes,
-            region_time: started.elapsed(),
+            region_meshes: regions.map_or_else(
+                || Some(Vec::new()),
+                |regions| regions.drawn(&sketch, &frame),
+            ),
+            region_time: regions.map_or_default(|regions| regions.took),
             definition: definition.clone(),
             freedom: Arc::default(),
             frame,
@@ -297,8 +309,34 @@ impl ActiveSketchDraw {
     }
 }
 
+/// The sketches drawn beside the one being edited as the walk built them, without those the user hid.
+pub(super) fn idle_sketches<'a>(
+    session: &SessionData,
+    steps: &'a [Step],
+    model: &'a BuiltModel,
+) -> impl Iterator<Item = (Uuid, Sketch, &'a ResolvedFrame)> {
+    let hidden = session.hidden_steps(steps);
+    let edited = [
+        session.active_sketch,
+        session.draft.as_ref().map(|d| d.item.id),
+    ];
+    steps.iter().filter_map(move |step| {
+        if edited.contains(&Some(step.id)) || hidden.contains(&step.id) {
+            return None;
+        }
+        let modeling_module::operation::ModelingOperation::Sketch(sketch) = &step.operation else {
+            return None;
+        };
+        let (_, frame) = model.sketch_frames.iter().find(|(id, _)| *id == step.id)?;
+        Some((step.id, resolved_sketch(model, step, sketch), frame))
+    })
+}
+
 #[allow(clippy::cast_possible_truncation)]
-fn lifted(frame: &ResolvedFrame, p: modeling_module::operation::sketch::Point2D) -> glam::Vec3 {
+pub(super) fn lifted(
+    frame: &ResolvedFrame,
+    p: modeling_module::operation::sketch::Point2D,
+) -> glam::Vec3 {
     let point = frame.lift(p);
     glam::Vec3::new(point.x() as f32, point.y() as f32, point.z() as f32)
 }
@@ -317,41 +355,4 @@ pub(super) fn resolved_sketch(
         .iter()
         .find(|(id, _)| *id == step.id)
         .map_or_else(|| stored.clone(), |(_, walked)| walked.clone())
-}
-
-/// Shaded triangles of every enclosed region, none for a broken sketch, `None` for one [`too_busy_for_regions`].
-fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Option<Vec<RegionMesh>> {
-    if too_busy_for_regions(sketch) {
-        return None;
-    }
-    let regions = compute_regions(step_id, sketch, frame).unwrap_or_default();
-    let mut compound = occara::shape::Compound::builder();
-    for region in &regions {
-        compound.add(&occara::shape::Shape::from_face(&region.face));
-    }
-    let Ok(mapped) = compound.build().mesh_mapped(0.05) else {
-        return Some(Vec::new());
-    };
-    let meshes = regions
-        .into_iter()
-        .zip(mapped.face_spans())
-        .map(|(region, span)| {
-            let indices = &mapped.indices()[span.start..span.start + span.count];
-            // Each face's vertices form one block of the shared mesh.
-            let first = indices.iter().copied().min().unwrap_or(0);
-            let last = indices.iter().copied().max().map_or(first, |i| i + 1);
-            RegionMesh {
-                vertices: mapped.vertices()[first..last]
-                    .iter()
-                    .map(|p| glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
-                    .collect(),
-                indices: indices.iter().map(|i| (i - first) as u32).collect(),
-                // Hovering or picking a letter takes the whole text.
-                boundary: region.text.map_or(region.key.boundary, |text| {
-                    RegionKey::of_text(step_id, text).boundary
-                }),
-            }
-        })
-        .collect();
-    Some(meshes)
 }

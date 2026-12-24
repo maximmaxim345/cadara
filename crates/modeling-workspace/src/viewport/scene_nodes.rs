@@ -10,8 +10,8 @@ use super::{
     dimension_layout,
     gesture::{Gesture, GestureKind, PointerKind},
     navigation::{
-        end_orbit, fit_if_covered, fit_new_body, navigate, orbit, pan, roll, touch_orbit_rate,
-        update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
+        end_orbit, fit_after_sketch, fit_if_covered, fit_new_body, navigate, orbit, pan, roll,
+        touch_orbit_rate, update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
     outbox::ViewRequest,
     overlays::OverlayContent,
@@ -27,6 +27,7 @@ use super::{
     sketch_mode::{drag_draws, entity_strokes, SketchPick, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
+    sketch_regions::SketchRegions,
     state::{DrawnPoints, ModelingViewportState, PickMode, Projectable, SelectedPick},
     value_handle::{
         offset_handle, value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle,
@@ -59,8 +60,10 @@ fn run(
     }
     let changed = start..points.len();
     points.extend(sketch.idle_curves.iter().flatten());
-    // Datum quads take their size from the model, so only their centers count.
+    // Datum planes and axes take their size from the model, so only their middles count.
     points.extend(sketch.datum_planes.iter().map(|q| (q[0] + q[2]) / 2.0));
+    points.extend(sketch.datum_axes.iter().map(|(_, [a, b])| (*a + *b) / 2.0));
+    points.extend(sketch.datum_points.iter().map(|(_, at)| *at));
     if let Some(active) = &sketch.sketch {
         let curves = active.sketch.entities.iter().flat_map(|(entity_id, _)| {
             entity_strokes(&active.sketch, *entity_id, &[], &[])
@@ -137,7 +140,20 @@ pub struct MeshingNode {
 #[node(MeshingNode)]
 fn run(&self, model: &SharedModel) -> Background<std::sync::Arc<RichMesh>> {
     let (cache, model) = (self.cache.clone(), model.clone());
-    Background::new(move || cache.0.attached::<MeshCache>().mesh(&model))
+    Background::new(move || {
+        let mesh = cache.0.attached::<MeshCache>().mesh(&model);
+        index_ahead(&mesh);
+        mesh
+    })
+}
+
+/// Makes the pick index of `mesh` with it, so the first hover doesn't wait for it.
+///
+/// On the web this would hold up the page for every pose of a drag, so there the first pick makes it.
+fn index_ahead(mesh: &RichMesh) {
+    if cfg!(not(target_arch = "wasm32")) {
+        let _ = mesh.pick_index();
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,13 +165,16 @@ pub struct BeforeDraftNode {
 }
 
 #[node(BeforeDraftNode)]
-/// The model before a previewed Fillet, Chamfer or Hole draft, whose edges its field picks, once it is built.
+/// The model before a previewed Fillet, Chamfer, Hole or Sweep draft, whose edges its field picks, once it is built.
 fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let part = project.open_data_by_id::<ModelingModule>(self.data_uuid)?;
     let draft = part.session_data().draft.as_ref()?;
     let picks_edges = matches!(
         draft.item.operation,
-        ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) | ModelingOperation::Hole(_)
+        ModelingOperation::Fillet(_)
+            | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Hole(_)
+            | ModelingOperation::Sweep(_)
     );
     if !draft.preview || !picks_edges {
         return None;
@@ -185,7 +204,11 @@ pub struct BeforeDraftMeshingNode {
 #[expect(clippy::ref_option, reason = "node inputs arrive by reference")]
 fn run(&self, model: &Option<SharedModel>) -> Background<Option<std::sync::Arc<RichMesh>>> {
     let (cache, model) = (self.cache.clone(), model.clone());
-    Background::new(move || model.map(|model| cache.0.attached::<MeshCache>().mesh(&model)))
+    Background::new(move || {
+        let mesh = cache.0.attached::<MeshCache>().mesh(&model?);
+        index_ahead(&mesh);
+        Some(mesh)
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,17 +227,35 @@ fn run(
         .cloned()
 }
 
-/// The geometry of the shown mesh with a material slot per body, equal only to itself.
+/// The geometry of the shown mesh, equal only to itself.
 #[derive(Clone, Debug)]
-pub struct SceneGeometry {
-    pub geometry: std::sync::Arc<scene::Geometry>,
-    pub materials: std::sync::Arc<[Option<scene::Material>]>,
-}
+pub struct SceneGeometry(pub std::sync::Arc<scene::Geometry>);
 
 impl PartialEq for SceneGeometry {
     fn eq(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.geometry, &other.geometry)
-            && std::sync::Arc::ptr_eq(&self.materials, &other.materials)
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The material slot of each body of a [`SceneGeometry`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneMaterials(pub std::sync::Arc<[Option<scene::Material>]>);
+
+impl SceneMaterials {
+    /// The slots to draw `mesh` with, those of `preview` when it is of the model shown.
+    #[must_use]
+    pub fn previewing<'a>(
+        &'a self,
+        preview: Option<&'a MaterialPreview>,
+        mesh: &RichMesh,
+    ) -> &'a std::sync::Arc<[Option<scene::Material>]> {
+        preview
+            .filter(|preview| {
+                let drawn = mesh.model.as_ref();
+                drawn.is_some_and(|m| std::sync::Arc::ptr_eq(&m.0, &preview.model.0))
+                    && preview.slots.len() == self.0.len()
+            })
+            .map_or(&self.0, |preview| &preview.slots)
     }
 }
 
@@ -222,14 +263,74 @@ impl PartialEq for SceneGeometry {
 pub struct SceneGeometryNode {}
 
 #[node(SceneGeometryNode)]
-/// The occurrences and source meshes of the shown mesh, every body in the default look.
+/// The occurrences and source meshes of the shown mesh.
 #[must_use]
 pub fn run(&self, mesh: &std::sync::Arc<RichMesh>) -> SceneGeometry {
-    let geometry = scene::Geometry::of(mesh);
-    let materials = vec![None; geometry.body_count() as usize].into();
-    SceneGeometry {
-        geometry: std::sync::Arc::new(geometry),
-        materials,
+    SceneGeometry(std::sync::Arc::new(scene::Geometry::of(mesh)))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SceneMaterialsNode {
+    pub data_uuid: project::DataId,
+}
+
+#[node(SceneMaterialsNode)]
+/// The material each body of the shown mesh has in the project as it is now, also while the mesh
+/// of an earlier model stands in.
+#[must_use]
+pub fn run(
+    &self,
+    project: &ProjectState,
+    mesh: &std::sync::Arc<RichMesh>,
+    geometry: &SceneGeometry,
+) -> SceneMaterials {
+    let mut slots = mesh.model.as_ref().map_or_else(Vec::new, |model| {
+        material_slots(&**project, self.data_uuid, model)
+    });
+    slots.resize(geometry.0.body_count() as usize, None);
+    SceneMaterials(slots.into())
+}
+
+/// The material slot of each body of `model`, the shown model of `data`, in the order its mesh
+/// numbers them.
+fn material_slots(
+    source: &impl materials::Source,
+    data: project::DataId,
+    model: &SharedModel,
+) -> Vec<Option<scene::Material>> {
+    materials::of_bodies(source, data, &model.0)
+        .into_iter()
+        .map(|body| {
+            let material = body?.material.clone()?;
+            let look = material.look.clamped();
+            Some(scene::Material {
+                id: material.id,
+                name: material.name.clone(),
+                look: scene::Look {
+                    base_color: look.base_color,
+                    base_metalness: look.base_metalness,
+                    specular_roughness: look.specular_roughness,
+                },
+            })
+        })
+        .collect()
+}
+
+/// The materials an open dialog previews on the bodies of one model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaterialPreview {
+    model: SharedModel,
+    slots: std::sync::Arc<[Option<scene::Material>]>,
+}
+
+impl MaterialPreview {
+    /// The materials `source` gives the bodies of `model`, the shown model of `data`.
+    #[must_use]
+    pub fn of(source: &impl materials::Source, data: project::DataId, model: &SharedModel) -> Self {
+        Self {
+            model: model.clone(),
+            slots: material_slots(source, data, model).into(),
+        }
     }
 }
 
@@ -259,7 +360,7 @@ pub fn run(&self, backdrop: &viewport::Backdrop) -> Option<scene::Backdrop> {
     let rotation = into_part.rotation.into_inner().coords;
     let translation = into_part.translation.vector;
     Some(scene::Backdrop {
-        geometry: std::sync::Arc::clone(&geometry.geometry),
+        geometry: std::sync::Arc::clone(&geometry.0),
         transform: glam::DAffine3::from_rotation_translation(
             glam::DQuat::from_xyzw(rotation.x, rotation.y, rotation.z, rotation.w),
             glam::DVec3::new(translation.x, translation.y, translation.z),
@@ -284,6 +385,7 @@ pub fn run(
     &self,
     state: &ModelingViewportState,
     geometry: &SceneGeometry,
+    materials: &SceneMaterials,
     mesh: &std::sync::Arc<RichMesh>,
     before_draft: &Option<std::sync::Arc<RichMesh>>,
     sketch: &std::sync::Arc<SketchDrawData>,
@@ -291,13 +393,14 @@ pub fn run(
     backdrop: &Option<scene::Backdrop>,
 ) -> Box<dyn ErasedPrimitive> {
     let mut appearance = state.view.appearance.clone();
+    let materials = materials.previewing(state.inbox.material_preview.as_ref(), mesh);
     // Give the sketch plane a clear background without changing the tab's preference.
     appearance.studio &= sketch.sketch.is_none();
     Box::new(RenderPrimitive {
         appearance,
         scene: scene::Scene {
-            geometry: std::sync::Arc::clone(&geometry.geometry),
-            materials: std::sync::Arc::clone(&geometry.materials),
+            geometry: std::sync::Arc::clone(&geometry.0),
+            materials: std::sync::Arc::clone(materials),
             clip: state.clip(mesh),
             view: state.view.camera.view(),
             backdrop: backdrop.clone(),
@@ -359,6 +462,15 @@ pub fn run(
     let session = part
         .as_ref()
         .map_or(&empty_session, |part| *part.session_data());
+    if let Some(position) = passed(event).filter(|_| hovers_model(&state, session)) {
+        state
+            .view
+            .recognizer
+            .feed(&event.event, event.cursor, event.now);
+        state.view.cursor_position = position;
+        state.view.hover_behind = true;
+        return state;
+    }
     state.view.scene_bounds = scene.bounds;
     state.tools.regions_slow = sketch
         .sketch
@@ -368,6 +480,9 @@ pub fn run(
         .outbox
         .regions_hidden
         .clone_from(&sketch.regions_hidden);
+    state.outbox.closed_sketch = session
+        .active_sketch
+        .filter(|step| sketch.regions.of(*step).is_some_and(SketchRegions::closed));
     let conflicts = sketch
         .sketch
         .as_ref()
@@ -375,9 +490,17 @@ pub fn run(
     if state.outbox.sketch_conflicts != conflicts {
         state.outbox.sketch_conflicts = conflicts.to_vec();
     }
-    apply_session_transitions(&mut state, session, mesh, &model.0);
+    let settled = mesh
+        .model
+        .as_ref()
+        .is_none_or(|drawn| drawn == model && model.1);
+    apply_session_transitions(&mut state, session, mesh, &model.0, settled);
+    let before = before_draft.as_ref().and_then(|mesh| mesh.model.as_ref());
+    if state.view.before_draft.as_ref() != before {
+        state.view.before_draft = before.cloned();
+    }
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
-        mesh.errors.iter().any(|e| {
+        model.0.errors.iter().any(|e| {
             session
                 .step(persistent.steps(), e.step)
                 .and_then(|step| step.named_edge(&e.error))
@@ -394,6 +517,8 @@ pub fn run(
         .datum_frames
         .iter()
         .map(|(id, _)| *id)
+        .chain(mesh.datum_axes.iter().map(|(id, _)| *id))
+        .chain(mesh.datum_points.iter().map(|(id, _)| *id))
         .filter(|id| hidden.contains(id) || Some(*id) == draft)
         .collect();
     // A datum hidden, deleted or rolled back since it was picked drops out of the selection.
@@ -441,6 +566,8 @@ pub fn run(
         session,
         persistent.steps(),
         &model.0,
+        &sketch.regions,
+        picks_now(&event.event) || state.inbox.pick_list_at.is_some(),
         &mut state.view.sketch_profiles,
     );
     let outer = session
@@ -487,13 +614,12 @@ pub fn run(
     }
     if state.tools.pick_list.is_none() {
         navigate(&mut state, &event.event);
+        fit_after_sketch(&mut state, &event.event, settled);
         // Data of other modules shows its drafts in its own session, which the application waits for.
         fit_if_covered(
             &mut state,
             &event.event,
-            mesh.model
-                .as_ref()
-                .is_none_or(|drawn| drawn == model && model.1),
+            settled,
             |step| part.is_none() || session.draft.as_ref().map(|d| d.item.id) == Some(step),
             &scene.points,
             &scene.points[scene.changed.clone()],
@@ -521,6 +647,7 @@ pub fn run(
         && session.sketch_pattern.is_none()
         && session.sketch_polygon.is_none()
         && session.sketch_fillet.is_none()
+        && session.sketch_transform.is_none()
         && session.sketch_text.is_none();
     // Box select gives way to an armed drawing tool.
     if in_sketch_mode && tool != SketchTool::Select {
@@ -614,6 +741,7 @@ pub fn run(
         }
         if gesture.kind == GestureKind::Hover {
             state.view.hover_camera = Some(state.view.camera.clone());
+            state.view.hover_behind = false;
         }
         if view_cube_gesture(&mut state, &gesture, event.bounds) {
             continue;
@@ -651,10 +779,7 @@ pub fn run(
         }
         // A finger drawing places the point it drags above itself, so it never hides the snap,
         // and its press places the first point where it lands, like a tap.
-        let lifts = touch
-            && in_sketch_mode
-            && state.inbox.pick_mode == PickMode::Normal
-            && drag_draws(tool);
+        let lifts = touch && in_sketch_mode && drag_draws(tool);
         let lift = |p: iced::Point| {
             if lifts {
                 p - iced::Vector::new(0.0, TOUCH_LIFT_PX)
@@ -697,6 +822,11 @@ pub fn run(
                     mesh,
                     event.bounds,
                 );
+                // The move dialog's handles are the only ones that drag geometry.
+                if session.sketch_transform.is_some() {
+                    state.tools.point_drag = None;
+                    state.tools.curve_drag = None;
+                }
                 drag_to(
                     &mut state,
                     at,
@@ -724,7 +854,9 @@ pub fn run(
                 state.tools.manipulator_drag = None;
                 state.tools.value_drag = None;
                 if let Some(drag) = state.tools.part_drag.take() {
-                    state.outbox.replace(ViewRequest::PartDropped(drag));
+                    state
+                        .outbox
+                        .replace(ViewRequest::PartDropped(Box::new(drag)));
                 }
                 if let Some(drag) = state.tools.dimension_drag.take() {
                     match (drag.at, active_sketch.as_ref()) {
@@ -852,8 +984,16 @@ pub fn run(
         active_sketch.as_ref(),
         event.bounds,
     );
-    // The camera moved under a resting pointer, or what covered it went, so the hover names what lies under it now.
+    // The camera moved under a resting pointer, what covered it went, the regions under it were
+    // found or its last move was skipped, so the hover names what lies under it now.
+    let behind = std::mem::take(&mut state.view.hover_behind);
+    let found = state.view.hover_regions != sketch.regions;
+    if found {
+        state.view.hover_regions = sketch.regions.clone();
+    }
     if (uncovered
+        || behind
+        || found
         || state
             .view
             .hover_camera
@@ -862,7 +1002,7 @@ pub fn run(
         && state.view.pointer_free
         && state.tools.pick_list.is_none()
         && state.tools.dimension_drag.is_none()
-        && !state.view.recognizer.holding()
+        && (behind || !state.view.recognizer.holding())
     {
         state.view.hover_camera = Some(state.view.camera.clone());
         let hover = Gesture {
@@ -890,6 +1030,42 @@ pub fn run(
     state
 }
 
+/// Where `event` moved the pointer to, when it has moved on since: iced hands every event of a
+/// batch the pointer's last position, so a later move of the batch hovers instead.
+fn passed(event: &ViewportEvent) -> Option<iced::Point> {
+    let iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) = &event.event else {
+        return None;
+    };
+    let now = event.cursor.position()?;
+    (now.distance(*position) > PASSED_PX).then_some(*position)
+}
+
+/// Whether `event` starts or ends a click, a box or a long press.
+const fn picks_now(event: &iced::Event) -> bool {
+    matches!(
+        event,
+        iced::Event::Mouse(
+            iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::ButtonReleased(_)
+        ) | iced::Event::Touch(
+            iced::touch::Event::FingerPressed { .. } | iced::touch::Event::FingerLifted { .. }
+        )
+    )
+}
+
+/// How far apart a move and the pointer's last position count as two places.
+const PASSED_PX: f32 = 0.1;
+
+/// Whether a move only picks what lies under it. Drags and the sketch tools follow each move.
+fn hovers_model(state: &ModelingViewportState, session: &SessionData) -> bool {
+    !state.view.recognizer.holding()
+        && session.active_sketch.is_none()
+        && state.view.last_active_sketch.is_none()
+        && state.tools.pick_list.is_none()
+        && state.tools.dimension_drag.is_none()
+        && state.tools.manipulator_drag.is_none()
+        && state.tools.value_drag.is_none()
+}
+
 /// The automatic spots of the sketch's dimension values as the view shows them now.
 fn dimension_spots(
     state: &ModelingViewportState,
@@ -903,16 +1079,11 @@ fn dimension_spots(
         &state.inbox.panel_covers,
         bounds,
     );
-    dimension_layout::layout(
+    dimension_layout::shown(
+        state,
         sketch,
-        &state.tools.drag_preview,
-        &state.tools.drag_radii,
         f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0))),
-        &state.inbox.dimension_widths,
-        dimension_layout::pill_height_px(state.inbox.touch_density),
-        state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         &covered,
-        &state.tools.dimension_spots,
     )
     .into_iter()
     .filter_map(|placed| Some((placed.id, placed.spot?)))
@@ -1137,6 +1308,7 @@ fn sync_value_handle(
                             step.id,
                             &step.operation,
                             mesh,
+                            state.inbox.handle_number,
                         )
                     })
             })
@@ -1163,7 +1335,8 @@ fn sync_value_handle(
     }
 }
 
-/// Places the handles of the open sketch pattern dialog, dropping a drag on them once none show.
+/// Places the handles of the open sketch pattern dialog, outside a sketch the arrows the
+/// application asks for, dropping a drag on them once none show.
 fn sync_pattern_handles(
     state: &mut ModelingViewportState,
     session: &modeling_module::session_data::SessionData,
@@ -1178,23 +1351,26 @@ fn sync_pattern_handles(
         .sketch_pattern
         .as_ref()
         .zip(active_sketch)
-        .map_or_else(Vec::new, |(edit, (_, sketch, frame))| {
-            pattern_handles(
-                &edit.pattern,
-                sketch,
-                frame,
-                &state.view.camera,
-                bounds.height,
-            )
-        });
+        .map_or_else(
+            || state.inbox.arrows.clone(),
+            |(edit, (_, sketch, frame))| {
+                pattern_handles(
+                    &edit.pattern,
+                    sketch,
+                    frame,
+                    &state.view.camera,
+                    bounds.height,
+                )
+            },
+        );
     if handles.is_empty() {
         state.tools.pattern_handle_hover = None;
-        if state
-            .tools
-            .value_drag
-            .as_ref()
-            .is_some_and(|d| matches!(d.handle.target, HandleTarget::Pattern(_)))
-        {
+        if state.tools.value_drag.as_ref().is_some_and(|d| {
+            matches!(
+                d.handle.target,
+                HandleTarget::Pattern(_) | HandleTarget::Explode(_)
+            )
+        }) {
             state.tools.value_drag = None;
         }
     }
@@ -1229,8 +1405,12 @@ fn failed_build_handle(
     step: uuid::Uuid,
     operation: &modeling_module::operation::ModelingOperation,
     mesh: &RichMesh,
+    wanted: Option<modeling_module::number::Number>,
 ) -> Option<ValueHandle> {
     let previous = previous.filter(|h| h.target == HandleTarget::Step(step))?;
+    if wanted.is_some_and(|w| w != previous.number && w.has_own_handle()) {
+        return None;
+    }
     if !mesh.errors.iter().any(|e| e.step == step) {
         return None;
     }
@@ -1277,6 +1457,7 @@ fn apply_session_transitions(
     session: &modeling_module::session_data::SessionData,
     mesh: &RichMesh,
     model: &BuiltModel,
+    settled: bool,
 ) {
     // The camera realigns whenever the edited sketch or its resolved plane
     // changes, so plane switches mid-edit keep clicks projectable.
@@ -1296,8 +1477,12 @@ fn apply_session_transitions(
         }
         state.view.last_active_sketch = session.active_sketch;
         state.view.sketch_view_pending = frame.is_some();
-        if frame.is_none() {
+        if frame.is_none() && settled {
             state.leave_sketch();
+        } else if frame.is_none() {
+            // The model on screen lacks the sketch just finished.
+            state.turn_back();
+            state.view.sketch_fit_pending = true;
         }
     } else if frame.is_some() && state.view.last_sketch_frame != frame {
         state.view.sketch_view_pending = true;
@@ -1322,29 +1507,37 @@ fn apply_session_transitions(
         }
         state.tools.last_tool = session.active_tool;
     }
-    if state.outbox.step_errors != mesh.errors {
-        state.outbox.step_errors.clone_from(&mesh.errors);
+    // What the steps say follows the newest model, whose mesh may still be made.
+    if state.outbox.step_errors != model.errors {
+        state.outbox.step_errors.clone_from(&model.errors);
     }
-    if state.outbox.step_warnings != mesh.warnings {
-        state.outbox.step_warnings.clone_from(&mesh.warnings);
+    if state.outbox.step_warnings != model.warnings {
+        state.outbox.step_warnings.clone_from(&model.warnings);
     }
-    if state.outbox.step_notes != mesh.notes {
-        state.outbox.step_notes.clone_from(&mesh.notes);
+    if state.outbox.step_notes != model.notes {
+        state.outbox.step_notes.clone_from(&model.notes);
     }
-    let mut step_faces: Vec<SelectedPick> = Vec::new();
-    for face in &mesh.faces {
-        if step_faces.iter().all(|f| f.name.step != face.name.step) {
-            step_faces.push(SelectedPick {
+    let first_faces = mesh.step_faces();
+    let step_faces = || first_faces.iter().map(|face| &mesh.faces[*face]);
+    let known = &state.outbox.step_faces;
+    let same = known.len() == first_faces.len()
+        && known.iter().zip(step_faces()).all(|(pick, face)| {
+            pick.name == face.name
+                && pick.fingerprint == face.fingerprint
+                && pick.planar == face.planar
+                && pick.adjacency == face.adjacency
+        });
+    if !same {
+        let picks: Vec<_> = step_faces()
+            .map(|face| SelectedPick {
                 name: face.name.clone(),
                 kind: SubshapeKind::Face,
                 fingerprint: face.fingerprint,
                 planar: face.planar,
                 adjacency: face.adjacency.clone(),
-            });
-        }
-    }
-    if *state.outbox.step_faces != step_faces {
-        state.outbox.step_faces = step_faces.into();
+            })
+            .collect();
+        state.outbox.step_faces = picks.into();
     }
     if state.outbox.parts != mesh.parts {
         state.outbox.parts.clone_from(&mesh.parts);

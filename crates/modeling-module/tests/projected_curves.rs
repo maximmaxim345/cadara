@@ -73,10 +73,12 @@ fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
         sketch_id: id(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -110,9 +112,11 @@ fn ring(angle: f64) -> PersistentData {
                     entity: id(14),
                 },
                 flip: false,
+                oriented: false,
             }),
             angle,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -183,7 +187,7 @@ fn project_into(
         SketchChange::AddEntity {
             id: id(entity),
             entity: SketchEntity::Projected {
-                reference: Box::new(reference),
+                reference: std::sync::Arc::new(reference),
             },
         },
     );
@@ -276,6 +280,7 @@ fn a_projected_curve_runs_counterclockwise_from_either_side_of_the_plane() {
             axis: Some(Axis {
                 reference: AxisRef::World(WorldAxis::Z),
                 flip: false,
+                oriented: false,
             }),
             angle: turned,
         };
@@ -416,10 +421,12 @@ fn the_rim_of_a_hole_through_a_round_wall_seen_from_the_side_runs_once() {
             sketch_id: id(210),
             extent: ExtrudeExtent::ThroughAll,
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     add_sketch(&mut pd, SKETCH, Plane::YZ);
@@ -531,6 +538,7 @@ fn a_projected_spline_and_its_chord_share_their_ends() {
     let mirror = SketchPattern {
         sources: vec![id(50)],
         kind: PatternKind::Mirror { axis: X_AXIS },
+        mixed_ids: false,
     };
     let built = build(&pd);
     assert!(mirror.can_copy(walked(&built), id(50)));
@@ -584,6 +592,7 @@ fn copies_of_a_projected_curve_are_moved_curves() {
                 pattern: SketchPattern {
                     sources: vec![id(50)],
                     kind,
+                    mixed_ids: false,
                 },
             },
         );
@@ -605,6 +614,7 @@ fn an_offset_takes_no_projected_curve() {
             distance: 1.0,
             right: Vec::new(),
         },
+        mixed_ids: false,
     };
     assert!(!offset.can_copy(walked(&build(&pd)), id(50)));
 }

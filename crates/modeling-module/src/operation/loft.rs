@@ -10,6 +10,10 @@ pub struct Loft {
     /// Section sketch step ids, in loft order.
     pub sections: Vec<Uuid>,
     pub mode: ExtrudeMode,
+    /// Gives a New body its own copy of what it shares with another body, see
+    /// [`Extrude::owns_faces`](super::extrude::Extrude::owns_faces).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owns_faces: bool,
     /// The transitions between the sections follow it, empty for none.
     #[serde(default, skip_serializing_if = "CurveChain::is_empty")]
     pub centerline: CurveChain,
@@ -20,6 +24,7 @@ pub enum LoftChange {
     SetSections(Vec<Uuid>),
     SetMode(ExtrudeMode),
     SetCenterline(CurveChain),
+    SetOwnsFaces(bool),
 }
 
 impl crate::operation::Operation for Loft {
@@ -30,6 +35,7 @@ impl crate::operation::Operation for Loft {
             LoftChange::SetSections(s) => self.sections = s,
             LoftChange::SetMode(m) => self.mode = m,
             LoftChange::SetCenterline(c) => self.centerline = c,
+            LoftChange::SetOwnsFaces(owns) => self.owns_faces = owns,
         }
     }
 
@@ -44,6 +50,9 @@ impl crate::operation::Operation for Loft {
         if self.centerline != target.centerline {
             changes.push(LoftChange::SetCenterline(target.centerline.clone()));
         }
+        if self.owns_faces != target.owns_faces {
+            changes.push(LoftChange::SetOwnsFaces(target.owns_faces));
+        }
         changes
     }
 }
@@ -53,7 +62,7 @@ impl LoftChange {
     pub const fn undo_name(&self) -> &'static str {
         match self {
             Self::SetSections(_) => "Set sections",
-            Self::SetMode(_) => "Set mode",
+            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
             Self::SetCenterline(_) => "Set centerline",
         }
     }

@@ -331,7 +331,7 @@ fn both_ends_of_an_arm_follow_the_cursor() {
 fn a_pulled_end_leaves_the_length_of_the_other() {
     let sketch = wave();
     let (id, through, _) = spline(&sketch);
-    for (index, free) in [(1, false), (0, true)] {
+    for (index, free) in [(1, false), (0, true), (3, true)] {
         let at = position(&sketch, through[index]);
         let lengths = |sketch: &Sketch| {
             let (ahead, behind) = sketch.arm_ends(id, index).expect("every point has arms");
@@ -353,6 +353,8 @@ fn a_pulled_end_leaves_the_length_of_the_other() {
                 (after.1, after.0, before.0)
             };
             assert!((own - to.distance(at)).abs() < 1e-4);
+            let back = once.spline_points(id).expect("the spline is there")[index].back;
+            assert_eq!(back.is_none(), free);
             let expected = if free { own } else { was };
             assert!((other - expected).abs() < 1e-4, "{other} is not {expected}");
             // The stored arm again, straight along itself.
@@ -418,31 +420,30 @@ fn a_held_direction_leaves_each_end_its_own_length() {
 
 #[test]
 fn a_held_arm_at_a_free_end_is_as_long_on_both_sides() {
-    let sketch = wave();
-    let (id, through, _) = spline(&sketch);
-    let at = position(&sketch, through[0]);
-    let first = |sketch: &Sketch| {
-        let mut all = arms(sketch).into_iter();
-        all.find(|end| end.index == 0 && end.ahead)
-            .expect("every point has both")
-    };
-    let flat = Point2D::new(at.x + 5.0, at.y);
-    let sketch = pulled(&sketch, first(&sketch), flat);
-    let handle = first(&sketch).handle.expect("the arm is stored");
-    let level = SketchChange::AddConstraint {
-        id: Uuid::new_v4(),
-        constraint: SketchConstraint::Horizontal { line: handle },
-    };
-    let sketch = apply(&sketch, vec![level]);
-    let after = pulled(
-        &sketch,
-        first(&sketch),
-        Point2D::new(at.x + 9.0, at.y + 6.0),
-    );
-    let (ahead, behind) = after.arm_ends(id, 0).expect("the arm is stored");
-    let (ahead, behind) = (ahead.distance(at), behind.distance(at));
-    assert!((ahead - 9.0).abs() < 1e-4, "{ahead}");
-    assert!((behind - ahead).abs() < 1e-6, "{behind} is not {ahead}");
+    for (index, ahead) in [(0, true), (0, false), (3, true), (3, false)] {
+        let sketch = wave();
+        let (id, through, _) = spline(&sketch);
+        let at = position(&sketch, through[index]);
+        let end = |sketch: &Sketch| {
+            let mut all = arms(sketch).into_iter();
+            all.find(|end| end.index == index && end.ahead == ahead)
+                .expect("every point has both")
+        };
+        let flat = Point2D::new(at.x + 5.0, at.y);
+        let sketch = pulled(&sketch, end(&sketch), flat);
+        let handle = end(&sketch).handle.expect("the arm is stored");
+        let level = SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint: SketchConstraint::Horizontal { line: handle },
+        };
+        let sketch = apply(&sketch, vec![level]);
+        let to = Point2D::new(at.x + 9.0, at.y + 6.0);
+        let after = pulled(&sketch, end(&sketch), to);
+        let (next, before) = after.arm_ends(id, index).expect("the arm is stored");
+        let (next, before) = (next.distance(at), before.distance(at));
+        assert!((next - 9.0).abs() < 1e-4, "{next}");
+        assert!((before - next).abs() < 1e-6, "{before} is not {next}");
+    }
 }
 
 #[test]

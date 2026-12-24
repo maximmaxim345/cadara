@@ -15,6 +15,9 @@ use modeling_module::operation::sketch_scale::first_dimension_scale;
 use modeling_module::operation::sketch_text::{
     SketchFont, SketchText, TextAlign, TextChange, TextPlace,
 };
+use modeling_module::operation::sketch_transform::{
+    copy_changes, move_changes, Transform, TransformError,
+};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::profile::{build_profile, Profile, RegionRef};
@@ -144,6 +147,8 @@ fn extrude(
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     })
 }
 
@@ -531,6 +536,7 @@ fn a_mirrored_text_reads_backwards_and_a_row_reads_on() {
             pattern: SketchPattern {
                 sources: vec![TEXT],
                 kind,
+                mixed_ids: false,
             },
         });
         let copy = copy_id(id(PATTERN), TEXT, 1);
@@ -623,6 +629,7 @@ fn a_row_and_a_grid_of_a_text_build_every_letter() {
                     first: row(X_AXIS, count, 60.0),
                     second,
                 },
+                mixed_ids: false,
             },
         });
         let texts: Vec<Uuid> = std::iter::once(TEXT)
@@ -823,6 +830,49 @@ fn a_letter_across_a_slot_of_the_picked_area_bridges_it() {
     let expected = (60.0 * 20.0 - 50.0 * 2.0 + stem * 2.0) * 2.0;
     let volume = build(&pd).shape.volume();
     assert!((volume - expected).abs() < 1e-6, "{volume} {expected}");
+}
+
+#[test]
+fn a_picked_text_moves_and_scales_with_its_line() {
+    let sketch = level(text("Hi"));
+    let before = letters_box(&sketch, TEXT);
+    let after = |changes: Vec<SketchChange>| {
+        let mut after = sketch.clone();
+        for change in changes {
+            after.apply_change(change);
+        }
+        after
+    };
+    let transform = Transform {
+        center: Point2D::default(),
+        shift: Point2D::new(5.0, 3.0),
+        angle: 0.0,
+        factor: 2.0,
+    };
+    let place = |[left, low, right, high]: [f64; 4]| {
+        let to = |x: f64, y: f64| transform.place(Point2D::new(x, y));
+        let (a, b) = (to(left, low), to(right, high));
+        [a.x, a.y, b.x, b.y]
+    };
+    let assert_box = |now: [f64; 4], expected: [f64; 4]| {
+        for (now, expected) in now.into_iter().zip(expected) {
+            assert!((now - expected).abs() < 1e-6, "{now} is not {expected}");
+        }
+    };
+
+    let moved = move_changes(&sketch, &[TEXT], transform, &[], id(9000)).expect("it moves");
+    let moved = after(moved.changes);
+    assert_box(letters_box(&moved, TEXT), place(before));
+    assert_eq!(moved.text(TEXT).unwrap().height, 16.0);
+
+    let copied = copy_changes(&sketch, &[TEXT], transform, id(9000)).expect("it copies");
+    let copied = after(copied.changes);
+    assert_box(letters_box(&copied, TEXT), before);
+    let copy = copy_id(id(9000), TEXT, 1);
+    assert_box(letters_box(&copied, copy), place(before));
+
+    let refused = move_changes(&sketch, &[TEXT], transform, &[TEXT], id(9000));
+    assert_eq!(refused, Err(TransformError::Expression(TEXT)));
 }
 
 #[test]

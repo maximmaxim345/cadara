@@ -11,9 +11,11 @@ use occara::geom::{Direction, Point, Transformable, Transformation};
 use occara::shape::{Edge, EdgeError, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -346,6 +348,16 @@ pub const fn axis_ends() -> [(Uuid, Point2D); 2] {
     ]
 }
 
+/// Where [`ORIGIN`] or a fixed axis point lies, `None` for other ids.
+fn fixed_position(id: Uuid) -> Option<Point2D> {
+    if id == ORIGIN {
+        return Some(Point2D::default());
+    }
+    axis_ends()
+        .into_iter()
+        .find_map(|(end, pos)| (end == id).then_some(pos))
+}
+
 /// A parametric sketch with solved coordinates, which the walk solves again only for projected edges and expressions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Sketch {
@@ -372,6 +384,12 @@ pub struct Sketch {
     /// Fillets and chamfers, whose geometry and constraints the other fields hold.
     #[serde(default)]
     pub fillets: Vec<(Uuid, SketchFillet)>,
+    /// Copies of copies, and polygons on copies, follow every change. Off in sketches saved before
+    /// it, where a [`SketchChange::MovePoint`] or [`SketchChange::SetCircleRadius`] leaves them
+    /// behind until a change that adds, deletes or sets a curve, its construction, a polygon or a
+    /// pattern, and in those without any (`docs/specs/sketch-patterns.md` section 1).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settles: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -411,8 +429,8 @@ pub enum SketchEntity {
     /// every rebuild: an edge into a fixed line, circle, arc or [`Self::Curve`] on
     /// [`projected_point_ids`], a vertex into the fixed point of the first id.
     Projected {
-        /// Boxed: a reference dwarfs the other variants.
-        reference: Box<TopoRef>,
+        /// Shared, since a sketch is copied and compared all the time and the names of the edges around a face each hold its whole outline.
+        reference: Arc<TopoRef>,
     },
     /// What the walk resolves a projected edge to that is no line, circle or arc. No change stores one.
     Curve(Box<FixedCurve>),
@@ -575,6 +593,15 @@ pub enum SketchConstraint {
         a: [Uuid; 2],
         b: [Uuid; 2],
     },
+    /// Two lines on one endless line.
+    Collinear {
+        a: Uuid,
+        b: Uuid,
+    },
+    /// A point or curve held where it lies: a line's ends, a circle's center and radius, an arc's center and ends.
+    Fix {
+        geometry: Uuid,
+    },
 }
 
 impl Eq for SketchConstraint {}
@@ -691,6 +718,15 @@ impl Hash for SketchConstraint {
             }
             Self::EqualDistance { a, b } => {
                 19u8.hash(state);
+                a.hash(state);
+                b.hash(state);
+            }
+            Self::Fix { geometry } => {
+                20u8.hash(state);
+                geometry.hash(state);
+            }
+            Self::Collinear { a, b } => {
+                21u8.hash(state);
                 a.hash(state);
                 b.hash(state);
             }
@@ -811,6 +847,9 @@ pub enum SketchChange {
         id: Uuid,
         constraint: SketchConstraint,
     },
+    /// Lets the copies of copies, and polygons on copies, follow every change from now on
+    /// ([`Sketch::settles`]).
+    SettleCopies,
     /// Puts `point` on spline `entity` between the two points `between`, in the order they lie along the line between those with points another writer put there. Beside the one left when the other is gone, at the end without both.
     AddSplinePoint {
         entity: Uuid,
@@ -969,18 +1008,19 @@ impl Hash for SketchChange {
                 id.hash(state);
                 constraint.hash(state);
             }
+            Self::SettleCopies => 26u8.hash(state),
             Self::AddSplinePoint {
                 entity,
                 between,
                 point,
             } => {
-                26u8.hash(state);
+                27u8.hash(state);
                 entity.hash(state);
                 between.hash(state);
                 point.hash(state);
             }
             Self::RemoveSplinePoint { entity, point } => {
-                27u8.hash(state);
+                28u8.hash(state);
                 entity.hash(state);
                 point.hash(state);
             }
@@ -990,14 +1030,14 @@ impl Hash for SketchChange {
                 handle,
                 back,
             } => {
-                28u8.hash(state);
+                29u8.hash(state);
                 entity.hash(state);
                 point.hash(state);
                 handle.hash(state);
                 back.map(f64::to_bits).hash(state);
             }
             Self::SetSplineClosed { entity, closed } => {
-                29u8.hash(state);
+                30u8.hash(state);
                 entity.hash(state);
                 closed.hash(state);
             }
@@ -1018,6 +1058,24 @@ pub enum OwnedShape {
     /// A pattern or an offset.
     Pattern(Uuid),
     Text(Uuid),
+}
+
+/// The points and curves of a sketch by id, see [`Sketch::by_id`].
+pub(super) struct ById<'a> {
+    points: HashMap<Uuid, Point2D>,
+    entities: HashMap<Uuid, &'a SketchEntity>,
+}
+
+impl ById<'_> {
+    /// Like [`Sketch::point_position`].
+    pub(super) fn point_position(&self, id: Uuid) -> Option<Point2D> {
+        fixed_position(id).or_else(|| self.points.get(&id).copied())
+    }
+
+    /// Like [`Sketch::entity`].
+    pub(super) fn entity(&self, id: Uuid) -> Option<SketchEntity> {
+        axis_line(id).or_else(|| self.entities.get(&id).map(|e| (*e).clone()))
+    }
 }
 
 impl Sketch {
@@ -1069,16 +1127,12 @@ impl Sketch {
     /// Position of a stored point, of [`ORIGIN`], or of a fixed axis point.
     #[must_use]
     pub fn point_position(&self, id: Uuid) -> Option<Point2D> {
-        if id == ORIGIN {
-            return Some(Point2D::default());
-        }
-        if let Some((_, pos)) = axis_ends().into_iter().find(|(i, _)| *i == id) {
-            return Some(pos);
-        }
-        self.points
-            .iter()
-            .find(|(i, _)| *i == id)
-            .map(|(_, p)| p.pos)
+        fixed_position(id).or_else(|| {
+            self.points
+                .iter()
+                .find(|(i, _)| *i == id)
+                .map(|(_, p)| p.pos)
+        })
     }
 
     /// A stored entity, the line of a sketch axis, or a used spline arm by the id of its end.
@@ -1094,10 +1148,27 @@ impl Sketch {
             .or_else(|| self.arm_line(id))
     }
 
+    /// The points and curves by id, for work that looks up many.
+    pub(super) fn by_id(&self) -> ById<'_> {
+        let mut by_id = ById {
+            points: HashMap::with_capacity(self.points.len()),
+            entities: HashMap::with_capacity(self.entities.len()),
+        };
+        for (id, point) in &self.points {
+            by_id.points.entry(*id).or_insert(point.pos);
+        }
+        for (id, entity) in &self.entities {
+            by_id.entities.entry(*id).or_insert(entity);
+        }
+        by_id
+    }
+
     /// Whether `id` is a projected edge or vertex, which the walk resolves onto fixed points. The copy a pattern makes of one is not.
     #[must_use]
     pub fn is_projected(&self, id: Uuid) -> bool {
-        let fixed = |p: &Uuid| self.points.iter().any(|(i, sp)| i == p && sp.fixed);
+        let fixed = |p: &Uuid| {
+            self.points.iter().any(|(i, sp)| i == p && sp.fixed) && self.is_projected_point(*p)
+        };
         self.entities
             .iter()
             .find(|(i, _)| *i == id)
@@ -1107,6 +1178,14 @@ impl Sketch {
                 // The offset of a projected circle shares its center.
                 drawn => drawn.points().iter().all(fixed) && self.pattern_copy(id).is_none(),
             })
+    }
+
+    /// Whether `id` is a point a projected edge or vertex resolves to.
+    #[must_use]
+    pub fn is_projected_point(&self, id: Uuid) -> bool {
+        self.entities
+            .iter()
+            .any(|(entity, _)| projected_point_ids(*entity).contains(&id))
     }
 
     #[must_use]
@@ -1153,6 +1232,7 @@ impl Sketch {
         let found = self.constraints.iter().find(|(_, e)| match (e, candidate) {
             (C::Coincident { a, b }, C::Coincident { a: a2, b: b2 })
             | (C::Parallel { a, b }, C::Parallel { a: a2, b: b2 })
+            | (C::Collinear { a, b }, C::Collinear { a: a2, b: b2 })
             | (C::Perpendicular { a, b }, C::Perpendicular { a: a2, b: b2 })
             | (C::Angle { a, b, .. }, C::Angle { a: a2, b: b2, .. })
             | (C::EqualLength { a, b }, C::EqualLength { a: a2, b: b2 })
@@ -1172,7 +1252,8 @@ impl Sketch {
             ) => axis == axis2 && pair(a, b, a2, b2),
             (C::Horizontal { line }, C::Horizontal { line: l2 })
             | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,
-            (C::Radius { entity, .. }, C::Radius { entity: e2, .. }) => entity == e2,
+            (C::Radius { entity, .. }, C::Radius { entity: e2, .. })
+            | (C::Fix { geometry: entity }, C::Fix { geometry: e2 }) => entity == e2,
             (
                 C::PointOnEntity { point, entity },
                 C::PointOnEntity {
@@ -1217,7 +1298,83 @@ impl Sketch {
             }
             _ => false,
         });
-        found.map(|(id, _)| *id)
+        found.map(|(id, _)| *id).or_else(|| match candidate {
+            C::Fix { geometry } if self.is_anchored(*geometry) => Some(*geometry),
+            _ => None,
+        })
+    }
+
+    /// Whether [`SketchChange::SetPointFixed`] anchored point `id`, which no tool does since [`SketchConstraint::Fix`].
+    #[must_use]
+    pub fn is_anchored(&self, id: Uuid) -> bool {
+        self.points.iter().any(|(i, p)| *i == id && p.fixed) && !self.is_projected_point(id)
+    }
+
+    /// This sketch with a Fix, named by its point, in place of every anchor.
+    #[must_use]
+    pub fn with_anchors_as_fixes(&self) -> Cow<'_, Self> {
+        let anchors: Vec<Uuid> = self
+            .points
+            .iter()
+            .filter(|(id, p)| p.fixed && !self.is_projected_point(*id))
+            .map(|(id, _)| *id)
+            .collect();
+        if anchors.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut out = self.clone();
+        for (id, point) in &mut out.points {
+            point.fixed &= !anchors.contains(id);
+        }
+        out.constraints.extend(
+            anchors
+                .into_iter()
+                .map(|id| (id, SketchConstraint::Fix { geometry: id })),
+        );
+        Cow::Owned(out)
+    }
+
+    /// The change deleting constraint `id`, or the anchor of point `id`.
+    #[must_use]
+    pub fn constraint_removal(&self, id: Uuid) -> SketchChange {
+        if self.is_anchored(id) {
+            SketchChange::SetPointFixed { id, fixed: false }
+        } else {
+            SketchChange::DeleteConstraint { id }
+        }
+    }
+
+    /// The points a Fix of `geometry` holds: the point itself or a curve's own, a fillet's corner point for the end it trimmed.
+    #[must_use]
+    pub fn fixed_points(&self, geometry: Uuid) -> Vec<Uuid> {
+        let Some(entity) = self.entity(geometry) else {
+            return vec![geometry];
+        };
+        let sides = || {
+            self.fillets
+                .iter()
+                .flat_map(|(_, fillet)| &fillet.corners)
+                .flat_map(|corner| &corner.sides)
+        };
+        entity
+            .points()
+            .into_iter()
+            .map(|point| {
+                sides()
+                    .find(|side| side.curve == geometry && side.end == point)
+                    .map_or(point, |side| side.was)
+            })
+            .collect()
+    }
+
+    /// Whether point `id` holds still: anchored, projected or held by a Fix.
+    #[must_use]
+    pub fn holds_still(&self, id: Uuid) -> bool {
+        self.points.iter().any(|(i, p)| *i == id && p.fixed)
+            || self.constraints.iter().any(|(_, c)| {
+                matches!(c, SketchConstraint::Fix { geometry }
+                    if self.fixed_points(*geometry).contains(&id))
+            })
     }
 
     /// Whether dimension `id` is the radius of a circle, which shows as its diameter.
@@ -1261,24 +1418,33 @@ impl Sketch {
     #[must_use]
     pub fn with_projections(&self, walked: &Self) -> Self {
         let mut out = self.clone();
-        for (id, entity) in &mut out.entities {
-            if !matches!(entity, SketchEntity::Projected { .. }) {
-                continue;
-            }
-            let Some((_, resolved)) = walked.entities.iter().find(|(i, _)| i == id) else {
-                continue;
-            };
-            let points = projected_point_ids(*id);
-            out.points.extend(
-                walked
-                    .points
+        if self.has_projections() {
+            let curves: HashMap<Uuid, &SketchEntity> =
+                walked.entities.iter().map(|(id, e)| (*id, e)).collect();
+            let points: HashMap<Uuid, usize> = walked
+                .points
+                .iter()
+                .enumerate()
+                .map(|(at, (id, _))| (*id, at))
+                .collect();
+            for (id, entity) in &mut out.entities {
+                if !matches!(entity, SketchEntity::Projected { .. }) {
+                    continue;
+                }
+                let Some(resolved) = curves.get(id) else {
+                    continue;
+                };
+                let mut own: Vec<usize> = projected_point_ids(*id)
                     .iter()
-                    .filter(|(p, _)| points.contains(p))
-                    .copied(),
-            );
-            *entity = resolved.clone();
+                    .filter_map(|point| points.get(point).copied())
+                    .collect();
+                own.sort_unstable();
+                out.points
+                    .extend(own.into_iter().map(|at| walked.points[at]));
+                *entity = (*resolved).clone();
+            }
         }
-        out.place_on_projections();
+        out.place_derived(self);
         out
     }
 
@@ -1411,6 +1577,7 @@ impl SketchConstraint {
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
             | Self::Parallel { a, b }
+            | Self::Collinear { a, b }
             | Self::Perpendicular { a, b }
             | Self::Angle { a, b, .. }
             | Self::EqualLength { a, b }
@@ -1420,7 +1587,7 @@ impl SketchConstraint {
             | Self::HorizontalPoints { a, b }
             | Self::VerticalPoints { a, b } => vec![*a, *b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![*line],
-            Self::Radius { entity, .. } => vec![*entity],
+            Self::Radius { entity, .. } | Self::Fix { geometry: entity } => vec![*entity],
             Self::PointOnEntity { point, entity } => vec![*point, *entity],
             Self::Symmetric { a, b, axis } => vec![*a, *b, *axis],
             Self::MidpointBetween { point, a, b } => vec![*point, *a, *b],
@@ -1439,6 +1606,7 @@ impl SketchConstraint {
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
             | Self::Parallel { a, b }
+            | Self::Collinear { a, b }
             | Self::Perpendicular { a, b }
             | Self::Angle { a, b, .. }
             | Self::EqualLength { a, b }
@@ -1448,7 +1616,7 @@ impl SketchConstraint {
             | Self::HorizontalPoints { a, b }
             | Self::VerticalPoints { a, b } => vec![a, b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![line],
-            Self::Radius { entity, .. } => vec![entity],
+            Self::Radius { entity, .. } | Self::Fix { geometry: entity } => vec![entity],
             Self::PointOnEntity { point, entity } => vec![point, entity],
             Self::Symmetric { a, b, axis } => vec![a, b, axis],
             Self::MidpointBetween { point, a, b } => vec![point, a, b],
@@ -1505,12 +1673,15 @@ impl crate::operation::Operation for Sketch {
                 | SketchChange::SetPolygon { .. }
                 | SketchChange::DeletePolygon { .. }
                 | SketchChange::BreakPolygon { .. }
+                | SketchChange::SettleCopies
                 | SketchChange::AddSplinePoint { .. }
                 | SketchChange::RemoveSplinePoint { .. }
                 | SketchChange::SetSplineHandle { .. }
                 | SketchChange::SetSplineClosed { .. }
                 | SketchChange::SetText { .. }
         );
+        let settles = self.settles || matches!(change, SketchChange::SettleCopies);
+        let before = (structural && settles).then(|| self.clone());
         let mut arms: HashSet<Uuid> = if structural {
             self.used_arms().into_iter().map(|(_, end)| end).collect()
         } else {
@@ -1522,6 +1693,11 @@ impl crate::operation::Operation for Sketch {
         {
             arms.insert(*end);
         }
+        let sides = if arms.is_empty() {
+            HashMap::new()
+        } else {
+            self.arm_sides()
+        };
         let copies: HashSet<Uuid> = if structural {
             self.pattern_copies()
                 .into_iter()
@@ -1721,23 +1897,23 @@ impl crate::operation::Operation for Sketch {
             SketchChange::SetText { entity, change } => self.change_text(entity, change),
             SketchChange::DeleteFillet { id } => self.delete_fillet(id),
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
+            SketchChange::SettleCopies => self.settles = true,
         }
         self.drop_unused_arms(&arms);
         if structural {
+            self.settle_arm_sides(&sides);
             self.drop_loose_texts();
         }
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
-        } else if moved.is_some() && !self.polygons.is_empty() {
-            self.place_polygons();
         }
         if trimmed {
             self.reconcile_fillets();
         }
         if structural {
-            self.reconcile_patterns(&copies);
-        } else if let Some(id) = moved.filter(|_| !self.patterns.is_empty()) {
-            self.place_copies_from(id);
+            self.reconcile_patterns(&copies, before.as_ref());
+        } else if let Some(id) = moved {
+            self.place_derived_from(id);
         }
         let constraints = &self.constraints;
         self.dimension_labels
@@ -1756,19 +1932,20 @@ impl crate::operation::Operation for Sketch {
 
 impl SketchChange {
     #[must_use]
-    pub const fn undo_name(&self) -> &'static str {
+    pub fn undo_name(&self) -> &'static str {
         match self {
             Self::SetPlane(_) => "Set plane",
             Self::AddPoint { .. } => "Add point",
             Self::MovePoint { .. } => "Move point",
-            Self::SetPointFixed { .. } => "Anchor point",
+            Self::SetPointFixed { fixed: true, .. } => "Fix point",
+            Self::SetPointFixed { fixed: false, .. } => "Unfix point",
             Self::DeletePoint { .. } => "Del point",
             Self::AddEntity { entity, .. } => match entity {
                 SketchEntity::Line { .. } => "Add line",
                 SketchEntity::Circle { .. } => "Add circle",
                 SketchEntity::Arc { .. } => "Add arc",
                 SketchEntity::Projected { reference }
-                    if matches!(reference.name.kind, SubshapeKind::Vertex) =>
+                    if reference.name.kind == SubshapeKind::Vertex =>
                 {
                     "Project point"
                 }
@@ -1806,6 +1983,7 @@ impl SketchChange {
                 CornerShape::Chamfer(_) => "Chamfer",
             },
             Self::DeleteFillet { .. } => "Del fillet",
+            Self::SettleCopies => "Place copies",
             Self::AddSplinePoint { .. } => "Add spline point",
             Self::RemoveSplinePoint { .. } => "Remove spline point",
             Self::SetSplineHandle { .. } => "Shape spline",
@@ -1825,6 +2003,8 @@ pub struct SketchRegion {
     /// Boundary edges of `face` attributed to their profile fragments, the
     /// source of extrude side-face naming, in the sketch's entity creation order.
     pub boundary_edges: Vec<BoundaryEdge>,
+    /// Every fragment around the region, where `boundary_edges` joins those of one line.
+    pub outline: Vec<CurveFragmentKey>,
     /// The text whose letter this is, picked as a whole.
     pub text: Option<Uuid>,
 }
@@ -1858,6 +2038,7 @@ impl SketchRegion {
                 .transform(transformation)
                 .map_err(|_| OperationError::Invalid)?,
             boundary_edges,
+            outline: self.outline.clone(),
             text: self.text,
         })
     }
@@ -1884,7 +2065,13 @@ pub enum ComputeRegionsError {
     Wire,
     #[error("A region's curves could not make a flat face. Check them for curves that cross.")]
     Face,
+    #[error("The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.")]
+    TooFar,
 }
+
+/// A region reaching further from the origin of its sketch than this, in mm, that fails to build
+/// fails for its size: a circle of a larger radius makes no face.
+const REGION_REACH: f64 = 1e8;
 
 /// The B-Rep edge of one profile curve fragment on the sketch plane.
 /// `None` for degenerate fragments.
@@ -2170,17 +2357,29 @@ fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
 /// The regions of the sketch as B-Rep faces, none for a sketch of open curves.
 ///
 /// # Errors
-/// Returns [`ComputeRegionsError`] on wire or face conversion failures.
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures and for a loop too large
+/// for a region.
 pub fn compute_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
     frame: &ResolvedFrame,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
     let profile = build_profile(sketch_id, sketch);
+    if profile.too_large {
+        return Err(ComputeRegionsError::TooFar);
+    }
     std::iter::once(&profile)
         .chain(profile.texts.iter().map(|text| &text.letters))
         .flat_map(|part| part.regions.iter().map(move |region| (part, region)))
-        .map(|(part, region)| build_sketch_region(sketch, part, region, frame))
+        .map(|(part, region)| {
+            build_sketch_region(sketch, part, region, frame).map_err(|e| {
+                if part.reach(region) > REGION_REACH {
+                    ComputeRegionsError::TooFar
+                } else {
+                    e
+                }
+            })
+        })
         .collect()
 }
 
@@ -2243,6 +2442,44 @@ pub fn merge_regions(
     regions.unwrap_or_else(|_: ComputeRegionsError| unmerged(selected))
 }
 
+/// The B-Rep face of one region of `profile` with the outer wire and the edges it is made of.
+struct RegionFace {
+    face: Face,
+    outer: Wire,
+    /// The edges of every loop, the outer one first, by the fragment each starts with.
+    edges: Vec<(CurveFragmentKey, Edge)>,
+}
+
+fn build_region_face(
+    profile: &Profile,
+    region: &crate::profile::ProfileRegion,
+    frame: &ResolvedFrame,
+) -> Result<RegionFace, ComputeRegionsError> {
+    let mut edges = loop_edges(profile, &region.outer, frame);
+    let outer = wire_from_edges(&edges).ok_or(ComputeRegionsError::Wire)?;
+    let mut holes: Vec<Wire> = Vec::with_capacity(region.holes.len());
+    for hole in &region.holes {
+        let hole = loop_edges(profile, hole, frame);
+        holes.push(wire_from_edges(&hole).ok_or(ComputeRegionsError::Wire)?);
+        edges.extend(hole);
+    }
+    let hole_refs: Vec<&Wire> = holes.iter().collect();
+    let face = Face::from_wires(&outer, &hole_refs).map_err(|_| ComputeRegionsError::Face)?;
+    Ok(RegionFace { face, outer, edges })
+}
+
+/// The face [`compute_regions`] builds for `region` of `profile`, without what an extrude names its sides by.
+///
+/// # Errors
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures.
+pub fn region_face(
+    profile: &Profile,
+    region: &crate::profile::ProfileRegion,
+    frame: &ResolvedFrame,
+) -> Result<Face, ComputeRegionsError> {
+    build_region_face(profile, region, frame).map(|built| built.face)
+}
+
 /// Builds the B-Rep face of one profile region with its boundary edges
 /// attributed to their source fragments.
 fn build_sketch_region(
@@ -2251,25 +2488,11 @@ fn build_sketch_region(
     region: &crate::profile::ProfileRegion,
     frame: &ResolvedFrame,
 ) -> Result<SketchRegion, ComputeRegionsError> {
-    let outer_edges = loop_edges(profile, &region.outer, frame);
-    let outer = wire_from_edges(&outer_edges).ok_or(ComputeRegionsError::Wire)?;
-    let hole_edges: Vec<Vec<(CurveFragmentKey, Edge)>> = region
-        .holes
-        .iter()
-        .map(|h| loop_edges(profile, h, frame))
-        .collect();
-    let holes: Vec<Wire> = hole_edges
-        .iter()
-        .map(|edges| wire_from_edges(edges))
-        .collect::<Option<_>>()
-        .ok_or(ComputeRegionsError::Wire)?;
-    let hole_refs: Vec<&Wire> = holes.iter().collect();
-    let face = Face::from_wires(&outer, &hole_refs).map_err(|_| ComputeRegionsError::Face)?;
+    let RegionFace { face, outer, edges } = build_region_face(profile, region, frame)?;
     // Attribute the built face's own edges (the subshapes extrude history
     // will report on) to their source fragments by centroid and length.
-    let built: Vec<(CurveFragmentKey, [f64; 3], f64)> = outer_edges
+    let built: Vec<(CurveFragmentKey, [f64; 3], f64)> = edges
         .iter()
-        .chain(hole_edges.iter().flatten())
         .filter_map(|(key, edge)| {
             let (centroid, length) = edge.centroid_and_length()?;
             Some((*key, centroid, length))
@@ -2329,6 +2552,7 @@ fn build_sketch_region(
         face,
         outer,
         boundary_edges,
+        outline: region.key.boundary.clone(),
         text: region.text,
     })
 }
