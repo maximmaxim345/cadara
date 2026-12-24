@@ -204,10 +204,12 @@ impl App {
             running.push(VIEW_WAITS.into());
         }
         let state = tab.viewport.state.plugin_state::<ModelingViewportState>();
+        // These move on with every frame of the view, and behind the Projects page nothing draws it.
+        let drawn = !on_projects;
         let moving = state
             .as_ref()
             .is_some_and(|s| s.view.view_animation.is_some() || s.view.sketch_view_pending);
-        if wait.camera && moving {
+        if wait.camera && drawn && moving {
             running.push("the camera animation".into());
         }
         let refining = state.as_ref().is_some_and(|s| {
@@ -217,7 +219,7 @@ impl App {
                     RenderStatus::Preparing | RenderStatus::Tracing { refining: true, .. }
                 )
         });
-        if wait.refined && refining {
+        if wait.refined && drawn && refining {
             running.push("the ray traced view refining".into());
         }
         if wait.sketch && state.is_some_and(|s| s.view.last_sketch_frame.is_none()) {
