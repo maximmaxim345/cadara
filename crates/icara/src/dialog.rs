@@ -4,8 +4,8 @@ use crate::button::button;
 use crate::floating::{bottom_sheet_style, drawer_style};
 use crate::icon::{inline_icon, Icon};
 use crate::panel::{
-    accept_bar, footed_panel_edge_to_edge, footer_button, hairline, heading, CONTENT_BOTTOM,
-    CONTENT_INSET, CONTENT_TOP, FOOTER_CORNER,
+    accept_bar, action_bar, footed_panel_edge_to_edge, footer_button, hairline, heading,
+    CONTENT_BOTTOM, CONTENT_INSET, CONTENT_TOP, FOOTER_CORNER,
 };
 use crate::theme::{
     panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, TEXT_BODY, TEXT_SMALL,
@@ -134,6 +134,14 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         self
     }
 
+    /// The dialog's only action, such as Close, across the whole of the bar [`Dialog::actions`]
+    /// has. Enter does not press it.
+    #[must_use]
+    pub fn action(mut self, action: (&'a str, Option<Message>)) -> Self {
+        self.footer = Some(Footer::Action(action));
+        self
+    }
+
     #[must_use]
     pub fn hint(mut self, hint: Option<impl Into<Element<'a, Message>>>) -> Self {
         self.hint = hint.map(Into::into);
@@ -157,6 +165,9 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                         (secondary, on_secondary.map(f.clone())),
                         (primary, on_primary.map(f.clone())),
                     )
+                }
+                Footer::Action((label, on_press)) => {
+                    Footer::Action((label, on_press.map(f.clone())))
                 }
                 Footer::Custom(footer) => Footer::Custom(footer.map(f.clone())),
             }),
@@ -508,6 +519,7 @@ pub fn modal<'a, Message: 'a>(dialog: impl Into<Element<'a, Message>>) -> Elemen
 /// What a dialog shows across its bottom.
 enum Footer<'a, Message> {
     Actions((&'a str, Option<Message>), (&'a str, Option<Message>)),
+    Action((&'a str, Option<Message>)),
     Custom(Element<'a, Message>),
 }
 
@@ -516,6 +528,7 @@ impl<'a, Message: Clone + 'a> Footer<'a, Message> {
     fn render(self, left: f32, right: f32) -> Element<'a, Message> {
         match self {
             Self::Actions(cancel, accept) => accept_bar(cancel, accept, left, right),
+            Self::Action(action) => action_bar(action, left, right),
             Self::Custom(footer) => footer,
         }
     }

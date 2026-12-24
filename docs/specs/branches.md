@@ -562,9 +562,9 @@ keeps the source frozen while the review is open (section 5).
   view, and the item leaves the list. The line above the footer says where
   to take it back: "Offset of Datum 1 is settled. Undo it in Bracket." With
   the last one settled the list says "Nothing is left to review."
-- The footer has only `Close`, as nothing waits to be written. `Close` and
-  Esc show the point of History from before the review, or the present with
-  the choices made when it was that.
+- The footer has only `Close`, across its whole width, as nothing waits to
+  be written. `Close` and Esc show the point of History from before the
+  review, or the present with the choices made when it was that.
 - An input names the branch it came from, also in a project with more
   merges since, and one no merge brought names who made it once the app
   knows users by name (plan decision 19).

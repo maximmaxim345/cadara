@@ -806,4 +806,9 @@ fn a_phone_reviews_the_items_left_in_a_sheet() {
     shell.click_text("20 mm");
     shell.settle_review();
     assert!(shell.shows_text("Nothing is left to review."));
+    assert!(shell.comes_to_rest());
+    let close = shell.text_bounds("Close").expect("the footer shows");
+    assert!(close.width > 350.0 && close.height >= 44.0, "{close:?}");
+    shell.click_text("Close");
+    assert!(review(&shell).is_empty());
 }

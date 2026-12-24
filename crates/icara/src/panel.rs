@@ -264,6 +264,21 @@ pub(crate) fn accept_bar<'a, Message: Clone + 'a>(
     action_first(cancel, accept)
 }
 
+/// The [`dialog_footer`] of a dialog with one `action`, its bottom corners rounded by `left` and
+/// `right`.
+pub(crate) fn action_bar<'a, Message: Clone + 'a>(
+    action: (&'a str, Option<Message>),
+    left: f32,
+    right: f32,
+) -> Element<'a, Message> {
+    let radius = Radius::new(0).bottom_left(left).bottom_right(right);
+    column![
+        rule::horizontal(1).style(heading_rule),
+        container(footer_action(action, radius)).height(crate::density::height(32.0)),
+    ]
+    .into()
+}
+
 /// A [`dialog_footer`] whose `action`, like Export, the keyboard reaches before `cancel`, also
 /// while it is greyed, for a dialog Enter doesn't accept.
 pub fn action_footer<'a, Message: Clone + 'a>(

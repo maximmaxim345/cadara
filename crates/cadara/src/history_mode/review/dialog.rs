@@ -55,9 +55,8 @@ impl App {
         let merge = review.can_merge().then_some(press(ReviewMessage::Merge));
         let cancel = Some(press(ReviewMessage::Cancel));
         let content = if review.of_left() {
-            let close = icara::pill_button("Close", cancel);
             icara::Dialog::new(format!("Review {into}"), review.body(width))
-                .footer(icara::lone_footer(close))
+                .action(("Close", cancel))
         } else {
             icara::Dialog::new(format!("Merge {from} into {into}"), review.body(width))
                 .pinned(review.states())
