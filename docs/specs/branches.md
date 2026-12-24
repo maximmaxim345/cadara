@@ -565,9 +565,11 @@ keeps the source frozen while the review is open (section 5).
 - The footer has only `Close`, across its whole width, as nothing waits to
   be written. `Close` and Esc show the point of History from before the
   review, or the present with the choices made when it was that.
-- An input names the branch it came from, also in a project with more
-  merges since, and one no merge brought names who made it once the app
-  knows users by name (plan decision 19).
+- An input names the branch it came from, also after merges of further
+  branches that changed the same field ("3 branches changed this: 50 mm on
+  Main, 70 mm on Tall, 90 mm on Wide."), and after a merge of a branch that
+  had the item open itself. One no merge brought names who made it once the
+  app knows users by name (plan decision 19).
 - Open items stay with the branch they were merged into, or made on, also
   after leaving History, closing the project and a restart. `Review 1
   item` and a count in the title box's small line lead back to them.

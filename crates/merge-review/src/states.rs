@@ -137,9 +137,8 @@ impl<'s> States<'s> {
         Fields {
             view: self.result,
             writers: &self.branches.writers,
-            sides: Box::new(|key| self.side(key)),
+            branch: Box::new(|key| Some(self.branch(self.side(key)?)?.to_owned())),
             into: &self.branches.into_name,
-            from: Some(&self.branches.from_name),
         }
     }
 

@@ -163,6 +163,33 @@ fn sides(
     keys.iter().map(side).collect()
 }
 
+/// The source of the first merge into `branch` that brought each of `keys`, `None` for one no merge
+/// did.
+fn brought_by(rules: &Rules, branch: BranchId, keys: &[LogKey]) -> Vec<Option<BranchId>> {
+    let mut brought = vec![None; keys.len()];
+    for (merge, entry) in &rules.index.entries {
+        let LogPayload::MergeBranch {
+            from,
+            into,
+            taken: Some(_),
+        } = &entry.payload
+        else {
+            continue;
+        };
+        if *into != branch || entry.scope == Some(crate::FORKS_SCOPE) {
+            continue;
+        }
+        let after = rules.effective(branch, &rules.reached(&[*merge]));
+        let before = rules.effective(branch, &rules.reached(&rules.index.names(entry)));
+        for (source, key) in brought.iter_mut().zip(keys) {
+            if source.is_none() && after.contains(key) && !before.contains(key) {
+                *source = Some(*from);
+            }
+        }
+    }
+    brought
+}
+
 /// Whether every branch shows what `entry` changes alike, as the name of a branch.
 fn is_project_wide(entry: &LogEntry, reg: &ModuleRegistry) -> bool {
     let wide = |change: &Change| {
@@ -255,6 +282,30 @@ impl Project {
             }));
         }
         Ok(None)
+    }
+
+    /// The branch each competing change of `item` came from: the source of the merge that brought
+    /// it, or the branch it was made on. Looks into a branch that was merged with the item open.
+    /// `None` when no merge brought the changes together.
+    #[must_use]
+    pub fn branches_behind(
+        &self,
+        reg: &ModuleRegistry,
+        item: &ReviewItem,
+    ) -> Option<Vec<BranchId>> {
+        let rules = Rules::new(&self.log, reg);
+        let mut branch = item.branch;
+        let mut visited = BTreeSet::new();
+        loop {
+            visited.insert(branch);
+            let from = brought_by(&rules, branch, &item.keys);
+            let source = (*from.first()?).filter(|_| from.iter().all(|other| *other == from[0]));
+            match source {
+                Some(source) if !visited.contains(&source) => branch = source,
+                None if from.iter().all(Option::is_none) => return None,
+                _ => return Some(from.into_iter().map(|f| f.unwrap_or(branch)).collect()),
+            }
+        }
     }
 
     /// The merge of `from` into the open branch as a proposal, with the source as it is now.

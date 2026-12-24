@@ -14,7 +14,6 @@ use iced::widget::text::Wrapping;
 use iced::widget::{column, container, row, text};
 use iced::Length::Fill;
 use merge_review::{About, Field, Group, Input, Item};
-use project::MergeSide;
 use serde_json::Value;
 use std::borrow::Cow;
 
@@ -204,7 +203,7 @@ impl MergeReview {
     pub(super) fn offers<'a>(&'a self, field: &'a Field) -> Vec<Offer<'a>> {
         let inputs = field.inputs.iter().map(|input| Offer {
             text: input.text.as_str().into(),
-            side: self.side_of(field, input),
+            side: Self::side_of(input),
             value: &input.value,
         });
         let other = self.of_left() && field.used_input.is_none();
@@ -247,12 +246,8 @@ impl MergeReview {
     }
 
     /// The branch that set `input`, `None` where its text says so already.
-    fn side_of<'a>(&'a self, field: &'a Field, input: &Input) -> Option<&'a str> {
-        let side = match input.side? {
-            MergeSide::Into => &self.names[0],
-            MergeSide::From => field.from.as_deref()?,
-            MergeSide::Both => "Both",
-        };
+    fn side_of(input: &Input) -> Option<&str> {
+        let side = input.branch.as_deref()?;
         let said = input
             .text
             .to_lowercase()

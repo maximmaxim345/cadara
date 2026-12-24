@@ -23,12 +23,12 @@ pub use check::Progress;
 pub use session::Session;
 
 use project::{
-    DataId, DocumentId, LogKey, MergeSide, ModuleRegistry, Project, ProjectView, ProjectViewError,
-    ReviewItem, UserId,
+    DataId, DocumentId, LogKey, ModuleRegistry, Project, ProjectView, ProjectViewError, ReviewItem,
+    UserId,
 };
 use serde_json::Value;
 use states::Writers;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -105,8 +105,6 @@ pub struct Field {
     pub item: ReviewItem,
     /// The label of the field, such as `Depth`.
     pub label: String,
-    /// The name of the branch whose merge brought it, `None` when it comes from no merge.
-    pub from: Option<String>,
     pub inputs: Vec<Input>,
     /// The value the result uses, with its unit, `None` when it no longer has the field.
     pub used: Option<String>,
@@ -124,8 +122,8 @@ pub struct Input {
     pub value: Value,
     /// The value with its unit, such as `720 mm`.
     pub text: String,
-    /// Which branches made it, `None` when the items come from no merge.
-    pub side: Option<MergeSide>,
+    /// The name of the branch it came from, `None` when no merge brought the inputs together.
+    pub branch: Option<String>,
     /// Who made it, by the first change that did.
     pub author: Author,
     /// The changes that made it.
@@ -205,70 +203,58 @@ pub fn review_left(project: &Project, reg: &ModuleRegistry) -> Result<Review, Pr
     let writers = Writers::of(project);
     let mut items = Vec::new();
     for item in project.review_items(reg, project.current_branch())? {
-        let merge = project.merge_behind(reg, &item)?;
-        let sides = merge.as_ref().map(|merge| merge.sides(reg, &item.keys));
-        let from = merge.as_ref().map(|merge| names.of(merge.from));
+        let behind = project.branches_behind(reg, &item);
         let into = names.of(item.branch);
         let fields = Fields {
             view: &view,
             writers: &writers,
-            sides: Box::new(|key| {
+            branch: Box::new(|key| {
                 let at = item.keys.iter().position(|k| k == key)?;
-                sides.as_ref()?[at]
+                Some(names.of(behind.as_ref()?[at]))
             }),
             into: &into,
-            from: from.as_deref(),
         };
         items.push(field_item(&fields, reg, &item, None, true));
     }
     Ok(Review::of(&[&view], items, Vec::new()))
 }
 
-/// Which branch made a change.
-type Sides<'a> = Box<dyn Fn(&LogKey) -> Option<MergeSide> + 'a>;
+/// The name of the branch a change came from.
+type BranchOf<'a> = Box<dyn Fn(&LogKey) -> Option<String> + 'a>;
 
 /// What wording a field reads besides its item.
 struct Fields<'a> {
     view: &'a ProjectView,
     writers: &'a Writers,
-    sides: Sides<'a>,
+    branch: BranchOf<'a>,
+    /// The name of the open branch.
     into: &'a str,
-    /// The source of the merge that brought it.
-    from: Option<&'a str>,
-}
-
-fn joined(a: Option<MergeSide>, b: Option<MergeSide>) -> Option<MergeSide> {
-    match (a, b) {
-        (a, b) if a == b => a,
-        (None, side) | (side, None) => side,
-        _ => Some(MergeSide::Both),
-    }
 }
 
 /// What the changes of `item` did, without what the result uses.
-fn what_happened(fields: &Fields, item: &ReviewItem, inputs: &[Input]) -> String {
-    let across = inputs.iter().any(|i| i.side == Some(MergeSide::Into))
-        && inputs.iter().any(|i| i.side == Some(MergeSide::From));
+fn what_happened(fields: &Fields, item: &ReviewItem) -> String {
+    let on = |keys: &mut dyn Iterator<Item = &LogKey>| -> BTreeSet<Option<String>> {
+        keys.map(|key| (fields.branch)(key)).collect()
+    };
+    let put_back = |key: &&LogKey| item.put_back.contains(key);
     if item.put_back.is_empty() {
-        let what = if across {
-            "Both branches changed this"
-        } else {
-            "Two changes made apart set this"
+        let mut branches = on(&mut item.keys.iter());
+        branches.remove(&None);
+        return match branches.len() {
+            0 | 1 => "Two changes made apart set this".into(),
+            2 => "Both branches changed this".into(),
+            several => format!("{several} branches changed this"),
         };
-        return what.into();
     }
-    let (back, changed): (Vec<_>, Vec<_>) = item
-        .keys
-        .iter()
-        .partition(|key| item.put_back.contains(key));
-    let on = |keys: &[&LogKey], side| keys.iter().all(|key| (fields.sides)(key) == Some(side));
-    let (into, from) = (fields.into, fields.from.unwrap_or("the other branch"));
-    if on(&changed, MergeSide::Into) && on(&back, MergeSide::From) {
-        format!("{into} changed this, and a later change on {from} put it back")
-    } else if on(&changed, MergeSide::From) && on(&back, MergeSide::Into) {
-        format!("{from} changed this, and a later change on {into} put it back")
-    } else {
-        "One change set this, and another made apart put it back".into()
+    let changed = on(&mut item.keys.iter().filter(|key| !put_back(key)));
+    let back = on(&mut item.keys.iter().filter(put_back));
+    let changed: Vec<_> = changed.into_iter().collect();
+    let back: Vec<_> = back.into_iter().collect();
+    match (&changed[..], &back[..]) {
+        ([Some(changed)], [Some(back)]) if changed != back => {
+            format!("{changed} changed this, and a later change on {back} put it back")
+        }
+        _ => "One change set this, and another made apart put it back".into(),
     }
 }
 
@@ -286,29 +272,32 @@ fn field_item(
     let text = |value: &Value| view.value_text(reg, data, target, value);
     let mut inputs: Vec<Input> = Vec::new();
     for (key, value) in &item.alternatives {
-        let side = (fields.sides)(key);
+        let branch = (fields.branch)(key);
         if let Some(input) = inputs.iter_mut().find(|input| same(&input.value, value)) {
-            input.side = joined(input.side, side);
+            if input.branch != branch {
+                let names = input.branch.take().into_iter().chain(branch);
+                input.branch = Some(names.collect::<Vec<_>>().join(" and "));
+            }
             input.changes.push(*key);
             continue;
         }
         inputs.push(Input {
             value: value.clone(),
             text: String::new(),
-            side,
+            branch,
             author: fields.writers.author(key),
             changes: vec![*key],
         });
     }
     // The open branch's input comes first, whoever wrote first.
-    inputs.sort_by_key(|input| matches!(input.side, Some(MergeSide::From)));
-    let branch = |side| match side {
-        Some(MergeSide::Into) => Some(fields.into),
-        Some(MergeSide::From) => fields.from,
-        _ => None,
-    };
+    inputs.sort_by_key(|input| {
+        input
+            .branch
+            .as_ref()
+            .is_some_and(|name| name != fields.into)
+    });
     for input in &mut inputs {
-        let place = branch(input.side).map(|name| format!("As on {name}"));
+        let place = input.branch.as_ref().map(|name| format!("As on {name}"));
         input.text = text(&input.value)
             .or(place)
             .unwrap_or_else(|| "Another input".into());
@@ -317,7 +306,7 @@ fn field_item(
     let texts: Vec<String> = inputs.iter().map(|input| input.text.clone()).collect();
     for input in &mut inputs {
         let alike = texts.iter().filter(|text| **text == input.text).count() > 1;
-        if let Some(name) = branch(input.side).filter(|_| alike) {
+        if let Some(name) = input.branch.as_ref().filter(|_| alike) {
             input.text = format!("{}, as on {name}", input.text);
         }
     }
@@ -338,14 +327,13 @@ fn field_item(
     let set: Vec<String> = inputs
         .iter()
         .map(|input| {
-            let who = branch(input.side).map(str::to_string);
-            who.map_or_else(
+            input.branch.as_ref().map_or_else(
                 || input.text.clone(),
                 |who| format!("{} on {who}", input.text),
             )
         })
         .collect();
-    let what = what_happened(fields, item, &inputs);
+    let what = what_happened(fields, item);
     let other = chosen.filter(|chosen| !current.as_ref().is_some_and(|now| same(chosen, now)));
     let other = other.map(|chosen| shown(chosen).unwrap_or_else(|| "another input".into()));
     let text = match (&used, left) {
@@ -371,7 +359,6 @@ fn field_item(
             label: view
                 .field_name(reg, data, target)
                 .unwrap_or_else(|| "Input".into()),
-            from: fields.from.map(str::to_owned),
             inputs,
             used,
             used_input,

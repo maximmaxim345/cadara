@@ -37,19 +37,19 @@ use peers::{
     bracket_of, create, depth, line, new_part, plain_rectangle, point, sketch_edit, user, EXTRUDE,
     FILLET, SKETCH,
 };
-use project::{ChangeBuilder, FolderPath, MergeSide, ModuleRegistry, Path, ProjectView};
+use project::{BranchId, ChangeBuilder, FolderPath, ModuleRegistry, Path, ProjectView};
 use serde_json::json;
 use uuid::Uuid;
 use workshop::{built, field, fillet_radius, only, Workshop};
 
-fn inputs(item: &Item) -> Vec<(&str, Option<MergeSide>)> {
+fn inputs(item: &Item) -> Vec<(&str, Option<&str>)> {
     let inputs = field(item).inputs.iter();
     inputs
-        .map(|input| (input.text.as_str(), input.side))
+        .map(|input| (input.text.as_str(), input.branch.as_deref()))
         .collect()
 }
 
-const BOTH_SIDES: [Option<MergeSide>; 2] = [Some(MergeSide::Into), Some(MergeSide::From)];
+const BOTH_SIDES: [Option<&str>; 2] = [Some("Main"), Some("Tall")];
 
 fn delete(id: Uuid, name: &str) -> ModelingTransaction {
     ModelingTransaction::Delete(Delete {
@@ -166,7 +166,6 @@ fn an_item_left_open_names_both_branches_and_the_value_now_until_a_choice_settle
     );
     let [into, from] = BOTH_SIDES;
     assert_eq!(inputs(&item), [("720 mm", into), ("900 mm", from)]);
-    assert_eq!(field(&item).from.as_deref(), Some("Tall"));
     assert_eq!(field(&item).used_input, None);
 
     let open = field(&item).item.clone();
@@ -174,6 +173,71 @@ fn an_item_left_open_names_both_branches_and_the_value_now_until_a_choice_settle
     let project = &mut shop.peer.project;
     project.choose(&shop.reg, &open, &choice).unwrap();
     assert_eq!(left(&shop), Review::default());
+}
+
+/// A branch `name` made of the open one, with `edits` on it and Main open again.
+fn branch(shop: &mut Workshop, name: &str, edits: impl FnOnce(&mut Workshop)) -> BranchId {
+    let id = BranchId::new();
+    let project = &mut shop.peer.project;
+    project.create_branch(id, name, &shop.reg).unwrap();
+    project.open_branch(id);
+    edits(shop);
+    shop.peer.project.open_branch(BranchId::main());
+    id
+}
+
+/// Merges `from` into the open branch and leaves every item open.
+fn merge_open(shop: &mut Workshop, from: BranchId) {
+    let project = &mut shop.peer.project;
+    let proposal = project.propose_merge(&shop.reg, from).unwrap();
+    proposal.accept(project, &shop.reg).unwrap();
+}
+
+#[test]
+fn an_input_names_its_branch_after_a_merge_of_a_third_one() {
+    let mut shop = Workshop::new();
+    let wide = branch(&mut shop, "Wide", |shop| shop.part(depth(90.0)));
+    shop.part(depth(50.0));
+    shop.on_tall(|shop| shop.part(depth(70.0)));
+    let tall = shop.tall;
+    merge_open(&mut shop, tall);
+    merge_open(&mut shop, wide);
+    let left = review_left(&shop.peer.project, &shop.reg).unwrap();
+    let item = only(&left);
+    let expected = [
+        ("50 mm", Some("Main")),
+        ("70 mm", Some("Tall")),
+        ("90 mm", Some("Wide")),
+    ];
+    let mut set = inputs(&item);
+    set.sort_unstable();
+    assert_eq!(set, expected);
+    assert!(
+        item.text
+            .starts_with("3 branches changed this: 50 mm on Main, "),
+        "{}",
+        item.text
+    );
+}
+
+#[test]
+fn an_input_names_its_branch_after_a_merge_of_a_branch_with_the_item_open() {
+    let mut shop = Workshop::new();
+    let wide = branch(&mut shop, "Wide", |shop| shop.part(depth(90.0)));
+    shop.on_tall(|shop| {
+        shop.part(depth(70.0));
+        merge_open(shop, wide);
+    });
+    let tall = shop.tall;
+    merge_open(&mut shop, tall);
+    let left = review_left(&shop.peer.project, &shop.reg).unwrap();
+    let mut set = inputs(&only(&left))
+        .into_iter()
+        .map(|(text, branch)| (text.to_owned(), branch.map(str::to_owned)))
+        .collect::<Vec<_>>();
+    set.sort_unstable();
+    let named = |text: &str, branch: &str| (text.to_owned(), Some(branch.to_owned()));
+    assert_eq!(set, [named("70 mm", "Tall"), named("90 mm", "Wide")]);
 }
 
 #[test]
@@ -187,10 +251,11 @@ fn two_people_who_set_a_field_apart_on_one_branch_leave_an_item_with_their_names
 
     let review = review_left(&alex.project, &reg).unwrap();
     let item = only(&review);
-    assert_eq!(field(&item).from, None);
     let mut set: Vec<_> = field(&item).inputs.iter().collect();
     set.sort_by_key(|input| input.text.clone());
-    let set = set.iter().map(|i| (i.author.user, i.text.as_str(), i.side));
+    let set = set
+        .iter()
+        .map(|i| (i.author.user, i.text.as_str(), i.branch.as_deref()));
     assert_eq!(
         set.collect::<Vec<_>>(),
         [
