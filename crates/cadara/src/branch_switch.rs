@@ -46,6 +46,9 @@ pub fn parts<'a>(
     Some((&mut open.project, &mut open.view, &mut open.autosave))
 }
 
+/// Why the project stays on its branch.
+const NOT_SAVED: &str = "The project stays on this branch, since saving it failed.";
+
 impl App {
     pub(crate) fn update_branches(&mut self, message: &BranchMessage) {
         let Some(path) = self.branch_project() else {
@@ -92,7 +95,7 @@ impl App {
 
     fn new_branch(&mut self, path: &Path, name: &str) -> Result<(), String> {
         let branch = project::BranchId::new();
-        let Some(left) = self.leave_branch(path) else {
+        let Some(left) = self.leave_branch(path, NOT_SAVED) else {
             return Ok(());
         };
         let (project, view, _) = parts(
@@ -122,7 +125,7 @@ impl App {
         {
             return;
         }
-        let Some(left) = self.leave_branch(path) else {
+        let Some(left) = self.leave_branch(path, NOT_SAVED) else {
             return;
         };
         if let Some((project, view, _)) = parts(
@@ -143,11 +146,12 @@ impl App {
     }
 
     /// Takes every tab of the project at `path` out of History, lets the one on screen leave and
-    /// writes the project with the drafts of its open branch, which it returns.
+    /// writes the project with the drafts of its open branch, which it returns. `stays` tells the
+    /// user what doesn't happen when that fails.
     ///
     /// A failed write leaves the project on its branch, `None`: autosave writes only the drafts
     /// of the open branch again, so those of a branch left unwritten would miss their last edits.
-    pub(crate) fn leave_branch(&mut self, path: &Path) -> Option<project::BranchId> {
+    pub(crate) fn leave_branch(&mut self, path: &Path, stays: &str) -> Option<project::BranchId> {
         for index in 0..self.tabs.len() {
             let tab = &self.tabs[index];
             if tab.path != path || tab.history.is_none() {
@@ -174,10 +178,7 @@ impl App {
         let left = project.current_branch();
         if let Err(e) = flushed {
             log::error!("autosave before a switch of branch failed: {e}");
-            self.report_error_on(
-                format!("The project stays on this branch, since saving it failed. {e}"),
-                crate::project_io::ErrorOn::Saving,
-            );
+            self.report_error_on(format!("{stays} {e}"), crate::project_io::ErrorOn::Saving);
             if shown {
                 self.with_workspace(WorkspaceState::enter);
             }
@@ -190,7 +191,12 @@ impl App {
     /// Makes the tabs of the project at `path` again from the view of `opened`, closing those
     /// whose data it lacks until `left` opens again and reopening those `opened` closed. Editing
     /// a part in place ends, a draft stays with the part.
-    fn enter_branch(&mut self, path: &Path, left: project::BranchId, opened: project::BranchId) {
+    pub(crate) fn enter_branch(
+        &mut self,
+        path: &Path,
+        left: project::BranchId,
+        opened: project::BranchId,
+    ) {
         if left == opened {
             self.preview_guards.open_branch(path, opened);
             if self.active_tab == home::ActiveTab::Document

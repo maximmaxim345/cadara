@@ -116,8 +116,6 @@ pub struct Sessions {
     returning: BTreeMap<PathBuf, Returning>,
     /// Whose version doesn't fit, told once since they try again by themselves.
     unfit: HashSet<ParticipantId>,
-    /// When to write the copy of work a shared project can't keep, after that failed.
-    pub keep_again: BTreeMap<PathBuf, iced::time::Instant>,
     /// The work shared projects can't keep, on its way into copies.
     pub keeping: BTreeMap<PathBuf, Keeping>,
     pub statuses: BTreeMap<PathBuf, SyncStatus>,
@@ -204,7 +202,7 @@ impl Sessions {
             || !self.returning.is_empty()
             || hosts.any(|host| !host.is_elsewhere() || host.waits())
             || self.guests.values().any(GuestSession::can_connect)
-            || !self.keep_again.is_empty()
+            || self.keeping.values().any(Keeping::waits)
     }
 
     /// Whether the project at `path` is a copy of one this window hosts already.
@@ -243,7 +241,6 @@ impl Sessions {
             guest.disconnect();
         }
         self.returning.remove(path);
-        self.keep_again.remove(path);
         self.keeping.remove(path);
         self.statuses.remove(path);
         self.own_branches.retain(|own| own.path != path);

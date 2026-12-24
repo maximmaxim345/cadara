@@ -1,0 +1,249 @@
+//! Work leaves a shared project only once the store has its copy, over a store that writes late.
+#![cfg(debug_driver)]
+
+mod session_shells;
+
+use project::{Access, Project};
+use session_shells::{documents, Joining};
+use std::future::Future;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Mutex;
+use storage::fs::{Changed, DiskStore, Entry, GuardedWriteError, Hold, Revision, Store};
+
+/// The folder whose files stay on their way once they were written, as in a browser.
+static LATE: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The folder whose project can't be saved.
+static FULL: Mutex<Option<PathBuf>> = Mutex::new(None);
+static SYNCED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn set(folder: &Mutex<Option<PathBuf>>, to: Option<&Path>) {
+    *folder.lock().unwrap() = to.map(Path::to_path_buf);
+}
+
+/// The disk, which is slow or full in the folders told so. The host is on it too.
+struct Slow;
+
+impl Store for Slow {
+    fn busy(&self) -> bool {
+        LATE.lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|late| late.exists())
+    }
+
+    fn sync_dir(&self, path: &Path) {
+        SYNCED.lock().unwrap().push(path.to_path_buf());
+        DiskStore.sync_dir(path);
+    }
+
+    fn write_guarded(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        base: Option<Revision>,
+        backup: Option<&Path>,
+    ) -> Result<bool, GuardedWriteError> {
+        let full = FULL.lock().unwrap().clone();
+        if full.is_some_and(|full| path.starts_with(full)) {
+            return Err(io::Error::from(io::ErrorKind::StorageFull).into());
+        }
+        DiskStore.write_guarded(path, bytes, base, backup)
+    }
+
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        DiskStore.read(path)
+    }
+
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        DiskStore.write_atomic(path, bytes)
+    }
+
+    fn create_file(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        unusable: Option<(&[u8], &Path)>,
+    ) -> io::Result<Option<Vec<u8>>> {
+        DiskStore.create_file(path, bytes, unusable)
+    }
+
+    fn take_changed(&self) -> Vec<Changed> {
+        DiskStore.take_changed()
+    }
+
+    fn hold(&self, path: &Path) -> Option<Hold> {
+        DiskStore.hold(path)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        DiskStore.exists(path)
+    }
+
+    fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        DiskStore.list(dir)
+    }
+
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        DiskStore.create_dir(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        DiskStore.create_dir_all(path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        DiskStore.rename(from, to)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        DiskStore.remove_file(path)
+    }
+
+    fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
+        DiskStore.remove_dir_all(path)
+    }
+
+    fn discard_dir(&self, path: &Path) -> io::Result<()> {
+        DiskStore.discard_dir(path)
+    }
+
+    fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        DiskStore.write_blob(path, bytes)
+    }
+
+    fn request_blob(&self, path: &Path) {
+        DiskStore.request_blob(path);
+    }
+
+    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+        DiskStore.take_blobs()
+    }
+
+    fn read_blob<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + 'a>> {
+        DiskStore.read_blob(path)
+    }
+}
+
+/// The shell away from Robin's Shop with one part more, over the slow disk.
+fn drew_offline(test: &str) -> Joining {
+    // Each test runs in a process of its own, which cargo test alone does not give it.
+    let _ = storage::fs::install(Box::new(Slow));
+    let mut joining = Joining::joined(test, "Shop", Access::Edit);
+    // Its tab stays as the one of the new part goes.
+    joining.shell.msg("opendoc:0");
+    joining.shell.msg("home");
+    joining.shell.msg("disconnect");
+    joining.until("the guest to leave", |_, _, host| {
+        !host.participants()[0].is_connected
+    });
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    joining
+}
+
+/// The host refuses the part once the shell is back.
+fn refuse(joining: &mut Joining) {
+    let who = joining.host.participants()[0].id;
+    joining.host.set_access(who, Access::View);
+    joining.shell.msg("reconnect");
+}
+
+fn said(joining: &Joining, text: &str) -> bool {
+    let notice = joining.shell.shown_notice();
+    notice.is_some_and(|notice| notice.contains(text))
+}
+
+fn parts_on_disk(folder: &Path, joining: &Joining) -> usize {
+    let log = std::fs::read(storage::layout::log_path(folder)).unwrap();
+    let project = Project::from_bytes(&log, &joining.robin.reg).unwrap();
+    let view = project.create_view(&joining.robin.reg).unwrap();
+    let parts = view.documents().count();
+    parts
+}
+
+#[test]
+fn work_stays_until_the_store_has_its_copy() {
+    let mut joining = drew_offline("offline-late");
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    set(&LATE, Some(&copy));
+    refuse(&mut joining);
+    let shop = joining.shell.personal_project_folder("Shop");
+    joining.until("the copy", |_, _, _| copy.exists());
+    for _ in 0..20 {
+        joining.shell.poll();
+    }
+    joining.shell.msg("save");
+    assert_eq!(documents(&joining.shell), 2);
+    assert_eq!(parts_on_disk(&shop, &joining), 2);
+    assert!(!said(&joining, "was saved"));
+    // Their names are safe before anything goes.
+    let folder = shop.parent().unwrap().to_path_buf();
+    assert_eq!(*SYNCED.lock().unwrap(), [copy.clone(), folder]);
+
+    set(&LATE, None);
+    joining.until("the notice", |shell, _, _| {
+        let notice = shell.shown_notice().unwrap_or_default();
+        notice.contains("was saved in the separate project Shop (offline copy)")
+    });
+    assert_eq!(documents(&joining.shell), 1);
+    assert_eq!(parts_on_disk(&copy, &joining), 2);
+}
+
+#[test]
+fn a_copy_removed_before_the_work_left_is_written_again() {
+    let mut joining = drew_offline("offline-removed");
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    set(&LATE, Some(&copy));
+    refuse(&mut joining);
+    joining.until("the copy", |_, _, _| copy.exists());
+    std::fs::remove_dir_all(&copy).unwrap();
+    set(&LATE, None);
+    joining.until("the notice", |shell, _, _| documents(shell) == 1);
+    assert_eq!(parts_on_disk(&copy, &joining), 2);
+}
+
+#[test]
+fn what_is_drawn_while_the_copy_is_written_goes_into_it() {
+    let mut joining = drew_offline("offline-more");
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    set(&LATE, Some(&copy));
+    let host = &mut joining.host;
+    joining.robin.lend(|_, local| host.end(local.unwrap()));
+    joining.shell.msg("reconnect");
+    joining.until("the copy", |_, _, _| copy.exists());
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    assert_eq!(documents(&joining.shell), 3);
+    set(&LATE, None);
+    joining.until("the notice", |shell, _, _| documents(shell) == 1);
+    assert_eq!(parts_on_disk(&copy, &joining), 3);
+    let next = joining
+        .shell
+        .personal_project_folder("Shop (offline copy 2)");
+    assert!(!next.exists());
+}
+
+#[test]
+fn work_stays_while_the_project_can_not_be_saved() {
+    let mut joining = drew_offline("offline-full");
+    joining.shell.msg("save");
+    let shop = joining.shell.personal_project_folder("Shop");
+    set(&FULL, Some(&shop));
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    refuse(&mut joining);
+    joining.until("the banner", |shell, _, _| {
+        let notice = shell.shown_notice().unwrap_or_default();
+        notice.contains("Your offline work stays in the shared project for now")
+    });
+    assert_eq!(documents(&joining.shell), 3);
+    set(&FULL, None);
+    joining.until("the notice", |shell, _, _| documents(shell) == 1);
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    assert_eq!(parts_on_disk(&copy, &joining), 3);
+}
