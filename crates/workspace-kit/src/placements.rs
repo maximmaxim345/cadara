@@ -7,6 +7,7 @@ use crate::documents::and_list;
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::Unit;
 use modeling_module::parameters::Parameters;
+use modeling_module::persistent_data::ParameterReads;
 
 /// One placement of the part edited in place, in the order of the assembly's Parts panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,48 +80,32 @@ fn read_names(text: &str, table: &Parameters) -> Vec<String> {
     read
 }
 
-/// How `expression`, the one of parameter `own` when it is a row's, reads at `placement`.
-fn reading(
-    expression: &Expression,
-    own: Option<&Parameter>,
-    table: &Parameters,
-    outer: &[Parameter],
-    placement: &Placement,
-    unit: Option<Unit>,
-    units: Units,
-) -> Reading {
-    let mut overridden = table.clone();
-    overridden.apply_overrides(&placement.overrides);
-    let scope = overridden.scoped(outer);
-    if let Some(parameter) = own {
-        if let Some(set) = placement.overrides.get(&parameter.id) {
-            let value = value_text(set, &scope, unit, units).unwrap_or_default();
-            return Reading::Uses(if expression::is_literal(&set.text) {
-                value
-            } else {
-                format!("{} = {value}", expression::spaced_units(&set.text))
-            });
-        }
-    }
-    let at = expression
-        .evaluate(unit.unwrap_or(Unit::Count), &scope)
-        .ok();
-    let source = expression
-        .evaluate(unit.unwrap_or(Unit::Count), &table.scoped(outer))
-        .ok();
-    if at == source {
-        return Reading::Source;
-    }
-    let names = read_names(&expression.text, table)
+/// How the placement setting parameter `own` of the part to `set` reads, `reads` being the part there.
+fn uses(set: &Parameter, reads: &ParameterReads, units: Units) -> Reading {
+    let value = value_text(
+        &reads.with_unit(set).expression,
+        reads.scope(),
+        reads.unit(set),
+        units,
+    )
+    .unwrap_or_default();
+    Reading::Uses(if expression::is_literal(&set.expression.text) {
+        value
+    } else {
+        format!("{} = {value}", expression::spaced_units(&reads.text(set)))
+    })
+}
+
+/// The parameters `text` reads that `placement` overrides.
+fn read_overridden(text: &str, table: &Parameters, placement: &Placement) -> Vec<String> {
+    read_names(text, table)
         .into_iter()
         .filter(|name| {
             table
                 .iter()
                 .any(|p| p.name == *name && placement.overrides.contains_key(&p.id))
         })
-        .collect();
-    let value = value_text(expression, &scope, unit, units).unwrap_or_default();
-    Reading::From(value, names)
+        .collect()
 }
 
 /// The note of one placement whose value differs from the part's own.
@@ -138,27 +123,49 @@ fn differing(label: &str, reading: &Reading) -> Option<String> {
 /// The notes under the Parameters row of `parameter` of `table` while edited in place.
 ///
 /// They group `placements` by the value the parameter takes there, the edited one's first, then
-/// in the order of `placements`. Empty without placements.
+/// in the order of `placements`. Empty without placements. `source` is how the part reads its
+/// parameters, and each placement comes with how the part reads them with its overrides.
 #[must_use]
 pub fn row_notes(
     parameter: &Parameter,
     table: &Parameters,
-    outer: &[Parameter],
-    placements: &[Placement],
-    unit: Option<Unit>,
+    source: &ParameterReads,
+    placements: &[(Placement, ParameterReads)],
     units: Units,
 ) -> Vec<String> {
+    let value = |parameter: &Parameter, reads: &ParameterReads| {
+        value_text(
+            &reads.with_unit(parameter).expression,
+            reads.scope(),
+            reads.unit(parameter),
+            units,
+        )
+        .unwrap_or_default()
+    };
+    let size = |reads: &ParameterReads| {
+        let unit = reads.unit(parameter);
+        let with_unit = reads.with_unit(parameter).expression;
+        let value = with_unit.evaluate(unit.unwrap_or(Unit::Count), reads.scope());
+        (value.ok(), unit)
+    };
+    let source_size = size(source);
     let readings: Vec<Reading> = placements
         .iter()
-        .map(|placement| {
-            reading(
-                &parameter.expression,
-                Some(parameter),
-                table,
-                outer,
-                placement,
-                unit,
-                units,
+        .map(|(placement, reads)| {
+            let set = placement.overrides.get(&parameter.id);
+            if let Some(expression) = set.cloned() {
+                let set = Parameter {
+                    expression,
+                    ..parameter.clone()
+                };
+                return uses(&set, reads, units);
+            }
+            if size(reads) == source_size {
+                return Reading::Source;
+            }
+            Reading::From(
+                value(parameter, reads),
+                read_overridden(&parameter.expression.text, table, placement),
             )
         })
         .collect();
@@ -166,12 +173,11 @@ pub fn row_notes(
         .iter()
         .zip(&readings)
         .filter(|(_, reading)| **reading == Reading::Source)
-        .map(|(placement, _)| placement)
+        .map(|((placement, _), _)| placement)
         .collect();
     // The edited placement leads its group, the others keep their order.
     own.sort_by_key(|placement| !placement.edited);
-    let source_value =
-        value_text(&parameter.expression, &table.scoped(outer), unit, units).unwrap_or_default();
+    let source_value = value(parameter, source);
     let own_note = (!own.is_empty()).then(|| {
         if own.len() == placements.len() && own.len() > 1 {
             format!("All {} placements: {source_value}", own.len())
@@ -182,7 +188,7 @@ pub fn row_notes(
     });
     let mut notes: Vec<(bool, String)> = Vec::new();
     let mut own_note = own_note.map(|note| (own.iter().any(|p| p.edited), note));
-    for (placement, reading) in placements.iter().zip(&readings) {
+    for ((placement, _), reading) in placements.iter().zip(&readings) {
         if *reading == Reading::Source {
             if let Some(note) = own_note.take() {
                 notes.push(note);
@@ -196,9 +202,10 @@ pub fn row_notes(
     notes.into_iter().map(|(_, note)| note).collect()
 }
 
-/// The note under a step dialog's number field reading `expression` in `unit`, while the part is
-/// edited in place at `edited`: the value there in the words of [`row_notes`], `None` when it is
-/// the part's own.
+/// The note under a step dialog's number field reading `expression` in `unit`, while the part is edited in place.
+///
+/// It is the value at the placement `edited` in the words of [`row_notes`], `None` when it is
+/// the part's own. `reads` tells how the part reads its parameters with the overrides there.
 #[must_use]
 pub fn field_note(
     expression: &Expression,
@@ -206,10 +213,27 @@ pub fn field_note(
     table: &Parameters,
     outer: &[Parameter],
     edited: &Placement,
+    reads: impl FnOnce() -> ParameterReads,
     units: Units,
 ) -> Option<String> {
     let own = table.iter().find(|p| p.name == expression.text.trim());
-    let unit = (unit != Unit::Count).then_some(unit);
-    let reading = reading(expression, own, table, outer, edited, unit, units);
-    differing(&edited.label(), &reading)
+    if let Some((own, set)) = own.and_then(|p| Some((p, edited.overrides.get(&p.id)?))) {
+        let set = Parameter {
+            expression: set.clone(),
+            ..own.clone()
+        };
+        return differing(&edited.label(), &uses(&set, &reads(), units));
+    }
+    let mut overridden = table.clone();
+    overridden.apply_overrides(&edited.overrides);
+    let scope = overridden.scoped(outer);
+    if expression.evaluate(unit, &scope).ok()
+        == expression.evaluate(unit, &table.scoped(outer)).ok()
+    {
+        return None;
+    }
+    let shown_in = (unit != Unit::Count).then_some(unit);
+    let value = value_text(expression, &scope, shown_in, units).unwrap_or_default();
+    let names = read_overridden(&expression.text, table, edited);
+    differing(&edited.label(), &Reading::From(value, names))
 }

@@ -8,14 +8,17 @@ use crate::numbers::{Field, Unit};
 use crate::parts_panel::PanelMessage;
 
 use assembly_module::AssemblyModule;
-use modeling_module::expression::{self, Expression, Parameter};
+use modeling_module::expression::{self, Expression, Parameter, Units};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::parameters::Parameters;
+use modeling_module::persistent_data::{Fitted, ModelingTransaction, ParameterReads};
 use modeling_module::session_data::SessionChange;
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub use workspace_kit::parameters::ParamMessage;
-use workspace_kit::parameters::{ParamEdit, EXPRESSION_FIELD, NAME_FIELD};
+use workspace_kit::parameters::{ParamEdit, Row, EXPRESSION_FIELD, NAME_FIELD};
+use workspace_kit::placements::{self, Placement};
 
 /// Per-document state of the Parameters panel and of typing into number fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,6 +30,77 @@ pub struct ParamsUi {
     pub confirm_delete: Option<String>,
     /// The number field last typed into, which shows completions.
     pub typing: Option<Field>,
+}
+
+/// The rows of the Parameters panel, with everything they show.
+#[derive(Debug)]
+pub struct ShownRows {
+    units: Units,
+    parameters: Parameters,
+    outer: Vec<Parameter>,
+    placements: Option<Vec<Placement>>,
+    inputs: Vec<(Unit, Expression)>,
+    reads: Arc<ParameterReads>,
+    rows: Option<Vec<Row>>,
+}
+
+/// The expression `parameter` shows, with the unit it is read in after a value without one.
+pub fn shown_expression(reads: &ParameterReads, parameter: &Parameter) -> String {
+    let text = if expression::is_literal(&parameter.expression.text) {
+        reads.with_unit(parameter).expression.text
+    } else {
+        reads.text(parameter)
+    };
+    expression::spaced_units(&text)
+}
+
+/// The value next to a row, unless the expression is a number in `units`.
+fn shown_value(reads: &ParameterReads, parameter: &Parameter, units: Units) -> Option<String> {
+    let taken = reads.with_unit(parameter);
+    if let Some(suffix) = reads.read_as(parameter) {
+        let value = parameter
+            .expression
+            .evaluate(Unit::Count, reads.scope())
+            .ok()?;
+        let value = workspace_kit::ui::numbers::format_value(value);
+        return Some(format!("read as {value} {suffix}"));
+    }
+    if expression::is_literal(&parameter.expression.text) && !taken.expression.is_foreign_in(units)
+    {
+        return None;
+    }
+    if taken == *parameter {
+        return workspace_kit::parameters::value_text(parameter, reads.scope(), units);
+    }
+    workspace_kit::parameters::value_in(&taken, reads.scope(), reads.unit(parameter), units)
+        .map(|value| format!("= {value}"))
+}
+
+/// The rows of the part's own parameters, noting their values at `placements`.
+fn rows(cx: &ViewCx<'_>, reads: &ParameterReads, placements: Option<&[Placement]>) -> Vec<Row> {
+    let units = PartWorkspace::units(cx);
+    let table = PartWorkspace::persistent(cx).parameters();
+    let placed: Vec<_> = placements
+        .unwrap_or_default()
+        .iter()
+        .map(|placement| {
+            let reads = if placement.overrides.is_empty() {
+                reads.clone()
+            } else {
+                PartWorkspace::placed_reads(cx, placement)
+            };
+            (placement.clone(), reads)
+        })
+        .collect();
+    table
+        .iter()
+        .map(|parameter| Row {
+            name: parameter.name.clone(),
+            expression: shown_expression(reads, parameter),
+            value: shown_value(reads, parameter, units),
+            notes: placements::row_notes(parameter, table, reads, &placed, units),
+        })
+        .collect()
 }
 
 impl PartWorkspace {
@@ -42,6 +116,7 @@ impl PartWorkspace {
                     original: None,
                     name: String::new(),
                     expression: String::new(),
+                    opened: String::new(),
                 });
                 cx.shared.params_collapsed = false;
                 cx.shared.params_opened = true;
@@ -108,10 +183,12 @@ impl PartWorkspace {
         else {
             return iced::Task::none();
         };
+        let text = self.parameter_reads(&cx.read()).text(parameter);
         self.params.edit = Some(ParamEdit {
             original: Some(name),
             name: parameter.name.clone(),
-            expression: parameter.expression.text.clone(),
+            expression: text.clone(),
+            opened: text,
         });
         cx.shared.params_opened = true;
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
@@ -189,6 +266,24 @@ impl PartWorkspace {
         )
     }
 
+    /// The expression to store for `parameter` typed into its row.
+    fn fitted(cx: &ViewCx<'_>, parameter: &Parameter) -> Fitted {
+        Self::persistent(cx).fitting(
+            parameter,
+            &Self::outer_parameters(cx),
+            Self::draft(cx).map(|d| &d.item),
+        )
+    }
+
+    /// What becomes of the typed row, where that is not what the document's units say.
+    fn edit_note(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
+        let units = Self::units(cx);
+        let own = Self::persistent(cx).parameters();
+        let set = workspace_kit::parameters::saved(own, edit.clone(), units).set?;
+        let note = Self::fitted(cx, &set).note?;
+        Some(workspace_kit::parameters::typed_note(&note, units))
+    }
+
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {
         let Some(edit) = self.params.edit.clone() else {
             return;
@@ -201,15 +296,16 @@ impl PartWorkspace {
             return;
         }
         self.params.edit = None;
-        let saved = workspace_kit::parameters::saved(
-            Self::persistent(&cx.read()).parameters(),
-            edit,
-            Self::units(&cx.read()),
-        );
+        let part = Self::persistent(&cx.read());
+        let saved =
+            workspace_kit::parameters::saved(part.parameters(), edit, Self::units(&cx.read()));
         let name = saved.name;
         let renamed = saved.renamed;
-        let mut transactions: Vec<ModelingTransaction> = saved
-            .set
+        let set = saved.set.map(|parameter| Parameter {
+            expression: Self::fitted(&cx.read(), &parameter).expression,
+            ..parameter
+        });
+        let mut transactions: Vec<ModelingTransaction> = set
             .into_iter()
             .map(ModelingTransaction::SetParameter)
             .collect();
@@ -286,48 +382,48 @@ impl PartWorkspace {
         );
     }
 
-    /// The unit the fields reading a value without a unit take it in: a length while
-    /// nothing reads it, `None` for counts or fields of different units.
-    fn plain_unit(cx: &ViewCx<'_>, parameter: &Parameter) -> Option<Unit> {
-        parameter
-            .expression
-            .evaluate(Unit::Count, &Self::scope_parameters(cx))
-            .ok()?;
-        let units =
-            Self::persistent(cx).parameter_units(&parameter.name, Self::draft(cx).map(|d| &d.item));
-        match units.as_slice() {
-            [] => Some(Unit::Millimeter),
-            [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),
-            _ => None,
-        }
+    /// How the part reads its parameters, reading its formulas again only once they changed.
+    pub(crate) fn parameter_reads(&self, cx: &ViewCx<'_>) -> Arc<ParameterReads> {
+        self.with_rows(cx, |shown| shown.reads.clone())
     }
 
-    /// The expression of a row, with the unit it is read in after a number without one.
-    pub(crate) fn parameter_expression_text(cx: &ViewCx<'_>, parameter: &Parameter) -> String {
-        let text = &parameter.expression.text;
-        match Self::plain_unit(cx, parameter) {
-            Some(unit) if expression::is_literal(text) => {
-                format!("{text} {}", parameter.expression.units.suffix(unit))
-            }
-            _ => expression::spaced_units(text),
-        }
+    /// The part's own rows of the Parameters panel, made again only once something they show changed.
+    pub(crate) fn parameter_rows(&self, cx: &ViewCx<'_>) -> Vec<Row> {
+        self.with_rows(cx, |shown| {
+            shown
+                .rows
+                .get_or_insert_with(|| rows(cx, &shown.reads, shown.placements.as_deref()))
+                .clone()
+        })
     }
 
-    /// The value next to a row, unless the expression is a plain number.
-    fn parameter_value_text(cx: &ViewCx<'_>, parameter: &Parameter) -> Option<String> {
-        if expression::is_literal(&parameter.expression.text) {
-            return None;
+    fn with_rows<T>(&self, cx: &ViewCx<'_>, read: impl FnOnce(&mut ShownRows) -> T) -> T {
+        let part = Self::persistent(cx);
+        let draft = Self::draft(cx).map(|d| &d.item);
+        let outer = Self::outer_parameters(cx);
+        let placements = Self::placements(cx);
+        let mut shown = self.shown_rows.borrow_mut();
+        let current = shown.as_ref().is_some_and(|shown| {
+            shown.units == part.units()
+                && shown.parameters == *part.parameters()
+                && shown.outer == outer
+                && shown.placements == placements
+                && part
+                    .inputs(draft)
+                    .eq(shown.inputs.iter().map(|(unit, e)| (*unit, e)))
+        });
+        if !current {
+            *shown = None;
         }
-        let parameters = Self::scope_parameters(cx);
-        if let Some(unit) = Self::plain_unit(cx, parameter) {
-            let value = parameter.expression.evaluate(unit, &parameters).ok()?;
-            return Some(format!(
-                "= {} {}",
-                Self::value_text(cx, unit, value),
-                Self::units(cx).suffix(unit)
-            ));
-        }
-        workspace_kit::parameters::value_text(parameter, &parameters, Self::units(cx))
+        read(shown.get_or_insert_with(|| ShownRows {
+            units: part.units(),
+            parameters: part.parameters().clone(),
+            reads: Arc::new(part.parameter_reads(&outer, draft)),
+            outer,
+            placements,
+            inputs: part.inputs(draft).map(|(u, e)| (u, e.clone())).collect(),
+            rows: None,
+        }))
     }
 
     /// The Parameters panel folded to its title row with the number of parameters.
@@ -383,18 +479,11 @@ impl PartWorkspace {
                     .collect(),
             });
         workspace_kit::parameters::Panel {
-            rows: own
-                .iter()
-                .map(|parameter| workspace_kit::parameters::Row {
-                    name: parameter.name.clone(),
-                    expression: Self::parameter_expression_text(cx, parameter),
-                    value: Self::parameter_value_text(cx, parameter),
-                    notes: Self::parameter_notes(cx, parameter),
-                })
-                .collect(),
+            rows: self.parameter_rows(cx),
             outer,
             edit,
             error: edit.and_then(|edit| Self::edit_error(cx, edit)),
+            note: edit.and_then(|edit| Self::edit_note(cx, edit)),
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
             on_menu: |name, at| Message::OpenMenu(MenuTarget::Parameter(name), at),

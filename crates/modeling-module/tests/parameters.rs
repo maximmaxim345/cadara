@@ -220,7 +220,7 @@ fn writing_out_units_keeps_the_value_of_plain_numbers() {
         ("3", Unit::Count, "3"),
     ] {
         let typed = Expression::new(text, inch);
-        let written = typed.explicit(Some(unit), &parameters).unwrap();
+        let written = typed.text_in(Units::default(), Some(unit), &parameters);
         assert_eq!(written, explicit);
         assert_eq!(
             Expression::new(written, Units::default()).evaluate(unit, &parameters),

@@ -104,13 +104,13 @@ impl PartWorkspace {
                 session
                     .draft
                     .is_none()
-                    .then(|| Self::history_name(cx, false))
+                    .then(|| self.history_name(cx, false))
                     .flatten()
             }),
             redo_name: session
                 .draft
                 .is_none()
-                .then(|| Self::history_name(cx, true))
+                .then(|| self.history_name(cx, true))
                 .flatten(),
             export: (!sketching).then_some(Message::Export(export::ExportMessage::Open(None))),
             export_tip: self.export_blocker(cx),
