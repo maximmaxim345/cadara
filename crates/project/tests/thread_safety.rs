@@ -24,6 +24,7 @@ fn test_send_sync() {
     assert_send_sync::<TrackedDataView<'_, MinimalTestModule>>();
 
     assert_send_sync::<MergeError>();
+    assert_send_sync::<GrowingLog>();
     assert_send_sync::<LogEntry>();
     assert_send_sync::<LogPayload>();
     assert_send_sync::<Change>();

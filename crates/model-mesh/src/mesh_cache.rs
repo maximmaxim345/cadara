@@ -1,20 +1,34 @@
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::persistent_data::{BuiltModel, Derive};
 
 use crate::rich_mesh::{mesh_of, placed_mesh, RichMesh, SourceMesh};
 
 /// How many meshes the cache keeps, the ones used last.
 const KEPT: usize = 8;
 
+/// The bytes a cache keeps by default, since the mesh of an assembly grows with every instance.
+const KEPT_BYTES: usize = 256 << 20;
+
 /// The meshes of the models a project's tabs showed last, so a model shown
 /// again is not meshed again, and the meshes of the models they place.
-#[derive(Debug, Default)]
-pub struct MeshCache(Mutex<Kept>);
+#[derive(Debug)]
+pub struct MeshCache {
+    kept: Mutex<Kept>,
+    /// How many bytes of meshes nothing else holds it keeps.
+    bytes: usize,
+}
+
+impl Default for MeshCache {
+    fn default() -> Self {
+        Self::keeping(KEPT_BYTES)
+    }
+}
 
 #[derive(Debug, Default)]
 struct Kept {
-    meshes: Vec<Arc<RichMesh>>,
+    /// Each with its [`RichMesh::size`].
+    meshes: Vec<(Arc<RichMesh>, usize)>,
     sources: Sources,
 }
 
@@ -23,6 +37,15 @@ struct Kept {
 pub(crate) struct Sources(Vec<(Weak<BuiltModel>, Arc<SourceMesh>)>);
 
 impl MeshCache {
+    /// A cache keeping at most `bytes` of meshes nothing else holds.
+    #[must_use]
+    pub fn keeping(bytes: usize) -> Self {
+        Self {
+            kept: Mutex::default(),
+            bytes,
+        }
+    }
+
     /// The mesh each placement of `part` copies, read now unless it is here, so the frame first
     /// showing an assembly of it need not. Found again while anything else keeps `part`.
     ///
@@ -35,7 +58,7 @@ impl MeshCache {
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
         let mut kept = self
-            .0
+            .kept
             .lock()
             .expect("no code panics while holding the mesh cache lock");
         kept.sources.0.retain(|(part, _)| part.strong_count() > 0);
@@ -51,7 +74,7 @@ impl MeshCache {
     pub fn mesh(&self, model: &SharedModel) -> Arc<RichMesh> {
         let mut kept = self.kept();
         // A model only its own mesh holds can never be shown again.
-        let (live, gone): (Vec<_>, Vec<_>) = kept.meshes.drain(..).partition(|mesh| {
+        let (live, gone): (Vec<_>, Vec<_>) = kept.meshes.drain(..).partition(|(mesh, _)| {
             mesh.model
                 .as_ref()
                 .is_some_and(|shown| Arc::strong_count(&shown.0) > 1)
@@ -60,38 +83,61 @@ impl MeshCache {
         let found = kept
             .meshes
             .iter()
-            .position(|mesh| mesh.model.as_ref() == Some(model))
+            .position(|(mesh, _)| mesh.model.as_ref() == Some(model))
             .map(|index| kept.meshes.remove(index))
             .or_else(|| {
                 // Only the settled flag differs, so the same model keeps its triangles and id.
-                let index = kept.meshes.iter().position(|mesh| {
+                let index = kept.meshes.iter().position(|(mesh, _)| {
                     mesh.model
                         .as_ref()
                         .is_some_and(|shown| Arc::ptr_eq(&shown.0, &model.0))
                 })?;
-                Some(Arc::new(RichMesh {
+                let (mesh, size) = kept.meshes.remove(index);
+                let mesh = RichMesh {
                     model: Some(model.clone()),
-                    ..Arc::unwrap_or_clone(kept.meshes.remove(index))
-                }))
+                    index: mesh.index.shared(),
+                    ..Arc::unwrap_or_clone(mesh)
+                };
+                Some((Arc::new(mesh), size))
             });
-        let mesh = found.unwrap_or_else(|| {
+        let (mesh, size) = found.unwrap_or_else(|| {
             let Kept { meshes, sources } = &mut *kept;
             let mesh = if model.0.occurrences.is_empty() {
                 sources.part(&model.0)
             } else {
-                let before: Vec<_> = gone.iter().chain(&*meshes).map(|m| &**m).collect();
+                let before: Vec<_> = gone.iter().chain(&*meshes).map(|(m, _)| &**m).collect();
                 sources.placed(&model.0, &before)
             };
-            Arc::new(RichMesh {
+            let mesh = RichMesh {
                 model: Some(model.clone()),
                 ..mesh
-            })
+            };
+            let size = mesh.size();
+            (Arc::new(mesh), size)
         });
-        kept.meshes.push(Arc::clone(&mesh));
+        kept.meshes.push((Arc::clone(&mesh), size));
         if kept.meshes.len() > KEPT {
             kept.meshes.remove(0);
         }
+        drop_beyond(&mut kept.meshes, self.bytes);
         mesh
+    }
+}
+
+/// Drops the meshes only `meshes` holds that were used longest ago until at most `bytes` are left.
+/// Dropping one a view still holds would free nothing.
+fn drop_beyond(meshes: &mut Vec<(Arc<RichMesh>, usize)>, mut bytes: usize) {
+    for index in (0..meshes.len()).rev() {
+        let (mesh, size) = &meshes[index];
+        if Arc::strong_count(mesh) > 1 {
+            continue;
+        }
+        if let Some(left) = bytes.checked_sub(*size) {
+            bytes = left;
+        } else {
+            bytes = 0;
+            meshes.remove(index);
+        }
     }
 }
 

@@ -2,7 +2,8 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, Instanc
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::session::AssemblySession;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
-use model_mesh::rich_mesh::{mesh_with, rich_mesh, RichMesh};
+use model_mesh::pick_index::boxed;
+use model_mesh::rich_mesh::{body_count, mesh_with, rich_mesh, RichMesh};
 use modeling_module::body::PartId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -10,15 +11,20 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{
+    BuiltModel, Create, Derive, ModelingTransaction, PersistentData,
+};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::SessionData;
+use modeling_module::topo::name::{NameTag, TopoName};
 use modeling_module::transfer::{Crossed, ModelIndex, Reader, Writer};
 use module::DataSection;
 use occara::geom::{Direction, Point};
 use occara::shape::Shape;
 use project::DataId;
+use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -69,10 +75,12 @@ fn steps(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> Persis
                 sketch_id: Uuid::from_u128(1),
                 extent: ExtrudeExtent::Blind { depth },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -82,6 +90,7 @@ fn steps(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> Persis
             name: format!("Step {step}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
@@ -271,6 +280,96 @@ fn placed_meshes_match_meshing_the_placed_shapes() {
     assert_same(&placed, &meshed);
 }
 
+/// Gearbox places two plates, a post and a hidden third plate, and the outer assembly places it
+/// twice around a plate.
+fn nested(hidden: u128) -> Arc<BuiltModel> {
+    let mut sources = sources();
+    let gearbox = data_id();
+    sources.0.push((gearbox, assembly(&sources, 0.0, hidden)));
+    let mut outer = Assembly::default();
+    for (id, source, translation, rotation_deg) in [
+        (11, gearbox, [100.0, 0.0, 0.0], [0.0, 0.0, 90.0]),
+        (12, sources.0[0].0, [0.0; 3], [0.0; 3]),
+        (13, gearbox, [-100.0, 0.0, 0.0], [0.0; 3]),
+    ] {
+        outer.apply(AssemblyTransaction::AddInstance(Instance {
+            id: Uuid::from_u128(id),
+            source,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            number: 1,
+            placement: Placement {
+                translation,
+                rotation_deg,
+            },
+            grounded: id == 11,
+            expressions: Default::default(),
+            overrides: Default::default(),
+            origin: None,
+        }));
+    }
+    Arc::clone(&outer.build(None, &sources).model)
+}
+
+#[test]
+fn a_nested_assembly_numbers_its_bodies_part_by_part_hidden_ones_included() {
+    for hidden in 1..=4 {
+        let built = nested(hidden);
+        let leaves = built.leaves();
+        assert_eq!(leaves.len(), 9);
+        assert_eq!(body_count(&built), 9, "each part has one body");
+        let mesh = rich_mesh(&built);
+        for (number, leaf) in (0..).zip(&leaves) {
+            let drawn: Vec<glam::Vec3> = mesh
+                .mesh
+                .vertices
+                .iter()
+                .zip(&mesh.bodies)
+                .filter(|(_, body)| **body == number)
+                .map(|(vertex, _)| *vertex)
+                .collect();
+            assert_eq!(
+                drawn.is_empty(),
+                !leaf.shown,
+                "part {number}, {hidden} hidden"
+            );
+            let (min, max) = leaf.occurrence().source.shape.bounding_box().unwrap();
+            let own = drawn.iter().map(|vertex| {
+                leaf.placement
+                    .inverse_transform_point(&nalgebra::Point3::from(vertex.as_dvec3().to_array()))
+            });
+            for point in own {
+                assert!(
+                    (0..3).all(|i| (min[i] - 1e-3..=max[i] + 1e-3).contains(&point[i])),
+                    "part {number} draws {point} of another"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_part_of_a_nested_assembly_has_the_path_of_the_instances_placing_it() {
+    let built = nested(HIDDEN);
+    let ids = |path: &[u128]| {
+        path.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    let paths: Vec<_> = built
+        .leaves()
+        .iter()
+        .map(|leaf| (leaf.ids(), leaf.shown))
+        .collect();
+    let inside = |outer| (1..=4).map(move |inner| (vec![outer, inner], inner != HIDDEN));
+    let expected: Vec<_> = inside(11)
+        .chain([(vec![12], true)])
+        .chain(inside(13))
+        .map(|(path, shown)| (ids(&path), shown))
+        .collect();
+    assert_eq!(paths, expected);
+}
+
 #[test]
 fn a_cone_tip_shared_by_many_triangles_has_no_single_normal() {
     let axis = Point::origin().plane_axis_with(&Direction::z());
@@ -315,6 +414,211 @@ fn moving_one_instance_keeps_the_pieces_of_the_others() {
     assert!(before.iter().zip(&edited).take(2).all(|(b, e)| b != e));
 }
 
+#[test]
+fn moving_an_instance_puts_no_triangle_in_boxes_again() {
+    let sources = sources();
+    let cache = MeshCache::default();
+    let index = |moved: f64| {
+        let start = boxed();
+        // The two plates left place the same model.
+        let built = assembly(&sources, moved, 2);
+        let mesh = cache.mesh(&SharedModel(built, true));
+        let index = mesh.pick_index();
+        let shown = index.triangle_count() + index.segment_count();
+        (boxed() - start, shown, mesh.bounds())
+    };
+
+    let (first, shown, before) = index(0.0);
+    let (moved, _, after) = index(-30.0);
+
+    assert!(0 < first && first < shown, "both plates share boxes");
+    assert_eq!(moved, 0);
+    assert_ne!(before, after);
+}
+
+#[test]
+fn a_model_whose_settled_flag_changes_keeps_its_boxes() {
+    let cache = MeshCache::default();
+    let built = Arc::clone(&assembly(&sources(), 0.0, 2).occurrences[0].source);
+    let settled = cache.mesh(&SharedModel(Arc::clone(&built), true));
+    assert!(settled.pick_index().triangle_count() > 0);
+    let start = boxed();
+    let standing_in = cache.mesh(&SharedModel(built, false));
+    assert_ne!(standing_in.model, settled.model);
+    assert!(std::ptr::eq(standing_in.pick_index(), settled.pick_index()));
+    assert_eq!(boxed(), start);
+}
+
+#[test]
+fn the_bounds_and_step_faces_of_a_mesh_put_nothing_in_boxes() {
+    let built = assembly(&sources(), 0.0, 2);
+    let read = MeshCache::default().mesh(&SharedModel(sent(&built), true));
+    let start = boxed();
+    assert!(read.bounds().is_some());
+    assert!(!read.step_faces().is_empty());
+    assert_eq!(boxed(), start);
+    let _ = read.pick_index();
+    assert!(boxed() > start);
+}
+
+/// Every triangle and segment of `mesh` lies in each box its pick index opens for it.
+fn assert_boxed(mesh: &RichMesh) {
+    let index = mesh.pick_index();
+    let inside = |(min, max): (glam::Vec3, glam::Vec3), points: &[glam::Vec3]| {
+        points
+            .iter()
+            .all(|p| p.cmpge(min).all() && p.cmple(max).all())
+    };
+    // The last box opened before an item is handed out is the one holding it.
+    let last = Cell::new((glam::Vec3::ZERO, glam::Vec3::ZERO));
+    let open = |min, max| {
+        last.set((min, max));
+        Some(0.0)
+    };
+
+    let mut triangles = Vec::new();
+    index.visit_triangles(open, |face, first| {
+        let corners: Vec<_> = mesh.mesh.indices[first..first + 3]
+            .iter()
+            .map(|i| mesh.mesh.vertices[*i as usize])
+            .collect();
+        assert!(inside(last.get(), &corners));
+        triangles.push((face, first));
+        ControlFlow::Continue(())
+    });
+    triangles.sort_unstable();
+    let all = mesh.faces.iter().enumerate().flat_map(|(face, span)| {
+        (span.start..span.start + span.count)
+            .step_by(3)
+            .map(move |first| (face, first))
+    });
+    assert_eq!(triangles, all.collect::<Vec<_>>());
+
+    let mut segments = Vec::new();
+    index.visit_segments(open, |edge, first| {
+        assert!(inside(
+            last.get(),
+            &mesh.edges[edge].polyline[first..first + 2]
+        ));
+        segments.push((edge, first));
+        ControlFlow::Continue(())
+    });
+    segments.sort_unstable();
+    let all =
+        mesh.edges.iter().enumerate().flat_map(|(edge, shape)| {
+            (0..shape.polyline.len() - 1).map(move |first| (edge, first))
+        });
+    assert_eq!(segments, all.collect::<Vec<_>>());
+}
+
+#[test]
+fn the_boxes_of_turned_instances_hold_their_triangles_and_edges() {
+    let built = assembly(&sources(), 0.0, HIDDEN);
+    assert_boxed(&rich_mesh(&built));
+    assert_boxed(&rich_mesh(&built.occurrences[0].source));
+    assert_boxed(&MeshCache::default().mesh(&SharedModel(sent(&built), true)));
+}
+
+/// The bytes of the outlines `name` and its parents hold.
+fn outlines(name: &TopoName) -> usize {
+    let own = match &name.tag {
+        NameTag::ExtrudeCap { region, .. } => size_of_val(&region.boundary[..]),
+        _ => 0,
+    };
+    own + name.parents.iter().map(outlines).sum::<usize>()
+}
+
+#[test]
+fn the_size_of_a_gear_counts_the_outline_each_cap_name_holds() {
+    let sides = 60_usize;
+    let points: Vec<(f64, f64)> = (0..sides)
+        .map(|i| {
+            let radius = if i % 2 == 0 { 10.0 } else { 9.0 };
+            let (sin, cos) = (std::f64::consts::TAU * i as f64 / sides as f64).sin_cos();
+            (radius * cos, radius * sin)
+        })
+        .collect();
+    let id = |i: usize| Uuid::from_u128(100 + i as u128);
+    let entities: Vec<SketchEntity> = (0..sides)
+        .map(|i| SketchEntity::Line {
+            start: id(i),
+            end: id((i + 1) % sides),
+        })
+        .collect();
+    let mesh = rich_mesh(&part(&points, &entities, 1.0));
+
+    let names = |own: &TopoName, others: &[TopoName]| {
+        outlines(own) + others.iter().map(outlines).sum::<usize>()
+    };
+    let held: usize = mesh
+        .faces
+        .iter()
+        .map(|f| names(&f.name, &f.adjacency) + f.edges.iter().map(outlines).sum::<usize>())
+        .chain(mesh.edges.iter().map(|e| names(&e.name, &e.adjacency)))
+        .sum();
+    let triangles = size_of_val(&mesh.mesh.vertices[..]) + size_of_val(&mesh.mesh.indices[..]);
+    assert!(held > 200 * sides * sides, "{held}");
+    assert!(mesh.size() > held + triangles, "{} {held}", mesh.size());
+}
+
+#[test]
+fn the_size_of_placed_parts_is_counted_once_per_source() {
+    let sources = sources();
+    let inner = assembly(&sources, 1.0, HIDDEN);
+    let nested = Table(vec![sources.0[0].clone(), (data_id(), inner)]);
+    for built in [
+        assembly(&sources, 0.0, HIDDEN),
+        assembly(&nested, 0.0, HIDDEN),
+    ] {
+        let mut mesh = rich_mesh(&built);
+        let size = mesh.size();
+        // Without its sources it counts every face and edge it holds.
+        let mut counted = mesh.clone();
+        for piece in &mut counted.pieces {
+            piece.mesh = None;
+        }
+        assert_eq!(size, counted.size());
+
+        // Moving one part of many must not read the names of all.
+        mesh.faces.clear();
+        mesh.edges.clear();
+        assert_eq!(size, mesh.size());
+    }
+}
+
+#[test]
+fn meshes_nothing_shows_are_kept_up_to_a_size() {
+    let sources = sources();
+    let models: Vec<SharedModel> = (0..4)
+        .map(|i| SharedModel(assembly(&sources, f64::from(i), HIDDEN), true))
+        .collect();
+    let size = rich_mesh(&models[0].0).size();
+    let cache = MeshCache::keeping(size * 3 / 2);
+    let shown = cache.mesh(&models[0]);
+    let ids: Vec<Uuid> = models[1..]
+        .iter()
+        .map(|model| cache.mesh(model).mesh.id)
+        .collect();
+    let again = |index: usize| cache.mesh(&models[index]).mesh.id;
+
+    assert!(Arc::ptr_eq(&shown, &cache.mesh(&models[0])));
+    assert_eq!(again(3), ids[2]);
+    assert_ne!(again(1), ids[0]);
+}
+
+#[test]
+fn a_mesh_larger_than_the_cache_keeps_stays_while_a_view_shows_it() {
+    let sources = sources();
+    let cache = MeshCache::keeping(0);
+    let [before, after] =
+        [0.0, 3.0].map(|moved| SharedModel(assembly(&sources, moved, HIDDEN), true));
+    let first = cache.mesh(&before);
+    let second = cache.mesh(&after);
+
+    assert!(Arc::ptr_eq(&first, &cache.mesh(&before)));
+    assert!(Arc::ptr_eq(&second, &cache.mesh(&after)));
+}
+
 /// Fails unless both meshes hold the same, bit for bit, whichever source meshes they place.
 fn assert_equal(a: &RichMesh, b: &RichMesh) {
     assert_eq!(a.mesh.vertices, b.mesh.vertices);
@@ -324,6 +628,7 @@ fn assert_equal(a: &RichMesh, b: &RichMesh) {
     assert_eq!(a.faces, b.faces);
     assert_eq!(a.edges, b.edges);
     assert_eq!(a.unnamed_edges, b.unnamed_edges);
+    assert_eq!(a.thread_lines, b.thread_lines);
     assert_eq!(a.unnamed, b.unnamed);
     let runs = |mesh: &RichMesh| {
         mesh.pieces
@@ -477,6 +782,16 @@ fn a_mesh_places_the_source_meshes_read_before() {
     let placed = |piece: usize| mesh.pieces[piece].mesh.as_ref().unwrap();
     assert!(Arc::ptr_eq(placed(0), &plate));
     assert!(Arc::ptr_eq(placed(2), &post));
+}
+
+/// `built` meshed in a worker and read back on the page.
+fn sent(built: &Arc<BuiltModel>) -> Arc<BuiltModel> {
+    mesh_with(built);
+    let mut writer = Writer::new();
+    let index = writer.model(built);
+    let (reader, index): (Reader, ModelIndex) =
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
+    Arc::clone(reader.model(index).unwrap())
 }
 
 #[test]

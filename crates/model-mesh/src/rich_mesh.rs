@@ -1,9 +1,10 @@
 use modeling_module::body::PartId;
 use modeling_module::number::Number;
 use modeling_module::occurrence::Occurrence;
+use modeling_module::operation::datum_axis::WorldLine;
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::persistent_data::{
-    BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning,
+    BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning, WallThread,
 };
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -14,10 +15,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::{Deref, Range};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::{
     mesh_cache::{SharedModel, Sources},
+    pick_index::{PickIndex, PickIndexSlot, PieceBoxes},
     snap::{SnapKind, SnapPoint},
 };
 
@@ -32,6 +34,9 @@ pub struct MeshData {
     pub id: uuid::Uuid,
 }
 
+/// The points each datum plane and axis of a model is drawn out to, by its step.
+pub type DatumReach = Vec<(uuid::Uuid, Vec<nalgebra::Point3<f64>>)>;
+
 /// A tessellated model whose triangles and polylines carry topological names.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RichMesh {
@@ -45,6 +50,8 @@ pub struct RichMesh {
     pub edges: Vec<PickableEdge>,
     /// Polylines of edges without a semantic name, drawn but never pickable.
     pub unnamed_edges: Vec<Vec<glam::Vec3>>,
+    /// Polylines of cosmetic threads, drawn but never pickable. They run along no triangle side.
+    pub thread_lines: Vec<Vec<glam::Vec3>>,
     /// Subshapes that had no semantic name and are therefore not pickable.
     /// Zero for supported feature chains.
     pub unnamed: usize,
@@ -56,6 +63,12 @@ pub struct RichMesh {
     pub notes: Vec<StepNote>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
+    /// What [`BuiltModel::datum_reach`] holds.
+    pub datum_reach: DatumReach,
+    /// The line of every datum axis step.
+    pub datum_axes: Vec<(uuid::Uuid, WorldLine)>,
+    /// Where every datum point step lies.
+    pub datum_points: Vec<(uuid::Uuid, nalgebra::Point3<f64>)>,
     /// Every part, hidden ones included, with the part number of bodies.
     pub parts: Vec<(PartId, u32)>,
     /// The model the mesh shows, `None` for a mesh built outside the scene graph.
@@ -64,6 +77,7 @@ pub struct RichMesh {
     pub preview: Option<PreviewMesh>,
     /// The runs of the mesh each placed model makes, in order, one for a part.
     pub pieces: Vec<MeshPiece>,
+    pub index: PickIndexSlot,
 }
 
 /// The run of a mesh one model makes where it is placed, the same key while it neither changes nor moves.
@@ -75,14 +89,17 @@ pub struct MeshPiece {
     /// That mesh, `None` for a Part, which is its own source.
     #[serde(skip)]
     pub mesh: Option<Arc<SourceMesh>>,
+    /// Where it places that mesh, the identity for a Part.
+    pub placement: Isometry3<f64>,
     pub vertices: Range<usize>,
     pub indices: Range<usize>,
     pub faces: Range<usize>,
     pub edges: Range<usize>,
     pub unnamed_edges: Range<usize>,
+    pub thread_lines: Range<usize>,
 }
 
-/// Their source meshes are equal when `source` is.
+/// Their source meshes are equal when `source` is. The key tells their placements apart.
 impl PartialEq for MeshPiece {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
@@ -92,6 +109,7 @@ impl PartialEq for MeshPiece {
             && self.faces == other.faces
             && self.edges == other.edges
             && self.unnamed_edges == other.unnamed_edges
+            && self.thread_lines == other.thread_lines
     }
 }
 
@@ -114,6 +132,19 @@ pub struct GhostMesh {
 }
 
 impl GhostMesh {
+    /// The mesh of material a hole cuts out, with the lines of its thread.
+    fn cut(shapes: &[Shape], thread: Option<&WallThread>) -> Self {
+        let mut mesh = Self::of(shapes);
+        if let Some(thread) = thread {
+            for shape in shapes {
+                let lines = crate::thread::cut_lines(shape, thread);
+                mesh.edges
+                    .extend(lines.iter().map(|line| line.iter().map(point).collect()));
+            }
+        }
+        mesh
+    }
+
     #[must_use]
     pub fn of(shapes: &[Shape]) -> Self {
         let mut vertices: Vec<glam::Vec3> = Vec::new();
@@ -185,7 +216,7 @@ pub struct PickableFace {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PickableEdge(Arc<EdgeData>);
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EdgeData {
     pub name: TopoName,
     pub fingerprint: Fingerprint,
@@ -344,8 +375,13 @@ pub fn triangulate(built: &BuiltModel) {
 }
 
 /// Meshes `built` and keeps the mesh with it, so a page it is sent to reads the mesh back.
-/// A model placing others keeps none, since the page moves the meshes of their models into place.
+///
+/// A model holding one already keeps it, and one placing others keeps none, since the page moves
+/// the meshes of their models into place.
 pub fn mesh_with(built: &BuiltModel) {
+    if !built.derived.is_empty() {
+        return;
+    }
     if built.occurrences.is_empty() {
         triangulate(built);
         built.derived.set(rich_mesh(built));
@@ -368,11 +404,15 @@ struct Sent {
     faces: Vec<PickableFace>,
     edges: Vec<PickableEdge>,
     unnamed_edges: Vec<Vec<glam::Vec3>>,
+    thread_lines: Vec<Vec<glam::Vec3>>,
     unnamed: usize,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
     datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
+    datum_reach: DatumReach,
+    datum_axes: Vec<(uuid::Uuid, WorldLine)>,
+    datum_points: Vec<(uuid::Uuid, nalgebra::Point3<f64>)>,
     parts: Vec<(PartId, u32)>,
     preview: Option<SentPreview>,
     pieces: Vec<MeshPiece>,
@@ -398,11 +438,15 @@ impl Derive for RichMesh {
             faces: self.faces.clone(),
             edges: self.edges.clone(),
             unnamed_edges: self.unnamed_edges.clone(),
+            thread_lines: self.thread_lines.clone(),
             unnamed: self.unnamed,
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
             notes: self.notes.clone(),
             datum_frames: self.datum_frames.clone(),
+            datum_reach: self.datum_reach.clone(),
+            datum_axes: self.datum_axes.clone(),
+            datum_points: self.datum_points.clone(),
             parts: self.parts.clone(),
             pieces: self.pieces.clone(),
             preview: self.preview.as_ref().map(|preview| SentPreview {
@@ -427,6 +471,69 @@ impl Derive for RichMesh {
         bytes.extend_from_slice(bytemuck::cast_slice(&self.normals));
         bytes
     }
+
+    /// About how many bytes the mesh takes, without the source meshes its pieces share.
+    fn size(&self) -> usize {
+        fn mesh(mesh: &MeshData) -> usize {
+            size_of_val(&mesh.vertices[..]) + size_of_val(&mesh.indices[..])
+        }
+        let named = || {
+            let faces = self.faces.iter().map(|f| face_size(f, TopoName::heap_size));
+            let edges = self.edges.iter().map(|edge| {
+                let (points, snaps) = (edge.polyline.len(), edge.snaps.len());
+                edge_size(edge, points, snaps, TopoName::heap_size)
+            });
+            faces.chain(edges).sum::<usize>()
+                + lines_size(&self.unnamed_edges)
+                + lines_size(&self.thread_lines)
+        };
+        // Walking every name of an assembly takes longer than moving one of its parts.
+        let placed = self.pieces.iter().map(|piece| {
+            let source = piece.mesh.as_ref()?;
+            Some(source.placed_size())
+        });
+        let ghosts = self.preview.iter().flat_map(|p| [&p.added, &p.removed]);
+        mesh(&self.mesh)
+            + size_of_val(&self.normals[..])
+            + size_of_val(&self.bodies[..])
+            + placed.sum::<Option<usize>>().unwrap_or_else(named)
+            + ghosts
+                .map(|g| mesh(&g.mesh) + lines_size(&g.edges))
+                .sum::<usize>()
+    }
+}
+
+/// The bytes of `lines` with a [`glam::Vec3`] for each point.
+fn lines_size<P>(lines: &[Vec<P>]) -> usize {
+    let points: usize = lines.iter().map(Vec::len).sum();
+    size_of_val(lines) + points * size_of::<glam::Vec3>()
+}
+
+/// The bytes of `names`, each holding `heap` of it besides its own struct.
+fn names_size(names: &[TopoName], heap: impl Fn(&TopoName) -> usize) -> usize {
+    size_of_val(names) + names.iter().map(heap).sum::<usize>()
+}
+
+/// The bytes of `face` with names holding `heap` of theirs.
+fn face_size(face: &PickableFace, heap: impl Fn(&TopoName) -> usize) -> usize {
+    size_of_val(face)
+        + heap(&face.name)
+        + names_size(&face.adjacency, &heap)
+        + names_size(&face.edges, &heap)
+}
+
+/// The bytes of `edge` with so many `points` and `snaps` and names holding `heap` of theirs.
+fn edge_size(
+    edge: &PickableEdge,
+    points: usize,
+    snaps: usize,
+    heap: impl Fn(&TopoName) -> usize,
+) -> usize {
+    size_of_val(edge)
+        + heap(&edge.name)
+        + names_size(&edge.adjacency, &heap)
+        + points * size_of::<glam::Vec3>()
+        + snaps * size_of::<SnapPoint>()
 }
 
 impl RichMesh {
@@ -478,16 +585,39 @@ impl RichMesh {
             faces: sent.faces,
             edges: sent.edges,
             unnamed_edges: sent.unnamed_edges,
+            thread_lines: sent.thread_lines,
             unnamed: sent.unnamed,
             errors: sent.errors,
             warnings: sent.warnings,
             notes: sent.notes,
             datum_frames: sent.datum_frames,
+            datum_reach: sent.datum_reach,
+            datum_axes: sent.datum_axes,
+            datum_points: sent.datum_points,
             parts: sent.parts,
             model: None,
             preview,
             pieces: sent.pieces,
+            index: PickIndexSlot::default(),
         })
+    }
+
+    /// Where the triangles and edges lie, made on the first call.
+    #[must_use]
+    pub fn pick_index(&self) -> &PickIndex {
+        self.index.of(self)
+    }
+
+    /// The box around every vertex, `None` for an empty mesh. It needs no [`Self::pick_index`].
+    #[must_use]
+    pub fn bounds(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+        self.index.bounds(self)
+    }
+
+    /// The first face of each step. It needs no [`Self::pick_index`].
+    #[must_use]
+    pub fn step_faces(&self) -> &[usize] {
+        self.index.step_faces(self)
     }
 }
 
@@ -498,6 +628,7 @@ struct Ends {
     faces: usize,
     edges: usize,
     unnamed_edges: usize,
+    thread_lines: usize,
 }
 
 impl RichMesh {
@@ -508,6 +639,7 @@ impl RichMesh {
             faces: self.faces.len(),
             edges: self.edges.len(),
             unnamed_edges: self.unnamed_edges.len(),
+            thread_lines: self.thread_lines.len(),
         }
     }
 
@@ -518,17 +650,20 @@ impl RichMesh {
         key: u64,
         source: uuid::Uuid,
         mesh: Option<Arc<SourceMesh>>,
+        placement: Isometry3<f64>,
     ) {
         let end = self.ends();
         self.pieces.push(MeshPiece {
             key,
             source,
             mesh,
+            placement,
             vertices: start.vertices..end.vertices,
             indices: start.indices..end.indices,
             faces: start.faces..end.faces,
             edges: start.edges..end.edges,
             unnamed_edges: start.unnamed_edges..end.unnamed_edges,
+            thread_lines: start.thread_lines..end.thread_lines,
         });
     }
 
@@ -560,8 +695,11 @@ impl RichMesh {
             .extend_from_slice(&from.edges[piece.edges.clone()]);
         self.unnamed_edges
             .extend_from_slice(&from.unnamed_edges[piece.unnamed_edges.clone()]);
+        self.thread_lines
+            .extend_from_slice(&from.thread_lines[piece.thread_lines.clone()]);
         self.unnamed += source.unnamed;
-        self.end_piece(&start, piece.key, source.id, Some(Arc::clone(source)));
+        let source_mesh = Some(Arc::clone(source));
+        self.end_piece(&start, piece.key, source.id, source_mesh, piece.placement);
     }
 }
 
@@ -611,15 +749,20 @@ pub(crate) fn placed_mesh(
         faces: Vec::with_capacity(count(|m| m.faces.len())),
         edges: Vec::with_capacity(count(|m| m.edges.len())),
         unnamed_edges: Vec::new(),
+        thread_lines: Vec::new(),
         unnamed: 0,
         errors: built.errors.clone(),
         warnings: built.warnings.clone(),
         notes: built.notes.clone(),
         datum_frames: built.datum_frames.clone(),
+        datum_reach: built.datum_reach.clone(),
+        datum_axes: built.datum_axes.clone(),
+        datum_points: built.datum_points.clone(),
         parts: parts(built),
         model: None,
         preview: None,
         pieces: Vec::new(),
+        index: PickIndexSlot::default(),
     };
     for (occurrence, first, source) in placed {
         source.place(occurrence, &mut mesh, first, &before);
@@ -630,14 +773,10 @@ pub(crate) fn placed_mesh(
 /// The body id of faces outside every solid.
 pub const LOOSE_FACE: u32 = u32::MAX;
 
-/// How many body ids a mesh of `built` counts: its bodies and those of what it places, hidden ones included.
+/// How many body ids a mesh of `built` counts, see [`BuiltModel::body_count`].
 #[must_use]
 pub fn body_count(built: &BuiltModel) -> u32 {
-    if built.occurrences.is_empty() {
-        return body_id(built.shape_bodies().len());
-    }
-    let placed = built.occurrences.iter();
-    placed.map(|placed| body_count(&placed.source)).sum()
+    body_id(built.body_count())
 }
 
 /// The index of the body of `built` holding each node, [`LOOSE_FACE`] outside every body.
@@ -684,7 +823,7 @@ pub struct SourceMesh {
     id: uuid::Uuid,
     nodes: Vec<Exact>,
     normals: Vec<glam::Vec3>,
-    /// The body of each node, numbered as [`body_count`] counts them, or [`LOOSE_FACE`].
+    /// The body of each node, numbered as [`BuiltModel::body_count`] counts, or [`LOOSE_FACE`].
     bodies: Vec<u32>,
     indices: Vec<u32>,
     /// Each face without its snap, which its anchor gives where the face is placed.
@@ -692,7 +831,12 @@ pub struct SourceMesh {
     /// Each edge without its polyline and snaps, which follow from these where the edge is placed.
     edges: Vec<(PickableEdge, Vec<Exact>, Option<Anchor>)>,
     unnamed_edges: Vec<Vec<Exact>>,
+    thread_lines: Vec<Vec<Exact>>,
     unnamed: usize,
+    /// Shared by the pick index of every mesh placing this one, made on first use.
+    boxes: OnceLock<Arc<PieceBoxes>>,
+    /// [`Self::placed_size`], counted on first use.
+    placed_size: OnceLock<usize>,
 }
 
 /// Two source meshes are equal when they are one meshing of a model.
@@ -709,6 +853,22 @@ impl SourceMesh {
     #[must_use]
     pub const fn id(&self) -> uuid::Uuid {
         self.id
+    }
+
+    /// About how many bytes the faces and edges of each placement of it take with their names.
+    fn placed_size(&self) -> usize {
+        // A placed name has the source's as its parent.
+        let heap = |name: &TopoName| size_of::<TopoName>() + name.heap_size();
+        *self.placed_size.get_or_init(|| {
+            let faces = self.faces.iter().map(|(face, _)| face_size(face, heap));
+            let edges = self.edges.iter().map(|(edge, polyline, anchor)| {
+                let snaps = anchor.map_or(0, |a| a.snaps(&point).len());
+                edge_size(edge, polyline.len(), snaps, heap)
+            });
+            faces.chain(edges).sum::<usize>()
+                + lines_size(&self.unnamed_edges)
+                + lines_size(&self.thread_lines)
+        })
     }
 
     /// The vertices in the model's own frame, as the kernel made them.
@@ -729,7 +889,7 @@ impl SourceMesh {
         &self.indices
     }
 
-    /// The body of each node, numbered as [`body_count`] counts them, or [`LOOSE_FACE`].
+    /// The body of each node, numbered as [`BuiltModel::body_count`] counts, or [`LOOSE_FACE`].
     #[must_use]
     pub fn bodies(&self) -> &[u32] {
         &self.bodies
@@ -754,7 +914,10 @@ impl SourceMesh {
             faces: Vec::new(),
             edges: Vec::new(),
             unnamed_edges: Vec::new(),
+            thread_lines: Vec::new(),
             unnamed: 0,
+            boxes: OnceLock::new(),
+            placed_size: OnceLock::new(),
         };
         let mut first = 0;
         for occurrence in &built.occurrences {
@@ -805,9 +968,12 @@ impl SourceMesh {
             (edge, polyline, anchor.map(|anchor| anchor.moved(moved)))
         });
         self.edges.extend(edges);
-        let unnamed = source.unnamed_edges.iter();
-        self.unnamed_edges
-            .extend(unnamed.map(|polyline| polyline.iter().map(moved).collect()));
+        let lines = |all: &[Vec<Exact>]| -> Vec<Vec<Exact>> {
+            let all = all.iter();
+            all.map(|line| line.iter().map(moved).collect()).collect()
+        };
+        self.unnamed_edges.extend(lines(&source.unnamed_edges));
+        self.thread_lines.extend(lines(&source.thread_lines));
         self.unnamed += source.unnamed;
     }
 
@@ -829,6 +995,7 @@ impl SourceMesh {
 
     /// Meshes `built`, which places no others, and names its faces and edges.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn of(built: &BuiltModel) -> Self {
         // A shape the kernel can't mesh draws nothing, its failure logged.
         let mapped = built.shape.mesh_mapped_with_normals(VIEW_DEFLECTION).ok();
@@ -839,7 +1006,7 @@ impl SourceMesh {
             .iter()
             .map(|i| *i as u32)
             .collect();
-        let around = built.names.neighbors(&built.shape);
+        let around = built.neighbors();
         let mut unnamed = 0;
         let mut faces = Vec::new();
         let spans = mapped.map_or_else(Vec::new, MappedMesh::face_spans);
@@ -918,6 +1085,7 @@ impl SourceMesh {
         }
         Self {
             id: uuid::Uuid::new_v4(),
+            thread_lines: crate::thread::lines(built, &nodes, &indices, &spans),
             nodes,
             normals: bytemuck::cast_slice(mapped.map_or(&[][..], MappedMesh::normals)).to_vec(),
             bodies,
@@ -926,7 +1094,23 @@ impl SourceMesh {
             edges,
             unnamed_edges,
             unnamed,
+            boxes: OnceLock::new(),
+            placed_size: OnceLock::new(),
         }
+    }
+
+    /// Where the triangles and edges lie in the model's own frame.
+    pub(crate) fn boxes(&self) -> Arc<PieceBoxes> {
+        let boxes = self.boxes.get_or_init(|| {
+            Arc::new(PieceBoxes::new(
+                self.faces().map(|face| (face.start, face.count)),
+                |index| point(&self.nodes[self.indices[index] as usize]),
+                self.edges
+                    .iter()
+                    .map(|(_, polyline, _)| polyline.iter().map(point).collect()),
+            ))
+        });
+        Arc::clone(boxes)
     }
 
     /// The mesh of `built`, which this meshes, where it stands.
@@ -943,20 +1127,25 @@ impl SourceMesh {
             faces: Vec::new(),
             edges: Vec::new(),
             unnamed_edges: Vec::new(),
+            thread_lines: Vec::new(),
             unnamed: 0,
             errors: built.errors.clone(),
             warnings: built.warnings.clone(),
             notes: built.notes.clone(),
             datum_frames: built.datum_frames.clone(),
+            datum_reach: built.datum_reach.clone(),
+            datum_axes: built.datum_axes.clone(),
+            datum_points: built.datum_points.clone(),
             parts: parts(built),
             model: None,
             preview: built.preview.as_ref().map(|preview| PreviewMesh {
                 added: GhostMesh::of(&preview.added),
-                removed: GhostMesh::of(&preview.removed),
+                removed: GhostMesh::cut(&preview.removed, preview.thread.as_ref()),
                 handle: preview.handle,
                 number_handles: preview.number_handles.clone(),
             }),
             pieces: Vec::new(),
+            index: PickIndexSlot::default(),
         };
         self.add(&mut mesh, None, 0, key(&id), None);
         mesh.normals.clone_from(&self.normals);
@@ -1057,8 +1246,14 @@ impl SourceMesh {
                 .iter()
                 .map(|polyline| polyline.iter().map(moved).collect()),
         );
+        into.thread_lines.extend(
+            self.thread_lines
+                .iter()
+                .map(|polyline| polyline.iter().map(moved).collect()),
+        );
         into.unnamed += self.unnamed;
-        into.end_piece(&start, key, self.id, mesh);
+        let placement = at.map_or_else(Isometry3::identity, |(_, placement)| *placement);
+        into.end_piece(&start, key, self.id, mesh, placement);
     }
 }
 

@@ -7,20 +7,26 @@
 //! Each baseline has its record `data/replay/<name>.json`: per data, every
 //! field of its persistent data, every item of a list field on its own, and
 //! its user data, each as a hash of its JSON with the numbers left out and
-//! the list of its `f64` numbers. A native run with `CADARA_RECORD=1`
+//! the list of its `f64` numbers, and the same for the persistent data of
+//! each data without a document (the material library, the branch list). A
+//! native run with `CADARA_RECORD=1`
 //! (`CADARA_RECORD=1 cargo nextest run -p replay-check --test replay`) writes
 //! them and then fails, so a recording run never passes. A new baseline needs
 //! its record file to exist before it compiles, `{}` will do. The copy of a baseline
 //! that `tests/upgrade.rs` upgraded is checked the same way.
 
 use assembly_module::AssemblyModule;
+use materials::MaterialsModule;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
+use render_setup::RenderSetupModule;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::io::Read;
 use wasm_bindgen_test::wasm_bindgen_test;
+
+mod solves;
 
 /// The replayed data as recorded, and the path of every number it holds by record path.
 struct Replay {
@@ -212,6 +218,28 @@ fn with_stored_solves(log: &[u8]) -> (Vec<u8>, usize) {
     (project::format::encode(out.as_bytes()), stored)
 }
 
+/// `log` as autosave writes it when its entries come in groups of up to `group`.
+fn saved_in_pieces(log: &[u8], group: usize) -> Vec<u8> {
+    let reg = modules::registry();
+    let whole = project::Project::from_bytes(log, &reg).expect("the baseline loads");
+    let body: Value = serde_json::from_slice(&project::format::decode(log).expect("a CADara file"))
+        .expect("the body is JSON");
+    let id = serde_json::from_value(body["uuid"].clone()).expect("a project id");
+    let mut project = project::Project::for_guest(id, whole.root(), project::UserId::local());
+    let mut growing = project::GrowingLog::default();
+    let mut file = Vec::new();
+    for entries in whole.log().chunks(group) {
+        for entry in entries {
+            project.write_unchecked(entry.clone());
+        }
+        growing
+            .take(&project, &reg)
+            .expect("the baseline serializes");
+        file = growing.file();
+    }
+    file
+}
+
 /// Replays a project log.
 fn replay(log: &[u8]) -> Replay {
     let reg = modules::registry();
@@ -248,8 +276,13 @@ fn replay(log: &[u8]) -> Replay {
                                 .expect("saved data serializes to JSON"),
                         ),
                     )
+                } else if let Some(setup) = view.open_data_by_id::<RenderSetupModule>(*data) {
+                    (
+                        replay.fields(&persistent, setup.persistent),
+                        replay.part(&user, Value::Null),
+                    )
                 } else {
-                    panic!("{name} is neither a part nor an assembly");
+                    panic!("{name} is neither a part, an assembly nor a render setup");
                 };
             let entry = serde_json::json!({
                 "data": data.uuid(),
@@ -261,6 +294,26 @@ fn replay(log: &[u8]) -> Replay {
                 "{name} is unique"
             );
         }
+    }
+    let mut outside: Vec<project::DataId> = view
+        .data_ids()
+        .filter(|id| view.owner_of(*id).is_none())
+        .collect();
+    outside.sort();
+    for data in outside {
+        let name = format!("outside {}", data.uuid());
+        let persistent = format!("{name}.persistent");
+        let persistent = if let Some(library) = view.open_data_by_id::<MaterialsModule>(data) {
+            replay.fields(&persistent, library.persistent)
+        } else if let Some(list) = view.open_data_by_id::<project::BranchesModule>(data) {
+            replay.fields(&persistent, list.persistent)
+        } else {
+            panic!("{name} is neither a material library nor a branch list");
+        };
+        out.insert(
+            name,
+            serde_json::json!({ "data": data.uuid(), "persistent": persistent }),
+        );
     }
     replay.record = out.into();
     replay
@@ -319,8 +372,8 @@ fn differences(at: &str, recorded: &Value, now: &Value, replay: &Replay, out: &m
     }
 }
 
-/// Checks that `archive` replays to its record, and again with every solve stored as this
-/// build writes it, which replays without the solver.
+/// Checks that `archive` replays to its record, again saved in pieces, and again with every solve
+/// stored as this build writes it, which replays without the solver.
 fn check(name: &str, archive: &[u8], recorded: &str) {
     let log = log_of(archive);
     let now = replay(&log);
@@ -342,6 +395,12 @@ fn check(name: &str, archive: &[u8], recorded: &str) {
         "{name} replays differently, {} differences:\n{}",
         out.len(),
         out.join("\n")
+    );
+
+    let pieces = replay(&saved_in_pieces(&log, 3));
+    assert!(
+        pieces.record == now.record,
+        "{name} saved in pieces replays differently"
     );
 
     let (stored, _) = with_stored_solves(&log);
@@ -397,19 +456,36 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
+    body_materials: "body-materials",
     coil: "coil",
+    datum_axes: "datum-axes",
+    draft: "draft",
+    taper: "taper",
+    datum_planes: "datum-planes",
+    delete_face: "delete-face",
+    copies_of_copies: "copies-of-copies",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    exploded_views: "exploded-views",
     four_bar: "four-bar",
+    four_bar_together: "four-bar-together",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    materials: "materials",
+    named_views: "named-views",
+    offset_face: "offset-face",
+    thicken: "thicken",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
+    settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
+    shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
@@ -422,6 +498,7 @@ baselines! {
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+    rib: "rib",
 }
 
 /// The copy of `settled-sketch` that `tests/upgrade.rs` upgraded natively, whose new changes

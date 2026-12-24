@@ -18,8 +18,8 @@
 //! triangle it belongs to.
 
 mod common;
+use common::{baseline_path, open_baseline};
 
-use common::{baseline, open_baseline};
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::rich_mesh::RichMesh;
@@ -394,13 +394,14 @@ fn assert_normals_face_out(name: &str, mesh: &RichMesh) {
 /// Checks that the pieces of `mesh` follow one another over all of its vertices, triangles
 /// and edges, each triangle within its piece's vertices and each face within one piece.
 fn assert_pieces_tile(name: &str, mesh: &RichMesh) {
-    let mut at = [0; 4];
+    let mut at = [0; 5];
     for (index, piece) in mesh.pieces.iter().enumerate() {
         let ranges = [
             &piece.vertices,
             &piece.indices,
             &piece.edges,
             &piece.unnamed_edges,
+            &piece.thread_lines,
         ];
         assert_eq!(
             ranges.map(|range| range.start),
@@ -430,7 +431,8 @@ fn assert_pieces_tile(name: &str, mesh: &RichMesh) {
             mesh.mesh.vertices.len(),
             mesh.mesh.indices.len(),
             mesh.edges.len(),
-            mesh.unnamed_edges.len()
+            mesh.unnamed_edges.len(),
+            mesh.thread_lines.len()
         ],
         "{name}: the pieces cover the whole mesh"
     );
@@ -454,6 +456,7 @@ fn assert_sent_unchanged(name: &str, mesh: &RichMesh) {
     assert_eq!(sent.faces, mesh.faces, "{name}");
     assert_eq!(sent.edges, mesh.edges, "{name}");
     assert_eq!(sent.unnamed_edges, mesh.unnamed_edges, "{name}");
+    assert_eq!(sent.thread_lines, mesh.thread_lines, "{name}");
     assert_eq!(sent.pieces, mesh.pieces, "{name}");
     assert_eq!(sent.notes, mesh.notes, "{name}");
 }
@@ -554,11 +557,12 @@ fn check(name: &str) {
     if common::recording() {
         let mut text = String::new();
         written(&rounded(now.clone()), &mut text);
-        std::fs::write(baseline(&record), text + "\n").expect("the record is writable");
+        std::fs::write(baseline_path(&record), text + "\n").expect("the record is writable");
         common::written(&record);
     }
     let recorded: Value = serde_json::from_slice(
-        &std::fs::read(baseline(&record)).expect("the record exists, CADARA_RECORD=1 writes it"),
+        &std::fs::read(baseline_path(&record))
+            .expect("the record exists, CADARA_RECORD=1 writes it"),
     )
     .expect("the record is JSON");
     let mut out = Vec::new();
@@ -583,7 +587,7 @@ macro_rules! baselines {
 
         #[test]
         fn every_baseline_mesh_is_recorded() {
-            let mut missing: Vec<String> = std::fs::read_dir(baseline(""))
+            let mut missing: Vec<String> = std::fs::read_dir(baseline_path(""))
                 .expect("the baselines are listed")
                 .map(|entry| entry.expect("the baselines are listed").path())
                 .filter(|file| file.extension().is_some_and(|e| e == "cadara"))
@@ -597,19 +601,36 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
+    body_materials: "body-materials",
     coil: "coil",
+    datum_axes: "datum-axes",
+    draft: "draft",
+    taper: "taper",
+    datum_planes: "datum-planes",
+    delete_face: "delete-face",
+    copies_of_copies: "copies-of-copies",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    exploded_views: "exploded-views",
     four_bar: "four-bar",
+    four_bar_together: "four-bar-together",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    materials: "materials",
+    named_views: "named-views",
+    offset_face: "offset-face",
+    thicken: "thicken",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
+    settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
+    shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
@@ -622,4 +643,5 @@ baselines! {
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+    rib: "rib",
 }

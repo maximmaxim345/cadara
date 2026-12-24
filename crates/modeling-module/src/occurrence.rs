@@ -1,13 +1,14 @@
 //! Placed instances: the source model in its own frame, and where it sits.
 
-use crate::model_names::ModelNames;
 use crate::persistent_data::BuiltModel;
 use crate::placement::Placement;
 use crate::snap::{frame_at, FaceNormal, SnapError, SnapGeometry};
 use crate::topo::name::TopoRef;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
-use occara::shape::{Compound, Shape};
+use occara::shape::Shape;
+use project::DataId;
+use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -17,11 +18,53 @@ use uuid::Uuid;
 pub struct Occurrence {
     /// The instance that placed it.
     pub id: Uuid,
+    /// The part or assembly `source` was built from.
+    pub data: DataId,
     pub source: Arc<BuiltModel>,
     pub placement: Isometry3<f64>,
     pub grounded: bool,
     /// Whether the shape of the model placing it holds it, false while hidden or when the kernel can't place it.
     pub shown: bool,
+    /// The instance this is a copy of, `None` for an instance itself.
+    pub copy: Option<CopyOf>,
+}
+
+/// What a pattern of placed parts copied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CopyOf {
+    pub instance: Uuid,
+    /// Which placement of the instance this is, the instance itself counting as 1.
+    pub number: u32,
+}
+
+/// A part a model places, itself or through the assemblies it places.
+#[derive(Debug, Clone)]
+pub struct Leaf<'a> {
+    /// The occurrences from the one the model places down to the one placing the part.
+    pub path: Vec<&'a Occurrence>,
+    /// From the part's frame to the model's.
+    pub placement: Isometry3<f64>,
+    /// Whether every occurrence of the path is shown.
+    pub shown: bool,
+}
+
+impl<'a> Leaf<'a> {
+    /// The occurrence placing the part in the innermost assembly.
+    ///
+    /// # Panics
+    /// Panics when the path is empty, which [`Occurrence::leaves`] never gives.
+    #[must_use]
+    pub fn occurrence(&self) -> &'a Occurrence {
+        self.path
+            .last()
+            .expect("a leaf has the occurrence placing it")
+    }
+
+    /// The ids of the instances from the model down to the part.
+    #[must_use]
+    pub fn ids(&self) -> Vec<Uuid> {
+        self.path.iter().map(|occurrence| occurrence.id).collect()
+    }
 }
 
 /// Rotations about the X, Y and Z axes through the origin, then the translation.
@@ -83,24 +126,27 @@ pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformatio
     steps
 }
 
-/// The shown occurrences as one compound with their names. Those the kernel can't place are no
-/// longer shown.
-#[must_use]
-pub fn placed_together(occurrences: &mut [Occurrence]) -> (Shape, ModelNames) {
-    let mut shape = Compound::builder();
-    let mut placed = Vec::new();
-    for occurrence in occurrences.iter_mut().filter(|o| o.shown) {
-        if let Some(moved) = occurrence.placed_shape() {
-            shape.add(&moved);
-            placed.push((occurrence.clone(), moved));
-        } else {
-            occurrence.shown = false;
-        }
-    }
-    (shape.build(), ModelNames::placed(placed))
-}
-
 impl Occurrence {
+    /// The parts it places, itself when its source is one, hidden ones included, each assembly's
+    /// in the order it places them.
+    #[must_use]
+    pub fn leaves(&self) -> Vec<Leaf<'_>> {
+        if self.source.occurrences.is_empty() {
+            return vec![Leaf {
+                path: vec![self],
+                placement: self.placement,
+                shown: self.shown,
+            }];
+        }
+        let mut leaves = self.source.leaves();
+        for leaf in &mut leaves {
+            leaf.path.insert(0, self);
+            leaf.placement = self.placement * leaf.placement;
+            leaf.shown &= self.shown;
+        }
+        leaves
+    }
+
     /// The frame at `at` on the source model, placed. `on` is the face an
     /// edge, vertex or circle snap was picked from, and `normal` the normal its planar faces read.
     ///

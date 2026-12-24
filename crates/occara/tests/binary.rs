@@ -2,7 +2,7 @@ mod common;
 
 use common::coil_turn;
 use occara::{
-    geom::{Direction, Point, Vector},
+    geom::{Direction, Point, Transformation, Vector},
     shape::{Compound, Edge, Shape, Wire},
 };
 use wasm_bindgen_test::*;
@@ -33,6 +33,64 @@ fn a_shape_read_back_keeps_the_subshapes_it_shares() {
 
     let [solid, face] = <[Shape; 2]>::try_from(read.children()).unwrap();
     assert!(solid.faces().any(|f| Shape::from_face(&f).is_same(&face)));
+}
+
+/// A cylinder, whose wall meets itself at a seam, meshed and fused to a box, then placed twice.
+fn meshed_and_placed_twice() -> Shape {
+    let axis = Point::new(0.5, 0.5, 0.5).plane_axis_with(&Direction::z());
+    let part = unit_box()
+        .fuse(&Shape::cylinder(&axis, 0.3, 2.0).unwrap())
+        .unwrap();
+    part.triangulate(0.01).unwrap();
+    let away = Transformation::translation(&Vector::new(5.0, 0.0, 1.0));
+    let moved = part.moved_op(&away).shape().unwrap();
+    Compound::builder().add(&part).add(&moved).build()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn the_triangles_read_back_as_they_were() {
+    wasm_libc::init();
+    let shape = meshed_and_placed_twice();
+    assert!(shape.triangulated(0.01));
+
+    let read = Shape::read_binary(&shape.write_binary().unwrap()).unwrap();
+
+    assert!(
+        read.triangulated(0.01),
+        "the faces come with their triangles"
+    );
+    let (mesh, before) = (
+        read.mesh_mapped(0.01).unwrap(),
+        shape.mesh_mapped(0.01).unwrap(),
+    );
+    assert_eq!(mesh.vertices(), before.vertices());
+    assert_eq!(mesh.indices(), before.indices());
+    assert_eq!(mesh.face_spans(), before.face_spans());
+    assert_eq!(mesh.edge_polylines(), before.edge_polylines());
+    assert_eq!(read.bounding_box(), shape.bounding_box());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_shape_written_without_triangles_reads_back_without() {
+    wasm_libc::init();
+    let shape = meshed_and_placed_twice();
+
+    let read = Shape::read_binary(&shape.write_binary_untriangulated().unwrap()).unwrap();
+
+    assert!(!read.triangulated(0.01));
+    assert_eq!(read.faces().count(), shape.faces().count());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn bytes_cut_short_are_an_error() {
+    wasm_libc::init();
+    let shape = meshed_and_placed_twice();
+    let bytes = shape.write_binary().unwrap();
+    let before_triangles = shape.write_binary_untriangulated().unwrap().len();
+    for length in [0, 5, before_triangles, bytes.len() / 2, bytes.len() - 1] {
+        let read = Shape::read_binary(&bytes[..length]);
+        assert!(read.is_err(), "{length} of {} bytes", bytes.len());
+    }
 }
 
 #[wasm_bindgen_test(unsupported = test)]

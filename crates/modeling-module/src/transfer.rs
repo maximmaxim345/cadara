@@ -2,6 +2,7 @@
 //!
 //! A message holds every shape of its models as the children of one kernel
 //! compound, so subshapes shared between them stay shared when read back, and
+//! a model placing others only where, so it shares theirs. It holds
 //! the rest as JSON naming each shape by its index among those children,
 //! and what a viewer derived from each model as bytes of their own.
 //!
@@ -12,15 +13,19 @@
 //! crosses as that id.
 
 use crate::body::{Body, BodyId};
-use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
+use crate::built_model::{
+    BuiltModel, Derived, HandleAnchor, Lookups, NextSide, PlacedImage, ToolPreview, WallThread,
+};
+use crate::model_names::ModelNames;
 use crate::number::Number;
-use crate::occurrence::{placed_together, Occurrence};
+use crate::occurrence::{CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::Isometry3;
 use occara::shape::{Compound, OperationError, Shape};
+use project::DataId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -165,10 +170,12 @@ impl Writer {
             .iter()
             .map(|occurrence| PlacedSource {
                 id: occurrence.id,
+                data: occurrence.data,
                 source: self.model(&occurrence.source),
                 placement: occurrence.placement,
                 grounded: occurrence.grounded,
                 shown: occurrence.shown,
+                copy: occurrence.copy,
             })
             .collect();
         let derived = model.derived.to_bytes().map(|bytes| {
@@ -198,10 +205,15 @@ impl Writer {
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
+            next_sides: model.next_sides.clone(),
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
+            datum_reach: model.datum_reach.clone(),
+            datum_axes: model.datum_axes.clone(),
+            datum_points: model.datum_points.clone(),
             images: model.images.clone(),
+            threads: model.threads.clone(),
             bodies: self.bodies(&model.bodies),
             unpreviewed_bodies: model
                 .unpreviewed_bodies
@@ -213,6 +225,7 @@ impl Writer {
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
                 handle: preview.handle,
                 number_handles: preview.number_handles.clone(),
+                thread: preview.thread,
             }),
         }
     }
@@ -309,6 +322,20 @@ impl Reader {
         bytes: &[u8],
         crossed: &mut Crossed,
     ) -> Result<T, ReadError> {
+        self.take_sharing(bytes, crossed, |_| HashMap::new())
+    }
+
+    /// Like [`Self::take`], but a model sent whole that `kept` gives one alike for is that one, also
+    /// where other models of the messages place it, so what several writers wrote shares its sources.
+    ///
+    /// # Errors
+    /// As [`Self::take`].
+    pub fn take_sharing<T: DeserializeOwned>(
+        &mut self,
+        bytes: &[u8],
+        crossed: &mut Crossed,
+        kept: impl FnOnce(&T) -> HashMap<ModelIndex, Arc<BuiltModel>>,
+    ) -> Result<T, ReadError> {
         let (length, rest) = bytes.split_first_chunk::<8>().ok_or(ReadError::Short)?;
         let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ReadError::Short)?;
         if rest.len() < length {
@@ -329,13 +356,25 @@ impl Reader {
             rest = after;
         }
         let shapes = Shape::read_binary(rest)?.children();
-        for (model, derived) in message.models.into_iter().zip(derived) {
+        let first = self.models.len();
+        let mut compared = HashMap::new();
+        let mut kept = kept(&message.content);
+        let models = (&self.models[..], &message.models[..]);
+        kept.retain(|index, kept| is_alike(models, crossed, index.0, kept, &mut compared));
+        for (index, (model, derived)) in message.models.into_iter().zip(derived).enumerate() {
             let model = match model {
                 Written::Held(id) => crossed.alive(id).ok_or(ReadError::NotHeld)?,
                 Written::Whole(model) => {
                     let id = model.id;
                     if let Some(here) = crossed.alive(id) {
                         here
+                    } else if let Some(alike) = kept.remove(&ModelIndex(first + index)) {
+                        // The mesh of a part is read again by every assembly placing it.
+                        if let Some(bytes) = derived.filter(|_| alike.occurrences.is_empty()) {
+                            alike.derived.fill(bytes);
+                        }
+                        crossed.note(id, &alike);
+                        alike
                     } else {
                         let mut model = self.build(*model, &shapes).ok_or(ReadError::Index)?;
                         if let Some(bytes) = derived {
@@ -359,20 +398,22 @@ impl Reader {
 
     fn build(&self, model: Model, shapes: &[Shape]) -> Option<BuiltModel> {
         let shape = |index: usize| shapes.get(index).cloned();
-        let mut occurrences = model
+        let occurrences = model
             .occurrences
             .into_iter()
             .map(|placed| {
                 Some(Occurrence {
                     id: placed.id,
+                    data: placed.data,
                     source: Arc::clone(self.model(placed.source)?),
                     placement: placed.placement,
                     grounded: placed.grounded,
                     shown: placed.shown,
+                    copy: placed.copy,
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        let (whole, names) = if let Some(own) = model.own {
+        let (shape_of_all, names) = if let Some(own) = model.own {
             let live = |(index, fingerprint)| {
                 Some(LiveSubshape {
                     shape: shape(index)?,
@@ -386,11 +427,7 @@ impl Reader {
             let names = NameRegistry::from_entries(names.collect::<Option<_>>()?);
             (shape(own.shape)?, names.into())
         } else {
-            let shown = |all: &[Occurrence]| all.iter().filter(|o| o.shown).count();
-            let built = shown(&occurrences);
-            let placed = placed_together(&mut occurrences);
-            // The build placed them all, so one that fails here would vanish without a word.
-            (shown(&occurrences) == built).then_some(placed)?
+            placed(&occurrences)?
         };
         let read_bodies = |bodies: Vec<WrittenBody>| {
             bodies
@@ -425,27 +462,46 @@ impl Reader {
                     .collect::<Option<_>>()?,
                 handle: preview.handle,
                 number_handles: preview.number_handles,
+                thread: preview.thread,
             }),
             None => None,
         };
         Some(BuiltModel {
-            shape: whole,
+            shape: shape_of_all,
             occurrences,
             names,
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
+            next_sides: model.next_sides,
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
             datum_frames: model.datum_frames,
+            datum_reach: model.datum_reach,
+            datum_axes: model.datum_axes,
+            datum_points: model.datum_points,
             images: model.images,
+            threads: model.threads,
             bodies,
             unpreviewed_bodies,
             origins: model.origins,
             preview,
             derived: Derived::default(),
+            lookups: Lookups::default(),
         })
     }
+}
+
+/// The shape and names of a model placing `occurrences`, as its build made them.
+fn placed(occurrences: &[Occurrence]) -> Option<(Shape, ModelNames)> {
+    let mut shape = Compound::builder();
+    let mut placed = Vec::new();
+    for occurrence in occurrences.iter().filter(|occurrence| occurrence.shown) {
+        let moved = occurrence.placed_shape()?;
+        shape.add(&moved);
+        placed.push((occurrence.clone(), moved));
+    }
+    Some((shape.build(), ModelNames::placed(placed)))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -473,14 +529,120 @@ struct Model {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    next_sides: Vec<NextSide>,
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    datum_reach: Vec<(Uuid, Vec<nalgebra::Point3<f64>>)>,
+    datum_axes: Vec<(Uuid, crate::operation::datum_axis::WorldLine)>,
+    datum_points: Vec<(Uuid, nalgebra::Point3<f64>)>,
     images: Vec<(Uuid, PlacedImage)>,
+    threads: Vec<(Uuid, WallThread)>,
     bodies: Vec<WrittenBody>,
     unpreviewed_bodies: Option<Vec<WrittenBody>>,
     origins: crate::body::Origins,
     preview: Option<Preview>,
+}
+
+/// Whether `built` holds the same as the model at `index`, also in the models it places. The first
+/// models are the ones of earlier messages, read already, the others those written in this one.
+/// `compared` holds the answers so far, by index and address.
+fn is_alike(
+    (read, written): (&[Arc<BuiltModel>], &[Written]),
+    crossed: &Crossed,
+    index: usize,
+    built: &Arc<BuiltModel>,
+    compared: &mut HashMap<(usize, *const BuiltModel), bool>,
+) -> bool {
+    let Some(at) = index.checked_sub(read.len()) else {
+        return Arc::ptr_eq(&read[index], built);
+    };
+    let pair = (index, Arc::as_ptr(built));
+    if let Some(alike) = compared.get(&pair) {
+        return *alike;
+    }
+    let alike = written.get(at).is_some_and(|model| {
+        let model = match model {
+            Written::Held(id) => return crossed.alive(*id).is_some_and(|m| Arc::ptr_eq(&m, built)),
+            Written::Whole(model) => model,
+        };
+        model.holds_as(built)
+            && model
+                .occurrences
+                .iter()
+                .zip(&built.occurrences)
+                // Sources are written before what places them.
+                .all(|(a, b)| {
+                    a.source.0 < index
+                        && is_alike((read, written), crossed, a.source.0, &b.source, compared)
+                })
+    });
+    compared.insert(pair, alike);
+    alike
+}
+
+impl Model {
+    /// Whether `built` holds the same, the models placed left out and its subshapes compared by
+    /// name and fingerprint. Never for a model with a preview.
+    fn holds_as(&self, built: &BuiltModel) -> bool {
+        let bodies = |written: &[WrittenBody], bodies: &[Body]| {
+            written.len() == bodies.len()
+                && written.iter().zip(bodies).all(|(a, b)| {
+                    a.id == b.id && a.number == b.number && a.label == b.label && a.faces == b.faces
+                })
+        };
+        self.preview.is_none()
+            && built.preview.is_none()
+            && self.errors == built.errors
+            && self.warnings == built.warnings
+            && self.notes == built.notes
+            && self.next_sides == built.next_sides
+            && bodies(&self.bodies, &built.bodies)
+            && match (&self.unpreviewed_bodies, &built.unpreviewed_bodies) {
+                (None, None) => true,
+                (Some(a), Some(b)) => bodies(a, b),
+                _ => false,
+            }
+            && self.origins == built.origins
+            && self.sketch_frames == built.sketch_frames
+            && self.sketches == built.sketches
+            && self.datum_frames == built.datum_frames
+            && self.datum_reach == built.datum_reach
+            && self.datum_axes == built.datum_axes
+            && self.datum_points == built.datum_points
+            && self.threads == built.threads
+            && self.images == built.images
+            && self.occurrences.len() == built.occurrences.len()
+            && self
+                .occurrences
+                .iter()
+                .zip(&built.occurrences)
+                .all(|(a, b)| {
+                    a.id == b.id
+                        && a.placement == b.placement
+                        && a.grounded == b.grounded
+                        && a.shown == b.shown
+                })
+            // A model placing others has the names of those, which are compared on their own.
+            && (!self.occurrences.is_empty() || self.names_as(built))
+    }
+
+    fn names_as(&self, built: &BuiltModel) -> bool {
+        let names = built.names.entries();
+        let own = self.own.as_ref().map_or(&[][..], |own| &own.names);
+        own.len() == names.len()
+            && own
+                .iter()
+                .zip(names)
+                .all(|((name, live), (own, own_live))| {
+                    name == own
+                        && live.len() == own_live.len()
+                        && live
+                            .iter()
+                            .zip(own_live)
+                            .all(|((_, fingerprint), own)| *fingerprint == own.fingerprint)
+                })
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -492,10 +654,12 @@ struct OwnShape {
 #[derive(Debug, Serialize, Deserialize)]
 struct PlacedSource {
     id: Uuid,
+    data: DataId,
     source: ModelIndex,
     placement: Isometry3<f64>,
     grounded: bool,
     shown: bool,
+    copy: Option<CopyOf>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -513,15 +677,20 @@ struct Preview {
     removed: Vec<usize>,
     handle: Option<HandleAnchor>,
     number_handles: Vec<(Number, HandleAnchor)>,
+    thread: Option<WallThread>,
 }
 
 /// Text the code names as a literal, an alias working around serde's derive, which borrows every field spelled `&str`.
 pub type Label = &'static str;
 
-/// Reads a [`Label`], keeping one copy of each for the rest of the run.
+/// Reads a [`Label`].
 pub(crate) fn label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<&'static str, D::Error> {
+    String::deserialize(deserializer).map(keep)
+}
+
+/// `label` as a [`Label`], keeping one copy of each for the rest of the run.
+pub(crate) fn keep(label: String) -> Label {
     static LABELS: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
-    let label = String::deserialize(deserializer)?;
     let mut labels = LABELS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -532,5 +701,5 @@ pub(crate) fn label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<&'stat
         leaked
     });
     drop(labels);
-    Ok(known)
+    known
 }

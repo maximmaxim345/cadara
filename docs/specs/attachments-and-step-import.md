@@ -16,7 +16,7 @@ How projects were stored and read before, with the names of that time.
 - Storage is a small file API (`storage::fs`): the file system natively, a
   `MemoryFs` mirrored record by record into `IndexedDB` in the browser.
   Thumbnails already live outside the project files, in
-  `<projects root>/.library/thumbnails/<document>.png`.
+  `<projects root>/.library/thumbnails/<project folder>/<data>.png`.
 - Export offers a copy of the `.cadara` file, Import copies a picked file
   into the projects root.
 - The walk reads other documents through `InsertSource`, implemented over a
@@ -111,8 +111,9 @@ A log is never shortened, so a blob is unused only when its project was
 deleted, or an import stored it and its log was never saved. Once per start,
 in the background (`storage::unused::sweep`):
 
-- The ids are collected from every project log, backup and recovery file in
-  the projects folder, wherever a 64 digit id stands in one. If a file or
+- The ids are collected from every project log, backup, recovery file and file
+  of entries that wait beside a log in the projects folder, wherever a 64
+  digit id stands in one. If a file or
   folder there can't be read, as a project saved by a newer version or a
   link to a drive that is not connected, nothing is removed. A link to an
   empty folder counts as such a drive.
@@ -592,8 +593,8 @@ Debug driver: `msg replacefile:<path>`, `msg replacefile:drop` and
   a Mac). Like STL and 3MF it refuses a model still building.
 - Nothing new is stored.
 - The file ends in `.step`, as on the desktop.
-- Left out: writing in a web worker and a progress indicator. Colors and
-  other STEP options are left out on the desktop too.
+- Left out: writing in a web worker and a progress indicator. STEP
+  options are left out on the desktop too.
 
 ## Out of scope
 
