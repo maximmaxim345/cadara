@@ -81,7 +81,8 @@ anyhow = "1.0"
 getrandom = { version = "0.4", features = ["wasm_js"] }
 console_error_panic_hook = "0.1"
 console_log = "1.0"
-log = "0.4"
+# Without trace, at which `tungstenite` logs the messages of a session, with half of its code.
+log = { version = "0.4", features = ["max_level_debug"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-test = "0.3"
 js-sys = "0.3"
