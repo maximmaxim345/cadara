@@ -12,10 +12,10 @@ use iced::{Alignment, Element, Length};
 
 /// Narrowest width of a tile.
 pub const TILE_WIDTH: f32 = 104.0;
-/// Height of every tile, room for the glyph, one line of label and one line of note.
-const TILE_HEIGHT: f32 = 64.0;
+/// Height of every tile, room for the glyph, one line of label and two lines of note.
+const TILE_HEIGHT: f32 = 78.0;
 /// Height of the label and note lines, which a label without a note wraps into.
-const LINES_HEIGHT: f32 = 30.0;
+const LINES_HEIGHT: f32 = 43.0;
 /// Size of the dot on a tool the selection fills.
 const DOT: f32 = 7.0;
 
@@ -27,7 +27,49 @@ fn clipped<'a, Message: 'a>(line: text::Text<'a>) -> Element<'a, Message> {
         .into()
 }
 
-/// A tile with `glyph` above `label` and a line kept for `note` under them, drawn as `look`. A label without a note wraps onto the note's line.
+/// `note` centered on up to two lines, the second one ending in an ellipsis where it doesn't fit.
+fn two_lines<'a, Message: 'a>(note: String) -> Element<'a, Message> {
+    let line = |line: Element<'a, Message>| container(line).center_x(Length::Fill);
+    iced::widget::responsive(move |room| {
+        let (first, rest) = split_line(&note, TEXT_TINY, room.width);
+        let small = |line: &str| text(line.to_owned()).size(TEXT_TINY).into();
+        column![line(small(first))]
+            .push((!rest.is_empty()).then(|| {
+                line(if crate::text_width(rest, TEXT_TINY) > room.width {
+                    crate::ellipsized(rest, TEXT_TINY, room.width)
+                } else {
+                    small(rest)
+                })
+            }))
+            .into()
+    })
+    .height(Length::Shrink)
+    .into()
+}
+
+/// `content` broken after a word for lines of `width` at `size`: whole where it fits, as evenly
+/// as it goes where two lines hold it, else with the first line full.
+fn split_line(content: &str, size: f32, width: f32) -> (&str, &str) {
+    let wide = |line: &str| crate::text_width(line, size);
+    if wide(content) <= width {
+        return (content, "");
+    }
+    let breaks: Vec<_> = content
+        .match_indices(' ')
+        .map(|(at, _)| (&content[..at], &content[at + 1..]))
+        .filter(|(first, _)| wide(first) <= width)
+        .collect();
+    let widest = |(first, rest): &(&str, &str)| wide(first).max(wide(rest));
+    breaks
+        .iter()
+        .filter(|lines| widest(lines) <= width)
+        .min_by(|a, b| widest(a).total_cmp(&widest(b)))
+        .or_else(|| breaks.last())
+        .copied()
+        .unwrap_or((content, ""))
+}
+
+/// A tile with `glyph` above `label` and two lines kept for `note` under them, drawn as `look`. A label without a note wraps onto the note's lines.
 fn tile<'a, Message: Clone + 'a>(
     glyph: Element<'a, Message>,
     label: impl text::IntoFragment<'a>,
@@ -36,11 +78,17 @@ fn tile<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
     let lines: Element<'a, Message> = match note {
-        Some(note) => column![
-            clipped(text(label).size(TEXT_CAPTION)),
-            clipped(text(note).size(TEXT_TINY).color(DIMMED_INK)),
-        ]
-        .spacing(2)
+        Some(note) => container(
+            column![
+                clipped(text(label).size(TEXT_CAPTION)),
+                container(two_lines(note)).style(|_theme| container::Style {
+                    text_color: Some(DIMMED_INK),
+                    ..container::Style::default()
+                }),
+            ]
+            .spacing(2),
+        )
+        .height(LINES_HEIGHT)
         .into(),
         None => container(
             text(label)

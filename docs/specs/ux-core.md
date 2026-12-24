@@ -839,8 +839,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
   (Undo, Redo, Export), so a desktop user finds Export where the toolbar
   has it. Every tile has one size.
-  `Invalid` tools are greyed with one clipped line of their reason under
-  them and the whole reason on a press, the armed tool's tile draws armed
+  `Invalid` tools are greyed with their reason under them, on up to two
+  lines, and the whole reason on a press, the armed tool's tile draws armed
   and a pressed one pressed (Select while no tool is armed), a tap on the
   armed one disarms the tool like its toolbar button, and
   `Complete` ones are marked with a dot. On Compact and Phone the gallery

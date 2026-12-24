@@ -330,11 +330,6 @@ fn title_box<'a>(
     back: Option<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
     let title = icara::density::line(icara::theme::TEXT_TITLE);
-    let padding = if lead.is_some() {
-        [icara::density::padding(4.0, title), 8.0]
-    } else {
-        [icara::density::padding(8.0, title), 12.0]
-    };
     let body = move |hovered: bool| {
         let name =
             iced::widget::column![iced::widget::text(label.clone()).size(icara::theme::TEXT_TITLE)]
@@ -360,13 +355,12 @@ fn title_box<'a>(
                 border: iced::Border::default().rounded(icara::theme::RADIUS_MD),
                 ..iced::widget::container::Style::default()
             })
-            .padding(padding)
+            .padding([icara::density::padding(4.0, title), 8.0])
             .width(iced::Length::Fill)
     };
     let name = iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
         .on_press(on_press)
         .interaction(iced::mouse::Interaction::Pointer);
-    let inset = if lead.is_some() { 4 } else { 0 };
     let row = iced::widget::row![]
         .push(lead)
         .push(name)
@@ -374,7 +368,7 @@ fn title_box<'a>(
         .align_y(iced::Alignment::Center);
     iced::widget::container(iced::widget::column![].push(back).push(row).spacing(2))
         .style(icara::theme::panel_translucent_style)
-        .padding(inset)
+        .padding(4)
         .width(iced::Length::Fill)
         .into()
 }
