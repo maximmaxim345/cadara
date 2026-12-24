@@ -53,6 +53,7 @@ pub fn add_document(
                 placed_as_written: true,
             }),
             part_number: None,
+            folder: None,
         }));
     Ok(id)
 }

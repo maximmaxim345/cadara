@@ -645,6 +645,45 @@ impl Log {
         state
     }
 
+    /// Gives the document `doc` an entry with `seen` just put down a number after its name
+    /// while another document shows its path.
+    fn settle_name(&self, state: &mut State, key: &Key, doc: &str) {
+        if self.entries[key].seen.is_none() {
+            return;
+        }
+        let shown = |d: &Document| match &d.name {
+            Some(name) => format!("{}/{name}", d.path.rsplit_once('/').map_or("", |(f, _)| f)),
+            None => d.path.clone(),
+        };
+        let Some(asked) = state.documents.get(doc).map(shown) else {
+            return;
+        };
+        let taken = |path: &str| {
+            state
+                .documents
+                .iter()
+                .any(|(other, d)| other != doc && shown(d) == path)
+        };
+        let mut path = asked.clone();
+        while taken(&path) {
+            path = match path
+                .rsplit_once(" (")
+                .and_then(|(name, end)| Some((name, end.strip_suffix(')')?.parse::<usize>().ok()?)))
+            {
+                Some((name, n)) => format!("{name} ({})", n + 1),
+                None => format!("{path} (2)"),
+            };
+        }
+        if path != asked {
+            let d = state.documents.get_mut(doc).expect("shown above");
+            d.path = path;
+            d.name = None;
+            state
+                .reports
+                .push(format!("{key:?}: {doc} got a number, its name was taken"));
+        }
+    }
+
     fn apply_entry(&self, state: &mut State, key: &Key, keep: impl Fn(&Op) -> bool) {
         match &self.entries[key].payload {
             Payload::Changes(ops) => {
@@ -684,11 +723,13 @@ impl Log {
                         data: Vec::new(),
                     },
                 );
+                self.settle_name(state, key, doc);
             }
             Op::RenameDocument { doc, name } => {
                 if let Some(d) = state.documents.get_mut(doc) {
                     d.name = Some(name.clone());
                 }
+                self.settle_name(state, key, doc);
             }
             Op::DeleteDocument(doc) => {
                 if let Some(d) = state.documents.remove(doc) {
@@ -873,6 +914,7 @@ impl Log {
                         data: src_doc.data.iter().map(|id| map[id].clone()).collect(),
                     },
                 );
+                self.settle_name(state, key, doc);
             }
             Op::Pin {
                 pin,

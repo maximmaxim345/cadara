@@ -26,7 +26,7 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message,
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }

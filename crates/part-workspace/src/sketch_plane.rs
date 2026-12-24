@@ -6,6 +6,8 @@ use workspace::Read;
 use crate::selection::{PickField, PLANE_PLACEHOLDER};
 use crate::sketch::SketchMessage;
 
+use modeling_module::operation::pattern::AxisRef;
+use modeling_module::operation::point::PointRef;
 use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchChange, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
@@ -14,7 +16,7 @@ use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::shared::Shared;
-use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, PointPick};
 
 /// Why the view is offering planes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,7 +145,9 @@ impl PartWorkspace {
 
     /// The built datum whose Design tree row is selected while no dialog is open.
     pub(crate) fn selected_datum(&self, cx: &ViewCx<'_>) -> Option<uuid::Uuid> {
-        let id = self.tree_selected.filter(|_| Self::draft(cx).is_none())?;
+        let id = self
+            .selected_row(cx)
+            .filter(|_| Self::draft(cx).is_none())?;
         Self::model_in_view(cx)
             .datum_frames
             .iter()
@@ -151,28 +155,87 @@ impl PartWorkspace {
             .then_some(id)
     }
 
-    /// Whether a click on the Design tree row of `step` picks it as the plane being picked.
-    pub(crate) fn picks_plane_row(&self, cx: &ViewCx<'_>, step: uuid::Uuid) -> bool {
-        (self.plane_pick.is_some()
-            || self
-                .active_field
-                .is_some_and(|f| f.mode_is_plane() || f == PickField::EndFace))
-            && Self::draft(cx).is_some_and(|d| d.item.id != step)
-            && Self::model_in_view(cx)
-                .datum_frames
-                .iter()
-                .any(|(datum, _)| *datum == step)
+    /// The built datum axis whose Design tree row is selected while no dialog is open.
+    pub(crate) fn selected_datum_axis(&self, cx: &ViewCx<'_>) -> Option<uuid::Uuid> {
+        let id = self
+            .selected_row(cx)
+            .filter(|_| Self::draft(cx).is_none())?;
+        let model = Self::model_in_view(cx);
+        let found = model.datum_axes.iter().any(|(datum, _)| *datum == id);
+        found.then_some(id)
     }
 
-    /// Picks the datum of a Design tree row as the plane being picked.
-    pub(crate) fn pick_plane_row(&mut self, cx: &mut Cx<'_>, datum: uuid::Uuid) {
+    /// Whether a click on the Design tree row of `step` picks its datum as the plane, axis or point being picked.
+    pub(crate) fn picks_datum_row(&self, cx: &ViewCx<'_>, step: uuid::Uuid) -> bool {
+        let field = self.active_field.filter(|_| self.plane_pick.is_none());
+        let axes = field.is_some_and(PickField::mode_is_axis);
+        let points = field.is_some_and(PickField::mode_is_points);
+        let planes = self.plane_pick.is_some()
+            || axes
+            || field.is_some_and(|f| f.mode_is_plane() || f == PickField::EndFace);
+        if !(planes || points) || Self::draft(cx).is_none_or(|d| d.item.id == step) {
+            return false;
+        }
+        let model = Self::model_in_view(cx);
+        (planes && model.datum_frames.iter().any(|(datum, _)| *datum == step))
+            || (axes && model.datum_axes.iter().any(|(datum, _)| *datum == step))
+            || (points && model.datum_points.iter().any(|(datum, _)| *datum == step))
+    }
+
+    /// Picks the datum of a Design tree row as the plane, axis or point being picked.
+    pub(crate) fn pick_datum_row(&mut self, cx: &mut Cx<'_>, datum: uuid::Uuid) {
         let plane = SketchPlane::Datum(datum);
         if self.plane_pick.is_some() {
             self.choose_sketch_plane(cx, plane);
+            return;
+        }
+        let field = self.active_field.unwrap_or(PickField::Plane);
+        if field.mode_is_axis() {
+            let model = Self::model_in_view(&cx.read());
+            let axis = model.datum_axes.iter().any(|(id, _)| *id == datum);
+            let reference = if axis {
+                AxisRef::DatumAxis(datum)
+            } else {
+                AxisRef::Datum(datum)
+            };
+            self.set_axis_field(cx, field, reference);
+        } else if field.mode_is_points() {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    let point = PointRef::Datum(datum);
+                    s.view.picked_points.push(PointPick::Model { point });
+                });
+            self.sync_field(cx);
         } else {
-            let field = self.active_field.unwrap_or(PickField::Plane);
             self.set_plane_field(cx, field, plane);
         }
+    }
+
+    /// Whether the plane, axis or points being picked hold the datum `step`.
+    pub(crate) fn holds_datum_row(&self, cx: &ViewCx<'_>, step: uuid::Uuid) -> bool {
+        let held = |field: PickField| {
+            let operation = &Self::draft(cx)?.item.operation;
+            if field.mode_is_axis() {
+                let axis = &crate::selection::axis_in(field, operation)?.reference;
+                return Some(
+                    matches!(axis, AxisRef::Datum(id) | AxisRef::DatumAxis(id) if *id == step),
+                );
+            }
+            match operation {
+                ModelingOperation::Datum(datum) if field.mode_is_points() => {
+                    Some(datum.kind.points().contains(&PointRef::Datum(step)))
+                }
+                _ => None,
+            }
+        };
+        let field = self.active_field.filter(|_| self.plane_pick.is_none());
+        field.and_then(held).unwrap_or_else(|| {
+            cx.viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| s.inbox.held_plane == Some(PlaneCandidate::Datum(step)))
+        })
     }
 
     /// Offers the origin planes in the view of a part with no steps while nothing else picks.
@@ -182,8 +245,15 @@ impl PartWorkspace {
             && self.plane_pick.is_none()
             && self.active_field.is_none()
             && !self.analysis.measuring()
-            && !self.analysis.section_shown();
-        if offer == self.origin_planes {
+            && !self.side_dialog_open();
+        // Esc drops the selection with the view back in its plain mode, while the part still asks for a plane.
+        let lost = offer
+            && cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| s.inbox.pick_mode == PickMode::Normal);
+        if offer == self.origin_planes && !lost {
             return;
         }
         cx.viewport
@@ -348,8 +418,10 @@ impl PartWorkspace {
             || self.active_field.is_some_and(PickField::mode_is_plane)
         {
             Self::plane_candidate_label(cx, state.view.plane_hover.as_ref()?)
-        } else if self.active_field == Some(PickField::Axis) {
+        } else if self.active_field.is_some_and(PickField::mode_is_axis) {
             Self::axis_label(cx, &state.view.axis_hover.as_ref()?.reference())
+        } else if self.active_field.is_some_and(PickField::mode_is_points) {
+            Self::point_label(cx, &state.view.point_hover.as_ref()?.pick.reference()?)
         } else {
             return None;
         };
