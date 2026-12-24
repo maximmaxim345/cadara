@@ -242,6 +242,14 @@ const fn with_held_number(
     kind
 }
 
+/// The number that lies between the copies of a pattern of `kind`.
+const fn between(kind: &InstancePatternKind) -> Number {
+    match kind {
+        InstancePatternKind::Linear { .. } => Number::Spacing,
+        InstancePatternKind::Circular { .. } => Number::Angle,
+    }
+}
+
 /// The value a number field shows for `value`, one some write of it stores.
 pub fn shown_number(object: &Object, value: &Value) -> Option<f64> {
     if let Some(value) = value.as_f64() {
@@ -299,6 +307,62 @@ impl FieldWrites for AssemblyModule {
                 ..
             }
         )
+    }
+
+    fn goes_along(target: &Value, args: &AssemblyTransaction) -> bool {
+        let AssemblyTransaction::EditPattern { id, change } = args else {
+            return false;
+        };
+        // A switch of the type drops its number and the copies left out.
+        *target == field(pattern(*id), "kind")
+            && matches!(
+                change,
+                InstancePatternChange::SetSpacing(_)
+                    | InstancePatternChange::SetAngle(_)
+                    | InstancePatternChange::SetSkipped(..)
+                    | InstancePatternChange::SetExpression(Number::Spacing | Number::Angle, _)
+            )
+    }
+
+    fn write_rest(
+        data: &Assembly,
+        target: &Value,
+        value: &Value,
+        along: &[AssemblyTransaction],
+    ) -> Vec<AssemblyTransaction> {
+        let switched = || {
+            let of_type = target.get("field")? == "kind";
+            let Object::Pattern(pattern) = find(data, target).filter(|_| of_type)? else {
+                return None;
+            };
+            Some((pattern, read::<InstancePatternKind>(value)?))
+        };
+        let Some((pattern, kind)) = switched() else {
+            return Vec::new();
+        };
+        let number = between(&kind);
+        if discriminant(&kind) == discriminant(&pattern.kind) {
+            let typed = pattern.expressions.get(number).cloned();
+            let typed =
+                typed.map(|typed| InstancePatternChange::SetExpression(number, Some(typed)));
+            let skipped = pattern.skipped.iter().cloned();
+            let skipped = skipped.map(|key| InstancePatternChange::SetSkipped(key, true));
+            let id = pattern.id;
+            let held = typed.into_iter().chain(skipped);
+            return held
+                .map(|change| AssemblyTransaction::EditPattern { id, change })
+                .collect();
+        }
+        let holds = |args: &&AssemblyTransaction| match args {
+            AssemblyTransaction::EditPattern { change, .. } => match change {
+                InstancePatternChange::SetSpacing(_) => number == Number::Spacing,
+                InstancePatternChange::SetAngle(_) => number == Number::Angle,
+                InstancePatternChange::SetExpression(typed, _) => number == *typed,
+                _ => true,
+            },
+            _ => false,
+        };
+        along.iter().filter(holds).cloned().collect()
     }
 
     fn write_field(data: &Assembly, target: &Value, value: &Value) -> Option<AssemblyTransaction> {
