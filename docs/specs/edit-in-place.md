@@ -45,10 +45,10 @@ under "Departures".
   - while the Assembly has a draft open, like `Move` and `Ground`,
   - on a placement whose source is missing, with the reason its Parts row
     shows,
-  - where the project shows read only (an old state, or a guest with
-    `View only` access in a live session): the reason that greys every
-    writing tool there. No such state exists yet, so nothing greys it
-    for this reason today.
+  - where the project shows read only (an earlier state in History,
+    `history.md`, or a guest with `View only` access in a live session):
+    the reason that greys every writing tool there. Live sessions do not
+    exist yet.
 - On the suggestion bar the greyed tile gives the same reason as its tip.
 - A placement hidden in the assembly is offered too. It shows while it
   is edited and is hidden again on Back.
@@ -69,15 +69,17 @@ under "Departures".
 - The header holds the Part's toolbar groups, and the history group is
   the Part's: Undo and Redo step the source part's history, its draft's
   while one is open (`steps.md`, Undo).
+- `History` in the title menu is greyed with "Go back to the assembly
+  first": the assembly's History and the part's open from their own tabs.
 - The left column holds the source part's Design, Parts and Parameters
   panels, the same as in its own tab.
 - The view draws the edited placement as the Part's tab draws the part,
   where the placement sits in the assembly, with this placement's
   overrides in effect: with a draft open on an early step, only up to
   that step, as in the part's own tab. The rest of the assembly draws
-  dimmed around it. Every other placement of the same part draws dimmed
-  too, with the draft's whole result under its own overrides (section
-  3.1).
+  dimmed around it, in blue gray whatever its materials are. Every other
+  placement of the same part draws dimmed too, with the draft's whole
+  result under its own overrides (section 3.1).
 - The edited placement is hidden from the assembly's own drawing while in
   place, so it never shows twice. This hide lives in the tab's session,
   never in the user's saved hidden parts, so parts hidden in the assembly
@@ -100,6 +102,8 @@ under "Departures".
 - The camera works as everywhere: orbit, pan, zoom, the view cube and
   `View ▾`. It works in the part's own coordinates, with the part where
   its placement sits, so `View ▾` Top looks down the part's Z.
+  Saving and recalling a named view works on the part's own views, as in
+  its own tab, and Back shows the Assembly's again.
 - The light follows the assembly: a part lights as it did in the
   Assembly a moment before, its placement turning the light into the
   part's axes. In the ray traced view the studio floor and the shadows

@@ -57,20 +57,20 @@ impl EntityGeom {
 
     /// This curve run on to the end of `rest`, which [`EntityGeom::gap_to`] found behind it.
     fn joined(&self, rest: &Self) -> Self {
-        match (*self, *rest) {
-            (Self::Line { a, .. }, Self::Line { b, .. }) => Self::Line { a, b },
+        match (self, rest) {
+            (Self::Line { a, .. }, Self::Line { b, .. }) => Self::Line { a: *a, b: *b },
             (
                 Self::Arc { c, r, start, .. },
                 Self::Arc {
                     start: from, sweep, ..
                 },
             ) => Self::Arc {
-                c,
-                r,
-                start,
+                c: *c,
+                r: *r,
+                start: *start,
                 sweep: (from - start).rem_euclid(TAU) + sweep,
             },
-            (own, _) => own,
+            (own, _) => own.clone(),
         }
     }
 }
@@ -80,7 +80,7 @@ impl EntityGeom {
 const CLOSED_PER_PICK: usize = 8;
 
 /// A drawn curve of the sketch.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Curve {
     id: Uuid,
     geom: EntityGeom,
@@ -100,8 +100,9 @@ struct Closed {
 }
 
 /// The gaps that trims cut into the curves of a sketch, or that look like it.
-pub(super) struct TrimGaps<'a> {
+pub(super) struct TrimGaps<'a, 's> {
     profile: &'a Profile,
+    sketch: &'s Sketch,
     curves: Vec<Curve>,
     /// The older curves each curve may run on from, by their places in the sketch.
     older: Vec<Vec<usize>>,
@@ -125,8 +126,8 @@ fn older(curves: &[Curve], at: usize) -> Vec<usize> {
         .collect()
 }
 
-impl<'a> TrimGaps<'a> {
-    pub(super) fn new(profile: &'a Profile, sketch: &Sketch) -> Self {
+impl<'a, 's> TrimGaps<'a, 's> {
+    pub(super) fn new(profile: &'a Profile, sketch: &'s Sketch) -> Self {
         let curves: Vec<Curve> = (sketch.entities.iter())
             .filter(|(id, _)| !sketch.construction.contains(id))
             .filter_map(|(id, entity)| {
@@ -141,6 +142,7 @@ impl<'a> TrimGaps<'a> {
             .collect();
         Self {
             profile,
+            sketch,
             older: (0..curves.len()).map(|at| older(&curves, at)).collect(),
             curves,
             closed: HashMap::new(),
@@ -159,8 +161,9 @@ impl<'a> TrimGaps<'a> {
         // With all closed a pick from before every trim is found, with the newest a later one.
         let counts = std::iter::once(closings.len()).chain(1..closings.len());
         for n in counts.take(CLOSED_PER_PICK) {
-            let closed = (self.closed.entry(closings[..n].to_vec()))
-                .or_insert_with(|| Closed::new(self.profile, &self.curves, &closings[..n]));
+            let closed = (self.closed.entry(closings[..n].to_vec())).or_insert_with(|| {
+                Closed::new(self.profile, self.sketch, &self.curves, &closings[..n])
+            });
             if let Some((regions, same_outline)) = closed.pick(r) {
                 return Some(PickedRegions {
                     regions: (regions.into_iter())
@@ -235,11 +238,13 @@ impl<'a> TrimGaps<'a> {
 }
 
 impl Closed {
-    fn new(profile: &Profile, curves: &[Curve], closings: &[Closing]) -> Self {
-        let mut geoms: Vec<Option<EntityGeom>> = curves.iter().map(|c| Some(c.geom)).collect();
+    fn new(profile: &Profile, sketch: &Sketch, curves: &[Curve], closings: &[Closing]) -> Self {
+        let mut geoms: Vec<Option<EntityGeom>> =
+            curves.iter().map(|c| Some(c.geom.clone())).collect();
         for &(at, to) in closings {
             let rest = geoms[at].take();
-            geoms[to] = geoms[to].zip(rest).map(|(curve, rest)| curve.joined(&rest));
+            let curve = geoms[to].take();
+            geoms[to] = curve.zip(rest).map(|(curve, rest)| curve.joined(&rest));
         }
         let geoms: Vec<(Uuid, EntityGeom)> = (curves.iter().zip(geoms))
             .filter_map(|(curve, geom)| Some((curve.id, geom?)))
@@ -248,7 +253,7 @@ impl Closed {
             point: None,
             ordinal: 0,
         };
-        let named = cut_curves(&geoms, |_| |_| nowhere);
+        let named = cut_curves(sketch, &geoms, |_| |_| nowhere);
         let mut spans = Spans::default();
         for fragment in &named {
             spans.push(curve_samples(&fragment.curve));
@@ -271,7 +276,11 @@ impl Closed {
             .filter_map(|(i, region)| Some((renamed(region, &renames)?, i)))
             .unzip();
         Self {
-            profile: Profile { fragments, regions },
+            profile: Profile {
+                fragments,
+                regions,
+                too_large: profile.too_large,
+            },
             regions: at,
         }
     }

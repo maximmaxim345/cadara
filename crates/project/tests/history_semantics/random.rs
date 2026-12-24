@@ -240,14 +240,14 @@ fn forged(rng: &mut Rng, log: &Log, n: usize) -> Vec<Entry> {
             vec![head.clone()],
         );
         let on_top = set(
-            Key::new(head.clock + 50, &format!("G{n}")),
+            Key::new(head.clock, &format!("G{n}")),
             vec![below.key.clone()],
         );
         out.extend([below, on_top]);
     }
     if head != first && rng.chance(70) {
         out.push(Entry {
-            key: Key::new(head.clock + 60, &format!("T{n}")),
+            key: Key::new(first.clock + 1, &format!("T{n}")),
             scope: None,
             seen: Some(vec![first]),
             payload: Payload::Merge {
@@ -551,6 +551,7 @@ fn count(log: &Log, counts: &mut Counts) {
 
 fn run(seed: u64, counts: &mut Counts, between: &mut Option<Checks>) {
     let _report = SeedReport(seed);
+    crate::prototype::mirror::reset();
     let mut rng = Rng::new(seed);
     let start = rng.below(10);
     let mut peers = if start < 4 {
@@ -814,6 +815,7 @@ fn random_histories_converge_in_every_delivery_order() {
 /// and loses nothing once the rest arrives.
 #[wasm_bindgen_test(unsupported = test)]
 fn every_action_between_packets_converges_and_loses_nothing() {
+    crate::prototype::mirror::check_every(16);
     run_seeds(60, true);
 }
 

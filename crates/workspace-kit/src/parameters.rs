@@ -1,6 +1,7 @@
 //! The Parameters panel and the parameter completions of number fields, shared by both workspaces.
 
 use icara::menu_item;
+use iced::keyboard::{key::Named, Key};
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units};
 use modeling_module::number::Unit;
 use uuid::Uuid;
@@ -112,7 +113,7 @@ pub fn value_parameter_text(units: Units, unit: Unit, value: f64) -> String {
         (Unit::Millimeter, _) => (units.length.suffix(), "mm"),
         (Unit::Degree, AngleUnit::Degree) => ("deg", "deg"),
         (Unit::Degree, AngleUnit::Radian) => ("rad", "deg"),
-        (Unit::Count | Unit::Percent | Unit::Turns, _) => ("", ""),
+        (Unit::Count | Unit::Percent | Unit::Turns | Unit::Factor, _) => ("", ""),
     };
     let shown = crate::ui::numbers::value_text(units, unit, value);
     let exact = shown
@@ -269,11 +270,11 @@ pub fn delete_dialog<'a, M: Clone + 'a>(
         ("Delete", Some(wrap(ParamMessage::ConfirmDelete))),
     );
     iced::widget::opaque(
-        iced::widget::container(
+        iced::widget::container(icara::dialog::modal(
             icara::footed_panel("Delete", body, footer)
                 .style(icara::theme::panel_style)
                 .width(420),
-        )
+        ))
         .center(iced::Length::Fill),
     )
 }
@@ -386,6 +387,8 @@ pub struct Panel<'a, M> {
     pub on_menu: fn(String, iced::Point) -> M,
     pub toggle: M,
     pub escape: M,
+    /// The tab shows an earlier state in History, so `+ Parameter` greys.
+    pub read_only: bool,
 }
 
 impl<'a, M: Clone + 'a> Panel<'a, M> {
@@ -403,14 +406,18 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 move |t| wrap(on_input(t)),
                 wrap(ParamMessage::Commit),
             );
-            icara::system_keyboard(
-                icara::select_on_focus(
-                    input.width(iced::Length::FillPortion(portion)),
-                    None,
-                    None,
-                    None,
-                ),
+            icara::focus::field(
+                hint,
                 value,
+                icara::system_keyboard(
+                    icara::select_on_focus(
+                        input.width(iced::Length::FillPortion(portion)),
+                        None,
+                        None,
+                        None,
+                    ),
+                    value,
+                ),
             )
         };
         let fields = icara::tab_to(
@@ -462,10 +469,11 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             .size(icara::theme::TEXT_ROW)
             .width(iced::Length::Fill);
         let expression: iced::Element<'a, M> = match on_value {
-            Some(message) => icara::tap_area(expression)
-                .on_press(message)
-                .interaction(iced::mouse::Interaction::Text)
-                .into(),
+            Some(message) => icara::touch_target(
+                icara::tap_area(expression)
+                    .on_press(message)
+                    .interaction(iced::mouse::Interaction::Text),
+            ),
             None => expression.into(),
         };
         iced::widget::row![name_cell, expression]
@@ -532,7 +540,18 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 )
                 .selected(self.selected == Some(row.name.as_str()))
                 .on_press(wrap(ParamMessage::Select(name.clone())))
+                .control(name.clone())
                 .on_double_click(wrap(ParamMessage::Edit(name.clone())))
+                .on_key({
+                    let name = name.clone();
+                    move |key| match key.as_ref() {
+                        Key::Named(Named::F2) => Some(wrap(ParamMessage::Edit(name.clone()))),
+                        Key::Named(Named::Delete | Named::Backspace) => {
+                            Some(wrap(ParamMessage::AskDelete(name.clone())))
+                        }
+                        _ => None,
+                    }
+                })
                 .on_right_press(move |at| on_menu(name.clone(), at)),
             );
             for note in &row.notes {
@@ -562,17 +581,24 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 .padding([4, 6]),
             );
             for row in &outer.rows {
-                rows = rows.push(icara::tree_row(
-                    icara::RowIcon::Icon(icara::Icon::Parameter),
-                    icara::NameCell::Editor(Self::line(row, name_column, None).into()),
-                ));
+                rows = rows.push(
+                    icara::tree_row(
+                        icara::RowIcon::Icon(icara::Icon::Parameter),
+                        icara::NameCell::Editor(Self::line(row, name_column, None).into()),
+                    )
+                    .control(row.name.clone()),
+                );
             }
         }
         icara::collapsible_panel(
             "Parameters",
             false,
             self.toggle.clone(),
-            Some(("+ Parameter", wrap(ParamMessage::Add))),
+            Some((
+                "+ Parameter",
+                (!self.read_only).then(|| wrap(ParamMessage::Add)),
+                workspace::READ_ONLY,
+            )),
             scrollable(container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,
                 ..iced::Padding::ZERO

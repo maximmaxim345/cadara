@@ -1,7 +1,30 @@
 # History of a document
 
-Status: draft for the owner's review (step 17 of the foundations plan).
-Nothing here is built yet.
+Status: built in step 18 of the foundations plan, with the proposals of
+open points 1 to 5, 7, 8 and 11 to 17 and the named views of 9 taken.
+Not built yet:
+- Measure's line naming the model on screen while another point builds
+  (section 6). The view's tag names both points meanwhile.
+- Values in the descriptions ("Depth 8 to 12 mm"): a change is named by
+  its step, as the tip of Undo names it.
+- Who made a change (section 2), until the app knows users by name.
+- Phone held sideways (open point 15): the timeline hides while a side
+  sheet shows.
+- A long press on a mark showing its tip (section 8).
+- Dragging the selection past either end of the timeline (section 4):
+  the line scrolls only to show the mark under the pointer and does not
+  scroll on while the pointer rests past the end. The wheel, `‹` and `›`
+  reach the rest.
+- A pinch on the timeline with a touchpad (sections 4 and 8): a pinch
+  zooms it with touch, and on macOS a touchpad pinch reaches only the
+  view. Ctrl or Cmd with the wheel zooms it there.
+- Present sections in the Sections panel (section 6): in History they
+  still take Edit and Delete, as temporary changes the present never
+  sees.
+- Local times on Windows and other desktops that are not unix (section
+  2): there the dates, times and the export file name show UTC for now.
+- Open points 6, 9 and 10: an inline part's tab and a moved Part show the
+  marks the project's history gives them, and materials are not built.
 
 Scope: History, a read only mode of a document tab that shows how the
 document came to be on one timeline under the model, lets the user open
@@ -36,14 +59,14 @@ committed changes, that browsing writes no entry, not even the camera, and
 that there is no Restore (decision 21, step 18). Everything else is a
 proposal: where the text below depends on one, it names the open point.
 
-## Today
+## Before History
 
-- The project keeps every change in its log, and the user can only undo
-  and redo, per tab (`steps.md`, Undo). Nothing shows the history, and
-  `projects.md` lists a version history as out of scope.
-- The project can already be replayed up to a position of its log
-  (`Project::create_view_at`, `crates/project/src/lib.rs:497`), but that
-  view still carries today's open drafts.
+- The project kept every change in its log, and the user could only undo
+  and redo, per tab (`steps.md`, Undo). Nothing showed the history.
+- A view replayed up to a position of its log still carried today's open
+  drafts. History opens a read only copy of the project at a log key
+  (`Project::read_only_at`, `crates/project/src/read_only.rs`) with no
+  draft in it.
 - Per user state (camera, sections, shown and hidden steps and parts) is
   stored as entries outside undo, and the list of edits already skips them
   (`saved-format.md` section 6).
@@ -55,13 +78,17 @@ proposal: where the text below depends on one, it names the open point.
   project`. It is there on every screen size, like the rest of the menu.
   While a sketch is open it is greyed with "Finish the sketch first"
   (open point 17).
+  While a part is edited in place (`edit-in-place.md`) it is greyed with
+  "Go back to the assembly first", since the tab is the assembly's.
 - `History` puts the tab into History. The timeline (section 2) floats at
   the bottom of the view in the suggestion bar's place, and the suggestion
   bar hides while History is open (open point 2).
 - The side panels hide as when the panel button hides them, and the title
   box with them, as it is part of them (`ux-core.md` section 5.1). The
   panel button shows them again, read only and as they were at the shown
-  point (open point 1).
+  point (open point 1). Only this tab hides them: a tab in the present
+  shows its own as before. On Compact and Phone the drawer that `History`
+  was opened from closes and stays closed after `Back to present`.
 - "Read only" shows in two places that stay visible: the timeline's top
   row and a tag at the top left of the view (section 5). While the panels
   show, the title box's small line reads "Read only" too, after the kind or
@@ -86,7 +113,8 @@ proposal: where the text below depends on one, it names the open point.
 - Closing the tab or the app while in History saves nothing of it. The
   document opens in the present the next time, with its kept draft
   (`saved-format.md` section 7). Switching to another tab is open point
-  11.
+  11. Leaving the tab, closing it, a quit and a hidden browser tab save
+  the camera from before History, where the user had moved it.
 
 ## 2. The timeline
 
@@ -137,10 +165,14 @@ proposal: where the text below depends on one, it names the open point.
   looks the same at its newest mark and at `Present`, but only `Present`
   holds Shaft, which `Branch from here` takes (`branches.md` section 4).
 - What it did names the change as the tip of Undo does (`steps.md`, Undo),
-  with the values it set where it set numbers, each with its unit:
-  "Extrude 1 · Depth 8 to 12 mm", "Renamed to Bracket", "Deleted Fillet
-  2". A grey mark starts with the name of the part or assembly it changed:
-  "Leg · Length 650 to 680 mm".
+  in the past tense where that names an action, with the values it set
+  where it set numbers, each with its unit: "Extrude 1 · Depth 8 to 12
+  mm", "Created Bracket", "Renamed to Bracket", "Deleted Fillet 2",
+  "Inserted Plate", "Ungrounded Plate". An Undo or Redo mark names what
+  it took back or brought back: "Undo Extrude 3". A grey mark starts with the name of the part or
+  assembly it changed, followed by the name the same change has on that
+  part's own timeline: "Leg · Length 650 to 680 mm", "Plate · Extrude
+  1".
 - Under the line, the dates (days, then hours as the user zooms in) and
   `Present` at the right end. A legend names the marks: a black dot with
   the document's name, and a grey dot "Used parts" in a document that has
@@ -163,11 +195,15 @@ proposal: where the text below depends on one, it names the open point.
     still counts as used: open point 4.
   - An inline part's tab and the Assembly parameters its numbers read
     (`assembly-parameters.md`): open point 6.
-  - The project's material library and named views (`materials.md`,
-    `named-views.md`, both drafts): open point 9.
+  - The project's material library (`materials.md`, a draft): open point 9.
 - Not shown:
+  - A change after which the document or the inline part did not exist: a
+    delete that was undone later, or the Undo of its creation before a
+    Redo. The Undo of the delete shows.
   - The camera, sections, shown and hidden steps, parts and instances, and
     every other per user state (`saved-format.md` section 6).
+  - Saving, updating, renaming and deleting a named view
+    (`named-views.md`), which change no model.
   - Drafts and their own undo steps: only what was accepted is in the
     log.
   - Changes of other documents the document doesn't use, and of the
@@ -196,9 +232,14 @@ proposal: where the text below depends on one, it names the open point.
   scrolls it too. Over the view, gestures navigate the camera as usual
   (`ux-core.md` section 1).
 - Stepping or dragging never waits for a build: the view keeps the model
-  it shows until the selected point's model lands, and a quick drag builds
-  only the point it stops on (`background-rebuild.md`). The view's tag
-  names the point on screen meanwhile (section 5).
+  it shows until the selected point's model lands, and a press or drag
+  builds only the point it rests on for 0.12 s or ends on
+  (`background-rebuild.md`). The view's tag
+  names the point on screen meanwhile (section 5). A point looked at before
+  shows at once, also under a drag, until the last tab of the project leaves
+  History. The points looked at longest ago build again once more than 96
+  models, or more than about 384 MB of them (128 MB on the web), are kept
+  in all projects.
 
 ## 5. What the view shows
 
@@ -210,15 +251,20 @@ proposal: where the text below depends on one, it names the open point.
 - Only committed changes: no open draft of today, the user's or anyone
   else's.
 - Which sections cut and which steps, parts and instances show when a
-  point opens: open point 7.
+  point opens: open point 7. They stay the same from point to point, so
+  what is hidden also stays out of an export of any point.
 - The point is a position in the log, not a time: a change made in
   another tab while History is open adds its mark at the right, and the
   selection stays where it was.
 - Builds work as for the present: a point that takes long names its step
   in the build notice and offers Stop (`pending-nodes.md`), and a step
-  that failed then shows its error then.
+  that failed then shows its error then. Stop ends the build of the whole
+  point, "Stop keeps the point on screen.", and leaves no step out, so
+  the present builds as if History had never been open. Selecting the
+  point again builds it again.
 - Until the selected point's model lands, the view keeps the model on
-  screen, which belongs to the point shown before. Everything that reads
+  screen, which belongs to the point shown before, or to a point passed on
+  the way whose build was under way and landed meanwhile. Everything that reads
   the view reads that model, as in the present (`pending-nodes.md`, What
   the user sees): picks, the pick list, Measure and the caps of a Section.
   Export waits for the selected point's model (section 6).
@@ -230,9 +276,14 @@ proposal: where the text below depends on one, it names the open point.
   older point with Leg at 650 mm selected, "Read only · 18 Dec, 09:12 ·
   Building 17 Dec, 10:38". In the frame the selected model shows, the tag
   reads "Read only · 17 Dec, 10:38". A selected point that fails shows
-  its own model with its step errors and its own date. On Wide and Medium
+  its own model with its step errors and its own date. Where no model of
+  it came to be, since its build was stopped or failed as a whole, the
+  model on screen stays and the tag keeps its date: "Read only
+  · 18 Dec, 09:12 · 17 Dec, 10:38 did not build". On Wide and Medium
   the tag sits right of the floating panel button, on Compact and Phone,
   where that button floats at the bottom left, at the top left itself.
+  Where the panels and a floating dialog leave no room for it beside the
+  view cube, it sits below the cube and its buttons.
   The merge review's tag takes its place while the review is open
   (`branches.md`).
 
@@ -241,8 +292,9 @@ proposal: where the text below depends on one, it names the open point.
 - Navigation: orbit, pan, zoom, the view cube and its `View ▾` menu,
   `Fit` (into the area above the timeline, which framing counts as
   covered like the suggestion bar), and `Ray traced`, which changes only
-  the view (`ray-traced-view.md`). Recalling a named view, once named
-  views exist, moves only this temporary view.
+  the view (`ray-traced-view.md`). The views the document had at the
+  point recall (`named-views.md`), which moves only this temporary view
+  with its eyes, sections and exploded view.
 - Selection of faces, edges and bodies, and the pick list, for Measure and
   Section. It is temporary and ends with History.
 - Measure (`U`), as in `section-measure.md`, on the model on screen.
@@ -268,14 +320,25 @@ proposal: where the text below depends on one, it names the open point.
   (`ux-core.md` section 5.3) with only the tools History allows (open
   point 2).
 - Interference in an Assembly: open point 8.
+- The eyes of the Exploded views panel show the parts of the Assembly apart
+  and together (`assembly.md` section 12). It opens together, and what shows
+  apart ends with History. The slider, Play and `Put together` are not
+  there, a second press on the eye puts the parts together.
 - Everything that writes the project is greyed, with the tip "Viewing
   history. Back to present to edit.": the other tools of the toolbar and
   the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to
-  own document`, the units and `Duplicate document` in the title menu,
-  the row menus' writing entries, handles, dragging parts and joints,
-  double clicks that edit, Delete and every shortcut that edits. A
-  shortcut or a two-finger tap that would edit shows the tip as a notice
+  own document`, the units and `Duplicate` in the title menu,
+  the row menus' writing entries, double clicks that edit, Delete and
+  every shortcut that edits. A shortcut, a double click, a double tap on
+  the view or a two-finger tap that would edit shows the tip as a notice
   and changes nothing.
+- Handles are hidden: a picked face offers no extrude arrow, a selected
+  part no move gizmo and no joint handles, and parts and joints take no
+  drag, since nothing there can change.
+- Enter confirms nothing in History: what it confirms in the present (a
+  dialog, a value field, a sketch tool, a delete) cannot be open there.
+  Enter on a selected row of the Design tree would edit the step, so it
+  shows the tip.
 - `Show in project` and `Show assembly` work, and leave the tab as open
   point 11 says.
 - Hiding steps, parts and instances: open point 7.
@@ -285,13 +348,17 @@ proposal: where the text below depends on one, it names the open point.
 ## 7. History writes nothing
 
 - Opening, browsing and leaving History add no entry to the project: no
-  change, no camera, no section, no eye, no open branch. The camera
+  change, no camera, no section, no eye, no open branch, and it changes
+  nothing the present builds to. The camera
   written when the tab is left later is the one from before History
   (`saved-format.md` section 6).
 - The thumbnail never renders from a historical point.
 - Autosave and the recovery file go on with live changes only: edits made
   in other tabs save as usual, and the kept draft of this tab stays kept.
 - Other tabs of the project stay in the present and editable.
+- Outside the project only the user's own hints change: dismissing the
+  joint intro in an Assembly remembers that in the projects folder's
+  library state, as it does in the present.
 
 ## 8. Screen sizes and touch
 
@@ -321,12 +388,15 @@ proposal: where the text below depends on one, it names the open point.
 
 ## 9. Debug driver
 
-New debug messages, proposed:
+Debug messages (`docs/debug-driver.md`, History):
 - `msg history` opens History on the active tab, `msg present` leaves it.
 - `msg historypoint:<n>` selects change n (1 is the creation, `present`
   the newest), `msg historyprev` and `msg historynext` step like `‹` and
   `›`.
+- `msg historydrag:<n>` passes change n like a drag along the timeline, and
+  `msg historyrest` lets go of it.
 - `msg historyzoom:<factor>` zooms the timeline around the selection.
+- `msg historytools` opens the gallery of `Tools` on Phone.
 - `dump` names the selected point (change n of N, its description and
   time, or `present`), the point whose model is on screen when that is
   another one, the log position of each and of `Present`, and lists the

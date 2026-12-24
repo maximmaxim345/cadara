@@ -98,10 +98,12 @@ fn filleted(
             sketch_id: id(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 10.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![RegionRef::new(region.key, region.probe)]),
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -118,10 +120,7 @@ fn filleted(
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius,
-            target: FilletTarget::Edges(vec![pick.clone()]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(vec![pick.clone()]))),
     );
     (pd, pick, all_names(&built))
 }

@@ -100,6 +100,7 @@ fn spots(fragment: &CurveFragment) -> [Point2D; 3] {
             start,
             end,
         } => [start, f64::midpoint(start, end), end].map(|angle| moved(center, at(radius, angle))),
+        FragmentCurve::Spline { .. } => panic!("these sketches have no splines"),
     }
 }
 
@@ -538,13 +539,13 @@ fn copies_of_a_curve_trimmed_in_the_middle_do_not_change_silently() {
     };
     before.apply_change(SketchChange::SetPattern {
         id: id(610),
-        pattern: SketchPattern {
-            sources: (100..105).map(id).collect(),
-            kind: PatternKind::Linear {
+        pattern: SketchPattern::new(
+            (100..105).map(id).collect(),
+            PatternKind::Linear {
                 first: row,
                 second: None,
             },
-        },
+        ),
     });
     let cells = [2.0, 22.0, 42.0].map(|x| Point2D::new(x, 1.0));
     let was = profile(&before);

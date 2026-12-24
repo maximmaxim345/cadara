@@ -33,6 +33,7 @@ pub fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation)
         name: "x".into(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -66,10 +67,12 @@ pub fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentD
             sketch_id: Uuid::from_u128(SKETCH_STEP),
             extent: ExtrudeExtent::Blind { depth: DEPTH },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![reference]),
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd

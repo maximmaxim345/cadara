@@ -19,7 +19,7 @@ pub struct PickedRegions<'a> {
 pub struct RegionLookup<'a, 's> {
     profile: &'a Profile,
     sketch: &'s Sketch,
-    gaps: Option<TrimGaps<'a>>,
+    gaps: Option<TrimGaps<'a, 's>>,
 }
 
 impl<'a, 's> RegionLookup<'a, 's> {
