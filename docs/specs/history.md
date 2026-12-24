@@ -1,7 +1,8 @@
 # History of a document
 
 Status: built in step 18 of the foundations plan, with the proposals of
-open points 1 to 5, 7, 8 and 11 to 17 taken. Not built yet:
+open points 1 to 5, 7, 8 and 11 to 17 and the named views of 9 taken.
+Not built yet:
 - Measure's line naming the model on screen while another point builds
   (section 6). The view's tag names both points meanwhile.
 - Values in the descriptions ("Depth 8 to 12 mm"): a change is named by
@@ -23,8 +24,7 @@ open points 1 to 5, 7, 8 and 11 to 17 taken. Not built yet:
 - Local times on Windows and other desktops that are not unix (section
   2): there the dates, times and the export file name show UTC for now.
 - Open points 6, 9 and 10: an inline part's tab and a moved Part show the
-  marks the project's history gives them, and materials and named views
-  are not built.
+  marks the project's history gives them, and materials are not built.
 
 Scope: History, a read only mode of a document tab that shows how the
 document came to be on one timeline under the model, lets the user open
@@ -197,14 +197,15 @@ proposal: where the text below depends on one, it names the open point.
     still counts as used: open point 4.
   - An inline part's tab and the Assembly parameters its numbers read
     (`assembly-parameters.md`): open point 6.
-  - The project's material library and named views (`materials.md`,
-    `named-views.md`, both drafts): open point 9.
+  - The project's material library (`materials.md`, a draft): open point 9.
 - Not shown:
   - A change after which the document or the inline part did not exist: a
     delete that was undone later, or the Undo of its creation before a
     Redo. The Undo of the delete shows.
   - The camera, sections, shown and hidden steps, parts and instances, and
     every other per user state (`saved-format.md` section 6).
+  - Saving, updating, renaming and deleting a named view
+    (`named-views.md`), which change no model.
   - Drafts and their own undo steps: only what was accepted is in the
     log.
   - Changes of other documents the document doesn't use, and of the
@@ -235,9 +236,14 @@ proposal: where the text below depends on one, it names the open point.
   scrolls it too. Over the view, gestures navigate the camera as usual
   (`ux-core.md` section 1).
 - Stepping or dragging never waits for a build: the view keeps the model
-  it shows until the selected point's model lands, and a quick drag builds
-  only the point it stops on (`background-rebuild.md`). The view's tag
-  names the point on screen meanwhile (section 5).
+  it shows until the selected point's model lands, and a press or drag
+  builds only the point it rests on for 0.12 s or ends on
+  (`background-rebuild.md`). The view's tag
+  names the point on screen meanwhile (section 5). A point looked at before
+  shows at once, also under a drag, until the last tab of the project leaves
+  History. The points looked at longest ago build again once more than 96
+  models, or more than about 384 MB of them (128 MB on the web), are kept
+  in all projects.
 
 ## 5. What the view shows
 
@@ -290,8 +296,9 @@ proposal: where the text below depends on one, it names the open point.
 - Navigation: orbit, pan, zoom, the view cube and its `View ▾` menu,
   `Fit` (into the area above the timeline, which framing counts as
   covered like the suggestion bar), and `Ray traced`, which changes only
-  the view (`ray-traced-view.md`). Recalling a named view, once named
-  views exist, moves only this temporary view.
+  the view (`ray-traced-view.md`). The views the document had at the
+  point recall (`named-views.md`), which moves only this temporary view
+  with its eyes, sections and exploded view.
 - Selection of faces, edges and bodies, and the pick list, for Measure and
   Section. It is temporary and ends with History.
 - Measure (`U`), as in `section-measure.md`, on the model on screen.
@@ -317,10 +324,14 @@ proposal: where the text below depends on one, it names the open point.
   (`ux-core.md` section 5.3) with only the tools History allows (open
   point 2).
 - Interference in an Assembly: open point 8.
+- The eyes of the Exploded views panel show the parts of the Assembly apart
+  and together (`assembly.md` section 12). It opens together, and what shows
+  apart ends with History. The slider, Play and `Put together` are not
+  there, a second press on the eye puts the parts together.
 - Everything that writes the project is greyed, with the tip "Viewing
   history. Back to present to edit.": the other tools of the toolbar and
   the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to
-  own document`, the units and `Duplicate document` in the title menu,
+  own document`, the units and `Duplicate` in the title menu,
   the row menus' writing entries, double clicks that edit, Delete and
   every shortcut that edits. A shortcut, a double click, a double tap on
   the view or a two-finger tap that would edit shows the tip as a notice
@@ -386,6 +397,8 @@ Debug messages (`docs/debug-driver.md`, History):
 - `msg historypoint:<n>` selects change n (1 is the creation, `present`
   the newest), `msg historyprev` and `msg historynext` step like `‹` and
   `›`.
+- `msg historydrag:<n>` passes change n like a drag along the timeline, and
+  `msg historyrest` lets go of it.
 - `msg historyzoom:<factor>` zooms the timeline around the selection.
 - `msg historytools` opens the gallery of `Tools` on Phone.
 - `dump` names the selected point (change n of N, its description and
