@@ -169,6 +169,7 @@
 #![warn(clippy::nursery)]
 #![warn(clippy::pedantic)]
 
+mod admission;
 mod attachment;
 mod beside;
 mod bounds;
@@ -185,6 +186,7 @@ pub mod format;
 mod graph;
 mod history;
 mod hooks;
+mod lookup;
 mod merge;
 mod migration;
 mod module_data;
@@ -219,6 +221,9 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 // Public reexports
+pub use admission::{
+    Admission, AdmitError, Denial, Grant, Judged, Participant, ParticipantId, SessionKey, Verdict,
+};
 pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
 pub use beside::ReadBesideError;
 pub use bounds::MAX_TEXT;
@@ -473,6 +478,8 @@ pub struct Project {
     /// Where each of the first [`Project::indexed`] entries lies in the log, for receiving.
     positions: HashMap<LogKey, usize>,
     indexed: usize,
+    /// What those entries hold, and the ones put aside.
+    lookup: lookup::Lookup,
     /// The entries of the log no other entry names.
     heads: BTreeSet<LogKey>,
     /// Entries received whose history has not arrived and the refused keys, kept beside the file
@@ -518,6 +525,7 @@ impl Default for Project {
             log: Vec::default(),
             positions: HashMap::new(),
             indexed: 0,
+            lookup: lookup::Lookup::default(),
             heads: BTreeSet::new(),
             received: receive::Received::default(),
             load_reports: Vec::new(),
@@ -797,6 +805,7 @@ impl Project {
             log: self.log.clone(),
             positions: HashMap::new(),
             indexed: 0,
+            lookup: lookup::Lookup::default(),
             heads: self.heads.clone(),
             received: receive::Received {
                 deferred: false,
@@ -838,6 +847,7 @@ impl Project {
             received: receive::Received::default(),
             private: private::Private {
                 access: Access::Edit,
+                key: None,
                 ..self.private.clone()
             },
             ..self.fork_replica(self.user)
@@ -1103,6 +1113,14 @@ impl Project {
         if let Some(refusal) = refusal.filter(|_| cb.writes_log() && !user_state) {
             return Err(refusal.into());
         }
+        self.index_log();
+        let shared = |change: &PendingChange| match change {
+            PendingChange::Change(change) => self.writes_shared([change], reg),
+            _ => false,
+        };
+        if matches!(self.private.access, Access::OwnBranch(_)) && cb.changes.iter().any(shared) {
+            return Err(WriteRefusal::SharedByBranches.into());
+        }
         let private = refusal.is_some() || (user_state && self.keeps_private());
         let session = (!private).then(|| self.ensure_session());
 
@@ -1363,7 +1381,9 @@ impl Project {
         if let Some(s) = self.session {
             return s;
         }
-        let new_session = SessionId::new();
+        let key = self.private.key;
+        let new_session =
+            key.map_or_else(SessionId::new, |key| key.session(self.uuid, self.branch));
         let (root, name) = if self.version_1_writer {
             (None, None)
         } else {
@@ -1491,13 +1511,18 @@ impl Project {
     }
 
     /// A guest's local copy of the host's project: before it writes anything it takes the host's
-    /// project id and the root of the host's fixed ids.
+    /// project id and the root of the host's fixed ids. It may only view until the host gives it
+    /// more ([`Project::set_grant`]).
     #[must_use]
     pub fn for_guest(project: uuid::Uuid, root: uuid::Uuid, user: UserId) -> Self {
         Self {
             uuid: project,
             given_root: Some(root),
             user,
+            private: private::Private {
+                access: Access::View,
+                ..private::Private::default()
+            },
             ..Self::default()
         }
     }

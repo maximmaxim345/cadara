@@ -6,6 +6,7 @@ use crate::fixed::{fixed_id, known_purpose};
 use crate::graph::Index;
 use crate::history::LogKey;
 use crate::hooks::TakenHistory;
+use crate::lookup::Lookup;
 use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
 use crate::saved::entry_modules;
 use crate::user::SessionId;
@@ -60,6 +61,8 @@ pub struct Received {
     pub refused: BTreeMap<LogKey, blake3::Hash>,
     /// The refused keys in the order they were reported, each once.
     pub reports: Vec<LogKey>,
+    /// The keys among `reports`.
+    pub reported: HashSet<LogKey>,
 }
 
 /// Where received entries come from.
@@ -435,6 +438,10 @@ impl Project {
                     self.refuse(key, content_hash(entry));
                 }
                 None => {
+                    let (positions, aside) = (&self.positions, &self.received.aside);
+                    self.lookup.note_aside(entry, |key| {
+                        positions.contains_key(key) || aside.contains_key(key)
+                    });
                     let aside = Aside::new(entry.clone(), reg);
                     self.received.aside.insert(key, aside);
                     self.received.mark += 1;
@@ -477,15 +484,35 @@ impl Project {
                 *exposed += 1;
             }
         }
+        if refused > 0 {
+            self.forget_lookup();
+            self.index_log();
+        }
         refused
     }
 
-    /// Brings [`Project::positions`] up to the end of the log.
+    /// Brings [`Project::positions`] and [`Project::lookup`] up to the end of the log.
     pub(crate) fn index_log(&mut self) {
+        let aside = &self.received.aside;
+        if self.indexed == 0 {
+            for waiting in aside.values() {
+                self.lookup.note_aside(&waiting.entry, |_| true);
+            }
+        }
         for (at, entry) in self.log.iter().enumerate().skip(self.indexed) {
             self.positions.insert(entry.key(), at);
+            let positions = &self.positions;
+            self.lookup.note(entry, |key| {
+                positions.contains_key(key) || aside.contains_key(key)
+            });
         }
         self.indexed = self.log.len();
+    }
+
+    /// Has [`Project::index_log`] note everything anew, once entries it noted are gone.
+    pub(crate) fn forget_lookup(&mut self) {
+        self.lookup = Lookup::default();
+        self.indexed = 0;
     }
 
     /// Drops the waiting entries with the highest keys and the oldest refused keys above their
@@ -500,6 +527,7 @@ impl Project {
         let over = received.reports.len().saturating_sub(MAX_REFUSED);
         for key in received.reports.drain(..over) {
             received.refused.remove(&key);
+            received.reported.remove(&key);
         }
     }
 
@@ -536,7 +564,7 @@ impl Project {
     }
 
     fn report(&mut self, key: LogKey) {
-        if !self.received.reports.contains(&key) {
+        if self.received.reported.insert(key) {
             self.received.reports.push(key);
         }
     }

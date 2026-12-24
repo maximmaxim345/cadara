@@ -215,7 +215,7 @@ impl crate::Project {
         taken: Vec<crate::LogKey>,
         reg: &crate::ModuleRegistry,
     ) -> Result<(), CreateBranchError> {
-        if let Some(refusal) = self.write_refusal() {
+        if let Some(refusal) = self.write_refusal_on(branch) {
             return Err(refusal.into());
         }
         let name = name.trim();

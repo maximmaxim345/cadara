@@ -137,12 +137,7 @@ impl<'a> Rules<'a> {
             index: Index::new(log),
             starts,
             merges_into,
-            wide_modules: reg
-                .0
-                .iter()
-                .filter(|(_, entry)| entry.hooks.project_wide)
-                .map(|(id, _)| *id)
-                .collect(),
+            wide_modules: reg.project_wide().collect(),
             root: crate::graph::recorded_root(log),
             reach: OnceCell::new(),
             memo: RefCell::default(),

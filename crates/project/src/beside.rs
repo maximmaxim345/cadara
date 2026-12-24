@@ -3,6 +3,7 @@
 //! (`docs/specs/saved-format.md` section 14.16). Neither is part of the project: a file that is
 //! gone or no longer reads is dropped, and the project opens without it.
 
+use crate::admission::SessionKey;
 use crate::format;
 use crate::history::LogKey;
 use crate::module_data::{ModuleVersions, VersionError};
@@ -53,6 +54,9 @@ struct Viewer {
     uuid: uuid::Uuid,
     user: UserId,
     access: Access,
+    /// What the host gave a guest to make session ids from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<SessionKey>,
     /// Under the name the log of a project has, so the args upgrade the same way.
     log: Vec<Kept>,
 }
@@ -157,15 +161,16 @@ impl Project {
         Ok(())
     }
 
-    /// What this project may write and the user state it keeps beside its log, `None` when it may
-    /// write and keeps none.
+    /// What this project may write, the key a host gave it and the user state it keeps beside its
+    /// log, `None` for a project of this install that keeps none.
     ///
     /// # Errors
     /// Returns [`ToBytesError`] when user state of an unregistered module is kept or fails to
     /// serialize.
     pub fn viewer_to_bytes(&self, reg: &ModuleRegistry) -> Result<Option<Vec<u8>>, ToBytesError> {
         let private = &self.private;
-        if private.access == Access::Edit && private.changes.is_empty() {
+        let own = private.access == Access::Edit && private.key.is_none();
+        if own && private.changes.is_empty() {
             return Ok(None);
         }
         let log: Vec<Kept> = private
@@ -185,6 +190,7 @@ impl Project {
             uuid: self.uuid,
             user: self.user,
             access: private.access,
+            key: private.key,
             log,
         })
         .map(Some)
@@ -217,6 +223,7 @@ impl Project {
             }
         }
         self.set_access(viewer.access);
+        self.private.key = viewer.key;
         if viewer.user == self.user {
             self.private.changes = kept;
         } else if self.private.held {
@@ -241,11 +248,11 @@ fn versions(
         .collect()
 }
 
-fn encode(body: &impl Serialize) -> Result<Vec<u8>, ToBytesError> {
+pub fn encode(body: &impl Serialize) -> Result<Vec<u8>, ToBytesError> {
     Ok(format::encode(&serde_json::to_vec(body)?))
 }
 
-fn read<T: serde::de::DeserializeOwned>(
+pub fn read<T: serde::de::DeserializeOwned>(
     bytes: &[u8],
     reg: &ModuleRegistry,
 ) -> Result<T, ReadBesideError> {

@@ -230,7 +230,7 @@ impl Checkpoint {
     fn roll_back(&self, project: &mut Project) {
         project.log.truncate(self.len);
         project.positions.retain(|_, at| *at < self.len);
-        project.indexed = project.indexed.min(self.len);
+        project.forget_lookup();
         project.heads.clone_from(&self.heads);
         project.lamport_clock = self.clock;
         project.received = self.received.clone();
@@ -322,6 +322,9 @@ impl Project {
         };
         self.received.mark += 1;
         self.received.unreadable.extend(&caught_up.unreadable);
+        if !caught_up.refused.is_empty() {
+            self.forget_lookup();
+        }
         for key in caught_up.refused {
             if let Some(aside) = self.received.aside.remove(&key) {
                 self.refuse(key, content_hash(&aside.entry));

@@ -40,4 +40,14 @@ fn test_send_sync() {
 
     assert_send_sync::<AttachmentId>();
     assert_send_sync::<Attachment>();
+
+    assert_send_sync::<Admission>();
+    assert_send_sync::<Participant>();
+    assert_send_sync::<ParticipantId>();
+    assert_send_sync::<SessionKey>();
+    assert_send_sync::<Grant>();
+    assert_send_sync::<Denial>();
+    assert_send_sync::<Verdict>();
+    assert_send_sync::<AdmitError>();
+    assert_send_sync::<Judged>();
 }
