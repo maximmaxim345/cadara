@@ -544,7 +544,7 @@ impl App {
         let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
             let button = |glyph, enabled: bool, message| {
                 shield(icara::floating_button(
-                    icara::icon(glyph, 20.0, icara::theme::INK),
+                    icara::inline_icon(glyph, 20.0),
                     false,
                     enabled.then_some(message),
                 ))
