@@ -740,6 +740,43 @@ async fn kept_in_storage(path: &Path) -> Vec<String> {
 }
 
 #[wasm_bindgen_test]
+async fn a_draft_accepted_after_a_reload_leaves_the_recovery_file() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let path = PathBuf::from(format!("/Personal/Accepted {}", Uuid::new_v4()));
+    let reg = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let planned = view.create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap());
+    let kept = KeptDraft {
+        data: planned.primary,
+        document: project::DocumentId::from(planned),
+        module: ModuleId::from_module::<ModelingModule>(),
+        draft: serde_json::json!({ "value": "draft" }),
+    };
+    project.apply_changes(cb, &reg).unwrap();
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    DraftTab::open(&path).keep(&[kept]);
+    stored().await;
+
+    let mut reloaded = DraftTab::open(&path);
+    let kept = recovery::read(&path, &reg).unwrap();
+    assert_eq!(kept.len(), 1);
+    reloaded.autosave.note_kept(kept);
+    // Accept makes the draft a change, so one save writes the log and then the drafts.
+    let mut cb = ChangeBuilder::from(&*reloaded.view);
+    let name = "/Accepted".try_into().unwrap();
+    let _ = (reloaded.view).create_document::<ModelingModule>(&mut cb, name);
+    reloaded.project.apply_changes(cb, &reg).unwrap();
+    reloaded.view = Arc::new(reloaded.project.create_view(&reg).unwrap());
+    reloaded.keep(&[]);
+    stored().await;
+    assert!(kept_in_storage(&path).await.is_empty());
+}
+
+#[wasm_bindgen_test]
 async fn two_tabs_keep_both_their_open_drafts() {
     wasm_libc::init();
     fs::store().load().await;
