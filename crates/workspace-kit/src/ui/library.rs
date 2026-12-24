@@ -454,6 +454,18 @@ pub fn forget_documents(
     save_state(root, &state)
 }
 
+/// Forgets that new lessons go into the project at `path`.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn forget_lessons_project(root: &Path, path: &Path) -> Result<(), SaveStateError> {
+    let key = relative(root, path);
+    change_lessons(root, |lessons| {
+        lessons.project.take_if(|project| *project == key);
+    })
+    .map(|_| ())
+}
+
 /// Drops the project at `path` from the recents.
 ///
 /// # Errors
@@ -482,9 +494,11 @@ pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStat
             entry.path.clone_from(&to);
         }
     }
-    for lesson in &mut state.lessons.open {
-        if lesson.path == from {
-            lesson.path.clone_from(&to);
+    let lessons = &mut state.lessons;
+    let paths = lessons.open.iter_mut().map(|lesson| &mut lesson.path);
+    for path in paths.chain(&mut lessons.project) {
+        if *path == from {
+            path.clone_from(&to);
         }
     }
     save_state(root, &state)
@@ -659,11 +673,9 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
         .recent_documents
         .iter_mut()
         .for_each(|r| moved(&mut r.path));
-    state
-        .lessons
-        .open
-        .iter_mut()
-        .for_each(|lesson| moved(&mut lesson.path));
+    let lessons = &mut state.lessons;
+    let paths = lessons.open.iter_mut().map(|lesson| &mut lesson.path);
+    paths.chain(&mut lessons.project).for_each(moved);
     save_state(root, &state)?;
     Ok(())
 }
@@ -685,6 +697,7 @@ pub fn delete_collection(root: &Path, name: &str) -> Result<(), DeleteCollection
     state.recent.retain(|r| !inside(&r.path));
     state.recent_documents.retain(|r| !inside(&r.path));
     state.lessons.open.retain(|lesson| !inside(&lesson.path));
+    state.lessons.project.take_if(|path| inside(path));
     save_state(root, &state)?;
     Ok(())
 }

@@ -154,6 +154,8 @@ pub enum Icon {
     /// A stack of cards, for a collection of projects.
     Collection,
     Book,
+    /// A tag on a ring, for the first guided lesson.
+    KeyTag,
     ChevronDown,
     ChevronUp,
     ChevronRight,
@@ -267,6 +269,7 @@ impl Icon {
             Self::Person => outlines::PERSON,
             Self::Collection => outlines::COLLECTION,
             Self::Book => outlines::BOOK,
+            Self::KeyTag => outlines::KEY_TAG,
             Self::ChevronDown | Self::ChevronUp => outlines::CHEVRON_DOWN,
             Self::ChevronRight => outlines::CHEVRON_RIGHT,
             Self::Panels => outlines::PANELS,

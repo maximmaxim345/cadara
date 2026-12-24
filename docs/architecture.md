@@ -1309,8 +1309,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   labels. `Page::history` gives the timeline the suggestion bar's place in
   the layout, so framing counts it as covered.
 - **Lessons.** `lessons.rs` holds the guided lessons, their steps and the
-  one of the tab on screen, `lessons/card.rs` draws its card and
-  `lessons/text.rs` reads its texts. `App::sync_lesson` runs in every
+  one of the tab on screen, `lessons/card.rs` draws its card,
+  `lessons/list.rs` the Learning Center on the Projects page, and
+  `lessons/text.rs` reads the texts. `App::sync_lesson` runs in every
   refresh while the offer or a lesson shows. It asks the workspace for
   `workspace::Facts` (`Workspace::facts`, for a Part in
   `crates/part-workspace/src/facts.rs`, empty by default) and compares each

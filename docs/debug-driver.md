@@ -1024,7 +1024,8 @@ A debug session starts without the offer of the first lesson, so an empty
 part shows no card. `msg lesson:offer` turns the offer on as a first launch
 does, `msg lesson:start` presses its `Show me` (it starts the lesson in the
 part on screen also without the offer) and `msg lesson:decline` its `No
-thanks`. `msg lesson:skip`, `msg lesson:hide` and `msg lesson:done` press
+thanks`. `msg lesson:open` presses the lesson's card in the Learning
+Center. `msg lesson:skip`, `msg lesson:hide` and `msg lesson:done` press
 `Skip`, the cross and `Done` of the card, `msg lesson:show` sends `Show
 lesson` of the title menu, and `msg lesson:unfold` and `msg lesson:fold`
 open and fold the card on a phone. `dump` logs `debug dump lesson:` with

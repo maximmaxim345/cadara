@@ -685,6 +685,13 @@ impl App {
             );
             return;
         }
+        if let Some(path) = self.create_project(collection, name) {
+            self.open_project_file(&path);
+        }
+    }
+
+    /// Writes an empty project into the collection, with a suffix when `name` is taken.
+    pub(crate) fn create_project(&mut self, collection: &str, name: &str) -> Option<PathBuf> {
         let root = storage::layout::projects_root();
         let dir = storage::layout::collection_dir(&root, collection);
         let path = storage::layout::free_project_path(&dir, name);
@@ -693,9 +700,9 @@ impl App {
         if let Err(e) = written {
             log::error!("saving new project failed: {e}");
             self.report_file_error(format!("Creating the project failed. {e}"));
-            return;
+            return None;
         }
-        self.open_project_file(&path);
+        Some(path)
     }
 
     /// Renames a project folder, moving open tabs and recents along.
@@ -749,7 +756,8 @@ impl App {
             .project(path)
             .map_or_default(|p| p.documents.iter().map(|d| d.id).collect());
         let forgotten = library::forget_opened(&root, path)
-            .and_then(|()| library::forget_documents(&root, path, &documents));
+            .and_then(|()| library::forget_documents(&root, path, &documents))
+            .and_then(|()| library::forget_lessons_project(&root, path));
         if let Err(e) = forgotten {
             self.report_file_error(format!("Updating the recents failed. {e}"));
         }
@@ -1266,7 +1274,7 @@ impl App {
         .into()
     }
 
-    /// Recent projects and collections.
+    /// Recent projects, collections and the lessons, those first while a new user is offered one.
     fn overview(&self) -> iced::Element<'_, Message> {
         use iced::widget::column;
 
@@ -1295,7 +1303,11 @@ impl App {
             .push(phone.then(|| iced::widget::space().width(iced::Length::Fill)))
             .push(phone.then(|| icara::pill_button("Import", Some(Message::ImportProject))))
             .align_y(iced::Alignment::Center);
-        let mut sections = column![heading].spacing(16);
+        let mut lessons = Some(self.learning_center(columns));
+        let mut sections = column![]
+            .push(lessons.take_if(|_| self.lessons.state.offer))
+            .push(heading)
+            .spacing(16);
         let naming = matches!(
             &self.home.draft,
             Some(Draft::NewProject { collection, .. }) if collection == storage::layout::PERSONAL
@@ -1330,6 +1342,7 @@ impl App {
         sections
             .push(icara::display_heading("Collections"))
             .push(card_grid(collections, columns))
+            .push(lessons)
             .push(
                 iced::widget::text(format!("CADara {}", crate::BUILD_ID))
                     .size(icara::theme::TEXT_CAPTION)
