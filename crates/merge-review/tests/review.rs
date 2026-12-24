@@ -19,7 +19,7 @@ use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
-use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
+use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget, RadiusSet};
 use modeling_module::operation::sketch::{
     Point2D, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN,
 };
@@ -241,6 +241,40 @@ fn a_change_of_a_deleted_or_undone_step_says_that_it_has_no_effect() {
         item.text,
         "Fillet 3 was undone on Main, so this change has no effect."
     );
+}
+
+#[test]
+fn a_change_of_a_removed_set_of_a_fillet_says_that_it_has_no_effect() {
+    let set = Uuid::from_u128(5);
+    let edit = |change| ModelingTransaction::Edit {
+        step_id: FILLET,
+        change: ModelingChange::Fillet(change),
+    };
+    let changes = [
+        edit(FilletChange::SetRadiusOf { set, radius: 0.3 }),
+        edit(FilletChange::SetEdgesOf {
+            set,
+            edges: Vec::new(),
+        }),
+    ];
+    for change in changes {
+        let mut shop = Workshop::new();
+        shop.part(edit(FilletChange::AddSet(RadiusSet {
+            id: set,
+            radius: 0.2,
+            edges: Vec::new(),
+            end: None,
+        })));
+        shop.bring_to_tall();
+        shop.part(change);
+        shop.on_tall(|shop| shop.part(edit(FilletChange::RemoveSet(set))));
+        let item = shop.only();
+        assert_eq!(item.about, About::Deleted);
+        assert_eq!(
+            item.text,
+            "Set 2 of Fillet 2 was deleted on Tall, so this change has no effect."
+        );
+    }
 }
 
 #[test]

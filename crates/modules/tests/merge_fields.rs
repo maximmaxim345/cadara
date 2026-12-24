@@ -7,7 +7,7 @@ mod assemblies;
 mod peers;
 
 use assemblies::{assemble, instance, joint, new_assembly, origin, JOINT, LEG, TOP};
-use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::explosion::{Along, ExplodeStep, Explosion, ExplosionChange};
 use assembly_module::joint::{Joint, JointChange, JointKind};
 use assembly_module::number::Number as AssemblyNumber;
@@ -16,13 +16,20 @@ use assembly_module::pattern::{
 };
 use assembly_module::AssemblyModule;
 use modeling_module::expression::{Expression, Parameter, Units};
-use modeling_module::number::Input;
-use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget, RadiusSet};
+use modeling_module::number::{Input, Number};
+use modeling_module::operation::chamfer::{
+    Chamfer, ChamferChange, ChamferSide, ChamferTarget, SecondSize, Uneven,
+};
+use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
+use modeling_module::operation::fillet::{
+    ChainEnd, EndRadius, Fillet, FilletChange, FilletTarget, RadiusSet,
+};
 use modeling_module::operation::move_body::{MoveBody, MoveBodyChange};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::shell::{Shell, ShellChange};
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
+    DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    SketchPlane, SketchPoint,
 };
 use modeling_module::operation::sketch_commit::solve_edit;
 use modeling_module::operation::sketch_pattern::{PatternKind, PatternRow, SketchPattern};
@@ -35,10 +42,10 @@ use modeling_module::topo::name::{
 };
 use modeling_module::ModelingModule;
 use peers::{
-    bracket_of, commit_all, create, hexagon, line, plain_rectangle, polygon, sketch_edit, Peer,
-    POLYGON, SKETCH,
+    bracket_of, commit_all, create, hexagon, line, plain_rectangle, point, polygon, sketch_edit,
+    Peer, EXTRUDE, POLYGON, SKETCH,
 };
-use project::{BranchId, DataId, MergeProposal, ModuleRegistry, ReviewItem};
+use project::{BranchId, DataId, MergeProposal, ModuleRegistry, ProjectView, ReviewItem};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -50,6 +57,8 @@ const COPIES: Uuid = Uuid::from_u128(0x60a);
 const EXPLOSION: Uuid = Uuid::from_u128(0x606);
 const FILLET: Uuid = Uuid::from_u128(0x607);
 const SWEEP: Uuid = Uuid::from_u128(0x608);
+/// The second set of edges of the fillet.
+const SET: Uuid = Uuid::from_u128(0x609);
 
 /// `/Bracket` and `/Table`, which places it as Leg and as Top, with the branch Tall once
 /// `branch` makes it.
@@ -697,8 +706,8 @@ const fn linear(spacing: f64) -> InstancePatternChange {
 }
 
 impl Merge {
-    /// The table once `input` is chosen for the item at `at`, which leaves none for its field.
-    fn chosen(&mut self, at: usize, input: usize) -> assembly_module::assembly::Assembly {
+    /// The project once `input` is chosen for the item at `at`, which leaves none for its field.
+    fn view_of(&mut self, at: usize, input: usize) -> ProjectView {
         let reg = &self.shop.reg;
         let item = self.proposal.items()[at].clone();
         let value = item.alternatives[input].1.clone();
@@ -707,10 +716,23 @@ impl Merge {
         let open = result.review_items(reg, BranchId::main()).unwrap();
         assert!(open.iter().all(|open| open.target != item.target));
         let view = result.create_view(reg).unwrap();
-        let table = view.open_data_by_id::<AssemblyModule>(self.shop.table);
-        let table = table.unwrap().persistent.clone();
         self.proposal.choose(reg, &item, None).unwrap();
-        table
+        view
+    }
+
+    fn chosen(&mut self, at: usize, input: usize) -> Assembly {
+        let view = self.view_of(at, input);
+        let table = view.open_data_by_id::<AssemblyModule>(self.shop.table);
+        table.unwrap().persistent.clone()
+    }
+
+    /// The operation of the step `id` of the part once `input` is chosen for the item at `at`.
+    fn chosen_step(&mut self, at: usize, input: usize, id: Uuid) -> ModelingOperation {
+        let view = self.view_of(at, input);
+        let part = view.open_data_by_id::<ModelingModule>(self.shop.peer.part);
+        let part = part.unwrap().persistent.clone();
+        let step = part.steps().iter().find(|step| step.id == id);
+        step.unwrap().operation.clone()
     }
 }
 
@@ -854,6 +876,24 @@ fn the_name_the_steps_and_the_lines_of_an_exploded_view_are_fields() {
     assert!(!table.explosions()[0].trails);
 }
 
+fn edge() -> TopoRef {
+    TopoRef {
+        name: TopoName {
+            step: SKETCH,
+            kind: SubshapeKind::Edge,
+            tag: NameTag::FaceExtrudeSpineEdge { index: 0 },
+            parents: Vec::new(),
+        },
+        selector: RefSelector::Single,
+        fingerprint: Fingerprint {
+            centroid: [0.0; 3],
+            size: 1.0,
+            geometry: GeometryKey::OtherCurve,
+        },
+        adjacency: Vec::new(),
+    }
+}
+
 #[test]
 fn each_set_of_edges_of_a_fillet_has_its_own_fields() {
     let set = |id| RadiusSet {
@@ -872,25 +912,10 @@ fn each_set_of_edges_of_a_fillet_has_its_own_fields() {
         )])
     };
     let edit = |change| step(FILLET, ModelingChange::Fillet(change));
-    let edge = TopoRef {
-        name: TopoName {
-            step: SKETCH,
-            kind: SubshapeKind::Edge,
-            tag: NameTag::FaceExtrudeSpineEdge { index: 0 },
-            parents: Vec::new(),
-        },
-        selector: RefSelector::Single,
-        fingerprint: Fingerprint {
-            centroid: [0.0; 3],
-            size: 1.0,
-            geometry: GeometryKey::OtherCurve,
-        },
-        adjacency: Vec::new(),
-    };
     let edges = |of, count| {
         edit(FilletChange::SetEdgesOf {
             set: Uuid::from_u128(of),
-            edges: vec![edge.clone(); count],
+            edges: vec![edge(); count],
         })
     };
     assert_eq!(shop().parts(&[edges(1, 1)], &[edges(2, 2)]).items(), []);
@@ -934,4 +959,272 @@ fn a_round_profile_competes_only_for_the_size_that_changed() {
     let merge = shop().parts(&[round(8.0, None)], &[round(8.0, Some(2.0))]);
     let hollow = item("Profile", ["Round", "Round, hollow"], "Round, hollow");
     assert_eq!(merge.items(), [hollow]);
+}
+
+#[test]
+fn a_type_of_a_pattern_brings_what_its_branch_set_after_the_switch() {
+    let left_out = || pattern(InstancePatternChange::SetSkipped(CopyKey::Index(1), true));
+    let typed = |number, text: &str| {
+        let typed = Expression::new(text, Units::default());
+        pattern(InstancePatternChange::SetExpression(number, Some(typed)))
+    };
+    let angles = [
+        pattern(InstancePatternChange::SetAngle(180.0)),
+        typed(AssemblyNumber::Angle, "180"),
+        typed(AssemblyNumber::Angle, "90 * 2"),
+    ];
+    let written = |changes: &[AssemblyTransaction]| {
+        let mut shop = copied();
+        assemble(&mut shop.peer, &shop.reg, shop.table, changes.to_vec());
+        let view = shop.peer.project.create_view(&shop.reg).unwrap();
+        let table = view.open_data_by_id::<AssemblyModule>(shop.table).unwrap();
+        table.persistent.patterns().to_vec()
+    };
+    for angle in angles {
+        // The dialog writes a whole turn with the switch, and Tall ends on the type it had.
+        let main = [pattern(circular(360.0)), angle, left_out()];
+        let tall = [pattern(linear(20.0))];
+        let mut merge = copied().tables(&main, &tall);
+        let types = item("Type", ["Circular", "Linear"], "Linear");
+        assert_eq!(merge.items(), [types]);
+        let turned = merge.chosen(0, 0).patterns().to_vec();
+        assert!(matches!(turned[0].kind,
+            InstancePatternKind::Circular { angle_deg, .. } if (angle_deg - 180.0).abs() < 1e-9));
+        assert_eq!(turned[0].expressions, written(&main)[0].expressions);
+        assert_eq!(turned[0].skipped, [CopyKey::Index(1)]);
+    }
+
+    // The way back, from the other type and with this type there already.
+    let spacing = typed(AssemblyNumber::Spacing, "15 * 2");
+    let line = [pattern(linear(20.0)), spacing, left_out()];
+    let circle = [pattern(circular(360.0))];
+    let mut merge = copied().tables(&line, &circle);
+    assert_eq!(
+        merge.chosen(0, 0).patterns()[0].expressions,
+        written(&line)[0].expressions
+    );
+    assert_eq!(
+        merge.chosen(0, 0).patterns()[0].skipped,
+        [CopyKey::Index(1)]
+    );
+    let mut merge = copied().tables(&circle, &line);
+    assert_eq!(merge.chosen(0, 1).patterns(), written(&line));
+}
+
+#[test]
+fn what_was_set_in_a_later_entry_than_the_switch_goes_along_too() {
+    let mut shop = copied();
+    shop.branch();
+    let angle = pattern(InstancePatternChange::SetAngle(180.0));
+    for change in [pattern(circular(360.0)), angle] {
+        assemble(&mut shop.peer, &shop.reg, shop.table, [change]);
+    }
+    shop.peer.project.open_branch(shop.tall);
+    let line = pattern(linear(20.0));
+    assemble(&mut shop.peer, &shop.reg, shop.table, [line]);
+    let mut merge = shop.merge();
+    assert!(matches!(merge.chosen(0, 0).patterns()[0].kind,
+        InstancePatternKind::Circular { angle_deg, .. } if angle_deg == 180.0));
+}
+
+fn end(radius: f64) -> EndRadius {
+    EndRadius {
+        radius,
+        start: ChainEnd {
+            edge: edge(),
+            face: edge(),
+            along: true,
+            corner: edge(),
+            named: true,
+        },
+    }
+}
+
+/// Fillet 1 with an end radius of 3 mm on its first set and on its second, `SET`.
+fn changing_fillet() -> Workshop {
+    let mut fillet = Fillet::new(1.0, FilletTarget::Edges(vec![edge()]));
+    fillet.end = Some(Box::new(end(3.0)));
+    fillet.more_sets = vec![RadiusSet {
+        id: SET,
+        radius: 2.0,
+        edges: vec![edge()],
+        end: Some(Box::new(end(3.0))),
+    }];
+    let fillet = ModelingOperation::Fillet(fillet);
+    Workshop::with(vec![create(FILLET, "Fillet 1", fillet)])
+}
+
+#[test]
+fn a_changing_radius_brings_the_end_radius_set_with_or_after_it() {
+    let edit = |change| step(FILLET, ModelingChange::Fillet(change));
+    for set in [None, Some(SET)] {
+        let input = set.map_or(Number::EndRadius, Number::EndRadiusOf);
+        let changing = |end: Option<EndRadius>| {
+            let end = end.map(Box::new);
+            edit(FilletChange::SetEnd { set, end })
+        };
+        let typed = ModelingTransaction::SetExpression {
+            step_id: FILLET,
+            input: Input::Number(input),
+            expression: Some(Expression::new("2.5 * 2", Units::default())),
+            settled: None,
+        };
+        let plain = edit(FilletChange::SetEndRadius { set, radius: 5.0 });
+        let kind = item("Change along the edge", ["Yes", "No"], "No");
+        for main in [
+            vec![changing(Some(end(3.0))), typed.clone()],
+            vec![changing(Some(end(3.0))), plain.clone()],
+            vec![typed],
+            vec![plain],
+        ] {
+            let mut merge = changing_fillet().parts(&main, &[changing(None)]);
+            assert_eq!(merge.items(), std::slice::from_ref(&kind));
+            let ModelingOperation::Fillet(fillet) = merge.chosen_step(0, 0, FILLET) else {
+                panic!("a fillet");
+            };
+            assert_eq!(fillet.end_of(set).unwrap().radius, 5.0);
+            let ModelingOperation::Fillet(fillet) = merge.chosen_step(0, 1, FILLET) else {
+                panic!("a fillet");
+            };
+            assert_eq!(fillet.end_of(set), None);
+        }
+    }
+}
+
+#[test]
+fn an_extent_brings_the_depth_typed_after_it() {
+    let extent = |extent| {
+        step(
+            EXTRUDE,
+            ModelingChange::Extrude(ExtrudeChange::SetExtent(extent)),
+        )
+    };
+    let depth = ModelingTransaction::SetExpression {
+        step_id: EXTRUDE,
+        input: Input::Number(Number::Depth),
+        expression: Some(Expression::new("5 * 3", Units::default())),
+        settled: None,
+    };
+    let symmetric = extent(ExtrudeExtent::Symmetric { depth: 10.0 });
+    let through = extent(ExtrudeExtent::ThroughAll);
+    let mut merge = Workshop::new().parts(&[symmetric, depth], &[through]);
+    let ModelingOperation::Extrude(extrude) = merge.chosen_step(0, 0, EXTRUDE) else {
+        panic!("an extrude");
+    };
+    assert_eq!(extrude.extent, ExtrudeExtent::Symmetric { depth: 15.0 });
+}
+
+#[test]
+fn a_removed_set_of_a_fillet_leaves_nothing_to_choose() {
+    let edit = |change| step(FILLET, ModelingChange::Fillet(change));
+    let edges = |count| {
+        edit(FilletChange::SetEdgesOf {
+            set: SET,
+            edges: vec![edge(); count],
+        })
+    };
+    let end = edit(FilletChange::SetEnd {
+        set: Some(SET),
+        end: None,
+    });
+    let removed = [edges(3), edit(FilletChange::RemoveSet(SET))];
+    let merge = changing_fillet().parts(&[edges(2), end], &removed);
+    assert_eq!(merge.items(), []);
+}
+
+#[test]
+fn an_equal_chamfer_competes_with_what_only_an_uneven_one_has() {
+    const CHAMFER: Uuid = Uuid::from_u128(0x60b);
+    let edit = |change| step(CHAMFER, ModelingChange::Chamfer(change));
+    let uneven = Uneven {
+        size: SecondSize::Distance(2.0),
+        sides: Vec::new(),
+        flip: false,
+    };
+    let shop = || {
+        let mut chamfer = Chamfer::new(1.0, ChamferTarget::Edges(vec![edge()]));
+        chamfer.uneven = Some(Box::new(uneven.clone()));
+        let chamfer = ModelingOperation::Chamfer(chamfer);
+        Workshop::with(vec![create(CHAMFER, "Chamfer 1", chamfer)])
+    };
+    let side = ChamferSide {
+        edge: edge(),
+        face: edge(),
+    };
+    let equal = [edit(ChamferChange::SetUneven(None))];
+    let size = SecondSize::Distance(4.0);
+    let changes = [
+        (
+            edit(ChamferChange::SetSecondSize(size)),
+            Uneven {
+                size,
+                ..uneven.clone()
+            },
+        ),
+        (
+            edit(ChamferChange::SetFlip(true)),
+            Uneven {
+                flip: true,
+                ..uneven.clone()
+            },
+        ),
+        (
+            edit(ChamferChange::SetSides(vec![side.clone()])),
+            Uneven {
+                sides: vec![side],
+                ..uneven.clone()
+            },
+        ),
+    ];
+    for (change, expected) in changes {
+        let of = |merge: &mut Merge, input| match merge.chosen_step(0, input, CHAMFER) {
+            ModelingOperation::Chamfer(chamfer) => chamfer.uneven.map(|uneven| *uneven),
+            _ => panic!("a chamfer"),
+        };
+        let change = [change];
+        let mut merge = shop().parts(&equal, &change);
+        assert_eq!(merge.items().len(), 1, "{:?}", merge.items());
+        assert_eq!(merge.items()[0].0, "Chamfer type");
+        assert_eq!(of(&mut merge, 0), None);
+        assert_eq!(of(&mut merge, 1), Some(expected.clone()));
+        let mut merge = shop().parts(&change, &equal);
+        assert_eq!(merge.items().len(), 1, "{:?}", merge.items());
+        assert_eq!(of(&mut merge, 0), Some(expected));
+        assert_eq!(of(&mut merge, 1), None);
+    }
+}
+
+#[test]
+fn the_direction_of_a_dimension_is_a_setting() {
+    const LENGTH: Uuid = Uuid::from_u128(0x60c);
+    let between = sketch_edit(SketchChange::AddConstraint {
+        id: LENGTH,
+        constraint: SketchConstraint::Distance {
+            a: point(1),
+            b: point(3),
+            value: 50.0,
+            axis: DistanceAxis::Aligned,
+        },
+    });
+    let axis = |axis| {
+        [sketch_edit(SketchChange::SetDistanceAxis {
+            id: LENGTH,
+            axis,
+        })]
+    };
+    let (across, up) = (axis(DistanceAxis::Horizontal), axis(DistanceAxis::Vertical));
+    let mut merge = Workshop::with(vec![between]).parts(&across, &up);
+    let expected = item("Direction", ["Horizontal", "Vertical"], "Vertical");
+    assert_eq!(merge.items(), [expected]);
+    let ModelingOperation::Sketch(sketch) = merge.chosen_step(0, 0, SKETCH) else {
+        panic!("a sketch");
+    };
+    let chosen = sketch.constraints.iter().find(|(id, _)| *id == LENGTH);
+    assert!(matches!(
+        chosen.unwrap().1,
+        SketchConstraint::Distance {
+            axis: DistanceAxis::Horizontal,
+            ..
+        }
+    ));
 }
