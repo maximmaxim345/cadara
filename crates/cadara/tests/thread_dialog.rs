@@ -556,6 +556,30 @@ fn a_joint_takes_the_rim_of_the_lead_in_of_a_thread() {
     assert!(line.starts_with("CylinderAxis"), "{line}");
 }
 
+/// The first distance in the dump line `measured` of Measure.
+fn distance(measured: &str) -> f64 {
+    let rest = measured.split("[Distance(").nth(1).unwrap();
+    rest.split(')').next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn measure_takes_the_thread_as_one() {
+    let mut part = stud();
+    part.msg("measure");
+    click_rod(&mut part, 9.0, 27.0);
+    let line = dumped(&part, "debug dump measure:");
+    assert!(
+        !line.contains("Area") && line.contains("Diameter(9.7"),
+        "{line}"
+    );
+    assert!(shows(&mut part, "Thread"));
+    // The middle of the top. Only the uppermost turn begins within 1 mm of it, 4.85 mm to the side.
+    part.wait(350);
+    part.click_world([0.0, 0.0, 40.0]);
+    let line = dumped(&part, "debug dump measure:");
+    assert!((4.85..4.96).contains(&distance(&line)), "{line}");
+}
+
 #[test]
 fn a_pattern_repeats_a_picked_thread_with_its_wall() {
     let mut part = stud();
@@ -604,4 +628,26 @@ fn an_axis_field_takes_the_axis_of_a_thread() {
     // Beside the middle, where the Z axis draws.
     part.click_world([4.4, -0.9, 27.3]);
     assert!(shows(&mut part, "Thread M10 x 1.5"), "{:#?}", part.dump());
+}
+
+#[test]
+fn an_assembly_picks_each_placed_thread_as_one() {
+    let mut part = stud();
+    part.create_tab(cadara_lib::workspaces::ASSEMBLY, "/Assembly");
+    for x in ["0", "30"] {
+        part.msg("insertsrc:1");
+        part.msg(&format!("value:x={x}"));
+        part.msg("accept");
+    }
+    // The placed part is still selected.
+    part.msg("escape");
+    part.msg("measure");
+    part.click_world([33.18, -3.18, 27.0]);
+    let line = dumped(&part, "debug dump measure:");
+    assert!(line.contains("[Radius(4.8"), "{line}");
+    part.wait(350);
+    part.click_world([3.18, -3.18, 27.0]);
+    let line = dumped(&part, "debug dump measure:");
+    assert!((distance(&line) - 20.3).abs() < 1e-6, "{line}");
+    assert!(line.contains("AxisDistance(30"), "{line}");
 }

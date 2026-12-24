@@ -4,12 +4,14 @@ use modeling_module::operation::sketch::{Point2D, ResolvedFrame};
 use modeling_module::snap::FaceNormal;
 use nalgebra::{Isometry3, Point3, Vector3};
 use occara::geom::{Direction, Point};
-use occara::shape::{AddableToWire, Edge, Face, Shape, Vertex, Wire};
+use occara::shape::{AddableToWire, Compound, Edge, Face, Shape, Vertex, Wire};
 
 /// One picked entity to measure, in world coordinates.
 #[derive(Debug, Clone)]
 pub enum Target {
     Face(Face),
+    /// A whole thread, as the strips it left of its wall.
+    Thread(Vec<Face>),
     Edge(Edge),
     Point([f64; 3]),
     /// A whole body or placed part.
@@ -101,6 +103,13 @@ impl Target {
     fn shape(&self, reach: &Self) -> Option<Shape> {
         Some(match self {
             Self::Face(face) => Shape::from_face(face),
+            Self::Thread(strips) => {
+                let mut all = Compound::builder();
+                for strip in strips {
+                    all.add(&Shape::from_face(strip));
+                }
+                all.build()
+            }
             Self::Edge(edge) => Shape::from_edge(edge),
             Self::Point([x, y, z]) => {
                 Shape::from_vertex(&Vertex::from_point(&Point::new(*x, *y, *z)))
@@ -119,6 +128,12 @@ impl Target {
                     quantities.extend([Quantity::Radius(radius), Quantity::Diameter(2.0 * radius)]);
                 }
                 quantities
+            }
+            Self::Thread(strips) => {
+                let radius = strips.first().and_then(Face::cylinder_radius);
+                radius.map_or_else(Vec::new, |radius| {
+                    vec![Quantity::Radius(radius), Quantity::Diameter(2.0 * radius)]
+                })
             }
             Self::Edge(edge) => {
                 let mut quantities: Vec<Quantity> =
@@ -235,7 +250,7 @@ fn angle(a: &Target, b: &Target) -> Option<f64> {
                     let (start, end) = line_ends(edge)?;
                     90.0 - degrees(plane.normal, end - start)
                 }
-                Target::Point(_) | Target::Part(_) => return None,
+                Target::Point(_) | Target::Part(_) | Target::Thread(_) => return None,
             };
             Some(across.abs().min(180.0 - across.abs()))
         }
@@ -256,6 +271,7 @@ fn plane(face: &Face) -> Option<(Vector3<f64>, Vector3<f64>)> {
 fn axis(target: &Target) -> Option<(Vector3<f64>, Vector3<f64>)> {
     let axis = match target {
         Target::Face(face) => face.revolution_axis()?,
+        Target::Thread(strips) => strips.first()?.revolution_axis()?,
         Target::Edge(edge) => edge.circle_axis()?,
         Target::Point(_) | Target::Part(_) | Target::Plane(_) => return None,
     };
@@ -285,7 +301,7 @@ fn plane_distance(a: &Target, b: &Target) -> Option<f64> {
             }
         }
         // The plane is unbounded, so the Distance to it already is this.
-        Target::Part(_) | Target::Plane(_) => return None,
+        Target::Part(_) | Target::Plane(_) | Target::Thread(_) => return None,
     };
     Some((on_b - origin).dot(&normal).abs())
 }
@@ -325,7 +341,7 @@ fn axis_distance(a: &Target, b: &Target) -> Option<(Option<f64>, Option<f64>)> {
                 None,
             )
         }),
-        Target::Edge(_) | Target::Part(_) => None,
+        Target::Edge(_) | Target::Part(_) | Target::Thread(_) => None,
     }
 }
 
@@ -335,6 +351,18 @@ fn span(target: &Target) -> Option<(Vector3<f64>, Vector3<f64>)> {
         Target::Face(face) => {
             let span = face.cylinder_span()?;
             Some((Vector3::from(span.start), Vector3::from(span.end)))
+        }
+        Target::Thread(strips) => {
+            let (origin, along) = axis(target)?;
+            let spans = strips.iter().filter_map(Face::cylinder_span);
+            let heights = spans
+                .flat_map(|span| [span.start, span.end])
+                .map(|end| (Vector3::from(end) - origin).dot(&along));
+            let (low, high) = heights
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
+                    (low.min(at), high.max(at))
+                });
+            Some((origin + along * low, origin + along * high))
         }
         Target::Edge(edge) => line_ends(edge).or_else(|| {
             let (center, _) = axis(target)?;
