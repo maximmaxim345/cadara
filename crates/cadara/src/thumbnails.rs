@@ -107,7 +107,7 @@ impl Thumbnails {
 
     #[cfg(debug_driver)]
     pub fn renders(&self, data: project::DataId) -> bool {
-        self.running.contains(&data)
+        self.projects.values().any(|of| of.running.contains(&data))
     }
 
     fn submit(&mut self, job: Job) {

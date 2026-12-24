@@ -494,6 +494,7 @@ impl AssemblyWorkspace {
     }
 
     /// Undo or redo of the open draft, else of the assembly's history, naming what changed.
+    #[allow(clippy::too_many_lines, reason = "one notice after the other")]
     pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         if let Some(before) = Self::draft(&cx.read()).cloned() {
             Self::commit_writes(cx, ItemTool::undo(&mut self.batch, redo));

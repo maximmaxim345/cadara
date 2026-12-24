@@ -416,8 +416,11 @@ fn curve_spots(
             let [left, low, right, high] = chain.bounds();
             let size = (right - left).hypot(high - low);
             let half = size / 4.0 / run.x.hypot(run.y).max(1e-9);
-            let a = Point2D::new(middle.x - run.x * half, middle.y - run.y * half);
-            let b = Point2D::new(middle.x + run.x * half, middle.y + run.y * half);
+            let a = Point2D::new(
+                run.x.mul_add(-half, middle.x),
+                run.y.mul_add(-half, middle.y),
+            );
+            let b = Point2D::new(run.x.mul_add(half, middle.x), run.y.mul_add(half, middle.y));
             (line_spots(a, b, project)?, middle, size)
         }
         SketchEntity::Projected { .. } => return None,

@@ -49,6 +49,7 @@ const fn reads_selection(message: &Message) -> bool {
 
 impl PartWorkspace {
     /// Handles the keys the list of the Size field, the delete confirm, the pattern dialog or a focused panel takes, `None` for the rest.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn gate(
         &mut self,
         cx: &mut Cx<'_>,

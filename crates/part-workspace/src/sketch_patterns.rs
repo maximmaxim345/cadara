@@ -382,7 +382,7 @@ impl PartWorkspace {
         };
         self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, layouts, Some(field));
         if let Some(reason) = refused {
-            self.notify(reason.into());
+            self.notify(reason);
         }
     }
 
@@ -710,7 +710,6 @@ impl PartWorkspace {
         if boxed && field == PatternField::Curves {
             let picks = std::mem::take(&mut picks);
             let mut follows = false;
-            let mut added = false;
             Self::change_pattern(cx, |edit| {
                 let (left, taken): (Vec<Uuid>, Vec<Uuid>) =
                     entities(picks).partition(|id| offsets_itself(&sketch, edit, *id));
@@ -838,7 +837,7 @@ impl PartWorkspace {
         let field = pattern.sources.is_empty().then_some(PatternField::Curves);
         self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, default_layouts(), field);
         if let Some(reason) = refused {
-            self.notify(reason.into());
+            self.notify(reason);
         }
     }
 

@@ -591,6 +591,7 @@ impl PartWorkspace {
     }
 
     /// Number field messages: typing, completions and the document units.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn update_numbers(
         &mut self,
         cx: &mut Cx<'_>,

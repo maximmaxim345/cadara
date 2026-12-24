@@ -403,6 +403,7 @@ type DraggedJoint = (
 
 impl AssemblyWorkspace {
     /// The hovered snap's triad, the joint's snaps and axis, and the hovered joint row's snaps.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn snap_overlay<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let model = state.view.model.as_ref()?.0.clone();

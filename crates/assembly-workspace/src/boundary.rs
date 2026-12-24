@@ -1237,6 +1237,7 @@ impl AssemblyWorkspace {
     }
 
     /// Brings the workspace up to the latest view, giving the focus change a part drop asks for.
+    #[allow(clippy::too_many_lines)]
     fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.cancelled.take_if(|c| !c.holds(cx.project));
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
