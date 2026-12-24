@@ -312,14 +312,17 @@ impl App {
         history: &workspace::History<WorkspaceMessage>,
         lift_buttons: bool,
     ) -> (Layer<'a>, Layer<'a>, Layer<'a>) {
-        let side = icara::share_column(
+        let last = side.len();
+        let mut side = icara::share_column(
             std::iter::once(self.doc_title()).chain(side).collect(),
             1,
             SIDE_MAIN_SHARE,
             SIDE_PANEL_FLOOR,
             10.0,
-        )
-        .fold_last(folded);
+        );
+        if let Some(folded) = folded {
+            side = side.folding(last, folded);
+        }
         if page.small() {
             let top = if page.header() {
                 page.top() - FLOAT_MARGIN

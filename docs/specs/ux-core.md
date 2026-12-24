@@ -713,7 +713,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 - When the panels don't fit the left column or the drawer, a Part's
   Parameters folds to its title row, which then shows its count (none
   while it has no parameters), before any panel gives up height
-  (`ShareColumn::fold_last`). A press on that row, adding a parameter or
+  (`ShareColumn::folding`). A press on that row, adding a parameter or
   editing one opens it for the session, and the panels share the height
   as before.
 - When they still don't fit, the first panel (Design, an Assembly's Parts)
