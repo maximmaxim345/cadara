@@ -5,13 +5,23 @@ use joining::proof::RequestCode;
 use joining::{Caller, Control, Host, HostState, HostStep, Name, NotAdmitted, Person, Via};
 use signaling::{FromService, PROTOCOL};
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use uuid::Uuid;
 
 /// Seconds between two tries to reach a service, twice as long after each that failed.
 const MOST_BETWEEN: u64 = 60;
 
 /// Writes the [`HostState`] where the app keeps it.
-pub type Store = Box<dyn FnMut(&HostState) -> std::io::Result<()> + Send>;
+pub type Store = Box<dyn FnMut(&HostState) -> Stored + Send>;
+
+/// Whether a state is safe from a crash.
+#[derive(Debug)]
+pub enum Stored {
+    Now(std::io::Result<()>),
+    /// The result follows, as from a browser, which writes in the background. Who sends it wakes
+    /// the app, and has to send one also when the write hangs, since nobody gets in before.
+    Later(Receiver<std::io::Result<()>>),
+}
 
 /// What the user of a host has to know.
 #[derive(Debug)]
@@ -41,7 +51,8 @@ pub enum HostEvent {
     CodeClosed,
     /// Another window has the session now. The caller drops this one.
     Elsewhere,
-    /// What changed can't be stored. Nothing goes on until it can, which each pump tries again.
+    /// What changed can't be stored. Nothing goes on until it can, which is tried again once a
+    /// second. Nothing tells when it worked but the [`Store`] itself.
     NotStored(std::io::Error),
 }
 
@@ -85,8 +96,10 @@ pub struct Hosting {
     guests: HashMap<Uuid, Caller>,
     steps: VecDeque<HostStep>,
     events: Vec<HostEvent>,
-    /// Whether the last try to store failed.
-    stuck: bool,
+    /// A write that is not done yet.
+    writing: Option<Receiver<std::io::Result<()>>>,
+    /// When the last try to store failed, unless one worked since.
+    failed: Option<u64>,
     now: u64,
 }
 
@@ -104,7 +117,8 @@ impl Hosting {
             guests: HashMap::new(),
             steps: VecDeque::from([HostStep::Store]),
             events: Vec::new(),
-            stuck: false,
+            writing: None,
+            failed: None,
             now: 0,
         }
     }
@@ -212,13 +226,11 @@ impl Hosting {
             self.pump_connection(caller);
         }
         while let Some(step) = self.steps.pop_front() {
-            if let Err(error) = self.act(step) {
+            if matches!(step, HostStep::Store) && !self.is_stored() {
                 self.steps.push_front(HostStep::Store);
-                if !std::mem::replace(&mut self.stuck, true) {
-                    self.events.push(HostEvent::NotStored(error));
-                }
                 break;
             }
+            self.act(step);
         }
         std::mem::take(&mut self.events)
     }
@@ -312,19 +324,53 @@ impl Hosting {
         }
     }
 
-    fn act(&mut self, step: HostStep) -> std::io::Result<()> {
-        let event = match step {
-            HostStep::Store => {
-                (self.store)(self.host.state())?;
-                self.stuck = false;
-                return Ok(());
+    /// Whether the state is stored. Until then it asks again with each pump, and tries again once a
+    /// second when it can't be.
+    fn is_stored(&mut self) -> bool {
+        let result = if let Some(writing) = &self.writing {
+            match writing.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => {
+                    Err(std::io::Error::other("The write ended without a result."))
+                }
             }
+        } else if self.failed == Some(self.now) {
+            return false;
+        } else {
+            match (self.store)(self.host.state()) {
+                Stored::Now(result) => result,
+                Stored::Later(writing) => {
+                    self.writing = Some(writing);
+                    return false;
+                }
+            }
+        };
+        self.writing = None;
+        match result {
+            Ok(()) => {
+                self.failed = None;
+                true
+            }
+            Err(error) => {
+                if self.failed.replace(self.now).is_none() {
+                    self.events.push(HostEvent::NotStored(error));
+                }
+                false
+            }
+        }
+    }
+
+    fn act(&mut self, step: HostStep) {
+        let event = match step {
+            // `pump` did it.
+            HostStep::Store => return,
             HostStep::Service(via, message) => {
                 let line = self.lines.get(&via);
                 if let Some(socket) = line.and_then(|line| line.socket.as_ref()) {
                     socket.send(message);
                 }
-                return Ok(());
+                return;
             }
             HostStep::MakeAnswer(caller, offer) => {
                 let ice = Ice {
@@ -334,15 +380,15 @@ impl Hosting {
                 let connection = Connection::answer(&self.network, ice, offer);
                 let name = None;
                 self.connections.insert(caller, Guest { connection, name });
-                return Ok(());
+                return;
             }
             HostStep::Control(caller, message) => {
                 self.tell(caller, &message);
-                return Ok(());
+                return;
             }
             HostStep::Close(caller) => {
                 self.close(caller);
-                return Ok(());
+                return;
             }
             HostStep::Asks {
                 caller,
@@ -366,7 +412,7 @@ impl Hosting {
             } => {
                 // It may have left again in the same moment.
                 if !self.connections.contains_key(&caller) {
-                    return Ok(());
+                    return;
                 }
                 self.guests.insert(participant, caller);
                 HostEvent::Connected { participant, name }
@@ -376,6 +422,5 @@ impl Hosting {
             HostStep::Elsewhere => HostEvent::Elsewhere,
         };
         self.events.push(event);
-        Ok(())
     }
 }

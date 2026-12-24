@@ -4,7 +4,7 @@
 mod common;
 
 use common::{name, network, person, Bell, Here};
-use connection::{GuestEvent, HostEvent, Hosting, Relay, Visiting};
+use connection::{GuestEvent, HostEvent, Hosting, Relay, Stored, Visiting};
 use joining::{Code, Host, Via, Way};
 use std::sync::Mutex;
 use uuid::Uuid;
@@ -49,7 +49,7 @@ fn no_secret_reaches_the_log() {
     let (network, bell) = network();
     let store = Box::new(|state: &joining::HostState| {
         log::error!("{state:?}");
-        Ok(())
+        Stored::Now(Ok(()))
     });
     let relay = Relay::new("turn:127.0.0.1:9", "alex", "relay-password").unwrap();
     let host = Host::new(name("Robin"), 1);

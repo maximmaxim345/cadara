@@ -52,7 +52,7 @@ impl Table {
         let keep = Arc::clone(&stored);
         let store: Store = Box::new(move |state| {
             *keep.lock().unwrap() = Some(state.clone());
-            Ok(())
+            connection::Stored::Now(Ok(()))
         });
         Self {
             host: Hosting::new(host, network.clone(), None, store),

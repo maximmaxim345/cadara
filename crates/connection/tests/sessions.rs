@@ -5,8 +5,11 @@ mod common;
 
 use common::table::{now, refused, Table, ALEX, NET};
 use common::{name, network, person, Here};
-use connection::{GuestEvent, HostEvent, Hosting, NotJoined, Relay, ServiceState, Store, Visiting};
+use connection::{
+    GuestEvent, HostEvent, Hosting, NotJoined, Relay, ServiceState, Store, Stored, Visiting,
+};
 use joining::{Code, Host, Refusal, Way};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use sync::{Channel, Transport};
@@ -148,10 +151,9 @@ fn with_a_disk(service: &Here) -> (Table, Arc<Mutex<bool>>) {
     let is_full = Arc::clone(&full);
     let mut table = Table::new(service);
     let store: Store = Box::new(move |_| {
-        if *is_full.lock().unwrap() {
-            return Err(std::io::Error::other("The disk is full."));
-        }
-        Ok(())
+        let full = *is_full.lock().unwrap();
+        let error = || std::io::Error::other("The disk is full.");
+        Stored::Now(if full { Err(error()) } else { Ok(()) })
     });
     let host = Host::new(name("Robin"), now());
     table.host = Hosting::new(host, table.network.clone(), None, store);
@@ -186,6 +188,102 @@ fn nobody_gets_a_pass_the_host_can_not_store() {
         told(|event| matches!(event, HostEvent::Connected { .. })),
         1
     );
+}
+
+type Writes = Arc<Mutex<Vec<Sender<std::io::Result<()>>>>>;
+
+/// A host whose writes end when the test says so, the first one done.
+fn with_slow_writes(service: &Here) -> (Table, Writes) {
+    let mut table = Table::new(service);
+    let writes = Writes::default();
+    let started = Arc::clone(&writes);
+    let store: Store = Box::new(move |_| {
+        let (done, later) = std::sync::mpsc::channel();
+        started.lock().unwrap().push(done);
+        Stored::Later(later)
+    });
+    let host = Host::new(name("Robin"), now());
+    table.host = Hosting::new(host, table.network.clone(), None, store);
+    table.host.listen(NET, service.address());
+    table.host_says("the service", |event| {
+        matches!(event, HostEvent::Service { .. }).then_some(())
+    });
+    end(&writes, Some(Ok(())));
+    (table, writes)
+}
+
+/// Ends the only write that runs.
+fn end(writes: &Writes, result: Option<std::io::Result<()>>) {
+    let done = writes.lock().unwrap().pop().unwrap();
+    assert!(writes.lock().unwrap().is_empty());
+    if let Some(result) = result {
+        done.send(result).unwrap();
+    }
+}
+
+#[test]
+fn nobody_gets_a_pass_before_a_slow_write_is_done() {
+    let service = Here::start();
+    let (mut table, writes) = with_slow_writes(&service);
+    let (mut guest, caller) = table.ask(&service, "Alex");
+    table.host.admit(caller, ALEX).unwrap();
+    // One write fails, one ends without a word, and one works.
+    for result in [Some(Err(std::io::Error::other("The disk is full."))), None] {
+        let again = || {
+            assert_eq!(guest.pump(), []);
+            table.said.extend(table.host.pump(now()));
+            (!writes.lock().unwrap().is_empty()).then_some(())
+        };
+        table.bell.wait("the next write", again);
+        for _ in 0..30 {
+            assert_eq!(guest.pump(), []);
+            assert!(table.host.pump(now()).is_empty());
+            assert!(table.host.connection(ALEX).is_none());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        end(&writes, result);
+    }
+    let again = || {
+        table.said.extend(table.host.pump(now()));
+        (!writes.lock().unwrap().is_empty()).then_some(())
+    };
+    table.bell.wait("the last write", again);
+    end(&writes, Some(Ok(())));
+    let event = table.guest_says(&mut guest);
+    assert!(matches!(event, GuestEvent::Admitted(_)), "{event:?}");
+    let told = |event: &&HostEvent| matches!(event, HostEvent::NotStored(_));
+    assert_eq!(table.said.iter().filter(told).count(), 1);
+}
+
+#[test]
+fn who_is_thrown_out_during_a_slow_write_never_gets_in() {
+    let service = Here::start();
+    let changes: [(fn(&mut Host) -> _, _); 2] = [
+        (|host| host.forget(ALEX), Refusal::Removed),
+        (Host::end, Refusal::Ended),
+    ];
+    for (change, why) in changes {
+        let (mut table, writes) = with_slow_writes(&service);
+        let (mut guest, caller) = table.ask(&service, "Alex");
+        table.host.admit(caller, ALEX).unwrap();
+        table.said.extend(table.host.pump(now()));
+        assert_eq!(writes.lock().unwrap().len(), 1, "the write runs");
+        table.host.change(change);
+        // It hears so while the write still runs, and never of a pass.
+        assert_eq!(table.guest_says(&mut guest), refused(why));
+        // One for the pass and one for the change.
+        for _ in 0..2 {
+            end(&writes, Some(Ok(())));
+            for _ in 0..10 {
+                table.said.extend(table.host.pump(now()));
+                assert!(table.host.connection(ALEX).is_none());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        assert!(writes.lock().unwrap().is_empty());
+        let is_in = |event: &HostEvent| matches!(event, HostEvent::Connected { .. });
+        assert!(!table.said.iter().any(is_in));
+    }
 }
 
 #[test]

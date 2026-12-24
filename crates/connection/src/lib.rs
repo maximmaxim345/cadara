@@ -26,7 +26,7 @@ mod native;
 mod visiting;
 #[cfg(not(target_arch = "wasm32"))]
 pub use {
-    hosting::{HostEvent, Hosting, ServiceState, Store},
+    hosting::{HostEvent, Hosting, ServiceState, Store, Stored},
     native::{Connection, Network, Socket},
     visiting::{GuestEvent, NotJoined, Visiting},
 };
