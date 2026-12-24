@@ -1,8 +1,12 @@
+#[path = "common/random.rs"]
+mod random;
+
 use module::{DataSection, Module};
 use project::{
     BranchId, ChangeBuilder, DataId, DataReferences, EntryKind, History, Mark, ModuleRegistry,
     Project, Relation, UserId,
 };
+use random::Random;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -1231,6 +1235,96 @@ fn marks_on_another_branch_are_those_of_that_branch() {
 }
 
 #[test]
+fn a_step_of_another_branch_counts_only_while_the_merge_that_brought_its_edit_does() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    let mut counted = Vec::new();
+    let steps: [fn(&mut Project); 3] = [|_| {}, Project::undo, Project::redo];
+    for step in steps {
+        step(&mut project);
+        project.switch_branch(side);
+        project.undo_in(data[0]);
+        project.redo_in(data[0]);
+        project.switch_branch(main);
+        let newest = project.log_len() - 1;
+        let marks = project.history(&reg).unwrap().marks_on(data[0], main);
+        counted.push(marks.iter().any(|mark| mark.position == newest));
+    }
+    assert_eq!(counted, [true, false, true], "merged, undone and restored");
+}
+
+#[test]
+fn a_branch_lacks_what_its_writer_had_not_seen() {
+    let reg = registry();
+    let (mut project, _) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let mut peer = project.fork_replica(UserId::new());
+    let add = |project: &mut Project, path: &str| {
+        let view = project.create_view(&reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        let made = view
+            .create_document::<HistoryTestModule>(&mut cb, path.try_into().unwrap())
+            .primary;
+        project.apply_changes(cb, &reg).unwrap();
+        made
+    };
+    let unseen = add(&mut project, "/Unseen");
+    for path in ["/One", "/Two", "/Three"] {
+        add(&mut peer, path);
+    }
+    let side = BranchId::new();
+    peer.create_branch(side, "Side", &reg).unwrap();
+    project.receive(peer.log(), &reg);
+    let history = project.history(&reg).unwrap();
+    let start = history
+        .entries()
+        .iter()
+        .position(|entry| matches!(entry.kind, EntryKind::Merge { into, .. } if into == side));
+    let start = start.unwrap();
+    assert!(history.holds_on(start, unseen, main));
+    assert!(!history.holds_on(start, unseen, side));
+}
+
+#[test]
+fn what_project_wide_data_reads_counts_on_every_branch() {
+    let mut reg = registry();
+    reg.register_project_wide::<HistoryTestModule>();
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let part = view
+        .create_document::<PlainTestModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    let list = view.create_data::<HistoryTestModule>(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(list, Edit::Read(part))]);
+    project.switch_branch(main);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_data_by_id::<PlainTestModule>(part)
+        .unwrap()
+        .apply_persistent(7, &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let marks = project.history(&reg).unwrap().marks_on(list, main);
+    assert_eq!(
+        marks.last().map(|mark| (mark.position, mark.relation)),
+        Some((project.log_len() - 1, Relation::Component)),
+        "the list reads the part since the change on the side"
+    );
+}
+
+#[test]
 fn a_merge_written_on_another_branch_is_not_counted_yet() {
     let reg = registry();
     let (mut project, data) = documents(&reg, &["Part"]);
@@ -1348,4 +1442,82 @@ fn a_redo_on_another_branch_of_an_edit_main_shows_is_a_mark() {
         [(1, Relation::Direct), (merge, Relation::Other)],
         "the edit stays undone on the side and out of main"
     );
+}
+
+/// Runs a random sequence on documents that read each other, then compares every entry and mark of
+/// the history with those of a replay of the whole log at each position.
+fn check_random_history(seed: u64, version_1: bool) {
+    let reg = registry();
+    let mut random = Random(seed);
+    let (mut project, mut data) = documents(&reg, &["A", "B", "C"]);
+    project.write_as_version_1(version_1);
+    project.reset_session();
+    let mut branches = vec![project.current_branch()];
+    for step in 0..70 {
+        let pick = data[random.below(data.len())];
+        let other = data[random.below(data.len())];
+        let view = project.create_view(&reg).unwrap();
+        let shown = view.open_data_by_id::<HistoryTestModule>(pick).is_some();
+        let document = view.documents().find(|d| d.primary() == pick);
+        match random.below(20) {
+            0..5 if shown => {
+                let change = match random.below(3) {
+                    0 => Edit::Set(step),
+                    1 => Edit::Read(other),
+                    _ => Edit::Drop(other),
+                };
+                edit(&mut project, &reg, &[(pick, change)]);
+            }
+            5..8 => project.undo_in(pick),
+            8 => project.redo_in(pick),
+            9..12 => project.undo(),
+            12 => project.redo(),
+            13..16 => {
+                let mut cb = ChangeBuilder::from(&view);
+                match (document, random.below(3)) {
+                    (Some(document), 0) => document.delete(&mut cb),
+                    (Some(document), 1) => document.rename(&mut cb, &format!("Named{step}")),
+                    _ => {
+                        let path = format!("/New{step}").try_into().unwrap();
+                        let new = view.create_document::<HistoryTestModule>(&mut cb, path);
+                        data.push(new.primary);
+                    }
+                }
+                project.apply_changes(cb, &reg).unwrap();
+            }
+            16 if branches.len() < 3 => {
+                let branch = BranchId::new();
+                project.merge_branch(project.current_branch(), branch);
+                branches.push(branch);
+                project.switch_branch(branch);
+            }
+            16 | 17 => project.switch_branch(branches[random.below(branches.len())]),
+            18 => {
+                let from = branches[random.below(branches.len())];
+                project.merge_branch(from, project.current_branch());
+            }
+            _ => project.reset_session(),
+        }
+    }
+    let (history, whole) = (
+        project.history(&reg).unwrap(),
+        project.history_by_whole_replays(&reg).unwrap(),
+    );
+    for (entry, expected) in history.entries().iter().zip(whole.entries()) {
+        assert_eq!(entry, expected, "seed {seed}, version 1: {version_1}");
+    }
+    for &root in &data {
+        assert_eq!(
+            marks_via(&history, root),
+            marks_via(&whole, root),
+            "seed {seed}, version 1: {version_1}"
+        );
+    }
+}
+
+#[test]
+fn a_random_history_equals_one_replayed_whole_at_each_position() {
+    for seed in 0..60 {
+        check_random_history(seed, seed % 2 == 0);
+    }
 }

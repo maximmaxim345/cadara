@@ -84,7 +84,7 @@ fn one_changed<T: Numbered>(
             number_set(
                 UNITS,
                 number.unit(),
-                number.label(),
+                new.label(*number),
                 old.value(*number),
                 new.value(*number)?,
             )

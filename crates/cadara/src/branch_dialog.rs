@@ -275,7 +275,9 @@ impl App {
             .spacing(8),
         ]
         .spacing(12);
-        let panel = icara::shield(icara::panel(question, body).max_width(WIDTH));
+        let panel = icara::shield(icara::dialog::modal(
+            icara::panel(question, body).max_width(WIDTH),
+        ));
         Some(icara::shield(
             container(panel).center(Fill).padding(FLOAT_MARGIN),
         ))

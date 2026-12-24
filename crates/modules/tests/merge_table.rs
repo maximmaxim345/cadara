@@ -432,6 +432,8 @@ fn edits_on_a_step_the_other_side_undid_have_no_effect_until_it_is_redone() {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                owns_faces: false,
+                taper: 0.0,
             }),
         ),
     );
@@ -529,6 +531,7 @@ fn a_polygon_drawn_on_after_taking_control_of_it_keeps_that_whoever_edits_the_po
                 angle: 1.0,
                 spread: AngleSpread::Step,
             },
+            mixed_ids: false,
         },
     };
     let slot = |sketch: &Sketch| corner_of(sketch, corner(2), CornerSize::Radius(3.0));

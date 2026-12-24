@@ -139,11 +139,8 @@ fn of_part(built: &BuiltModel) -> Vec<Finding> {
         text: failed.to_string(),
     });
     let repaired = built.warnings.iter().filter(|warning| {
-        let accepts = matches!(
-            warning.accept,
-            Some(ModelingTransaction::ReplaceReferences { .. })
-        );
-        accepts || warning.pick_again.is_some()
+        let replaces = |t: &_| matches!(t, ModelingTransaction::ReplaceReferences { .. });
+        warning.accept.iter().any(replaces) || warning.pick_again.is_some()
     });
     let repaired = repaired.map(|warning| Finding {
         object: step(warning.step),
