@@ -3,14 +3,18 @@
 #include "BRepAlgoAPI_Common.hxx"
 #include "BRepBuilderAPI_Copy.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
+#include "BRepAlgoAPI_Defeaturing.hxx"
 #include "BRepAlgoAPI_Fuse.hxx"
 #include "BRepAlgoAPI_Splitter.hxx"
+#include <BOPAlgo_Alerts.hxx>
 #include <BOPAlgo_PaveFiller.hxx>
 #include <BRepAlgoAPI_Algo.hxx>
 #include "BRepPrimAPI_MakeCone.hxx"
 #include "BRepPrimAPI_MakeCylinder.hxx"
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
+#include <BRepGProp_Domain.hxx>
+#include <BRepGProp_Face.hxx>
 #include <BRepTools.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <gp_Pnt2d.hxx>
@@ -21,11 +25,15 @@
 #include <Precision.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepLib.hxx>
+#include <BRepLProp_SLProps.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <Message_ProgressIndicator.hxx>
 #include <BRepClass_FaceClassifier.hxx>
+#include <BRepOffset_MakeOffset.hxx>
 #include <ChFi3d.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
@@ -41,7 +49,14 @@
 #include <Geom_SweptSurface.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_CurveRepresentation.hxx>
+#include <BRep_GCurve.hxx>
+#include <BRep_PointRepresentation.hxx>
+#include <BRep_TEdge.hxx>
+#include <BRep_TFace.hxx>
+#include <BRep_TVertex.hxx>
 #include <BRep_Tool.hxx>
+#include <TopoDS_Shell.hxx>
 #include <gp_Lin.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
@@ -51,8 +66,11 @@
 #include <Standard_Failure.hxx>
 #include <Standard_NullObject.hxx>
 #include <StdFail_NotDone.hxx>
+#include <math.hxx>
+#include <math_Vector.hxx>
 #include <NCollection_Array1.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <NCollection_DataMap.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -65,6 +83,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace occara::shape {
@@ -243,6 +262,21 @@ void FilletBuilder::add_edge(double radius, const Edge &edge) {
   make_fillet.Add(radius, edge.edge);
 }
 
+void FilletBuilder::add_changing(double first, double last, const Edge &edge) {
+  make_fillet.Add(edge.edge);
+  const int contour = make_fillet.Contour(edge.edge);
+  // An edge joining its faces smoothly gets no contour, as in add_edge.
+  if (contour == 0) {
+    return;
+  }
+  // A closed chain gives one vertex for both ends, so the second radius would replace the first.
+  if (make_fillet.Closed(contour)) {
+    throw Standard_ConstructionError("a closed chain has no ends");
+  }
+  make_fillet.SetRadius(first, contour, make_fillet.FirstVertex(contour));
+  make_fillet.SetRadius(last, contour, make_fillet.LastVertex(contour));
+}
+
 Shape FilletBuilder::build() { return built_shape(make_fillet); }
 
 // ChamferBuilder
@@ -251,6 +285,16 @@ ChamferBuilder ChamferBuilder::clone() const { return *this; }
 
 void ChamferBuilder::add_edge(double distance, const Edge &edge) {
   make_chamfer.Add(distance, edge.edge);
+}
+
+void ChamferBuilder::add_two_distances(double on_face, double other,
+                                       const Edge &edge, const Face &face) {
+  make_chamfer.Add(on_face, other, edge.edge, face.face);
+}
+
+void ChamferBuilder::add_angle(double on_face, double angle, const Edge &edge,
+                               const Face &face) {
+  make_chamfer.AddDA(on_face, angle, edge.edge, face.face);
 }
 
 Shape ChamferBuilder::build() { return built_shape(make_chamfer); }
@@ -299,6 +343,61 @@ Shape Shape::clone() const { return *this; }
 Shape Shape::deep_copy() const {
   BRepBuilderAPI_Copy copy(shape, true, false);
   return built_shape(copy);
+}
+
+ShapeState ShapeState::create(const Shape &shape) {
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> subshapes;
+  TopExp::MapShapes(shape.shape, subshapes, false, false);
+  ShapeState state;
+  for (const TopoDS_Shape &sub : subshapes) {
+    if (Handle(BRep_TVertex) vertex = Handle(BRep_TVertex)::DownCast(sub.TShape());
+        !vertex.IsNull()) {
+      std::vector<double> parameters;
+      for (const auto &point : vertex->Points()) {
+        parameters.push_back(point->Parameter());
+      }
+      state.vertices.push_back({vertex, vertex->Pnt(), vertex->Tolerance(),
+                                vertex->Points(), std::move(parameters)});
+    } else if (Handle(BRep_TEdge) edge = Handle(BRep_TEdge)::DownCast(sub.TShape());
+               !edge.IsNull()) {
+      // The kernel changes a curve's range and continuity in place, so the list holds copies.
+      NCollection_List<Handle(BRep_CurveRepresentation)> curves;
+      for (const auto &curve : edge->Curves()) {
+        curves.Append(curve->Copy());
+      }
+      state.edges.push_back({edge, edge->Tolerance(), edge->SameParameter(),
+                             edge->SameRange(), curves});
+    } else if (Handle(BRep_TFace) face = Handle(BRep_TFace)::DownCast(sub.TShape());
+               !face.IsNull()) {
+      state.faces.push_back({face, face->Tolerance()});
+    }
+  }
+  return state;
+}
+
+void ShapeState::restore() const {
+  for (const VertexState &saved : vertices) {
+    saved.vertex->Pnt(saved.point);
+    saved.vertex->Tolerance(saved.tolerance);
+    saved.vertex->ChangePoints() = saved.points;
+    std::size_t index = 0;
+    for (const auto &point : saved.points) {
+      point->Parameter(saved.parameters[index++]);
+    }
+  }
+  for (const EdgeState &saved : edges) {
+    saved.edge->Tolerance(saved.tolerance);
+    saved.edge->SameParameter(saved.same_parameter);
+    saved.edge->SameRange(saved.same_range);
+    auto &curves = saved.edge->ChangeCurves();
+    curves.Clear();
+    for (const auto &curve : saved.curves) {
+      curves.Append(curve->Copy());
+    }
+  }
+  for (const FaceState &saved : faces) {
+    saved.face->Tolerance(saved.tolerance);
+  }
 }
 
 FilletBuilder Shape::fillet() const {
@@ -424,7 +523,7 @@ bool holds_triangulation(const TopoDS_Shape &shape, double deflection) {
 }
 
 // A triangulation without triangles that a mesher run at `deflection` or a coarser one keeps.
-// Its one node, a point of the face's surface, lets the binary reader read it back.
+// Its one node is a point of the face's surface.
 Handle(Poly_Triangulation) left_out(const TopoDS_Face &face, double deflection) {
   TopLoc_Location loc;
   const Handle(Geom_Surface) &surface = BRep_Tool::Surface(face, loc);
@@ -539,8 +638,9 @@ MappedMesh Shape::mesh_mapped(double deflection, bool with_normals) const {
   for (EdgeIterator it = EdgeIterator::create(*this); it.more();) {
     const Edge edge = it.next();
     const size_t start = result.edge_points.size() / 3;
-    bool done = false;
-    if (edge_face_map.Contains(edge.edge)) {
+    // A degenerate edge, as at the tip of a cone, is one point and keeps an empty span.
+    bool done = BRep_Tool::Degenerated(edge.edge);
+    if (!done && edge_face_map.Contains(edge.edge)) {
       const NCollection_List<TopoDS_Shape> &adjacent =
           edge_face_map.FindFromKey(edge.edge);
       if (!adjacent.IsEmpty()) {
@@ -562,8 +662,7 @@ MappedMesh Shape::mesh_mapped(double deflection, bool with_normals) const {
       }
     }
     if (!done) {
-      // Fall back to sampling the 3D curve. A degenerate edge without a
-      // curve keeps an empty span.
+      // Fall back to sampling the 3D curve.
       double first, last;
       Handle(Geom_Curve) curve = BRep_Tool::Curve(edge.edge, first, last);
       if (!curve.IsNull()) {
@@ -905,8 +1004,28 @@ bool Shape::enclosing_box(double *out) const {
   return true;
 }
 
-bool Shape::distance(const Shape &other, double *out) const {
-  BRepExtrema_DistShapeShape extrema(shape, other.shape);
+namespace {
+class StopIndicator : public Message_ProgressIndicator {
+  const StopSignal &signal;
+
+  bool UserBreak() override { return signal.stopped(); }
+  void Show(const Message_ProgressScope &, const bool) override {}
+
+public:
+  explicit StopIndicator(const StopSignal &signal) : signal(signal) {}
+};
+} // namespace
+
+bool Shape::distance(const Shape &other, double *out,
+                     const StopSignal *stop) const {
+  occ::handle<Message_ProgressIndicator> indicator;
+  if (stop != nullptr) {
+    indicator = new StopIndicator(*stop);
+  }
+  BRepExtrema_DistShapeShape extrema;
+  extrema.LoadS1(shape);
+  extrema.LoadS2(other.shape);
+  extrema.Perform(Message_ProgressIndicator::Start(indicator));
   if (!extrema.IsDone() || extrema.NbSolution() < 1) {
     return false;
   }
@@ -1070,6 +1189,153 @@ ShapeOperation ShapeOperation::intersect_all(const Shape &a,
 
 ShapeOperation ShapeOperation::split(const Shape &a, const ShapeList &tools) {
   return with_tools<BRepAlgoAPI_Splitter>(a, tools);
+}
+
+ShapeOperation ShapeOperation::remove_faces(const Shape &solid,
+                                            const ShapeList &faces) {
+  auto algo = std::make_unique<BRepAlgoAPI_Defeaturing>();
+  algo->SetShape(solid.shape);
+  for (const Shape &face : faces.shapes) {
+    algo->AddFaceToRemove(face.shape);
+  }
+  algo->Build();
+  ShapeOperation op;
+  op.maker = std::move(algo);
+  return op;
+}
+
+ShapeList ShapeOperation::unremoved_faces() const {
+  ShapeList list;
+  auto *removal = dynamic_cast<BRepAlgoAPI_Defeaturing *>(maker.get());
+  if (!removal) {
+    return list;
+  }
+  // The algorithm leaves a face it cannot remove and only warns of it.
+  for (const occ::handle<Message_Alert> &alert :
+       removal->GetReport()->GetAlerts(Message_Warning)) {
+    const auto kept =
+        occ::down_cast<BOPAlgo_AlertUnableToRemoveTheFeature>(alert);
+    if (kept.IsNull()) {
+      continue;
+    }
+    for (TopExp_Explorer it(kept->GetShape(), TopAbs_FACE); it.More();
+         it.Next()) {
+      list.shapes.push_back(Shape{it.Current()});
+    }
+  }
+  return list;
+}
+
+namespace {
+// The offset maker as a `BRepBuilderAPI_MakeShape`. It lists what a face, edge or corner became as
+// generated from it, which is what the history of the other makers calls modified.
+class FaceOffset : public BRepBuilderAPI_MakeShape {
+public:
+  FaceOffset(const TopoDS_Shape &solid, const ShapeList &faces,
+             double distance) {
+    offset.Initialize(solid, 0.0, 1.e-4, BRepOffset_Skin, false, false,
+                      GeomAbs_Intersection);
+    for (const auto &face : faces.shapes) {
+      offset.SetOffsetOnFace(TopoDS::Face(face.shape), distance);
+    }
+    offset.MakeOffsetShape();
+    if (offset.IsDone() && !offset.Shape().IsNull()) {
+      myShape = offset.Shape();
+      Done();
+    }
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Generated(const TopoDS_Shape &) override {
+    myGenerated.Clear();
+    return myGenerated;
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Modified(const TopoDS_Shape &sub) override {
+    images.Clear();
+    for (const TopoDS_Shape &image : offset.Generated(sub)) {
+      if (image.ShapeType() == sub.ShapeType()) {
+        images.Append(image);
+      }
+    }
+    return images;
+  }
+
+  bool IsDeleted(const TopoDS_Shape &sub) override {
+    return Modified(sub).IsEmpty();
+  }
+
+private:
+  BRepOffset_MakeOffset offset;
+  NCollection_List<TopoDS_Shape> images;
+};
+
+// The solid between copies of faces and their offset. Its history modifies each face and edge into its copy
+// and generates the offset face from each face.
+class FaceThickening : public BRepBuilderAPI_MakeShape {
+public:
+  FaceThickening(const ShapeList &faces, double thickness) {
+    TopoDS_Shell shell;
+    const BRep_Builder builder;
+    builder.MakeShell(shell);
+    for (const auto &face : faces.shapes) {
+      builder.Add(shell, TopoDS::Face(face.shape));
+    }
+    TopExp::MapShapes(shell, sources);
+    // The kernel raises tolerances of the faces it is given, by millimetres when it fails.
+    copy.Perform(shell, true, false);
+    offset.Initialize(copy.Shape(), thickness, 1.e-4, BRepOffset_Skin, false, false,
+                      GeomAbs_Intersection, true);
+    offset.MakeOffsetShape();
+    // Where faces twist the kernel closes gaps with tolerances of millimetres and calls the solid valid.
+    if (offset.IsDone() && !offset.Shape().IsNull() &&
+        BRep_Tool::MaxTolerance(offset.Shape(), TopAbs_VERTEX) < 0.01) {
+      myShape = offset.Shape();
+      Done();
+    }
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Generated(const TopoDS_Shape &sub) override {
+    myGenerated.Clear();
+    if (sources.Contains(sub)) {
+      for (const TopoDS_Shape &image : offset.Generated(copy.ModifiedShape(sub))) {
+        myGenerated.Append(image);
+      }
+    }
+    return myGenerated;
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Modified(const TopoDS_Shape &sub) override {
+    images.Clear();
+    if (sources.Contains(sub)) {
+      images.Append(copy.ModifiedShape(sub));
+    }
+    return images;
+  }
+
+private:
+  BRepBuilderAPI_Copy copy;
+  BRepOffset_MakeOffset offset;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> sources;
+  NCollection_List<TopoDS_Shape> images;
+};
+} // namespace
+
+ShapeOperation ShapeOperation::offset_faces(const Shape &solid,
+                                            const ShapeList &faces,
+                                            double distance) {
+  ShapeOperation op;
+  op.maker = std::make_unique<FaceOffset>(solid.shape, faces, distance);
+  return op;
+}
+
+ShapeOperation ShapeOperation::thicken(const ShapeList &faces, double thickness) {
+  ShapeOperation op;
+  op.maker = std::make_unique<FaceThickening>(faces, thickness);
+  return op;
 }
 
 ShapeOperation ShapeOperation::extrude(const Face &face,
@@ -1308,6 +1574,33 @@ void Edge::endpoints(Vertex &first, Vertex &last) const {
   last.vertex = v2;
 }
 
+bool Edge::ends(double *out) const {
+  if (edge.IsNull() || BRep_Tool::Degenerated(edge)) {
+    return false;
+  }
+  TopoDS_Vertex vertices[2];
+  TopExp::Vertices(edge, vertices[0], vertices[1]);
+  if (vertices[0].IsNull() || vertices[1].IsNull()) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  const double parameters[2] = {curve.FirstParameter(), curve.LastParameter()};
+  for (size_t i = 0; i < 2; ++i, out += 7) {
+    gp_Pnt on_curve;
+    gp_Vec tangent;
+    curve.D1(parameters[i], on_curve, tangent);
+    if (tangent.Magnitude() < Precision::Confusion()) {
+      return false;
+    }
+    tangent.Normalize();
+    const gp_Pnt point = BRep_Tool::Pnt(vertices[i]);
+    const double values[7] = {point.X(),   point.Y(),   point.Z(),  tangent.X(),
+                              tangent.Y(), tangent.Z(), BRep_Tool::Tolerance(vertices[i])};
+    std::copy(values, values + 7, out);
+  }
+  return true;
+}
+
 // EdgeIterator
 
 EdgeIterator EdgeIterator::create(const Shape &shape) {
@@ -1386,6 +1679,12 @@ void Face::centroid_and_area(double *out) const {
 
 bool Face::is_reversed() const {
   return face.Orientation() == TopAbs_REVERSED;
+}
+
+size_t Face::triangle_count() const {
+  TopLoc_Location location;
+  const Handle(Poly_Triangulation) &mesh = BRep_Tool::Triangulation(face, location);
+  return mesh.IsNull() ? 0 : static_cast<size_t>(mesh->NbTriangles());
 }
 
 namespace {
@@ -1544,6 +1843,46 @@ bool Face::outer_centroid(geom::Point &centroid) const {
   return true;
 }
 
+double Face::tightest_radius(bool outward) const {
+  constexpr int steps = 24;
+  const BRepAdaptor_Surface surface(face);
+  BRepLProp_SLProps props(surface, 2, Precision::Confusion());
+  // The kernel counts a bend around a center on the normal's side as positive.
+  const double side = outward == (face.Orientation() == TopAbs_REVERSED) ? -1.0 : 1.0;
+  double bend = 0.0;
+  const auto measure = [&](double u, double v) {
+    props.SetParameters(u, v);
+    if (props.IsCurvatureDefined()) {
+      bend = std::max({bend, side * props.MinCurvature(), side * props.MaxCurvature()});
+    }
+  };
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(face, u0, u1, v0, v1);
+  BRepTopAdaptor_FClass2d inside(face, Precision::PConfusion());
+  for (int i = 0; i <= steps; ++i) {
+    for (int j = 0; j <= steps; ++j) {
+      const gp_Pnt2d at(u0 + (u1 - u0) * i / steps, v0 + (v1 - v0) * j / steps);
+      if (inside.Perform(at) != TopAbs_OUT) {
+        measure(at.X(), at.Y());
+      }
+    }
+  }
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    const TopoDS_Edge &edge = TopoDS::Edge(it.Current());
+    double first, last;
+    // The adaptor stays empty for an edge without a curve on the face and crashes when asked for a point.
+    if (BRep_Tool::CurveOnSurface(edge, face, first, last).IsNull()) {
+      continue;
+    }
+    const BRepAdaptor_Curve2d curve(edge, face);
+    for (int i = 0; i <= steps; ++i) {
+      const gp_Pnt2d at = curve.Value(first + (last - first) * i / steps);
+      measure(at.X(), at.Y());
+    }
+  }
+  return bend > 1e-9 ? 1.0 / bend : 0.0;
+}
+
 bool Face::normal_at(const geom::Point &point, geom::Direction &normal) const {
   const Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
   if (surface.IsNull()) {
@@ -1586,6 +1925,31 @@ bool Face::edge_ends(const Edge &edge, double *out) const {
     return true;
   }
   return false;
+}
+
+std::vector<double> Face::edge_curve_points(const Edge &edge, std::size_t per) const {
+  std::vector<double> out;
+  TopLoc_Location loc;
+  const Handle(Poly_Triangulation) triangulation = BRep_Tool::Triangulation(face, loc);
+  const Handle(Poly_PolygonOnTriangulation) polygon = BRep_Tool::PolygonOnTriangulation(edge.edge, triangulation, loc);
+  if (polygon.IsNull() || !polygon->HasParameters() || per == 0) {
+    return out;
+  }
+  const BRepAdaptor_Curve curve(edge.edge);
+  const auto put = [&](double at) {
+    const gp_Pnt p = curve.Value(at);
+    out.insert(out.end(), {p.X(), p.Y(), p.Z()});
+  };
+  const int count = polygon->NbNodes();
+  for (int i = 1; i < count; ++i) {
+    const double from = polygon->Parameter(i);
+    const double step = (polygon->Parameter(i + 1) - from) / static_cast<double>(per);
+    for (std::size_t k = 0; k < per; ++k) {
+      put(from + step * static_cast<double>(k));
+    }
+  }
+  put(polygon->Parameter(count));
+  return out;
 }
 
 bool Face::edge_tangent(const Edge &edge, const Vertex &vertex,
@@ -1760,32 +2124,383 @@ Shape Loft::last_shape() const {
 
 // SameDomainUnion
 
+// Fills the copy of `sub`'s own data with what `EmptyCopied` leaves out: flags and triangulations.
+static void complete_copy(const TopoDS_Shape &sub, TopoDS_Shape &copy) {
+  copy.Checked(sub.Checked());
+  copy.Orientable(sub.Orientable());
+  copy.Closed(sub.Closed());
+  copy.Infinite(sub.Infinite());
+  copy.Convex(sub.Convex());
+  if (sub.ShapeType() == TopAbs_FACE) {
+    const auto from = occ::down_cast<BRep_TFace>(sub.TShape());
+    const auto to = occ::down_cast<BRep_TFace>(copy.TShape());
+    to->NaturalRestriction(from->NaturalRestriction());
+    to->Triangulations(from->Triangulations(), from->ActiveTriangulation());
+  } else if (sub.ShapeType() == TopAbs_EDGE) {
+    auto &curves = occ::down_cast<BRep_TEdge>(copy.TShape())->ChangeCurves();
+    curves.Clear();
+    for (const auto &curve : occ::down_cast<BRep_TEdge>(sub.TShape())->Curves()) {
+      curves.Append(curve->Copy());
+    }
+  } else if (sub.ShapeType() == TopAbs_VERTEX) {
+    occ::down_cast<BRep_TVertex>(copy.TShape())->ChangePoints() = occ::down_cast<BRep_TVertex>(sub.TShape())->Points();
+  }
+}
+
+TopoDS_Shape TopologyCopy::add(const TopoDS_Shape &shape) {
+  const TopoDS_Shape own = shape.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD);
+  if (!copies.IsBound(own)) {
+    TopoDS_Shape copy = own.EmptyCopied();
+    for (TopoDS_Iterator it(own); it.More(); it.Next()) {
+      BRep_Builder().Add(copy, add(it.Value()));
+    }
+    complete_copy(own, copy);
+    copies.Bind(own, copy);
+  }
+  return copied(shape);
+}
+
+void TopologyCopy::undo(const TopologyCopy &other) {
+  for (const auto &[original, copy] : other.copies.Items()) {
+    copies.Bind(copy, original);
+  }
+}
+
+TopoDS_Shape TopologyCopy::copied(const TopoDS_Shape &sub) const {
+  const TopoDS_Shape *copy = copies.Seek(sub.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD));
+  return copy ? copy->Located(sub.Location()).Oriented(sub.Orientation()) : TopoDS_Shape();
+}
+
+// FaceVolumes
+
+bool FaceVolumes::Side::operator==(const Side &side) const {
+  return edge.IsEqual(side.edge) && curve == side.curve && other == side.other && first == side.first &&
+         last == side.last;
+}
+
+std::vector<FaceVolumes::Side> FaceVolumes::sides_of(const TopoDS_Face &face) {
+  TopLoc_Location location;
+  const occ::handle<Geom_Surface> &surface = BRep_Tool::Surface(face, location);
+  std::vector<Side> sides;
+  for (BRepGProp_Domain domain(face); domain.More(); domain.Next()) {
+    const TopoDS_Edge &edge = domain.Value();
+    Side side{edge, nullptr, nullptr, 0.0, 0.0};
+    const TopLoc_Location placed = location.Predivided(edge.Location());
+    for (const auto &curve : occ::down_cast<BRep_TEdge>(edge.TShape())->Curves()) {
+      const bool on_face = curve->IsCurveOnSurface(surface, placed);
+      // Only an edge without a curve on its plane is measured along its curve in space.
+      if (!on_face && !curve->IsCurve3D()) {
+        continue;
+      }
+      if (on_face) {
+        side.curve = curve->PCurve();
+        side.other = curve->IsCurveOnClosedSurface() ? curve->PCurve2() : nullptr;
+      } else {
+        side.curve = curve->Curve3D();
+      }
+      if (const auto range = occ::down_cast<BRep_GCurve>(curve)) {
+        range->Range(side.first, side.last);
+      }
+      if (on_face) {
+        break;
+      }
+    }
+    sides.push_back(std::move(side));
+  }
+  return sides;
+}
+
+// Takes the points and weights of `BRepGProp::VolumeProperties`, so the shares add up to its volume.
+bool FaceVolumes::measure(const TopoDS_Face &face, Share &share) {
+  BRepGProp_Face surface;
+  surface.Load(TopoDS::Face(face.Oriented(TopAbs_FORWARD)));
+  double u1, u2, v1, v2;
+  surface.Bounds(u1, u2, v1, v2);
+  if (Precision::IsInfinite(u1) || Precision::IsInfinite(u2) || Precision::IsInfinite(v1) ||
+      Precision::IsInfinite(v2)) {
+    return false;
+  }
+  for (BRepGProp_Domain domain(face); domain.More(); domain.Next()) {
+    if (!surface.Load(domain.Value())) {
+      return false;
+    }
+    const int order =
+        std::min(std::max(surface.IntegrationOrder(), surface.VIntegrationOrder()), math::GaussPointsMax());
+    math_Vector points(1, order), weights(1, order);
+    math::GaussPoints(order, points);
+    math::GaussWeights(order, weights);
+    const double middle = 0.5 * (surface.LastParameter() + surface.FirstParameter());
+    const double half = 0.5 * (surface.LastParameter() - surface.FirstParameter());
+    double volume = 0.0;
+    gp_XYZ area(0.0, 0.0, 0.0);
+    for (int i = 1; i <= order; ++i) {
+      gp_Pnt2d at;
+      gp_Vec2d along;
+      surface.D12d(middle + half * points(i), at, along);
+      const double u = std::min(std::max(u1, at.X()), u2);
+      const double v = std::min(std::max(at.Y(), v1), v2);
+      const double u_middle = 0.5 * (u + u1), u_half = 0.5 * (u - u1);
+      double strip = 0.0;
+      gp_XYZ strip_area(0.0, 0.0, 0.0);
+      for (int j = 1; j <= order; ++j) {
+        gp_Pnt point;
+        gp_Vec normal;
+        surface.Normal(u_middle + u_half * points(j), v, point, normal);
+        const gp_XYZ weighted = normal.XYZ() * weights(j);
+        strip += (point.XYZ() - share.origin).Dot(weighted);
+        strip_area += weighted;
+      }
+      const double width = u_half * along.Y() * weights(i);
+      volume += strip * width;
+      area += strip_area * width;
+    }
+    share.volume += volume * half / 3.0;
+    share.area += area * half;
+  }
+  return std::isfinite(share.volume) && std::isfinite(share.area.SquareModulus());
+}
+
+const FaceVolumes::Share *FaceVolumes::share_of(const TopoDS_Face &face) {
+  Share share{};
+  share.surface = BRep_Tool::Surface(face, share.location);
+  if (share.surface.IsNull() || face.NbChildren() == 0) {
+    return nullptr;
+  }
+  share.sides = sides_of(face);
+  // An operation of the kernel may give the edges of a face it keeps other curves. No call of `occara`
+  // is known to give one that changes the volume, so no test covers this.
+  if (const Share *known = shares.Seek(face); known && known->surface == share.surface &&
+                                              known->location == share.location && known->sides == share.sides) {
+    return known;
+  }
+  for (TopExp_Explorer ex(face, TopAbs_VERTEX); ex.More(); ex.Next()) {
+    share.origin = BRep_Tool::Pnt(TopoDS::Vertex(ex.Current())).XYZ();
+    share.vertices += share.origin;
+    ++share.vertex_count;
+  }
+  if (!measure(face, share)) {
+    return nullptr;
+  }
+  shares.Bind(face, share);
+  return shares.Seek(face);
+}
+
+double FaceVolumes::volume(const TopoDS_Shape &shape) {
+  NCollection_Map<occ::handle<TopoDS_TShape>> solids;
+  for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
+    // The kernel measures a solid once and takes that for its other places in the shape.
+    if (!solids.Add(ex.Current().TShape())) {
+      return Shape{shape}.volume();
+    }
+  }
+  std::vector<std::pair<const Share *, bool>> found;
+  gp_XYZ center(0.0, 0.0, 0.0);
+  int vertex_count = 0;
+  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    const TopoDS_Face &face = TopoDS::Face(ex.Current());
+    const Share *share = share_of(face);
+    if (!share) {
+      return Shape{shape}.volume();
+    }
+    center += share->vertices;
+    vertex_count += share->vertex_count;
+    if (face.Orientation() == TopAbs_FORWARD || face.Orientation() == TopAbs_REVERSED) {
+      found.emplace_back(share, face.Orientation() == TopAbs_REVERSED);
+    }
+  }
+  if (vertex_count == 0) {
+    return Shape{shape}.volume();
+  }
+  center /= vertex_count;
+  double volume = 0.0, size = 0.0;
+  for (const auto &[share, reversed] : found) {
+    const double moved = (share->origin - center).Dot(share->area) / 3.0;
+    volume += reversed ? -(share->volume + moved) : share->volume + moved;
+    size += std::abs(share->volume) + std::abs(moved);
+  }
+  // Rounding decides the sign of so small a sum, so the kernel's own sum gives it.
+  return std::abs(volume) <= 1e-12 * size ? Shape{shape}.volume() : volume;
+}
+
+// Whether every solid has volume and passes the kernel's checks, which can crash on one without.
+static bool solids_are_valid(const TopoDS_Shape &shape, FaceVolumes &volumes) {
+  for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
+    if (!(volumes.volume(ex.Current()) > 0.0) || !BRepCheck_Analyzer(ex.Current()).IsValid()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Puts `made`, the copy `copies` holds of a face, on a surface of its own with the curves of `face`.
+// The edges only gain curves, so whatever else they bound stays as it was.
+static void give_own_surface(const TopoDS_Face &face, const TopologyCopy &copies) {
+  const TopoDS_Face forward = TopoDS::Face(face.Oriented(TopAbs_FORWARD));
+  const TopoDS_Face made = TopoDS::Face(copies.copied(forward));
+  const auto data = occ::down_cast<BRep_TFace>(made.TShape());
+  data->Surface(occ::down_cast<Geom_Surface>(data->Surface()->Copy()));
+  const BRep_Builder builder;
+  for (TopExp_Explorer ex(forward, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge from = TopoDS::Edge(ex.Current().Oriented(TopAbs_FORWARD));
+    const TopoDS_Edge to = TopoDS::Edge(copies.copied(from));
+    const double tolerance = BRep_Tool::Tolerance(from);
+    builder.UpdateEdge(to, tolerance);
+    for (TopoDS_Iterator it(from); it.More(); it.Next()) {
+      const TopoDS_Vertex &vertex = TopoDS::Vertex(it.Value());
+      builder.UpdateVertex(TopoDS::Vertex(copies.copied(vertex)), BRep_Tool::Tolerance(vertex));
+    }
+    double first = 0.0, last = 0.0;
+    bool stored = false;
+    const occ::handle<Geom2d_Curve> curve = BRep_Tool::CurveOnSurface(from, forward, first, last, &stored);
+    if (!stored || curve.IsNull()) {
+      continue;
+    }
+    if (BRep_Tool::IsClosed(from, forward)) {
+      const occ::handle<Geom2d_Curve> other =
+          BRep_Tool::CurveOnSurface(TopoDS::Edge(from.Reversed()), forward, first, last);
+      builder.UpdateEdge(to, curve, other, made, tolerance);
+    } else {
+      builder.UpdateEdge(to, curve, made, tolerance);
+    }
+    builder.Range(to, made, first, last);
+  }
+}
+
+// Keeps how smoothly the `made` faces of `shape` meet others at its edges in what `copies` made of them.
+static void keep_continuity(const TopoDS_Shape &shape, const TopologyCopy &copies,
+                            const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> &made) {
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> owners;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, owners);
+  for (const auto &[edge, faces] : owners.Items()) {
+    if (faces.Extent() != 2) {
+      continue;
+    }
+    const TopoDS_Face &one = TopoDS::Face(faces.First());
+    const TopoDS_Face &other = TopoDS::Face(faces.Last());
+    if (!made.Contains(one) && !made.Contains(other)) {
+      continue;
+    }
+    const GeomAbs_Shape continuity = BRep_Tool::Continuity(TopoDS::Edge(edge), one, other);
+    if (continuity != GeomAbs_C0) {
+      BRep_Builder().Continuity(TopoDS::Edge(copies.copied(edge)), TopoDS::Face(copies.copied(one)),
+                                TopoDS::Face(copies.copied(other)), continuity);
+    }
+  }
+}
+
+SameDomainUnion::Shared::State SameDomainUnion::Shared::state_of(const TopoDS_Shape &sub) {
+  State state{0.0, {}, sub.Modified(), sub.Checked()};
+  if (sub.ShapeType() == TopAbs_EDGE) {
+    state.tolerance = BRep_Tool::Tolerance(TopoDS::Edge(sub));
+    state.curves = occ::down_cast<BRep_TEdge>(sub.TShape())->Curves();
+  } else {
+    state.tolerance = BRep_Tool::Tolerance(TopoDS::Vertex(sub));
+  }
+  return state;
+}
+
+void SameDomainUnion::Shared::put(const State &state) const {
+  if (sub.ShapeType() == TopAbs_EDGE) {
+    const auto edge = occ::down_cast<BRep_TEdge>(sub.TShape());
+    edge->Tolerance(state.tolerance);
+    edge->ChangeCurves() = state.curves;
+  } else {
+    occ::down_cast<BRep_TVertex>(sub.TShape())->Tolerance(state.tolerance);
+  }
+  sub.TShape()->Modified(state.modified);
+  sub.TShape()->Checked(state.checked);
+}
+
+void SameDomainUnion::put(bool merged) const {
+  for (const Shared &own : shared) {
+    own.put(merged ? own.merged : own.before);
+  }
+}
+
 SameDomainUnion SameDomainUnion::create(const Shape &shape) {
-  ShapeUpgrade_UnifySameDomain unify(shape.shape, true, true,
-                                     false);
+  // The merge writes curves on the surface of a group's first face into the group's edges, and leaves
+  // them there when it can't build the merged face. The shape shares its edges with others, so the merge
+  // gets a copy, and only the faces and edges it made leave it. `put` takes back what those need of the
+  // edges it kept.
+  auto copy = std::make_shared<TopologyCopy>();
+  const TopoDS_Shape input = copy->add(shape.shape);
+  ShapeUpgrade_UnifySameDomain unify(input, true, true, false);
   unify.Build();
   if (unify.Shape().IsNull()) {
     throw StdFail_NotDone("ShapeUpgrade_UnifySameDomain gave no shape");
   }
-  return SameDomainUnion{unify.Shape(), unify.History()};
+  if (unify.Shape().IsSame(input)) {
+    return SameDomainUnion{shape.shape, shape.shape, nullptr, nullptr, nullptr, {}};
+  }
+  auto back = std::make_shared<TopologyCopy>();
+  back->undo(*copy);
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
+  TopExp::MapShapes(unify.Shape(), TopAbs_FACE, faces);
+  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> made;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> bounds;
+  for (const TopoDS_Shape &face : faces) {
+    if (back->copied(face).IsNull()) {
+      made.Add(face);
+      TopExp::MapShapes(face, TopAbs_EDGE, bounds);
+      TopExp::MapShapes(face, TopAbs_VERTEX, bounds);
+    }
+  }
+  std::vector<Shared> shared;
+  for (const TopoDS_Shape &sub : bounds) {
+    if (const TopoDS_Shape own = back->copied(sub); !own.IsNull()) {
+      shared.push_back(Shared{own, Shared::state_of(own), {}});
+    }
+  }
+  // Writing a curve or how smoothly faces meet can change the entry an edge holds.
+  for (const Shared &own : shared) {
+    if (own.sub.ShapeType() == TopAbs_EDGE) {
+      auto &curves = occ::down_cast<BRep_TEdge>(own.sub.TShape())->ChangeCurves();
+      curves.Clear();
+      for (const auto &curve : own.before.curves) {
+        curves.Append(curve->Copy());
+      }
+    }
+  }
+  const TopoDS_Shape result = back->add(unify.Shape());
+  for (const TopoDS_Shape &face : faces) {
+    if (made.Contains(face)) {
+      give_own_surface(TopoDS::Face(face), *back);
+    }
+  }
+  keep_continuity(unify.Shape(), *back, made);
+  for (Shared &own : shared) {
+    own.merged = Shared::state_of(own.sub);
+  }
+  return SameDomainUnion{shape.shape, result, std::move(copy), unify.History(), std::move(back), std::move(shared)};
+}
+
+bool SameDomainUnion::is_refused(FaceVolumes &volumes) const {
+  return copy && !solids_are_valid(result, volumes) && solids_are_valid(input, volumes);
+}
+
+ShapeList SameDomainUnion::made(const NCollection_List<TopoDS_Shape> &merged) const {
+  ShapeList list;
+  for (const TopoDS_Shape &sub : merged) {
+    if (const TopoDS_Shape own = back->copied(sub); !own.IsNull()) {
+      list.shapes.push_back(Shape{own});
+    }
+  }
+  return list;
 }
 
 ShapeList SameDomainUnion::modified(const Shape &sub) const {
-  if (history.IsNull()) {
-    return {};
-  }
-  return list_of(history->Modified(sub.shape));
+  const TopoDS_Shape own = copy ? copy->copied(sub.shape) : TopoDS_Shape();
+  return own.IsNull() ? ShapeList{} : made(history->Modified(own));
 }
 
 ShapeList SameDomainUnion::generated(const Shape &sub) const {
-  if (history.IsNull()) {
-    return {};
-  }
-  return list_of(history->Generated(sub.shape));
+  const TopoDS_Shape own = copy ? copy->copied(sub.shape) : TopoDS_Shape();
+  return own.IsNull() ? ShapeList{} : made(history->Generated(own));
 }
 
 bool SameDomainUnion::is_deleted(const Shape &sub) const {
-  return !history.IsNull() && history->IsRemoved(sub.shape);
+  const TopoDS_Shape own = copy ? copy->copied(sub.shape) : TopoDS_Shape();
+  return !own.IsNull() && history->IsRemoved(own);
 }
 
 // History

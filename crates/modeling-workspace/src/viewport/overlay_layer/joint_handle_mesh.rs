@@ -1,5 +1,5 @@
 use super::colors::{MANIPULATOR_ACTIVE_COLOR, VALUE_HANDLE_COLOR};
-use super::manipulator_mesh::HandleTriangles;
+use super::soft_shapes::SoftShapes;
 use super::ColorVertex;
 use crate::viewport::joint_handle::{JointHandle, KNOB_PX};
 use crate::viewport::part_drag::PartMotion;
@@ -39,18 +39,27 @@ pub(super) fn joint_handle_triangles(
     };
     let width = |handle| if active == Some(handle) { 5.0 } else { 3.0 };
     let scale = state.handle_scale();
-    let mut shapes = HandleTriangles::new(camera.front());
+    let mut shapes = SoftShapes::new(camera.front(), 1.0);
     if let Some(turn) = handles.turn_arc(camera, bounds, scale, turned) {
-        let unit = scale * camera.world_per_pixel_at(turn.knob, bounds.height);
+        let pixel = camera.world_per_pixel_at(turn.knob, bounds.height);
+        let unit = scale * pixel;
+        shapes.set_pixel(pixel);
         let handle = JointHandle::Turn;
         shapes.strip(&turn.arc, width(handle) * unit, color(handle));
         shapes.disc(turn.knob, KNOB_PX * unit, color(handle));
     }
     if let Some([start, base, tip]) = handles.slide_arrow(camera, bounds, scale) {
-        let unit = scale * camera.world_per_pixel_at(start, bounds.height);
+        let pixel = camera.world_per_pixel_at(start, bounds.height);
+        let unit = scale * pixel;
+        shapes.set_pixel(pixel);
         let handle = JointHandle::Slide;
-        shapes.strip(&[start, base], width(handle) * unit, color(handle));
-        shapes.arrowhead(base, tip, 5.0 * unit, color(handle));
+        shapes.arrow(
+            [start, base],
+            width(handle) * unit,
+            [base, tip],
+            5.0 * unit,
+            color(handle),
+        );
     }
     shapes.triangles
 }

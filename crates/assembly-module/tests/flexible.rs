@@ -3,8 +3,8 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::{BuiltAssembly, SourceError, Sources};
 use assembly_module::flexible::{Flexible, PlacedWith, Position};
-use assembly_module::joint::{Joint, Snap};
-use assembly_module::number::Number;
+use assembly_module::joint::{Joint, JointKind, Snap};
+use assembly_module::number::{Number, Numbered};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
@@ -57,6 +57,55 @@ fn positions_read_in_any_order_are_sorted() {
     expected.set(&[], other, Number::Angle, Some(2.0));
     expected.set(&[one], HINGE, Number::Angle, Some(5.0));
     assert_eq!(read, expected);
+}
+
+#[test]
+fn every_number_a_joint_leaves_free_has_a_position() {
+    let motions = [
+        JointKind::Rigid,
+        JointKind::Revolute,
+        JointKind::Slider,
+        JointKind::Cylindrical,
+        JointKind::Planar,
+        JointKind::Ball,
+    ];
+    let on = |part| {
+        let at = SnapGeometry::Origin { axis: WorldAxis::Z };
+        Some(Box::new(Snap::new(Uuid::from_u128(part), at, None)))
+    };
+    for kind in motions {
+        let mut document = assembly_of(data_id(), &[(1, 0.0, true), (2, 5.0, false)]);
+        document.apply(AssemblyTransaction::AddJoint(Joint {
+            id: HINGE,
+            kind,
+            first: on(2),
+            second: on(1),
+            offset: [1.0; 3],
+            ..Joint::default()
+        }));
+        let own = &document.joints()[0];
+        let mut flexible = Flexible::default();
+        for (number, to) in Number::JOINT
+            .into_iter()
+            .zip([2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+        {
+            flexible.set(&[], HINGE, number, Some(to));
+        }
+        let saved = serde_json::to_string(&flexible).unwrap();
+        assert_eq!(serde_json::from_str::<Flexible>(&saved).unwrap(), flexible);
+
+        let placed = document.flexed(&flexible);
+        let joint = &placed.joints()[0];
+        for number in Number::JOINT {
+            let free = kind.leaves(number);
+            let expected = if free {
+                flexible.get(&[], HINGE, number)
+            } else {
+                own.value(number)
+            };
+            assert_eq!(joint.value(number), expected, "{kind:?} {number:?}");
+        }
+    }
 }
 
 const PLACED: Uuid = Uuid::from_u128(1);

@@ -3,8 +3,8 @@
 #![cfg(debug_driver)]
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
-use assembly_module::flexible::Position;
-use assembly_module::joint::JointChange;
+use assembly_module::flexible::{PlacedValue, Position};
+use assembly_module::joint::{JointChange, JointKind};
 use assembly_module::number::Number;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::{Kinds, ShellHarness, WorkspaceHarness};
@@ -391,6 +391,39 @@ fn an_angle_the_other_joints_stop_says_where_and_is_stored_as_reached() {
 }
 
 #[test]
+fn a_joint_row_says_where_its_expression_is_held() {
+    let mut harness = parallelogram();
+    harness.msg("editjoint:1");
+    harness.msg("jlimit:maximum_angle");
+    harness.msg("value:maximum_angle=-45");
+    harness.msg("accept");
+    harness.msg("addparam:lean=60 deg");
+    harness.msg("editjoint:0");
+    harness.msg("value:angle=lean");
+    harness.msg("accept");
+    let warned = |harness: &WorkspaceHarness| {
+        let joints = lines(harness, "debug dump joint:");
+        let warning = |line: &String| line.split_once(" warning=").map(|(_, w)| w.to_owned());
+        joints.iter().map(warning).collect::<Vec<_>>()
+    };
+    assert_eq!(warned(&harness), [None, None, None, None]);
+
+    // The coupler turns back as the crank turns, so it stops that at 45 degrees.
+    harness.msg("editparamvalue:lean");
+    harness.msg("paramexpr:30 deg");
+    harness.msg("paramcommit");
+    let held = "\"Angle is 30\u{b0}, held at 45\u{b0} by the other joints.\"";
+    assert_eq!(warned(&harness), [Some(held.into()), None, None, None]);
+
+    harness.msg("editjoint:0");
+    harness.msg("jlimit:minimum_angle");
+    harness.msg("value:minimum_angle=50");
+    harness.msg("accept");
+    let held = "\"Angle is 30\u{b0}, held at the minimum, 50\u{b0}.\"";
+    assert_eq!(warned(&harness), [Some(held.into()), None, None, None]);
+}
+
+#[test]
 fn solving_an_old_assembly_together_waits_for_its_build() {
     let mut shell = ShellHarness::new();
     std::fs::remove_dir_all(shell.projects_dir().join("Examples")).unwrap();
@@ -558,6 +591,258 @@ fn a_joint_that_closes_a_loop_takes_limits_where_it_stands() {
         joints.iter().all(|l| l.contains("error=None")),
         "{joints:#?}"
     );
+}
+
+fn offsets(harness: &WorkspaceHarness) -> Vec<[f64; 3]> {
+    let view = harness.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(harness.data())
+        .expect("the assembly is open");
+    let joints = data.persistent.joints();
+    joints.iter().map(|j| j.offset).collect()
+}
+
+/// A bar of 40 mm lying on a held one by a Planar joint.
+fn sliding_bar() -> WorkspaceHarness {
+    let mut harness = bars(&[LONG, SHORT]);
+    join(
+        &mut harness,
+        "planar",
+        [3.0, 25.0, 5.0],
+        [3.0, 0.0, 5.0],
+        [5.0, 0.0],
+    );
+    harness
+}
+
+#[test]
+fn a_planar_part_slides_on_its_plane_as_one_undo_step() {
+    let mut harness = sliding_bar();
+    let instances = lines(&harness, "debug dump instance:");
+    assert!(
+        instances[1].contains("freedom=turns+slides across"),
+        "{instances:#?}"
+    );
+    let [stored] = offsets(&harness)[..] else {
+        panic!("there is one joint");
+    };
+
+    drag(&mut harness, [20.0, 0.0, 10.0], [50.0, 15.0, 10.0]);
+    harness.release();
+
+    let [slid] = offsets(&harness)[..] else {
+        panic!("there is one joint");
+    };
+    let moved: Vec<f64> = (slid.iter().zip(stored))
+        .map(|(a, b)| (a - b).abs())
+        .collect();
+    assert_eq!(moved, [30.0, 15.0, 0.0], "{stored:?} {slid:?}");
+    assert_eq!(angles(&harness), [0.0]);
+
+    harness.msg("undo");
+    assert_eq!(offsets(&harness), [stored]);
+}
+
+#[test]
+fn the_dialog_of_a_planar_joint_sets_and_limits_its_offsets() {
+    let mut harness = sliding_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:x_offset=12");
+    harness.msg("value:y_offset=-7");
+    harness.msg("jlimit:maximum_x_offset");
+    harness.msg("value:maximum_x_offset=10");
+    assert_eq!(offsets_of_draft(&harness), "offset=[10.0, -7.0, 5.0]");
+
+    harness.msg("jaxis:x");
+    let axis = offsets_of_draft(&harness);
+    assert_eq!(axis, "offset=[5.0, 10.0, -7.0]");
+    harness.msg("jaxis:z");
+    harness.msg("jtype:slider");
+    assert_eq!(offsets_of_draft(&harness), "offset=[0.0, 0.0, 5.0]");
+}
+
+#[test]
+fn a_motion_switched_there_and_back_forgets_the_typed_offset() {
+    let mut harness = sliding_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:x_offset=12");
+    harness.msg("jtype:slider");
+    harness.msg("jtype:planar");
+    assert_eq!(offsets_of_draft(&harness), "offset=[0.0, 0.0, 5.0]");
+    assert_eq!(
+        harness.ui_text("X offset: Held at the maximum, 0 mm."),
+        None
+    );
+    harness.ui_key("Tab");
+    assert_eq!(offsets_of_draft(&harness), "offset=[0.0, 0.0, 5.0]");
+    harness.msg("accept");
+    assert_eq!(offsets(&harness), [[0.0, 0.0, 5.0]]);
+}
+
+#[test]
+fn a_planar_part_slid_along_x_keeps_the_expression_of_y() {
+    let mut harness = sliding_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:y_offset=10+2.3");
+    harness.msg("accept");
+    let bound = |harness: &WorkspaceHarness| {
+        let view = harness.view();
+        let data = view
+            .open_data_by_id::<AssemblyModule>(harness.data())
+            .expect("the assembly is open");
+        data.persistent.joints()[0].expressions.clone()
+    };
+    let expression = bound(&harness);
+    let [before] = offsets(&harness)[..] else {
+        panic!("there is one joint");
+    };
+
+    drag(&mut harness, [20.0, 10.0, 10.0], [50.0, 10.0, 10.0]);
+    harness.release();
+
+    let [slid] = offsets(&harness)[..] else {
+        panic!("there is one joint");
+    };
+    assert_eq!((slid[0] - before[0]).abs(), 30.0);
+    assert_eq!(slid[1], before[1]);
+    assert_eq!(bound(&harness), expression);
+}
+
+/// A bar of 40 mm held at the center of a hole by a Ball joint.
+fn hanging_bar() -> WorkspaceHarness {
+    let mut harness = bars(&[LONG, SHORT]);
+    join(
+        &mut harness,
+        "ball",
+        [3.0, 25.0, 5.0],
+        [3.0, 0.0, 5.0],
+        [5.0, 0.0],
+    );
+    harness
+}
+
+/// The angle, tilt and direction of the first joint.
+fn ball_turn(harness: &WorkspaceHarness) -> [f64; 3] {
+    let view = harness.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(harness.data())
+        .expect("the assembly is open");
+    let joint = &data.persistent.joints()[0];
+    let swing = joint.swing;
+    [joint.angle_deg, swing.tilt_deg, swing.direction_deg]
+}
+
+#[test]
+fn a_ball_part_rolls_about_its_center_as_one_undo_step() {
+    let mut harness = hanging_bar();
+    let instances = lines(&harness, "debug dump instance:");
+    assert!(
+        instances[1].contains("freedom=turns every way"),
+        "{instances:#?}"
+    );
+    assert_eq!(ball_turn(&harness), [0.0; 3]);
+    let stored = offsets(&harness);
+
+    // Halfway toward its center on screen the end of the bar stands 60 degrees up.
+    drag(&mut harness, [30.0, 0.0, 10.0], [15.0, 0.0, 10.0]);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("Tilt 60"), "{shown:?}");
+    harness.release();
+
+    let [angle, tilt, direction] = ball_turn(&harness);
+    assert_eq!((angle, tilt), (0.0, 60.0));
+    assert!((direction.abs() - 180.0).abs() < 1.0, "{direction}");
+    assert_eq!(offsets(&harness), stored);
+
+    harness.msg("undo");
+    assert_eq!(ball_turn(&harness), [0.0; 3]);
+}
+
+#[test]
+fn a_ball_part_stops_at_its_maximum_tilt() {
+    let mut harness = hanging_bar();
+    harness.msg("editjoint:0");
+    harness.msg("jlimit:maximum_tilt");
+    harness.msg("value:maximum_tilt=25");
+    harness.msg("accept");
+
+    drag(&mut harness, [30.0, 0.0, 10.0], [15.0, 0.0, 10.0]);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("(maximum)"), "{shown:?}");
+    harness.release();
+
+    assert_eq!(ball_turn(&harness)[1], 25.0);
+}
+
+#[test]
+fn the_dialog_of_a_ball_joint_sets_and_limits_its_tilt() {
+    let mut harness = hanging_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:tilt=30");
+    harness.msg("value:direction=45");
+    harness.msg("value:angle=400");
+    harness.msg("jlimit:maximum_tilt");
+    harness.msg("value:maximum_tilt=20");
+    harness.msg("value:maximum_tilt=200");
+    let joints = lines(&harness, "debug dump joint:");
+    assert!(
+        joints[0].contains("angle=400 tilt=30 direction=45"),
+        "a refused limit gives the tilt back: {joints:?}"
+    );
+    harness.msg("value:maximum_tilt=20");
+    let joints = lines(&harness, "debug dump joint:");
+    assert!(
+        joints[0].contains("angle=400 tilt=20 direction=45"),
+        "{joints:?}"
+    );
+    harness.msg("accept");
+    assert_eq!(ball_turn(&harness), [400.0, 20.0, 45.0]);
+
+    harness.msg("editjoint:0");
+    harness.msg("jtype:revolute");
+    harness.msg("accept");
+    assert_eq!(ball_turn(&harness), [400.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_ball_switched_to_another_motion_and_back_forgets_the_typed_tilt() {
+    let mut harness = hanging_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:tilt=30");
+    harness.msg("value:direction=45");
+    harness.msg("jtype:revolute");
+    harness.msg("jtype:ball");
+    harness.ui_key("Tab");
+    assert_eq!(harness.ui_text("Tilt: Held at the maximum, 0°."), None);
+    harness.msg("accept");
+    assert_eq!(ball_turn(&harness), [0.0; 3]);
+}
+
+#[test]
+fn the_offset_arrow_of_a_tilted_ball_stays_on_the_joint_axis() {
+    let mut harness = hanging_bar();
+    harness.msg("editjoint:0");
+    let arrow = |harness: &WorkspaceHarness| {
+        lines(harness, "debug dump offset arrow:")[0]
+            .split("grab=")
+            .nth(1)
+            .expect("the line names where to grab the arrow")
+            .to_owned()
+    };
+    harness.msg("view:front");
+    let upright = arrow(&harness);
+    assert!(upright.starts_with("Some"), "{upright}");
+    harness.msg("value:tilt=60");
+    assert_eq!(arrow(&harness), upright);
+}
+
+/// What the dump says the open joint's offsets are.
+fn offsets_of_draft(harness: &WorkspaceHarness) -> String {
+    let joints = lines(harness, "debug dump joint:");
+    let line = &joints[0];
+    let start = line.find("offset=").expect("the line names the offsets");
+    let end = line[start..].find(']').expect("the offsets end") + start;
+    line[start..=end].to_owned()
 }
 
 /// A bar of 40 mm hinged at 30 degrees on a held one.
@@ -829,6 +1114,107 @@ fn the_positions_dialog_sets_what_a_drag_does_within_the_limits() {
     assert_eq!(name.as_deref(), Some("making Assembly rigid"));
 }
 
+/// An assembly seen from above that places `placed` once, flexible and turned by 90 degrees.
+fn turned_cabinet(mut placed: WorkspaceHarness) -> WorkspaceHarness {
+    placed.create_tab(ASSEMBLY, "/Cabinet");
+    placed.msg("insertsrc:0");
+    for value in ["rotate_z=90", "x=0", "y=0"] {
+        placed.msg(&format!("value:{value}"));
+    }
+    placed.msg("accept");
+    placed.msg("partflexible:0");
+    placed.msg("view:top");
+    placed.msg("fit");
+    placed
+}
+
+/// What the first instance has for its only joint that differs from the document.
+fn placed_value(harness: &WorkspaceHarness) -> PlacedValue {
+    let assembly = assembly(harness);
+    let flexible = assembly.instances()[0].flexible.as_ref();
+    let mut values = flexible.expect("it is flexible").iter();
+    values.next().cloned().unwrap_or_default()
+}
+
+#[test]
+fn a_planar_part_of_a_flexible_instance_slides_for_it_alone() {
+    let door = sliding_bar();
+    let own = assembly(&door);
+    let mut harness = turned_cabinet(door);
+    let placed = assembly(&harness);
+
+    drag(&mut harness, [0.0, 20.0, 10.0], [-15.0, 50.0, 10.0]);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("X offset"), "{shown:?}");
+    harness.release();
+
+    let slid = placed_value(&harness);
+    let moved = slid.across.map(|at| at.map(f64::abs));
+    assert_eq!(moved, [Some(30.0), Some(15.0)], "{slid:?}");
+    assert_eq!((slid.angle_deg, slid.offset), (None, None));
+    let at = stands(&harness, 0).translation.vector;
+    assert!(
+        (at.x + 15.0).abs() < 1e-6 && (at.y - 30.0).abs() < 1e-6,
+        "{at}"
+    );
+    assert_eq!(assembly_inside(&harness, 0), own);
+
+    harness.msg("partpositions:0");
+    harness.msg("position:Planar_1/x_offset=12");
+    let note = lines(&harness, "debug dump positions:");
+    assert!(
+        note[0].contains("Planar 1 x offset=12 in document=0"),
+        "{note:?}"
+    );
+    harness.msg("position:Planar_1/angle=40");
+    harness.msg("accept");
+    let typed = placed_value(&harness);
+    assert_eq!(typed.across, [Some(12.0), slid.across[1]]);
+    assert_eq!(typed.angle_deg, Some(40.0));
+
+    harness.msg("undo");
+    harness.msg("undo");
+    assert_eq!(assembly(&harness), placed);
+}
+
+#[test]
+fn a_ball_part_of_a_flexible_instance_rolls_for_it_alone() {
+    let door = hanging_bar();
+    let own = assembly(&door);
+    let mut harness = turned_cabinet(door);
+    let placed = assembly(&harness);
+
+    // As in its own document, turned with the instance.
+    drag(&mut harness, [0.0, 30.0, 10.0], [0.0, 15.0, 10.0]);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("Tilt 60"), "{shown:?}");
+    harness.release();
+
+    let rolled = placed_value(&harness);
+    assert_eq!((rolled.angle_deg, rolled.tilt_deg), (None, Some(60.0)));
+    let direction = rolled.direction_deg.expect("it leans");
+    assert!((direction.abs() - 180.0).abs() < 1.0, "{direction}");
+    assert_eq!(assembly_inside(&harness, 0), own);
+
+    harness.msg("partpositions:0");
+    harness.msg("position:Ball_1/direction=45");
+    harness.msg("position:Ball_1/tilt=200");
+    let note = lines(&harness, "debug dump positions:");
+    let held = "Ball 1 tilt=180 in document=0 said=Held at the maximum, 180\u{b0}.";
+    assert!(note[0].contains(held), "{note:?}");
+    harness.msg("position:Ball_1/tilt=20");
+    harness.msg("accept");
+    let typed = placed_value(&harness);
+    assert_eq!(typed.tilt_deg, Some(20.0));
+    assert_eq!(typed.direction_deg, Some(45.0));
+
+    harness.msg("partpositions:0");
+    harness.msg("positionreset:Ball_1/tilt");
+    harness.msg("positionreset:Ball_1/direction");
+    harness.msg("accept");
+    assert_eq!(assembly(&harness), placed);
+}
+
 #[test]
 fn a_loop_saved_before_goes_back_to_its_document_too() {
     let mut harness = cabinet(parallelogram_with(saved_before));
@@ -1003,28 +1389,46 @@ fn an_angle_the_loop_of_a_flexible_instance_stops_says_where() {
 }
 
 #[test]
-fn the_dialog_names_the_joint_that_fails_and_the_way_to_it() {
+fn an_angle_stored_beyond_what_the_loop_allows_goes_as_near_as_its_limits_let_it() {
     let mut harness = cabinet(parallelogram_with(|harness| {
         harness.msg("editjoint:2");
         harness.msg("jlimit:minimum_angle");
         harness.msg("value:minimum_angle=-125");
+        harness.msg("jlimit:maximum_angle");
+        harness.msg("value:maximum_angle=-110");
         harness.msg("accept");
     }));
-    harness.msg("partflexible:0");
     harness.msg("partflexible:1");
     let crank = assembly_inside(&harness, 1).joints()[0].id;
+    // The third joint stands at the crank's angle less 180 degrees.
+    for (stored, stands) in [(150.0, 70.0), (0.0, 55.0), (60.0, 60.0)] {
+        turn_alone(&mut harness, 1, Vec::new(), crank, stored);
+        let note = lines(&harness, "debug dump positions:");
+        assert!(note[0].contains("fails=None"), "{note:?}");
+        let at = [0, 2].map(|index| stands_inside(&harness, index));
+        let near = (at[0] - stands).abs() < 1e-4 && (at[1] - (stands - 180.0)).abs() < 1e-4;
+        assert!(near, "{stored} stands at {at:?}");
+    }
+}
+
+#[test]
+fn the_dialog_names_the_motion_link_that_fails_and_the_way_to_it() {
+    let mut harness = cabinet(geared());
+    harness.msg("partflexible:0");
+    harness.msg("partflexible:1");
+    let inside = assembly_inside(&harness, 1);
     let second = assembly(&harness).instances()[1].id;
     harness.create_tab(ASSEMBLY, "/Kitchen");
-    // The cabinet, after the bars and the loop.
+    // The cabinet, after the bars and the linked doors.
     harness.msg("insertsrc:1");
     harness.msg("accept");
     harness.msg("partflexible:0");
+    turn_alone(&mut harness, 0, vec![second], inside.joints()[0].id, 90.0);
     let note = lines(&harness, "debug dump positions:");
     assert!(note[0].contains("fails=None"), "{note:?}");
-    // Far from where the third joint lets the loop close.
-    turn_alone(&mut harness, 0, vec![second], crank, 300.0);
+    turn_alone(&mut harness, 0, vec![second], inside.joints()[1].id, 10.0);
     let note = lines(&harness, "debug dump positions:");
-    let fails = "fails=Some(\"Assembly 2, Revolute 4 fails with these positions. It can't hold within the limits of Revolute 3. Give it another value or Reset it.\")";
+    let fails = "fails=Some(\"Assembly 2, Motion link 1 keeps a joint off its position. Give one of them another value or Reset it.\")";
     assert!(note[0].contains(fails), "{note:?}");
 }
 
@@ -1423,6 +1827,36 @@ fn a_motion_link_that_fights_another_says_so_and_waits() {
     assert!(status.iter().any(|line| line.contains(says)), "{status:#?}");
     harness.msg("accept");
     assert_eq!(assembly(&harness).motion_links().len(), 1);
+    harness.msg("cancel");
+    assert_eq!(assembly(&harness).motion_links().len(), 1);
+}
+
+#[test]
+fn a_ball_is_refused_by_a_motion_link_with_the_reason() {
+    let reason = "Revolute 2 turns every way, so it can't be linked. Pick another joint.";
+    let mut harness = geared();
+    let set = |harness: &mut WorkspaceHarness, joint: usize, kind| {
+        let id = assembly(harness).joints()[joint].id;
+        let change = JointChange::SetKind(kind);
+        harness.change_assembly(AssemblyTransaction::EditJoint { id, change });
+    };
+    set(&mut harness, 1, JointKind::Ball);
+    let link = lines(&harness, "debug dump motion link:");
+    assert!(link[0].contains(reason), "{link:?}");
+    drag(&mut harness, [120.0, 0.0, 10.0], [100.0, 20.0, 10.0]);
+    harness.release();
+    assert_eq!(angles(&harness)[0], 30.0, "the other bar stays");
+
+    harness.msg("motionlink");
+    assert!(!harness.has_dialog(), "one motion is no two to link");
+    set(&mut harness, 0, JointKind::Cylindrical);
+
+    harness.msg("motionlink");
+    harness.msg("selectjoint:1");
+    harness.click_world([100.0, 20.0, 10.0]);
+    assert_eq!(harness.take_notices(), [reason, reason]);
+    harness.msg("accept");
+    assert!(harness.has_dialog(), "both joints are missing");
     harness.msg("cancel");
     assert_eq!(assembly(&harness).motion_links().len(), 1);
 }

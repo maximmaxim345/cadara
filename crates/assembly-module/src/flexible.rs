@@ -40,7 +40,7 @@ pub struct Position {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path: Vec<Uuid>,
     pub joint: Uuid,
-    /// The angle or the offset, others change nothing.
+    /// One the joint leaves free, others change nothing.
     pub number: Number,
     /// `None` lets the joint follow its document again.
     pub value: Option<f64>,
@@ -62,7 +62,7 @@ impl Position {
     }
 }
 
-/// The angle and offset one joint has for an instance, `None` where it keeps its document's.
+/// The numbers one joint has for an instance, `None` where it keeps its document's.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlacedValue {
     /// The instances from the placed assembly down to the one holding the joint, empty for a
@@ -74,6 +74,21 @@ pub struct PlacedValue {
     pub angle_deg: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offset: Option<f64>,
+    /// Shifts along [`JointAxis::across`](crate::joint::JointAxis::across).
+    #[serde(default, skip_serializing_if = "none_across")]
+    pub across: [Option<f64>; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt_deg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction_deg: Option<f64>,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde hands the field over by reference"
+)]
+const fn none_across(across: &[Option<f64>; 2]) -> bool {
+    matches!(across, [None, None])
 }
 
 impl Eq for PlacedValue {}
@@ -81,8 +96,8 @@ impl Eq for PlacedValue {}
 impl Hash for PlacedValue {
     fn hash<H: Hasher>(&self, state: &mut H) {
         (&self.path, self.joint).hash(state);
-        [self.angle_deg, self.offset]
-            .map(|value| value.map(f64::to_bits))
+        Number::JOINT
+            .map(|number| self.get(number).map(f64::to_bits))
             .hash(state);
     }
 }
@@ -93,7 +108,10 @@ impl PlacedValue {
         match number {
             Number::Angle => self.angle_deg,
             Number::Offset => self.offset,
-            Number::Position(_) | Number::Rotation(_) => None,
+            Number::Across(i) => self.across[i],
+            Number::Tilt => self.tilt_deg,
+            Number::Direction => self.direction_deg,
+            Number::Position(_) | Number::Rotation(_) | Number::Count | Number::Spacing => None,
         }
     }
 
@@ -101,7 +119,10 @@ impl PlacedValue {
         match number {
             Number::Angle => self.angle_deg = value,
             Number::Offset => self.offset = value,
-            Number::Position(_) | Number::Rotation(_) => {}
+            Number::Across(i) => self.across[i] = value,
+            Number::Tilt => self.tilt_deg = value,
+            Number::Direction => self.direction_deg = value,
+            Number::Position(_) | Number::Rotation(_) | Number::Count | Number::Spacing => {}
         }
     }
 
@@ -127,8 +148,10 @@ impl PlacedValue {
         })
     }
 
-    const fn is_empty(&self) -> bool {
-        self.angle_deg.is_none() && self.offset.is_none()
+    fn is_empty(&self) -> bool {
+        Number::JOINT
+            .iter()
+            .all(|number| self.get(*number).is_none())
     }
 }
 
@@ -235,11 +258,7 @@ impl Joint {
     /// Whether the joint leaves `number` free.
     #[must_use]
     pub const fn frees(&self, number: Number) -> bool {
-        match number {
-            Number::Angle => self.kind.turns(),
-            Number::Offset => self.kind.slides(),
-            Number::Position(_) | Number::Rotation(_) => false,
-        }
+        self.kind.leaves(number)
     }
 }
 

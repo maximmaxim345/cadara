@@ -9,6 +9,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::gears::{GearPair, Misfit};
+use assembly_module::joint::JointKind;
 use assembly_module::motion_link::{LinkedValue, MotionLink};
 use assembly_module::number::Number as JointNumber;
 use assembly_module::session::DraftItem;
@@ -136,7 +137,7 @@ impl AssemblyWorkspace {
                 .iter()
                 .find(|(_, moved)| *moved == Some(at))?;
             let joint = assembly.joint(*id)?;
-            if !joint.motions().is_empty() {
+            if joint.kind != JointKind::Rigid {
                 return Some(*id);
             }
             let snaps = [joint.first.as_deref()?, joint.second.as_deref()?];
@@ -292,7 +293,7 @@ impl AssemblyWorkspace {
                 if joint.motions().len() > 1 {
                     let motion = |number: JointNumber| {
                         icara::segment_button(
-                            number.label(),
+                            number.label(joint.axis),
                             side.number == number,
                             Some(Message::Draft(DraftMessage::SetLinked(field, number))),
                         )

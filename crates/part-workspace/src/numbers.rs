@@ -8,6 +8,7 @@ use crate::draft::DraftBatch;
 use modeling_module::expression::Parameter;
 use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
+use modeling_module::operation::sketch_transform::TransformValue;
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::ruler::Measure;
@@ -28,6 +29,8 @@ pub enum Field {
     SketchPattern(modeling_module::operation::sketch_pattern::PatternValue),
     /// A value of the open sketch fillet dialog.
     SketchFillet(modeling_module::operation::sketch_fillet::FilletValue),
+    /// A value of the open sketch move dialog.
+    SketchTransform(TransformValue),
     /// The real distance between the calibration points of a reference image.
     Calibration,
     /// The teeth of the other gear in the Gear dialog's calculator.
@@ -46,8 +49,10 @@ pub enum NumberMessage {
     NumberFocused(Field),
     /// Takes a completion offered under a number field.
     Suggest(Field, Suggestion),
-    /// Tab outside widgets that take it.
-    TabKey,
+    /// Tab outside widgets that take it, moving the ring that way.
+    TabKey(icara::focus::Direction),
+    /// Tab moved the ring to this number field, or to a control before it.
+    RingAt(Option<iced::widget::Id>),
     /// A digit, `.` or `-` typed outside text fields.
     TypeKey(String),
     /// Enter in a step's number field.
@@ -77,6 +82,7 @@ impl PartWorkspace {
             Field::SketchPattern(value) => value.number().unit(),
             Field::PolygonSides | Field::PartnerTeeth => Unit::Count,
             Field::SketchFillet(value) => crate::sketch_fillets::fillet_unit(value),
+            Field::SketchTransform(value) => crate::sketch_transforms::transform_unit(value),
         }
     }
 
@@ -98,8 +104,11 @@ impl PartWorkspace {
             })?;
         let accepted = match field {
             Field::Step(_) => unreachable!("step numbers returned above"),
-            Field::Dimension | Field::Calibration | Field::DrawSize => value > 0.0,
-            Field::SketchOffset | Field::SectionOffset => true,
+            Field::Dimension
+            | Field::Calibration
+            | Field::DrawSize
+            | Field::SketchTransform(TransformValue::Scale) => value > 0.0,
+            Field::SketchOffset | Field::SectionOffset | Field::SketchTransform(_) => true,
             Field::SketchPattern(pattern) => {
                 pattern.accepts(value) && Self::pattern_fits(cx, pattern, value)
             }
@@ -138,6 +147,10 @@ impl PartWorkspace {
             Field::SketchPattern(value) => value.hint(),
             Field::PolygonSides => "Enter a whole number from 3 to 100.",
             Field::PartnerTeeth => Number::Teeth.hint(),
+            Field::SketchTransform(TransformValue::Angle) => "Enter an angle, like 30.",
+            Field::SketchTransform(TransformValue::Scale) => {
+                "Enter a factor above 0, like 2 or 0.5."
+            }
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
             Field::Dimension | Field::Calibration | Field::DrawSize | Field::SketchFillet(_) => {
                 "Enter a length above 0, like 5 or 5 mm."
@@ -353,6 +366,7 @@ impl PartWorkspace {
             }
             Field::PolygonSides => !self.polygon_focused && Self::polygon_draft(cx).is_some(),
             Field::SketchFillet(value) => self.fillet_field_ready(cx, value),
+            Field::SketchTransform(value) => self.transform_field_ready(cx, value),
             _ => false,
         };
         let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
@@ -374,6 +388,7 @@ impl PartWorkspace {
             Field::Step(_)
                 | Field::SketchPattern(_)
                 | Field::SketchFillet(_)
+                | Field::SketchTransform(_)
                 | Field::PolygonSides
                 | Field::SketchOffset
                 | Field::PartnerTeeth
@@ -417,6 +432,7 @@ impl PartWorkspace {
             Field::PolygonSides => self.polygon_sides_input(cx, text),
             Field::SketchFillet(value) => self.fillet_number_input(cx, value, text),
             Field::PartnerTeeth => self.partner_teeth = text,
+            Field::SketchTransform(value) => self.transform_number_input(cx, value, text),
             Field::Calibration => {
                 if let Some(calibration) = &mut self.calibration {
                     calibration.distance = Some(text);
@@ -472,6 +488,12 @@ impl PartWorkspace {
                 self.fillet_number_input(cx, value, text);
             }
         }
+        self.follow_parameters(cx);
+        if let Some(edit) = Self::transform_draft(&cx.read()).cloned() {
+            for (value, text) in edit.texts {
+                self.transform_number_input(cx, value, text);
+            }
+        }
         if let Some(text) = Self::polygon_draft(&cx.read()).and_then(|e| e.sides_text.clone()) {
             self.polygon_sides_input(cx, text);
         }
@@ -509,6 +531,7 @@ impl PartWorkspace {
             Field::SectionOffset => self.analysis.section_offset_input().map(str::to_string),
             Field::SketchPattern(value) => Self::pattern_field_text(cx, value),
             Field::SketchFillet(value) => Self::fillet_field_text(cx, value),
+            Field::SketchTransform(value) => Self::transform_field_text(cx, value),
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
             Field::DrawSize => self.draw_size_text(),
             Field::PartnerTeeth => Some(self.partner_teeth.clone()),
@@ -575,6 +598,7 @@ impl PartWorkspace {
     }
 
     /// Number field messages: typing, completions and the document units.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn update_numbers(
         &mut self,
         cx: &mut Cx<'_>,
@@ -588,21 +612,23 @@ impl PartWorkspace {
                     iced::advanced::widget::operation::focusable::unfocus(),
                 );
             }
-            NumberMessage::TabKey => {
-                if let Some(task) = self.tab_draw_size(&cx.read()) {
+            NumberMessage::TabKey(direction) => {
+                if let Some(task) = self.tab_draw_size(&cx.read(), direction) {
                     return task;
                 }
-                if let Some(task) = self.tab_in_parameter() {
+                let forward = direction == icara::focus::Direction::Forward;
+                if let Some(task) = self.tab_in_parameter().filter(|_| forward) {
                     return task;
                 }
-                if self.complete_typing(cx) {
+                if forward && self.complete_typing(cx) {
                     return iced::Task::none();
                 }
-                if self.params.typing == Some(Field::SketchOffset) {
-                    return self.commit_sketch_offset(cx);
+                if self.params.typing == Some(Field::SketchOffset) && !self.keep_sketch_offset(cx) {
+                    return iced::Task::none();
                 }
-                return self.next_number(cx);
+                return self.step_ring(cx, direction);
             }
+            NumberMessage::RingAt(field) => self.ring_at(cx, field.as_ref()),
             NumberMessage::TypeKey(text) => return self.type_key(cx, &text),
             NumberMessage::Submit => return self.submit_number(cx),
             NumberMessage::CancelTyping => self.cancel_typing(cx),
@@ -629,6 +655,14 @@ impl PartWorkspace {
                     {
                         self.fillet_typing = None;
                     }
+                    Field::SketchTransform(value)
+                        if self
+                            .transform_typing
+                            .as_ref()
+                            .is_some_and(|(v, _)| *v == value) =>
+                    {
+                        self.transform_typing = None;
+                    }
                     Field::SketchOffset if self.params.typing == Some(field) => {
                         self.params.typing = None;
                         self.apply_sketch_offset(cx);
@@ -654,16 +688,25 @@ impl PartWorkspace {
                     Field::PartnerTeeth if self.params.typing != Some(field) => {
                         self.partner_before.clone_from(&self.partner_teeth);
                     }
+                    Field::SketchTransform(value) => {
+                        self.note_transform_typing(&cx.read(), value);
+                    }
                     _ => {}
                 }
                 self.update_number_text(cx, field, text);
             }
             NumberMessage::NumberFocused(field) => {
                 match field {
-                    Field::Step(number) => self.focused_number = Some(number),
+                    Field::Step(number) => {
+                        self.focused_number = Some(number);
+                        self.follow_set(cx, number);
+                    }
                     Field::SketchPattern(value) => self.focused_pattern = Some(value),
                     Field::PolygonSides => self.polygon_focused = true,
                     Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),
+                    Field::SketchTransform(value) => {
+                        self.note_transform_typing(&cx.read(), value);
+                    }
                     _ => {}
                 }
                 if self.params.typing != Some(field) {

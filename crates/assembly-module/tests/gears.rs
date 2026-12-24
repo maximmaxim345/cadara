@@ -370,6 +370,8 @@ fn a_limit_of_the_second_joint_turns_it_the_other_way() {
     let limits = JointLimits {
         angle,
         offset: Limits::default(),
+        across: [Limits::default(); 2],
+        tilt: None,
     };
     bench.edit(SECOND, JointChange::SetLimits(limits));
     let long = turns(&mut bench);

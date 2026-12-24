@@ -213,14 +213,14 @@ fn limits(min: f64, max: f64) -> Limits {
 fn angle_limits(min: f64, max: f64) -> JointChange {
     JointChange::SetLimits(JointLimits {
         angle: limits(min, max),
-        offset: Limits::default(),
+        ..JointLimits::default()
     })
 }
 
 fn offset_limits(min: f64, max: f64) -> JointChange {
     JointChange::SetLimits(JointLimits {
-        angle: Limits::default(),
         offset: limits(min, max),
+        ..JointLimits::default()
     })
 }
 
@@ -661,6 +661,108 @@ fn a_link_says_what_its_joints_lack() {
     };
     failing.assembly.apply(gone);
     assert_eq!(error(failing), LinkError::FailedJoint(name(FIRST)));
+}
+
+/// A file could name any number of a joint, also one no dialog offers.
+#[test]
+fn a_link_of_a_ball_or_a_slide_across_does_nothing_but_say_why() {
+    let numbers = Number::JOINT.into_iter();
+    for number in numbers.chain([Number::Position(0), Number::Rotation(2)]) {
+        for (kind, sides) in [
+            (
+                JointKind::Ball,
+                [(FIRST, Angle, 1.0), (SECOND, number, 1.0)],
+            ),
+            (
+                JointKind::Ball,
+                [(SECOND, number, 1.0), (SECOND, Angle, 1.0)],
+            ),
+            (
+                JointKind::Planar,
+                [(SECOND, number, 1.0), (FIRST, Angle, 1.0)],
+            ),
+        ] {
+            if (kind, number) == (JointKind::Planar, Angle) {
+                continue;
+            }
+            let f = gears()
+                .edit(SECOND, JointChange::SetKind(kind))
+                .link(link(sides[0], sides[1]));
+            let built = f.build();
+            let lacks = match kind {
+                JointKind::Ball => LinkError::Ball("Joint 2".into()),
+                _ => LinkError::Across("Joint 2".into()),
+            };
+            assert_eq!(built.link_errors, [(id(LINK), lacks)], "{number:?}");
+            assert!(built.joint_errors.is_empty());
+
+            // The joints move as without the link.
+            let shown = f.build_editing(FIRST, JointChange::SetAngle(30.0));
+            assert_stand(&shown, &[(FIRST, Angle, 30.0), (SECOND, Angle, 0.0)]);
+            let linkage = LinkageDrag::new(&built, id(TWO), center(&built, TWO));
+            assert!(linkage.is_none(), "its joint alone holds it");
+        }
+    }
+    assert_eq!(
+        LinkError::Ball("Ball 1".into()).to_string(),
+        "Ball 1 turns every way, so it can't be linked. Pick another joint."
+    );
+}
+
+#[test]
+fn a_link_holds_again_once_its_joint_is_no_ball_any_more() {
+    let f = gears()
+        .link(link((FIRST, Angle, 1.0), (SECOND, Angle, 2.0)))
+        .edit(SECOND, JointChange::SetKind(JointKind::Ball));
+    failed(&f.build());
+    let f = f.edit(SECOND, JointChange::SetKind(HINGE));
+    let turned = f.build_editing(FIRST, JointChange::SetAngle(30.0));
+    assert_built(&turned);
+    assert_stand(&turned, &[(FIRST, Angle, 30.0), (SECOND, Angle, 60.0)]);
+}
+
+#[test]
+fn a_planar_joint_turns_with_a_gear_and_slides_on_its_own() {
+    let f = gears()
+        .edit(SECOND, JointChange::SetKind(JointKind::Planar))
+        .link(link((FIRST, Angle, 1.0), (SECOND, Angle, 2.0)));
+    let start = f.build();
+    assert_built(&start);
+    let mut drag = grab(&start, ONE);
+    turn(&mut drag, 20.0, 200.0);
+    let (shown, stored) = f.dragged(&drag);
+    let turned = [(FIRST, Angle, 200.0), (SECOND, Angle, 400.0)];
+    assert_built(&shown);
+    assert_stand(&shown, &turned);
+    assert_stand(&stored.build(), &turned);
+
+    let slid = f.build_editing(SECOND, JointChange::SetOffset([45.0, 3.0, 0.0]));
+    assert_built(&slid);
+    let stay = [(FIRST, Angle, 0.0), (SECOND, Angle, 0.0)];
+    assert_stand(&slid, &stay);
+    assert_eq!(center(&slid, TWO), [45.5, 3.5, 1.5]);
+}
+
+#[test]
+fn a_gear_turns_a_loop_with_a_rod_on_two_balls() {
+    let mut f = four_bar()
+        .edit(SECOND, JointChange::SetKind(JointKind::Ball))
+        .edit(5, JointChange::SetKind(JointKind::Ball));
+    let source = f.assembly.instances()[0].source;
+    let gear = common::instance(906, source, 60.0, false);
+    f.assembly.apply(AssemblyTransaction::AddInstance(gear));
+    let f = f.join(6, (HINGE, Z), [906, GROUND], -40.0);
+    let mut with = link((FIRST, Angle, 1.0), (6, Angle, 2.0));
+    let crank = f.build().stands(id(FIRST)).unwrap().get(Angle);
+    with.motion = with.motion.linked_at([Some(crank), Some(0.0)]);
+    let f = f.link(with);
+    let start = f.build();
+    assert_built(&start);
+    let mut drag = grab(&start, 906);
+    turn(&mut drag, -40.0, 40.0);
+    let (shown, _) = f.dragged(&drag);
+    assert_built(&shown);
+    assert_stand(&shown, &[(FIRST, Angle, crank + 20.0), (6, Angle, 40.0)]);
 }
 
 #[test]
