@@ -330,12 +330,13 @@ fn an_inline_part_of_a_closed_project_shows_the_thumbnail_of_its_branch() {
     shell.msg("branch:new:Tall");
     settle(&mut shell);
     shell.msg("save");
-    let tall = shell.thumbnail_branch(inline[0]);
+    let folder = shell.project_folder().to_path_buf();
+    let tall = shell.thumbnail_branch(&folder);
     assert_ne!(tall, project::BranchId::main());
 
     shell.restart();
     shell.msg("home");
-    assert_eq!(shell.thumbnail_branch(inline[0]), tall);
+    assert_eq!(shell.thumbnail_branch(&folder), tall);
 }
 
 #[test]
@@ -345,10 +346,11 @@ fn deleting_a_branch_removes_its_thumbnails() {
     let data = shell.tab_data().expect("a tab is open");
     shell.msg("branch:new:Tall");
     settle(&mut shell);
-    let tall = shell.thumbnail_branch(data);
+    let folder = shell.project_folder().to_path_buf();
+    let tall = shell.thumbnail_branch(&folder);
     let root = shell.projects_dir().to_path_buf();
-    let of = |branch| storage::layout::thumbnail_path(&root, data, branch);
-    std::fs::create_dir_all(storage::layout::thumbnails_dir(&root)).unwrap();
+    let of = |branch| storage::layout::thumbnail_path(&root, &folder, data, branch);
+    std::fs::create_dir_all(storage::layout::project_thumbnails_dir(&root, &folder)).unwrap();
     for branch in [tall, project::BranchId::main()] {
         std::fs::write(of(branch), b"a picture").unwrap();
     }
