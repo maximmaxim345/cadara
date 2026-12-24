@@ -99,6 +99,7 @@ fn pattern(id: Uuid, count: u32) -> ModelingTransaction {
                 angle: 1.0,
                 spread: AngleSpread::Step,
             },
+            mixed_ids: false,
         },
     })
 }
@@ -111,7 +112,11 @@ fn delete_step(id: Uuid) -> ModelingTransaction {
 }
 
 fn put(id: Uuid, before: Option<Uuid>) -> ModelingTransaction {
-    ModelingTransaction::Reorder(Reorder { id, before })
+    ModelingTransaction::Reorder(Reorder {
+        id,
+        before,
+        folder: None,
+    })
 }
 
 fn new_step(id: Uuid, before: Option<Uuid>) -> ModelingTransaction {

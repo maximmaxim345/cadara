@@ -214,6 +214,43 @@ fn esc_returns_to_the_present_once_nothing_else_takes_it() {
 }
 
 #[test]
+fn the_tip_of_a_mark_is_as_wide_as_its_box_is_measured_for() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    shell.settle();
+    let back = shell
+        .text_bounds("Close History")
+        .expect("the timeline shows");
+    let line = shell
+        .text_bounds("Read only · Present")
+        .expect("the timeline shows");
+    let tips = shell.history_tips();
+    // The first mark lies 20 px into the line and the next ones as far apart as they get, 240 px.
+    let spaces = u16::try_from(tips.len() - 1).expect("a few marks");
+    let mark = iced::Point::new(
+        240.0f32.mul_add(f32::from(spaces), line.x + 20.0),
+        back.center_y() + 58.0,
+    );
+    let tip = tips.last().expect("the present has a mark");
+    let room = icara::text_width(tip, icara::theme::TEXT_SMALL);
+
+    let without = shell.picture(iced::Point::ORIGIN);
+    let with = shell.picture(mark);
+    // iced's software renderer clips the shapes of this canvas away, so only the text differs. The
+    // name of the change over the mark goes, which is narrower than the tip.
+    let drawn: Vec<usize> = (0..with[0].len())
+        .filter(|x| (0..with.len()).any(|y| with[y][*x] != without[y][*x]))
+        .collect();
+    let (first, last) = (drawn[0], drawn[drawn.len() - 1]);
+    let wide = f32::from(u16::try_from(last - first).expect("inside the window"));
+    assert!(
+        wide > 0.9 * room && wide <= room + 1.0,
+        "{tip} is drawn {wide} wide in {room}"
+    );
+}
+
+#[test]
 fn history_waits_while_a_sketch_is_open() {
     let _serial = serial();
     let mut shell = ShellHarness::new();
@@ -1757,4 +1794,44 @@ fn looking_at_the_history_of_a_version_1_project_leaves_its_file_as_it_is() {
     shell.msg("present");
     shell.msg("save");
     assert_eq!(&std::fs::read(&log).unwrap()[..8], b"CADARA\x02\x00");
+}
+
+#[test]
+fn a_named_view_recalls_in_history_and_changes_only_what_history_shows() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.workspace_msg("view:top");
+    shell.settle();
+    let saved = shell.camera().expect("a drawn view").front();
+    shell.workspace_msg("saveview");
+    shell.msg("escape");
+    add_datum(&mut shell);
+    shell.workspace_msg("view:front");
+    shell.settle();
+    shell.msg("home");
+    shell.msg("tab:1");
+    let (entries, camera) = (shell.log_len(), shell.camera());
+
+    shell.msg("history");
+    shell.settle();
+    let dump = shell.history_dump();
+    assert!(!has(&dump, "View 1"), "no mark for a saved view: {dump:?}");
+    shell.workspace_msg("recallview:View 1");
+    shell.settle();
+    assert_eq!(shell.notice(), None);
+    let shown = shell.camera().expect("a drawn view").front();
+    assert!(shown.angle_between(saved) < 1e-3, "{shown} is not {saved}");
+    for change in ["saveview", "updateview:View 1", "deleteview:View 1"] {
+        shell.workspace_msg(change);
+        assert_eq!(shell.notice().as_deref(), Some(READ_ONLY), "{change}");
+    }
+    shell.workspace_msg("viewsmenu:View 1");
+    assert!(shell.shows_text("Read only in History"));
+
+    shell.msg("present");
+    assert_eq!(shell.camera(), camera, "the camera from before History");
+    assert_eq!(shell.log_len(), entries);
 }

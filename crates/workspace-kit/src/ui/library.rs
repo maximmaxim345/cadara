@@ -1,12 +1,15 @@
 //! The projects root on disk: collections as folders, projects as folders
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
+use crate::ui::lessons::LessonsState;
+use project_info::ProjectInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use storage::fs::Revision;
 use storage::layout::{
-    collection_dir, epoch_secs, free_project_path, library_dir, log_path, valid_name, PERSONAL,
-    PROJECT_LOG, RECOVERY,
+    card_cache_path, card_key_path, collection_dir, epoch_secs, free_project_path, library_dir,
+    log_path, valid_name, PERSONAL, PROJECT_LOG, RECOVERY,
 };
 
 /// Line icon older builds drew on a collection card, still read and written with the library.
@@ -19,7 +22,7 @@ pub enum CollectionIcon {
 }
 
 /// One document of a project, as listed by the explorer and search.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentEntry {
     pub id: project::DocumentId,
     /// The data whose module is the document's kind, shown by its thumbnail.
@@ -33,6 +36,8 @@ pub struct DocumentEntry {
     pub edited: Option<u64>,
     /// The parts an assembly holds itself, empty for other kinds.
     pub parts: Vec<assembly_module::assembly::InlinePart>,
+    /// One of its parts holds a finished sketch.
+    pub sketched: bool,
 }
 
 /// A kept draft as the Projects page marks it.
@@ -44,28 +49,30 @@ pub struct CardDraft {
     pub branch: Option<String>,
 }
 
-/// The drafts `kept` of `project` as its card marks them, without those of a deleted branch.
+/// Every branch of `project` with its name.
 #[must_use]
-pub fn card_drafts(
-    kept: &[storage::recovery::KeptDraft],
+pub fn branch_names(
     project: &project::Project,
     reg: &project::ModuleRegistry,
-) -> Vec<CardDraft> {
-    if kept.is_empty() {
-        return Vec::new();
-    }
+) -> Vec<(project::BranchId, String)> {
     let branches = project.branches(reg).unwrap_or_default();
-    let open = project.current_branch();
-    kept.iter()
-        .filter_map(|draft| {
-            let branch = branches.iter().find(|b| b.id == draft.branch)?;
-            Some(CardDraft {
-                document: draft.document,
-                data: draft.data,
-                branch: (branch.id != open).then(|| branch.name.clone()),
-            })
-        })
-        .collect()
+    branches.into_iter().map(|b| (b.id, b.name)).collect()
+}
+
+/// The draft of `data` kept on `branch` as a card showing `open` marks it, `None` when `branches`
+/// lack that branch, since it was deleted.
+#[must_use]
+pub fn card_draft(
+    (branch, document, data): (project::BranchId, project::DocumentId, project::DataId),
+    open: project::BranchId,
+    branches: &[(project::BranchId, String)],
+) -> Option<CardDraft> {
+    let (id, name) = branches.iter().find(|(id, _)| *id == branch)?;
+    Some(CardDraft {
+        document,
+        data,
+        branch: (*id != open).then(|| name.clone()),
+    })
 }
 
 /// One project folder found on disk.
@@ -74,6 +81,10 @@ pub struct ProjectCard {
     pub name: String,
     pub path: PathBuf,
     pub collection: String,
+    /// One paragraph saying what the project is, empty for none.
+    pub description: String,
+    /// Its tags, sorted ignoring case.
+    pub tags: Vec<String>,
     /// Seconds since the epoch of the last write of its log or recovery file.
     pub modified: u64,
     /// Seconds since the epoch of the last time the project was opened.
@@ -178,6 +189,8 @@ pub struct LibraryState {
     /// Controls show at touch size even without a touch.
     #[serde(default)]
     pub touch_density: bool,
+    #[serde(default)]
+    pub lessons: LessonsState,
     /// Fields this build does not know, kept so a newer build finds them again.
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
@@ -360,6 +373,7 @@ fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
         joint_intro_dismissed: field(&mut fields, "joint_intro_dismissed", &mut lossy),
         scroll_input: field(&mut fields, "scroll_input", &mut lossy),
         touch_density: field(&mut fields, "touch_density", &mut lossy),
+        lessons: field(&mut fields, "lessons", &mut lossy),
         unknown: fields,
     };
     (state, lossy)
@@ -409,7 +423,9 @@ pub fn save_state(root: &Path, state: &LibraryState) -> Result<(), SaveStateErro
     Ok(())
 }
 
-pub(crate) fn relative(root: &Path, path: &Path) -> String {
+/// How the library state names `path`: relative to the projects root.
+#[must_use]
+pub fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
@@ -462,7 +478,7 @@ pub fn record_document_opened(
     save_state(root, &state)
 }
 
-/// Drops `documents` of the project at `path` from the recents.
+/// Drops `documents` of the project at `path` from the recents and ends the lessons in them.
 ///
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
@@ -476,7 +492,33 @@ pub fn forget_documents(
     state
         .recent_documents
         .retain(|r| r.path != key || !documents.contains(&r.document));
+    state.lessons.forget(&key, documents);
     save_state(root, &state)
+}
+
+/// Ends the lessons in `documents` of the project at `path`.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn forget_lessons(
+    root: &Path,
+    path: &Path,
+    documents: &[project::DocumentId],
+) -> Result<(), SaveStateError> {
+    let key = relative(root, path);
+    change_lessons(root, |lessons| lessons.forget(&key, documents)).map(|_| ())
+}
+
+/// Forgets that new lessons go into the project at `path`.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn forget_lessons_project(root: &Path, path: &Path) -> Result<(), SaveStateError> {
+    let key = relative(root, path);
+    change_lessons(root, |lessons| {
+        lessons.project.take_if(|project| *project == key);
+    })
+    .map(|_| ())
 }
 
 /// Drops the project at `path` from the recents.
@@ -490,7 +532,7 @@ pub fn forget_opened(root: &Path, path: &Path) -> Result<(), SaveStateError> {
     save_state(root, &state)
 }
 
-/// Moves the recents entry of a renamed or moved project along with it.
+/// Moves the recents entry and the lessons of a renamed or moved project along with it.
 ///
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
@@ -505,6 +547,13 @@ pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStat
     for entry in &mut state.recent_documents {
         if entry.path == from {
             entry.path.clone_from(&to);
+        }
+    }
+    let lessons = &mut state.lessons;
+    let paths = lessons.open.iter_mut().map(|lesson| &mut lesson.path);
+    for path in paths.chain(&mut lessons.project) {
+        if *path == from {
+            path.clone_from(&to);
         }
     }
     save_state(root, &state)
@@ -556,6 +605,20 @@ pub fn set_scroll_input(
     save_state(root, &state)
 }
 
+/// Applies `change` to the saved lessons, returning them as saved.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn change_lessons(
+    root: &Path,
+    change: impl FnOnce(&mut LessonsState),
+) -> Result<LessonsState, SaveStateError> {
+    let mut state = load_state(root);
+    change(&mut state.lessons);
+    save_state(root, &state)?;
+    Ok(state.lessons)
+}
+
 /// Remembers whether controls show at touch size even without a touch.
 ///
 /// # Errors
@@ -573,6 +636,35 @@ pub fn set_touch_density(root: &Path, forced: bool) -> Result<(), SaveStateError
 pub fn dismiss_joint_intro(root: &Path) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.joint_intro_dismissed = true;
+    save_state(root, &state)
+}
+
+/// The description of Personal until the user writes another.
+const PERSONAL_DESCRIPTION: &str = "Your private project space.";
+
+/// Makes `text` the description of the collection `name`, as one paragraph. Personal gets its
+/// first one back for an empty text.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn describe_collection(root: &Path, name: &str, text: &str) -> Result<(), SaveStateError> {
+    let mut text = project_info::paragraph(text);
+    if name == PERSONAL && text == PERSONAL_DESCRIPTION {
+        text.clear();
+    }
+    let mut state = load_state(root);
+    let kept = state
+        .collections
+        .get(name)
+        .map_or("", |c| c.description.as_str());
+    if kept == text {
+        return Ok(());
+    }
+    state
+        .collections
+        .entry(name.to_string())
+        .or_default()
+        .description = text;
     save_state(root, &state)
 }
 
@@ -665,6 +757,9 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
         .recent_documents
         .iter_mut()
         .for_each(|r| moved(&mut r.path));
+    let lessons = &mut state.lessons;
+    let paths = lessons.open.iter_mut().map(|lesson| &mut lesson.path);
+    paths.chain(&mut lessons.project).for_each(moved);
     save_state(root, &state)?;
     Ok(())
 }
@@ -685,6 +780,8 @@ pub fn delete_collection(root: &Path, name: &str) -> Result<(), DeleteCollection
     let inside = |path: &str| Path::new(path).starts_with(name);
     state.recent.retain(|r| !inside(&r.path));
     state.recent_documents.retain(|r| !inside(&r.path));
+    state.lessons.open.retain(|lesson| !inside(&lesson.path));
+    state.lessons.project.take_if(|path| inside(path));
     save_state(root, &state)?;
     Ok(())
 }
@@ -698,7 +795,7 @@ pub fn summarize(
     reg: &project::ModuleRegistry,
 ) -> (Vec<DocumentEntry>, Vec<project::Path>) {
     let edited = project.document_edit_times(view, reg);
-    let documents = view
+    let mut documents: Vec<DocumentEntry> = view
         .documents()
         .map(|d| DocumentEntry {
             id: d.id,
@@ -712,8 +809,19 @@ pub fn summarize(
             parts: view
                 .open_data_by_id::<assembly_module::AssemblyModule>(d.primary())
                 .map_or_default(|a| a.persistent.parts().to_vec()),
+            sketched: d
+                .open_data_by_type::<modeling_module::ModelingModule>()
+                .any(|part| {
+                    part.persistent.steps().iter().any(|step| {
+                        matches!(
+                            step.operation,
+                            modeling_module::operation::ModelingOperation::Sketch(_)
+                        )
+                    })
+                }),
         })
         .collect();
+    documents.sort_by_key(|d| d.id);
     (documents, view.folders().into_iter().collect())
 }
 
@@ -731,12 +839,14 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
 }
 
 /// What a card shows of a project on its open branch.
-#[derive(Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Contents {
     documents: Vec<DocumentEntry>,
     folders: Vec<project::Path>,
-    kept: Vec<CardDraft>,
+    info: ProjectInfo,
     branch: project::BranchId,
+    /// The branches of the project with their names, for the drafts kept on them.
+    branches: Vec<(project::BranchId, String)>,
 }
 
 impl Contents {
@@ -744,47 +854,200 @@ impl Contents {
         project: &project::Project,
         view: &project::ProjectView,
         reg: &project::ModuleRegistry,
-        kept: &[storage::recovery::KeptDraft],
     ) -> Self {
         let (documents, folders) = summarize(project, view, reg);
         Self {
             documents,
             folders,
-            kept: card_drafts(kept, project, reg),
+            info: project_info::info(view, project_info::info_id(project)),
             branch: project.current_branch(),
+            branches: branch_names(project, reg),
         }
     }
 }
 
-/// The contents of the project folder at `path` on the branch `user` has open.
-fn read_contents(
+/// Version of the layout of `card.cache`. Raise it whenever what the file holds or how a card
+/// is read from a log changes, [`DocumentEntry`] included, so no build takes a card another
+/// build read differently.
+const CARD_LAYOUT: u32 = 4;
+
+/// What the card of a project shows, read from the log whose hash it names: the `card.cache`
+/// of its folder.
+#[derive(Debug, Serialize, Deserialize)]
+struct CachedCard {
+    layout: u32,
+    /// BLAKE3 of the `project.log` bytes it was read from, keyed with the card key of the
+    /// projects root, as hex.
+    log: String,
+    /// The format version and the module versions of the build that read it.
+    format: u16,
+    modules: project::ModuleVersions,
+    /// The user whose open branch it shows.
+    user: project::UserId,
+    #[serde(flatten)]
+    contents: Contents,
+}
+
+thread_local! {
+    static REPLAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many projects the scans of this thread replayed, since no `card.cache` held their card.
+#[must_use]
+pub fn replays() -> usize {
+    REPLAYS.get()
+}
+
+/// The key of the projects root `root` that its cards hash their logs with, `None` while it
+/// has none.
+fn card_key(root: &Path) -> Option<[u8; 32]> {
+    let bytes = storage::fs::store().read(&card_key_path(root)).ok()?;
+    bytes.try_into().ok()
+}
+
+/// The key of the projects root `root`, made at random when it has none. `None` when no key
+/// can be kept, so no card is.
+fn kept_card_key(root: &Path) -> Option<[u8; 32]> {
+    if let Some(key) = card_key(root) {
+        return Some(key);
+    }
+    let mut key = [0; 32];
+    key[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    key[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    let written = storage::fs::store()
+        .create_dir_all(&library_dir(root))
+        .and_then(|()| storage::fs::store().write_atomic(&card_key_path(root), &key));
+    if let Err(e) = written {
+        log::warn!("keeping the card key of {} failed: {e}", root.display());
+        return None;
+    }
+    // Of two windows making a key at once, each goes on with the one stored last.
+    card_key(root)
+}
+
+/// The contents the `card.cache` of the project folder `path` holds for the log
+/// `log` and `user`. `None` when the file is missing, unreadable, of another layout, read by a
+/// build of other versions, for another user, from another log or hashed with another key than
+/// `key`.
+fn cached_card(
     path: &Path,
+    log: Revision,
+    key: &[u8; 32],
     reg: &project::ModuleRegistry,
     user: project::UserId,
-    kept: &[storage::recovery::KeptDraft],
-) -> Result<Contents, storage::files::LoadError> {
+) -> Option<Contents> {
+    let bytes = storage::fs::store().read(&card_cache_path(path)).ok()?;
+    let cached: CachedCard = serde_json::from_slice(&bytes).ok()?;
+    let current = cached.layout == CARD_LAYOUT
+        && cached.log == log.keyed_hex(key)
+        && cached.format == project::format::FORMAT_VERSION
+        && cached.modules == reg.versions()
+        && cached.user == user;
+    current.then_some(cached.contents)
+}
+
+/// Keeps the contents read for `user` from the log `log` in the `card.cache` of the project
+/// folder `path` of the projects root `root`. A failure is only logged, since the next listing
+/// reads the log again.
+fn write_card_cache(
+    root: &Path,
+    path: &Path,
+    log: Revision,
+    contents: &Contents,
+    reg: &project::ModuleRegistry,
+    user: project::UserId,
+) {
+    let Some(key) = kept_card_key(root) else {
+        return;
+    };
+    let cached = CachedCard {
+        layout: CARD_LAYOUT,
+        log: log.keyed_hex(&key),
+        format: project::format::FORMAT_VERSION,
+        modules: reg.versions(),
+        user,
+        contents: contents.clone(),
+    };
+    let written = serde_json::to_vec(&cached)
+        .map_err(std::io::Error::from)
+        .and_then(|bytes| storage::fs::store().write_atomic(&card_cache_path(path), &bytes));
+    if let Err(e) = written {
+        log::warn!("keeping the card of {} failed: {e}", path.display());
+    }
+}
+
+/// Keeps the card of the open project in the folder `path` of the projects root `root`, whose
+/// log `log` was just written from `project`, so the next listing reads it without a replay.
+///
+/// Keeps none while that log names another open branch of the user than `project` shows, as when
+/// another window switched or user state is held back, since the next listing shows that one.
+pub fn keep_card(
+    root: &Path,
+    path: &Path,
+    log: Revision,
+    project: &project::Project,
+    view: &project::ProjectView,
+    reg: &project::ModuleRegistry,
+) {
+    let listed = project.open_branch_of_user(reg);
+    if project.user_state_held() || !listed.is_ok_and(|open| open == project.current_branch()) {
+        return;
+    }
+    let contents = Contents::of(project, view, reg);
+    write_card_cache(root, path, log, &contents, reg, project.user());
+}
+
+/// What a listing reads the cards of a projects root with.
+struct Reader<'a> {
+    root: &'a Path,
+    /// The card key of the root.
+    key: Option<[u8; 32]>,
+    reg: &'a project::ModuleRegistry,
+    /// The user whose open branches the cards show.
+    user: project::UserId,
+}
+
+/// The contents of the project folder at `path` on the open branch, from its `card.cache` when
+/// that was read from the stored log and hashed with the card key, else by replaying the log,
+/// which writes the cache anew.
+fn read_contents(reader: &Reader, path: &Path) -> Result<Contents, storage::files::LoadError> {
+    let Reader {
+        root,
+        ref key,
+        reg,
+        user,
+    } = *reader;
     let bytes = storage::fs::store().read(&log_path(path))?;
+    let log = Revision::of(&bytes);
+    if let Some(cached) = key
+        .as_ref()
+        .and_then(|key| cached_card(path, log, key, reg, user))
+    {
+        return Ok(cached);
+    }
+    REPLAYS.set(REPLAYS.get() + 1);
     let mut project = storage::files::deserialize_project(&bytes, reg)?;
     project.set_user(user, None);
     project.switch_branch(project.open_branch_of_user(reg)?);
     let view = project.create_view(reg)?;
-    Ok(Contents::of(&project, &view, reg, kept))
+    let contents = Contents::of(&project, &view, reg);
+    write_card_cache(root, path, log, &contents, reg, user);
+    Ok(contents)
 }
 
 /// Reads one project folder into a card, noting why when it can't be read,
-/// its documents and folders taken from `open` when the project is loaded.
+/// its contents taken from `open` when the project is loaded.
 fn read_card(
+    reader: &Reader,
     path: PathBuf,
     collection: &str,
     modified: u64,
-    reg: &project::ModuleRegistry,
-    user: project::UserId,
     open: Option<(&project::Project, &project::ProjectView)>,
 ) -> ProjectCard {
-    let kept = storage::recovery::read(&path, reg).unwrap_or_default();
+    let kept = storage::recovery::read(&path, reader.reg).unwrap_or_default();
     let contents = open.map_or_else(
-        || read_contents(&path, reg, user, &kept),
-        |(project, view)| Ok(Contents::of(project, view, reg, &kept)),
+        || read_contents(reader, &path),
+        |(project, view)| Ok(Contents::of(project, view, reader.reg)),
     );
     let (contents, error) = match contents {
         Ok(contents) => (contents, None),
@@ -796,11 +1059,19 @@ fn read_card(
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
         path,
         collection: collection.to_string(),
+        tags: contents.info.shown_tags(),
+        description: contents.info.description,
         modified,
         opened: None,
         documents: contents.documents,
         folders: contents.folders,
-        kept: contents.kept,
+        kept: kept
+            .iter()
+            .filter_map(|kept| {
+                let place = (kept.branch, kept.document, kept.data);
+                card_draft(place, contents.branch, &contents.branches)
+            })
+            .collect(),
         branch: contents.branch,
         error,
     }
@@ -822,10 +1093,21 @@ pub fn scan(
     open: &[(&Path, &project::Project, &project::ProjectView)],
 ) -> Listing {
     let state = load_state(root);
+    let reader = Reader {
+        root,
+        key: card_key(root),
+        reg,
+        user,
+    };
     let mut projects: Vec<ProjectCard> = Vec::new();
     let mut collections = vec![Collection {
         name: PERSONAL.to_string(),
-        description: "Your private project space.".to_string(),
+        description: state
+            .collections
+            .get(PERSONAL)
+            .map(|meta| meta.description.clone())
+            .filter(|description| !description.is_empty())
+            .unwrap_or_else(|| PERSONAL_DESCRIPTION.to_string()),
     }];
     let card = |path: PathBuf, modified: u64, collection: &str| {
         let loaded = open
@@ -836,7 +1118,7 @@ pub fn scan(
             .project(&path)
             .filter(|p| loaded.is_none() && p.modified == modified && p.collection == collection)
             .cloned()
-            .unwrap_or_else(|| read_card(path, collection, modified, reg, user, loaded))
+            .unwrap_or_else(|| read_card(&reader, path, collection, modified, loaded))
     };
     for (path, log) in visible_folders(root) {
         if let Some(modified) = log {

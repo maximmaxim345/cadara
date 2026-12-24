@@ -24,7 +24,7 @@ use log::error;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -247,17 +247,23 @@ impl Upto {
 ///
 /// [`Replay::extend`] relies on a replay of the whole log, built up to [`Upto::Tip`], or on one
 /// up to [`Upto::Key`] standing for a log of exactly the entries it read, in key order.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Replay {
     pub state: State,
     branch: BranchId,
     /// Entries of the log replayed, from its start.
     len: usize,
-    /// The largest `(lamport, session)` key replayed.
-    last: Option<(u64, SessionId)>,
+    /// What the branch applies of the entries [`Replay::follow`] went over, those replayed first.
+    plan: Plan,
+    /// Whether the mark in `plan` of an entry replayed changed since.
+    changed: bool,
+    /// The positions in the log of the entries of `plan`, once an Undo or a Redo asked.
+    order: Vec<usize>,
+    /// The walks of the sessions that wrote an Undo or a Redo since the whole replay.
+    walks: HashMap<SessionId, resolve::Walk>,
     sessions: HashMap<SessionId, UserId>,
     session_branch: HashMap<SessionId, BranchId>,
-    /// Sessions with any entry replayed.
+    /// Sessions with any entry in `plan`.
     seen: HashSet<SessionId>,
     merges: HashMap<BranchId, Vec<(BranchId, u64)>>,
     /// What the registry replayed with.
@@ -268,6 +274,9 @@ pub struct Replay {
     by_rules: bool,
     /// The entries it read that none of the others names, by the rules of version 2.
     heads: BTreeSet<LogKey>,
+    /// Whether an entry names one with no lower key, as no writer does, so a later entry can
+    /// join a history taken before it.
+    names_ahead: bool,
 }
 
 impl Replay {
@@ -348,7 +357,8 @@ impl Replay {
             line.viewed(ordered.len());
         }
         let sources = Sources::default();
-        let ctx = Apply::new(reg, viewer, None, &sources);
+        let rules = LateRules::new(log, reg);
+        let ctx = Apply::new(reg, viewer, &rules, &sources);
         let (start, mut state, mut trail) = line.base(&keys, &marks);
         for (index, entry) in ordered.iter().enumerate().skip(start) {
             if let (Some(mark), LogPayload::Changes(changes) | LogPayload::UserState(changes)) =
@@ -377,7 +387,15 @@ impl Replay {
             } else {
                 log.len()
             },
-            last: keys.last().copied(),
+            plan: Plan {
+                knew: vec![true; keys.len()],
+                keys,
+                marks,
+                wide: HashSet::new(),
+            },
+            changed: false,
+            order: Vec::new(),
+            walks: HashMap::new(),
             sessions,
             session_branch,
             seen: ordered.iter().map(|e| e.session).collect(),
@@ -386,6 +404,7 @@ impl Replay {
             trail,
             by_rules: false,
             heads: BTreeSet::new(),
+            names_ahead: false,
         })
     }
 
@@ -414,22 +433,18 @@ impl Replay {
                 history: &history,
                 effective: &effective,
             }),
-            ..Apply::new(reg, viewer, Some(&rules), &sources)
+            ..Apply::new(reg, viewer, &rules, &sources)
         };
         let (start, mut state, mut trail) = line.base(&plan.keys, &plan.marks);
         for (index, key) in history.keys.iter().enumerate().skip(start) {
             if let Some(mark) = plan.marks[index] {
+                if index > 0 && makes_copy(rules.entry(key)) {
+                    ctx.keep(branch, plan.keys[index - 1], index, &mut trail, &state);
+                }
                 trail.push(mark);
-                apply_entry(
-                    &rules,
-                    &plan,
-                    index,
-                    mark,
-                    key,
-                    &mut state,
-                    &ctx,
-                    &mut |_, _| {},
-                )?;
+                let user = rules.user_of(key.session);
+                let entry = rules.entry(key);
+                plan.apply(index, mark, entry, user, &mut state, &ctx, &mut |_, _| {})?;
             }
             let count = index + 1;
             if line.keeps(count, log.len()) {
@@ -439,8 +454,10 @@ impl Replay {
         line.thin(log.len());
 
         let mut heads = BTreeSet::new();
+        let mut ahead = false;
         for key in &history.keys {
             pass(&mut heads, rules.entry(key));
+            ahead |= names_ahead(rules.entry(key));
         }
         let sessions: HashMap<SessionId, UserId> = history
             .sessions
@@ -460,7 +477,10 @@ impl Replay {
             } else {
                 log.len()
             },
-            last: plan.keys.last().copied(),
+            plan,
+            changed: false,
+            order: Vec::new(),
+            walks: HashMap::new(),
             sessions,
             session_branch,
             seen: history.sessions.keys().copied().collect(),
@@ -469,7 +489,27 @@ impl Replay {
             trail,
             by_rules: true,
             heads,
+            names_ahead: ahead,
         })
+    }
+
+    /// The number of entries of the log it replayed, from its start.
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// This replay for `branch`, which shows the same.
+    pub fn on(&self, branch: BranchId) -> Self {
+        Self {
+            branch,
+            ..self.clone()
+        }
+    }
+
+    /// Whether a history taken at `taken` holds every entry of this replay, by the rules of
+    /// version 2.
+    pub fn is_all_of(&self, taken: &[LogKey]) -> bool {
+        self.by_rules && self.heads.iter().all(|head| taken.contains(head))
     }
 
     /// Whether `entry` needs no rules of version 2, or this replay followed them.
@@ -477,67 +517,154 @@ impl Replay {
         self.by_rules || !by_rules(std::slice::from_ref(entry))
     }
 
-    /// Whether the entries `log` holds past this replay sort after it and change nothing it replayed.
-    pub fn continues(&self, log: &[LogEntry], branch: BranchId, reg: &ModuleRegistry) -> bool {
-        let Some(appended) = log.get(self.len..) else {
-            return false;
-        };
-        if self.branch != branch || self.registered != registered(reg) {
+    /// Goes over the entries `log` holds past those in the plan. `false` at the first that sorts
+    /// before one of them, is the first of version 2 or may change the marks of more than one. The
+    /// replay must be dropped then, unless the caller lets the entries from there on
+    /// [`Replay::pass`].
+    pub fn follow(&mut self, log: &[LogEntry], branch: BranchId, reg: &ModuleRegistry) -> bool {
+        self.plan.keys.len() <= log.len()
+            && self.branch == branch
+            && self.registered == registered(reg)
+            && (self.plan.keys.len()..log.len()).all(|at| self.follow_entry(log, at, reg))
+    }
+
+    fn follow_entry(&mut self, log: &[LogEntry], at: usize, reg: &ModuleRegistry) -> bool {
+        let entry = &log[at];
+        let key = (entry.lamport, entry.session);
+        if self.plan.keys.last().is_some_and(|last| key <= *last)
+            || !self.follows_rules_of(entry)
+            || self.names_ahead
+            || names_ahead(entry)
+        {
             return false;
         }
-        let mut last = self.last;
-        let mut seen = HashSet::new();
-        let mut started = HashMap::new();
-        let mut heads = Cow::Borrowed(&self.heads);
-        for entry in appended {
-            let key = (entry.lamport, entry.session);
-            if last.is_some_and(|last| key <= last) {
-                return false;
+        let own = self.session_branch.get(&entry.session) == Some(&self.branch);
+        let mark = match &entry.payload {
+            // What a branch took from others stays as it was then, so a merge into another
+            // branch shows nothing new here.
+            LogPayload::MergeBranch { into, .. } if self.by_rules && *into != self.branch => None,
+            LogPayload::MergeBranch { .. } => return false,
+            LogPayload::NewSession { .. } if self.seen.contains(&entry.session) => return false,
+            LogPayload::NewSession { user, branch, .. } => {
+                self.sessions.insert(entry.session, *user);
+                self.session_branch.insert(entry.session, *branch);
+                None
             }
-            last = Some(key);
-            if !self.follows_rules_of(entry) {
-                return false;
-            }
-            match &entry.payload {
-                LogPayload::Undo | LogPayload::Redo | LogPayload::MergeBranch { .. } => {
+            LogPayload::Checkpoint(_) => None,
+            LogPayload::Undo | LogPayload::Redo => {
+                // Only the entry it reaches changes: a session of the branch counts there with
+                // all its entries, and no other session or import reads its walk while that entry
+                // is no import.
+                if !own {
                     return false;
                 }
-                LogPayload::NewSession { .. }
-                    if self.seen.contains(&entry.session) || seen.contains(&entry.session) =>
-                {
-                    return false;
-                }
-                LogPayload::NewSession { branch, .. } => {
-                    started.insert(entry.session, *branch);
-                }
-                // By the rules of version 2 an entry appended by a session of the branch applies
-                // all its changes, since its walk keeps it and every branch shows project wide
-                // data. Entries of other sessions can reach the branch through an import, so the
-                // view replays them from the start.
-                LogPayload::Changes(changes) | LogPayload::UserState(changes) if self.by_rules => {
-                    let own = started
-                        .get(&entry.session)
-                        .or_else(|| self.session_branch.get(&entry.session))
-                        == Some(&self.branch);
-                    // No rule for what others did apart concerns an entry whose writer had
-                    // everything before it, or one that does not say what they had.
-                    let apart = entry.seen.is_some() && !had(&heads, entry);
-                    if !own || apart || changes.iter().any(places_documents) {
+                let undo = matches!(entry.payload, LogPayload::Undo);
+                if let Some(reached) = self.walk(log, entry.session).push(at, entry) {
+                    if !matches!(log[self.order[reached]].payload, LogPayload::Changes(_)) {
                         return false;
                     }
+                    let mark = self.own_mark(self.plan.keys[reached]);
+                    self.plan.marks[reached] = (!undo).then_some(mark);
+                    self.changed |= reached < self.len;
+                    if self.by_rules {
+                        // Who wrote them saw something else than the branch shows now.
+                        self.plan.knew[reached + 1..].fill(false);
+                    }
                 }
-                _ => {}
+                // The walk took it already.
+                self.push(at, entry, None);
+                return true;
             }
-            seen.insert(entry.session);
-            if self.by_rules {
-                pass(heads.to_mut(), entry);
+            // By the rules of version 2 an entry appended by a session of the branch applies all
+            // its changes, since its walk keeps it, and one of another session only those to
+            // project wide data, since no import took it.
+            LogPayload::Changes(changes) | LogPayload::UserState(changes) if self.by_rules => {
+                self.plan.wide.extend(rules::wide_created(changes, reg));
+                let mark = if own {
+                    self.own_mark(key)
+                } else {
+                    (key.0 | BY_RULES | APPLIES_WIDE, key.1)
+                };
+                Some(mark)
             }
+            LogPayload::Changes(_) | LogPayload::UserState(_) => {
+                let visible = self.session_branch.get(&entry.session).is_some_and(|b| {
+                    resolve::op_is_visible(entry.lamport, *b, self.branch, u64::MAX, &self.merges)
+                });
+                visible.then_some(key)
+            }
+        };
+        if let Some(walk) = self.walks.get_mut(&entry.session) {
+            walk.push(at, entry);
         }
+        self.push(at, entry, mark);
         true
     }
 
-    /// Replays the entries `log` holds past this replay, which [`Replay::continues`] accepts,
-    /// offering `line` snapshots on the way.
+    /// The mark of the entry at `key`, written by a session of the branch, when it applies.
+    const fn own_mark(&self, key: Key) -> Key {
+        if self.by_rules {
+            (key.0 | BY_RULES | APPLIES_OTHER | APPLIES_WIDE, key.1)
+        } else {
+            key
+        }
+    }
+
+    fn push(&mut self, at: usize, entry: &LogEntry, mark: Option<Key>) {
+        self.seen.insert(entry.session);
+        self.plan.keys.push((entry.lamport, entry.session));
+        self.plan.marks.push(mark);
+        // The branch of another writer can show something else of the entries they had.
+        let own = self.session_branch.get(&entry.session) == Some(&self.branch);
+        self.plan
+            .knew
+            .push(!self.by_rules || own && had(&self.heads, entry));
+        if self.by_rules {
+            pass(&mut self.heads, entry);
+            self.names_ahead |= names_ahead(entry);
+        }
+        if !self.order.is_empty() {
+            self.order.push(at);
+        }
+    }
+
+    /// Goes over the entries `log` holds past those in the plan, also those [`Replay::follow`]
+    /// refuses, as ones that change nothing. The caller knows that they, or what an Undo or a
+    /// Redo among them reaches, leave the state as it is, and that this replay
+    /// [`Replay::follows_rules_of`] them.
+    pub fn pass(&mut self, log: &[LogEntry], reg: &ModuleRegistry) {
+        for at in self.plan.keys.len()..log.len() {
+            let entry = &log[at];
+            let steps = matches!(entry.payload, LogPayload::Undo | LogPayload::Redo);
+            if steps || !self.follow_entry(log, at, reg) {
+                if let Some(walk) = self.walks.get_mut(&entry.session) {
+                    walk.push(at, entry);
+                }
+                self.push(at, entry, None);
+            }
+        }
+    }
+
+    /// The walk of `session` through the entries in the plan, by their positions there.
+    fn walk(&mut self, log: &[LogEntry], session: SessionId) -> &mut resolve::Walk {
+        if self.order.is_empty() {
+            self.order = (0..self.plan.keys.len()).collect();
+            self.order
+                .sort_by_key(|&i| (log[i].lamport, log[i].session));
+        }
+        let (keys, order) = (&self.plan.keys, &self.order);
+        self.walks.entry(session).or_insert_with(|| {
+            let mut walk = resolve::Walk::default();
+            for (at, _) in keys.iter().enumerate().filter(|(_, k)| k.1 == session) {
+                walk.push(at, &log[order[at]]);
+            }
+            walk
+        })
+    }
+
+    /// Replays the entries of `log` [`Replay::follow`] went over since the last call, from the
+    /// newest snapshot below the first entry whose mark changed, and offers `line` snapshots on
+    /// the way.
     pub fn extend(
         &mut self,
         log: &[LogEntry],
@@ -546,57 +673,43 @@ impl Replay {
         line: &mut Line,
     ) -> Result<(), ProjectViewError> {
         let sources = Sources::default();
-        let ctx = Apply::new(reg, viewer, None, &sources);
-        for (index, entry) in log.iter().enumerate().skip(self.len) {
-            let ctx = Apply {
-                seen: entry.seen.is_some(),
-                ..ctx
-            };
-            let key = (entry.lamport, entry.session);
-            self.last = Some(key);
-            self.seen.insert(entry.session);
-            if self.by_rules {
-                pass(&mut self.heads, entry);
-            }
-            match &entry.payload {
-                LogPayload::NewSession { user, branch, .. } => {
-                    self.sessions.insert(entry.session, *user);
-                    self.session_branch.insert(entry.session, *branch);
+        let rules = LateRules::new(log, reg);
+        let ctx = Apply::new(reg, viewer, &rules, &sources);
+        // Appended entries sort after the others, so they lie where they sort.
+        let entry_at = |order: &[usize], index: usize| &log[*order.get(index).unwrap_or(&index)];
+        let mut start = self.len;
+        if std::mem::take(&mut self.changed) {
+            (start, self.state, self.trail) = line.base(&self.plan.keys, &self.plan.marks);
+        }
+        for index in start..self.plan.keys.len() {
+            let entry = entry_at(&self.order, index);
+            if let Some(mark) = self.plan.marks[index] {
+                if index > 0 && makes_copy(entry) {
+                    let last = self.plan.keys[index - 1];
+                    ctx.keep(self.branch, last, index, &mut self.trail, &self.state);
                 }
-                LogPayload::Changes(changes) | LogPayload::UserState(changes)
-                    if self.by_rules
-                        || self.session_branch.get(&entry.session).is_some_and(|b| {
-                            resolve::op_is_visible(
-                                entry.lamport,
-                                *b,
-                                self.branch,
-                                u64::MAX,
-                                &self.merges,
-                            )
-                        }) =>
-                {
-                    let mark = if self.by_rules {
-                        (
-                            entry.lamport | BY_RULES | APPLIES_OTHER | APPLIES_WIDE,
-                            entry.session,
-                        )
-                    } else {
-                        key
-                    };
-                    self.trail.push(mark);
-                    let user = self.sessions.get(&entry.session).copied();
-                    for (i, change) in changes.iter().enumerate() {
-                        apply_change(change, &mut self.state, &ctx, (entry.key(), i), user)?;
-                    }
-                }
-                _ => {}
+                self.trail.push(mark);
+                let user = self.sessions.get(&entry.session).copied();
+                let state = &mut self.state;
+                let apart = self.plan.needs_repairs(index, entry, reg);
+                let ctx = Apply {
+                    by: apart.then(|| rules.repairs(self.branch)),
+                    ..ctx
+                };
+                self.plan
+                    .apply(index, mark, entry, user, state, &ctx, &mut |_, _| {})?;
             }
             let count = index + 1;
             if line.keeps(count, log.len()) {
-                line.offer(key, count, self.trail.fingerprint(), &self.state);
+                line.offer(
+                    self.plan.keys[index],
+                    count,
+                    self.trail.fingerprint(),
+                    &self.state,
+                );
             }
         }
-        self.len = log.len();
+        self.len = self.plan.keys.len();
         line.thin(log.len());
         Ok(())
     }
@@ -620,23 +733,22 @@ fn pass(heads: &mut BTreeSet<LogKey>, entry: &LogEntry) {
     heads.insert(entry.key());
 }
 
-/// Whether `change` puts down, moves or deletes a document or folder by its path, which the
-/// placement of version 2 reads the rules for, or copies a document.
-const fn places_documents(change: &Change) -> bool {
-    matches!(
-        change,
-        Change::CreateDocument { .. }
-            | Change::RenameDocument { .. }
-            | Change::MoveDocument { .. }
-            | Change::MoveFolder { .. }
-            | Change::CreateFolder(_)
-            | Change::DeleteFolder(_)
-            | Change::DuplicateDocument { .. }
-    )
+/// Whether `entry` names one with no lower key, as seen or as what a merge or a copy took.
+pub fn names_ahead(entry: &LogEntry) -> bool {
+    let ahead = |names: &Vec<LogKey>| names.iter().any(|name| *name >= entry.key());
+    entry.seen.as_ref().is_some_and(ahead)
+        || match &entry.payload {
+            LogPayload::MergeBranch { taken, .. } => taken.as_ref().is_some_and(ahead),
+            LogPayload::Changes(changes) => changes.iter().any(
+                |change| matches!(change, Change::DuplicateDocument { taken, .. } if ahead(taken)),
+            ),
+            _ => false,
+        }
 }
 
-/// What a branch applies at a history by the rules of version 2: the keys of the history in
-/// order, with the trail key of each entry that applies changes, and the project wide data.
+/// What a branch applies at a history: the keys of the history in order, with the trail key of
+/// each entry that applies changes, and by the rules of version 2 the project wide data.
+#[derive(Debug, Clone)]
 struct Plan {
     keys: Vec<Key>,
     marks: Vec<Option<Key>>,
@@ -680,51 +792,68 @@ fn plan(rules: &Rules, branch: BranchId, history: &Rc<History>) -> Plan {
     }
 }
 
-/// Applies the changes of the entry at `key` that its `mark` says the branch applies: those to
-/// project wide data, the others or both.
-///
-/// Which data is project wide depends on the history, but a change to data created later in
-/// the history applies nothing either way, so a snapshot at `key` holds the same state.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one entry of a replay, all of it"
-)]
-fn apply_entry(
-    rules: &Rules,
-    plan: &Plan,
-    index: usize,
-    mark: Key,
-    key: &LogKey,
-    state: &mut State,
-    ctx: &Apply,
-    observe: Observe<'_>,
-) -> Result<(), ProjectViewError> {
-    let (LogPayload::Changes(changes) | LogPayload::UserState(changes)) = &rules.entry(key).payload
-    else {
-        return Ok(());
-    };
-    let user = rules.user_of(key.session);
-    let seen = rules.entry(key).seen.is_some();
-    let ctx = &Apply {
-        seen,
-        by: ctx.by.filter(|_| seen && !plan.knew[index]),
-        ..*ctx
-    };
-    for (i, change) in changes.iter().enumerate() {
-        let at = (*key, i);
-        let wide = rules::target(change).is_some_and(|id| plan.wide.contains(&id));
-        let applies = if wide {
-            mark.0 & APPLIES_WIDE != 0
-        } else {
-            mark.0 & APPLIES_OTHER != 0
+impl Plan {
+    /// Whether the repairs of what others did apart can concern `entry`, the one at `index`.
+    fn needs_repairs(&self, index: usize, entry: &LogEntry, reg: &ModuleRegistry) -> bool {
+        let LogPayload::Changes(changes) = &entry.payload else {
+            return false;
         };
-        if applies {
-            observe(state, Observed::Before(at, change));
-            apply_change(change, state, ctx, at, user)?;
-            observe(state, Observed::After(at, change));
-        }
+        entry.seen.is_some()
+            && !self.knew[index]
+            && changes.iter().filter_map(Change::applied).any(|(_, args)| {
+                let hooks = reg.hooks(args.module);
+                hooks.objects.is_some() || hooks.solves.is_some()
+            })
     }
-    remove_gone(state, ctx, *key, observe)
+
+    /// Whether `change` writes to project wide data.
+    fn is_wide(&self, change: &Change) -> bool {
+        rules::target(change).is_some_and(|id| self.wide.contains(&id))
+    }
+
+    /// Applies the changes of `entry`, the one at `index`, written by `user`, that its `mark` says
+    /// the branch applies: those to project wide data, the others or both.
+    ///
+    /// Which data is project wide depends on the history, but a change to data created later in
+    /// the history applies nothing either way, so a snapshot at the entry holds the same state.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one entry of a replay, all of it"
+    )]
+    fn apply(
+        &self,
+        index: usize,
+        mark: Key,
+        entry: &LogEntry,
+        user: Option<UserId>,
+        state: &mut State,
+        ctx: &Apply,
+        observe: Observe<'_>,
+    ) -> Result<(), ProjectViewError> {
+        let (LogPayload::Changes(changes) | LogPayload::UserState(changes)) = &entry.payload else {
+            return Ok(());
+        };
+        let seen = entry.seen.is_some();
+        let ctx = &Apply {
+            seen,
+            by: ctx.by.filter(|_| seen && !self.knew[index]),
+            ..*ctx
+        };
+        for (i, change) in changes.iter().enumerate() {
+            let at = (entry.key(), i);
+            let part = if self.is_wide(change) {
+                APPLIES_WIDE
+            } else {
+                APPLIES_OTHER
+            };
+            if mark.0 & BY_RULES == 0 || mark.0 & part != 0 {
+                observe(state, Observed::Before(at, change));
+                apply_change(change, state, ctx, at, user)?;
+                observe(state, Observed::After(at, change));
+            }
+        }
+        remove_gone(state, ctx, entry.key(), observe)
+    }
 }
 
 /// Removes what the entry at `key` set though it is gone, and what it built on something gone, as
@@ -808,6 +937,12 @@ pub fn state_at(
     observe(rules, reg, viewer, branch, history, &mut |_, _| {})
 }
 
+/// Whether `entry` copies a document.
+fn makes_copy(entry: &LogEntry) -> bool {
+    matches!(&entry.payload, LogPayload::Changes(changes)
+        if changes.iter().any(|c| matches!(c, Change::DuplicateDocument { .. })))
+}
+
 /// What [`observe`] shows with the state.
 pub enum Observed<'s> {
     /// The change about to apply.
@@ -831,11 +966,11 @@ pub fn observe(
     observe: Observe<'_>,
 ) -> Result<State, ProjectViewError> {
     let sources = Sources::default();
-    let ctx = Apply::new(reg, viewer, Some(rules), &sources);
+    let ctx = Apply::new(reg, viewer, rules, &sources);
     replay_history(rules, &ctx, branch, history, observe)
 }
 
-/// [`observe`] with the sources of copies `ctx` holds.
+/// [`observe`] starting from the states `ctx` holds.
 fn replay_history(
     rules: &Rules,
     ctx: &Apply,
@@ -855,11 +990,25 @@ fn replay_history(
         }),
         ..*ctx
     };
-    let mut state = State::default();
-    for (index, key) in history.keys.iter().enumerate() {
+    let (start, mut state, mut trail) = ctx
+        .sources
+        .borrow_mut()
+        .entry(branch)
+        .or_default()
+        .base(&plan.keys, &plan.marks);
+    for (index, key) in history.keys.iter().enumerate().skip(start) {
         if let Some(mark) = plan.marks[index] {
-            apply_entry(rules, &plan, index, mark, key, &mut state, &ctx, observe)?;
+            if index > 0 && makes_copy(rules.entry(key)) {
+                ctx.keep(branch, plan.keys[index - 1], index, &mut trail, &state);
+            }
+            trail.push(mark);
+            let user = rules.user_of(key.session);
+            let entry = rules.entry(key);
+            plan.apply(index, mark, entry, user, &mut state, &ctx, observe)?;
         }
+    }
+    if let Some(last) = plan.keys.last() {
+        ctx.keep(branch, *last, plan.keys.len(), &mut trail, &state);
     }
     Ok(state)
 }
@@ -896,9 +1045,63 @@ fn compute_active_keys(ordered: &[&LogEntry]) -> HashSet<(u64, SessionId)> {
     active_key
 }
 
-/// What each branch showed at each history a copy took, which every copy shares: a history taken
-/// after earlier copies replays those too.
-type Sources = RefCell<HashMap<(BranchId, blake3::Hash), Rc<State>>>;
+/// The states of each branch the replay had just before each copy, which the source of a copy
+/// starts from: a copy takes what its branch showed then. Dropped with the replay.
+type Sources = RefCell<HashMap<BranchId, Line>>;
+
+/// Something that has the [`Rules`] of a log at hand or makes them.
+pub trait GivesRules {
+    fn rules(&self) -> &Rules<'_>;
+}
+
+impl GivesRules for Rules<'_> {
+    fn rules(&self) -> &Rules<'_> {
+        self
+    }
+}
+
+/// The rules of a log, which take a walk over all of it, made once something reads them.
+struct LateRules<'l> {
+    log: &'l [LogEntry],
+    reg: &'l ModuleRegistry,
+    rules: OnceCell<Rules<'l>>,
+    /// The history at the tip with the entries a branch applies there.
+    tip: OnceCell<(Rc<History>, Rc<BTreeSet<LogKey>>)>,
+}
+
+impl<'l> LateRules<'l> {
+    const fn new(log: &'l [LogEntry], reg: &'l ModuleRegistry) -> Self {
+        Self {
+            log,
+            reg,
+            rules: OnceCell::new(),
+            tip: OnceCell::new(),
+        }
+    }
+
+    /// The repairs of `branch`, the same one at each call, at the end of the log.
+    fn repairs(&self, branch: BranchId) -> Repairs<'_> {
+        let rules = self.rules();
+        let (history, effective) = self.tip.get_or_init(|| {
+            let history = rules.up_to(Upto::Tip);
+            let effective = rules.effective(branch, &history);
+            (history, effective)
+        });
+        Repairs {
+            reg: self.reg,
+            rules,
+            branch,
+            history,
+            effective,
+        }
+    }
+}
+
+impl GivesRules for LateRules<'_> {
+    fn rules(&self) -> &Rules<'_> {
+        self.rules.get_or_init(|| Rules::new(self.log, self.reg))
+    }
+}
 
 /// What applying a change reads besides the state.
 #[derive(Clone, Copy)]
@@ -906,8 +1109,8 @@ struct Apply<'a> {
     reg: &'a ModuleRegistry,
     /// The user the view is built for, whose user state applies after that of `local`.
     viewer: UserId,
-    /// The rules of a log of version 2, which places and copies read.
-    rules: Option<&'a Rules<'a>>,
+    /// The rules of the log, which places and copies of a log of version 2 read.
+    rules: &'a dyn GivesRules,
     sources: &'a Sources,
     /// The repairs of what was written apart, `None` for an entry they don't concern.
     by: Option<Repairs<'a>>,
@@ -919,7 +1122,7 @@ impl<'a> Apply<'a> {
     const fn new(
         reg: &'a ModuleRegistry,
         viewer: UserId,
-        rules: Option<&'a Rules<'a>>,
+        rules: &'a dyn GivesRules,
         sources: &'a Sources,
     ) -> Self {
         Self {
@@ -932,26 +1135,14 @@ impl<'a> Apply<'a> {
         }
     }
 
-    /// What `branch` shows at `history`, replayed once.
-    fn source(
-        &self,
-        rules: &Rules,
-        branch: BranchId,
-        history: &Rc<History>,
-    ) -> Result<Rc<State>, ProjectViewError> {
-        let taken = (branch, history.id);
-        if let Some(state) = self.sources.borrow().get(&taken) {
-            return Ok(Rc::clone(state));
-        }
-        let state = Rc::new(replay_history(
-            rules,
-            self,
-            branch,
-            history,
-            &mut |_, _| {},
-        )?);
-        self.sources.borrow_mut().insert(taken, Rc::clone(&state));
-        Ok(state)
+    /// Keeps `state`, which `branch` showed after `count` entries, the last at `key`.
+    fn keep(&self, branch: BranchId, key: Key, count: usize, trail: &mut Trail, state: &State) {
+        self.sources.borrow_mut().entry(branch).or_default().offer(
+            key,
+            count,
+            trail.fingerprint(),
+            state,
+        );
     }
 }
 
@@ -1166,7 +1357,7 @@ fn apply_change(
 ) -> Result<(), ProjectViewError> {
     let (reg, key) = (ctx.reg, at.0);
     // The placement reads what the writer had seen, so only entries that record it take part.
-    let placing = ctx.rules.filter(|_| ctx.seen);
+    let placing = ctx.seen.then_some(ctx.rules);
     if placing.is_some_and(|rules| places::apply(state, rules, key, change)) {
         return Ok(());
     }
@@ -1369,11 +1560,9 @@ fn duplicate(
     key: LogKey,
     copy: &Copy,
 ) -> Result<(), ProjectViewError> {
-    let Some(rules) = ctx.rules else {
-        return Ok(());
-    };
+    let rules = ctx.rules.rules();
     let history = rules.reached(copy.taken);
-    let src = ctx.source(rules, copy.branch, &history)?;
+    let src = replay_history(rules, ctx, copy.branch, &history, &mut |_, _| {})?;
     let Some(src_doc) = src.documents.get(&copy.source) else {
         state.reports.push(ViewReport::MissingSource {
             entry: key,

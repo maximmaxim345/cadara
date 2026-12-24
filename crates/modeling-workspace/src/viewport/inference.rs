@@ -96,8 +96,8 @@ impl ModelSnaps {
                     },
                 )
             }));
-            out.entities
-                .extend(projection.curve.clone().map(|curve| (projection.id, curve)));
+            let resolved = projection.curve.as_ref().unwrap_or(&projection.entity);
+            out.entities.push((projection.id, resolved.clone()));
         }
         out
     }
@@ -328,8 +328,7 @@ fn point_targets(
     };
     let coincident = |(id, pos)| (SketchConstraint::Coincident { a: subject, b: id }, pos);
     let points = sketch
-        .points
-        .iter()
+        .drawn_points()
         .filter(|(id, _)| !model.is_point(*id))
         .map(|(id, p)| (*id, p.pos))
         .chain([(ORIGIN, Point2D::default())])
@@ -385,7 +384,8 @@ fn point_targets(
     let (edges, curves): (Vec<_>, Vec<_>) = sketch
         .entities
         .iter()
-        .filter(|(id, _)| is_target(*id))
+        // The solver can't hold a point on a spline.
+        .filter(|(id, e)| is_target(*id) && !matches!(e, SketchEntity::Spline { .. }))
         .filter_map(|(id, e)| {
             Some((
                 SketchConstraint::PointOnEntity {
@@ -527,7 +527,9 @@ fn line_direction(
 fn touches(sketch: &Sketch, round: Uuid, anchor: Uuid, at: Point2D) -> Option<bool> {
     let center = match sketch.entity(round)? {
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
-        SketchEntity::Line { .. } | SketchEntity::Projected { .. } => return None,
+        SketchEntity::Line { .. }
+        | SketchEntity::Spline { .. }
+        | SketchEntity::Projected { .. } => return None,
     };
     let d = unit(point_pos(sketch, anchor, &[])?, at)?;
     let r = unit(point_pos(sketch, center, &[])?, at)?;
@@ -614,7 +616,7 @@ pub(super) fn rim_tangent(
                 radius.min(dist2d(other, at)),
             )
         }
-        SketchEntity::Projected { .. } => return None,
+        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => return None,
     };
     Zone::along(off, TANGENT_DEGREES, radius * px_per_world)
         .capped()
@@ -924,7 +926,7 @@ pub(super) fn zone(
                         .capped(),
                     );
                 }
-                SketchEntity::Projected { .. } => return None,
+                SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => return None,
             };
             along(
                 line,

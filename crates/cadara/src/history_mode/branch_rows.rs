@@ -213,7 +213,7 @@ pub fn branch_buttons<'a>(
             icara::pill_menu_button(name.clone(), Some(Message::CloseMenu)),
             |at| Message::OpenMenu(ShellMenu::Branches, at),
         );
-        push(menu, &name, CHEVRON);
+        push(menu.into(), &name, CHEVRON);
     }
     if let Some(row) = history.preview() {
         let switch = Message::BranchDialog(DialogMessage::Switch(row.branch));
