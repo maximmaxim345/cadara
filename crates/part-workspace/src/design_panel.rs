@@ -93,8 +93,17 @@ pub enum StepMessage {
     HoverRow(Uuid, bool),
     /// A drag near the edge of the visible steps scrolls them by this many pixels.
     EdgeScroll(f32),
+    /// The steps came on screen, as with the opened drawer.
+    TreeShown,
     AcceptStep,
     CancelStep,
+}
+
+/// The steps the Design tree last scrolled to, so it does so once for each.
+#[derive(Default)]
+pub struct ShownRows {
+    draft: Option<Uuid>,
+    picked: Vec<Uuid>,
 }
 
 impl PartWorkspace {
@@ -242,6 +251,7 @@ impl PartWorkspace {
             }
             StepMessage::TreeKey(key) => return self.tree_key(cx, *key),
             StepMessage::EditStep(id) => self.edit_step_from_tree(cx, *id),
+            StepMessage::TreeShown => self.shown_rows = ShownRows::default(),
             StepMessage::HoverTimeline(hovered) => {
                 self.timeline_hovered = *hovered;
                 self.finish_tip_held &= *hovered;
@@ -455,6 +465,9 @@ impl PartWorkspace {
                 };
                 self.tree_selected = next.map(|i| steps[i].id);
                 self.select_row_sketch(&cx.read());
+                if let Some(id) = self.tree_selected {
+                    return icara::show_row(DESIGN_SCROLL, row_id(id));
+                }
             }
             TreeKey::Edit => {
                 if let Some(id) = selected {
@@ -538,6 +551,28 @@ impl PartWorkspace {
                     s.inbox.step_highlight = highlight;
                 });
         }
+    }
+
+    /// Scrolls the tree to a step once its dialog opens or once something it made is selected in
+    /// the view.
+    pub(crate) fn show_new_row(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
+        let now = ShownRows {
+            draft: Self::draft(cx).map(|d| d.item.id),
+            picked: cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .map_or_default(|s| picked_steps(&s)),
+        };
+        let before = std::mem::replace(&mut self.shown_rows, now);
+        let row = match self.shown_rows.draft {
+            Some(draft) => (before.draft != Some(draft)).then_some(draft),
+            None => (self.shown_rows.picked.iter().rev().copied())
+                .find(|step| !before.picked.contains(step)),
+        };
+        row.map_or_else(iced::Task::none, |step| {
+            icara::show_row(DESIGN_SCROLL, row_id(step))
+        })
     }
 
     /// Selects the sketch of the selected row in the view, which draws it
@@ -713,6 +748,7 @@ impl PartWorkspace {
         let body = scrollable(self.timeline(cx))
             .id(DESIGN_SCROLL)
             .width(iced::Length::Fill);
+        let body = iced::widget::sensor(body).on_show(|_| Message::Step(StepMessage::TreeShown));
         icara::collapsible_panel(
             "Design",
             cx.shared.design_collapsed,
@@ -966,7 +1002,7 @@ impl PartWorkspace {
                 .on_double_click(Message::Step(StepMessage::EditStep(id)))
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
         }
-        let row = iced::widget::mouse_area(row)
+        let row = iced::widget::mouse_area(iced::widget::container(row).id(row_id(step.id)))
             .on_enter(Message::Step(StepMessage::HoverRow(step.id, true)))
             .on_exit(Message::Step(StepMessage::HoverRow(step.id, false)));
         match tip {
@@ -988,6 +1024,11 @@ enum RowTip {
     /// Leaving the open dialog first, which the timeline asks instead of the row's own tip.
     Finish(String),
     None,
+}
+
+/// The widget id of the row of a step.
+fn row_id(step: Uuid) -> iced::widget::Id {
+    iced::widget::Id::from(format!("design-row-{step}"))
 }
 
 /// The steps that made the faces, edges, regions, curves and datums selected in the view.

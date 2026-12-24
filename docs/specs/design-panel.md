@@ -24,6 +24,13 @@ row (`section-measure.md`, `named-views.md` section 1). The
 Parts panel takes the remaining height and scrolls. Design grows with its
 content up to 55% of the column height, then scrolls.
 
+Design scrolls to a step on its own, only as far as it takes to show the whole
+row: when the step's dialog opens, new or edited, when a face, edge or other
+thing it made is picked in the view, and when the arrow keys select it. It does
+so once per pick, not for a hover, and not while a finger or the mouse button
+is down in the tree, so the tree stays where the user scrolls it. The opened
+drawer starts at that step.
+
 ```
  ┌──────────────────────────────┐
  │ 6 cylinder inline engine     │  title box: plain text, wraps to 2 lines

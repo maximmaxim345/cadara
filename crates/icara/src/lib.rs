@@ -128,7 +128,7 @@ pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use tab_to::tab_to;
 pub use tap_area::{tap_area, TapArea};
 pub use theme::theme;
-pub use timeline::{timeline, RailMark};
+pub use timeline::{show_row, timeline, RailMark};
 pub use toolbar::{
     captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, SearchEntry,
     Tool, ToolGroup, ToolHelp, TOOL_STRIP_HEIGHT,
