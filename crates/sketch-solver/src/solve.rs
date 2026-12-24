@@ -229,7 +229,7 @@ impl System {
     /// a converged solve. Drag constraints are ignored.
     #[must_use]
     pub fn analyze(&self) -> ConstraintState {
-        let mut sys = self.without_drags();
+        let sys = self.without_drags();
         let free = sys.free_slots();
         if free.is_empty() {
             return ConstraintState::FullyConstrained;

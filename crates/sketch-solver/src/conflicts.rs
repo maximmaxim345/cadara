@@ -369,7 +369,7 @@ impl Part<'_> {
         if self.work_left.get() == 0 {
             return None;
         }
-        let (mut sys, converged, _) = self.solved_without(dropped, start, true);
+        let (sys, converged, _) = self.solved_without(dropped, start, true);
         if !converged {
             return Some(true);
         }
@@ -396,7 +396,7 @@ impl Part<'_> {
 
     /// The constraints the over definition shows in and where the solve ended, `None` while the system without the `dropped` ones isn't over defined.
     fn suspects(&self, dropped: &[bool], start: &[f64]) -> Option<(Vec<usize>, Vec<f64>)> {
-        let (mut sys, converged, kept) = self.solved_without(dropped, start, false);
+        let (sys, converged, kept) = self.solved_without(dropped, start, false);
         let mut owners = Vec::new();
         let mut residuals = Vec::new();
         for (i, c) in sys.constraints.iter().enumerate() {

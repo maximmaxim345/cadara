@@ -1,5 +1,6 @@
 //! Sparse numeric Jacobians and the normal equations they give.
 
+use crate::real::Dual;
 use crate::sparse::Symbolic;
 use crate::system::System;
 
@@ -177,22 +178,38 @@ impl System {
         values
     }
 
-    /// The rows of the Jacobian over `free` as `(column, derivative)` lists.
-    pub(crate) fn jacobian_rows(&mut self, free: &[usize]) -> Vec<Vec<(usize, f64)>> {
-        let structure = Structure::new(self, free);
-        let values = self.sparse_jacobian(free, &structure);
+    /// The rows of the exact Jacobian over `free` as `(column, derivative)` lists.
+    ///
+    /// The rounding of a difference quotient can make a constraint that repeats another look independent.
+    /// Steps of a solve keep [`Self::sparse_jacobian`], since saved sketches rest on every bit of where they end.
+    pub(crate) fn jacobian_rows(&self, free: &[usize]) -> Vec<Vec<(usize, f64)>> {
+        let mut column = vec![None; self.vars.len()];
+        for (at, &slot) in free.iter().enumerate() {
+            column[slot] = Some(at);
+        }
         let mut rows = Vec::new();
-        for (block, values) in structure.blocks.iter().zip(&values) {
-            let width = block.columns.len();
-            for r in 0..block.rows {
-                rows.push(
-                    block
-                        .columns
-                        .iter()
-                        .enumerate()
-                        .map(|(x, &col)| (col, values[r * width + x]))
-                        .collect(),
-                );
+        let (mut values, mut residuals) = (Vec::new(), Vec::new());
+        for c in &self.constraints {
+            let mut slots = self.reads(c);
+            slots.sort_unstable();
+            slots.dedup();
+            let first = rows.len();
+            c.residuals(self, &mut values);
+            rows.resize(values.len(), Vec::new());
+            for slot in slots {
+                let var = |at: usize| {
+                    if at == slot {
+                        Dual::variable(self.vars[at])
+                    } else {
+                        self.vars[at].into()
+                    }
+                };
+                residuals.clear();
+                c.equations(&var, self, &mut residuals);
+                let column = column[slot].expect("a constraint reads free slots only");
+                for (row, residual) in rows[first..].iter_mut().zip(&residuals) {
+                    row.push((column, residual.slope));
+                }
             }
         }
         rows
