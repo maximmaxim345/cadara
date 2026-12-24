@@ -2,7 +2,7 @@
 //! parameters, each overridable for this instance.
 
 use crate::boundary::{DraftMessage, Message};
-use crate::dialogs::Batch;
+use crate::dialogs::{Batch, UNITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
@@ -114,6 +114,7 @@ impl AssemblyWorkspace {
             .iter()
             .find(|s| s.id == *failed)
             .map_or("A step", |s| s.name.as_str());
+        let error = error.text(UNITS);
         Some(format!("{step} fails with these values. {error}"))
     }
 

@@ -121,3 +121,34 @@ fn sketch_dialogs_start_at_round_inches_in_a_part_in_inches() {
     let fillet = session(&part).sketch_fillet.expect("a fillet dialog");
     assert!((fillet.dialog.values.radius - 2.54).abs() < 1e-9);
 }
+
+#[test]
+fn a_fillet_too_large_names_the_size_that_builds_in_the_unit_of_the_part() {
+    let mut part = WorkspaceHarness::part();
+    rectangle(&mut part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("view:top");
+    part.msg("fit");
+    part.click_world([20.0, 0.0, 10.0]);
+    part.msg("add:fillet");
+    part.msg("value:30 mm");
+
+    // What the dialog shows, its field named first.
+    let error = |part: &WorkspaceHarness| {
+        let dump = part.dump();
+        dump.iter()
+            .find_map(|line| line.split_once("dump status: error: Edges: "))
+            .unwrap_or_else(|| panic!("the fillet fails: {dump:?}"))
+            .1
+            .to_owned()
+    };
+    let millimeters = error(&part);
+    assert!(millimeters.contains(" mm or less."), "{millimeters}");
+
+    part.msg("units:in");
+    let inches = error(&part);
+    assert!(inches.contains(" in or less."), "{inches}");
+}
