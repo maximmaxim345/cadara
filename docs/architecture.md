@@ -524,12 +524,26 @@ the file format.
 - `private.rs` says what a project may write now (`Access`,
   `write_refusal`) and keeps the user state of a viewer beside the log,
   applied to the latest view and written as one entry once the
-  viewer may write. `renumber.rs` makes the copy of `Save a copy`, with
+  viewer may write. A guest's project also keeps the key its host gave it,
+  which `ensure_session` makes session ids from. `renumber.rs` makes the copy of `Save a copy`, with
   the clocks numbered anew where the log has no next one. The shell shows
   a refusal in the file banner (`edit_project`, `Context::commit`).
+- `admission.rs` is the host's side of a live session: `Admission` holds whom
+  the host admitted, their `Access` and session key, and judges each entry of a
+  guest (`Admission::judge`) without changing the project. What it refused it
+  notes in the caller's `Judged`, one per connection. `lookup.rs` is what it
+  looks up of the log and the entries aside: session starts, branches and the ids
+  of data, kept by `index_log`, so no entry costs a walk over the log. An `Admission` is no
+  part of a `Project` and the log says nothing of it. `refused.rs` is the guest's
+  side: the copy that keeps refused work (`Project::refused_work`) and the one place
+  where a log gets shorter (`Project::drop_refused`, called by `Peer::let_go` of
+  `sync` alone, which knows what the host says by then). Whatever remembers
+  positions in a log compares `Project::times_dropped` (`Follower`, `Peer`,
+  `Autosave`). The shell's `thumbnails.rs` and `history_mode.rs` still compare the
+  length alone, which has to change before the app joins a session.
 - `beside.rs` writes and reads what a project keeps beside its log over a
-  restart: the entries waiting aside with the refused keys, and a viewer's
-  access and user state (`waiting_to_bytes`, `viewer_to_bytes`).
+  restart: the entries waiting aside with the refused keys, and a guest's
+  access, session key and user state (`waiting_to_bytes`, `viewer_to_bytes`).
   `beside_mark` says when either changed. `receive.rs` bounds what waits
   and what was refused.
 - `switch_branch` parks the session and the session data of the branch it
@@ -613,8 +627,10 @@ the file format.
   entries to `Project::receive` and sends what the other side lacks. The
   caller lends it the project, the count of entries stored on the device
   and its `Files` for each call, so the project stays the only owner of the
-  log. Nothing in the app calls it yet, only its tests, which connect
-  devices in memory.
+  log. The peer of a host holds the `Admission` and asks it about every entry
+  of a guest before it hands it on, and a guest's gives its project what the
+  host lets it write. Nothing in the app calls it yet, only its tests, which
+  connect devices in memory.
 
 ### 3.2 Module system (`crates/module`)
 

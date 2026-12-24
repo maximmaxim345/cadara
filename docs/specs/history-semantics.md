@@ -188,7 +188,8 @@ Read at ff8cdea23.
 - Two session starts of one session, which no build writes: the start
   with the lower key declares the session's user and branch on every
   peer, the other declares nothing and is reported once. A resumed
-  session writes no second start. No other entry is refused for it.
+  session writes no second start. No other entry is refused for it. The host
+  of a live session takes no second start from a guest (`sync.md` section 8).
 - A refused entry is refused alone (section 15, point 7): the content held first
   stays and the delivery carries on. The peer keeps its key and a hash of
   its content beside the project file, outside the format,
@@ -196,7 +197,10 @@ Read at ff8cdea23.
   peer sends it again (`sync.md`). The same entry arriving again is a
   duplicate. An entry naming a refused entry in its `seen` waits aside
   like any entry whose history has not arrived.
-- An entry of another peer holding a text or number past the bounds of
+- The host of a live session checks what a guest writes before the project
+  gets it (`sync.md` section 8). What it refuses there leaves no key in the
+  project, and neither does what names it, which is refused with it.
+- An entry of another peer holding a text, a number or a time past the bounds of
   `sync.md` section 7 is refused the same way, judged from the entry alone.
 - After an exchange that left nothing missing on either side, the peer
   reports the entries still waiting aside: those naming a refused entry

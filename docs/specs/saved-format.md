@@ -1190,8 +1190,8 @@ entry replays as written:
 - A `DuplicateDocument` whose `data` names a data twice on either side.
 - Other content at a key the receiver holds, in its log, aside or
   refused. Content compares as the entry's JSON bytes.
-- From another peer only: a text or a number past the bounds of
-  `sync.md` section 7. The project's own entries, those of a copy of its
+- From another peer only: a text, a number or a `wall_clock` past the bounds
+  of `sync.md` section 7. The project's own entries, those of a copy of its
   file and those read back from `waiting.entries` are never refused for it.
 
 An entry waiting aside is kept whole. A receiver that knew only its key
@@ -1221,8 +1221,9 @@ Considered and left:
 - A limit on how far a clock may jump past what `seen` holds: a jump has
   no use, any limit is a number to defend, and an entry that jumps wins
   over concurrent ones by key order.
-- The host judging admission: two copies of a file joined without a host
-  (section 12) have none, and two hosts could judge differently.
+- Only the host judging it: two copies of a file joined without a host
+  (section 12) have none, and two hosts could judge differently. A host
+  judges by the same rule, before it takes an entry.
 
 #### A project with no next clock
 
@@ -1347,8 +1348,8 @@ in a `.cadara` export or copied to a project under another id. Both have
 the prefix, compression and `modules` of `project.log`, so what they hold
 migrates with the same steps, and a body `version` of their own, 1:
 
-    waiting.entries  {"version":1,"modules":{...},"uuid":"P","log":[<entry>,...],"refused":[[[14,"B"],"<hash>"],...],"judged_by":{...}}
-    viewer.state     {"version":1,"modules":{...},"uuid":"P","user":"U","access":"View",
+    waiting.entries  {"version":1,"modules":{...},"uuid":"P","log":[<entry>,...],"refused":[[[14,"B"],"<hash>"],...],"judged_by":{...},"let_go":[[15,"C"],...]}
+    viewer.state     {"version":1,"modules":{...},"uuid":"P","user":"U","access":"View","key":["<uuid>","<uuid>"],
                       "log":[{"branch":"<nil>","payload":{"UserState":[...]}},{"branch":null,"payload":{"UserState":[...]}}]}
 
 - `waiting.entries` holds every entry waiting aside whole, as the log
@@ -1363,13 +1364,17 @@ migrates with the same steps, and a body `version` of their own, 1:
   the keys, as `{"format":2,"modules":{...}}`. A build with other versions,
   and one reading a file without it, forgets the refused keys, since it may
   judge them otherwise, and a peer sends their entries again.
+- `let_go` holds the keys of the entries a guest let go of (below), left out
+  where there are none. Only a peer brings them back, no window or file.
 - An entry that crashes its replay stays in the file and is tried once
   more each time the project opens. On the web such a crash ends the page,
   so there the file leaves out the entries that only wait for their
   replay, and a peer sends them again.
-- `viewer.state` holds what this copy may write (`Edit` or `View`) and
+- `viewer.state` holds what this copy may write (`Edit`, `View` or
+  `{"OwnBranch":"<branch>"}`), the key a host gave a guest to make session
+  ids from (`sync.md` section 8, left out where there is none) and
   the user state kept beside the log, by branch, `null` for that of
-  project wide data. It exists while the copy is a viewer's or keeps such
+  project wide data. It exists while the copy is a guest's or keeps such
   state, so a viewer who opens the project offline stays a viewer and
   sees the view they left. State kept for another user than the one of
   the install is dropped. Until the user of the install is read or stored
@@ -1394,6 +1399,21 @@ migrates with the same steps, and a body `version` of their own, 1:
   is judged again when it arrives. A lost `viewer.state` loses the
   viewer's own view, and what they then edit offline is refused work on
   reconnect (`sessions.md` section 6).
+
+A log only grows, with one exception: a guest's project lets go of the entries
+its host refused, with all that builds on them, once a copy under another id
+holds them (`Project::drop_refused`, `sync.md` section 8). The next save writes
+the shorter log whole. `waiting.entries` keeps the keys as `let_go`.
+
+A host's device keeps one more file, whom it admitted. The `project` crate
+makes and reads it (`Admission::to_bytes`), and where it lies comes with the
+sessions:
+
+    {"version":1,"modules":{...},"uuid":"P","participants":{"<participant>":{"user":"U","name":"Alex","access":"Edit","removed":false,"replaced":false,"key":["<uuid>","<uuid>"]}}}
+
+It holds the key of every guest, so it is never sent, exported or copied to
+another project. Without it every guest has to ask again. One of a newer
+`version` or of another project is not read.
 
 A hostile peer can send entries that wait forever, so both lists are
 bounded, in memory and in the file:
