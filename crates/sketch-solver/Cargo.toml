@@ -14,3 +14,6 @@ publish = false
 [dependencies]
 libm.workspace = true
 nalgebra.workspace = true
+
+[dev-dependencies]
+wasm-bindgen-test.workspace = true

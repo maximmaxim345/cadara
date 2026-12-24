@@ -6,11 +6,17 @@
 //! Project folders and the files in them, without a UI crate: where the
 //! projects root keeps them ([`layout`]), file access on disk or in the
 //! browser's `IndexedDB` ([`fs`]), project logs, autosave and `.cadara`
-//! archives ([`files`]), the recovery file of open drafts ([`recovery`]), and
-//! JSON files several windows change ([`shared_json`]).
+//! archives ([`files`]), the recovery file of open drafts ([`recovery`]), JSON
+//! files several windows change ([`shared_json`]) and natively the steps being
+//! built (`building`).
 
+pub mod beside;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod building;
 pub mod files;
 pub mod fs;
 pub mod layout;
 pub mod recovery;
+mod save;
 pub mod shared_json;
+pub mod sorted_json;
