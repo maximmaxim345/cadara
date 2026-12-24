@@ -1,3 +1,4 @@
+use crate::operation::extrude::RegionSelection;
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
 use module::draft::Drafted;
 use module::DataSection;
@@ -353,6 +354,23 @@ fn replace_parameter(draft: &mut Draft, from: &str, to: &str) {
     }
 }
 
+/// Puts `to` in place of the picked region `from` in the draft and its undo steps.
+fn settle_region(
+    draft: &mut Draft,
+    from: &crate::profile::RegionRef,
+    to: &crate::profile::RegionRef,
+) {
+    let checkpoints = draft.history.iter_mut().chain(&mut draft.redo);
+    let operations = checkpoints.map(|checkpoint| &mut checkpoint.snapshot.operation);
+    for operation in operations.chain([&mut draft.item.operation]) {
+        if let Some(RegionSelection::Regions(regions)) = operation.regions_mut() {
+            for region in regions.iter_mut().filter(|region| *region == from) {
+                region.clone_from(to);
+            }
+        }
+    }
+}
+
 /// The polygon dialog open over the draft's sketch.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PolygonDraft {
@@ -565,6 +583,11 @@ pub enum SessionChange {
         from: String,
         to: String,
     },
+    /// Puts `to` in place of the picked region `from` in the draft and its undo steps.
+    SettleRegion {
+        from: crate::profile::RegionRef,
+        to: crate::profile::RegionRef,
+    },
     SetDraftPreview(bool),
     SetHandleDrag(bool),
     /// Shows a notice in the open draft's dialog until the draft closes, `None` removes it.
@@ -645,6 +668,11 @@ impl DataSection for SessionData {
                     replace_parameter(draft, &from, &to);
                 }
             }
+            SessionChange::SettleRegion { from, to } => {
+                if let Some(draft) = &mut self.draft {
+                    settle_region(draft, &from, &to);
+                }
+            }
             SessionChange::SetDraftPreview(preview) => {
                 if let Some(draft) = &mut self.draft {
                     draft.preview = preview;
@@ -682,6 +710,7 @@ impl DataSection for SessionData {
             SessionChange::RevertDraft(_) => "Revert step dialog",
             SessionChange::RenameDraft(_) => "Rename step dialog",
             SessionChange::ReplaceParameter { .. } => "Rename parameter in step dialog",
+            SessionChange::SettleRegion { .. } => "Settle region in step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
             SessionChange::SetHandleDrag(_) => "Drag handle",
             SessionChange::NoteDraft(_) => "Note in step dialog",

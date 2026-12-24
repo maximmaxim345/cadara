@@ -40,8 +40,10 @@ pub mod sizes;
 use crate::expression::{Expression, ExpressionError, Parameter};
 use crate::number::{Input, Number};
 use crate::operation::extrude::{ExtrudeMode, RegionSelection};
+use crate::operation::sketch::Sketch;
 use crate::operation::{ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
+use crate::profile::{shown_profile, RegionRef};
 use crate::session_data::{Draft, DraftOrigin, SessionChange, SessionData, StepDraft};
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::ModelingModule;
@@ -224,33 +226,59 @@ impl<'a> StepTool<'a> {
     }
 
     /// Gives an Extrude, Revolve or Sweep without profiles the single filled region of its
-    /// sketch, while no step builds on that sketch.
-    pub fn seed_only_region(&self, operation: &mut ModelingOperation) {
+    /// sketch, while no step builds on that sketch. The pick is the region as drawn. The pieces
+    /// projected edges cut it into in the sketch as walked, which `shown` gives, are accepted
+    /// like with Looks right. Returns the pick when the sketch has projections, for
+    /// [`Self::settle_only_region`].
+    pub fn seed_only_region(
+        &self,
+        operation: &mut ModelingOperation,
+        shown: impl FnOnce(Uuid, &Sketch) -> Sketch,
+    ) -> Option<RegionRef> {
         let (sketch_id, regions) = match operation {
             ModelingOperation::Extrude(e) if e.faces.is_empty() => (e.sketch_id, &mut e.regions),
             ModelingOperation::Revolve(r) => (r.sketch_id, &mut r.regions),
             ModelingOperation::Sweep(s) => (s.profile_sketch, &mut s.regions),
-            _ => return,
+            _ => return None,
         };
         if !matches!(regions, RegionSelection::Regions(list) if list.is_empty()) {
-            return;
+            return None;
         }
         let steps = self.steps();
         if steps
             .iter()
             .any(|s| !s.suppressed && s.operation.referenced_steps().contains(&sketch_id))
         {
-            return;
+            return None;
         }
-        let only = steps.iter().find_map(|s| match &s.operation {
+        let (sketch, mut region) = steps.iter().find_map(|s| match &s.operation {
             ModelingOperation::Sketch(sketch) if s.id == sketch_id => {
-                sizes::only_region(sketch_id, sketch)
+                Some((sketch, sizes::only_region(sketch_id, sketch)?))
             }
             _ => None,
-        });
-        if let Some(region) = only {
-            *regions = RegionSelection::Regions(vec![region]);
+        })?;
+        let projected = sketch.has_projections();
+        if projected {
+            region = with_pieces(region, &shown(sketch_id, sketch));
         }
+        *regions = RegionSelection::Regions(vec![region.clone()]);
+        projected.then_some(region)
+    }
+
+    /// Accepts the pieces `region`, which [`Self::seed_only_region`] picked before its sketch was
+    /// walked, has in the sketch as `walked`, wherever the draft still holds the pick, without an
+    /// undo step.
+    #[must_use]
+    pub fn settle_only_region(region: &RegionRef, walked: &Sketch) -> Writes {
+        let mut writes = Writes::new();
+        let settled = with_pieces(region.clone(), walked);
+        if settled != *region {
+            writes.session(SessionChange::SettleRegion {
+                from: region.clone(),
+                to: settled,
+            });
+        }
+        writes
     }
 
     /// The draft edits that make the draft's operation `operation`, one per changed field,
@@ -508,4 +536,16 @@ impl<'a> StepTool<'a> {
         });
         writes
     }
+}
+
+/// `region` with the regions it covers in `shown` accepted, none while it is there as it is.
+fn with_pieces(mut region: RegionRef, shown: &Sketch) -> RegionRef {
+    region.accepted = shown_profile(region.key.sketch, shown).map_or_else(Vec::new, |profile| {
+        let covered = profile.covered_by(&region).into_iter();
+        covered.map(|piece| piece.key.clone()).collect()
+    });
+    if region.accepted == [region.key.clone()] {
+        region.accepted.clear();
+    }
+    region
 }

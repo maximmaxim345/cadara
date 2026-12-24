@@ -252,8 +252,18 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - An Offset copy draws a wall beside its source
   (`Profile::offset_filled_regions`, also for a tool opened by hand), as
   `ux-core.md` section 3.2 describes.
-- A tool opened by hand reads the stored sketch, where projections have no
-  curves, so it never picks theirs.
+- A tool opened by hand counts only the regions the drawn curves close, so
+  it never picks one that only projected edges close. When projected edges
+  cut that one region, the step still picks it as one profile and builds it
+  whole, without the warning that a picked region changed. Once other
+  geometry cuts it, the step warns as for any pick.
+- Such a tool opened before the first build of its sketch lands, like right
+  after opening a project, picks the region as drawn and takes the cuts of
+  the projected edges when the build lands, without an undo step. A pick
+  changed before that stays as the user left it. A step accepted before
+  that keeps the region as drawn and warns about the cuts until Looks right
+  is pressed or its regions are picked again, and so does a draft from the
+  recovery file.
 
 ## Tool fits
 

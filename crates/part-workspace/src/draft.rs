@@ -161,7 +161,12 @@ impl PartWorkspace {
         preset: Option<&Preset>,
     ) {
         let plane = crate::selection::plane_of(&operation).cloned();
-        let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset).took;
+        let Filled {
+            took: filled,
+            only_region,
+            ..
+        } = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset);
+        self.only_region = only_region.map(|region| (id, region));
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
@@ -207,12 +212,14 @@ impl PartWorkspace {
         if let Some(preset) = preset {
             preset.apply(operation);
         }
-        let filled = Self::preselect(cx, preselection, operation, id);
+        let mut filled = Self::preselect(cx, preselection, operation, id);
         // A datum type chosen by name wins over the type its picks asked for.
         if let Some(preset @ Preset::Datum(_)) = preset {
             preset.apply(operation);
         }
-        Self::tool(cx).seed_only_region(operation);
+        filled.only_region = Self::tool(cx).seed_only_region(operation, |sketch_id, stored| {
+            Self::shown_sketch(cx, sketch_id, stored.clone())
+        });
         filled
     }
 
@@ -346,6 +353,8 @@ impl PartWorkspace {
         self.release_fields(&cx.read());
         Self::end_preview_hold(cx);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
+        // Opened again, the step keeps its pick and the warning about it.
+        self.only_region = None;
         let picked_image = Self::picked_image_file(&cx.read());
         let writes = Self::tool(&cx.read()).accept();
         Self::commit(cx, |data, cb| {

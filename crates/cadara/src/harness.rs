@@ -87,16 +87,19 @@ pub struct WorkspaceHarness {
     ui: Ui,
     /// The mesh work held back for a frame, once [`Self::lag_meshes`] made meshes lag.
     held: Option<Arc<HeldWork>>,
-    /// The model builds held back until [`Self::land_builds`], once [`Self::hold_builds`] asked.
+    /// The builds held back until [`Self::land_builds`], once [`Self::hold_builds`] or
+    /// [`Self::reopen_unbuilt`] asked.
     held_builds: Option<Arc<HeldWork>>,
     /// The page holds the side panels in the left column, once [`Self::show_side_panels`] asked.
     side_panels: bool,
 }
 
-/// Work of the view's background outputs or of model builds, held until the harness lands it.
+/// Work for other threads, held until the harness lands it.
 #[derive(Default)]
 struct HeldWork {
     work: std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// Whether the first build of a data is held too, an empty model standing in.
+    first_away: bool,
     /// Where the next landing of a build waits for the harness, once to say so and once to go on.
     landing: std::sync::Mutex<Option<Arc<std::sync::Barrier>>>,
 }
@@ -125,9 +128,17 @@ impl model_cache::Background for HeldWork {
             landing.wait();
         }
     }
+
+    fn first_away(&self) -> bool {
+        self.first_away
+    }
 }
 
 impl HeldWork {
+    fn is_empty(&self) -> bool {
+        self.work.lock().expect("no held work panics").is_empty()
+    }
+
     /// Runs what is held, `false` when nothing was.
     fn land(&self) -> bool {
         let held = std::mem::take(&mut *self.work.lock().expect("no held work panics"));
@@ -384,6 +395,37 @@ impl WorkspaceHarness {
         self.viewport = self.workspace.viewport(&self.view);
         self.measured = None;
         self.show_tab();
+    }
+
+    /// Like [`Self::reopen`], but with nothing built yet and every build of the app's kinds held
+    /// back until [`Self::land_builds`], an empty model standing in.
+    ///
+    /// # Panics
+    /// Panics when the document's kind has no workspace.
+    pub fn reopen_unbuilt(&mut self) {
+        let held = Arc::new(HeldWork {
+            first_away: true,
+            ..HeldWork::default()
+        });
+        self.cache = Arc::new(model_cache::ModelCache::in_background(
+            Kinds::default().builds,
+            Arc::clone(&held) as Arc<dyn model_cache::Background>,
+        ));
+        self.held_builds = Some(held);
+        self.reopen();
+    }
+
+    /// Lands the builds held back and those their models ask for, refreshing after each like the
+    /// shell once a build lands.
+    pub fn land_builds(&mut self) {
+        let Some(held) = self.held_builds.clone() else {
+            return;
+        };
+        while !held.is_empty() {
+            held.land();
+            self.refresh();
+            self.settle();
+        }
     }
 
     /// Adds a new document of `kind` at `path` and opens it in a tab on screen, before the
@@ -1015,16 +1057,6 @@ impl WorkspaceHarness {
         ));
         self.held_builds = Some(held);
         self.reopen();
-    }
-
-    /// Runs the builds [`Self::hold_builds`] held back and refreshes the workspace like the shell
-    /// once they land.
-    pub fn land_builds(&mut self) {
-        while let Some(held) = self.held_builds.as_ref().filter(|_| !self.cache.idle()) {
-            held.land();
-            self.refresh();
-            self.settle();
-        }
     }
 
     /// Lets `ms` milliseconds pass before the next event.

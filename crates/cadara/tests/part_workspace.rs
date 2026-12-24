@@ -4,7 +4,7 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::operation::datum::DatumKind;
-use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::extrude::{ExtrudeExtent, RegionSelection};
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
 use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity, SketchPlane};
@@ -1474,4 +1474,165 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
         before,
         "the reopened sketch replays the stored solve"
     );
+}
+
+/// Extrudes the rectangle 10 mm and sketches a circle on XZ which the projected bottom edge cuts
+/// in half.
+fn draw_cut_circle(part: &mut WorkspaceHarness) {
+    draw_rectangle(part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("extent:blind");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("add:sketch");
+    part.msg("plane:xz");
+    part.msg("tool:project");
+    part.click_world([12.0, 0.0, 0.0]);
+    assert!(
+        drew(part, |e| matches!(e, SketchEntity::Projected { .. })),
+        "the click projects the bottom edge"
+    );
+    part.msg("tool:circle");
+    part.click_sketch(20.0, 0.0);
+    part.click_sketch(20.0, 5.0);
+    part.msg("finish");
+}
+
+/// How many regions the open Extrude has picked.
+fn picked_regions(part: &WorkspaceHarness) -> usize {
+    let extrude = draft(part).expect("the Extrude is open").item;
+    match &extrude.operation {
+        ModelingOperation::Extrude(e) => match &e.regions {
+            RegionSelection::Regions(regions) => regions.len(),
+            RegionSelection::All => panic!("a new Extrude picks its regions"),
+        },
+        other => panic!("expected an extrude, got {other:?}"),
+    }
+}
+
+/// Asserts that no step of the part fails or warns, with the open draft previewed.
+fn assert_builds_clean(part: &WorkspaceHarness) {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build_session(data.session_data);
+    assert_eq!(built.errors, []);
+    assert_eq!(built.warnings, []);
+}
+
+#[test]
+fn a_new_extrude_of_a_circle_a_projected_edge_cuts_does_not_warn() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+
+    part.msg("add:extrude");
+
+    assert_eq!(picked_regions(&part), 1, "the circle is one pick");
+    assert_builds_clean(&part);
+}
+
+#[test]
+fn a_new_extrude_opened_before_the_sketch_built_does_not_warn_once_it_lands() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+    part.reopen_unbuilt();
+
+    part.msg("add:extrude");
+    part.msg("value:7");
+    let undo_steps = draft(&part).unwrap().history.len();
+    part.land_builds();
+
+    assert_eq!(picked_regions(&part), 1, "the circle is one pick");
+    let shown = part.view_state().view.picked_regions.len();
+    assert_eq!(shown, 2, "both halves show picked, so a click can drop one");
+    assert_eq!(
+        draft(&part).unwrap().history.len(),
+        undo_steps,
+        "the pick settles without an undo step"
+    );
+    assert_builds_clean(&part);
+
+    part.msg("undo");
+    part.land_builds();
+    assert_builds_clean(&part);
+    part.msg("redo");
+    part.land_builds();
+    let ModelingOperation::Extrude(extrude) = draft(&part).unwrap().item.operation else {
+        panic!("an Extrude is open");
+    };
+    assert_eq!(extrude.extent, ExtrudeExtent::Blind { depth: 7.0 });
+    assert_builds_clean(&part);
+}
+
+#[test]
+fn a_pick_dropped_before_the_sketch_built_stays_dropped_once_it_lands() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+    part.reopen_unbuilt();
+
+    part.msg("add:extrude");
+    part.msg("clear:profiles");
+    assert_eq!(picked_regions(&part), 0);
+    part.land_builds();
+
+    assert_eq!(
+        picked_regions(&part),
+        0,
+        "the click before the build counts"
+    );
+}
+
+/// What the steps of the part warn about, with the open draft previewed.
+fn built_warnings(part: &WorkspaceHarness) -> Vec<String> {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build_session(data.session_data);
+    built.warnings.into_iter().map(|w| w.message).collect()
+}
+
+#[test]
+fn an_extrude_accepted_before_the_sketch_built_keeps_warning_when_opened_again() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+    part.reopen_unbuilt();
+    part.msg("add:extrude");
+    part.msg("accept");
+    part.land_builds();
+
+    part.msg("edit:2");
+    part.msg("tool:line");
+    part.click_sketch(22.0, -8.0);
+    part.click_sketch(22.0, 8.0);
+    part.msg("done");
+    part.msg("finish");
+    part.land_builds();
+    let warned = built_warnings(&part);
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.starts_with("A picked region changed")),
+        "the line cuts the picked circle: {warned:?}"
+    );
+
+    part.msg("edit:3");
+    part.land_builds();
+    assert_eq!(picked_regions(&part), 1);
+    assert_eq!(built_warnings(&part), warned);
+}
+
+#[test]
+fn an_extrude_cancelled_before_the_sketch_built_does_not_warn_once_undo_opens_it() {
+    let mut part = WorkspaceHarness::part();
+    draw_cut_circle(&mut part);
+    part.reopen_unbuilt();
+    part.msg("add:extrude");
+    part.msg("value:7");
+    part.msg("cancel");
+    assert_eq!(draft(&part), None);
+
+    part.msg("undo");
+    part.land_builds();
+
+    assert_eq!(picked_regions(&part), 1);
+    assert_builds_clean(&part);
 }
