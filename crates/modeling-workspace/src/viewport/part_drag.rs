@@ -393,7 +393,11 @@ impl PartDrag {
         for (index, start) in across.offsets.into_iter().enumerate() {
             let mut total = start + f64::from(shift.dot(vec3(across.directions[index])));
             if !fine {
-                total = snapped(start, total, length_step(start, total, floor, self.rounding));
+                total = snapped(
+                    start,
+                    total,
+                    length_step(start, total, floor, self.rounding),
+                );
             }
             let [low, high] = across.ranges[index];
             self.across[index] = settled(total.min(high).max(low), start);
