@@ -153,8 +153,11 @@ How it works:
   as JSON naming each shape by its index. A source placed twice crosses
   once.
 - The worker meshes each model it builds and sends the mesh along, which
-  the view shows instead of meshing the model again. Thumbnails rasterize
-  that mesh.
+  the view shows instead of meshing the model again. Thumbnails rasterize that
+  mesh. The page keeps at most 256 MB of these for older assemblies. On Undo
+  past that it places the meshes of the parts again itself and does not respond
+  meanwhile. For 50 copies of a part of 89,000 triangles that took 0.4 to 1.1 s
+  on the first such Undo and 0.1 to 0.3 s on the next ones, measured natively.
 - The page never walks while its worker runs: it reads the models the
   worker sent (`ModelCache::built_soon`, `ModelCache::shown_soon`), and
   keeps the kernel only for reads of those models that answer in the same

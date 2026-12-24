@@ -364,7 +364,9 @@ Step by step, with the code that does it:
    model cache already triangulated on the build thread before publishing it
    (`ModelCache::build_data`, `rich_mesh::triangulate`). On the web there is no spawner: the worker's
    cache triangulates a part the same way, meshes it and sends the mesh with the model as
-   bytes (`Derived`, `rich_mesh::mesh_with`), and the page only decodes it (`rich_mesh::mesh_of`). `RenderNode` wraps
+   bytes (`Derived`, `rich_mesh::mesh_with`), and the page decodes it
+   (`rich_mesh::mesh_of`). Only for an older assembly whose sent mesh was
+   dropped (section 3.13) does the page place the meshes of the parts itself. `RenderNode` wraps
    state and mesh into an erased primitive, which `viewport/rendering.rs`
    prepares and draws with wgpu.
 
@@ -433,7 +435,10 @@ The complete list found, since it is the part most likely to matter:
 - On the web: for each build request, `ProjectView::changes_since` compares
   every data and serializes every changed one whole as JSON
   (`crates/model-cache/src/remote.rs`, `crates/project/src/replica.rs`),
-  and decoding the meshes the worker sends.
+  decoding the meshes the worker sends, and on Undo to an assembly whose sent
+  mesh was dropped (section 3.13) placing the meshes of its parts again. For 50
+  copies of a part of 89,000 triangles that took 0.4 to 1.1 s on the first such
+  Undo and 0.1 to 0.3 s on the next ones, measured natively.
 
 What does not run there: walks (natively on build threads, on the web in
 the worker) and, natively, meshing of built models.
@@ -1533,13 +1538,31 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   size. Dropped with the part's data (`retain`) and on Stop (`ModelCache::stop`).
 - **Mesh cache** (`MeshCache`,
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
-  model cache: the meshes of the models shown last, at most `KEPT`, a mesh
-  whose model nothing else holds dropped, plus the meshes of placed sources
-  while a model placing them lives. A model that only starts or stops
-  standing in for a build keeps its mesh and its ids. The pieces of a placed mesh share those
-  source meshes (`MeshPiece::mesh`), so the scene reads them without a copy.
-  A mesh from the Web Worker arrives with their ids only, and the page reads
-  each part's source mesh from the mesh the worker sent with that part.
+  model cache: the meshes of the models shown last, at most `KEPT`, and of
+  those nothing else holds at most `KEPT_BYTES` (256 MB, `RichMesh::size`),
+  a mesh whose model nothing else holds dropped, plus the meshes of placed
+  sources while a model placing them lives. A placed mesh copies the
+  triangles and names of every instance: 50 jars of 89,000 triangles each make
+  one of 230 MB. Each cap name also holds the whole outline of its region: 50
+  gears of 200 sides make one of 570 MB, 480 MB of it outlines. The mesh on
+  screen and the one before it, which the view still holds while the next is
+  made, stay whatever their size. A dropped placed mesh made again moves the
+  kept source meshes into place, a dropped mesh of a part is meshed and named
+  again from its shape. A model that only starts or stops standing in for a
+  build keeps its mesh and its ids. The pieces of a placed mesh share those
+  source meshes (`MeshPiece::mesh`), so the scene reads them without a copy. A
+  mesh from the Web Worker arrives with their ids only, and the page reads each
+  part's source mesh from the mesh the worker sent with that part.
+- **Meshes kept with a model** (`BuiltModel::derived`), only on the web: the
+  worker keeps the mesh it made of each model, the page the bytes it came
+  as. Of these, the older models placing others keep at most `OLDER_BYTES`
+  on each side (256 MB, `drop_older_meshes`). Beyond it the page places the
+  meshes of the sources again if the mesh cache holds none, and the worker
+  meshes such a model again before sending it (`Replica::collect`). The
+  meshes of the parts themselves are outside this limit. A landed assembly
+  places the parts and assemblies the page already keeps where they hold the
+  same as the ones sent (`Reader::read_sharing`), so its older states share
+  them. A body placed on its own is a model of its own and is not shared.
 - **Compute graph caches** (`ComputationCache`,
   `crates/computegraph/src/lib.rs`), in each tab's viewport
   (`ViewportPipelineState`, `crates/viewport/src/pipeline.rs`): the last
@@ -1629,8 +1652,9 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   `rich_mesh::mesh_with`'s `static SOURCES` works the same way in the
   worker.
 
-Every bound is a count of entries or the lifetime of what holds them, never
-bytes. Nothing in the code knows how much memory the device has.
+Only the meshes of the mesh cache and those kept with a model have a bound in
+bytes. Every other bound is a count of entries or the lifetime of what holds
+them. Nothing in the code knows how much memory the device has.
 
 ## 4. Rules that hold everywhere
 

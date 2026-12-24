@@ -49,7 +49,7 @@ impl Body {
 }
 
 /// Each body a walk created, with its step and its face names as that step left them.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origins(Vec<(Uuid, Vec<TopoName>)>);
 
 impl Origins {

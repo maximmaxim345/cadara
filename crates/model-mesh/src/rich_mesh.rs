@@ -301,13 +301,17 @@ pub fn triangulate(built: &BuiltModel) {
 }
 
 /// Meshes `built` and keeps the mesh with it, so a page it is sent to reads the mesh back.
-/// A model placing others moves the meshes of their models into place, each meshed once
-/// while its model lives.
+///
+/// A model holding one already keeps it. A model placing others moves the meshes of their models
+/// into place, each meshed once while its model lives.
 ///
 /// # Panics
 /// Panics when another call panicked while moving meshes into place.
 pub fn mesh_with(built: &BuiltModel) {
     static SOURCES: Mutex<Sources> = Mutex::new(Sources::new());
+    if !built.derived.is_empty() {
+        return;
+    }
     if built.occurrences.is_empty() {
         triangulate(built);
         built.derived.set(rich_mesh(built));
@@ -393,6 +397,38 @@ impl Derive for RichMesh {
         bytes.extend_from_slice(bytemuck::cast_slice(&self.bodies));
         bytes.extend_from_slice(bytemuck::cast_slice(&self.normals));
         bytes
+    }
+
+    /// About how many bytes the mesh takes, without the source meshes its pieces share.
+    fn size(&self) -> usize {
+        fn points(lines: &[Vec<glam::Vec3>]) -> usize {
+            size_of_val(lines) + lines.iter().map(|l| size_of_val(&l[..])).sum::<usize>()
+        }
+        fn mesh(mesh: &MeshData) -> usize {
+            size_of_val(&mesh.vertices[..]) + size_of_val(&mesh.indices[..])
+        }
+        fn names(names: &[TopoName]) -> usize {
+            size_of_val(names) + names.iter().map(TopoName::heap_size).sum::<usize>()
+        }
+        let faces = self.faces.iter().map(|face| {
+            size_of_val(face) + face.name.heap_size() + names(&face.adjacency) + names(&face.edges)
+        });
+        let edges = self.edges.iter().map(|edge| {
+            size_of_val(edge)
+                + edge.name.heap_size()
+                + names(&edge.adjacency)
+                + size_of_val(&edge.polyline[..])
+                + size_of_val(&edge.snaps[..])
+        });
+        let ghosts = self.preview.iter().flat_map(|p| [&p.added, &p.removed]);
+        mesh(&self.mesh)
+            + size_of_val(&self.normals[..])
+            + size_of_val(&self.bodies[..])
+            + points(&self.unnamed_edges)
+            + faces.chain(edges).sum::<usize>()
+            + ghosts
+                .map(|g| mesh(&g.mesh) + points(&g.edges))
+                .sum::<usize>()
     }
 }
 
@@ -487,21 +523,31 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
     Sources::new().placed(built)
 }
 
-/// The mesh of a model placing others, `place` adding each shown one with the id of its first body.
+/// The mesh of a model placing others, `source` giving the mesh of each shown one.
 pub(crate) fn placed_mesh(
     built: &BuiltModel,
-    mut place: impl FnMut(&Occurrence, &mut RichMesh, u32),
+    mut source: impl FnMut(&Arc<BuiltModel>) -> Arc<SourceMesh>,
 ) -> RichMesh {
+    let mut first = 0;
+    let mut placed = Vec::new();
+    for occurrence in &built.occurrences {
+        if occurrence.shown {
+            placed.push((occurrence, first, source(&occurrence.source)));
+        }
+        first += body_count(&occurrence.source);
+    }
+    let count = |of: fn(&SourceMesh) -> usize| placed.iter().map(|(_, _, m)| of(m)).sum();
+    let nodes = count(|m| m.nodes.len());
     let mut mesh = RichMesh {
         mesh: MeshData {
-            vertices: Vec::new(),
-            indices: Vec::new(),
+            vertices: Vec::with_capacity(nodes),
+            indices: Vec::with_capacity(count(|m| m.indices.len())),
             id: uuid::Uuid::new_v4(),
         },
-        normals: Vec::new(),
-        bodies: Vec::new(),
-        faces: Vec::new(),
-        edges: Vec::new(),
+        normals: Vec::with_capacity(nodes),
+        bodies: Vec::with_capacity(nodes),
+        faces: Vec::with_capacity(count(|m| m.faces.len())),
+        edges: Vec::with_capacity(count(|m| m.edges.len())),
         unnamed_edges: Vec::new(),
         unnamed: 0,
         errors: built.errors.clone(),
@@ -514,12 +560,8 @@ pub(crate) fn placed_mesh(
         pieces: Vec::new(),
         index: PickIndexSlot::default(),
     };
-    let mut first = 0;
-    for occurrence in &built.occurrences {
-        if occurrence.shown {
-            place(occurrence, &mut mesh, first);
-        }
-        first += body_count(&occurrence.source);
+    for (occurrence, first, source) in placed {
+        source.place(occurrence, &mut mesh, first);
     }
     mesh
 }

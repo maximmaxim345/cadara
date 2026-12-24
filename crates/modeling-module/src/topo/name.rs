@@ -169,6 +169,19 @@ impl NameTag {
 }
 
 impl TopoName {
+    /// About how many bytes the name takes besides its own struct: its parents and the outline
+    /// of the region an extrude cap names.
+    #[must_use]
+    pub fn heap_size(&self) -> usize {
+        let outline = match &self.tag {
+            NameTag::ExtrudeCap { region, .. } => size_of_val(&region.boundary[..]),
+            _ => 0,
+        };
+        outline
+            + size_of_val(&self.parents[..])
+            + self.parents.iter().map(Self::heap_size).sum::<usize>()
+    }
+
     /// This name told apart from the other subshapes it names by `index`.
     #[must_use]
     pub fn twin(self, index: u32) -> Self {

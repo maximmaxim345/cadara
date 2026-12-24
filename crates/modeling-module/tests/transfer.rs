@@ -1,5 +1,7 @@
+use modeling_module::inputs::Halt;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::{BuiltModel, Derive, PersistentData};
+use modeling_module::step_error::{StepError, WalkError};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::Isometry3;
 use occara::shape::Shape;
@@ -21,6 +23,83 @@ fn round_trip(model: &Arc<BuiltModel>) -> Arc<BuiltModel> {
     let (reader, index): (Reader, ModelIndex) =
         Reader::read(&writer.finish(&index).unwrap()).unwrap();
     Arc::clone(reader.model(index).unwrap())
+}
+
+#[test]
+fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
+    let sent = two_cubes();
+    let (kept, other) = (
+        round_trip(&sent),
+        Arc::new(BuiltModel {
+            errors: vec![StepError {
+                step: Uuid::from_u128(1),
+                error: WalkError::Halted(Halt::Stopped),
+                suppressed: None,
+            }],
+            ..(*sent).clone()
+        }),
+    );
+    sent.derived.set(Faces(vec![12, 0, 7]));
+    let assembly = Arc::new(BuiltModel {
+        occurrences: vec![Occurrence {
+            id: Uuid::new_v4(),
+            source: Arc::clone(&sent),
+            placement: Isometry3::identity(),
+            grounded: false,
+            shown: true,
+        }],
+        ..(*sent).clone()
+    });
+    let mut writer = Writer::new();
+    let placed = (writer.model(&assembly), writer.model(&sent));
+    let message = writer.finish(&placed).unwrap();
+    let source = |offered: &Arc<BuiltModel>| {
+        let (reader, _) = Reader::read_sharing(&message, |(_, part): &(ModelIndex, ModelIndex)| {
+            [(*part, Arc::clone(offered))].into()
+        })
+        .unwrap();
+        Arc::clone(&reader.model(placed.0).unwrap().occurrences[0].source)
+    };
+
+    assert!(Arc::ptr_eq(&source(&kept), &kept));
+    assert_eq!(kept.derived.bytes().as_deref(), Some(&[12, 0, 7][..]));
+    assert!(!Arc::ptr_eq(&source(&other), &other));
+    for (placed_part, taken) in [(kept, true), (other, false)] {
+        let mut offered = (*assembly).clone();
+        offered.occurrences[0].source = placed_part;
+        let offered = Arc::new(offered);
+        let (reader, _) =
+            Reader::read_sharing(&message, |(whole, _): &(ModelIndex, ModelIndex)| {
+                [(*whole, Arc::clone(&offered))].into()
+            })
+            .unwrap();
+        assert_eq!(
+            Arc::ptr_eq(reader.model(placed.0).unwrap(), &offered),
+            taken
+        );
+    }
+}
+
+#[test]
+fn a_part_with_many_sketches_is_kept_when_it_is_sent_again() {
+    let build = || {
+        let mut pd = PersistentData::default();
+        for i in 0..6_u32 {
+            common::cube(&mut pd, 3.0 * f64::from(i), 1 + 2 * u128::from(i));
+        }
+        Arc::new(pd.build())
+    };
+    let kept = build();
+    let mut writer = Writer::new();
+    let index = writer.model(&build());
+    let message = writer.finish(&index).unwrap();
+
+    let (reader, index) = Reader::read_sharing(&message, |index: &ModelIndex| {
+        [(*index, Arc::clone(&kept))].into()
+    })
+    .unwrap();
+
+    assert!(Arc::ptr_eq(reader.model(index).unwrap(), &kept));
 }
 
 fn face_names(model: &BuiltModel, shape: &Shape) -> Vec<Option<String>> {
@@ -84,6 +163,10 @@ struct Faces(Vec<u8>);
 impl Derive for Faces {
     fn to_bytes(&self) -> Vec<u8> {
         self.0.clone()
+    }
+
+    fn size(&self) -> usize {
+        self.0.len()
     }
 }
 

@@ -11,7 +11,7 @@ use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
 use std::any::Any;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 use uuid::Uuid;
 
 /// Result of replaying all steps.
@@ -49,13 +49,16 @@ pub struct BuiltModel {
 /// Data a viewer derives from a model, which a [`crate::transfer::Writer`] sends along as bytes.
 pub trait Derive: Any + Send + Sync {
     fn to_bytes(&self) -> Vec<u8>;
+
+    /// About how many bytes it takes in memory.
+    fn size(&self) -> usize;
 }
 
 /// What a viewer derived from a model once, kept with it, or the bytes it arrived as.
 ///
 /// A clone starts empty, since a model copied to change it no longer looks like what was derived.
 #[derive(Default)]
-pub struct Derived(OnceLock<Kept>);
+pub struct Derived(Mutex<Option<Kept>>);
 
 impl Clone for Derived {
     fn clone(&self) -> Self {
@@ -63,6 +66,7 @@ impl Clone for Derived {
     }
 }
 
+#[derive(Clone)]
 enum Kept {
     Made(Arc<dyn Derive>),
     Read(Arc<[u8]>),
@@ -70,44 +74,81 @@ enum Kept {
 
 impl Derived {
     pub(crate) fn read(bytes: Vec<u8>) -> Self {
-        Self(OnceLock::from(Kept::Read(bytes.into())))
+        Self(Mutex::new(Some(Kept::Read(bytes.into()))))
+    }
+
+    /// Keeps the bytes of a derived value sent, unless the model holds one already.
+    pub(crate) fn fill(&self, bytes: &[u8]) {
+        self.lock().get_or_insert_with(|| Kept::Read(bytes.into()));
     }
 
     /// Keeps `value`, unless the model holds a derived value already.
     pub fn set(&self, value: impl Derive) {
-        let _ = self.0.set(Kept::Made(Arc::new(value)));
+        self.lock()
+            .get_or_insert_with(|| Kept::Made(Arc::new(value)));
+    }
+
+    /// Whether the model holds no derived value.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.lock().is_none()
+    }
+
+    /// About how many bytes the value or its bytes take in memory.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        match self.kept() {
+            None => 0,
+            Some(Kept::Made(value)) => value.size(),
+            Some(Kept::Read(bytes)) => bytes.len(),
+        }
     }
 
     /// The value kept, or the one `read` makes of the bytes it arrived as, `None` without one of type `T`.
     pub fn get<T: Derive + Clone>(&self, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
-        match self.0.get()? {
-            Kept::Made(value) => (Arc::clone(value) as Arc<dyn Any + Send + Sync>)
+        match self.kept()? {
+            Kept::Made(value) => (value as Arc<dyn Any + Send + Sync>)
                 .downcast_ref::<T>()
                 .cloned(),
-            Kept::Read(bytes) => read(bytes),
+            Kept::Read(bytes) => read(&bytes),
         }
     }
 
     /// The bytes the derived value arrived as, `None` when it was derived here or nothing was.
     #[must_use]
     pub fn bytes(&self) -> Option<Arc<[u8]>> {
-        match self.0.get()? {
+        match self.kept()? {
             Kept::Made(_) => None,
-            Kept::Read(bytes) => Some(Arc::clone(bytes)),
+            Kept::Read(bytes) => Some(bytes),
         }
     }
 
+    /// Lets the value or its bytes go, which the model's viewers derive again when they need it.
+    pub fn clear(&self) {
+        *self.lock() = None;
+    }
+
     pub(crate) fn to_bytes(&self) -> Option<Vec<u8>> {
-        match self.0.get()? {
+        match self.kept()? {
             Kept::Made(value) => Some(value.to_bytes()),
             Kept::Read(bytes) => Some(bytes.to_vec()),
         }
+    }
+
+    fn kept(&self) -> Option<Kept> {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Kept>> {
+        self.0
+            .lock()
+            .expect("no code panics while holding a derived value")
     }
 }
 
 impl std::fmt::Debug for Derived {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self.0.get() {
+        f.write_str(match self.kept() {
             None => "Derived(none)",
             Some(Kept::Made(_)) => "Derived(made)",
             Some(Kept::Read(_)) => "Derived(read)",
