@@ -79,20 +79,20 @@ pub(super) fn calibration_marks(
     )
 }
 
-/// Rings on a white halo for the picked snaps and the hovered one, filled once near, and the
-/// filled dot of a grabbed orbit pivot.
+/// Rings on a white halo for the picked snaps and the hovered one, filled once near, and filled
+/// dots for a hovered exact point, the held points and a grabbed orbit pivot.
 pub(super) fn snap_markers(
     device: &wgpu::Device,
     state: &ModelingViewportState,
     camera: &Camera,
     bounds: iced::Rectangle,
 ) -> Option<StrokeBuffer> {
+    use crate::viewport::state::PickMode;
     let snaps = matches!(
         state.inbox.pick_mode,
-        crate::viewport::state::PickMode::Snaps
-            | crate::viewport::state::PickMode::Measure
-            | crate::viewport::state::PickMode::Corners
+        PickMode::Snaps | PickMode::Measure | PickMode::ExactPoints | PickMode::Corners
     );
+    let hovered_point = state.view.point_hover.as_ref().map(|point| point.at);
     let markers: Vec<(glam::Vec3, bool)> = state
         .view
         .picked_snaps
@@ -104,15 +104,18 @@ pub(super) fn snap_markers(
                 .hovered_snap
                 .map(|(point, near)| (point.at, near)),
         )
+        .chain(hovered_point.map(|at| (at, true)))
         .chain(
             state
                 .view
                 .snap_candidates
                 .iter()
                 .filter(|at| state.view.hovered_snap.is_none_or(|(p, _)| p.at != **at))
+                .filter(|at| hovered_point != Some(**at) && !state.inbox.held_points.contains(at))
                 .map(|at| (*at, false)),
         )
         .filter(|_| snaps)
+        .chain(state.inbox.held_points.iter().map(|at| (*at, true)))
         .chain(state.view.pivot_dot.map(|at| (at, true)))
         .collect();
     if markers.is_empty() {

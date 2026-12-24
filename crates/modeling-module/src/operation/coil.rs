@@ -272,4 +272,16 @@ impl CoilChange {
             Self::SetProfile(_) => "Set profile",
         }
     }
+
+    /// Whether this edit replaces the value `earlier` set.
+    /// Switching what sizes the coil or its section drops typed expressions, so switching back does not replace it.
+    #[must_use]
+    pub fn sets_same_field(&self, earlier: &Self) -> bool {
+        use std::mem::discriminant as kind;
+        match (self, earlier) {
+            (Self::SetSize(a), Self::SetSize(b)) => kind(a) == kind(b),
+            (Self::SetSection(a), Self::SetSection(b)) => a == b,
+            _ => kind(self) == kind(earlier),
+        }
+    }
 }

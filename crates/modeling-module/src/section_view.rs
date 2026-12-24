@@ -53,6 +53,7 @@ impl SectionPlane {
             Self::Face(name) => {
                 let face = model
                     .names
+                    .beside(name)
                     .resolve_or_twins(name)
                     .first()?
                     .shape
