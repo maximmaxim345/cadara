@@ -27,11 +27,11 @@ fn group(caption: &str, tools: usize) -> ToolGroup<()> {
 #[test]
 fn a_toolbar_too_narrow_for_its_groups_keeps_its_first_group_and_end_in_view() {
     let renderer = renderer();
-    let pinned = ToolGroup {
-        pinned: true,
+    let last = ToolGroup {
+        narrows_last: true,
         ..group("A", 6)
     };
-    let groups = [pinned, group("B", 3), group("C", 8)];
+    let groups = [last, group("B", 3), group("C", 8)];
     let end: Element<'_, ()> = space().width(60).height(40).into();
     let mut toolbar = scrolling_toolbar(&groups, end, |_, _| ());
     let mut tree = Tree::new(&toolbar);
@@ -62,7 +62,7 @@ fn clickable_tools(armed: bool) -> Vec<String> {
     let renderer = renderer();
     let groups = [
         ToolGroup {
-            pinned: true,
+            narrows_last: true,
             ..group("A", 1)
         }
         .map(|()| String::new()),
