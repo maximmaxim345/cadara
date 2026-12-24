@@ -236,7 +236,14 @@ fn a_long_press_opens_the_menu_and_holds_the_list_still() {
 fn a_row_moves_after_a_long_press_and_scrolls_before_it() {
     let steps = || {
         let rows = (0..8).map(|_| (row(), icara::RailMark::Active)).collect();
-        icara::scrollable(icara::timeline(rows).on_reorder(|_, _| true, Message::Moved)).height(100)
+        icara::scrollable(icara::timeline(rows).on_reorder(
+            |_, _| icara::DropLine {
+                allowed: true,
+                indent: 0.0,
+            },
+            |from, to| Message::Moved(from, to.rows_above),
+        ))
+        .height(100)
     };
     let at = Point::new(60.0, 12.0);
     let mut page = Page::new(steps());

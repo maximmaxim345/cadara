@@ -186,6 +186,21 @@ pub(crate) fn release_claim(finger: touch::Finger) {
 }
 
 thread_local! {
+    /// The finger press a [`HeldPress`] keeps from its widget.
+    static KEPT: Cell<Option<Press>> = const { Cell::new(None) };
+}
+
+/// The finger press the widgets under the finger don't see yet, since it may still scroll them.
+pub(crate) fn kept() -> Option<Press> {
+    KEPT.with(Cell::get)
+}
+
+/// Ends the kept press of `finger`, which lifted, moved on or was lost.
+pub(crate) fn release_kept(finger: touch::Finger) {
+    KEPT.with(|kept| kept.set(kept.get().filter(|press| press.finger != finger)));
+}
+
+thread_local! {
     static LAST_KIND: Cell<Kind> = const { Cell::new(Kind::Mouse) };
 }
 
@@ -222,6 +237,11 @@ impl Tracker {
     #[must_use]
     pub const fn press(&self) -> Option<&Press> {
         self.press.as_ref()
+    }
+
+    /// Follows `press`, which a [`HeldPress`] keeps from the widget, as if the widget had seen it.
+    pub(crate) const fn follow(&mut self, press: Press) {
+        self.press = Some(press);
     }
 
     /// Follows `event` on a widget with `bounds`, after its children saw it.
@@ -347,6 +367,14 @@ impl HeldPress {
                     return Held::Pass;
                 };
                 self.press = Some((id, position));
+                KEPT.with(|kept| {
+                    kept.set(Some(Press {
+                        finger: id,
+                        start: position,
+                        at: Instant::now(),
+                        held: false,
+                    }));
+                });
                 Held::Pressed {
                     offset: position - over,
                 }
@@ -357,18 +385,21 @@ impl HeldPress {
                     .is_some_and(|(finger, at)| finger == id && at.distance(position) > TAP_SLOP)
                 {
                     self.press = None;
+                    release_kept(id);
                     Held::Dropped
                 } else {
                     Held::Pass
                 }
             }
             Event::Touch(touch::Event::FingerLifted { id, .. }) => {
+                release_kept(id);
                 self.press.take_if(|(finger, _)| *finger == id).map_or(
                     Held::Pass,
                     |(finger, position)| Held::Tap { finger, position },
                 )
             }
             Event::Touch(touch::Event::FingerLost { id, .. }) => {
+                release_kept(id);
                 if self.press.take_if(|(finger, _)| *finger == id).is_some() {
                     Held::Dropped
                 } else {

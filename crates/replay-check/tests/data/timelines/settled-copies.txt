@@ -1,0 +1,38 @@
+Copies (Part)
+     1  +  0:00:00  local  ● Create Copies
+     2  +  0:00:00  local  ● Create
+     3  +  0:00:00  local  ● Add point
+     4  +  0:00:00  local  ● Add point
+     5  +  0:00:00  local  ● Place copies
+     6  +  0:00:00  local  ● Add point
+     7  +  0:00:00  local  ● Add line
+     8  +  0:00:00  local  ● Add line
+     9  +  0:00:00  local  ● Add line
+    10  +  0:00:00  local  ● Linear pattern
+    11  +  0:00:00  local  ● Add point
+    12  +  0:00:00  local  ● Add point
+    13  +  0:00:00  local  ● Add line
+    14  +  0:00:00  local  ● Linear pattern
+    15  +  0:00:00  local  ● Add point
+    16  +  0:00:00  local  ● Add point
+    17  +  0:00:00  local  ● Add line
+    18  +  0:00:00  local  ● Linear pattern
+    19  +  0:00:00  local  ● Add point
+    20  +  0:00:00  local  ● Add point
+    21  +  0:00:00  local  ● Add line
+    22  +  0:00:00  local  ● Linear pattern
+    23  +  0:00:00  local  ● Add point
+    24  +  0:00:00  local  ● Add point
+    25  +  0:00:00  local  ● Add line
+    26  +  0:00:00  local  ● Linear pattern
+    27  +  0:00:00  local  ● Add point
+    28  +  0:00:00  local  ● Add line
+    29  +  0:00:00  local  ● Linear pattern
+    30  +  0:00:00  local  ● Add constraint
+    31  +  0:00:00  local  ● Move point
+    32  +  0:00:00  local  ● Move point
+    33  +  0:00:00  local  ● Set parameter
+    35  +  0:00:00  other  ● Create
+    36  +  0:00:00  other  ● Create
+    37  +  0:00:00  other  ● Set parameter
+    38  +  0:00:00  other  ● Move point

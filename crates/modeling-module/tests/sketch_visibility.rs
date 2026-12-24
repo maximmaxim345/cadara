@@ -37,7 +37,11 @@ fn steps() -> Vec<Step> {
 
 fn toggled(session: &SessionData, steps: &[Step], id: u128) -> SessionData {
     let mut session = session.clone();
-    let change = session.toggle_step_visibility(steps, Uuid::from_u128(id));
+    let change = session.set_step_hidden(
+        steps,
+        Uuid::from_u128(id),
+        !session.step_hidden(steps, Uuid::from_u128(id)),
+    );
     session.apply(change);
     session
 }
@@ -62,6 +66,7 @@ fn showing_a_used_sketch_sticks_when_another_step_uses_it() {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        piece_marks: vec![],
     });
     assert!(!session.step_hidden(&steps, Uuid::from_u128(SKETCH)));
 }
@@ -83,7 +88,7 @@ fn editing_the_step_shows_its_sketch_without_opening_its_eye() {
     assert!(!session.hidden_steps(&steps).contains(&sketch));
     assert!(session.step_hidden(&steps, sketch));
     assert_eq!(
-        session.toggle_step_visibility(&steps, sketch),
+        session.set_step_hidden(&steps, sketch, !session.step_hidden(&steps, sketch)),
         SessionChange::SetStepVisibility(sketch, Some(true)),
         "the dialog's show is not the user's choice"
     );

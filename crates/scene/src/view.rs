@@ -1,11 +1,12 @@
 //! Where the eye is and how it projects the scene.
 //!
-//! The matrices follow glam: the view matrix is `look_to_rh(eye, front, up)`, so the camera
-//! looks down its own -Z with +X right and +Y up, and the projection maps depth to 0 at the
-//! near plane and 1 at the far plane, then moves the image by the lens shift in clip x and y.
+//! The matrices follow glam: the view matrix is `rh::view::look_to_mat4(eye, front, up)`, so
+//! the camera looks down its own -Z with +X right and +Y up, and the projection maps depth to 0
+//! at the near plane and 1 at the far plane, then moves the image by the lens shift in clip x
+//! and y.
 //! `docs/specs/named-views.md` section 5 says what each value means for a render.
 
-use glam::{Mat4, UVec2, Vec2, Vec3};
+use glam::{camera::rh, Mat4, UVec2, Vec2, Vec3, Vec4};
 
 use crate::depth::OnImage;
 
@@ -24,10 +25,10 @@ impl Projection {
     #[inline]
     pub fn matrix(self, aspect: f32, near: f32, far: f32, lens_shift: Vec2) -> Mat4 {
         let projection = match self {
-            Self::Perspective { fov } => Mat4::perspective_rh(fov, aspect, near, far),
+            Self::Perspective { fov } => perspective(fov, aspect, near, far),
             Self::Orthographic { height } => {
                 let width = height * aspect;
-                Mat4::orthographic_rh(
+                rh::proj::directx::orthographic(
                     -width / 2.0,
                     width / 2.0,
                     -height / 2.0,
@@ -39,6 +40,19 @@ impl Projection {
         };
         Mat4::from_translation(lens_shift.extend(0.0)) * projection
     }
+}
+
+/// Gives a point on the near plane depth 0 exactly, where glam's `perspective` may round below 0.
+fn perspective(fov: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
+    let (sin, cos) = (0.5 * fov).sin_cos();
+    let height = cos / sin;
+    let depth = far / (near - far);
+    Mat4::from_cols(
+        Vec4::new(height / aspect, 0.0, 0.0, 0.0),
+        Vec4::new(0.0, height, 0.0, 0.0),
+        Vec4::new(0.0, 0.0, depth, -1.0),
+        Vec4::new(0.0, 0.0, depth * near, 0.0),
+    )
 }
 
 /// The eye of a [`crate::Scene`], without the aspect, which is the renderer's target's.
@@ -62,7 +76,7 @@ impl View {
     #[must_use]
     #[inline]
     pub fn view_matrix(&self) -> Mat4 {
-        Mat4::look_to_rh(self.eye, self.front, self.up)
+        rh::view::look_to_mat4(self.eye, self.front, self.up)
     }
 
     /// From the eye to clip space on a target of `aspect`, width over height.

@@ -40,6 +40,8 @@ pub enum Halt {
     Stopped,
     #[error("This step crashed the modeling kernel, so it was stopped. It builds again once it or a step before it changes.")]
     Crashed,
+    #[error("CADara closed while building this step, so it is left out. Press Build again to try it once more, or edit, suppress or delete the step.")]
+    Closed,
 }
 
 /// Reads the files attached to the project and the time.

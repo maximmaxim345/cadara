@@ -76,6 +76,8 @@ struct State {
     finger: Option<(touch::Finger, f32, bool)>,
     /// Where the armed tool last lay in the content.
     armed_at: Option<f32>,
+    /// Where the control with the keyboard's ring last lay in the content.
+    ring_at: Option<f32>,
 }
 
 impl State {
@@ -86,10 +88,10 @@ impl State {
         moved
     }
 
-    /// Scrolls `tool` into the `width` shown when less than half of it shows.
-    fn reveal(&mut self, tool: Rectangle, width: f32, hidden: f32) {
+    /// Scrolls `tool` into the `width` shown when less than `least` of its width shows.
+    fn reveal(&mut self, tool: Rectangle, least: f32, width: f32, hidden: f32) {
         let shown = (tool.x + tool.width).min(self.offset + width) - tool.x.max(self.offset);
-        if shown < tool.width / 2.0 {
+        if shown < least {
             let offset = if tool.x < self.offset {
                 tool.x - FADE
             } else {
@@ -100,36 +102,45 @@ impl State {
     }
 }
 
-/// The offset and content width a side scroll reports to operations on its content.
-struct Scrolled {
-    offset: f32,
+/// The offset and content width a side scroll reports to operations on its content, which may
+/// change the offset.
+pub struct Scrolled {
+    pub offset: f32,
     width: f32,
 }
 
-/// Finds where the armed tool shows in a content, through the side scrolls inside it.
-#[derive(Default)]
-struct FindArmed {
-    scrolls: Vec<(Rectangle, f32, f32)>,
-    armed: Option<Rectangle>,
+/// What a side scroll brings into view.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sought {
+    Armed,
+    /// The control with the keyboard's ring.
+    Ring,
 }
 
-impl Operation for FindArmed {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        if self.armed.is_none() {
-            operate(self);
+/// Finds where the sought control shows in a content, through the side scrolls inside it.
+struct Find {
+    sought: Sought,
+    scrolls: Vec<(Rectangle, f32, f32)>,
+    found: Option<Rectangle>,
+}
+
+impl Find {
+    const fn new(sought: Sought) -> Self {
+        Self {
+            sought,
+            scrolls: Vec::new(),
+            found: None,
         }
     }
 
-    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id != Some(&ARMED) || self.armed.is_some() {
-            return;
-        }
+    /// The control at `bounds` is the sought one.
+    fn at(&mut self, bounds: Rectangle) {
         let inner = self
             .scrolls
             .iter()
             .rev()
             .find(|(view, _, width)| bounds.x >= view.x && bounds.x < view.x + width);
-        self.armed = Some(inner.map_or(bounds, |(view, offset, _)| {
+        self.found = Some(inner.map_or(bounds, |(view, offset, _)| {
             let shown = Rectangle {
                 x: bounds.x - offset,
                 ..bounds
@@ -137,10 +148,26 @@ impl Operation for FindArmed {
             shown.intersection(view).unwrap_or(shown)
         }));
     }
+}
+
+impl Operation for Find {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        if self.found.is_none() {
+            operate(self);
+        }
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if self.sought == Sought::Armed && id == Some(&ARMED) && self.found.is_none() {
+            self.at(bounds);
+        }
+    }
 
     fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn std::any::Any) {
         if let Some(scrolled) = state.downcast_ref::<Scrolled>() {
             self.scrolls.push((bounds, scrolled.offset, scrolled.width));
+        } else if self.sought == Sought::Ring && crate::focus::has_ring(state) {
+            self.at(bounds);
         }
     }
 }
@@ -250,7 +277,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
                 .as_widget_mut()
                 .layout(&mut tree.children[0], renderer, &content_limits);
         let size = limits.resolve(self.size().width, Length::Shrink, node.size());
-        let mut find = FindArmed::default();
+        let mut find = Find::new(Sought::Armed);
         self.content.as_widget_mut().operate(
             &mut tree.children[0],
             Layout::new(&node),
@@ -260,10 +287,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
         let hidden = node.size().width - size.width;
         let state = tree.state.downcast_mut::<State>();
         state.offset = state.offset.clamp(0.0, hidden.max(0.0));
-        match find.armed {
+        match find.found {
             Some(tool) if state.armed_at.is_none_or(|x| (x - tool.x).abs() > 0.5) => {
                 state.armed_at = Some(tool.x);
-                state.reveal(tool, size.width, hidden);
+                state.reveal(tool, tool.width / 2.0, size.width, hidden);
             }
             Some(_) => {}
             None => state.armed_at = None,
@@ -344,17 +371,45 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        let state = tree.state.downcast_mut::<State>();
         let mut scrolled = Scrolled {
-            offset: tree.state.downcast_ref::<State>().offset,
+            offset: state.offset,
             width: content(layout).bounds().width,
         };
         operation.custom(None, layout.bounds(), &mut scrolled);
+        state.offset = scrolled.offset.clamp(0.0, hidden(layout).max(0.0));
+        operation.traverse(&mut |operation| {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                content(layout),
+                renderer,
+                operation,
+            );
+        });
+        let mut find = Find::new(Sought::Ring);
         self.content.as_widget_mut().operate(
             &mut tree.children[0],
             content(layout),
             renderer,
-            operation,
+            &mut find,
         );
+        let start = content(layout).bounds().x;
+        let state = tree.state.downcast_mut::<State>();
+        let ring = find.found.map(|ring| Rectangle {
+            x: ring.x - start,
+            ..ring
+        });
+        if let Some(ring) = ring {
+            if state.ring_at.is_none_or(|x| (x - ring.x).abs() > 0.5) {
+                state.reveal(
+                    ring,
+                    ring.width - 0.5,
+                    layout.bounds().width,
+                    hidden(layout),
+                );
+            }
+        }
+        state.ring_at = ring.map(|ring| ring.x);
     }
 
     fn update(
