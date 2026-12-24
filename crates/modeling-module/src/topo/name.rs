@@ -317,6 +317,22 @@ impl TopoName {
         matches!(self.tag, NameTag::Twin { .. }) || self.parents.iter().any(Self::holds_twin)
     }
 
+    /// The step and the part of the snap of a lid the face is, also one that rounds or cuts off an
+    /// edge of it.
+    #[must_use]
+    pub fn snap(&self) -> Option<(Uuid, LidPart)> {
+        match &self.tag {
+            NameTag::Lid {
+                part: part @ (LidPart::Ridge(_) | LidPart::Groove(_)),
+            } => Some((self.step, *part)),
+            NameTag::Twin { .. }
+            | NameTag::EdgeBetween { .. }
+            | NameTag::FilletFace
+            | NameTag::ChamferFace => self.parents.iter().find_map(Self::snap),
+            _ => None,
+        }
+    }
+
     /// This name with every [`NameTag::Twin`] replaced by its first parent and
     /// the parents sorted, equal for every name that untwins to one shared name.
     #[must_use]

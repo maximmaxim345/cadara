@@ -5,14 +5,24 @@ use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
-use crate::topo::name::{TopoName, TopoRef};
+use crate::topo::name::{LidPart, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
 use std::any::Any;
+use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
+
+/// Two bodies the snap of a lid locks into each other.
+#[derive(Debug, Clone)]
+pub struct Snapped {
+    /// The lid and its box.
+    pub bodies: [Shape; 2],
+    /// The ridges and the grooves, each by its place among the faces of its body.
+    pub faces: [Vec<usize>; 2],
+}
 
 /// Result of replaying all steps.
 #[derive(Debug, Clone)]
@@ -227,6 +237,54 @@ impl BuiltModel {
                     || stored.step == id.step
                         && self.body(stored).is_some_and(|body| body.id == *id)
             })
+    }
+
+    /// The bodies that snap together, each lid with its box, also those of placed parts.
+    #[must_use]
+    pub fn snapped(&self) -> Vec<Snapped> {
+        let locking = |body: &crate::body::Body| -> Vec<(usize, Uuid, LidPart)> {
+            if !body.faces.iter().any(|face| face.snap().is_some()) {
+                return Vec::new();
+            }
+            let faces = body.shape.faces().enumerate();
+            faces
+                .filter_map(|(at, face)| {
+                    let (step, part) = self.names.name_of(&Shape::from_face(&face))?.snap()?;
+                    Some((at, step, part))
+                })
+                .collect()
+        };
+        let bodies = self.shape_bodies().iter();
+        let locking: Vec<_> = bodies.map(|body| (&body.shape, locking(body))).collect();
+        let mut snapped = Vec::new();
+        for (lid, ridges) in &locking {
+            for (boxed, grooves) in &locking {
+                let held = ridges.iter().filter(|(_, step, part)| {
+                    let into = |(_, other, groove): &(_, _, _)| {
+                        other == step && matches!(groove, LidPart::Groove(_))
+                    };
+                    matches!(part, LidPart::Ridge(_)) && grooves.iter().any(into)
+                });
+                let held: Vec<_> = held.collect();
+                if held.is_empty() || lid.is_same(boxed) {
+                    continue;
+                }
+                let steps: HashSet<Uuid> = held.iter().map(|(_, step, _)| *step).collect();
+                let grooves = grooves.iter().filter(|(_, step, part)| {
+                    steps.contains(step) && matches!(part, LidPart::Groove(_))
+                });
+                snapped.push(Snapped {
+                    bodies: [(*lid).clone(), (*boxed).clone()],
+                    faces: [
+                        held.iter().map(|(at, ..)| *at).collect(),
+                        grooves.map(|(at, ..)| *at).collect(),
+                    ],
+                });
+            }
+        }
+        let placed = self.occurrences.iter();
+        snapped.extend(placed.flat_map(|occurrence| occurrence.source.snapped()));
+        snapped
     }
 
     /// The body of the own model holding the face named `face`.

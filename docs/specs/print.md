@@ -63,8 +63,14 @@ a time.
   while one of them is unchecked. The last choice made for any body of a piece
   counts for all of it, so a body checked later changes nothing. A body whose
   shape an Undo or Redo changes loses its choice.
+- A lid with `Snap fit` (`lid.md`) and its box lie side by side. The step that
+  made both tells which faces lock them together, also in a placed part, and only
+  those are left out of the look. So a box and its lid with a hinge printed in
+  place between them stay one piece.
 - `Lay apart` is the way out where the shape can't tell what was meant:
-  - A lid that snaps in lies closed on its box, like any part held for good.
+  - A lid that snaps in lies closed on its box when other steps modeled its
+    snap, like any part held for good. So does a pattern's copy of a box with
+    its snap lid.
   - A button or a bolt put in from the inside takes two moves to come out, so
     it counts as held.
   - Bodies modeled into each other are one piece, since nothing comes out of
@@ -230,10 +236,11 @@ Lamp.3mf. Open it in your slicer."
 - **Every body is one object unless others hold it.** The program that slices
   can then move, drop or repeat each. Bodies that hold each other can't be
   put together after printing, so laid apart they are worth nothing.
-- **A snap lid lies closed until `Lay apart`.** Its bead lies under the ridge
-  of the box as a captive pin lies under its head, so the shape can't tell
-  the two apart. Bodies wrongly laid apart are found out after hours of
-  printing, a closed box is seen in the picture.
+- **A snap lid lies closed until `Lay apart`, unless the Lid step made it.**
+  A bead modeled by hand lies under the ridge of the box as a captive pin lies
+  under its head, so the shape can't tell the two apart. The faces of a Lid
+  step's snap have names that do. Bodies wrongly laid apart are found out after
+  hours of printing, a closed box is seen in the picture.
 - **Print pulls, Export only compares boxes.** Export keeps every body where
   it is, so joining a box and its lid costs a click in the slicer. Print
   would leave the lid on the box, printed closed.

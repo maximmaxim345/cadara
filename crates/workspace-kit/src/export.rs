@@ -195,19 +195,19 @@ pub fn assembly_instances(
     view: &std::sync::Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Result<Vec<PlacedInstance>, ExportError> {
-    built_instances(cache.shown_soon(view, data), view, data)
+    built_instances(&landed(cache.shown_soon(view, data))?, view, data)
 }
 
-/// Like [`assembly_instances`], of what the cache has of the assembly.
+/// Like [`assembly_instances`], of the assembly as `built`.
 ///
 /// # Errors
-/// Returns [`ExportError`] while the assembly builds or when its build failed.
+/// Returns [`ExportError::Empty`] when `data` is no assembly.
 pub fn built_instances(
-    built: Option<model_cache::Soon<model_cache::Shown>>,
+    built: &model_cache::Shown,
     view: &std::sync::Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Result<Vec<PlacedInstance>, ExportError> {
-    let Some(built) = landed(built)?.output::<assembly_module::build::BuiltAssembly>() else {
+    let Some(built) = built.output::<assembly_module::build::BuiltAssembly>() else {
         return Err(ExportError::Empty);
     };
     let assembly = view

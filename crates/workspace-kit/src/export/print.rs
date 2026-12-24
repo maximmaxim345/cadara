@@ -3,8 +3,9 @@
 use super::picture::{Picture, Standing};
 use super::ExportError;
 use crate::ui::library::{self, PrintSettings};
-use model_io::interlock::{held, WORK};
+use model_io::interlock::{held, Snap, WORK};
 use model_io::print::{arrange, Direction, Laid, Plate, Printable, Printer};
+use modeling_module::persistent_data::Snapped;
 use nalgebra::Matrix3;
 use occara::shape::Shape;
 use occara::step::{compose, Content, Location, Product, IDENTITY};
@@ -91,11 +92,22 @@ pub enum PrintMessage {
 
 /// The parts Print lists, with their solids.
 #[derive(Debug, Clone)]
-pub enum Solids<Id> {
-    /// The bodies of one part, which may hold each other.
-    Bodies(Vec<(Id, Product)>),
-    /// Placed parts, none of which holds another.
-    Instances(Vec<(Id, Product)>),
+pub struct Solids<Id> {
+    pub parts: Vec<(Id, Product)>,
+    /// Whether they are the bodies of one part, which may hold each other. Placed parts never do.
+    pub one_part: bool,
+    /// Bodies that snap together, so they come apart although no straight pull does it.
+    pub snapped: Vec<Snapped>,
+}
+
+impl<Id> Default for Solids<Id> {
+    fn default() -> Self {
+        Self {
+            parts: Vec::new(),
+            one_part: true,
+            snapped: Vec::new(),
+        }
+    }
 }
 
 /// What was read of a body's shape for laying it.
@@ -170,6 +182,7 @@ struct Together {
 #[derive(Debug, Clone)]
 struct Parts<Id> {
     bodies: Vec<Body<Id>>,
+    snapped: Vec<Snapped>,
     together: Vec<Together>,
 }
 
@@ -177,6 +190,7 @@ impl<Id> Default for Parts<Id> {
     fn default() -> Self {
         Self {
             bodies: Vec::new(),
+            snapped: Vec::new(),
             together: Vec::new(),
         }
     }
@@ -467,8 +481,15 @@ fn lay(shapes: &[(Shape, Matrix3<f64>)]) -> Landed {
         .collect()
 }
 
-/// Bodies of one part, each with its place among all, and how the document turns them.
-type Asked = (Vec<(usize, Arc<Printable>)>, Matrix3<f64>);
+/// Bodies of one part.
+struct Asked {
+    /// Each with its place among all.
+    among: Vec<(usize, Arc<Printable>)>,
+    /// The ones that snap together, by index into `among`.
+    snapped: Vec<Snap>,
+    /// How the document turns them.
+    turned: Matrix3<f64>,
+}
 
 /// The bodies of a part that hold each other with their faces as one, and whether some could not
 /// be checked.
@@ -480,11 +501,12 @@ fn pieces(parts: &[Asked]) -> Vec<(Vec<Piece>, bool)> {
     let mut known: HashMap<Vec<*const Printable>, Found> = HashMap::new();
     parts
         .iter()
-        .map(|(among, turned)| {
+        .map(|asked| {
+            let among = &asked.among;
             let same = among.iter().map(|(_, body)| Arc::as_ptr(body)).collect();
             let (found, unchecked) = known.entry(same).or_insert_with(|| {
                 let bodies: Vec<&Printable> = among.iter().map(|(_, body)| body.as_ref()).collect();
-                let held = held(&bodies, WORK);
+                let held = held(&bodies, &asked.snapped, WORK);
                 let joined = held.pieces.into_iter().map(|piece| {
                     let whole: Vec<_> = piece.iter().map(|at| bodies[*at]).collect();
                     (piece, Arc::new(Printable::joined(&whole)))
@@ -493,7 +515,7 @@ fn pieces(parts: &[Asked]) -> Vec<(Vec<Piece>, bool)> {
             });
             let pieces = found.iter().map(|(piece, whole)| Piece {
                 bodies: piece.iter().map(|at| among[*at].0).collect(),
-                sides: Sides::of(Arc::clone(whole), turned),
+                sides: Sides::of(Arc::clone(whole), &asked.turned),
             });
             (pieces.collect(), *unchecked)
         })
@@ -691,7 +713,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
                     self.read = Arc::downgrade(view);
                     self.failed = parts.as_ref().err().map(ToString::to_string);
                     self.laying = None;
-                    self.next = Some(self.taken(parts.unwrap_or(Solids::Bodies(Vec::new()))));
+                    self.next = Some(self.taken(parts.unwrap_or_default()));
                 }
             }
         }
@@ -719,7 +741,23 @@ impl<Id: Clone + PartialEq> Print<Id> {
                             let sides = bodies[at].sides()?;
                             Some((at, Arc::clone(&sides.body)))
                         });
-                        (read.collect(), bodies[among[0]].turned)
+                        let read: Vec<_> = read.collect();
+                        let find = |shape: &Shape| {
+                            (read.iter()).position(|(at, _)| bodies[*at].shape.is_same(shape))
+                        };
+                        let snapped = parts.snapped.iter();
+                        let snapped = snapped.filter_map(|snap| {
+                            let [lid, boxed] = &snap.bodies;
+                            Some(Snap {
+                                bodies: [find(lid)?, find(boxed)?],
+                                faces: snap.faces.clone(),
+                            })
+                        });
+                        Asked {
+                            snapped: snapped.collect(),
+                            among: read,
+                            turned: bodies[among[0]].turned,
+                        }
                     })
                     .collect();
                 let found = start(move || pieces(&work));
@@ -780,10 +818,11 @@ impl<Id: Clone + PartialEq> Print<Id> {
             .bodies;
         let mut bodies = Vec::new();
         let mut of = 0;
-        let (one_part, parts) = match parts {
-            Solids::Bodies(parts) => (true, parts),
-            Solids::Instances(parts) => (false, parts),
-        };
+        let Solids {
+            parts,
+            one_part,
+            snapped,
+        } = parts;
         for (part, product) in parts {
             let modeled = modeled(&product, &IDENTITY);
             let solids = modeled.iter().flat_map(|modeled| {
@@ -840,13 +879,16 @@ impl<Id: Clone + PartialEq> Print<Id> {
         }
         Parts {
             bodies,
+            snapped,
             together: Vec::new(),
         }
     }
 
     /// The bodies of the parts `prints` on the plate.
     fn set(&self, prints: impl Fn(&Id) -> bool) -> Set<'_, Id> {
-        let Parts { bodies, together } = &self.shown;
+        let Parts {
+            bodies, together, ..
+        } = &self.shown;
         let checked = || (bodies.iter().enumerate()).filter(|(_, body)| prints(&body.part));
         let mut pieces: Vec<&Piece> = Vec::new();
         let mut holding = Vec::new();

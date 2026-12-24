@@ -40,16 +40,28 @@ pub struct Held {
     pub unchecked: bool,
 }
 
+/// Two bodies that snap together and come apart by bending, like a box and its lid.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Snap {
+    /// The two, by index.
+    pub bodies: [usize; 2],
+    /// The faces of each that lock into the other, by the number [`Printable::faces`] gives them.
+    pub faces: [Vec<usize>; 2],
+}
+
 /// All that may be spent is.
 struct Spent;
 
 /// The `bodies` of one part that stay together because no straight pull takes them apart, spending
 /// at most `work`, which is [`WORK`] for a user who waits.
 ///
+/// The faces that lock two of the `snapped` bodies into each other don't hold them, everything else
+/// between the two still does.
+///
 /// In a direction each body is blocked by the ones over it. The bodies that block each other in a
 /// circle move as one there, and every other split of them is a pull that works.
 #[must_use]
-pub fn held(bodies: &[&Printable], work: usize) -> Held {
+pub fn held(bodies: &[&Printable], snapped: &[Snap], work: usize) -> Held {
     let mut check = Check {
         bodies,
         boxes: bodies.iter().map(|body| body.bounds()).collect(),
@@ -58,6 +70,7 @@ pub fn held(bodies: &[&Printable], work: usize) -> Held {
         meeting: HashMap::new(),
         over: HashMap::new(),
         turning: HashSet::new(),
+        snapped,
         left: work,
     };
     let mut held = Held::default();
@@ -113,6 +126,7 @@ struct Check<'a> {
     over: HashMap<(usize, usize, usize), bool>,
     /// Pairs that hold each other by a face that may turn out of the other one, like a thread.
     turning: HashSet<(usize, usize)>,
+    snapped: &'a [Snap],
     /// What may still be spent.
     left: usize,
 }
@@ -280,9 +294,13 @@ impl Check<'_> {
             return Ok(());
         }
         let reaching = |one: usize, other: usize| -> Vec<Side> {
-            let sides = self.bodies[one].sides();
+            let locking = self.locking(one, other);
+            let sides = self.bodies[one].sides().enumerate();
             sides
-                .filter(|side| near(side.bounds, self.boxes[other]))
+                .filter(|(face, side)| {
+                    near(side.bounds, self.boxes[other]) && !locking.contains(face)
+                })
+                .map(|(_, side)| side)
                 .collect()
         };
         let sides = [reaching(a, b), reaching(b, a)];
@@ -297,6 +315,16 @@ impl Check<'_> {
         let meeting = meeting(0).chain(meeting(1)).copied().collect();
         self.meeting.insert((a, b), meeting);
         Ok(())
+    }
+
+    /// The faces of a body that only lock it into the `other` one.
+    fn locking(&self, body: usize, other: usize) -> HashSet<usize> {
+        let snapped = self.snapped.iter();
+        let faces = snapped.flat_map(|Snap { bodies, faces }| {
+            let of = (0..2).filter(|&at| [bodies[at], bodies[1 - at]] == [body, other]);
+            of.flat_map(|at| faces[at].iter().copied())
+        });
+        faces.collect()
     }
 
     /// The bodies of `set` in groups that block each other in a circle along a direction. What is
@@ -363,15 +391,17 @@ impl Check<'_> {
         let to = [0, 1].map(|axis| one[1][axis].min(other[1][axis]));
         let frame = frame(&self.directions[direction]);
         let mut triangles = [Vec::new(), Vec::new()];
-        for (body, inside) in [a, b].into_iter().zip(&mut triangles) {
+        for ([body, other], inside) in [[a, b], [b, a]].into_iter().zip(&mut triangles) {
+            let locking = self.locking(body, other);
             let body = self.bodies[body];
             self.spend(body.vertices.len() + body.triangles.len())?;
             let corners: Vec<_> = (body.vertices.iter())
                 .map(|vertex| seen(&frame, vertex))
                 .collect();
-            let all = body.triangles.iter();
+            let all = body.triangles.iter().zip(&body.faces);
             inside.extend(
-                all.map(|triangle| triangle.map(|corner| corners[corner]))
+                all.filter(|(_, face)| !locking.contains(face))
+                    .map(|(triangle, _)| triangle.map(|corner| corners[corner]))
                     .filter(|[p, q, r]| {
                         (0..2).all(|axis| {
                             let least = p[axis].min(q[axis]).min(r[axis]);

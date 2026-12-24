@@ -233,7 +233,11 @@ impl PartWorkspace {
             .bodies
             .iter()
             .map(|body| PartId::Body(body.id.clone()));
-        Ok(Solids::Bodies(ids.zip(products).collect()))
+        Ok(Solids {
+            parts: ids.zip(products).collect(),
+            one_part: true,
+            snapped: built.snapped(),
+        })
     }
 
     /// The checked parts, named as the Parts panel names them.

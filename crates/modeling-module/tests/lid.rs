@@ -1464,10 +1464,53 @@ fn a_step_on_a_ridge_stays_on_it_when_a_step_below_the_lid_changes() {
         let built = finish(modeled(outline(wide), wall, None), &picks);
         let places = places(&built);
         assert_eq!(places.len(), 2);
+        let [snap] = &built.snapped()[..] else {
+            panic!("one lid snaps into one box");
+        };
+        assert_eq!(
+            snap.faces.each_ref().map(Vec::len),
+            [21, 21],
+            "with the chamfers"
+        );
         for [x, y, _] in places {
             assert!((x - wall).abs() < 1.0 && near(y, 25.0), "{x}, {y}");
         }
     }
+}
+
+#[test]
+fn a_model_tells_which_faces_of_two_bodies_snap_together() {
+    let built = lidded(&hollow(), snapping(), on_top);
+    let [boxed, lid] = &built.bodies[..] else {
+        panic!("a box and its lid");
+    };
+    let snapped = built.snapped();
+    let [snap] = &snapped[..] else {
+        panic!("one lid snaps into one box");
+    };
+    let [ridges, grooves] = &snap.bodies;
+    assert!(ridges.is_same(&lid.shape) && grooves.is_same(&boxed.shape));
+    let parts = [
+        SnapPart::Top,
+        SnapPart::Crest,
+        SnapPart::Bottom,
+        SnapPart::Start,
+        SnapPart::End,
+    ];
+    for (at, of) in [Snap::Ridge, Snap::Groove].into_iter().enumerate() {
+        let shown: Vec<Shape> = (snap.bodies[at].faces())
+            .map(|face| Shape::from_face(&face))
+            .collect();
+        let named = parts.iter().flat_map(|part| faces_named(&built, of(*part)));
+        let named: Vec<Shape> = named.map(|face| Shape::from_face(&face)).collect();
+        assert_eq!((named.len(), snap.faces[at].len()), (20, 20));
+        for face in &snap.faces[at] {
+            assert!(named.iter().any(|named| named.is_same(&shown[*face])));
+        }
+    }
+    let plain = lidded(&hollow(), Lid::default(), on_top);
+    assert_eq!(plain.bodies.len(), 2);
+    assert!(plain.snapped().is_empty());
 }
 
 #[test]

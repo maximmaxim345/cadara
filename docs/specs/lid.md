@@ -83,6 +83,8 @@ dialogs (`steps.md`), handles (`ux-core.md`).
   groove to every other face of the box, so a slot in the outside counts wherever
   it is, and to the grooves on the other side of a wall. The dialog then says
   "One side has no room for the snap.", or how many.
+- Print lays the lid and the box side by side, although no straight pull takes
+  them apart (`print.md`).
 - On a wall that leans into the box the ridge reaches less far into it, since
   the gap is wider there.
 - Names: `Ridge` on the lid and `Groove` on the box, with the parents of the lip's

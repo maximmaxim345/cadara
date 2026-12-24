@@ -160,12 +160,17 @@ impl AssemblyWorkspace {
             let listed = || self.listed(&cx.read());
             dialog.follow(cx.view, listed, || {
                 let built = self.cache.shown_now(cx.view, self.data);
-                let instances = workspace_kit::export::built_instances(built, cx.view, self.data)?;
+                let built = workspace_kit::export::landed(built)?;
+                let instances = workspace_kit::export::built_instances(&built, cx.view, self.data)?;
                 let solids = instances.into_iter().map(|instance| {
                     let product = instance.product.placed(&instance.location);
                     (instance.listed.id, product)
                 });
-                Ok(Solids::Instances(solids.collect()))
+                Ok(Solids {
+                    parts: solids.collect(),
+                    one_part: false,
+                    snapped: built.model().snapped(),
+                })
             });
             self.export = Some(dialog);
         }

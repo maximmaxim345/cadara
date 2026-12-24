@@ -402,6 +402,53 @@ fn bodies_that_hold_each_other_lie_as_one_while_both_are_checked() {
 }
 
 #[test]
+fn a_lid_that_snaps_into_its_box_lies_beside_it() {
+    let bodies = |workspace: &WorkspaceHarness| -> Vec<String> {
+        let lines = workspace.dump().into_iter();
+        lines
+            .filter(|line| line.starts_with("debug dump print body: "))
+            .collect()
+    };
+    let assert_apart = |workspace: &WorkspaceHarness| {
+        let bodies = bodies(workspace);
+        assert_eq!(bodies.len(), 2, "{bodies:?}");
+        assert!(
+            !bodies.iter().any(|line| line.contains(" in=")),
+            "{bodies:?}"
+        );
+    };
+    let mut workspace = WorkspaceHarness::assembly();
+    let home = workspace.data();
+    workspace.create_tab(cadara_lib::workspaces::PART, "/Case");
+    add_box(&mut workspace, 0.0, [80.0, 50.0, 30.0]);
+    workspace.msg("view:iso");
+    workspace.msg("fit");
+    workspace.click_world([40.0, 25.0, 30.0]);
+    workspace.msg("add:shell");
+    workspace.msg("value:2");
+    workspace.msg("accept");
+    workspace.msg("escape");
+    workspace.click_world([40.0, 1.0, 30.0]);
+    workspace.msg("add:lid");
+    workspace.msg("snapfit");
+    // Far enough into the wall for Print to see that no pull opens it.
+    workspace.msg("value:snap_size=0.8");
+    workspace.msg("accept");
+    workspace.msg("print");
+    click(&mut workspace, "All");
+    assert_apart(&workspace);
+    assert_eq!(size(&workspace, "Part 1"), "80 x 50 x 30");
+    assert_eq!(size(&workspace, "Part 2"), "80 x 50 x 6");
+
+    workspace.show_tab_of(home);
+    workspace.msg("insertsrc:1");
+    workspace.msg("accept");
+    // The only part of the assembly is checked at first.
+    workspace.msg("print");
+    assert_apart(&workspace);
+}
+
+#[test]
 fn a_piece_lies_apart_until_it_is_kept_together_again() {
     let mut part = WorkspaceHarness::part();
     add_held(&mut part);

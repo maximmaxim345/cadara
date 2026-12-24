@@ -3,7 +3,7 @@
 mod common;
 
 use common::{ball, block, cylinder, init};
-use model_io::interlock::{held, Held, WORK};
+use model_io::interlock::{held, Held, Snap, WORK};
 use model_io::print::Printable;
 use nalgebra::Matrix3;
 use occara::geom::{Axis, Direction, Point, Transformation, Vector};
@@ -18,7 +18,7 @@ fn read(bodies: &[Shape]) -> Vec<Printable> {
 }
 
 fn found(bodies: &[Shape], work: usize) -> Held {
-    held(&read(bodies).iter().collect::<Vec<_>>(), work)
+    held(&read(bodies).iter().collect::<Vec<_>>(), &[], work)
 }
 
 /// The bodies that stay together, after a look that came to its end.
@@ -215,23 +215,77 @@ fn what_is_found_before_the_look_gets_too_long_stays_together() {
     assert_eq!(shorter.last(), Some(&whole));
 }
 
-#[test]
-fn a_lid_that_snaps_in_and_a_button_put_in_from_inside_count_as_held() {
-    init();
+/// [`lidded_box`] with a ridge on two sides of the box that snaps into the lid.
+fn snapping_box() -> Vec<Shape> {
     let mut parts = lidded_box();
     let ridge = block([0.0, 2.0, 17.0], [2.5, 26.0, 1.0]);
     let groove = block([1.0, 1.0, 16.9], [1.6, 28.0, 1.2]);
-    parts[0] = parts[0].fuse(&ridge).unwrap();
-    parts[1] = parts[1].subtract(&groove).unwrap();
-    let mirrored = |shape: Shape| {
-        let half = turned(&shape, &Direction::z(), 180.0);
+    let mirrored = |shape: &Shape| {
+        let half = turned(shape, &Direction::z(), 180.0);
         let along = Transformation::translation(&Vector::new(40.0, 30.0, 0.0));
         half.transform_op(&along).shape().unwrap()
     };
-    parts[0] = parts[0].fuse(&mirrored(ridge)).unwrap();
-    parts[1] = parts[1].subtract(&mirrored(groove)).unwrap();
-    assert_eq!(pieces(&parts), [[0, 1]]);
+    for ridge in [mirrored(&ridge), ridge] {
+        parts[0] = parts[0].fuse(&ridge).unwrap();
+    }
+    for groove in [mirrored(&groove), groove] {
+        parts[1] = parts[1].subtract(&groove).unwrap();
+    }
+    parts
+}
 
+/// The faces of the ridges and grooves of a [`snapping_box`], the lid given first.
+fn snap(parts: &[Shape]) -> Snap {
+    let locking = |part: &Shape, wall: f64| -> Vec<usize> {
+        let faces = part.faces().enumerate();
+        let locking = faces.filter(|(_, face)| {
+            let center = face.centroid().unwrap();
+            let side = center.x().min(40.0 - center.x());
+            side > wall + 0.01 && side < wall + 0.51 && (16.8..18.2).contains(&center.z())
+        });
+        locking.map(|(at, _)| at).collect()
+    };
+    let faces = [locking(&parts[1], 2.1), locking(&parts[0], 2.0)];
+    assert_eq!(faces.each_ref().map(Vec::len), [6, 6]);
+    Snap {
+        bodies: [1, 0],
+        faces,
+    }
+}
+
+#[test]
+fn a_lid_that_snaps_in_counts_as_held_unless_it_is_known_to_snap() {
+    init();
+    let mut parts = snapping_box();
+    assert_eq!(pieces(&parts), [[0, 1]]);
+    parts.extend(hinge(100.0, true));
+    let read = read(&parts);
+    let found = held(&read.iter().collect::<Vec<_>>(), &[snap(&parts)], WORK);
+    assert_eq!(found.pieces, [[2, 3, 4]], "the others are still looked at");
+}
+
+#[test]
+fn a_snap_lid_that_a_joint_printed_in_place_holds_too_stays_on_its_box() {
+    init();
+    let mut parts = snapping_box();
+    // The box carries a socket beside it, and an arm of the lid ends in the ball inside.
+    let along = Transformation::translation(&Vector::new(52.0, 15.0, 10.0));
+    let [socket, ball] = socket(5.0).map(|body| body.transform_op(&along).shape().unwrap());
+    let neck = cylinder([52.0, 15.0, 10.0], 3.0, 12.0);
+    let arm = block([35.0, 12.0, 20.0], [20.0, 6.0, 2.0]);
+    parts[0] = parts[0].fuse(&socket).unwrap();
+    for part in [arm, neck, ball] {
+        parts[1] = parts[1].fuse(&part).unwrap();
+    }
+    let read = read(&parts);
+    let found = held(&read.iter().collect::<Vec<_>>(), &[snap(&parts)], WORK);
+    assert_eq!(found.pieces, [[0, 1]]);
+    assert!(!found.unchecked);
+}
+
+#[test]
+fn a_button_put_in_from_inside_counts_as_held() {
+    init();
     let bore = block([-1.0, 10.0, 5.0], [4.0, 6.0, 6.0]);
     let case = lidded_box()[0].subtract(&bore).unwrap();
     let button = block([-1.0, 10.2, 5.2], [3.2, 5.6, 5.6]);
