@@ -185,8 +185,8 @@ Edge and axis alignment are then joints on these frames, no separate mate:
 Rigid, Revolute, Slider and Cylindrical. Cylindrical is new: it leaves the
 turn about and the shift along the joint axis free, the residuals Revolute
 and Slider already have combined, and coaxial pins and collinear edges need
-it. Planar and Ball stay after 0.1 (`assembly.md` phase 2), with joint
-limits.
+it. Planar, Ball and joint limits came later (`assembly.md` sections 3 and
+9).
 
 ## 5. Which part moves
 
@@ -208,12 +208,14 @@ closed a loop. The UI marks that part instead of explaining a swap.
 
 ```rust
 pub enum Freedom {
-    /// Grounded, rigidly fixed to a grounded part, or in a group with a loop: drags don't move it.
+    /// Grounded, rigidly fixed to a grounded part, or held by a loop: drags don't move it.
     Held,
     /// The root of a group that isn't grounded: a drag moves its placement, its group follows.
     Free,
     /// Placed, with the parts rigidly fixed to it, by a joint: it moves only about or along the joint axis.
     Joint { joint: Uuid, axis: Isometry3<f64>, turns: bool, slides: bool },
+    /// Held by joints in a loop that leaves motion, `joint` the one that places it.
+    Linkage { joint: Uuid },
 }
 
 impl BuiltAssembly {
@@ -228,11 +230,14 @@ impl Joint {
 
 - `Joint { axis }` is the joint axis in world coordinates (Z along it,
   origin at the second snap), so the manipulator can sit there. `turns` is
-  set for Revolute and Cylindrical, `slides` for Slider and Cylindrical.
+  set for Revolute, Cylindrical, Planar and Ball, `slides` for Slider and
+  Cylindrical, and `across` holds the two directions a Planar part slides in.
+  `ball` holds the center and the untilted axis a Ball part turns about,
+  while `axis` tilts with the part.
 - `Joint` freedom is that of the joint next to the pressed part and the
   parts Rigid joints fix to it, on the way to ground, whatever other joints
-  hang parts on them. Parts in groups with a loop are `Held` in 0.1 ("Moves
-  through several joints, edit a joint to move it").
+  hang parts on them. Parts of a loop that leaves motion are `Linkage` and
+  move together (`assembly.md` section 7).
 - A drag edits in place, as decided: a free part commits one
   `EditInstance { SetPlacement }` on release, a jointed part the `EditJoint`
   changes `dragged` returns (`SetAngle`, `SetOffset`). One undo entry per drag,
@@ -251,7 +256,9 @@ impl Joint {
   `residuals` keeps working on Z for every kind and the rest position
   turns about the chosen axis.
 - `JointKind::Cylindrical` residuals: shift across the axis and tilt of
-  the axis, `[t.x, t.y, 0, tilt.x, tilt.y, tilt.z]`.
+  the axis, `[t.x, t.y, 0, tilt.x, tilt.y, tilt.z]`. `JointKind::Planar`:
+  shift along the axis and tilt of it, `[0, 0, t.z, tilt.x, tilt.y, tilt.z]`. `JointKind::Ball`: the
+  shift alone, `[t.x, t.y, t.z, 0, 0, 0]`.
 - `join` takes frames from the new `frame_at`, records `joint_moves`, and
   keeps its grounding swap. Nothing else in propagation or the
   Levenberg-Marquardt solve changes.
@@ -297,7 +304,8 @@ Dialog (replaces the fields of `assembly.md` section 3):
 ┌ Joint ─────────────────────────────────────┐
 │ Snap 1   [ Shaft: circle center, moves  ✕ ] │
 │ Snap 2   [ Housing: cylinder axis       ✕ ] │
-│ Motion   [ Rigid | Revolute | Slider | Cylindrical ]
+│ Motion   [ Rigid | Revolute | Slider ]      │
+│          [ Cylindrical | Planar | Ball ]    │
 │ Axis     [ X | Y | Z ]                      │
 │ Offset   [ 0 mm ]   Angle [ 0 ° ]           │
 │ [ Flip ]                                    │
@@ -317,7 +325,7 @@ placement origin, `Joint` shows it at the joint axis with only the ring
 
 ## 9. Debug driver
 
-In the Assembly workspace: `msg jtype:<rigid|revolute|slider|cylindrical>`,
+In the Assembly workspace: `msg jtype:<rigid|revolute|slider|cylindrical|planar|ball>`,
 `msg jaxis:<x|y|z>`, `msg value:offset=<mm>`, `msg value:angle=<deg>`,
 `msg flip` (existing), snaps picked with `move`/`press`/`release`. `dump`
 logs per joint its kind, axis, both snaps (kind, instance, world origin, X
@@ -352,7 +360,7 @@ on unit cubes A (grounded) and B placed beside it unless said otherwise:
    the edge's vertex order it is still at the same vertex.
 9. `freedom`: B revolute to grounded A is `Joint { turns }` with the axis
    through the second snap. Rigid is `Held`. A free B with no joints is
-   `Free`. B in a group with a loop is `Held`.
+   `Free`. B in a loop that leaves no motion is `Held`.
 10. `Joint::dragged(30 degrees, 0)` on a Revolute gives `SetAngle(old + 30)`,
     and the build turns B by 30 degrees.
 11. A snap whose `on` face no longer touches its edge fails with the "no

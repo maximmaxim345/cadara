@@ -249,6 +249,7 @@ impl AssemblyWorkspace {
         }
         self.analysis.close_measure(cx.viewport);
         self.analysis.close_interference(cx.viewport);
+        Self::put_together(cx, "play the joints");
         self.animation = Some(Animation {
             played,
             started: Instant::now(),
@@ -309,9 +310,10 @@ impl AssemblyWorkspace {
         Self::commit_session(cx, SessionChange::Animate(joints));
     }
 
-    /// Stops the animation and puts its parts back. `false` when none plays.
+    /// Stops the animation and puts its parts back, or stops the play of an exploded view where
+    /// it is. `false` when none plays.
     pub(crate) fn stop_animation(&mut self, cx: &mut Cx<'_>) -> bool {
-        let stopped = self.animation.take().is_some();
+        let stopped = self.slides.stop() || self.animation.take().is_some();
         if !Self::session(&cx.read()).animated.is_empty() {
             Self::commit_session(cx, SessionChange::Animate(Vec::new()));
         }
@@ -320,7 +322,7 @@ impl AssemblyWorkspace {
 
     /// Lets a click in the view stop the animation, and stops it once one did.
     pub(crate) fn sync_animation(&mut self, cx: &mut Cx<'_>) {
-        let animating = self.animation.is_some();
+        let animating = self.animation.is_some() || self.slides.playing();
         let stopped = cx
             .viewport
             .state

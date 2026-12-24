@@ -1,7 +1,14 @@
 # Materials and mass
 
-Status: draft for the owner's review (step 37 of the foundations plan).
-Nothing here is built yet.
+Status: decided (step 37 of the foundations plan, the open questions as
+picked, by the lead with the owner's delegation on 2026-12-20). The library
+of section 2 and the built in list of section 4 are built (step 38,
+`crates/materials`), and so are the assignment in the Part and the rules of
+section 3 (step 39, `crates/modeling-module`). The view and the thumbnails draw the
+materials (step 40). The Parts panel's `Material…`, the Material dialog and
+the mass in Measure are built (step 41), and so are the colors in 3MF and
+STEP files (step 42). Each open question left in section 8 names the step
+that builds it.
 
 Scope: what a body is made of and how it looks. The material library of a
 project, the built in materials, assigning a material to a body of a Part,
@@ -21,6 +28,8 @@ inside that view can be built on top later (plan decision 4).
 
 ## Today
 
+What was there before step 37, except where a step is named:
+
 - No color, material or density is stored anywhere.
 - Every face draws in one constant blue gray
   (`crates/modeling-workspace/src/viewport/rendering/rasterizer/faces.wgsl:197`),
@@ -31,8 +40,8 @@ inside that view can be built on top later (plan decision 4).
   the surface has no normal, as at the tip of a cone, the triangles meeting
   there shade with the normals of their other corners, and the triangle's
   own normal takes over only right at the tip.
-  A body index per vertex reaches the face shaders (`faces.wgsl:11`) and today only
-  picks the section cap hatching.
+  A body index per vertex reaches the face shaders (`faces.wgsl:11`), which
+  picks the section cap hatching and since step 40 the look of the body.
 - Thumbnails draw on the CPU in their own copy of that color
   (`crates/workspace-kit/src/ui/thumbnail.rs:13`).
 - STEP import and export switch colors off (`crates/occara/cpp/step.cpp:87`,
@@ -64,12 +73,35 @@ names the material and its density.
   `Show`/`Hide`, `Isolate` and `Export…`. It replaces the "later
   `Appearance`, `Properties`" entries of `design-panel.md`.
 - `Material…` with several rows selected opens the dialog for all of them,
-  like every tool takes the selection.
+  like every tool takes the selection. On a row that is not selected it
+  opens for that one alone. It is greyed while a step or sketch is open.
+- The fill of a near black material is lightened, so the lines of the cube
+  stay readable.
+- In an Assembly the tip of a part's row lists the materials of its
+  bodies, at most four and then "and 2 more", and where to set them: "Set
+  it in Leg", or "Set them in its parts" on a placed Assembly.
 
 ### The Material dialog
 
-A dialog like Section's: it previews while open, Accept writes, Cancel and
-Esc drop what it changed. The shell places it like every workspace dialog.
+A dialog like a step's: it previews while open, Accept or Enter writes, Cancel
+drops what it changed. Esc closes it while nothing changed, else the dialog
+stays and a notice says so, as in a step's dialog. When the project takes no
+change, like a viewer's (`sessions.md`), Accept says why and the dialog stays
+with what it changed. Starting another tool (a step, a sketch, Section or
+Measure) writes what is valid and closes it, and so does closing the tab or
+the window, or going back to the Assembly from a part edited in place
+(`edit-in-place.md`). Closing the page of the web app drops what the dialog
+changed, like closing a tab of the browser on any open dialog. The shell
+places it like every workspace dialog.
+
+In a sheet only one thing scrolls. Bodies, the search field and the buttons
+`New material` and `Edit PLA` stay in view under the title, and below them the
+sheet scrolls the whole list, `No material` first. The fields show in place of
+the list, and a search lists what it finds over them again. A bottom sheet
+opens at its full height.
+
+The tool search (`ux-core.md` 5.3.1) finds it as `Material`, also while
+nothing is selected, once the part has a body.
 
 ```
  Material                                        
@@ -89,8 +121,12 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 
 - Bodies is a pick field of whole bodies, seeded by the selection: Parts
   rows, or faces of bodies. With nothing selected it picks first, like
-  Combine's Target. A click on a body in the view or on its Parts row adds
-  or removes it.
+  Combine's Target. The field picks as long as the dialog is open: a click
+  on a body in the view or on its Parts row adds or removes it, a box adds
+  every body in it. Only the edges of the picked bodies draw selected, so
+  the previewed color stays visible. Bodies of different materials mark no
+  row of the list, and the dialog says "These bodies have different
+  materials."
 - A click on a material row chooses it for every picked body, and the
   view previews the bodies in it at once. `No material` gives them no
   material on purpose, also a body that would take one from the body it
@@ -98,34 +134,50 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 - "In this project" lists the project's materials that are not deleted,
   "Built in" the app's list without those the project holds and has not
   deleted. A deleted material a picked body still uses lists in "In this
-  project" as "PLA (deleted)". Both sort by name. The search field
-  filters both by name.
+  project" as "PLA (deleted)". Both sort by name, with the materials added
+  in the open dialog first, the newest on top. The search field filters
+  both by name, and Enter in it chooses the first one found. The list opens
+  scrolled to the material the bodies have.
 - Every row shows a swatch, the name, and the density with its unit, or
   "No density" for a material without one. The unit follows the same
   rule as the Density field below.
-- `Edit PLA` opens the chosen material's fields under the list:
+- `Edit PLA` opens the chosen material's fields under the list, which
+  shortens for them, and reads `Hide fields` while they show:
 
 ```
- Name        [ PLA                ]
- Density     [ 1.24        ] [ g/cm³ ▾ ]
- Color       [ ■ #E6E2D8          ]
- Metalness   [ 0           ]  0 to 1
- Roughness   [ 0.45        ]  0 to 1
+ Name                 [ PLA       ]
+ Density              [ 1.24 g/cm³ ]
+              [ g/cm³ | kg/m³ | lb/in³ ]
+ For a solid part. Printed parts with infill weigh less.
+ Color            [ #E6E2D8 ] [ ■ ]
+ Metalness            [ 0  0 to 1 ]
+ Roughness          [ 0.45 0 to 1 ]
 ```
 
-  - Density is a number with a unit picker (plan decision 35): g/cm³,
-    kg/m³ and lb/in³. It opens on g/cm³ in a document in mm or cm, kg/m³
-    in m and lb/in³ in in (open question 4). Switching the unit converts
-    the shown number, the stored value stays. 1 g/cm³ is 1,000 kg/m³,
+  - A material that something besides the picked bodies has says so above
+    the fields, since an edit changes it everywhere: "Also used by Lid and
+    Leg. Duplicate it to change only the picked bodies.", with a
+    `Duplicate` button that does what the row menu does. It names the
+    other bodies of this part and then the other documents, past three the
+    first two "and 4 others". With no body picked it only says who uses
+    it.
+  - A value a field does not take outlines the field, says why above the
+    footer, like a step's numbers (`steps.md`, "The status block"), and
+    greys Accept. The material keeps the last value the field took.
+  - Density is a number with its three units as segments (plan decision
+    35): g/cm³, kg/m³ and lb/in³. It opens on g/cm³ in a document in mm
+    or cm, kg/m³ in m and lb/in³ in in (open question 4). Switching the
+    unit converts the shown number, the stored value stays. 1 g/cm³ is 1,000 kg/m³,
     and 1 lb/in³ is 0.45359237 / 0.0254³ = 27,679.904710... kg/m³, the
     factor conversions use exactly. An empty field means no density. A
     density must be above 0 and at most 50,000 kg/m³, else the field says
-    so in the picker's unit ("A density is above 0 and at most 50 g/cm³.",
-    "… at most 50,000 kg/m³.", "… at most 1.806 lb/in³.") and Accept is
-    greyed.
-  - Color takes a color picker and a hex code, in sRGB as every color
-    picker shows it, and stores it linear (section 2). Within a drag of the
-    picker the view previews, and only the color on release is kept.
+    so in the unit shown ("A density is above 0 and at most 50 g/cm³.",
+    "… at most 50,000 kg/m³.", "… at most 1.806 lb/in³."). A text that is
+    no number asks for one: "Density: Enter a number like 1.24."
+  - Color takes a hex code, and the square beside it opens a color picker
+    of saturation and value over a strip of hues, in sRGB as every color
+    picker shows it. It is stored linear (section 2). The view previews
+    each color a drag passes, and Accept writes the last one alone.
   - Metalness and Roughness are plain numbers from 0 to 1, labeled with
     their range, since they have no unit.
   - Editing a built in material that is not in the project yet copies it
@@ -133,15 +185,18 @@ Esc drop what it changed. The shell places it like every workspace dialog.
     so the built in list never changes.
 - `New material` adds "Material 1" (then 2 and on) with no density and
   the default look of section 2 (light gray, not metal, roughness 0.3),
-  and opens its fields.
-- The row menu of a project material offers `Duplicate` and `Delete`. A
-  duplicate is named "PLA copy". Delete of a material that Parts name in
+  chooses it for the bodies and opens its fields.
+- The row menu of a project material offers `Edit`, `Duplicate` and
+  `Delete`, that of a built in one `Edit` and `Duplicate`. A duplicate is
+  named "PLA copy", chosen for the bodies and opened. `Delete` of a material
+  no body uses waits for Accept like every change, and choosing the material
+  again in the same dialog keeps it. Delete of a material that Parts name in
   their assignments asks, naming the documents: "Delete PLA? Bodies in
-  Bracket and Lid use it and will have no material." Its Delete sets
-  every stored assignment naming it to no material, also those of bodies
-  not in the model now, in the same change.
-- A name already taken by a material that is not deleted is refused: "A
-  material named PLA exists." Where two materials still end with one name
+  Bracket and Lid use it and will have no material." After its Delete,
+  Accept sets every stored assignment naming it to no material, also those
+  of bodies not in the model now, in the same change.
+- A name already taken by a material that is not deleted, or by one the
+  "Built in" list shows, is refused: "A material named PLA exists." Where two materials still end with one name
   (after a merge, or an Undo of a Delete after another material took the
   name), the one added with the higher log key shows "PLA (2)". Only the
   shown name changes.
@@ -152,25 +207,34 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 ### What Accept writes, and how it undoes
 
 - Assigning is a change of the Part. Editing a definition is a change of
-  the library. Both undo from the tab where they were made (open question
-  1): Accept writes one entry, scoped to the Part's data, holding the
-  assignments, the edits and the deletes, and the tab's Undo reads "Undo
-  setting the material of Bracket" or "Undo editing PLA".
+  the library. Both undo from the tab where they were made: Accept writes
+  one entry, scoped to the Part's data, holding the assignments, the edits
+  and the deletes, and the tab's Undo reads "Undo setting the material of
+  Bracket" or "Undo editing PLA".
 - Adding a material to the library is written as its own entry before
   it, scoped to the library's data, which no tab undoes. A built in
   material, copied on first use or brought back after a Delete, is added
   with its built in values only. Whatever the user changed on it in the
   same Accept is an `Edit` in the Part's entry, so two peers adding the
-  same built in agree, and their edits merge field by field (open question
-  14). A material with a fresh id (`New material`, `Duplicate`) is added
-  with the values it was accepted with, since no other peer can add it.
+  same built in agree, and their edits merge field by field. A material
+  with a fresh id (`New material`, `Duplicate`) is added with the values it
+  was accepted with, since no other peer can add it.
   So an Undo anywhere never removes a definition a body might use (plan
   Concept, "Materials, mass and saved views"). After Ctrl+Z of an
   assignment the copied PLA stays in "In this project".
+- An Accept that only adds a material, with no body assigned and nothing
+  edited, writes no entry of the Part. A Ctrl+Z right after it takes back
+  the change before it, which the history group names, and the new
+  material stays. A material leaves the lists by Delete, whose Undo brings
+  it back.
 - A Delete that clears assignments in other Parts writes them in the same
   entry, so one Undo brings back the material and every assignment, like
   "Move to own document" changes several data in one step
-  (`document-kinds.md`).
+  (`document-kinds.md`). Until that Undo the clearing counts as the last
+  change of every body it cleared: a body set to Steel and then to PLA has
+  no material after PLA was deleted from another Part's tab, also once an
+  Undo in its own tab took back the PLA, and shows Steel when the other tab
+  undoes the Delete.
 - Undoing an edit in one Part's tab changes every body of the project that
   uses the material, as the edit did.
 
@@ -198,32 +262,44 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 
 - Each body draws in its base color, shaded with its metalness and
   roughness as well as the rasterizer can. A body without a material keeps
-  today's blue gray.
-- Hover, selection and preview tints draw over it as today. Section caps
-  stay white with ink hatching (open question 6).
+  today's blue gray. A near black material draws a little lighter than it
+  is, so the faces, the ink edges and the tints of such a body stay
+  readable.
+- The ray traced view draws the same materials. There the preview finish of
+  the View menu is the look of the bodies without one.
+- Hover, selection and preview tints draw over it as today. On a body whose
+  color nearly is the orange of a selected face or the blue of a hovered
+  one, the face turns a pale orange or a pale blue in its place, which also
+  stands out from the body's darker sides. Section caps stay white with ink
+  hatching (open question 6).
 - An Assembly draws every instance's bodies in their source Part's
-  materials.
+  materials. A part edited in place keeps its own, and the parts dimmed
+  around it draw in a faded blue gray (`edit-in-place.md`).
 - Thumbnails show the bodies in their base colors and refresh like after
   any change (`projects.md`, Thumbnails). A library edit or delete also
   marks stale the thumbnail of every document whose bodies use the
   material, the Parts naming it and every Assembly placing them
   (`ProjectView::users`), open or not, and those redraw like a missing
-  thumbnail does.
+  thumbnail does. The document on screen follows when its tab is left, like
+  after any change.
 - The web draws the same materials with the same rasterizer and exports
   the same files. Nothing of this needs ray tracing.
 
 ### Exports
 
 - 3MF: one `basematerials` group in the core namespace holds one `base`
-  per material used, named after it, with `displaycolor` the base color
-  turned to 8 bit sRGB (`#RRGGBB`, rounded). Each object of a body with a
-  material carries `pid` and `pindex` of its base. A body without a
+  per material used (two of the same name and color share one), under the
+  name the user gave it, without the "(2)" or "(deleted)" a list adds.
+  Its `displaycolor` is the base color turned to 8 bit sRGB (`#RRGGBB`,
+  rounded). Each object of a body with a material carries `pid` and `pindex` of its base. A body without a
   material has neither. Metalness, roughness and density are not written
   (open question 10).
 - STEP: each body's solid carries its base color as a surface color
   through XCAF. OCCT writes `colour_rgb` sRGB encoded from a linear color
   (`STEPConstruct_Styles.cxx` uses `Quantity_TOC_sRGB`). Material name and
   density are not written in this version (open question 9).
+- A file holds the materials last accepted. What an open Material dialog
+  previews is not in it, like the inputs of an open step.
 - STL carries no color or material.
 - An Assembly's exports carry each instance's colors as the view shows
   them.
@@ -340,10 +416,39 @@ pub enum MaterialChange {
 - An `Edit` or `Delete` of a missing id does nothing. An `Edit` of a
   deleted material changes its values and leaves it deleted.
 - `Add` of an id the library holds never changes its values. On a deleted
-  material it clears `deleted` (open question 15). So `Delete` against an
+  material it clears `deleted`, so using a deleted material again brings
+  back the material the project had, with its edits. So `Delete` against an
   `Add` of the same id ends by key order: the `Add` with the higher key
   brings the material back with its values, the `Delete` with the higher
   key leaves it deleted, still resolving for every body that names it.
+- The module's field writes (`saved-format.md` section 14.15) name a field
+  `["<material id>", "<field>"]` with the field names of the stored
+  material (`name`, `density`, `base_color`, `base_metalness`,
+  `specular_roughness`) and its stored JSON as the value. Only an `Edit`
+  writes a field. An `Add` writes none, so two peers adding one built in,
+  also with the values of two app versions, open no review item. A
+  `Delete` against an `Edit` or an `Add` is a repair of plan step 22, not a
+  field item.
+- Writing checks the ranges of the table above and refuses with a
+  sentence: an empty name ("A material needs a name."), a name a listed
+  material has ("A material named PLA exists."), a density outside its
+  range ("A density is above 0 and at most 50,000 kg/m³."), and a color,
+  metalness or roughness outside 0 to 1. A name is stored without its
+  outer spaces and compared that way. A new material never takes an id
+  of the built in list, and an `Edit` or `Delete` names a material the
+  library holds. An edit of a built in material the library lacks is
+  checked before it is copied in, so a refused edit writes nothing
+  (`check_edit`).
+- The undo names of an Accept are "setting the material of Bracket and
+  Lid", from four bodies on "setting the material of 4 bodies", else
+  "editing PLA", and "deleting PLA" when it deleted a material.
+- The reading API (`crates/materials`): `library_id` derives the id from
+  the project, `library` finds the library in a view (none before the
+  first use), `Library::get` finds a material by id, deleted ones too,
+  `Library::listed` those the lists show, `Library::shown_name` the name
+  with " (2)" or " (deleted)", and `built_in` and `built_in_named` the
+  app's list. A material the library lacks is missing, never the built in
+  one of that id.
 
 ### The assignment in the Part
 
@@ -379,11 +484,19 @@ pub struct SetBodyMaterial {
   a body never holds two entries that a later reorder could swap.
 - An assignment is never removed by a change of geometry. One whose body
   is gone stays stored and applies again when the body comes back.
-- The assignment changes no geometry. Once plan step 39 lets a build
-  depend only on the parts of the data it read (today the cache compares
-  the whole `PersistentData`, `crates/project/src/tracked.rs:151-160`), no
-  build reads it (plan decision 30): assigning, editing and deleting
-  materials walk and mesh nothing, and still refresh what draws them.
+- The assignment changes no geometry, and no build reads it (plan
+  decision 30). A build reads the Part through
+  `TrackedDataView::persistent_part(WALKED)`, which compares the steps,
+  parameters and units only (`DataSection::part_eq`), and a build that asks
+  which parts a document reaches records only the references of the data
+  it visits. So assigning, renaming a body and editing or deleting a
+  material walk and mesh nothing, natively and in the worker
+  (`crates/model-cache/tests/unbuilt_changes.rs`). What draws them refreshes
+  from the view (step 40).
+- `PersistentData::body_material` resolves a body by section 3 to its own
+  entry, the material it inherits and from which body, or none, and
+  `modeling_module::fields::plan_clear_material` writes the clearing a
+  Delete makes in every Part.
 
 ### Saved format and compatibility
 
@@ -430,7 +543,12 @@ Part's assignments and the library:
    from resolves by these same rules now, so setting Steel on the
    original body later turns every piece cut from it and every copy of it
    to Steel, also a piece of a piece, unless a body has its own entry
-   (open question 2).
+   (open question 2). A piece of a split came from the oldest body it
+   shares a face with, else from the oldest body with a face the step
+   divided onto it: one piece keeps the name of a divided face, the others
+   get names of the step that point back to it. A copy came from the body
+   holding the face its first copied face was made from
+   (`BuiltModel::came_from`).
 3. Else no material.
 
 An assignment naming a material missing from the library resolves as no
@@ -442,7 +560,7 @@ material still resolves.
 | A cut splits a body | The piece with the oldest faces keeps the body's id, name and assignment, as built and as `combine.md` says (open question 3). The other pieces get new ids and new `Part N` names and take the same material by rule 2. |
 | Two bodies with different materials join (an Extrude Join, Combine Join, a Pattern fusing copies) | The joined body keeps the id of the body with the oldest faces, the Target in a Combine, and takes its material. The other assignment stays stored and applies again if the join is undone, rolled back or suppressed. Measure weighs the whole joined body with the kept material's density. |
 | A body is deleted (its step deleted or suppressed, rolled back) and restored by Undo, Unsuppress or the rollback bar | The assignment stays stored, the body comes back with its material. |
-| Steps are reordered | The material follows the body through the resolver, as names do (`crates/modeling-module/tests/reordered_bodies.rs`). |
+| Steps are reordered | The material follows the body through the resolver, as names do (`crates/modeling-module/tests/reordered_bodies.rs`). Not the pieces of a split: when another cut dividing the same body comes above the cut that made a piece, the piece can get another id. That happens when a cut moves there, when a new one is inserted there with the rollback bar, and when the cuts of two users merge. The piece's own entry then no longer finds it and it shows the material of the body it came from, and a name set on it is lost the same way. The entry stays stored and applies again once the cut above is gone. |
 | A body Pattern or Mirror with New body | Every copy takes its source body's material, until it gets its own. Copies fused into the source join it. |
 | A feature Pattern adds to a body | The added material is part of that body. |
 | An inline part in an Assembly | Its assignments are in its own data, edited in its own tab ("Part 1 (in Table)"). The library is the project's, the same for every document. |
@@ -469,14 +587,15 @@ the review come from plan step 21 and 22):
 | A and B set different materials on one body | The change with the higher log key wins | Yes |
 | A deletes PLA (setting body X to no material), B sets X to Steel | The change of X with the higher key wins, so X can end with no material although B chose Steel | Yes |
 | A renames PLA, B renames it otherwise | The rename with the higher key wins | Yes |
-| A edits PLA, B deletes it | Both land: PLA stays deleted, with A's values | Yes, as the plan's edit against delete row |
-| A deletes PLA, B uses built in PLA again (an `Add`) | By key order (section 2): the higher `Add` brings it back with its stored values, the higher `Delete` leaves it deleted and still resolving | Yes |
+| A edits PLA, B deletes it | Both land: PLA stays deleted, with A's values | Yes, from plan step 22, as the plan's edit against delete row |
+| A deletes PLA, B uses built in PLA again (an `Add`) | By key order (section 2): the higher `Add` brings it back with its stored values, the higher `Delete` leaves it deleted and still resolving | Yes, from plan step 22 |
 | A assigns PLA to a body B's edit removed | The assignment stays stored and has no effect | No |
+| A and B each cut the same body, and A sets a material on a piece its cut made | When B's cut comes first in the steps, the piece can get another id and show the material of the body it came from, see "Steps are reordered" above. Both sides show the same | No |
 
 ## 4. The built in list
 
-- About 20 materials ship with the app, each with a fixed UUID that never
-  changes and is never reused. Using one copies it into the project under
+- 22 materials ship with the app (`crates/materials/src/built_in.rs`),
+  each with a fixed UUID that never changes and is never reused. Using one copies it into the project under
   that id, so a project never depends on the app's list (plan decision 29).
 - A later app version may change a built in entry's values or name, or
   drop it. Projects keep their copies unchanged, and the picker shows the
@@ -489,8 +608,8 @@ the review come from plan step 21 and 22):
 - Glass, Acrylic and Polycarbonate ship opaque, since the first look has
   no transmission. Their density counts for mass now. Projects that copy
   them keep the opaque look when transmission arrives, until an update
-  from the built in list (open question 17). The dialog's tip on them says
-  "Draws opaque for now".
+  from the built in list. The tip of their rows says
+  "Transparent in reality, draws opaque for now".
 - Densities are handbook and datasheet values for a solid part at room
   temperature. A 3D printed part with infill weighs less, and the dialog
   says so under the density: "For a solid part. Printed parts with infill
@@ -511,7 +630,7 @@ the review come from plan step 21 and 22):
 | Nylon (PA12) | 1,010 | #5C5C5C (0.107, 0.107, 0.107) | 0 | 0.8 |
 | Resin (standard) | 1,150 | #8C8C8C (0.262, 0.262, 0.262) | 0 | 0.35 |
 | Polycarbonate | 1,200 | #D2DADF (0.644, 0.701, 0.738) | 0 | 0.15 |
-| Acrylic (PMMA) | 1,180 | #DEE7EB (0.730, 0.799, 0.831) | 0 | 0.05 |
+| Acrylic (PMMA) | 1,190 | #DEE7EB (0.730, 0.799, 0.831) | 0 | 0.05 |
 | Acetal (POM) | 1,410 | #EDECE6 (0.847, 0.839, 0.791) | 0 | 0.4 |
 | Plastic (generic) | 1,200 | #B4B4B4 (0.456, 0.456, 0.456) | 0 | 0.5 |
 | Aluminium 6061 | 2,700 | #F5F6F6 (0.916, 0.923, 0.924) | 1 | 0.35 |
@@ -533,28 +652,28 @@ Where each density comes from, and how sure it is:
 | PLA | Prusament PLA datasheet, 1.24 g/cm³ by ISO 1183 | High |
 | PETG | Prusament PETG datasheet, 1.27 g/cm³ by ISO 1183 | High |
 | ABS | Polymaker's data overview, PolyLite ABS 1.04 g/cm³. Brands list 1.03 to 1.07 | Medium |
-| ASA | Prusament ASA is 1.07 g/cm³ by memory, a comparison of the Prusament materials says ASA is about 15% less dense than PETG (about 1.08). Polymaker lists its ASA at 1.13 | Medium |
+| ASA | Prusament ASA datasheet (version 1.1, 20 May 2024), 1.07 g/cm³ by ISO 1183. Polymaker lists its ASA at 1.13 | High |
 | TPU 95A | Polymaker PolyFlex TPU95, 1.22 g/cm³. Brands range from 1.16 to 1.23 | Medium |
 | Nylon (PA12) | Datasheets of MJF PA12 parts (Materialise, Protolabs, Weerg), 1.01 g/cm³ by ASTM D792. Nylon filaments are 1.0 to 1.14 | Medium |
 | Resin (standard) | Formlabs density note: Grey V4 post cured 1.14 g/cm³, Alpha Grey 1.22. A typical value | Low |
 | Polycarbonate | Polymaker PolyLite PC 1.19 g/cm³, Physically Based 1,200 kg/m³ | High |
-| Acrylic (PMMA) | Physically Based 1,180 kg/m³, handbooks 1.18 to 1.19 by memory | Medium |
+| Acrylic (PMMA) | Plexiglas GS and XT technical information (Evonik, now Röhm), 1.19 g/cm³ by ISO 1183, Perspex and Plexicast sheets the same. Physically Based lists 1,180 | High |
 | Acetal (POM) | Delrin homopolymer datasheets, 0.051 lb/in³ = 1.41 g/cm³ | High |
 | Plastic (generic) | No source: a round value near PLA, PETG and PC, for an estimate | Low |
-| Aluminium 6061 | 2.70 g/cm³ in supplier tables and Physically Based, ASM by memory | High |
+| Aluminium 6061 | ASM data sheet for 6061-T6, 2.7 g/cm³, supplier tables and Physically Based the same | High |
 | Steel | 7.85 g/cm³ for low carbon steel in most tables, AISI 1018 is listed at 7.85 to 7.87 | High |
 | Stainless steel 304 | 7.93 g/cm³ in most tables (Klöckner Metals and others), some list 8.00 | Medium |
 | Brass | Free cutting brass C36000, 8.49 to 8.50 g/cm³ in two tables, Physically Based lists brass at 8,600 | Medium |
 | Copper | Pure copper 8.94 to 8.96, C11000 listed at 8.89, Physically Based 8,940 | Medium |
 | Titanium (Ti-6Al-4V) | 4.43 g/cm³ in a supplier chart, 4.42 in a paper. Pure titanium is about 4.5 | High |
-| Oak | Specific gravity of northern red oak 0.63 in a third party table that names neither its source nor its moisture, which matches the USDA Wood Handbook's value at 12% moisture by memory (the handbook's site refused the download). Times 1.12 for the water: about 700. Oaks range from 600 to 900 | Low |
-| Pine | No single source: eastern white pine about 390 (0.35 in the same table), Scots pine about 500 to 550 by memory. Species differ most here | Low |
-| Birch plywood | Manufacturer figures of 680 to 700 by memory, not checked | Low |
-| Glass | Soda lime glass, Physically Based 2,500 kg/m³, handbooks 2.44 to 2.53 by memory | High |
+| Oak | The Wood Database, northern red oak 700 kg/m³ dried, at 12% moisture and within about 10%. Its article on red oak in general says 730. Oaks range from 600 to 900 | Medium |
+| Pine | No single source: an average between eastern white pine, about 400, and Scots pine, 550 kg/m³ dried in The Wood Database. Species differ most here | Low |
+| Birch plywood | Metsä Wood birch plywood datasheet, 680 kg/m³ on average at 65% relative humidity. Estply lists 640 to 700, Hanson about 700 | High |
+| Glass | Soda lime glass, Physically Based 2,500 kg/m³ | High |
 | Rubber | EPDM compound datasheets (Freudenberg FST), 1.13 to 1.18 g/cm³. Raw EPDM is 0.86, filled grades reach 1.35 | Medium |
 
-Before the list ships, each "by memory" and "not checked" entry is checked
-against a datasheet or the handbook (plan open question 5).
+The entries were checked against datasheets on the web on 2026-12-22 (plan
+open question 5).
 
 ## 5. For the renderer
 
@@ -614,26 +733,77 @@ this, and only this:
 When this is accepted and built:
 
 - `design-panel.md`: the Parts panel menu gains `Material…`, the row glyph
-  fills with the material, "part appearance and materials" leaves Out of
-  scope, and a split keeps the name on the piece with the oldest faces
-  (open question 3).
+  fills with the material, and "part appearance and materials" leaves Out
+  of scope (step 41). A split keeps the name on the piece with the oldest
+  faces (open question 3) since step 39.
 - `section-measure.md`: Mass, its sentences, and "Density, mass, materials
   and a mass unit" leaves Left out.
 - `export.md`: colors in 3MF and STEP.
 - `combine.md`: the Target keeping "its color" becomes true as the
   Target's material.
-- `saved-format.md`: the Materials module, the assignment field and the
-  modeling module's version, data without a document in the guards, and
-  what section 11 promises about materials.
-- The module doc of `crates/modeling-module/src/body.rs:1` says a split's
+- `saved-format.md`: the Materials module (section 15, step 38), the
+  assignment field and the modeling module's version (section 16, step
+  39), data without a document in the guards, and what section 11 promises
+  about materials.
+- The module doc of `crates/modeling-module/src/body.rs:1` said a split's
   largest piece keeps the identity, while the code keeps the piece with
-  the oldest names (`body.rs:230-238`). It changes with `design-panel.md`.
+  the oldest names. It says so since step 39.
 - `attachments-and-step-import.md`: colors stay out of import for now.
 - `docs/debug-driver.md`: the messages of the acceptance items.
 
 ## 7. Acceptance
 
-New debug messages: `msg material` opens the Material dialog on the
+Built with the library (step 38), before the dialog: `msg
+material:add:<material>`, `msg material:edit:<material>:<field>:<value>`
+and `msg material:delete:<material>` write the library, and `dump` lists
+it (`docs/debug-driver.md`, Materials). The dialog's messages below take
+other names, since `msg material:<name>` would read `add`, `edit` and
+`delete` as names. Items 17, 18, 21 and the Materials half of 22 are
+checked by tests of step 38 (`crates/materials/tests/projects.rs`,
+`crates/cadara/tests/every_change.rs`, the `materials` baseline of the
+replay check).
+
+Built with the assignment (step 39), before the dialog: `msg
+material:assign:<n>:<material>` gives body `n` of the Part on screen a
+material or `none`, `msg material:delete` clears it from every Part, and
+`dump` lists per body its resolved material and where it came from
+(`docs/debug-driver.md`, Materials). Tests of step 39 check item 5 without
+the thumbnail and the mass (`crates/model-cache/tests/unbuilt_changes.rs`
+counts builds of a part and the assembly placing it), item 7
+(`reordered_bodies.rs`), items 8 to 12 without Measure and drawing
+(`crates/modeling-module/tests/body_materials.rs`, `body_pattern.rs`),
+item 15 without the confirm (`crates/modules/tests/assigned_materials.rs`)
+and item 22 (the same file, a build one modeling version before). The
+`body-materials` baseline holds a bar cut in four with an own, an
+inherited, a cleared and a custom material, and the replay check and
+`assigned_materials.rs` read it back.
+
+Built with the colors (step 40), through the same messages: tests check
+item 5 for the view (`crates/modeling-workspace/tests/slow_build.rs`), item
+6 (`crates/cadara/tests/thumbnail_colors.rs`), the body each color lands on
+in a part, in an assembly placing it, in one placed in another and for one
+placed body (`crates/model-cache/tests/resolved_materials.rs`), and that a
+body without a material draws as before
+(`crates/modeling-workspace/tests/ray_tracing.rs`).
+
+Built with the dialog and Measure (step 41): tests check items 1 to 4, 9
+and 14 to 16 and that the view previews what Accept writes
+(`crates/cadara/tests/material_dialog.rs`), what the two entries of an
+Accept hold and item 17 for the dialog (`crates/modules/tests/material_draft.rs`),
+the mass of a mirrored, a placed and an open body and of two densities
+(`crates/model-io/tests/measure.rs`), and that a preview draws on the model
+it was made for alone (`crates/modeling-workspace/tests/slow_build.rs`).
+STEP import leaves open shells out, so no imported body shows the sentence
+of an open shell yet.
+
+Built with the export colors (step 42): tests read the written files back,
+the colors of STEP solids through XCAF natively and on the web
+(`crates/occara/tests/step.rs`), the 3MF group and its references
+(`crates/model-io/tests/mesh_export.rs`), a Part's bodies
+(`crates/cadara/tests/material_dialog.rs`) and an Assembly with a placed
+assembly (`crates/cadara/tests/export.rs`).
+
+Messages of the dialog: `msg material` opens the Material dialog on the
 selection, `msg material:<name>` chooses a material in it (a built in or a
 project material by name, `none` for No material), `msg materialedit`
 opens the chosen material's fields, `msg materialname:<name>` types its
@@ -641,8 +811,11 @@ name (`_` types a space), `msg materialcolor:<#RRGGBB>` sets its color,
 `msg value:density=<number>`, `msg value:metalness=<number>` and
 `msg value:roughness=<number>` type the numbers,
 `msg densityunit:<g/cm3|kg/m3|lb/in3>` picks the unit,
-`msg materialnew` adds a new material, `msg materialduplicate:<name>` and
-`msg materialdelete:<name>` act on a project material, and
+`msg materialsearch:<text>` types in the search field, `msg
+materialmenu:<name>` opens a row's menu, `msg materialpicker` opens the
+color picker, `msg materialnew` adds a new material, `msg
+materialduplicate:<name>` and `msg materialdelete:<name>` act on a material,
+and
 `msg confirmdelete` confirms the Delete. `dump` lists the library (id,
 name, density, look, deleted) and per body its resolved material and where
 it came from (own, own none, inherited from which body, none).
@@ -716,123 +889,119 @@ it came from (own, own none, inherited from which body, none).
 
 ## 8. Open questions for the owner
 
-1. How does an edit of a material definition undo? Pick: A. One reason:
-   Ctrl+Z in the tab undoes everything the user did there, with no second
-   history to learn, while adds stay out of every undo so no definition in
-   use disappears.
-   - A. From the tab it was made in, adds never undone (as above).
-   - B. A history of the library alone, with Undo and Redo in the Material
-     dialog, as the plan's open question 4 reads.
-   - C. Not undoable: edit it back.
-2. What material does a body get that a split or a body copy made? Pick:
-   A. One reason: cutting a PLA bracket in two must not leave half of it
-   without a material, and Fusion keeps the material on split bodies (by
-   memory).
-   - A. The material of the body it came from, unless it has its own,
-     live and recursive (section 3): a later change of the body it came
-     from carries over. A copy taken at the split is not buildable, since
-     a build cannot write an assignment.
-   - B. None, like names: the user sets it again.
-3. Which piece keeps the id, name and material when a body splits? Pick:
-   A, as built and as `combine.md` says, and `design-panel.md` changes.
-   One reason: the oldest faces are stable under size edits, the largest
-   piece can flip when a dimension changes. With 2A the material is the
-   same on every piece anyway. (The plan's open question 12.)
-   - A. The piece with the oldest faces.
-   - B. The largest piece, as `design-panel.md` says.
-4. Which density unit does the picker open on? Pick: A. One reason:
-   filament and plastic datasheets use g/cm³, SI users of meters expect
-   kg/m³.
-   - A. By the document's length unit: g/cm³ for mm and cm, kg/m³ for m,
-     lb/in³ for in.
-   - B. Always g/cm³.
-   - C. The last unit the user picked, kept in the app settings.
-5. Which unit does mass show in? Pick: A. One reason: it is what plan
-   step 41 checks ("1 g in every length unit") and what 3D printing users
-   read on a spool.
-   - A. g, from 1,000 g on kg, in every document.
-   - B. g and kg in a metric document, lb in an inch document. Its
-     reason, from the review: a user in an inch document coming from
-     Fusion or SolidWorks expects pounds, and grams only there read as a
-     bug.
-   - C. A mass unit beside length and angle in the document's units.
-6. Do section caps take the body's color? Pick: A. One reason: the white
-   hatched cap reads as a cut, like a drawing, and keeps telling touching
-   bodies apart.
-   - A. White with ink hatching, as today.
-   - B. The body's base color under the hatching.
-7. What does Delete do to a material in use? Pick: A. One reason: it is
-   what Delete of a used document does (asks, names the users).
-   - A. Confirm naming the documents that use it, set every assignment
-     naming it to no material in the same change.
-   - B. Greyed while any body uses it.
-   - C. Hide it from the lists only, bodies keep it.
-8. Can an Assembly set a material? Pick: A. One reason: per instance
-   overrides are a later additive field, and editing the source from an
-   instance changes every placement unexpectedly.
-   - A. Not in this version: the row tip names the material and the part
-     to set it in.
-   - B. `Material…` on an instance edits its source part.
-9. Does STEP export write material name and density? Pick: A. One reason:
-   OCCT's writer can (`SetMaterialMode`, density in g/cm³ through
-   `XCAFDoc_MaterialTool`), but whether Fusion, Onshape and SolidWorks
-   read it back is unchecked.
-   - A. Colors only now, name and density after a round trip check.
-   - B. All three now.
-10. Does 3MF export write metalness and roughness? Pick: A. One reason:
-    slicers read `displaycolor` (by memory, unchecked), the Materials
-    extension's `pbmetallicdisplayproperties` is for viewers.
-    - A. Colors only.
-    - B. Colors and the metallic display properties.
-11. Does a Part get a default material for bodies without their own? Pick:
-    A. One reason: the plan settles per body, and a default is additive.
-    - A. Later.
-    - B. Now, in the document menu.
-12. A concern with settled decision 31 (one material holds look and
-    density), not a change: a user who prints the same part in red and in
-    blue PLA needs two materials, "PLA red" and "PLA blue", each a copy
-    with its own density, and an edit of one density misses the other.
-    Fusion, SolidWorks and FreeCAD keep an appearance apart from the
-    physical material (by memory). Pick: A.
-    - A. Keep decision 31, and add a per body color override as the first
-      additive field after this.
-    - B. Split appearance from material now.
-13. Which color space is stored? Pick: A. One reason: glTF, 3MF, sRGB
-    screens and the existing rasterizer all use Rec.709 primaries, so
-    nothing converts except an OpenPBR consumer that declares it.
-    - A. Linear Rec.709.
-    - B. ACEScg, OpenPBR's assumption when nothing is declared.
-14. What does a built in add carry when the user edits it in the same
-    Accept? Pick: A. One reason: two peers adding one built in id then
-    write the same `Add`, and their edits merge field by field instead of
-    one side's values vanishing with the lower key's `Add`.
-    - A. The built in values only, the user's changes as `Edit`s in the
-      Part's entry.
-    - B. The values as accepted, one change.
-15. What does using a deleted built in material again do? Pick: A. One
-    reason: the user gets back the PLA the project had, with its edits,
-    and the id stays one material.
-    - A. `Add` of a deleted id clears `deleted` and keeps the stored
-      values.
-    - B. It clears `deleted` and takes the built in values again.
-    - C. A deleted built in never comes back, the user makes a new
-      material.
-16. Does a pinned part (plan step 36) keep the library as it was? Pick: A.
-    One reason: decision 28 pins a frozen history, and the library lies in
-    that same log, so a pinned bolt keeps its look and its mass.
-    - A. The pin freezes the library with the part's own data.
-    - B. The library stays live: editing PLA changes pinned parts too.
-17. Do Glass, Acrylic and Polycarbonate ship before transmission exists?
-    Pick: A. One reason: their density already gives a right mass, and
-    3D printing and laser cutting users reach for acrylic and PC first.
-    - A. Ship them opaque, say so in their tip, and offer an update from
-      the built in list when transmission arrives.
-    - B. Leave them out until transmission.
-    - C. Ship them, and give the transparent versions new ids later.
-18. How does a user take a material off a body that inherits one? Pick:
-    A. One reason: `No material` must do what it says on every body, and
-    an `Option<Uuid>` per entry is the smallest additive form.
-    - A. Store "no material" on purpose as an entry of `None`, which stops
-      inheriting.
-    - B. Grey `No material` on bodies that inherit, set it on the body
-      they came from instead.
+Every question was decided as its pick says (the lead, with the owner's
+delegation, 2026-12-20). Questions 1, 7, 13, 14, 15 and 17 are built with
+the library in step 38 and live in the text above: edits undo from the tab
+they were made in and adds are never undone (1), Delete asks and clears the
+assignments naming the material (7), colors are stored in linear Rec.709
+(13), a built in add carries the built in values only (14), an `Add` of a
+deleted id clears `deleted` and keeps the values (15), and Glass, Acrylic
+and Polycarbonate ship opaque with a tip (17). The others stay below with
+the step that builds them, numbered as the text refers to them.
+
+- Open question 2. What material does a body get that a split or a body copy
+  made? Pick: A. One reason: cutting a PLA bracket in two must not leave
+  half of it without a material, and Fusion keeps the material on split
+  bodies (by memory).
+  - A. The material of the body it came from, unless it has its own,
+    live and recursive (section 3): a later change of the body it came
+    from carries over. A copy taken at the split is not buildable, since
+    a build cannot write an assignment.
+  - B. None, like names: the user sets it again.
+  Decided as picked, built in step 39.
+
+- Open question 3. Which piece keeps the id, name and material when a body
+  splits? Pick: A, as built and as `combine.md` says, and `design-panel.md`
+  changes. One reason: the oldest faces are stable under size edits, the
+  largest piece can flip when a dimension changes. With 2A the material is
+  the same on every piece anyway. (The plan's open question 12.)
+  - A. The piece with the oldest faces.
+  - B. The largest piece, as `design-panel.md` says.
+  Decided as picked, built in step 39.
+
+- Open question 4. Which density unit does the picker open on? Pick: A. One
+  reason: filament and plastic datasheets use g/cm³, SI users of meters
+  expect kg/m³.
+  - A. By the document's length unit: g/cm³ for mm and cm, kg/m³ for m,
+    lb/in³ for in.
+  - B. Always g/cm³.
+  - C. The last unit the user picked, kept in the app settings.
+  Decided as picked, built in step 41.
+
+- Open question 5. Which unit does mass show in? Pick: A. One reason: it is
+  what plan step 41 checks ("1 g in every length unit") and what 3D printing
+  users read on a spool.
+  - A. g, from 1,000 g on kg, in every document.
+  - B. g and kg in a metric document, lb in an inch document. Its
+    reason, from the review: a user in an inch document coming from
+    Fusion or SolidWorks expects pounds, and grams only there read as a
+    bug.
+  - C. A mass unit beside length and angle in the document's units.
+  Decided as picked, built in step 41.
+
+- Open question 6. Do section caps take the body's color? Pick: A. One
+  reason: the white hatched cap reads as a cut, like a drawing, and keeps
+  telling touching bodies apart.
+  - A. White with ink hatching, as today.
+  - B. The body's base color under the hatching.
+  Decided as picked, built in step 40.
+
+- Open question 8. Can an Assembly set a material? Pick: A. One reason: per
+  instance overrides are a later additive field, and editing the source from
+  an instance changes every placement unexpectedly.
+  - A. Not in this version: the row tip names the material and the part
+    to set it in.
+  - B. `Material…` on an instance edits its source part.
+  Decided as picked, built in step 41.
+
+- Open question 9. Does STEP export write material name and density? Pick:
+  A. One reason: OCCT's writer can (`SetMaterialMode`, density in g/cm³
+  through `XCAFDoc_MaterialTool`), but whether Fusion, Onshape and
+  SolidWorks read it back is unchecked.
+  - A. Colors only now, name and density after a round trip check.
+  - B. All three now.
+  Decided as picked, built in step 42.
+
+- Open question 10. Does 3MF export write metalness and roughness? Pick: A.
+  One reason: slicers read `displaycolor` (by memory, unchecked), the
+  Materials extension's `pbmetallicdisplayproperties` is for viewers.
+  - A. Colors only.
+  - B. Colors and the metallic display properties.
+  Decided as picked, built in step 42.
+
+- Open question 11. Does a Part get a default material for bodies without
+  their own? Pick: A. One reason: the plan settles per body, and a default
+  is additive.
+  - A. Later.
+  - B. Now, in the document menu.
+  Decided as picked: a default material is a later additive field, built in
+  no step of this plan.
+
+- Open question 12. A concern with settled decision 31 (one material holds
+  look and density), not a change: a user who prints the same part in red
+  and in blue PLA needs two materials, "PLA red" and "PLA blue", each a copy
+  with its own density, and an edit of one density misses the other. Fusion,
+  SolidWorks and FreeCAD keep an appearance apart from the physical material
+  (by memory). Pick: A.
+  - A. Keep decision 31, and add a per body color override as the first
+    additive field after this.
+  - B. Split appearance from material now.
+  Decided as picked: decision 31 stays, and a per body color override is the
+  first additive field after step 42.
+
+- Open question 16. Does a pinned part (plan step 36) keep the library as it
+  was? Pick: A. One reason: decision 28 pins a frozen history, and the
+  library lies in that same log, so a pinned bolt keeps its look and its
+  mass.
+  - A. The pin freezes the library with the part's own data.
+  - B. The library stays live: editing PLA changes pinned parts too.
+  Decided as picked, built in step 36.
+
+- Open question 18. How does a user take a material off a body that inherits
+  one? Pick: A. One reason: `No material` must do what it says on every
+  body, and an `Option<Uuid>` per entry is the smallest additive form.
+  - A. Store "no material" on purpose as an entry of `None`, which stops
+    inheriting.
+  - B. Grey `No material` on bodies that inherit, set it on the body
+    they came from instead.
+  Decided as picked, built in step 39.

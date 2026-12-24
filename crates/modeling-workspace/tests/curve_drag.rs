@@ -1,7 +1,7 @@
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{mixed_copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::DragSolve;
 use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;
@@ -495,18 +495,60 @@ fn projected_and_copied_curves_never_drag() {
     let pattern = Uuid::from_u128(50);
     patterned.apply_change(SketchChange::SetPattern {
         id: pattern,
-        pattern: SketchPattern {
-            sources: vec![source],
-            kind: PatternKind::Mirror {
+        pattern: SketchPattern::new(
+            vec![source],
+            PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::X_AXIS,
             },
-        },
+        ),
     });
     assert!(CurveDrag::new(
         &patterned,
-        copy_id(pattern, source, 1),
+        mixed_copy_id(pattern, source, 1),
         Point2D::new(1.0, -0.5)
     )
     .is_none());
     assert!(CurveDrag::new(&patterned, source, Point2D::new(1.0, 0.5)).is_some());
+}
+
+#[test]
+fn a_line_with_a_fix_never_drags_and_one_with_a_fixed_end_turns_about_it() {
+    let sketch = draw(&[(SketchTool::Line, &[(0.5, 0.5), (1.5, 0.7)])]);
+    let line = line_between(&sketch, (0.5, 0.5), (1.5, 0.7));
+    let Some(SketchEntity::Line { start, end }) = sketch.entity(line) else {
+        panic!("a drawn line");
+    };
+    let fixed = |geometry| {
+        let mut sketch = sketch.clone();
+        sketch.apply_change(SketchChange::AddConstraint {
+            id: Uuid::from_u128(60),
+            constraint: SketchConstraint::Fix { geometry },
+        });
+        sketch
+    };
+    let grab = Point2D::new(1.0, 0.6);
+    assert!(CurveDrag::new(&fixed(line), line, grab).is_none());
+
+    let sketch = fixed(start);
+    let (curve_drag, solved) = drag(&sketch, line, (1.0, 0.6), &[(1.0, 0.8), (1.0, 1.0)]);
+    let after = released(&curve_drag, &sketch, &solved);
+    assert_eq!(after.point_position(start), sketch.point_position(start));
+    assert!(
+        near(moved(&after, end), 1.5, 1.1),
+        "{:?}",
+        moved(&after, end)
+    );
+}
+
+#[test]
+fn a_circle_with_a_fix_never_drags() {
+    let mut sketch = draw(&[(SketchTool::Circle, &[(1.0, 1.0), (1.5, 1.0)])]);
+    let circle = entity_of(&sketch, |e| matches!(e, SketchEntity::Circle { .. }));
+    let grab = Point2D::new(1.0, 1.5);
+    assert!(CurveDrag::new(&sketch, circle, grab).is_some());
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: Uuid::from_u128(60),
+        constraint: SketchConstraint::Fix { geometry: circle },
+    });
+    assert!(CurveDrag::new(&sketch, circle, grab).is_none());
 }

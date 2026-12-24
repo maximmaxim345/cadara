@@ -120,6 +120,10 @@ impl AssemblyWorkspace {
 
     /// Takes a dragged handle's value into the draft, one draft undo step per drag.
     pub(crate) fn apply_pattern_drag(&mut self, cx: &mut Cx<'_>) {
+        // The arrows of the Explode dialog report their drags the same way.
+        if Self::draft_explosion(&cx.read()).is_some() {
+            return;
+        }
         let (dragged, dropped, live) = cx
             .viewport
             .state
@@ -201,6 +205,9 @@ impl AssemblyWorkspace {
 
     /// Drops a live handle drag and puts back the number it dragged. `false` when none is live.
     pub(crate) fn cancel_pattern_drag(&mut self, cx: &mut Cx<'_>) -> bool {
+        if Self::draft_explosion(&cx.read()).is_some() {
+            return false;
+        }
         let live = cx
             .viewport
             .state

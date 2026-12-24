@@ -194,7 +194,7 @@ impl Assy {
     }
 
     fn accept(&mut self) {
-        let writes = self.read(|tool, _| tool.accept());
+        let writes = self.read(|tool, _| tool.accept(None));
         self.record(writes);
     }
 }
