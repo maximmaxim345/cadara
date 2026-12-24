@@ -481,6 +481,7 @@ impl FieldWrites for ModelingModule {
                 SketchConstraint::Distance { value, .. }
                 | SketchConstraint::PointLineDistance { value, .. }
                 | SketchConstraint::Radius { value, .. }
+                | SketchConstraint::ArmLength { value, .. }
                 | SketchConstraint::Angle { radians: value, .. }
                     if *i == id =>
                 {
