@@ -109,8 +109,11 @@ impl BoxMode {
             | PickMode::Regions
             | PickMode::Profiles
             | PickMode::Curves
-            | PickMode::Points) => Some(Self::Field(mode)),
+            | PickMode::CurvesAndEdges
+            | PickMode::Points
+            | PickMode::Parts) => Some(Self::Field(mode)),
             PickMode::Off
+            | PickMode::ExactPoints
             | PickMode::Plane
             | PickMode::Axis
             | PickMode::Rim
@@ -123,12 +126,20 @@ impl BoxMode {
     const fn faces(self) -> bool {
         matches!(
             self,
-            Self::Select | Self::Field(PickMode::Faces | PickMode::Profiles)
+            Self::Select | Self::Field(PickMode::Faces | PickMode::Profiles | PickMode::Parts)
         )
     }
 
     const fn edges(self) -> bool {
-        matches!(self, Self::Select | Self::Field(PickMode::Edges))
+        matches!(
+            self,
+            Self::Select | Self::Field(PickMode::Edges | PickMode::CurvesAndEdges)
+        )
+    }
+
+    /// Whether the box takes whole instances.
+    const fn parts(self) -> bool {
+        matches!(self, Self::Select | Self::Field(PickMode::Parts))
     }
 }
 
@@ -182,7 +193,8 @@ impl BoxDrag {
         let view = Projector::new(&state.view.camera, bounds);
         let clip = state.clip(mesh);
         let mut items = Vec::new();
-        let grid = (mode.faces() || mode.edges()).then(|| Grid::new(&view, mesh, clip));
+        let grid =
+            (mode.faces() || mode.edges() || mode.parts()).then(|| Grid::new(&view, mesh, clip));
         if let Some(grid) = &grid {
             model_items(&mut items, mode, &view, mesh, grid, clip);
         }
@@ -192,7 +204,12 @@ impl BoxDrag {
                     Some(Target::Sketch(pick))
                 });
             }
-            (BoxMode::Field(kind @ (PickMode::Curves | PickMode::Points)), _) => {
+            (
+                BoxMode::Field(
+                    kind @ (PickMode::Curves | PickMode::CurvesAndEdges | PickMode::Points),
+                ),
+                _,
+            ) => {
                 for shown in sketches {
                     let step = shown.step_id;
                     sketch_items(
@@ -201,9 +218,10 @@ impl BoxDrag {
                         &shown.sketch,
                         &shown.frame,
                         |pick| match (kind, pick) {
-                            (PickMode::Curves, SketchPick::Entity(id)) => {
-                                Some(Target::Curve(step, id))
-                            }
+                            (
+                                PickMode::Curves | PickMode::CurvesAndEdges,
+                                SketchPick::Entity(id),
+                            ) => Some(Target::Curve(step, id)),
                             (PickMode::Points, SketchPick::Point(id)) => {
                                 Some(Target::Point(step, id))
                             }
@@ -678,7 +696,7 @@ fn model_items(
     let mut parts: Vec<Item> = Vec::new();
     for (index, face) in mesh.faces.iter().enumerate() {
         let placed = face.name.tag == NameTag::Inserted;
-        let item = if placed && mode == BoxMode::Select {
+        let item = if placed && mode.parts() {
             let part = face.name.step;
             if let Some(at) = parts
                 .iter()
@@ -691,6 +709,7 @@ fn model_items(
             }
         } else if !placed
             && mode.faces()
+            && mode != BoxMode::Field(PickMode::Parts)
             && (mode != BoxMode::Field(PickMode::Profiles) || face.planar)
         {
             items.push(Item::new(Target::Pick(face_pick(face))));
@@ -754,7 +773,7 @@ fn sketch_items(
     frame: &ResolvedFrame,
     target: impl Fn(SketchPick) -> Option<Target>,
 ) {
-    for (id, point) in sketch.points.iter().filter(|(id, _)| *id != ORIGIN) {
+    for (id, point) in sketch.drawn_points().filter(|(id, _)| *id != ORIGIN) {
         let Some(target) = target(SketchPick::Point(*id)) else {
             continue;
         };
@@ -821,6 +840,9 @@ fn outline(
             continue;
         };
         let mut piece = match fragment.curve {
+            FragmentCurve::Spline { ref pieces } => {
+                modeling_module::free_curve::sampled(pieces, 64)
+            }
             FragmentCurve::Line { from, to } => vec![from, to],
             FragmentCurve::Arc {
                 center,

@@ -33,7 +33,7 @@ impl ProjectInputs for Files {
 fn imported(solid: &Shape) -> (Files, PersistentData) {
     let product = occara::step::Product {
         name: "Box".into(),
-        content: occara::step::Content::Part(solid.clone()),
+        content: occara::step::Content::Part(solid.clone(), None),
     };
     let reg = project::ModuleRegistry::new();
     let mut project = project::Project::new();
@@ -787,6 +787,7 @@ fn a_drafted_lid_shows_its_thickness_on_the_plate() {
         part_number: None,
         expressions: Vec::new(),
         suppressed: false,
+        piece_marks: vec![],
     };
     let session = SessionData {
         draft: Some(Draft {
