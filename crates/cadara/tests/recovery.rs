@@ -426,7 +426,6 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     use assembly_module::session::{DraftItem, DraftOrigin as ItemOrigin};
     use assembly_module::AssemblyModule;
     use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
-    use module::Module;
     let (dir, reg, mut project, kept) = four_drafts();
     let written = std::fs::read(recovery_path(&dir)).unwrap();
     let mut guards = recovery::PreviewGuards::default();
@@ -459,8 +458,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         text[text.find(r#","drafts":"#).unwrap()..].to_owned()
     };
     assert_eq!(drafts(&again_written), drafts(&written));
-    let modules =
-        |body: &str| serde_json::from_str::<serde_json::Value>(body).unwrap()["modules"].clone();
+    let modules = |bytes: &[u8]| body(bytes)["modules"].clone();
     assert!(modules(&written)
         .as_object()
         .unwrap()
