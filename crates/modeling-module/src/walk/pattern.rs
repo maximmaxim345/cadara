@@ -1,7 +1,7 @@
 use super::{body_is_empty, kernel_point, touches, united, WalkState};
-use crate::body::BodyId;
+use crate::body::{Body, BodyId};
 use crate::operation::pattern::{Pattern, PatternSource};
-use crate::step_error::{PatternError, StepNote, StepWarning};
+use crate::step_error::{PatternError, StepNote, StepWarning, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
@@ -136,14 +136,18 @@ impl WalkState<'_> {
         if ids.is_empty() {
             return;
         }
-        let mut sources = Vec::new();
+        let mut picked: Vec<&Body> = Vec::new();
         for id in ids {
             let Some(body) = self.bodies.body(id) else {
                 self.fail(step, PatternError::MissingBody);
                 return;
             };
-            sources.push(body.shape.clone());
+            // An id the body had before and the one it has now may both be picked.
+            if picked.iter().all(|other| other.id != body.id) {
+                picked.push(body);
+            }
         }
+        let sources: Vec<Shape> = picked.iter().map(|body| body.shape.clone()).collect();
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
@@ -220,6 +224,9 @@ impl WalkState<'_> {
     }
 
     /// What the source features at `indices` of the snapshots added and removed, `None` after a failure.
+    ///
+    /// A feature that failed changed nothing: the failure names it, and with others that did
+    /// change something a warning does.
     fn feature_deltas(&mut self, step: Uuid, indices: &[usize]) -> Option<PatternDeltas> {
         let first = *indices.iter().min().expect("a pattern has a source");
         let last = *indices.iter().max().expect("a pattern has a source");
@@ -257,9 +264,34 @@ impl WalkState<'_> {
             };
             delta
         };
+        let failed = indices
+            .iter()
+            .map(|&i| self.snapshots[i].0)
+            .find(|source| self.errors.iter().any(|e| e.step == *source));
+        let name = |id: Uuid| self.step_names.get(&id).cloned().unwrap_or_default();
+        let named = failed.map(|feature| (name(feature), name(step)));
         if body_is_empty(&delta_add) && body_is_empty(&delta_sub) {
-            self.fail(step, PatternError::NoMaterial);
+            match named {
+                Some((feature, name)) => {
+                    self.fail(
+                        step,
+                        WalkError::FeatureFailed {
+                            feature,
+                            step: name,
+                        },
+                    );
+                }
+                None => self.fail(step, PatternError::NoMaterial),
+            }
             return None;
+        }
+        if let Some((feature, name)) = named {
+            self.warnings.push(StepWarning {
+                step,
+                message: format!("{feature} failed, so {name} copies only the other features."),
+                accept: vec![],
+                pick_again: None,
+            });
         }
         Some(PatternDeltas {
             sub_mass: delta_sub.volume(),
@@ -365,7 +397,7 @@ impl WalkState<'_> {
         self.warnings.push(StepWarning {
             step,
             message: format!("{noun} {} {what}.", instances.join(", ")),
-            accept: None,
+            accept: vec![],
             pick_again: None,
         });
     }
@@ -400,13 +432,15 @@ impl WalkState<'_> {
             return Some(ShortCuts::default());
         }
         let before = self.body.clone();
-        let mass_before = before.volume();
+        let mass_before = self.volume_of(&before);
         if self.subtract_from_body(step, &copies, names, None).is_err() {
             self.fail(step, PatternError::Boolean);
             return None;
         }
+        let after = self.body.clone();
+        let removed = mass_before - self.volume_of(&after);
         #[allow(clippy::cast_precision_loss)]
-        if mass_before - self.body.volume() >= deltas.sub_mass * (copies.len() as f64 - 1e-3) {
+        if removed >= deltas.sub_mass * (copies.len() as f64 - 1e-3) {
             return Some(ShortCuts::default());
         }
         let mut short = ShortCuts::default();
@@ -452,7 +486,8 @@ impl WalkState<'_> {
                 if body_is_empty(&self.body) {
                     continue;
                 }
-                let before = body.mass.unwrap_or_else(|| self.body.volume());
+                let whole = self.body.clone();
+                let before = body.mass.unwrap_or_else(|| self.volume_of(&whole));
                 if self
                     .subtract_from_body(step, std::slice::from_ref(&copy), names, None)
                     .is_err()
@@ -460,7 +495,8 @@ impl WalkState<'_> {
                     self.fail(step, PatternError::Boolean);
                     return None;
                 }
-                let after = self.body.volume();
+                let cut = self.body.clone();
+                let after = self.volume_of(&cut);
                 fit.cuts = CutFit::of(before - after, deltas.sub_mass);
                 body.mass = Some(after);
                 body.solids = None;
