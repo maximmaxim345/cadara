@@ -367,11 +367,12 @@ impl PartWorkspace {
         }
     }
 
-    /// Whether the dialog of a pattern, polygon, fillet or text is open over the sketch.
+    /// Whether the dialog of a pattern, polygon, fillet, move or text is open over the sketch.
     pub(crate) fn sketch_shape_open(cx: &ViewCx<'_>) -> bool {
         Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some()
             || Self::text_draft(cx).is_some()
     }
 

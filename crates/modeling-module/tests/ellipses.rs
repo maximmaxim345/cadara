@@ -14,6 +14,7 @@ use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRo
 use modeling_module::operation::sketch_solve::{
     apply_solution, solve_drag, solve_sketch, touch_point,
 };
+use modeling_module::operation::sketch_transform::{copy_changes, move_changes, Transform};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::oval::{Oval, OvalPart};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
@@ -317,6 +318,8 @@ fn a_fillet_on_an_elliptical_edge_holds_while_the_ellipse_changes() {
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(edges),
+            end: None,
+            more_sets: vec![],
         }),
     );
     let before = built(&pd).shape.volume();
@@ -371,6 +374,7 @@ fn copies_of_an_ellipse_and_an_arc_are_the_same_curves_moved() {
                 pattern: SketchPattern {
                     sources: vec![OVAL],
                     kind: kind.clone(),
+                    mixed_ids: false,
                 },
             });
             let own = part(&sketch, OVAL);
@@ -492,4 +496,81 @@ fn an_ellipse_without_a_width_makes_nothing() {
     assert!(profile(&sketch).fragments.is_empty());
     let oval = part(&ellipse(4.0, 0.0, 2.0), OVAL).oval;
     assert!(oval.at(FRAC_PI_2).distance(Point2D::new(1.0, 4.0)) < 1e-12);
+}
+
+fn applied(sketch: &Sketch, changes: Vec<SketchChange>) -> Sketch {
+    let mut after = sketch.clone();
+    for change in changes {
+        after.apply_change(change);
+    }
+    after
+}
+
+/// The points of `part` lie on `other` and its sweep is the same.
+fn assert_same_curve(part: OvalPart, other: OvalPart) {
+    for p in part.points(16) {
+        assert!(other.nearest(p).1 < 1e-9, "{p:?} is off");
+    }
+    assert!((part.sweep - other.sweep).abs() < 1e-9);
+}
+
+#[test]
+fn picked_ellipses_move_turn_and_scale_whole() {
+    let transform = Transform {
+        center: Point2D::new(-3.0, 1.0),
+        shift: Point2D::new(5.0, 3.0),
+        angle: 0.5,
+        factor: 2.0,
+    };
+    for sketch in [
+        ellipse(4.0, 1.0, 2.0),
+        arc(4.0, 1.0, 2.0, [0.3, FRAC_PI_2 + 1.0]),
+    ] {
+        let before = part(&sketch, OVAL);
+        let place = |p: Point2D| transform.place(p);
+        let vector = |v: Point2D| {
+            let (from, to) = (place(Point2D::default()), place(v));
+            Point2D::new(to.x - from.x, to.y - from.y)
+        };
+        let expected = OvalPart {
+            oval: Oval {
+                center: place(before.oval.center),
+                first: vector(before.oval.first),
+                second: vector(before.oval.second),
+            },
+            ..before
+        };
+        // The center alone takes the ellipse along, as in a drag.
+        for pick in [OVAL, CENTER] {
+            let changes = move_changes(&sketch, &[pick], transform, &[], id(9000));
+            let moved = applied(&sketch, changes.expect("it moves").changes);
+            assert_same_curve(part(&moved, OVAL), expected);
+        }
+        let changes = copy_changes(&sketch, &[OVAL], transform, id(9000));
+        let copied = applied(&sketch, changes.expect("it copies").changes);
+        assert_same_curve(part(&copied, OVAL), before);
+        assert_same_curve(part(&copied, copy_id(id(9000), OVAL, 1)), expected);
+    }
+}
+
+#[test]
+fn a_fix_holds_the_size_of_an_ellipse() {
+    let mut sketch = ellipse(4.0, 0.0, 2.0);
+    constrain(&mut sketch, 50, SketchConstraint::Fix { geometry: OVAL });
+    line(&mut sketch, 0xe2, [(5, -9.0, 5.0), (6, 9.0, 5.5)]);
+    constrain(
+        &mut sketch,
+        51,
+        SketchConstraint::Tangent {
+            a: OVAL,
+            b: id(0xe2),
+            internal: false,
+        },
+    );
+    let after = solved(&sketch);
+    assert_eq!(part(&after, OVAL), part(&sketch, OVAL));
+    assert!(
+        after.point_position(id(5)) != sketch.point_position(id(5)),
+        "the line goes to the ellipse"
+    );
 }

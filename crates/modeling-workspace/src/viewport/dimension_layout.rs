@@ -2,9 +2,11 @@
 //! spot free of the other values and the sketch's curves.
 
 use super::camera::Camera;
+use super::layout_memo::Inputs;
 use super::picking::screen_ray;
 use super::ruler::{self, Measure, Ruler};
 use super::sketch_mode::{cursor_on_plane, LiveSize};
+use super::state::ModelingViewportState;
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::sketch::{
     DimensionPlacement, Point2D, ResolvedFrame, Sketch, SketchChange, SketchConstraint,
@@ -72,7 +74,7 @@ pub fn pill_width(text: &str) -> f64 {
 }
 
 /// Width of a pill whose text the application has not measured yet.
-const DEFAULT_PILL_PX: f64 = 84.0;
+pub const DEFAULT_PILL_PX: f64 = 84.0;
 
 /// Pixels beyond a pill's half height tried across a length's span for its value, nearest first.
 const CLEAR_PX: [f64; 5] = [4.0, 13.0, 22.0, 40.0, 58.0];
@@ -144,18 +146,14 @@ impl Rect {
     }
 }
 
-const fn is_text(entity: &SketchEntity) -> bool {
-    matches!(entity, SketchEntity::Text(_))
-}
-
-/// The curves of the sketch that `kind` takes, as straight segments.
-fn curve_segments(
+/// The sketch's curves as straight segments, each with the id of its curve.
+#[must_use]
+pub fn curve_segments(
     sketch: &Sketch,
     inputs: &dyn ProjectInputs,
-    kind: impl Fn(&SketchEntity) -> bool,
-) -> Vec<(Point2D, Point2D)> {
+) -> Vec<(Uuid, (Point2D, Point2D))> {
     let mut out = vec![];
-    let ring = |out: &mut Vec<_>, center: Point2D, radius: f64, start: f64, sweep: f64| {
+    let ring = |center: Point2D, radius: f64, start: f64, sweep: f64| {
         let steps = 24;
         let at = |i: u32| {
             let t = (f64::from(i) / f64::from(steps)).mul_add(sweep, start);
@@ -164,9 +162,9 @@ fn curve_segments(
                 radius.mul_add(t.sin(), center.y),
             )
         };
-        out.extend((0..steps).map(|i| (at(i), at(i + 1))));
+        (0..steps).map(|i| (at(i), at(i + 1))).collect::<Vec<_>>()
     };
-    for (id, entity) in sketch.entities.iter().filter(|(_, entity)| kind(entity)) {
+    for (id, entity) in &sketch.entities {
         match entity {
             SketchEntity::Ellipse { .. }
             | SketchEntity::EllipticalArc { .. }
@@ -174,19 +172,20 @@ fn curve_segments(
             | SketchEntity::Curve(_)
             | SketchEntity::Text(_) => {
                 for points in super::sketch_mode::entity_strokes(sketch, *id, &[], &[], inputs) {
-                    out.extend(points.windows(2).map(|pair| (pair[0], pair[1])));
+                    out.extend(points.windows(2).map(|pair| (*id, (pair[0], pair[1]))));
                 }
             }
             SketchEntity::Line { start, end } => {
                 if let (Some(a), Some(b)) =
                     (sketch.point_position(*start), sketch.point_position(*end))
                 {
-                    out.push((a, b));
+                    out.push((*id, (a, b)));
                 }
             }
             SketchEntity::Circle { center, radius } => {
                 if let Some(c) = sketch.point_position(*center) {
-                    ring(&mut out, c, *radius, 0.0, std::f64::consts::TAU);
+                    let ring = ring(c, *radius, 0.0, std::f64::consts::TAU);
+                    out.extend(ring.into_iter().map(|segment| (*id, segment)));
                 }
             }
             SketchEntity::Arc { center, start, end } => {
@@ -198,13 +197,43 @@ fn curve_segments(
                     let from = (s.y - c.y).atan2(s.x - c.x);
                     let sweep =
                         ((e.y - c.y).atan2(e.x - c.x) - from).rem_euclid(std::f64::consts::TAU);
-                    ring(&mut out, c, c.distance(s), from, sweep);
+                    let ring = ring(c, c.distance(s), from, sweep);
+                    out.extend(ring.into_iter().map(|segment| (*id, segment)));
                 }
             }
             SketchEntity::Projected { .. } => {}
         }
     }
     out
+}
+
+/// The box on the sketch plane `frame` around `rect` of the window, `None` where it looks past the plane.
+#[must_use]
+pub fn box_on_plane(
+    camera: &Camera,
+    frame: &ResolvedFrame,
+    rect: iced::Rectangle,
+    bounds: iced::Rectangle,
+) -> Option<(Point2D, Point2D)> {
+    let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
+    let corners = [
+        (rect.x, rect.y),
+        (right, rect.y),
+        (right, bottom),
+        (rect.x, bottom),
+    ]
+    .map(|(x, y)| cursor_on_plane(&screen_ray(camera, iced::Point::new(x, y), bounds), frame));
+    corners
+        .iter()
+        .try_fold(None, |acc: Option<(Point2D, Point2D)>, p| {
+            let p = (*p)?;
+            Some(Some(acc.map_or((p, p), |(min, max)| {
+                (
+                    Point2D::new(min.x.min(p.x), min.y.min(p.y)),
+                    Point2D::new(max.x.max(p.x), max.y.max(p.y)),
+                )
+            })))
+        })?
 }
 
 /// The boxes on the sketch plane `frame` around what the panels `covers`
@@ -218,28 +247,13 @@ pub fn covered_on_plane(
     bounds: iced::Rectangle,
 ) -> Vec<(Point2D, Point2D)> {
     let on_plane = |cover: &iced::Rectangle| {
-        let (left, top) = (
-            cover.x.mul_add(bounds.width, bounds.x),
-            cover.y.mul_add(bounds.height, bounds.y),
-        );
-        let (right, bottom) = (
-            cover.width.mul_add(bounds.width, left),
-            cover.height.mul_add(bounds.height, top),
-        );
-        let corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| {
-            cursor_on_plane(&screen_ray(camera, iced::Point::new(x, y), bounds), frame)
-        });
-        corners
-            .iter()
-            .try_fold(None, |acc: Option<(Point2D, Point2D)>, p| {
-                let p = (*p)?;
-                Some(Some(acc.map_or((p, p), |(min, max)| {
-                    (
-                        Point2D::new(min.x.min(p.x), min.y.min(p.y)),
-                        Point2D::new(max.x.max(p.x), max.y.max(p.y)),
-                    )
-                })))
-            })?
+        let rect = iced::Rectangle {
+            x: cover.x.mul_add(bounds.width, bounds.x),
+            y: cover.y.mul_add(bounds.height, bounds.y),
+            width: cover.width * bounds.width,
+            height: cover.height * bounds.height,
+        };
+        box_on_plane(camera, frame, rect, bounds)
     };
     let view = iced::Rectangle {
         x: 0.0,
@@ -273,12 +287,15 @@ pub const DEFAULT_RULER_PILL: (f64, f64) = (DEFAULT_PILL_PX, 24.0);
 /// a radius's or diameter's outside its rim.
 ///
 /// `pill` is the pill's width and height in pixels. A length's value takes the other
-/// side of the span when its usual spot lies under more of the `covered`
-/// boxes, a radial value the direction around the rim under the fewest, and `None`
-/// keeps the usual spot.
+/// side of the span when its usual spot lies under more of the `covered` boxes, under as
+/// many while its pill lies on more curves of `sketch`, or on as many while more of them
+/// cross its dimension line, a radial value the direction around the rim under the fewest,
+/// and `None` keeps the usual spot.
 #[must_use]
 pub fn ruler_spot(
     ruler: &Ruler,
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
     world_per_px: f64,
     pill: (f64, f64),
     covered: &[(Point2D, Point2D)],
@@ -296,20 +313,47 @@ pub fn ruler_spot(
     let reach_px = across_reach_px(ruler, pill) + super::inference::ENTITY_SNAP_PX;
     let offset_px = ruler::OFFSET_PX.max(reach_px);
     let offset = offset_px * world_per_px;
-    let clashes = |at: Point2D| {
+    let curves = curve_segments(sketch, inputs);
+    let clashes = |((from, to), at): ((Point2D, Point2D), Point2D)| {
         let pill = Rect::pill_sized(at, world_per_px, width, height / 2.0);
-        covered
-            .iter()
-            .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
-            .count()
+        (
+            covered
+                .iter()
+                .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
+                .count(),
+            curves
+                .iter()
+                .filter(|&&(_, (a, b))| pill.crosses(a, b))
+                .count(),
+            curves
+                .iter()
+                .filter(|&&(_, (a, b))| cuts(from, to, a, b))
+                .count(),
+        )
     };
-    let usual = ruler.layout(None, offset).1;
-    let other = ruler.layout(None, -offset).1;
+    let (usual, other) = (ruler.layout(None, offset), ruler.layout(None, -offset));
     if clashes(other) < clashes(usual) {
-        Some(other)
+        Some(other.1)
     } else {
-        (offset_px > ruler::OFFSET_PX).then_some(usual)
+        (offset_px > ruler::OFFSET_PX).then_some(usual.1)
     }
+}
+
+/// Whether segment `a`-`b` crosses the dimension line `from`-`to` between its ends, so a
+/// curve the line only reaches at an end, like the side of a rectangle, does not count.
+fn cuts(from: Point2D, to: Point2D, a: Point2D, b: Point2D) -> bool {
+    /// The share of the dimension line at each end a crossing must stay clear of.
+    const END: f64 = 0.01;
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let (ex, ey) = (b.x - a.x, b.y - a.y);
+    let denominator = dx.mul_add(ey, -(dy * ex));
+    if denominator.abs() < f64::EPSILON {
+        return false;
+    }
+    let (fx, fy) = (a.x - from.x, a.y - from.y);
+    let t = fx.mul_add(ey, -(fy * ex)) / denominator;
+    let u = fx.mul_add(dy, -(fy * dx)) / denominator;
+    (END..=1.0 - END).contains(&t) && (0.0..=1.0).contains(&u)
 }
 
 /// The boxes the values of `placed` cover, their pills `widths` wide (else a default) and `pill_height_px` high.
@@ -326,14 +370,21 @@ pub fn value_boxes(
             let at = placed
                 .at
                 .unwrap_or_else(|| placed.ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
-            let width = widths
-                .iter()
-                .find(|(id, _)| *id == placed.id)
-                .map_or(DEFAULT_PILL_PX, |(_, w)| *w);
+            let width = value_width(widths, placed.id);
             let pill = Rect::pill_sized(at, world_per_px, width, pill_height_px / 2.0);
             (pill.min, pill.max)
         })
         .collect()
+}
+
+/// How wide the value pill of the dimension `id` is in pixels, by the `widths` the
+/// application measured.
+#[must_use]
+pub fn value_width(widths: &[(Uuid, f64)], id: Uuid) -> f64 {
+    widths
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map_or(DEFAULT_PILL_PX, |(_, width)| *width)
 }
 
 /// How high value pills are in pixels, under touch density when `touch`.
@@ -609,14 +660,39 @@ fn past_ends(ruler: &Ruler, world_per_px: f64, width_px: f64, half_height_px: f6
     })
 }
 
+/// Where the values of the active `sketch` show in the view `state` at `world_per_px`, clear of the `covered` boxes.
+#[must_use]
+pub fn shown(
+    state: &ModelingViewportState,
+    sketch: &Sketch,
+    world_per_px: f64,
+    covered: &[(Point2D, Point2D)],
+) -> Vec<Placed> {
+    state.tools.layouts.layout(Inputs {
+        sketch,
+        preview: &state.tools.drag_preview,
+        radii: &state.tools.drag_radii,
+        world_per_px,
+        widths: &state.inbox.dimension_widths,
+        pill_height_px: pill_height_px(state.inbox.touch_density),
+        dragged: state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
+        covered,
+        spots: &state.tools.dimension_spots,
+        files: &state.tools.sketch_files,
+    })
+}
+
 /// Where every dimension and offset distance of `sketch` shows its value, an offset by its pattern id.
 ///
 /// The geometry is moved to `preview` points and `radii`, `widths` holds the
 /// pixel widths of the pills, `pill_height_px` their height, `dragged` the value being dragged and `covered`
 /// the boxes the floating panels hide. Values the user placed stay put. The
 /// others keep their `kept` spot while it overlaps no panel, no other value
-/// and no curve. Else they take, in constraint order, the first such spot,
-/// else the one under the fewest panels over the fewest values, crossing the fewest letters and then the fewest curves.
+/// and no curve, and no other such spot has fewer curves crossing a length's
+/// dimension line between its extension lines. Else they take, in constraint
+/// order, the first spot under the fewest panels, then over the fewest values,
+/// then on the fewest letters, then on the fewest curves, then with the fewest
+/// crossing its dimension line.
 /// Values left over another value then take their spots first when that leaves fewer so.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
@@ -642,7 +718,11 @@ pub fn layout(
             .map_or(DEFAULT_PILL_PX, |(_, w)| *w)
     };
     let moved = ruler::moved(sketch, preview, radii);
-    let letters = curve_segments(&moved, inputs, is_text);
+    let (letters, curves): (Vec<_>, Vec<_>) = curve_segments(&moved, inputs)
+        .into_iter()
+        .partition(|(id, _)| moved.text(*id).is_some());
+    let segments = |lines: Vec<(Uuid, _)>| lines.into_iter().map(|(_, s)| s).collect::<Vec<_>>();
+    let (letters, curves) = (segments(letters), segments(curves));
     let dimensions: Vec<(Uuid, Ruler, Vec<Point2D>)> = moved
         .constraints
         .iter()
@@ -675,7 +755,6 @@ pub fn layout(
             Some((*id, ruler, spots))
         }))
         .collect();
-    let curves = curve_segments(&moved, inputs, |entity| !is_text(entity));
     let covered: Vec<Rect> = covered
         .iter()
         .map(|&(min, max)| Rect { min, max })
@@ -745,7 +824,7 @@ fn place_in_order(
     let mut placed = vec![(None, None); dimensions.len()];
     let mut on_values = Vec::new();
     for &i in order {
-        let (id, _, spots) = &dimensions[i];
+        let (id, ruler, spots) = &dimensions[i];
         if spots.len() <= 1 {
             placed[i] = (spots.first().copied(), None);
             continue;
@@ -754,33 +833,47 @@ fn place_in_order(
             let pill = pill(at, *id);
             let [letters, curves] =
                 lines.map(|lines| lines.iter().filter(|(a, b)| pill.crosses(*a, *b)).count());
-            [
+            let line = (ruler.measure == Measure::Length).then(|| ruler.layout(Some(at), 0.0).0);
+            (
                 covered.iter().filter(|c| c.overlaps(&pill)).count(),
                 taken.iter().filter(|t| t.overlaps(&pill)).count(),
                 letters,
                 curves,
-            ]
+                line.map_or(0, |(from, to)| {
+                    lines
+                        .into_iter()
+                        .flatten()
+                        .filter(|&&(a, b)| cuts(from, to, a, b))
+                        .count()
+                }),
+            )
         };
         let held = kept
             .iter()
             .find(|(k, _)| k == id)
             .map(|(_, spot)| *spot)
-            .filter(|spot| spots.get(*spot).is_some_and(|at| clashes(*at) == [0; 4]));
-        let spot = held.unwrap_or_else(|| {
-            let mut best = ([usize::MAX; 4], 0);
-            for (n, at) in spots.iter().enumerate() {
-                let count = clashes(*at);
-                if count < best.0 {
-                    best = (count, n);
-                }
-                if count == [0; 4] {
-                    break;
-                }
+            .filter(|spot| {
+                spots
+                    .get(*spot)
+                    .is_some_and(|at| matches!(clashes(*at), (0, 0, 0, 0, _)))
+            });
+        // The held spot goes first, so only a spot that counts less takes the value from it.
+        let mut best = (
+            (usize::MAX, usize::MAX, usize::MAX, usize::MAX, usize::MAX),
+            0,
+        );
+        for n in held.into_iter().chain(0..spots.len()) {
+            let count = clashes(spots[n]);
+            if count < best.0 {
+                best = (count, n);
             }
-            best.1
-        });
+            if count == (0, 0, 0, 0, 0) {
+                break;
+            }
+        }
+        let spot = best.1;
         let at = spots[spot];
-        if clashes(at)[1] > 0 {
+        if clashes(at).1 > 0 {
             on_values.push(i);
         }
         taken.push(pill(at, *id));

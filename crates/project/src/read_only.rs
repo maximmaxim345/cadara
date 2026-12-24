@@ -26,7 +26,9 @@ impl Project {
     /// Its log holds the entries up to `point` in key order, followed with
     /// [`UserStateAt::Present`] by the per user state entries after it and the sessions that wrote
     /// them. Changes written to the copy never reach this project: the copy has a project id of
-    /// its own, so a [`crate::ChangeBuilder`] planned on one is refused by the other.
+    /// its own, so a [`crate::ChangeBuilder`] planned on one is refused by the other. A result
+    /// made from a view of one holds on a view of the other while what it read is alike in both
+    /// ([`crate::CacheValidator::is_cache_valid`]).
     ///
     /// Copies start from replay snapshots kept for them apart from those of views of this project,
     /// first taken from those, so stepping from one point to the next replays the entries between
@@ -96,6 +98,7 @@ impl Project {
                 ..self.private.clone()
             },
             UserStateAt::Point => Private {
+                access: self.private.access,
                 held: self.private.held,
                 ..Private::default()
             },
@@ -115,7 +118,7 @@ impl Project {
             attachments: Arc::clone(&self.attachments),
             unlogged: self.unlogged.clone(),
             uuid: uuid::Uuid::new_v4(),
-            read_only_copy: true,
+            copy_of: Some(self.copy_of.unwrap_or(self.uuid)),
             history: Mutex::default(),
             replay: Mutex::new(replay),
             snapshots: Mutex::default(),

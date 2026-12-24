@@ -271,6 +271,7 @@ fn a_mirrored_text_on_a_curve_is_its_mirror_image() {
             pattern: SketchPattern {
                 sources: vec![TEXT],
                 kind: PatternKind::Mirror { axis: Y_AXIS },
+                mixed_ids: false,
             },
         });
         let source = placed(&sketch, TEXT);
@@ -309,6 +310,7 @@ fn a_text_on_a_copy_goes_with_the_copy() {
     let mirror = |sources: Vec<Uuid>, axis| SketchPattern {
         sources,
         kind: PatternKind::Mirror { axis },
+        mixed_ids: false,
     };
     let copy = copy_id(MIRROR, CURVE, 1);
     let text = SketchText {
@@ -364,6 +366,8 @@ fn a_text_on_a_copy_goes_with_the_copy() {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     };
     common::add(&mut pd, 2, ModelingOperation::Extrude(extrude));
     assert!(pd.build().errors.is_empty());

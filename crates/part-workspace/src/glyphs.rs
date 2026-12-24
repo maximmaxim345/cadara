@@ -1,18 +1,19 @@
 //! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-use modeling_module::free_curve::Chain;
+use modeling_module::inputs::HeldFiles;
 use modeling_module::operation::sketch_spline::named_by_curves;
-use modeling_module::oval::OvalPart;
 
 use crate::constraint_tool::{constraint_icon, constraint_label, ConstraintMessage};
 use crate::dimension;
+use crate::glyph_rows::{self, Beside, Curves, PLATE};
 use crate::sketch::SketchMessage;
 use crate::sketch_fillets::{fillet_name, fillet_picks, FilletMessage};
 use crate::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
 
+use icara::theme::{DANGER, DISABLED_INK, INK, OUTLINE};
 use icara::Icon;
 use modeling_module::operation::sketch::{
     Point2D, ResolvedFrame, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
@@ -20,26 +21,22 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::session_data::ConstraintKind;
+use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::dimension_layout;
-use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::sketch_mode::{drag_draws, SketchPick};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use std::cell::{OnceCell, Ref};
 use uuid::Uuid;
 
-/// Where an annotation plate sits relative to its anchor on the geometry.
-pub const PLATE_OFFSET: iced::Vector = iced::Vector::new(6.0, -24.0);
-
-/// Whether a glyph plate anchored at `plate`, 20 px square, touches the 24 px high pill showing `label` at `pill`.
-#[allow(clippy::cast_possible_truncation)]
-fn plate_touches_pill(plate: iced::Point, pill: iced::Point, label: &str) -> bool {
-    let half = dimension_layout::pill_width(label) as f32 / 2.0;
-    (pill.x - half - 26.0..pill.x + half - 6.0).contains(&plate.x)
-        && (pill.y - 8.0..pill.y + 36.0).contains(&plate.y)
-}
-
-/// One glyph plate of a constraint.
+/// One glyph plate of a constraint, pattern or fillet.
 pub struct Glyph {
     pub id: Uuid,
     pub icon: Icon,
+    /// What it sits beside, and the row it is in with the other glyphs there.
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
+    pub beside: SketchPick,
+    row: usize,
+    /// Its center on screen.
     pub at: iced::Point,
     /// What the constraint is and which geometry it holds.
     pub tip: String,
@@ -47,6 +44,134 @@ pub struct Glyph {
     pub alert: bool,
     /// Inference added the constraint, so a drag can pull it off.
     pub automatic: bool,
+    /// It is selected or belongs to what is hovered or selected, so it lies above the glyphs of other rows.
+    raised: bool,
+}
+
+/// The glyphs beside one element, or beside points at one place.
+struct Row {
+    beside: Beside,
+    /// The element of each glyph with its place in [`GlyphRows::marks`].
+    marks: Vec<(SketchPick, usize)>,
+    /// The centers of its glyphs on screen, once something asked for them.
+    centers: OnceCell<Vec<iced::Point>>,
+}
+
+/// The rows of the active sketch, kept while the pointer moves over it.
+#[derive(Default)]
+pub struct GlyphRows {
+    sketch: Sketch,
+    /// The font files of the texts of `sketch`.
+    files: HeldFiles,
+    curves: Curves,
+    marks: Vec<Mark>,
+    rows: Vec<Row>,
+    view: Option<ShownIn>,
+}
+
+/// What the places of the rows of a sketch follow from besides the sketch.
+#[derive(PartialEq)]
+struct ShownIn {
+    camera: Camera,
+    frame: ResolvedFrame,
+    bounds: iced::Rectangle,
+    touch: bool,
+    /// The values the rows keep off.
+    pills: Vec<iced::Rectangle>,
+}
+
+impl GlyphRows {
+    /// Drops what no longer holds for `sketch` shown in `view`.
+    fn update(&mut self, sketch: &Sketch, files: &HeldFiles, view: ShownIn) {
+        if self.sketch != *sketch || self.files != *files {
+            let marks = marks(sketch);
+            *self = Self {
+                rows: rows(sketch, &marks),
+                marks,
+                curves: Curves::of(sketch, files),
+                sketch: sketch.clone(),
+                files: files.clone(),
+                view: None,
+            };
+        }
+        if self.view.as_ref() != Some(&view) {
+            for row in &mut self.rows {
+                row.centers.take();
+            }
+            self.view = Some(view);
+        }
+    }
+
+    fn marks<'a>(&'a self, row: &'a Row) -> impl Iterator<Item = &'a Mark> {
+        row.marks.iter().map(|(_, mark)| &self.marks[*mark])
+    }
+
+    /// The glyphs of `row` with the element each sits beside and its center on screen.
+    fn placed<'a>(
+        &'a self,
+        row: &'a Row,
+    ) -> impl Iterator<Item = (SketchPick, &'a Mark, iced::Point)> {
+        let centers = row
+            .centers
+            .get_or_init(|| self.centers(row).unwrap_or_default());
+        (row.marks.iter().zip(centers)).map(|((pick, mark), at)| (*pick, &self.marks[*mark], *at))
+    }
+
+    fn centers(&self, row: &Row) -> Option<Vec<iced::Point>> {
+        let view = self.view.as_ref()?;
+        let to_screen = view.camera.projector(view.bounds);
+        let project = |p: Point2D| {
+            let world = view.frame.lift(p);
+            to_screen([world.x(), world.y(), world.z()])
+        };
+        let (pick, count) = (row.beside.pick, row.marks.len());
+        glyph_rows::places(
+            &self.sketch,
+            &self.curves,
+            pick,
+            count,
+            &view.pills,
+            &project,
+        )
+    }
+}
+
+/// Elements whose glyphs show.
+struct Focus {
+    picks: Vec<SketchPick>,
+    /// The ends of its curves, whose automatic constraints show too, so every one can be found and kept.
+    ends: Vec<SketchPick>,
+}
+
+impl Focus {
+    fn new(sketch: &Sketch, picks: impl IntoIterator<Item = SketchPick>) -> Self {
+        let picks: Vec<SketchPick> = picks.into_iter().collect();
+        let ends = picks
+            .iter()
+            .filter_map(|pick| match pick {
+                SketchPick::Entity(id) => sketch.entity(*id),
+                SketchPick::Point(_) => None,
+            })
+            .flat_map(|entity| entity.points())
+            .map(SketchPick::Point)
+            .collect();
+        Self { picks, ends }
+    }
+
+    fn shows(&self, sketch: &Sketch, mark: &Mark) -> bool {
+        mark.picks.iter().any(|p| self.picks.contains(p))
+            || (sketch.is_automatic(mark.id) && mark.picks.iter().any(|p| self.ends.contains(p)))
+    }
+}
+
+/// What shows as glyphs: a constraint, a pattern or a fillet.
+struct Mark {
+    id: Uuid,
+    icon: Icon,
+    /// The elements that show it.
+    picks: Vec<SketchPick>,
+    /// The elements it sits beside.
+    beside: Vec<SketchPick>,
 }
 
 /// The sketch elements a constraint references.
@@ -108,46 +233,6 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
     }
 }
 
-/// Where a glyph sits: beside a line's midpoint, a circle's rim, or a point.
-fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
-    let id = match pick {
-        SketchPick::Point(id) => return sketch.point_position(id),
-        SketchPick::Entity(id) => id,
-    };
-    match sketch.entity(id)? {
-        SketchEntity::Line { start, end } => {
-            let (a, b) = (sketch.point_position(start)?, sketch.point_position(end)?);
-            Some(Point2D::new(
-                f64::midpoint(a.x, b.x),
-                f64::midpoint(a.y, b.y),
-            ))
-        }
-        SketchEntity::Circle { center, radius } => {
-            let c = sketch.point_position(center)?;
-            let half = radius * std::f64::consts::FRAC_1_SQRT_2;
-            Some(Point2D::new(c.x - half, c.y + half))
-        }
-        SketchEntity::Arc { center, .. } => sketch.point_position(center),
-        curve @ SketchEntity::Ellipse { .. } => Some(
-            OvalPart::of(sketch, &curve)?
-                .oval
-                .at(0.75 * std::f64::consts::PI),
-        ),
-        curve @ SketchEntity::EllipticalArc { .. } => {
-            let part = OvalPart::of(sketch, &curve)?;
-            Some(part.at(part.sweep / 2.0))
-        }
-        curve @ (SketchEntity::Spline { .. } | SketchEntity::Curve(_)) => {
-            let chain = Chain::of(sketch, &curve)?;
-            #[allow(clippy::cast_precision_loss)]
-            let middle = chain.pieces().len() as f64 / 2.0;
-            Some(chain.at(middle))
-        }
-        // Its glyphs stand at its line.
-        SketchEntity::Text(_) | SketchEntity::Projected { .. } => None,
-    }
-}
-
 /// The icon of a geometric constraint, for a Coincident only when `automatic`.
 pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Option<Icon> {
     use ConstraintKind as K;
@@ -156,6 +241,7 @@ pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Optio
         C::Horizontal { .. } | C::HorizontalPoints { .. } => constraint_icon(K::Horizontal),
         C::Vertical { .. } | C::VerticalPoints { .. } => constraint_icon(K::Vertical),
         C::Parallel { .. } => constraint_icon(K::Parallel),
+        C::Collinear { .. } => constraint_icon(K::Collinear),
         C::Perpendicular { .. } => constraint_icon(K::Perpendicular),
         C::EqualLength { .. } | C::EqualRadius { .. } | C::EqualDistance { .. } => {
             constraint_icon(K::Equal)
@@ -165,6 +251,7 @@ pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Optio
         C::PointOnEntity { .. } => Icon::PointOnCurve,
         C::Symmetric { .. } => constraint_icon(K::Symmetric),
         C::Midpoint { .. } | C::MidpointBetween { .. } => constraint_icon(K::Midpoint),
+        C::Fix { .. } => constraint_icon(K::Fix),
         // Coincident points share a dot, which already shows a user one. An automatic one needs a glyph to keep it by.
         C::Coincident { .. } if automatic => constraint_icon(K::Coincident),
         C::Coincident { .. }
@@ -194,7 +281,7 @@ fn glyph_of(
             .filter(|p| matches!(p, SketchPick::Point(_)))
             .take(1)
             .collect(),
-        C::HorizontalPoints { .. } | C::VerticalPoints { .. } => picks,
+        C::HorizontalPoints { .. } | C::VerticalPoints { .. } | C::Fix { .. } => picks,
         C::EqualDistance { a, b } => vec![SketchPick::Point(a[1]), SketchPick::Point(b[1])],
         _ => picks
             .into_iter()
@@ -204,186 +291,227 @@ fn glyph_of(
     Some((icon, beside))
 }
 
+/// Everything of the sketch with a glyph, a pattern or fillet beside its first curve.
+fn marks(sketch: &Sketch) -> Vec<Mark> {
+    let constraints = sketch
+        .constraints
+        .iter()
+        // A fillet shows one glyph for the constraints it owns.
+        .filter(|(id, _)| sketch.fillet_owning(*id).is_none())
+        .filter_map(|(id, constraint)| {
+            let constraint = &named_by_curves(sketch, constraint);
+            let (icon, beside) = glyph_of(sketch, constraint, sketch.is_automatic(*id))?;
+            Some(Mark {
+                id: *id,
+                icon,
+                picks: constraint_picks(sketch, constraint),
+                beside,
+            })
+        });
+    let patterns = sketch.patterns.iter().map(|(id, pattern)| Mark {
+        id: *id,
+        icon: pattern_symbol(type_of(&pattern.kind)).0,
+        picks: pattern_picks(sketch, *id),
+        beside: (pattern.sources.first().copied())
+            .map(SketchPick::Entity)
+            .into_iter()
+            .collect(),
+    });
+    let fillets = sketch.fillets.iter().map(|(id, fillet)| {
+        let picks = fillet_picks(sketch, *id);
+        Mark {
+            id: *id,
+            icon: match fillet.shape {
+                CornerShape::Fillet => Icon::Fillet,
+                CornerShape::Chamfer(_) => Icon::Chamfer,
+            },
+            beside: picks.iter().take(1).copied().collect(),
+            picks,
+        }
+    });
+    constraints.chain(patterns).chain(fillets).collect()
+}
+
+/// The rows `marks` lie in.
+fn rows(sketch: &Sketch, marks: &[Mark]) -> Vec<Row> {
+    let mut rows: Vec<Row> = vec![];
+    for (index, mark) in marks.iter().enumerate() {
+        for pick in &mark.beside {
+            let beside = Beside::new(sketch, *pick);
+            match rows.iter_mut().find(|row| row.beside.shares_row(beside)) {
+                Some(row) if row.marks.iter().any(|(_, m)| *m == index) => {}
+                Some(row) => row.marks.push((*pick, index)),
+                None => rows.push(Row {
+                    beside,
+                    marks: vec![(*pick, index)],
+                    centers: OnceCell::new(),
+                }),
+            }
+        }
+    }
+    rows
+}
+
 impl PartWorkspace {
-    /// Glyphs of the constraints on hovered or selected geometry, or all of them with Show all.
-    pub(crate) fn constraint_glyphs(&self, cx: &ViewCx<'_>) -> Vec<Glyph> {
+    /// The rows of glyphs of `sketch`, clear of the values at `pills`.
+    fn glyph_rows(
+        &self,
+        cx: &ViewCx<'_>,
+        sketch: &Sketch,
+        pills: &[iced::Rectangle],
+    ) -> Option<Ref<'_, GlyphRows>> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let view = ShownIn {
+            camera: state.view.camera.clone(),
+            frame: state.view.last_sketch_frame.clone()?,
+            bounds: cx.viewport.bounds(),
+            touch: icara::density::touch(),
+            pills: pills.to_vec(),
+        };
+        self.glyph_rows
+            .borrow_mut()
+            .update(sketch, &HeldFiles::of(sketch, &**cx.view), view);
+        Some(self.glyph_rows.borrow())
+    }
+
+    /// Glyphs of the constraints, patterns and fillets on hovered or selected geometry, or all of them with Show all, clear of the values at `pills`.
+    pub(crate) fn constraint_glyphs(
+        &self,
+        cx: &ViewCx<'_>,
+        pills: &[iced::Rectangle],
+    ) -> Vec<Glyph> {
+        let Some((_, sketch)) = Self::active_sketch(cx) else {
+            return vec![];
+        };
+        let sketch = sketch.with_anchors_as_fixes();
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return vec![];
+        };
+        let Some(rows) = self.glyph_rows(cx, &sketch, pills) else {
+            return vec![];
+        };
+        let conflicts = self.shown_conflicts(cx);
+        let focus = Focus::new(
+            &sketch,
+            (state.tools.sketch_hover.into_iter())
+                .chain(self.held_glyphs)
+                .chain(state.tools.sketch_selection.iter().copied())
+                .chain(state.tools.constraint_picks.iter().copied()),
+        );
+        let selected = |mark: &Mark| self.selected_constraint == Some(mark.id);
+        let mut glyphs: Vec<Glyph> = vec![];
+        for (index, row) in rows.rows.iter().enumerate() {
+            // The whole row stays beside a selected glyph, so its buttons stay put too.
+            let whole = cx.shared.show_constraints || rows.marks(row).any(selected);
+            let visible = |mark: &Mark| {
+                whole
+                    || self.hovered_glyph == Some(mark.id)
+                    || conflicts.contains(&mark.id)
+                    || focus.shows(&sketch, mark)
+            };
+            if !rows.marks(row).any(visible) {
+                continue;
+            }
+            let shown = rows.placed(row).filter(|(_, mark, _)| visible(mark));
+            glyphs.extend(shown.map(|(pick, mark, at)| Glyph {
+                id: mark.id,
+                icon: mark.icon,
+                beside: pick,
+                row: index,
+                at,
+                tip: Self::glyph_tip(cx, &sketch, mark),
+                alert: conflicts.contains(&mark.id),
+                automatic: sketch.is_automatic(mark.id),
+                raised: selected(mark) || focus.shows(&sketch, mark),
+            }));
+        }
+        glyphs.sort_by_key(|glyph| glyph.raised);
+        glyphs
+    }
+
+    /// Keeps the glyphs of the last hovered element while the cursor moves onto them and along their row.
+    pub(crate) fn hold_glyphs(&mut self, cx: &ViewCx<'_>) {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        let hover = state.tools.sketch_hover;
+        if hover.is_some() || !self.near_held_glyph(cx, state.view.cursor_position) {
+            self.held_glyphs = hover;
+        }
+    }
+
+    /// Whether the cursor is on or close to a glyph of the element last under it.
+    fn near_held_glyph(&self, cx: &ViewCx<'_>, cursor: iced::Point) -> bool {
+        let Some(held) = self.held_glyphs else {
+            return false;
+        };
+        let Some((_, sketch)) = Self::active_sketch(cx) else {
+            return false;
+        };
+        let held = Focus::new(&sketch, [held]);
+        self.glyph_rows(cx, &sketch, &pill_bounds(&Self::value_pills(cx)))
+            .is_some_and(|rows| {
+                rows.rows
+                    .iter()
+                    .filter(|row| rows.marks(row).any(|mark| held.shows(&sketch, mark)))
+                    .flat_map(|row| rows.placed(row))
+                    .any(|(_, mark, at)| held.shows(&sketch, mark) && at.distance(cursor) < 24.0)
+            })
+    }
+
+    /// Tells the view what the glyphs beside the selection cover, so its ruler's value keeps off them.
+    pub(crate) fn sync_glyph_boxes(&self, cx: &ViewCx<'_>) {
+        let boxes = self.selection_glyph_boxes(cx);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.glyph_boxes = boxes);
+    }
+
+    fn selection_glyph_boxes(&self, cx: &ViewCx<'_>) -> Vec<(Point2D, Point2D)> {
         let Some((_, sketch)) = Self::active_sketch(cx) else {
             return vec![];
         };
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
-        let Some(frame) = state.view.last_sketch_frame.clone() else {
+        let Some(frame) = &state.view.last_sketch_frame else {
             return vec![];
         };
-        let bounds = cx.viewport.bounds();
-        let conflicts = self.shown_conflicts(cx);
-        let focus: Vec<SketchPick> = state
-            .tools
-            .sketch_hover
-            .into_iter()
-            .chain(state.tools.sketch_selection.iter().copied())
-            .chain(state.tools.constraint_picks.iter().copied())
-            .collect();
-        // Automatic constraints on the ends of a focused curve show too, so every one can be found and kept.
-        let ends: Vec<SketchPick> = focus
-            .iter()
-            .filter_map(|pick| match pick {
-                SketchPick::Entity(id) => sketch.entity(*id),
-                SketchPick::Point(_) => None,
-            })
-            .flat_map(|entity| entity.points())
-            .map(SketchPick::Point)
-            .collect();
-        let mut out = Vec::new();
-        for (id, constraint) in &sketch.constraints {
-            // A fillet shows one glyph for the constraints it owns.
-            if sketch.fillet_owning(*id).is_some() {
-                continue;
-            }
-            let automatic = sketch.is_automatic(*id);
-            let constraint = &named_by_curves(&sketch, constraint);
-            let Some((plate, beside)) = glyph_of(&sketch, constraint, automatic) else {
-                continue;
-            };
-            let picks = constraint_picks(&sketch, constraint);
-            let plates: Vec<iced::Point> = beside
-                .into_iter()
-                .filter_map(|pick| {
-                    let world = frame.lift(anchor(&sketch, pick)?);
-                    state
-                        .view
-                        .camera
-                        .world_to_screen([world.x(), world.y(), world.z()], bounds)
-                })
-                .collect();
-            // Glyphs stay while the cursor moves from the geometry onto them.
-            let under_cursor = plates.iter().any(|at| {
-                let plate = *at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
-                plate.distance(state.view.cursor_position) < 20.0
-            });
-            let visible = cx.shared.show_constraints
-                || conflicts.contains(id)
-                || under_cursor
-                || self.hovered_glyph == Some(*id)
-                || self.selected_constraint == Some(*id)
-                || picks.iter().any(|p| focus.contains(p))
-                || (automatic && picks.iter().any(|p| ends.contains(p)));
-            if !visible {
-                continue;
-            }
-            let names: Vec<String> = picks.iter().map(|p| element_name(&sketch, *p)).collect();
-            let mut tip = format!("{}: {}", constraint_label(constraint), names.join(", "));
-            if automatic {
-                tip.push_str(&icara::pointer::tap_word(
-                    "\nAutomatic: a drag can pull it off. Click to keep or remove it.",
-                ));
-            }
-            out.extend(plates.into_iter().map(|at| Glyph {
-                id: *id,
-                icon: plate,
-                at,
-                tip: tip.clone(),
-                alert: conflicts.contains(id),
-                automatic,
-            }));
+        let selection = &state.tools.sketch_selection;
+        if selection.is_empty() {
+            return vec![];
         }
-        out.extend(self.pattern_glyphs(cx, &sketch, &state, &frame, &focus));
-        out.extend(self.fillet_glyphs(cx, &sketch, &state, &frame, &focus));
-        out
+        let selection: Vec<Beside> = (selection.iter())
+            .map(|pick| Beside::new(&sketch, *pick))
+            .collect();
+        let pills = pill_bounds(&Self::value_pills(cx));
+        let Some(rows) = self.glyph_rows(cx, &sketch, &pills) else {
+            return vec![];
+        };
+        rows.rows
+            .iter()
+            .filter(|row| selection.iter().any(|pick| pick.shares_row(row.beside)))
+            .filter_map(|row| {
+                let covered = (rows.placed(row))
+                    .map(|(_, _, at)| iced::Rectangle::new(plate_corner(at), PLATE))
+                    .reduce(|all, plate| all.union(&plate))?;
+                let bounds = cx.viewport.bounds();
+                dimension_layout::box_on_plane(&state.view.camera, frame, covered, bounds)
+            })
+            .collect()
     }
 
-    /// One glyph per fillet beside its first corner's curve, shown like constraint glyphs.
-    fn fillet_glyphs(
-        &self,
-        cx: &ViewCx<'_>,
-        sketch: &Sketch,
-        state: &ModelingViewportState,
-        frame: &ResolvedFrame,
-        focus: &[SketchPick],
-    ) -> Vec<Glyph> {
-        let bounds = cx.viewport.bounds();
-        let mut out = Vec::new();
-        for (id, fillet) in &sketch.fillets {
-            let picks = fillet_picks(sketch, *id);
-            let Some(at) = picks
-                .first()
-                .and_then(|first| anchor(sketch, *first))
-                .and_then(|p| {
-                    let world = frame.lift(p);
-                    state
-                        .view
-                        .camera
-                        .world_to_screen([world.x(), world.y(), world.z()], bounds)
-                })
-            else {
-                continue;
-            };
-            let plate = at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
-            let visible = cx.shared.show_constraints
-                || plate.distance(state.view.cursor_position) < 20.0
-                || self.hovered_glyph == Some(*id)
-                || self.selected_constraint == Some(*id)
-                || picks.iter().any(|p| focus.contains(p));
-            if !visible {
-                continue;
-            }
-            let icon = match fillet.shape {
-                CornerShape::Fillet => Icon::Fillet,
-                CornerShape::Chamfer(_) => Icon::Chamfer,
-            };
+    /// What `mark` is and which geometry it holds.
+    fn glyph_tip(cx: &ViewCx<'_>, sketch: &Sketch, mark: &Mark) -> String {
+        let id = mark.id;
+        if let Some(fillet) = sketch.fillet(id) {
             let corners = match fillet.corners.len() {
                 1 => "1 corner".to_string(),
                 n => format!("{n} corners"),
             };
-            out.push(Glyph {
-                id: *id,
-                icon,
-                at,
-                tip: format!("{}: {corners}", fillet_name(sketch, *id, fillet.shape)),
-                alert: false,
-                automatic: false,
-            });
+            return format!("{}: {corners}", fillet_name(sketch, id, fillet.shape));
         }
-        out
-    }
-
-    /// One glyph per pattern beside its first curve, shown like constraint glyphs.
-    fn pattern_glyphs(
-        &self,
-        cx: &ViewCx<'_>,
-        sketch: &Sketch,
-        state: &ModelingViewportState,
-        frame: &ResolvedFrame,
-        focus: &[SketchPick],
-    ) -> Vec<Glyph> {
-        let bounds = cx.viewport.bounds();
-        let mut out = Vec::new();
-        for (id, pattern) in &sketch.patterns {
-            let picks = pattern_picks(sketch, *id);
-            let Some(at) = pattern
-                .sources
-                .first()
-                .and_then(|first| anchor(sketch, SketchPick::Entity(*first)))
-                .and_then(|p| {
-                    let world = frame.lift(p);
-                    state
-                        .view
-                        .camera
-                        .world_to_screen([world.x(), world.y(), world.z()], bounds)
-                })
-            else {
-                continue;
-            };
-            let plate = at + PLATE_OFFSET + iced::Vector::new(8.0, 8.0);
-            let visible = cx.shared.show_constraints
-                || plate.distance(state.view.cursor_position) < 20.0
-                || self.hovered_glyph == Some(*id)
-                || self.selected_constraint == Some(*id)
-                || picks.iter().any(|p| focus.contains(p));
-            if !visible {
-                continue;
-            }
+        if let Some(pattern) = sketch.pattern(id) {
             let names = crate::sketch_patterns::source_names(sketch, pattern);
             let layout = match &pattern.kind {
                 PatternKind::Mirror { .. } => String::new(),
@@ -401,20 +529,29 @@ impl PartWorkspace {
                     )
                 ),
             };
-            out.push(Glyph {
-                id: *id,
-                icon: pattern_symbol(type_of(&pattern.kind)).0,
-                at,
-                tip: format!(
-                    "{}: {layout}{}",
-                    pattern_name(sketch, *id, &pattern.kind),
-                    names.join(", ")
-                ),
-                alert: false,
-                automatic: false,
-            });
+            return format!(
+                "{}: {layout}{}",
+                pattern_name(sketch, id, &pattern.kind),
+                names.join(", ")
+            );
         }
-        out
+        let Some((_, constraint)) = sketch.constraints.iter().find(|(i, _)| *i == id) else {
+            return String::new();
+        };
+        let names: Vec<String> = (mark.picks.iter())
+            .map(|p| element_name(sketch, *p))
+            .collect();
+        let mut tip = format!(
+            "{}: {}",
+            constraint_label(&named_by_curves(sketch, constraint)),
+            names.join(", ")
+        );
+        if sketch.is_automatic(id) {
+            tip.push_str(&icara::pointer::tap_word(
+                "\nAutomatic: a drag can pull it off. Click to keep or remove it.",
+            ));
+        }
+        tip
     }
 
     pub(crate) fn set_show_constraints(cx: &mut Cx<'_>, show: bool) {
@@ -433,6 +570,7 @@ impl PartWorkspace {
         let highlight = id
             .and_then(|id| {
                 let (_, sketch) = Self::active_sketch(cx)?;
+                let sketch = sketch.with_anchors_as_fixes();
                 match sketch.constraints.iter().find(|(i, _)| *i == id) {
                     Some((_, constraint)) => Some(constraint_picks(
                         &sketch,
@@ -477,140 +615,210 @@ impl PartWorkspace {
             .collect()
     }
 
-    /// Sketch annotations: dimension pills and constraint glyphs, nudged
-    /// apart so overlapping anchors stay readable.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one pass lays out every kind of annotation"
-    )]
+    /// The value pills of the active sketch with their centers on screen, the selection ruler's without an id.
+    fn value_pills(cx: &ViewCx<'_>) -> Vec<(Option<Uuid>, iced::Point, Pill)> {
+        let dimensions = Self::dimension_labels(cx)
+            .into_iter()
+            .map(|(id, label, at, driven)| (Some(id), at, Pill::Dimension(label, driven)));
+        let offsets = Self::offset_labels(cx)
+            .into_iter()
+            .map(|(id, label, at)| (Some(id), at, Pill::Offset(label)));
+        let ruler = Self::ruler(cx).and_then(|ruler| {
+            let at = Self::dimension_anchor(cx, &ruler, None)?;
+            Some((None, at, Pill::Ruler(Self::ruler_text(cx, &ruler))))
+        });
+        dimensions.chain(offsets).chain(ruler).collect()
+    }
+
+    /// The glyphs of the active sketch clear of its values.
+    #[cfg(debug_driver)]
+    pub(crate) fn placed_glyphs(&self, cx: &ViewCx<'_>) -> Vec<Glyph> {
+        self.constraint_glyphs(cx, &pill_bounds(&Self::value_pills(cx)))
+    }
+
+    /// Sketch annotations: dimension pills and constraint glyphs clear of them.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn annotation_overlays<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Vec<iced::Element<'a, Message>> {
-        use iced::widget::container;
-
-        enum Plate {
-            Dimension(String, bool),
-            Offset(String),
-            Glyph(Glyph),
-        }
-        let mut annotations: Vec<(Uuid, iced::Point, Plate)> = Self::dimension_labels(cx)
-            .into_iter()
-            .map(|(id, label, pos, driven)| (id, pos, Plate::Dimension(label, driven)))
-            .collect();
-        annotations.extend(
-            Self::offset_labels(cx)
-                .into_iter()
-                .map(|(id, label, pos)| (id, pos, Plate::Offset(label))),
-        );
-        annotations.extend(
-            self.constraint_glyphs(cx)
-                .into_iter()
-                .map(|g| (g.id, g.at, Plate::Glyph(g))),
-        );
-        for i in 1..annotations.len() {
-            let (before, after) = annotations.split_at_mut(i);
-            let (_, pos, plate) = &mut after[0];
-            if matches!(plate, Plate::Dimension(..) | Plate::Offset(_)) {
-                continue;
-            }
-            while before.iter().any(|(_, p, other)| match other {
-                Plate::Dimension(label, _) | Plate::Offset(label) => {
-                    plate_touches_pill(*pos, *p, label)
-                }
-                Plate::Glyph(_) => (p.x - pos.x).abs() < 34.0 && (p.y - pos.y).abs() < 14.0,
-            }) {
-                pos.y += 16.0;
-            }
-        }
+        let pills = Self::value_pills(cx);
+        let glyphs = self.constraint_glyphs(cx, &pill_bounds(&pills));
         let conflicts = self.shown_conflicts(cx);
         let bar_shown = self.bar_shown(cx);
+        // A click meant for the shape being drawn never opens a value it lands on.
+        let drawing = drag_draws(Self::session(cx).active_tool);
         let mut overlays = Vec::new();
-        for (id, pos, plate) in annotations {
-            let mut row = iced::widget::row![].spacing(2);
-            let mut offset = PLATE_OFFSET;
-            let mut pill_width = None;
-            match plate {
-                Plate::Dimension(..)
+        // Below every value and plate, so a finger on one takes it, whatever else is in reach.
+        if icara::density::touch() {
+            overlays.extend(glyphs.iter().map(finger_reach));
+        }
+        for (id, at, pill) in pills {
+            // The ruler draws its own.
+            let Some(id) = id else { continue };
+            let offset = dimension::pill_offset(pill.label());
+            let width = dimension::drawn_pill_width(pill.label());
+            let content: iced::Element<'_, Message> = match pill {
+                Pill::Ruler(_) => continue,
+                Pill::Dimension(..)
                     if self.dimension_edit.as_ref().and_then(|e| e.existing) == Some(id) =>
                 {
                     continue;
                 }
-                Plate::Dimension(label, driven) => {
-                    offset = dimension::pill_offset(&label);
-                    pill_width = Some(dimension::drawn_pill_width(&label));
+                Pill::Dimension(label, driven) => {
                     let select = Some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
-                    let pill: iced::Element<'_, Message> = if driven {
+                    let conflicting = conflicts.contains(&id);
+                    let pill: iced::Element<'_, Message> = if drawing {
+                        let (ink, outline) = match (driven, conflicting) {
+                            (true, _) => (DISABLED_INK, OUTLINE),
+                            (false, true) => (DANGER, DANGER),
+                            (false, false) => (INK, OUTLINE),
+                        };
+                        icara::passive_pill(label, ink, outline)
+                    } else if driven {
                         icara::tooltip(
                             icara::quiet_pill_button(label, select),
                             "Driven dimension: shows the measured value",
                         )
-                    } else if conflicts.contains(&id) {
+                    } else if conflicting {
                         icara::alert_pill_button(label, select).into()
                     } else {
                         icara::pill_button(label, select).into()
                     };
-                    row = row.push(icara::grab(
-                        pill,
-                        Message::Constraint(ConstraintMessage::GrabDimension(id)),
-                        Message::Constraint(ConstraintMessage::ReleaseDimension),
-                    ));
-                }
-                Plate::Offset(label) => {
-                    offset = dimension::pill_offset(&label);
-                    pill_width = Some(dimension::drawn_pill_width(&label));
-                    row = row.push(icara::pill_button(
-                        label,
-                        Some(Message::SketchPattern(PatternMessage::Edit(id))),
-                    ));
-                }
-                Plate::Glyph(glyph) => {
-                    let selected = self.selected_constraint == Some(id);
-                    let plate = icara::glyph_button(
-                        glyph.icon,
-                        Some(Message::Constraint(ConstraintMessage::SelectConstraint(id))),
-                    )
-                    .selected(selected || self.hovered_glyph == Some(id))
-                    .alert(glyph.alert)
-                    .muted(glyph.automatic);
-                    row = row.push(icara::tooltip(
-                        iced::widget::mouse_area(plate)
-                            .on_enter(Message::Sketch(SketchMessage::HoverGlyph(Some(id))))
-                            .on_exit(Message::Sketch(SketchMessage::HoverGlyph(None))),
-                        glyph.tip,
-                    ));
-                    row = row.push(self.refusal_caption(cx, id));
-                    if selected {
-                        let owner = Self::active_sketch(cx)
-                            .map_or(Owner::Constraint, |(_, sketch)| Owner::of(&sketch, id));
-                        row = row.extend(glyph_actions(id, owner, glyph.automatic));
+                    if drawing {
+                        pill
+                    } else {
+                        icara::grab(
+                            pill,
+                            Message::Constraint(ConstraintMessage::GrabDimension(id)),
+                            Message::Constraint(ConstraintMessage::ReleaseDimension),
+                        )
                     }
                 }
-            }
-            if let Some(width) = pill_width {
-                overlays.push(dimension::inside_view(
-                    cx,
-                    row.into(),
-                    pos + offset,
-                    width,
-                    icara::density::height(24.0),
-                    bar_shown,
-                ));
+                Pill::Offset(label) if drawing => icara::passive_pill(label, INK, OUTLINE),
+                Pill::Offset(label) => icara::pill_button(
+                    label,
+                    Some(Message::SketchPattern(PatternMessage::Edit(id))),
+                )
+                .into(),
+            };
+            overlays.push(dimension::inside_view(
+                cx,
+                content,
+                at + offset,
+                width,
+                icara::density::height(24.0),
+                bar_shown,
+            ));
+        }
+        let mut details = Vec::new();
+        for glyph in &glyphs {
+            let id = glyph.id;
+            let selected = self.selected_constraint == Some(id);
+            let plate = icara::glyph_button(
+                glyph.icon,
+                Some(Message::Constraint(ConstraintMessage::SelectConstraint(id))),
+            )
+            .selected(selected || self.hovered_glyph == Some(id))
+            .alert(glyph.alert)
+            .muted(glyph.automatic);
+            let corner = plate_corner(glyph.at);
+            overlays.push(at_corner(
+                icara::tooltip(
+                    iced::widget::mouse_area(plate)
+                        .on_enter(Message::Sketch(SketchMessage::HoverGlyph(id)))
+                        .on_exit(Message::Sketch(SketchMessage::LeaveGlyph(id))),
+                    glyph.tip.clone(),
+                ),
+                corner,
+            ));
+            let caption = self.refusal_caption(cx, id);
+            if caption.is_none() && !selected {
                 continue;
             }
-            overlays.push(
-                container(row)
-                    .padding(iced::Padding {
-                        top: (pos.y + offset.y).max(0.0),
-                        left: (pos.x + offset.x).max(0.0),
-                        right: 0.0,
-                        bottom: 0.0,
-                    })
-                    .into(),
-            );
+            let mut row = iced::widget::row![].spacing(2).push(caption);
+            if selected {
+                let owner = Self::active_sketch(cx)
+                    .map_or(Owner::Constraint, |(_, sketch)| Owner::of(&sketch, id));
+                row = row.extend(glyph_actions(id, owner, glyph.automatic));
+            }
+            // Past the glyphs of its row on the same height, so it covers none of them.
+            let height = icara::density::height(24.0);
+            let right = glyphs
+                .iter()
+                .filter(|other| other.row == glyph.row && other.at.x > glyph.at.x)
+                .filter(|other| (-PLATE.height..height).contains(&(other.at.y - glyph.at.y)))
+                .map(|other| other.at.x)
+                .fold(glyph.at.x, f32::max);
+            details.push(at_corner(
+                row.into(),
+                iced::Point::new(right + PLATE.width / 2.0 + 2.0, corner.y),
+            ));
         }
+        overlays.extend(details);
         overlays
     }
+}
+
+/// A value of the active sketch on its pill.
+enum Pill {
+    /// A dimension's value and whether it is driven.
+    Dimension(String, bool),
+    Offset(String),
+    Ruler(String),
+}
+
+impl Pill {
+    fn label(&self) -> &str {
+        match self {
+            Self::Dimension(label, _) | Self::Offset(label) | Self::Ruler(label) => label,
+        }
+    }
+}
+
+/// What a finger may press for `glyph` around its plate.
+fn finger_reach<'a>(glyph: &Glyph) -> iced::Element<'a, Message> {
+    let select = ConstraintMessage::SelectConstraint(glyph.id);
+    at_corner(
+        icara::glyph_reach(Message::Constraint(select)),
+        plate_corner(glyph.at),
+    )
+}
+
+/// Top left of the plate of a glyph centered at `at`.
+fn plate_corner(at: iced::Point) -> iced::Point {
+    at - iced::Vector::new(PLATE.width / 2.0, PLATE.height / 2.0)
+}
+
+/// What the pills of [`PartWorkspace::value_pills`] cover, all but the ruler's, which keeps off the glyphs itself.
+fn pill_bounds(pills: &[(Option<Uuid>, iced::Point, Pill)]) -> Vec<iced::Rectangle> {
+    pills
+        .iter()
+        .filter(|(id, _, _)| id.is_some())
+        .map(|(_, at, pill)| {
+            #[allow(clippy::cast_possible_truncation)]
+            let width = dimension_layout::pill_width(pill.label()) as f32;
+            iced::Rectangle::new(
+                *at + dimension::pill_offset(pill.label()),
+                iced::Size::new(width, icara::density::height(24.0)),
+            )
+        })
+        .collect()
+}
+
+/// `content` with its top left at `corner` of the view, moved inside its top and left edge.
+fn at_corner(
+    content: iced::Element<'_, Message>,
+    corner: iced::Point,
+) -> iced::Element<'_, Message> {
+    iced::widget::container(content)
+        .padding(iced::Padding {
+            top: corner.y.max(0.0),
+            left: corner.x.max(0.0),
+            right: 0.0,
+            bottom: 0.0,
+        })
+        .into()
 }
 
 /// What a glyph stands for.

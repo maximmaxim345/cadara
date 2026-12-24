@@ -16,6 +16,7 @@ use modeling_module::topo::name::{
 };
 use module::DataSection;
 use sketch_solver::{ConstraintState, SolveStatus};
+use std::sync::Arc;
 use uuid::Uuid;
 
 fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
@@ -25,6 +26,7 @@ fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: "x".into(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -70,6 +72,7 @@ fn construction_rectangle_constrains_but_forms_no_region() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     sketch.points.push((Uuid::from_u128(5), point(0.0, 0.0)));
     sketch.entities.push((
@@ -118,6 +121,7 @@ fn projected_slab_model() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     add_step(&mut pd, SKETCH_A, ModelingOperation::Sketch(base));
@@ -128,10 +132,12 @@ fn projected_slab_model() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH_A),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -153,7 +159,7 @@ fn projected_slab_model() -> PersistentData {
             (
                 Uuid::from_u128(50 + i),
                 SketchEntity::Projected {
-                    reference: Box::new(TopoRef {
+                    reference: Arc::new(TopoRef {
                         name,
                         selector: RefSelector::Single,
                         fingerprint,
@@ -178,6 +184,7 @@ fn projected_slab_model() -> PersistentData {
             patterns: vec![],
             polygons: vec![],
             fillets: vec![],
+            settles: false,
         }),
     );
     add_step(
@@ -187,10 +194,12 @@ fn projected_slab_model() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH_B),
             extent: ExtrudeExtent::Blind { depth: -0.5 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -261,6 +270,7 @@ fn grid_sketch() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -363,6 +373,7 @@ fn extend_moves_endpoint_to_first_hit() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let changes = extend_changes(
         &sketch,
@@ -631,6 +642,7 @@ fn an_extrude_of_a_region_bounded_by_a_trimmed_circle_survives() {
             sketch_id: id(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
                 key: region.key.clone(),
                 probe: region.probe,
@@ -641,6 +653,7 @@ fn an_extrude_of_a_region_bounded_by_a_trimmed_circle_survives() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let bitten = 0.125f64.mul_add(-std::f64::consts::PI, 8.0);

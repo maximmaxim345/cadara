@@ -7,7 +7,7 @@ use modeling_module::operation::sketch::{
     SketchConstraint, SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{
-    copy_id, AngleSpread, PatternKind, PatternRow, PatternValue, SketchPattern, MAX_INSTANCES,
+    mixed_copy_id, AngleSpread, PatternKind, PatternRow, PatternValue, SketchPattern, MAX_INSTANCES,
 };
 use modeling_module::operation::sketch_solve::{converged_moves, solve_sketch};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
@@ -62,9 +62,9 @@ fn slot_lines() -> Vec<Uuid> {
 }
 
 fn linear(count: u32) -> SketchPattern {
-    SketchPattern {
-        sources: slot_lines(),
-        kind: PatternKind::Linear {
+    SketchPattern::new(
+        slot_lines(),
+        PatternKind::Linear {
             first: PatternRow {
                 direction: X_AXIS,
                 count,
@@ -72,7 +72,7 @@ fn linear(count: u32) -> SketchPattern {
             },
             second: None,
         },
-    }
+    )
 }
 
 /// A 100 x 40 plate with one slot whose lines are 31 to 34, patterned `count` times along X.
@@ -122,15 +122,15 @@ fn editing_a_source_moves_its_copies() {
         id: id(21),
         pos: Point2D::new(11.0, 12.0),
     });
-    let copy = sketch.point_position(copy_id(id(PATTERN), id(21), 2));
+    let copy = sketch.point_position(mixed_copy_id(id(PATTERN), id(21), 2));
     assert_eq!(copy, Some(Point2D::new(41.0, 12.0)));
 }
 
 #[test]
 fn count_change_keeps_surviving_copies_and_drops_constraints_on_removed_ones() {
     let mut sketch = plate_with_slots(4);
-    let second = copy_id(id(PATTERN), id(31), 1);
-    let last = copy_id(id(PATTERN), id(31), 3);
+    let second = mixed_copy_id(id(PATTERN), id(31), 1);
+    let last = mixed_copy_id(id(PATTERN), id(31), 3);
     sketch.apply_change(SketchChange::AddConstraint {
         id: id(500),
         constraint: SketchConstraint::Horizontal { line: last },
@@ -152,7 +152,7 @@ fn count_change_keeps_surviving_copies_and_drops_constraints_on_removed_ones() {
 #[test]
 fn deleting_a_pattern_keeps_its_sources_and_copies_cannot_be_deleted_alone() {
     let mut sketch = plate_with_slots(3);
-    let copy = copy_id(id(PATTERN), id(31), 1);
+    let copy = mixed_copy_id(id(PATTERN), id(31), 1);
     sketch.apply_change(SketchChange::DeleteEntity { id: copy });
     assert!(sketch.entity(copy).is_some());
     sketch.apply_change(SketchChange::DeletePattern { id: id(PATTERN) });
@@ -165,15 +165,15 @@ fn deleting_a_pattern_keeps_its_sources_and_copies_cannot_be_deleted_alone() {
 fn a_source_opens_its_pattern_only_while_no_other_pattern_copies_it() {
     let mut sketch = plate_with_slots(3);
     let pattern = Some(OwnedShape::Pattern(id(PATTERN)));
-    let copy = copy_id(id(PATTERN), id(31), 1);
+    let copy = mixed_copy_id(id(PATTERN), id(31), 1);
     assert_eq!(sketch.shape_owning(id(31)), pattern);
     assert_eq!(sketch.shape_owning(copy), pattern);
     assert_eq!(sketch.shape_owning(id(11)), None);
     sketch.apply_change(SketchChange::SetPattern {
         id: id(PATTERN + 1),
-        pattern: SketchPattern {
-            sources: slot_lines(),
-            kind: PatternKind::Linear {
+        pattern: SketchPattern::new(
+            slot_lines(),
+            PatternKind::Linear {
                 first: PatternRow {
                     direction: Y_AXIS,
                     count: 2,
@@ -181,7 +181,7 @@ fn a_source_opens_its_pattern_only_while_no_other_pattern_copies_it() {
                 },
                 second: None,
             },
-        },
+        ),
     });
     assert_eq!(sketch.shape_owning(id(31)), None);
     assert_eq!(sketch.shape_owning(copy), pattern);
@@ -190,7 +190,7 @@ fn a_source_opens_its_pattern_only_while_no_other_pattern_copies_it() {
 #[test]
 fn copies_follow_the_construction_flag_of_their_source() {
     let mut sketch = plate_with_slots(3);
-    let copy = copy_id(id(PATTERN), id(32), 2);
+    let copy = mixed_copy_id(id(PATTERN), id(32), 2);
     sketch.apply_change(SketchChange::SetConstruction {
         id: id(32),
         construction: true,
@@ -215,12 +215,9 @@ fn dimension_on_a_mirror_copy_drives_the_source() {
     );
     sketch.apply_change(SketchChange::SetPattern {
         id: id(PATTERN),
-        pattern: SketchPattern {
-            sources: slot_lines(),
-            kind: PatternKind::Mirror { axis: Y_AXIS },
-        },
+        pattern: SketchPattern::new(slot_lines(), PatternKind::Mirror { axis: Y_AXIS }),
     });
-    let copy = copy_id(id(PATTERN), id(21), 1);
+    let copy = mixed_copy_id(id(PATTERN), id(21), 1);
     sketch.apply_change(SketchChange::AddConstraint {
         id: id(500),
         constraint: SketchConstraint::Distance {
@@ -261,10 +258,7 @@ fn mirrored_arc_runs_the_other_way() {
     });
     sketch.apply_change(SketchChange::SetPattern {
         id: id(PATTERN),
-        pattern: SketchPattern {
-            sources: vec![id(10)],
-            kind: PatternKind::Mirror { axis: Y_AXIS },
-        },
+        pattern: SketchPattern::new(vec![id(10)], PatternKind::Mirror { axis: Y_AXIS }),
     });
     assert_eq!(build_profile(id(SKETCH), &sketch).regions.len(), 1);
 }
@@ -313,10 +307,12 @@ fn slot_model(sketch: Sketch, refs: Vec<RegionRef>) -> PersistentData {
                 sketch_id: id(SKETCH),
                 extent: ExtrudeExtent::Blind { depth: DEPTH },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::Regions(refs),
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -326,6 +322,7 @@ fn slot_model(sketch: Sketch, refs: Vec<RegionRef>) -> PersistentData {
             name: "x".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
@@ -391,7 +388,9 @@ fn count_expression_adds_copies() {
     let ModelingOperation::Sketch(sketch) = pd.resolve(step, &[]).unwrap().operation else {
         panic!("the step is a sketch");
     };
-    assert!(sketch.entity(copy_id(id(PATTERN), id(31), 4)).is_some());
+    assert!(sketch
+        .entity(mixed_copy_id(id(PATTERN), id(31), 4))
+        .is_some());
 }
 
 #[test]
@@ -424,18 +423,18 @@ fn total_spread_ends_on_the_angle_and_a_full_turn_stops_one_step_short() {
         });
         sketch.apply_change(SketchChange::SetPattern {
             id: id(PATTERN),
-            pattern: SketchPattern {
-                sources: vec![id(10)],
-                kind: PatternKind::Circular {
+            pattern: SketchPattern::new(
+                vec![id(10)],
+                PatternKind::Circular {
                     center: ORIGIN,
                     count,
                     angle: degrees.to_radians(),
                     spread: AngleSpread::Total,
                 },
-            },
+            ),
         });
         let first = sketch
-            .point_position(copy_id(id(PATTERN), id(1), 1))
+            .point_position(mixed_copy_id(id(PATTERN), id(1), 1))
             .unwrap();
         assert!(
             first.distance(Point2D::new(0.0, 10.0)) < 1e-9,
@@ -450,7 +449,7 @@ fn curve_drawn_from_a_removed_copy_point_goes_with_it() {
     sketch.apply_change(SketchChange::AddEntity {
         id: id(600),
         entity: SketchEntity::Line {
-            start: copy_id(id(PATTERN), id(21), 2),
+            start: mixed_copy_id(id(PATTERN), id(21), 2),
             end: id(1),
         },
     });
@@ -484,20 +483,17 @@ fn copies_of_a_curve_drawn_on_a_removed_copy_go_too() {
     sketch.apply_change(SketchChange::AddEntity {
         id: id(600),
         entity: SketchEntity::Line {
-            start: copy_id(id(PATTERN), id(21), 2),
+            start: mixed_copy_id(id(PATTERN), id(21), 2),
             end: id(1),
         },
     });
     sketch.apply_change(SketchChange::SetPattern {
         id: id(601),
-        pattern: SketchPattern {
-            sources: vec![id(600)],
-            kind: PatternKind::Mirror { axis: X_AXIS },
-        },
+        pattern: SketchPattern::new(vec![id(600)], PatternKind::Mirror { axis: X_AXIS }),
     });
     sketch.apply_change(SketchChange::DeletePattern { id: id(PATTERN) });
     assert!(sketch.patterns.is_empty());
-    assert!(sketch.entity(copy_id(id(601), id(600), 1)).is_none());
+    assert!(sketch.entity(mixed_copy_id(id(601), id(600), 1)).is_none());
 }
 
 #[test]
@@ -566,10 +562,7 @@ fn toggle_at(pattern: &mut SketchPattern, sketch: &Sketch, p: Point2D) -> bool {
 }
 
 fn mirror_of(sources: Vec<Uuid>) -> SketchPattern {
-    SketchPattern {
-        sources,
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    }
+    SketchPattern::new(sources, PatternKind::Mirror { axis: Y_AXIS })
 }
 
 #[test]
@@ -673,15 +666,15 @@ fn click_stored(pattern: &mut SketchPattern, sketch: &mut Sketch, p: Point2D) {
 #[test]
 fn a_click_on_a_piece_a_copy_cuts_off_drops_the_whole_half() {
     let mut sketch = split_rectangle(-5.0);
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Circular {
+    let mut pattern = SketchPattern::new(
+        Vec::new(),
+        PatternKind::Circular {
             center: ORIGIN,
             count: 2,
             angle: 90f64.to_radians(),
             spread: AngleSpread::Total,
         },
-    };
+    );
     click_stored(&mut pattern, &mut sketch, Point2D::new(-3.0, 5.0));
     // The copies of the bottom and the middle line cut this corner off the middle line.
     click_stored(&mut pattern, &mut sketch, Point2D::new(-3.0, 7.0));
@@ -700,10 +693,10 @@ fn rectangle_under_another_copy(other: SketchEntity, points: &[(u128, Point2D)])
     );
     sketch.apply_change(SketchChange::SetPattern {
         id: id(PATTERN),
-        pattern: SketchPattern {
-            sources: (11..15).map(id).collect(),
-            kind: PatternKind::Mirror { axis: X_AXIS },
-        },
+        pattern: SketchPattern::new(
+            (11..15).map(id).collect(),
+            PatternKind::Mirror { axis: X_AXIS },
+        ),
     });
     for (point, pos) in points {
         sketch.apply_change(SketchChange::AddPoint {

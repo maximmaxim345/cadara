@@ -6,33 +6,48 @@ use scene::{Projection, View};
 /// The clip planes, unused ones keeping every point, then the cap style:
 /// x is 1 while a plane cuts, y is 1 when it is the sketch plane. Then the
 /// camera position with w 1, or for an orthographic camera the direction toward it with w 0.
-/// Then the clip planes in clip space, the viewport in physical pixels, and last the direction
-/// toward the light in the scene's coordinates.
-pub(in crate::viewport) type SectionUniform = [[f32; 4]; 2 * MAX_CLIP_PLANES + 4];
+/// Then the clip planes in clip space, the viewport in physical pixels, and last the directions
+/// toward the light and up from the floor in the scene's coordinates.
+pub(in crate::viewport) type SectionUniform = [[f32; 4]; 2 * MAX_CLIP_PLANES + 5];
 
 /// Toward the light faces are shaded by, in the frame it is set in, per the mockups.
 const LIGHT: glam::Vec3 = glam::Vec3::new(0.4, 0.8, 0.45);
 
 /// Section uniform that keeps every point, lit from [`LIGHT`].
 pub(in crate::viewport) const NO_SECTION: SectionUniform = {
-    let mut uniform = [[0.0, 0.0, 0.0, 1.0]; 2 * MAX_CLIP_PLANES + 4];
+    let mut uniform = [[0.0, 0.0, 0.0, 1.0]; 2 * MAX_CLIP_PLANES + 5];
     uniform[MAX_CLIP_PLANES] = [0.0; 4];
     uniform[2 * MAX_CLIP_PLANES + 3] = [LIGHT.x, LIGHT.y, LIGHT.z, 0.0];
+    uniform[2 * MAX_CLIP_PLANES + 4] = [0.0, 0.0, 1.0, 0.0];
     uniform
 };
 
-/// Toward the light in the coordinates of a scene whose light frame `light` turns into.
-fn light_in_scene(light: glam::DQuat) -> [f32; 4] {
-    (light.inverse() * LIGHT.as_dvec3())
+/// [`NO_SECTION`] for a view covering `viewport`, in physical pixels of the target.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "viewports are far below 2^24 pixels"
+)]
+pub(in crate::viewport) const fn no_section_uniform(
+    viewport: iced::Rectangle<u32>,
+) -> SectionUniform {
+    let mut uniform = NO_SECTION;
+    uniform[2 * MAX_CLIP_PLANES + 2] = [
+        viewport.x as f32,
+        viewport.y as f32,
+        viewport.width as f32,
+        viewport.height as f32,
+    ];
+    uniform
+}
+
+/// `direction` of the light's frame in the coordinates of a scene whose light frame `light` turns into.
+fn in_scene(light: glam::DQuat, direction: glam::Vec3) -> [f32; 4] {
+    (light.inverse() * direction.as_dvec3())
         .as_vec3()
         .extend(0.0)
         .to_array()
 }
 
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "viewports are far below 2^24 pixels"
-)]
 pub(in crate::viewport) fn section_uniform(
     clip: &Clip,
     view: &View,
@@ -40,7 +55,7 @@ pub(in crate::viewport) fn section_uniform(
     aspect: f32,
     viewport: iced::Rectangle<u32>,
 ) -> SectionUniform {
-    let mut uniform = NO_SECTION;
+    let mut uniform = no_section_uniform(viewport);
     for (slot, plane) in uniform.iter_mut().zip(clip.planes()) {
         *slot = [
             plane.normal.x,
@@ -67,13 +82,8 @@ pub(in crate::viewport) fn section_uniform(
         let world = plane.normal.extend(-plane.distance).as_dvec4();
         *slot = (to_clip * world).as_vec4().to_array();
     }
-    uniform[2 * MAX_CLIP_PLANES + 2] = [
-        viewport.x as f32,
-        viewport.y as f32,
-        viewport.width as f32,
-        viewport.height as f32,
-    ];
-    uniform[2 * MAX_CLIP_PLANES + 3] = light_in_scene(light);
+    uniform[2 * MAX_CLIP_PLANES + 3] = in_scene(light, LIGHT);
+    uniform[2 * MAX_CLIP_PLANES + 4] = in_scene(light, glam::Vec3::Z);
     uniform
 }
 
@@ -93,7 +103,7 @@ pub(in crate::viewport) fn create_camera_layout(device: &wgpu::Device) -> wgpu::
         label: Some("camera_bind_group_layout"),
         entries: &[
             entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            entry(1, wgpu::ShaderStages::FRAGMENT),
+            entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
         ],
     })
 }

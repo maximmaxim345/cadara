@@ -6,6 +6,7 @@ flate2 = "flate2"
 [default.extend-words]
 loca = "loca"
 metalness = "metalness"
+smove = "smove"
 
 [files]
 extend-exclude = [

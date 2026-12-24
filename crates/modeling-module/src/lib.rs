@@ -5,11 +5,15 @@
 
 pub mod body;
 mod built_model;
+mod connected_faces;
 mod curve_crossings;
 mod dependencies;
 pub mod expression;
+pub mod fields;
 pub mod free_curve;
+mod history_hooks;
 pub mod inputs;
+pub mod model_names;
 mod moved_curve;
 pub mod number;
 pub mod occurrence;
@@ -29,7 +33,11 @@ pub mod step_error;
 pub mod tool;
 pub mod topo;
 pub mod transfer;
+pub mod view_state;
 mod walk;
+
+#[doc(hidden)]
+pub use walk::internal;
 
 /// How far the view's triangles may stray from the model, in millimeters.
 /// Fillet and Chamfer results are checked at it, so changing it changes which saved steps build.
@@ -52,8 +60,8 @@ impl module::Module for ModelingModule {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
     }
 
-    // Version 2 only added fields with defaults and variants, version 3 lets a sketch pattern copy projected edges, version 4 adds splines, version 5 projects edges of any shape, version 6 adds texts, version 7 adds ellipses, version 8 holds points and Tangents along splines, projected curves and ellipses, version 9 offsets them and version 10 adds texts in own fonts and along arcs and splines, so older args and drafts read unchanged.
+    // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        10
+        36
     }
 }

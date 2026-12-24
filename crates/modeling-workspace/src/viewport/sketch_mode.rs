@@ -572,10 +572,12 @@ mod spline;
 mod text;
 mod variants;
 
+pub(super) use sizes::hold_side_up;
 pub use sizes::{size_names, LiveSize};
 
-/// Tools whose shape can be dragged out in one press-move-release.
-pub(super) const fn drag_draws(tool: SketchTool) -> bool {
+/// The drawing tools, whose shape can be dragged out in one press-move-release.
+#[must_use]
+pub const fn drag_draws(tool: SketchTool) -> bool {
     matches!(
         tool,
         SketchTool::Line

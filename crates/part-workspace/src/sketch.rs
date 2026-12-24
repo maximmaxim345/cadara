@@ -1,6 +1,7 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use std::sync::Arc;
 use workspace::Read;
 
 use crate::constraint_tool::ConstraintMessage;
@@ -9,7 +10,6 @@ use crate::sketch_plane;
 use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{self, EditError};
-use modeling_module::operation::Operation;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
@@ -35,7 +35,9 @@ pub enum SketchMessage {
     ConvertRuler,
     /// Deletes projections whose model edge or vertex is gone, with their constraints.
     DeleteLostProjections(Vec<Uuid>),
-    HoverGlyph(Option<Uuid>),
+    HoverGlyph(Uuid),
+    /// The cursor left this glyph, perhaps after it entered the next one.
+    LeaveGlyph(Uuid),
     ShowConstraints(bool),
     SketchSlice(bool),
     Snap(bool),
@@ -81,11 +83,14 @@ impl PartWorkspace {
                     existing
                 };
                 if let (Some(id), Some((step_id, sketch))) = (id, Self::active_sketch(&cx.read())) {
-                    if !self.refuse_fillet_dimension(&sketch, id) {
-                        let change = glyph_delete(&sketch, id);
-                        self.name_fillet_drops(cx, step_id, &sketch, std::slice::from_ref(&change));
-                        Self::edit_active_sketch(cx, change);
-                    }
+                    self.delete_from_sketch(
+                        cx,
+                        step_id,
+                        &sketch,
+                        vec![],
+                        Some(id),
+                        "the selection",
+                    );
                 }
             }
             ConstraintMessage::SelectDimension(id) => return self.edit_dimension(cx, *id),
@@ -268,7 +273,7 @@ impl PartWorkspace {
                 changes.push(SketchChange::AddEntity {
                     id: Uuid::new_v4(),
                     entity: SketchEntity::Projected {
-                        reference: Box::new(edge),
+                        reference: Arc::new(edge),
                     },
                 });
             }
@@ -276,8 +281,12 @@ impl PartWorkspace {
         Self::edit_sketch(cx, step_id, changes);
     }
 
-    /// Sketch `step_id` as stored when the viewport last walked it, and as walked.
-    fn walked_sketch(cx: &ViewCx<'_>, step_id: Uuid) -> Option<(Sketch, Sketch)> {
+    /// What `read` makes of sketch `step_id` as stored when the viewport last walked it, and as walked.
+    fn walked_sketch<R>(
+        cx: &ViewCx<'_>,
+        step_id: Uuid,
+        read: impl FnOnce(&Sketch, &Sketch) -> R,
+    ) -> Option<R> {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -285,18 +294,21 @@ impl PartWorkspace {
                     .walked_sketches
                     .iter()
                     .find(|(id, _, _)| *id == step_id)
-                    .map(|(_, stored, walked)| (stored.clone(), walked.clone()))
+                    .map(|(_, stored, walked)| read(stored, walked))
             })
             .flatten()
     }
 
     /// `stored` as the viewport shows it, as walked when the walk solves it.
-    pub(crate) fn shown_sketch(cx: &ViewCx<'_>, step_id: Uuid, stored: Sketch) -> Sketch {
-        match Self::walked_sketch(cx, step_id) {
-            Some((built_from, walked)) if built_from == stored => walked,
-            Some((_, walked)) => stored.with_projections(&walked),
-            None => stored,
-        }
+    pub(crate) fn shown_sketch(cx: &ViewCx<'_>, step_id: Uuid, stored: &Sketch) -> Sketch {
+        Self::walked_sketch(cx, step_id, |built_from, walked| {
+            if built_from == stored {
+                walked.clone()
+            } else {
+                stored.with_projections(walked)
+            }
+        })
+        .unwrap_or_else(|| stored.clone())
     }
 
     /// Applies sketch changes plus the solver's `MovePoint`s as one undo step of the draft.
@@ -326,7 +338,9 @@ impl PartWorkspace {
         if changes.is_empty() {
             return None;
         }
-        let walked = Self::walked_sketch(&cx.read(), step_id);
+        let walked = Self::walked_sketch(&cx.read(), step_id, |built_from, walked| {
+            (built_from.clone(), walked.clone())
+        });
         let walked = walked
             .as_ref()
             .map(|(built_from, walked)| (built_from, walked));
@@ -356,12 +370,6 @@ impl PartWorkspace {
             crate::draft::record_edits(data, cb, to_draft, edits.chain(halved).collect());
         });
         None
-    }
-
-    fn edit_active_sketch(cx: &mut Cx<'_>, change: SketchChange) {
-        if let Some((step_id, _)) = Self::active_sketch(&cx.read()) {
-            Self::edit_sketch(cx, step_id, vec![change]);
-        }
     }
 
     /// The Draw, Modify, and Constrain groups shown in the header while sketching.
@@ -432,7 +440,7 @@ impl PartWorkspace {
             .search_names(&["label", "letters", "engrave", "font"])
             .tip(Some("Letters on a line, to engrave or raise")),
         );
-        let draw = ToolGroup::new("Draw", draw).pinned();
+        let draw = ToolGroup::new("Draw", draw).narrows_last();
         let modify = ToolGroup::new(
             "Modify",
             vec![
@@ -454,6 +462,7 @@ impl PartWorkspace {
             ]
             .into_iter()
             .chain(Self::fillet_tools(cx))
+            .chain([Self::transform_tool(cx)])
             .collect(),
         );
         let mut groups = vec![draw, modify, Self::pattern_group(cx)];
@@ -650,45 +659,17 @@ impl PartWorkspace {
         let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) else {
             return;
         };
-        let mut picks = cx
+        let picks = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 std::mem::take(&mut s.tools.sketch_selection)
             })
             .unwrap_or_default();
-        self.notify_copies(&sketch, &picks);
-        self.notify_deleted_polygon(&sketch, &picks);
-        let mut fillets = Self::fillet_deletes(&sketch, &mut picks);
-        let glyph = self
-            .selected_constraint
-            .take()
-            .filter(|id| !self.refuse_fillet_dimension(&sketch, *id))
-            .map(|id| glyph_delete(&sketch, id));
-        let glyph = match glyph {
-            Some(change @ SketchChange::DeleteFillet { .. }) => {
-                if !fillets.contains(&change) {
-                    fillets.push(change);
-                }
-                None
-            }
-            other => other,
-        };
-        self.name_fillet_drops(cx, step_id, &sketch, &fillets);
-        let changes: Vec<SketchChange> = glyph
-            .into_iter()
-            .chain(fillets)
-            .chain(modeling_workspace::viewport::sketch_mode::delete_changes(
-                &sketch, &picks,
-            ))
-            .collect();
-        let mut deleted = sketch.clone();
-        for change in &changes {
-            deleted.apply_change(change.clone());
-        }
-        if deleted != sketch {
-            self.notify_deleted_texts(&sketch, &deleted, &picks);
-            Self::edit_sketch(cx, step_id, changes);
+        let glyph = self.selected_constraint.take();
+        self.delete_from_sketch(cx, step_id, &sketch, picks.clone(), glyph, "the selection");
+        if let Some((_, after)) = Self::active_sketch(&cx.read()) {
+            self.notify_deleted_texts(&sketch, &after, &picks);
         }
     }
 
@@ -706,12 +687,14 @@ impl PartWorkspace {
                 if let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) {
                     let picks: Vec<SketchPick> =
                         entities.iter().copied().map(SketchPick::Entity).collect();
-                    let changes =
-                        modeling_workspace::viewport::sketch_mode::delete_changes(&sketch, &picks);
-                    Self::edit_sketch(cx, step_id, changes);
+                    self.delete_from_sketch(cx, step_id, &sketch, picks, None, "the lost edges");
                 }
             }
-            SketchMessage::HoverGlyph(id) => self.hover_glyph(&cx.read(), *id),
+            SketchMessage::HoverGlyph(id) => self.hover_glyph(&cx.read(), Some(*id)),
+            SketchMessage::LeaveGlyph(id) if self.hovered_glyph == Some(*id) => {
+                self.hover_glyph(&cx.read(), None);
+            }
+            SketchMessage::LeaveGlyph(_) => {}
             SketchMessage::ShowConstraints(show) => Self::set_show_constraints(cx, *show),
             SketchMessage::SketchSlice(slice) => cx.shared.sketch_slice = *slice,
             SketchMessage::Snap(snap) => cx.shared.snap_off = !*snap,
@@ -752,12 +735,12 @@ impl PartWorkspace {
 }
 
 /// Deletes the constraint, pattern or fillet a glyph stands for.
-fn glyph_delete(sketch: &Sketch, id: Uuid) -> SketchChange {
+pub fn glyph_delete(sketch: &Sketch, id: Uuid) -> SketchChange {
     if sketch.pattern(id).is_some() {
         SketchChange::DeletePattern { id }
     } else if sketch.fillet(id).is_some() {
         SketchChange::DeleteFillet { id }
     } else {
-        SketchChange::DeleteConstraint { id }
+        sketch.constraint_removal(id)
     }
 }

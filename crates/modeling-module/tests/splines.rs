@@ -1,13 +1,13 @@
 //! Splines: their curve, the regions they bound, the steps built on them and how two writers' edits join.
 
-use modeling_module::free_curve::{Chain, FitPoint};
+use modeling_module::free_curve::{Chain, Cubic, FitPoint};
 use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     compute_regions, DistanceAxis, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
-    SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
+    SketchConstraint, SketchEntity, SketchPlane, SketchPoint, X_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_scale::first_dimension_scale;
@@ -339,6 +339,8 @@ fn a_closed_spline_makes_a_body_that_takes_a_fillet_and_a_shell() {
         ModelingOperation::Fillet(Fillet {
             radius: 2.0,
             target: FilletTarget::Edges(edges),
+            more_sets: vec![],
+            end: None,
         }),
     );
     let rounded = built(&pd);
@@ -373,6 +375,8 @@ fn a_fillet_beside_a_spline_side_holds_after_a_point_moved() {
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(edges),
+            more_sets: vec![],
+            end: None,
         }),
     );
     let before = built(&pd).shape.volume();
@@ -459,6 +463,7 @@ fn a_mirrored_spline_is_the_same_curve() {
             kind: PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::Y_AXIS,
             },
+            mixed_ids: false,
         },
     });
     let (own, copy) = (
@@ -613,6 +618,7 @@ fn closing_a_spline_keeps_what_another_writer_changed() {
             kind: PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::Y_AXIS,
             },
+            mixed_ids: false,
         },
     });
     shaped.apply_change(CLOSE);
@@ -685,7 +691,7 @@ fn pulling_one_end_of_an_arm_leaves_the_length_of_the_other() {
             id: id(31),
             pos: end,
         });
-        after.apply_change(side(3, 31, back));
+        after.apply_change(side(3, 31, back.expect("a middle arm has two lengths")));
         let turned = lengths(&after);
         let (pulled, kept, before) = if ahead {
             (turned.0, turned.1, whole.1)
@@ -694,6 +700,235 @@ fn pulling_one_end_of_an_arm_leaves_the_length_of_the_other() {
         };
         assert!((pulled - to.distance(at)).abs() < 1e-9);
         assert!((kept - before).abs() < 1e-9);
+    }
+}
+
+/// The lengths of both sides of the arm at place `index`, the one toward the next point first.
+fn sides(sketch: &Sketch, index: usize) -> (f64, f64) {
+    let point = sketch.spline_points(SPLINE).expect("the spline is there")[index].point;
+    let at = sketch.point_position(point).expect("the point is there");
+    let (ahead, behind) = sketch.arm_ends(SPLINE, index).expect("the point has arms");
+    (ahead.distance(at), behind.distance(at))
+}
+
+fn stored_back(sketch: &Sketch, index: usize) -> Option<f64> {
+    sketch.spline_points(SPLINE).expect("the spline is there")[index].back
+}
+
+/// Whether the pieces `now` run where the pieces `then` ran.
+fn same_pieces(now: &[Cubic], then: &[Cubic]) -> bool {
+    let mut pairs = now.iter().zip(then);
+    now.len() == then.len()
+        && pairs.all(|(a, b)| {
+            let mut ends = a.control.iter().zip(&b.control);
+            ends.all(|(p, q)| p.distance(*q) < 1e-9)
+        })
+}
+
+#[test]
+fn an_arm_at_a_free_end_has_one_length_which_shapes_the_curve() {
+    for (index, piece, control) in [(0, 0, 1), (4, 3, 2)] {
+        let sketch = armed(edited([]), &[index]);
+        assert_eq!(stored_back(&sketch, index), None);
+        let at = curve(&sketch).pieces()[piece].control[if index == 0 { 0 } else { 3 }];
+        for ahead in [true, false] {
+            let to = Point2D::new(at.x + 3.0, at.y + 4.0);
+            let (end, back) = pulled_arm(&sketch, SPLINE, index, ahead, to).expect("it turns");
+            assert_eq!(back, None);
+            let mut after = sketch.clone();
+            after.apply_change(SketchChange::MovePoint {
+                id: id(31),
+                pos: end,
+            });
+            let (next, before) = sides(&after, index);
+            assert!((next - 5.0).abs() < 1e-9 && (before - 5.0).abs() < 1e-9);
+            let shaped = curve(&after).pieces()[piece].control[control];
+            assert!(
+                (shaped.distance(at) - 5.0).abs() < 1e-9,
+                "it shapes the curve"
+            );
+        }
+        // A length somebody sends all the same tells nothing there.
+        let mut sent = sketch.clone();
+        let point = if index == 0 { 1 } else { 5 };
+        sent.apply_change(side(point, 31, 9.0));
+        assert_eq!(sent, sketch);
+    }
+}
+
+#[test]
+fn a_dimension_of_the_last_arm_changes_the_curve() {
+    let mut sketch = armed(edited([]), &[4]);
+    for point in 1..=5 {
+        sketch.apply_change(SketchChange::SetPointFixed {
+            id: id(point),
+            fixed: true,
+        });
+    }
+    let before = curve(&sketch);
+    let (length, _) = sides(&sketch, 4);
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: id(70),
+        constraint: aligned(5, 31, length / 2.0),
+    });
+    for change in converged_moves(&sketch) {
+        sketch.apply_change(change);
+    }
+    let (ahead, behind) = sides(&sketch, 4);
+    assert!((ahead - length / 2.0).abs() < 1e-6 && (behind - ahead).abs() < 1e-9);
+    assert!(!same_pieces(
+        &curve(&sketch).pieces()[3..],
+        &before.pieces()[3..]
+    ));
+}
+
+fn aligned(a: u128, b: u128, value: f64) -> SketchConstraint {
+    SketchConstraint::Distance {
+        a: id(a),
+        b: id(b),
+        value,
+        axis: DistanceAxis::Aligned,
+    }
+}
+
+#[test]
+fn an_arm_whose_point_becomes_an_end_keeps_the_curve() {
+    let mut sketch = armed(edited([]), &[2]);
+    sketch.apply_change(side(3, 31, 4.0));
+    let (ahead, _) = sides(&sketch, 2);
+    let before = curve(&sketch);
+    let level = SketchConstraint::Parallel {
+        a: id(31),
+        b: X_AXIS,
+    };
+    for (n, constraint) in [(70, aligned(3, 31, ahead)), (71, level)] {
+        let id = id(n);
+        sketch.apply_change(SketchChange::AddConstraint { id, constraint });
+    }
+
+    let without = |points: [u128; 2]| {
+        let mut after = sketch.clone();
+        for point in points {
+            after.apply_change(SketchChange::DeletePoint { id: id(point) });
+        }
+        after
+    };
+    let last = without([5, 4]);
+    assert_eq!(through(&last), [1, 2, 3]);
+    assert!(same_pieces(curve(&last).pieces(), &before.pieces()[..2]));
+    assert_eq!(stored_back(&last, 2), None);
+    let held: Vec<Uuid> = last.constraints.iter().map(|(id, _)| *id).collect();
+    assert_eq!(held, [id(71)], "only the direction still holds");
+
+    let first = without([1, 2]);
+    assert_eq!(through(&first), [3, 4, 5]);
+    assert!(same_pieces(curve(&first).pieces(), &before.pieces()[2..]));
+    assert_eq!(stored_back(&first, 0), None);
+    assert_eq!(first.constraints, sketch.constraints);
+}
+
+#[test]
+fn an_arm_whose_point_stops_being_an_end_keeps_the_curve() {
+    for (index, between) in [(4, [Some(5), None]), (0, [None, Some(1)])] {
+        let sketch = armed(edited([]), &[index]);
+        let (length, _) = sides(&sketch, index);
+        let before = curve(&sketch);
+        let mut longer = sketch.clone();
+        for change in beside_at(9, (60.0, 40.0), between) {
+            longer.apply_change(change);
+        }
+        let own = if index == 0 { 1 } else { index };
+        assert_eq!(stored_back(&longer, own), Some(length));
+        let after = curve(&longer);
+        let old = if index == 0 { 1..5 } else { 0..4 };
+        assert!(same_pieces(&after.pieces()[old], before.pieces()));
+
+        let mut closed = sketch.clone();
+        closed.apply_change(SketchChange::SetSplineClosed {
+            entity: SPLINE,
+            closed: true,
+        });
+        assert_eq!(stored_back(&closed, index), Some(length));
+        let shaped = if index == 0 { 0..1 } else { 3..4 };
+        let near = |chain: &Chain| {
+            let piece = chain.pieces()[shaped.clone()][0].control;
+            if index == 0 {
+                [piece[0], piece[1]]
+            } else {
+                [piece[3], piece[2]]
+            }
+        };
+        let pairs = near(&curve(&closed)).into_iter().zip(near(&before));
+        assert!(pairs.into_iter().all(|(p, q)| p.distance(q) < 1e-9));
+
+        closed.apply_change(SketchChange::SetSplineClosed {
+            entity: SPLINE,
+            closed: false,
+        });
+        assert_eq!(closed, sketch);
+    }
+}
+
+#[test]
+fn a_mirrored_spline_follows_an_arm_at_an_end() {
+    let mut sketch = armed(edited([]), &[2, 4]);
+    sketch.apply_change(side(3, 31, 4.0));
+    let mirror = id(0x77);
+    sketch.apply_change(SketchChange::SetPattern {
+        id: mirror,
+        pattern: SketchPattern {
+            sources: vec![SPLINE],
+            kind: PatternKind::Mirror {
+                axis: modeling_module::operation::sketch::Y_AXIS,
+            },
+            mixed_ids: false,
+        },
+    });
+    let mirrored = |sketch: &Sketch, says: &str| {
+        let copy = copy_id(mirror, SPLINE, 1);
+        let copied = Chain::of_spline(sketch, copy).expect("the copy has a curve");
+        for (own, copy) in curve(sketch).pieces().iter().zip(copied.pieces()) {
+            for (p, q) in own.control.iter().zip(&copy.control) {
+                assert!(p.distance(Point2D::new(-q.x, q.y)) < 1e-9, "{says}");
+            }
+        }
+        let last = sketch.spline_points(copy).and_then(|points| points.last());
+        assert_eq!(last.expect("it has points").back, None, "{says}");
+    };
+    let handle = sketch.spline_points(SPLINE).expect("the spline is there")[4]
+        .handle
+        .expect("the last arm is used");
+    let pos = Point2D::new(47.0, 9.0);
+    sketch.apply_change(SketchChange::MovePoint { id: handle, pos });
+    mirrored(&sketch, "pulled at the last point");
+    for point in [5, 4] {
+        sketch.apply_change(SketchChange::DeletePoint { id: id(point) });
+    }
+    assert!((sides(&sketch, 2).0 - 4.0).abs() < 1e-9);
+    mirrored(&sketch, "with a new last point");
+}
+
+#[test]
+fn a_point_added_beside_an_arm_at_an_end_keeps_both_parts() {
+    for (index, param) in [(4, 3.5), (0, 0.5)] {
+        let sketch = armed(edited([]), &[index]);
+        let mut after = sketch.clone();
+        for change in add_point_changes(&sketch, SPLINE, param, ids(60)).expect("it takes one") {
+            after.apply_change(change);
+        }
+        let before = curve(&sketch);
+        let after = curve(&after);
+        for i in 0..=400 {
+            let p = before.at(before.end() * f64::from(i) / 400.0);
+            assert!(after.nearest(p).1 < 0.7, "{param}: {i}");
+        }
+        let (length, _) = sides(&sketch, index);
+        let own = if index == 0 { 0 } else { 5 };
+        let (ahead, behind) = after.arms(own).expect("the arm stays");
+        assert!(
+            (ahead.distance(behind) - length).abs() < 1e-9,
+            "half as long"
+        );
     }
 }
 
@@ -896,6 +1131,7 @@ fn shared_part() -> (Project, ModuleRegistry, DataId) {
         name: "Sketch 1".into(),
         operation: ModelingOperation::Sketch(edited([])),
         part_number: None,
+        folder: None,
     });
     commit(&mut project, &reg, data, vec![create]);
     (project, reg, data)
@@ -1151,6 +1387,7 @@ fn a_copy_shows_the_carried_arm_of_its_source() {
             kind: PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::Y_AXIS,
             },
+            mixed_ids: false,
         },
     });
     let moved = solve_drag(&sketch, id(2), Point2D::new(14.0, 25.0), &[], &[]).expect("it solves");

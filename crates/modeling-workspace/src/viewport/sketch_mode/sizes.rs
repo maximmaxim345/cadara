@@ -108,6 +108,27 @@ pub(super) fn hold_side(tool: SketchTool, state: &mut ToolState, at: Point2D, px
     }
 }
 
+/// Turns the side above a drawing finger, in radians, so little that it only decides between two
+/// other sides as far from it.
+const AWAY_FROM_FINGER: f64 = 1e-6;
+
+/// Holds a circle's or polygon's diameter above the shape while a finger draws it, from under the
+/// `finger` toward the point `placed` above it, or beside the shape away from the finger.
+pub fn hold_side_up(tool: SketchTool, state: &mut ToolState, [finger, placed]: [Point2D; 2]) {
+    let ([first], SketchTool::Circle | SketchTool::Polygon | SketchTool::CircumscribedPolygon) =
+        (state.pending.as_slice(), tool)
+    else {
+        return;
+    };
+    let (up_x, up_y) = (placed.x - finger.x, placed.y - finger.y);
+    if up_x.hypot(up_y) > 0.0 {
+        let (dx, dy) = (placed.x - first.pos.x, placed.y - first.pos.y);
+        let left_of_up = up_x.mul_add(dy, -(up_y * dx));
+        state.size_side = Some(up_y.atan2(up_x) - AWAY_FROM_FINGER.copysign(left_of_up));
+        state.side_held = true;
+    }
+}
+
 /// The width and height of the rectangle with opposite corners `c0` and `c2`, on the sides `width` and `height`.
 pub(super) fn rectangle_sizes(
     width: (Uuid, Uuid),

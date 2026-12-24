@@ -16,7 +16,9 @@ use modeling_module::operation::sketch::{
     compute_regions, projected_point_ids, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
     SketchEntity, SketchPlane, SketchPoint, X_AXIS, Y_AXIS,
 };
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRow, SketchPattern};
+use modeling_module::operation::sketch_pattern::{
+    copy_id, mixed_copy_id, PatternKind, PatternRow, SketchPattern,
+};
 use modeling_module::operation::sketch_spline::SplinePoint;
 use modeling_module::operation::sketch_text::{
     SketchFont, SketchText, TextAlign, TextChange, TextPlace,
@@ -78,10 +80,12 @@ fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
         sketch_id: id(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -115,9 +119,11 @@ fn ring(angle: f64) -> PersistentData {
                     entity: id(14),
                 },
                 flip: false,
+                oriented: false,
             }),
             angle,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -188,7 +194,7 @@ fn project_into(
         SketchChange::AddEntity {
             id: id(entity),
             entity: SketchEntity::Projected {
-                reference: Box::new(reference),
+                reference: std::sync::Arc::new(reference),
             },
         },
     );
@@ -287,6 +293,7 @@ fn a_projected_curve_runs_counterclockwise_from_either_side_of_the_plane() {
             axis: Some(Axis {
                 reference: AxisRef::World(WorldAxis::Z),
                 flip: false,
+                oriented: false,
             }),
             angle: turned,
         };
@@ -428,10 +435,12 @@ fn the_rim_of_a_hole_through_a_round_wall_seen_from_the_side_runs_once() {
             sketch_id: id(210),
             extent: ExtrudeExtent::ThroughAll,
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     add_sketch(&mut pd, SKETCH, Plane::YZ);
@@ -543,6 +552,7 @@ fn a_projected_spline_and_its_chord_share_their_ends() {
     let mirror = SketchPattern {
         sources: vec![id(50)],
         kind: PatternKind::Mirror { axis: X_AXIS },
+        mixed_ids: false,
     };
     let built = build(&pd);
     assert!(mirror.can_copy(walked(&built), id(50)));
@@ -596,6 +606,7 @@ fn copies_of_a_projected_curve_are_moved_curves() {
                 pattern: SketchPattern {
                     sources: vec![id(50)],
                     kind,
+                    mixed_ids: false,
                 },
             },
         );
@@ -617,63 +628,68 @@ fn an_offset_takes_a_projected_curve() {
             distance: 1.0,
             right: Vec::new(),
         },
+        mixed_ids: false,
     };
     assert!(offset.can_copy(walked(&build(&pd)), id(50)));
 }
 
 #[test]
 fn a_text_stands_on_the_offset_copy_of_a_projected_curve() {
-    let text = id(60);
-    let mut pd = wavy_body(&WAVE);
-    project(&mut pd, 50, is_curved);
-    for change_to in [
-        SketchChange::SetPattern {
-            id: id(PATTERN),
-            pattern: SketchPattern {
-                sources: vec![id(50)],
-                kind: PatternKind::Offset {
-                    distance: 1.0,
-                    right: Vec::new(),
+    let first_copy: fn(Uuid, Uuid, u32) -> Uuid = copy_id;
+    for (mixed_ids, copied) in [(false, first_copy), (true, mixed_copy_id)] {
+        let text = id(60);
+        let mut pd = wavy_body(&WAVE);
+        project(&mut pd, 50, is_curved);
+        for change_to in [
+            SketchChange::SetPattern {
+                id: id(PATTERN),
+                pattern: SketchPattern {
+                    sources: vec![id(50)],
+                    kind: PatternKind::Offset {
+                        distance: 1.0,
+                        right: Vec::new(),
+                    },
+                    mixed_ids,
                 },
             },
-        },
-        SketchChange::AddEntity {
-            id: text,
-            entity: SketchEntity::Text(Box::new(SketchText {
-                on: copy_id(id(PATTERN), id(50), 1),
-                content: "OK".to_owned(),
-                font: SketchFont::default(),
-                height: 3.0,
-                align: TextAlign::Center,
-                stands: TextPlace::OnLine,
-                mirrored: false,
-                turned: false,
-            })),
-        },
-        // A later change to the sketch leaves the text.
-        SketchChange::SetText {
-            entity: text,
-            change: TextChange::Height(4.0),
-        },
-    ] {
-        change(&mut pd, SKETCH, change_to);
-    }
-    let built = build(&pd);
-    let copy = chain(walked(&built), copy_id(id(PATTERN), id(50), 1));
-    let placed = walked(&built)
-        .placed_text(text, &NoProject)
-        .expect("the letters stand");
-    assert_eq!(placed.letters.len(), 2);
-    let near = |p: &Point2D| copy.nearest(*p).1 < 4.5;
-    assert!(placed.corners.iter().all(near), "{:?}", placed.corners);
+            SketchChange::AddEntity {
+                id: text,
+                entity: SketchEntity::Text(Box::new(SketchText {
+                    on: copied(id(PATTERN), id(50), 1),
+                    content: "OK".to_owned(),
+                    font: SketchFont::default(),
+                    height: 3.0,
+                    align: TextAlign::Center,
+                    stands: TextPlace::OnLine,
+                    mirrored: false,
+                    turned: false,
+                })),
+            },
+            // A later change to the sketch leaves the text.
+            SketchChange::SetText {
+                entity: text,
+                change: TextChange::Height(4.0),
+            },
+        ] {
+            change(&mut pd, SKETCH, change_to);
+        }
+        let built = build(&pd);
+        let copy = chain(walked(&built), copied(id(PATTERN), id(50), 1));
+        let placed = walked(&built)
+            .placed_text(text, &NoProject)
+            .expect("the letters stand");
+        assert_eq!(placed.letters.len(), 2);
+        let near = |p: &Point2D| copy.nearest(*p).1 < 4.5;
+        assert!(placed.corners.iter().all(near), "{:?}", placed.corners);
 
-    for gone in [
-        SketchChange::DeletePattern { id: id(PATTERN) },
-        SketchChange::DeleteEntity { id: id(50) },
-    ] {
-        let mut pd = pd.clone();
-        change(&mut pd, SKETCH, gone);
-        assert!(walked(&build(&pd)).text(text).is_none());
+        for gone in [
+            SketchChange::DeletePattern { id: id(PATTERN) },
+            SketchChange::DeleteEntity { id: id(50) },
+        ] {
+            let mut pd = pd.clone();
+            change(&mut pd, SKETCH, gone);
+            assert!(walked(&build(&pd)).text(text).is_none());
+        }
     }
 }
 
@@ -725,6 +741,7 @@ fn tilted_rim(degrees: f64) -> PersistentData {
                 entity: id(10),
             },
             flip: false,
+            oriented: false,
         }),
         angle: 60.0f64.to_radians(),
     };
@@ -823,6 +840,7 @@ fn a_copy_of_a_projected_rim_starts_where_its_source_does() {
             },
             second: None,
         },
+        mixed_ids: false,
     };
     let pattern = SketchChange::SetPattern {
         id: id(PATTERN),
