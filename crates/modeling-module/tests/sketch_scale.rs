@@ -12,6 +12,7 @@ use modeling_module::topo::name::{
     CurveFragmentKey, Fingerprint, FragmentStart, GeometryKey, NameTag, RefSelector, SubshapeKind,
     TopoName, TopoRef,
 };
+use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
@@ -117,6 +118,16 @@ fn a_fixed_point_keeps_the_size() {
     assert_eq!(first_dimension_scale(&sketch, &width(60.0)), None);
 }
 
+#[test]
+fn a_fix_keeps_the_size() {
+    let mut sketch = drawn();
+    let geometry = id(13);
+    sketch
+        .constraints
+        .push((id(31), SketchConstraint::Fix { geometry }));
+    assert_eq!(first_dimension_scale(&sketch, &width(60.0)), None);
+}
+
 /// A face of a step that never built, which no rule here resolves.
 fn face() -> Box<TopoRef> {
     Box::new(TopoRef {
@@ -161,6 +172,7 @@ fn image_on(plane: SketchPlane) -> Step {
         expressions: vec![],
         suppressed: false,
         joins_touching: true,
+        piece_marks: vec![],
     }
 }
 
@@ -177,6 +189,7 @@ fn scales(sketch: Sketch, steps: &[Step]) -> bool {
             expressions: vec![],
             suppressed: false,
             joins_touching: true,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -190,10 +203,7 @@ type Setup<'a> = Box<dyn Fn(&mut Sketch, &mut Vec<Step>) + 'a>;
 
 #[test]
 fn what_sets_the_size_outside_dimensions_keeps_it() {
-    let pattern = |kind| SketchPattern {
-        sources: vec![id(15)],
-        kind,
-    };
+    let pattern = |kind| SketchPattern::new(vec![id(15)], kind);
     let mut cube = PersistentData::default();
     common::cube(&mut cube, 0.0, 1);
     let cases: [(&str, Setup<'_>, bool); 7] = [
@@ -231,8 +241,12 @@ fn what_sets_the_size_outside_dimensions_keeps_it() {
         (
             "a projection",
             Box::new(|s, _| {
-                s.entities
-                    .push((id(41), SketchEntity::Projected { reference: face() }));
+                s.entities.push((
+                    id(41),
+                    SketchEntity::Projected {
+                        reference: Arc::from(face()),
+                    },
+                ));
             }),
             false,
         ),

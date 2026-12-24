@@ -19,7 +19,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{ProfileError, StepError, WalkError};
-use modeling_module::topo::name::TopoName;
+use modeling_module::topo::name::{NameTag, TopoName};
 use occara::shape::Shape;
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
@@ -49,10 +49,12 @@ fn extrude(pd: &mut PersistentData, base: u128, sketch: Sketch, depth: f64, mode
             sketch_id: Uuid::from_u128(base),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -156,15 +158,13 @@ fn add_bar(pd: &mut PersistentData, x: (f64, f64)) {
         6,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(5),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(5),
-                    entity: line,
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(5),
+                entity: line,
+            })),
             angle: TAU,
             mode: ADD,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -250,6 +250,7 @@ fn a_twisted_sweep_and_a_loft_on_two_touching_boxes_are_sound() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(5), Uuid::from_u128(6)],
             mode: ADD,
+            owns_faces: false,
             centerline: CurveChain::default(),
         }),
     );
@@ -340,6 +341,7 @@ fn a_new_coil_refused_on_two_tangent_pins_leaves_them_like_a_saved_one() {
                     entity: Uuid::from_u128(502),
                 },
                 flip: false,
+                oriented: false,
             }),
             diameter: 1.7,
             revolutions: 1.0,
@@ -380,8 +382,15 @@ fn an_add_no_fuse_gets_right_says_so() {
 }
 
 /// How many solids, faces and edges `built` has, and a hash of the names of its faces and edges.
+/// Rounding decides whether an edge another only touches is split there, so of an edge in pieces only the first counts.
 fn counts_and_names(built: &BuiltModel) -> (usize, usize, usize, u64) {
+    let first_piece = |edge: &Shape| {
+        let name = built.names.name_of(edge);
+        !name.is_some_and(|name| matches!(name.tag, NameTag::EdgeBetween { index: 1.. }))
+    };
     let edges = built.shape.edges().map(|edge| Shape::from_edge(&edge));
+    let edges: Vec<Shape> = edges.filter(first_piece).collect();
+    let edge_count = edges.len();
     let mut names: Vec<String> = built
         .shape
         .faces()
@@ -400,7 +409,7 @@ fn counts_and_names(built: &BuiltModel) -> (usize, usize, usize, u64) {
     (
         built.shape.solids().len(),
         built.shape.faces().count(),
-        built.shape.edges().count(),
+        edge_count,
         hash,
     )
 }
@@ -498,6 +507,9 @@ fn a_hole_on_the_seam_of_two_touching_boxes_drills_both() {
             points: None,
             references: Vec::new(),
             drill: None,
+            size: None,
+            thread: None,
+            concentric: None,
         }),
     );
     gives(&pd, 2, 16.0 - 0.08 * PI);
@@ -542,7 +554,7 @@ fn a_twisted_cut_into_two_tangent_pins_keeps_the_names_it_had() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    assert_eq!(counts_and_names(&built), (2, 13, 27, 0x0d9b_a40a_87ef_320a));
+    assert_eq!(counts_and_names(&built), (2, 13, 26, 0x1983_c4a8_7e68_ca9a));
 }
 
 #[test]
@@ -777,8 +789,8 @@ fn a_saved_pattern_of_a_boss_around_a_pin_keeps_its_names() {
     let around = circular(&[6], WorldAxis::Z, 4, TAU);
     let tilted = circular(&[6], WorldAxis::Y, 3, -TAU / 4.0);
     for (pattern, wanted) in [
-        (around, (1, 25, 75, 0x1e0e_fa6d_cb08_0338)),
-        (tilted, (3, 27, 60, 0x92f3_b603_b997_be85)),
+        (around, (1, 25, 73, 0xb25e_fc16_a619_4fdb)),
+        (tilted, (3, 27, 58, 0xb34a_4619_88f4_a892)),
     ] {
         let mut pd = PersistentData::default();
         block(&mut pd, 1, (-10.0, -10.0), (10.0, 10.0), (0.0, 20.0), NEW);

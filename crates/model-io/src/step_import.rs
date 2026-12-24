@@ -51,6 +51,7 @@ pub fn add_document(
             }),
             part_number: None,
             joins_touching: true,
+            folder: None,
         }));
     Ok(id)
 }

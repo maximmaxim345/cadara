@@ -105,11 +105,16 @@ fn add_hook(pd: &mut PersistentData, x: f64) {
     let flip = x < 0.0;
     let revolve = Revolve {
         sketch_id: id(5),
-        axis: Some(Axis { reference, flip }),
+        axis: Some(Axis {
+            reference,
+            flip,
+            oriented: false,
+        }),
         angle: FRAC_PI_2,
         mode: ExtrudeMode::Add,
         regions: RegionSelection::All,
         extent: RevolveExtent::OneSide,
+        owns_faces: false,
     };
     add(pd, 6, ModelingOperation::Revolve(revolve));
 }
@@ -272,6 +277,8 @@ fn a_boss_over_a_rounded_edge_is_joined() {
         let fillet = Fillet {
             radius: 4.0,
             target: FilletTarget::Edges(vec![edge.expect("the edge is named")]),
+            end: None,
+            more_sets: Vec::new(),
         };
         add(&mut pd, 3, ModelingOperation::Fillet(fillet));
         let rounded = self::volume(&pd.build());

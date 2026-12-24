@@ -49,6 +49,7 @@ fn square_sketch() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -69,6 +70,7 @@ fn project_round_trips_through_saving() {
         operation: ModelingOperation::Sketch(square_sketch()),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -78,24 +80,25 @@ fn project_round_trips_through_saving() {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(300),
         before: None,
         name: "fillet".into(),
-        operation: ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::WholeBody,
-        }),
+        operation: ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::WholeBody)),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     project.apply_changes(cb, &reg).unwrap();
 
@@ -136,6 +139,7 @@ fn small_part_round_trips_through_cadara_format() {
         operation: ModelingOperation::Sketch(square_sketch()),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -145,13 +149,16 @@ fn small_part_round_trips_through_cadara_format() {
             sketch_id,
             extent: ExtrudeExtent::Blind { depth: 0.2 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(300),
@@ -169,9 +176,11 @@ fn small_part_round_trips_through_cadara_format() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(400),
@@ -185,6 +194,7 @@ fn small_part_round_trips_through_cadara_format() {
         }),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     project.apply_changes(cb, &reg).unwrap();
 
@@ -306,6 +316,7 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
         }),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(100),
@@ -314,6 +325,7 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
         operation: ModelingOperation::Sketch(square_sketch()),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -323,13 +335,16 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
             sketch_id: Uuid::from_u128(100),
             extent: ExtrudeExtent::UpToDatum(datum),
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
     project.apply_changes(cb, &reg).unwrap();
     (project, reg)
@@ -373,7 +388,8 @@ fn an_older_build_refuses_an_extrude_up_to_a_datum_as_not_valid() {
     assert_eq!(
         message,
         "The file is not a valid CADara project: unknown variant `UpToLaterDatum`, expected one \
-         of `Blind`, `Symmetric`, `TwoSides`, `ThroughAll`, `UpToFace`, `UpToNext`, `UpToDatum`"
+         of `Blind`, `Symmetric`, `TwoSides`, `ThroughAll`, `UpToFace`, `UpToNext`, `UpToDatum`, \
+         `UpToNextBackward`"
     );
     let column = position
         .strip_suffix('.')
