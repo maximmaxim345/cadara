@@ -5,7 +5,7 @@ use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 
-/// `label`, `note` and `boxed` on one line where `label_width` and `note_room` fit beside the box, else `note` under the box on a line at least `reserve` tall.
+/// `label`, `note` and `boxed` on one line where `label_width` and `note_room` fit beside the box, else `note` under the box on a line at least `reserve` tall. With `as_chip` the box is as wide as the chip of a [`selection_field`](crate::selection_field()).
 pub fn note_line<'a, Message: 'a>(
     label: Element<'a, Message>,
     note: Element<'a, Message>,
@@ -13,12 +13,14 @@ pub fn note_line<'a, Message: 'a>(
     label_width: f32,
     note_room: f32,
     reserve: f32,
+    as_chip: bool,
 ) -> Element<'a, Message> {
     Element::new(NoteLine {
         children: [label, note, boxed],
         label_width,
         note_room,
         reserve,
+        as_chip,
     })
 }
 
@@ -30,11 +32,29 @@ const BELOW_GAP: f32 = 2.0;
 /// How far right of the box's edge a note under it starts, in line with the typed text.
 const BELOW_INDENT: f32 = 10.0;
 
+/// Width of the chip in a [`selection_field`](crate::selection_field()) `width` wide, read off one
+/// laid out there, so a box on the chips' edge follows whatever rule they have.
+fn chip_width(renderer: &iced::Renderer, width: f32) -> f32 {
+    let mut field: Element<'_, ()> = crate::selection_field("", None, "").into();
+    let mut tree = Tree::new(&field);
+    let limits = layout::Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+    let node = field.as_widget_mut().layout(&mut tree, renderer, &limits);
+    // The row is the first node of more than one child, its label and its chip.
+    let mut row = &node;
+    while let [child] = row.children() {
+        row = child;
+    }
+    row.children()
+        .last()
+        .map_or(width, |chip| chip.size().width)
+}
+
 struct NoteLine<'a, Message> {
     children: [Element<'a, Message>; 3],
     label_width: f32,
     note_room: f32,
     reserve: f32,
+    as_chip: bool,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for NoteLine<'_, Message> {
@@ -63,7 +83,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for NoteLine<'_, Mess
         };
         let fit =
             |room: f32| layout::Limits::new(Size::ZERO, Size::new(room.max(0.0), f32::INFINITY));
-        let box_room = (width - self.label_width.ceil() - SPACING).max(MIN_BOX_WIDTH.min(width));
+        let box_room = if self.as_chip {
+            chip_width(renderer, width)
+        } else {
+            (width - self.label_width.ceil() - SPACING).max(MIN_BOX_WIDTH.min(width))
+        };
         let boxed = boxed
             .as_widget_mut()
             .layout(box_tree, renderer, &fit(box_room));

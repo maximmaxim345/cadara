@@ -509,9 +509,9 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
                 Failure::OfWork => quote!(value.map_err(::computegraph::NodeError::new)?),
                 Failure::Never | Failure::OfRun => quote!(value),
             };
-            quote!(::computegraph::NodeOutput::Background(res.into_job(
+            quote!(res.into_output(
                 |value| ::std::result::Result::Ok(#output_type(::std::boxed::Box::new(#value)))
-            )))
+            )?)
         }
         1 => {
             let output_type = output_args[0].cache_policy.into_ts();
