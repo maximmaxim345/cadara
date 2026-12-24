@@ -59,7 +59,7 @@ pub enum Misfit {
     Modules([f64; 2]),
     /// The distance between the axes and the one the teeth need, in millimeters.
     Distance { is: f64, needed: f64 },
-    /// How far the gears lie apart along their axes, in millimeters.
+    /// How far the gears lie apart along their axes, in millimeters, 0 where their ends touch.
     Apart(f64),
 }
 
@@ -108,12 +108,16 @@ impl GearPair {
             return Some(Misfit::Tilted(math::atan2(tilt, along).to_degrees()));
         }
         let modules = [first.gear.module, second.gear.module];
-        if (modules[0] - modules[1]).abs() > 1e-9 {
+        let [one, other] = modules.map(|module| (module / NAMED).round());
+        if (one - other).abs() > 0.5 {
             return Some(Misfit::Modules(modules));
         }
         let is = self.across().norm();
-        let needed = first.gear.partner(second.gear.teeth).distance;
-        if (is - needed).abs() >= NAMED {
+        let distances =
+            [(first, second), (second, first)].map(|(a, b)| a.gear.partner(b.gear.teeth).distance);
+        // Both dialogs name a distance, which differ by what the modules do.
+        let [needed, _] = distances;
+        if distances.iter().all(|needed| (is - needed).abs() >= NAMED) {
             return Some(Misfit::Distance { is, needed });
         }
         let start = normal.dot(&(second.frame.origin - first.frame.origin));
@@ -123,7 +127,7 @@ impl GearPair {
             start - second.gear.width
         };
         let gap = (start.min(end) - first.gear.width).max(-start.max(end));
-        (gap > -NAMED).then(|| Misfit::Apart(gap.max(0.0)))
+        (gap > -NAMED).then_some(Misfit::Apart(if gap < NAMED { 0.0 } else { gap }))
     }
 
     /// How far the second gear's teeth are past the middle of the first one's gaps, in pitches

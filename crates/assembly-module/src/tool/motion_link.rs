@@ -167,7 +167,8 @@ impl<'a> ItemTool<'a> {
     }
 
     /// The edits putting `joint` on `side` of the drafted link, linked where the joints stand in
-    /// `built`. It turns there where it can, and slides where the other side has its turn.
+    /// `built`. It turns there where it can, and slides where the other side has its turn. A typed
+    /// number stays.
     ///
     /// # Errors
     ///
@@ -182,15 +183,19 @@ impl<'a> ItemTool<'a> {
             return Ok(Vec::new());
         };
         let other = link.motion.sides[1 - side].filter(|other| other.joint == joint.id);
-        let Some(picked) = linked(joint, other.map(|other| other.number)) else {
+        let Some(mut picked) = linked(joint, other.map(|other| other.number)) else {
             return Err(if joint.motions().is_empty() {
                 LinkRefusal::Rigid(joint.name.clone())
             } else {
                 LinkRefusal::Taken(joint.name.clone())
             });
         };
-        if link.motion.sides[side].is_some_and(|had| had.joint == joint.id) {
+        let had = link.motion.sides[side];
+        if had.is_some_and(|had| had.joint == joint.id) {
             return Ok(Vec::new());
+        }
+        if let Some(had) = had.filter(|had| had.number == picked.number) {
+            picked.per = had.per;
         }
         let mut motion = link.motion.clone();
         motion.sides[side] = Some(picked);

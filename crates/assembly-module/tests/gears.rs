@@ -4,7 +4,8 @@
 use assembly_module::assembly::{
     Assembly, AssemblyTransaction, Instance, InstanceChange, InstanceTarget,
 };
-use assembly_module::build::BuiltAssembly;
+use assembly_module::build::{BuiltAssembly, SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use assembly_module::gears::{GearPair, Misfit};
 use assembly_module::interference::{compare, Overlap};
 use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits, Snap};
@@ -12,11 +13,14 @@ use assembly_module::motion_link::{LinkedMotion, MotionLink};
 use assembly_module::session::{AssemblySession, DraftItem};
 use assembly_module::tool::motion_link::LinkTeeth;
 use assembly_module::tool::{ItemTool, Writes};
+use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
+use modeling_module::number::{Input, Number};
+use modeling_module::operation::combine::{Combine, CombineMode};
 use modeling_module::operation::gear::{Gear, GearCenter};
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::PersistentData;
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::transfer::{Reader, Writer};
@@ -27,7 +31,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-use common::{add, at, cube, data_id, face_at, instance, Fixed};
+use common::{add, at, cube, data_id, face_at, instance, post, Fixed};
 
 const BASE: u128 = 900;
 const ONE: u128 = 901;
@@ -369,7 +373,10 @@ fn a_limit_of_the_second_joint_turns_it_the_other_way() {
     };
     bench.edit(SECOND, JointChange::SetLimits(limits));
     let long = turns(&mut bench);
-    assert!((short - long).abs() - 9.0 < 1e-9, "{short}° or {long}°");
+    assert!(
+        ((short - long).abs() - 9.0).abs() < 1e-9,
+        "{short}° or {long}°"
+    );
     assert!(short * long < 0.0, "{short}° or {long}°");
 }
 
@@ -394,15 +401,43 @@ fn a_typed_number_stays_and_the_teeth_can_be_used_later() {
     assert_eq!(teeth(&bench), Some(LinkTeeth::Unused([20, 40])));
 }
 
+/// Joint 3 turns a cube on the base, joint 4 a second gear of 20 teeth.
+fn with_two_more_joints() -> Bench {
+    let mut bench = Bench::apart([gear(20), gear(40)], 0.0, [Held::default(); 2]);
+    let base = bench.assembly.instance(id(BASE)).unwrap().source;
+    for (joint, part, source) in [(3, 903, base), (4, 904, bench.parts[0])] {
+        bench.apply(AssemblyTransaction::AddInstance(instance(
+            part, source, 0.0, false,
+        )));
+        bench.join(joint, [part, BASE], Held::default());
+    }
+    bench
+}
+
+#[test]
+fn once_a_number_is_typed_both_and_reverse_stay_whatever_is_picked() {
+    let mut bench = with_two_more_joints();
+    bench.open(&[FIRST, SECOND]);
+    bench.change(bench.tool().with_per(1, 21.0, None));
+    let teeth = |bench: &Bench| LinkTeeth::of(bench.motion(), &bench.build());
+    for (joint, gears) in [
+        (4, Some(LinkTeeth::Unused([20, 20]))),
+        (3, None),
+        (SECOND, Some(LinkTeeth::Unused([20, 40]))),
+    ] {
+        bench.pick(1, joint);
+        assert_eq!(bench.numbers(), [40.0, 21.0], "joint {joint}");
+        assert!(bench.motion().reversed, "joint {joint}");
+        assert_eq!(teeth(&bench), gears);
+    }
+    bench.change(bench.tool().with_teeth_used(Some(&bench.build())));
+    bench.pick(1, 4);
+    assert_eq!(bench.numbers(), [20.0, 20.0], "the teeth fill in again");
+}
+
 #[test]
 fn another_joint_drops_the_numbers_of_the_teeth_before() {
-    let mut bench = Bench::apart([gear(20), gear(40)], 0.0, [Held::default(); 2]);
-    // A cube on the base turns without teeth.
-    let base = bench.assembly.instance(id(BASE)).unwrap().source;
-    bench.apply(AssemblyTransaction::AddInstance(instance(
-        903, base, 0.0, false,
-    )));
-    bench.join(3, [903, BASE], Held::default());
+    let mut bench = with_two_more_joints();
     bench.open(&[FIRST, SECOND]);
     assert_eq!(bench.numbers(), [40.0, 20.0]);
     bench.pick(1, 3);
@@ -482,7 +517,32 @@ fn a_misfit_is_named_with_its_numbers() {
     let Some(Misfit::Apart(gap)) = misfit([gear(20), gear(40)], [first, over]) else {
         panic!("the gears only share a plane");
     };
-    assert!(gap.abs() < 1e-9);
+    assert_eq!(gap, 0.0, "their ends touch");
+}
+
+#[test]
+fn modules_that_read_the_same_are_the_same() {
+    let misfit = |module: f64| {
+        let gears = [(25.4 / 12.0, 20), (module, 60)].map(|(module, teeth)| Gear {
+            module,
+            ..gear(teeth)
+        });
+        // As far apart as the dialog of either gear says.
+        let distances = [gears[0].partner(60).distance, gears[1].partner(20).distance];
+        distances.map(|x| {
+            let second = Held {
+                at: [x, 0.0],
+                ..Held::default()
+            };
+            let mut bench = Bench::new(gears.clone().map(part), [Held::default(), second]);
+            bench.open(&[FIRST, SECOND]);
+            bench.pair().expect("both joints turn a gear").misfit()
+        })
+    };
+    assert_eq!(misfit(2.117), [None, None]);
+    let [Some(Misfit::Modules(_)), Some(Misfit::Modules(_))] = misfit(2.126) else {
+        panic!("2.12 mm and 2.13 mm differ");
+    };
 }
 
 #[test]
@@ -616,6 +676,138 @@ fn one_body_of_a_part_brings_only_its_own_gear() {
     bench.join(3, [903, BASE], Held::default());
     bench.open(&[3, SECOND]);
     assert_eq!(bench.motion().teeth, Some([12, 40]));
+}
+
+#[test]
+fn a_gear_that_cut_its_shape_into_another_part_is_none() {
+    // The disk is wider than the gear, the hub is thinner and longer.
+    let teeth = |radius, depth, gear_is_tool: bool, mode, keep_tools| {
+        let mut both = PersistentData::default();
+        post(&mut both, 200, radius, depth);
+        let wheel = Gear {
+            new_body: true,
+            ..gear(12)
+        };
+        add(&mut both, GEAR, ModelingOperation::Gear(wheel));
+        let model = both.build();
+        let body = |is_tool: bool| {
+            let mut bodies = model.bodies.iter();
+            let found = bodies.find(|body| body.has_gear(id(GEAR)) == (gear_is_tool == is_tool));
+            found.map(|body| body.id.clone())
+        };
+        let combine = Combine {
+            target: body(false),
+            tools: body(true).into_iter().collect(),
+            mode,
+            keep_tools,
+        };
+        add(&mut both, 301, ModelingOperation::Combine(combine));
+        assert_eq!(both.build().errors, []);
+        let mut bench = Bench::new([both, part(gear(20))], [Held::default(); 2]);
+        bench.open(&[FIRST, SECOND]);
+        bench.motion().teeth
+    };
+    let (disk, hub) = (20.0, 5.0);
+    let there = Some([12, 20]);
+    assert_eq!(teeth(disk, 10.0, true, CombineMode::Cut, false), None);
+    assert_eq!(teeth(disk, 10.0, true, CombineMode::Intersect, false), None);
+    assert_eq!(teeth(disk, 10.0, true, CombineMode::Cut, true), there);
+    assert_eq!(teeth(hub, 20.0, true, CombineMode::Join, false), there);
+    assert_eq!(teeth(hub, 20.0, false, CombineMode::Cut, false), there);
+}
+
+#[test]
+fn a_gear_in_a_placed_sub_assembly_interlocks_from_where_it_lies_there() {
+    let mut bench = Bench::apart([gear(12), gear(17)], 0.0, [Held::default(); 2]);
+    let source = data_id();
+    let mut inner = Assembly::default();
+    let turned = Placement {
+        translation: [0.0; 3],
+        rotation_deg: [0.0, 0.0, 13.0],
+    };
+    inner.apply(AssemblyTransaction::AddInstance(Instance {
+        placement: turned,
+        ..instance(700, source, 0.0, true)
+    }));
+    let model = Arc::new(part(gear(17)).build());
+    let inner = inner.build(None, &Fixed::of(&[(source, model)])).model;
+    bench.sources.0.insert(bench.parts[1], Ok(inner));
+    bench.open(&[FIRST, SECOND]);
+    assert_eq!(bench.motion().teeth, Some([12, 17]));
+    bench.interlock();
+    assert_eq!(bench.pair().unwrap().interlocked(), Some(true));
+    assert!(bench.overlap() < 1e-6);
+}
+
+/// Gears of a part whose Teeth are the parameter `teeth`, built with the values an instance sets.
+struct Overridden {
+    base: (DataId, PersistentData),
+    gear: (DataId, PersistentData),
+}
+
+impl Sources for Overridden {
+    fn built(&self, data: DataId, with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError> {
+        let sources = [&self.base, &self.gear];
+        let found = sources.into_iter().find(|(source, _)| *source == data);
+        let part = &found.ok_or(SourceError::Missing)?.1;
+        Ok(Arc::new(part.overridden(with.overrides).build()))
+    }
+}
+
+#[test]
+fn an_instance_that_sets_other_teeth_warns_and_its_twin_does_not() {
+    let mut wheel = part(gear(20));
+    let teeth = Parameter::new("teeth", "20");
+    wheel.apply(ModelingTransaction::SetParameter(teeth.clone()));
+    wheel.apply(ModelingTransaction::SetExpression {
+        step_id: id(GEAR),
+        input: Input::Number(Number::Teeth),
+        expression: Some(Expression::new("teeth", Units::default())),
+        settled: None,
+    });
+    let held = [0.0, 40.0].map(|x| Held {
+        at: [x, 0.0],
+        ..Held::default()
+    });
+    let mut bench = Bench::new([wheel.clone(), wheel.clone()], held);
+    bench.open(&[FIRST, SECOND]);
+    bench.accept();
+    assert_eq!(bench.motion().teeth, Some([20, 20]));
+
+    let source = |part| bench.assembly.instance(id(part)).unwrap().source;
+    let mut base = PersistentData::default();
+    cube(&mut base, 0.0, 100);
+    let sources = Overridden {
+        base: (source(BASE), base),
+        gear: (source(ONE), wheel),
+    };
+    // Both gears are one part, the second with a value of its own.
+    let mut twins = Assembly::default();
+    for mut placed in bench.assembly.instances().iter().cloned() {
+        if placed.id == id(TWO) {
+            placed.source = sources.gear.0;
+        }
+        twins.apply(AssemblyTransaction::AddInstance(placed));
+    }
+    for joint in bench.assembly.joints() {
+        twins.apply(AssemblyTransaction::AddJoint(joint.clone()));
+    }
+    let teeth_of = |twins: &Assembly| {
+        let built = twins.build(None, &sources);
+        assert_eq!(built.joint_errors, []);
+        LinkTeeth::of(bench.motion(), &built)
+    };
+    assert_eq!(teeth_of(&twins), Some(LinkTeeth::Used([20, 20])));
+    let thirty = Expression::new("30", Units::default());
+    twins.apply(AssemblyTransaction::EditInstance {
+        id: id(TWO),
+        change: InstanceChange::SetOverrides(ParameterOverrides::from([(teeth.id, thirty)])),
+    });
+    let changed = LinkTeeth::Changed {
+        was: [20, 20],
+        now: [20, 30],
+    };
+    assert_eq!(teeth_of(&twins), Some(changed));
 }
 
 #[test]

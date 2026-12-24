@@ -1013,7 +1013,9 @@ Making one:
 - Each field has a number under them, "Joint 1 turns" in degrees or "Joint 2
   slides" in mm: how far that joint moves while the other one moves its own.
   They start at 360° and 10 mm, and must be above 0. They take no
-  expressions. Two gears fill them in ("Gears" below).
+  expressions. Two gears fill them in ("Gears" below). A typed number stays
+  when another joint that moves the same way is picked for its field, and goes
+  when the field is emptied.
 - A Cylindrical joint asks which of its motions is meant, `Angle` or `Offset`.
   Both can be linked to each other, which makes a screw and its nut one
   joint. Choosing the motion the other field has swaps the two.
@@ -1045,22 +1047,26 @@ Gears, for two joints that turn a part with a Gear step (`gear.md`):
   20 and 40 teeth turn 40° and 20°, and `Reverse` is set the way the teeth
   roll: on for gears that face the same way, off where one is turned over. A
   line says "Set from the gears' 20 and 40 teeth.".
-- A number typed before stays. The line then says "The gears have 20 and 40
-  teeth.", with `Use them`. A number typed after stays too, and another joint
-  picked fills in its teeth.
+- While no number is typed, each joint picked fills in both numbers and
+  `Reverse` anew, and one that turns no gear sets them back to 360° and off.
+  Once a number is typed, before or after, both numbers and `Reverse` stay
+  whatever is picked. For two gears the line then says "The gears have 20 and 40
+  teeth.", with `Use them`.
 - `Interlock teeth` turns the part of Joint 2 until its teeth lie in the middle
   of the gaps of Joint 1's, the shorter way round, or the other way where a
-  limit of Joint 2 is in the way. Joint 1 stays. It reckons with where the
+  limit of Joint 2 is in the way. Joint 1 stays, but where an expression gives
+  the angle of Joint 2, Accept turns Joint 1 instead. It reckons with where the
   gears lie, so they may face each other, be turned over or sit anywhere
   around each other. Accept stores it in the same undo step as the link. It is
   greyed once the teeth interlock, and where no turn would do it.
 - One line names what doesn't fit, the first of:
   - "The axes of the gears are 12° off parallel, so their teeth can't mesh."
   - "The gears have modules of 2 mm and 1.5 mm. Teeth mesh only with the same
-    module."
+    module." Modules that read the same with two decimals count as the same.
   - "The axes of the gears are 62.5 mm apart. Their teeth need 60 mm.", from
     0.01 mm off.
-  - "The gears are 3 mm apart along their axes, so their teeth don't meet."
+  - "The gears are 3 mm apart along their axes, so their teeth don't meet.",
+    or "The gears only touch at their ends, so their teeth don't meet."
 
   It blocks nothing, since a third gear or a chain between two gears links them
   as well. Only the first two grey `Interlock teeth`.
@@ -1075,7 +1081,8 @@ Gears, for two joints that turn a part with a Gear step (`gear.md`):
   the joint's two parts holds it doesn't matter, so a grounded gear counts too,
   but the parts both gears turn on must be one or fixed to each other. A gear
   inside a placed sub-assembly counts like one of the part itself. A copy a
-  Pattern or Combine step made doesn't.
+  Pattern or Combine step made doesn't, nor does a gear a Combine step used up
+  to cut a hole in its shape or to keep what another body shares with it.
 
 In the Joints panel each link has a row under both of its joints, noting the
 other one ("with Slider 1"), its tooltip the ratio ("360° per 10 mm of Slider

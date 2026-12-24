@@ -70,6 +70,9 @@ fn misfit_text(misfit: Misfit) -> String {
             length(is),
             length(needed)
         ),
+        Misfit::Apart(gap) if gap <= 0.0 => {
+            "The gears only touch at their ends, so their teeth don't meet.".into()
+        }
         Misfit::Apart(gap) => format!(
             "The gears are {} apart along their axes, so their teeth don't meet.",
             length(gap)
