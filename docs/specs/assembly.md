@@ -318,7 +318,10 @@ Parts panel rows for inserts (projects.md unified documents): cube with link
 badge, an instance not renamed showing its source's name, numbered from
 its second placement ("Bolt", "Bolt 2", "Untitled 1 (2)"), which it keeps
 when others go, like Fusion,
-secondary text "from Bolt", pin when grounded, eye. Right side shows `●` in
+secondary text "from Bolt" with its overrides ("from Arm, length 40 mm"),
+pin when grounded, eye. Secondary text without room is cut between its
+values, never inside one ("from Arm, …"), and the row's tip then shows it
+whole, in one tip with the row's error where it has one. Right side shows `●` in
 `DANGER` when the part is involved in a failing joint, its tooltip naming
 each failed joint on it and why ("Revolute 1 failed: ...").
 

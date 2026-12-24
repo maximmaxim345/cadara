@@ -138,6 +138,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        // The tip opening under the mouse takes the place of the one a press opened.
+        if matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }))
+            && cursor.is_over(layout.bounds())
+            && crate::press_tip::close_open()
+        {
+            shell.request_redraw();
+        }
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
         // The press is followed before the content captures it, the long press after the

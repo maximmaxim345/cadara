@@ -7,13 +7,27 @@ use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::time::{Duration, Instant};
 use iced::widget::{container, text};
 use iced::{touch, window, Element, Event, Length, Point, Rectangle, Size, Vector};
+use std::cell::Cell;
 
 /// How long a press keeps the tip open.
 const SHOWN_FOR: Duration = Duration::from_secs(3);
 /// Space between the content and the tip below it.
 const GAP: f32 = 4.0;
 
-/// Shows `tip` below `content` for three seconds after a press on it.
+thread_local! {
+    /// The tip a press opened last, 0 once it closed, and the last number given to one.
+    static OPEN: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+}
+
+/// Closes the tip a press opened, if one shows, and tells whether it did.
+pub fn close_open() -> bool {
+    let (open, last) = OPEN.get();
+    OPEN.set((0, last));
+    open != 0
+}
+
+/// Shows `tip` below `content` for three seconds after a press on it, or until another press in
+/// the window or another tip.
 pub fn press_tip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
@@ -35,8 +49,23 @@ struct PressTip<'a, Message> {
 #[derive(Default)]
 struct State {
     until: Option<Instant>,
+    /// The number its tip was opened under.
+    number: u64,
     /// Whether the cursor has left the content since it appeared, which the hover tip waits for.
     left: bool,
+}
+
+impl State {
+    fn open(&mut self, until: Instant) {
+        self.number = OPEN.get().1 + 1;
+        OPEN.set((self.number, self.number));
+        self.until = Some(until);
+    }
+
+    /// Whether the tip shows, neither closed by its time nor by another press or tip.
+    fn shown(&self) -> bool {
+        self.until.is_some() && OPEN.get().0 == self.number
+    }
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Message> {
@@ -129,13 +158,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
                 if cursor.is_over(layout.bounds()) =>
             {
                 let until = Instant::now() + SHOWN_FOR;
-                state.until = Some(until);
+                state.open(until);
                 shell.request_redraw_at(until);
                 shell.invalidate_layout();
             }
             Event::Window(window::Event::RedrawRequested(now))
-                if state.until.is_some_and(|until| until <= *now) =>
+                if state
+                    .until
+                    .is_some_and(|until| until <= *now || !state.shown()) =>
             {
+                if state.shown() {
+                    close_open();
+                }
                 state.until = None;
                 shell.invalidate_layout();
                 shell.request_redraw();
@@ -147,7 +181,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
             }
         }
         // The content's own hover tip stays closed while the pressed one shows.
-        let content_cursor = if state.until.is_some() || !state.left {
+        let content_cursor = if state.shown() || !state.left {
             cursor.levitate()
         } else {
             cursor
@@ -189,7 +223,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        let shown = tree.state.downcast_ref::<State>().until.is_some();
+        let shown = tree.state.downcast_ref::<State>().shown();
         let [content_tree, tip_tree] = tree.children.as_mut_slice() else {
             return None;
         };
