@@ -360,6 +360,10 @@ struct ShapeOperation {
   static ShapeOperation intersect_all(const Shape &a, const ShapeList &tools,
                                       double fuzzy = 0.0);
   static ShapeOperation split(const Shape &a, const ShapeList &tools);
+  // `solid` without `faces`, the faces around them grown back together.
+  static ShapeOperation remove_faces(const Shape &solid, const ShapeList &faces);
+  // The faces `remove_faces` left in the solid. Empty for other makers.
+  ShapeList unremoved_faces() const;
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,

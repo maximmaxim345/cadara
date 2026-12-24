@@ -309,6 +309,8 @@ pub enum DraftMessage {
     SetRibSide(RibSide),
     /// Runs the pull direction of the drafted Draft the other way.
     FlipPull,
+    /// The Connected faces checkbox of the Delete face dialog.
+    ToggleConnectedFaces,
 }
 
 impl PartWorkspace {
@@ -603,6 +605,9 @@ impl PartWorkspace {
                     c.keep_tools = !c.keep_tools;
                 }
             }),
+            DraftMessage::ToggleConnectedFaces => {
+                self.dialog.single_faces = !self.dialog.single_faces;
+            }
             DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {
                     s.chain = !s.chain;
@@ -874,6 +879,12 @@ impl PartWorkspace {
             StepKind::Draft => (
                 ModelingOperation::Draft(modeling_module::operation::draft::DraftFaces::default()),
                 "Draft",
+            ),
+            StepKind::DeleteFace => (
+                ModelingOperation::DeleteFace(
+                    modeling_module::operation::delete_face::DeleteFace::default(),
+                ),
+                "Delete face",
             ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,

@@ -388,6 +388,7 @@ baselines!(
     "coil",
     "datum-axes",
     "datum-planes",
+    "delete-face",
     "door-on-two-hinges",
     "draft",
     "example-desk-lamp",

@@ -75,6 +75,8 @@ pub enum WalkError {
     #[error(transparent)]
     Coil(#[from] CoilError),
     #[error(transparent)]
+    DeleteFace(#[from] DeleteFaceError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     #[error(transparent)]
     Rib(#[from] RibError),
@@ -928,4 +930,34 @@ pub enum DraftFacesError {
     TooSteep { builds: i32 },
     #[error("The faces could not be tilted. Try another angle, or fewer faces at once.")]
     Kernel,
+}
+
+/// Why picked faces could not be removed from a body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum DeleteFaceError {
+    #[error("Delete face needs a body. Make a body first.")]
+    NoBody,
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error("These are all the faces of the body, so nothing would be left. Pick fewer faces.")]
+    WholeBody,
+    #[error("Only part of a hole, pocket, boss or fillet is picked. Turn on Connected faces and pick it again, or pick its other faces too.")]
+    PartPicked,
+    #[error("{}", never_meet(*kept, *picked))]
+    NeverMeet { kept: usize, picked: usize },
+    #[error("Without the picked faces, faces next to them would vanish too. Pick those faces as well, or pick other faces.")]
+    TakesOthers,
+    #[error("The body could not be closed without these faces. Pick fewer faces, or remove them in several steps.")]
+    Kernel,
+}
+
+fn never_meet(kept: usize, picked: usize) -> String {
+    let which = if picked == 1 {
+        "The faces around this face don't meet without it".to_owned()
+    } else if kept == picked {
+        "The faces around the picked ones don't meet without them".to_owned()
+    } else {
+        format!("{kept} of the {picked} picked faces can't go, since the faces around them don't meet without them")
+    };
+    format!("{which}, so the body would stay open. Pick all faces of a hole, pocket, boss, fillet or chamfer.")
 }

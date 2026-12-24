@@ -92,6 +92,9 @@ pub struct StepDialog {
     pub end_face_pending: bool,
     /// The Extrude the last Flip made, whose status says when Flip changes nothing.
     pub flipped: Option<Extrude>,
+    /// A click into the Faces field of a Delete face takes the clicked face alone, not the ones
+    /// making up a feature with it.
+    pub single_faces: bool,
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.

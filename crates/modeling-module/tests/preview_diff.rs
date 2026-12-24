@@ -3,9 +3,9 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, PersistentData, Step};
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::placement::Placement;
-use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::session_data::SessionData;
 use modeling_module::step_error::{FilletError, PickedEdge, StepError, WalkError};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
@@ -15,7 +15,7 @@ use uuid::Uuid;
 use web_time::Instant;
 
 mod common;
-use common::{add, rect_sketch, Stopped};
+use common::{add, drafting, rect_sketch, Stopped};
 
 /// A 2 x 2 x 2 box standing on the XY plane.
 fn cube() -> PersistentData {
@@ -66,26 +66,6 @@ fn reference_at(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
 /// `pd` built while a new step running `operation` previews in its dialog.
 fn previewed(pd: &PersistentData, operation: ModelingOperation) -> BuiltModel {
     pd.build_session(&drafting(operation))
-}
-
-fn drafting(operation: ModelingOperation) -> SessionData {
-    SessionData {
-        draft: Some(Draft {
-            item: Step {
-                id: Uuid::from_u128(9),
-                name: String::new(),
-                operation,
-                part_number: None,
-                expressions: vec![],
-                suppressed: false,
-            },
-            origin: DraftOrigin::New(None),
-            preview: true,
-            history: vec![],
-            redo: vec![],
-        }),
-        ..SessionData::default()
-    }
 }
 
 fn volume(shapes: &[Shape]) -> f64 {

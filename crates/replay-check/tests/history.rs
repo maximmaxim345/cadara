@@ -246,6 +246,7 @@ baselines! {
     draft: "draft",
     taper: "taper",
     datum_planes: "datum-planes",
+    delete_face: "delete-face",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",

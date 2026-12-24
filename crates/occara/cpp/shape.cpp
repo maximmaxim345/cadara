@@ -3,8 +3,10 @@
 #include "BRepAlgoAPI_Common.hxx"
 #include "BRepBuilderAPI_Copy.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
+#include "BRepAlgoAPI_Defeaturing.hxx"
 #include "BRepAlgoAPI_Fuse.hxx"
 #include "BRepAlgoAPI_Splitter.hxx"
+#include <BOPAlgo_Alerts.hxx>
 #include <BOPAlgo_PaveFiller.hxx>
 #include <BRepAlgoAPI_Algo.hxx>
 #include "BRepPrimAPI_MakeCone.hxx"
@@ -980,6 +982,41 @@ ShapeOperation ShapeOperation::intersect_all(const Shape &a,
 
 ShapeOperation ShapeOperation::split(const Shape &a, const ShapeList &tools) {
   return with_tools<BRepAlgoAPI_Splitter>(a, tools);
+}
+
+ShapeOperation ShapeOperation::remove_faces(const Shape &solid,
+                                            const ShapeList &faces) {
+  auto algo = std::make_unique<BRepAlgoAPI_Defeaturing>();
+  algo->SetShape(solid.shape);
+  for (const Shape &face : faces.shapes) {
+    algo->AddFaceToRemove(face.shape);
+  }
+  algo->Build();
+  ShapeOperation op;
+  op.maker = std::move(algo);
+  return op;
+}
+
+ShapeList ShapeOperation::unremoved_faces() const {
+  ShapeList list;
+  auto *removal = dynamic_cast<BRepAlgoAPI_Defeaturing *>(maker.get());
+  if (!removal) {
+    return list;
+  }
+  // The algorithm leaves a face it cannot remove and only warns of it.
+  for (const occ::handle<Message_Alert> &alert :
+       removal->GetReport()->GetAlerts(Message_Warning)) {
+    const auto kept =
+        occ::down_cast<BOPAlgo_AlertUnableToRemoveTheFeature>(alert);
+    if (kept.IsNull()) {
+      continue;
+    }
+    for (TopExp_Explorer it(kept->GetShape(), TopAbs_FACE); it.More();
+         it.Next()) {
+      list.shapes.push_back(Shape{it.Current()});
+    }
+  }
+  return list;
 }
 
 ShapeOperation ShapeOperation::extrude(const Face &face,

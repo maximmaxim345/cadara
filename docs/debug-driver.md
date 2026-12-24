@@ -575,7 +575,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern` and `move`,
+`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern`, `move` and `deleteface`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -620,6 +620,8 @@ with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip an
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axes drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
+`msg connected` presses the Connected faces checkbox of the Delete face dialog,
+whose Faces `msg field:faces` picks.
 `msg dgroup:<plane|axis|point>` sets the Type of a Datum and
 `msg dtype:<offset|angle|midway|points|edgepoint|tangent|axis|axispoints|axisplanes|point|pointlines|pointplane>`
 its Method, the first six of a plane, then three of an axis and of a point (and picks into its

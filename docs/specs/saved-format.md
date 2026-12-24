@@ -168,6 +168,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 20 of the Part module: sweep paths along edges and through several
     sketches (`along`).
   - 21 of the Part module: round sweep profiles (`round`).
+  - 22 of the Part module: the Delete face step (`delete-face.md`).
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -751,7 +752,8 @@ message:
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
-  parameter (`rib`), and a Part and an Assembly with two
+  parameter (`rib`), an imported plate with faces deleted
+  (`delete-face`), and a Part and an Assembly with two
   named views each, saved as format version 2 (`named-views`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,

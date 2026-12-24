@@ -58,6 +58,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Import => "Import picks a file",
         StepKind::Rib => "Rib takes a sketch curve",
         StepKind::Draft => "Draft takes faces and a plane",
+        StepKind::DeleteFace => "Delete face takes faces",
     }
 }
 
@@ -81,7 +82,8 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Image
         | StepKind::Hole
         | StepKind::Rib
-        | StepKind::Draft => false,
+        | StepKind::Draft
+        | StepKind::DeleteFace => false,
     }
 }
 
@@ -219,6 +221,7 @@ impl PartWorkspace {
             | StepKind::Move
             | StepKind::Rib
             | StepKind::Draft
+            | StepKind::DeleteFace
                 if !has_solid() =>
             {
                 Some("Make a body first")

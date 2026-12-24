@@ -33,6 +33,7 @@ mod coil;
 mod combine;
 mod crossing;
 mod datum;
+mod delete_face;
 mod draft;
 mod drill;
 mod edge_feature;
@@ -1025,6 +1026,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
             ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
             ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
+            ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
         }
         if let Some(name) = step
             .operation

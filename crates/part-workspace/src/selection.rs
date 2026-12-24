@@ -12,6 +12,7 @@ use modeling_module::operation::{
     datum::{DatumKind, DatumPlane, POINTS},
     datum_axis::{DatumAxis, AXIS_POINTS},
     datum_point::DatumPoint,
+    delete_face::DeleteFace,
     draft::DraftFaces,
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
@@ -111,9 +112,9 @@ impl PickField {
     #[allow(clippy::too_many_lines)]
     pub fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
-            ChamferError, CoilError, CombineError, DatumError, DraftFacesError, ExtentError,
-            FilletError, HoleError, MoveError, PatternError, ProfileError, ProfileFeature,
-            RibError, ShellError,
+            ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
+            ExtentError, FilletError, HoleError, MoveError, PatternError, ProfileError,
+            ProfileFeature, RibError, ShellError,
         };
         let picks_edges = |error: &FilletError| {
             matches!(
@@ -155,6 +156,14 @@ impl PickField {
                 | DraftFacesError::AxisNotSquare { .. }
                 | DraftFacesError::Curved { .. }
                 | DraftFacesError::Chain { .. },
+            )
+            | WalkError::DeleteFace(
+                DeleteFaceError::MissingFace
+                | DeleteFaceError::WholeBody
+                | DeleteFaceError::PartPicked
+                | DeleteFaceError::NeverMeet { .. }
+                | DeleteFaceError::TakesOthers
+                | DeleteFaceError::Kernel,
             ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
@@ -386,7 +395,14 @@ impl PickField {
             Self::Profiles => "Profiles",
             Self::EndFace => "End face",
             Self::Edges | Self::SetEdges(_) => "Edges",
-            Self::OpenFaces if matches!(operation, ModelingOperation::Draft(_)) => "Faces",
+            Self::OpenFaces
+                if matches!(
+                    operation,
+                    ModelingOperation::Draft(_) | ModelingOperation::DeleteFace(_)
+                ) =>
+            {
+                "Faces"
+            }
             Self::OpenFaces => "Faces to remove",
             Self::Axis
                 if matches!(
@@ -517,6 +533,9 @@ impl PickField {
             Self::OpenFaces if matches!(operation, ModelingOperation::Draft(_)) => {
                 "Pick the faces to tilt."
             }
+            Self::OpenFaces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
+                "Pick the faces to delete."
+            }
             Self::OpenFaces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
@@ -539,7 +558,9 @@ impl PickField {
             }),
             ModelingOperation::Hole(_) => Some(Self::Centers),
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
-            ModelingOperation::Shell(_) | ModelingOperation::Draft(_) => Some(Self::OpenFaces),
+            ModelingOperation::Shell(_)
+            | ModelingOperation::Draft(_)
+            | ModelingOperation::DeleteFace(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             ModelingOperation::Rib(_) => Some(Self::Curve),
@@ -587,7 +608,7 @@ impl PickField {
             }
             ModelingOperation::Fillet(f) => crate::fillet_sets::fields(f),
             ModelingOperation::Chamfer(_) => vec![Self::Edges],
-            ModelingOperation::Shell(_) => vec![Self::OpenFaces],
+            ModelingOperation::Shell(_) | ModelingOperation::DeleteFace(_) => vec![Self::OpenFaces],
             ModelingOperation::Datum(d) => match &d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
@@ -734,6 +755,9 @@ impl PickField {
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
             (Self::OpenFaces, ModelingOperation::Draft(d)) => count(d.faces.len(), "face", "faces"),
+            (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => {
+                count(d.faces.len(), "face", "faces")
+            }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -777,6 +801,7 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::OpenFaces, ModelingOperation::Draft(d)) => d.faces.clear(),
             (Self::Plane, ModelingOperation::Draft(d)) => d.neutral = None,
+            (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
@@ -921,7 +946,8 @@ impl PickField {
             (
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
-                | ModelingOperation::Draft(DraftFaces { faces, .. }),
+                | ModelingOperation::Draft(DraftFaces { faces, .. })
+                | ModelingOperation::DeleteFace(DeleteFace { faces }),
             ) => {
                 state
                     .view
@@ -1438,7 +1464,8 @@ impl PickField {
             (
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
-                | ModelingOperation::Draft(DraftFaces { faces, .. }),
+                | ModelingOperation::Draft(DraftFaces { faces, .. })
+                | ModelingOperation::DeleteFace(DeleteFace { faces }),
             ) => {
                 *faces = refs(state, SubshapeKind::Face, faces);
             }
@@ -2638,6 +2665,30 @@ fn settle_round_pick(state: &mut ModelingViewportState, context: &ReadContext) {
     }
 }
 
+/// Gives the one face `faces` holds beyond `before` the faces that make up a feature with it, and
+/// takes those of the one face it lost away. Whether that changed `faces`.
+pub fn connect_faces(built: &BuiltModel, before: &[TopoRef], faces: &mut Vec<TopoRef>) -> bool {
+    let beyond = |all: &[TopoRef], rest: &[TopoRef]| -> Option<TopoRef> {
+        let mut beyond = all
+            .iter()
+            .filter(|face| !rest.iter().any(|other| built.picks_same(other, face)));
+        let only = beyond.next()?.clone();
+        beyond.next().is_none().then_some(only)
+    };
+    let count = faces.len();
+    if let Some(added) = beyond(faces, before) {
+        for face in built.connected_faces(&added) {
+            if !faces.iter().any(|held| built.picks_same(held, &face)) {
+                faces.push(face);
+            }
+        }
+    } else if let Some(dropped) = beyond(before, faces) {
+        let connected = built.connected_faces(&dropped);
+        faces.retain(|held| !connected.iter().any(|face| built.picks_same(face, held)));
+    }
+    faces.len() != count
+}
+
 /// Hole placement from the points picked: the latest face point alone, or the points of the latest pick's sketch.
 fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &ReadContext) {
     settle_round_pick(state, context);
@@ -3807,6 +3858,19 @@ impl PartWorkspace {
                 holds_edge: &holds_edge,
             },
         );
+        if let (ModelingOperation::DeleteFace(before), ModelingOperation::DeleteFace(now), false) = (
+            &draft.item.operation,
+            &mut operation,
+            self.dialog.single_faces,
+        ) {
+            if connect_faces(&built, &before.faces, &mut now.faces) {
+                read.view.selected = now
+                    .faces
+                    .iter()
+                    .map(|face| to_pick(face, SubshapeKind::Face))
+                    .collect();
+            }
+        }
         let picked_on = self.edges_picked_on(&cx.read());
         crate::fillet_sets::take_from_others(
             &mut operation,

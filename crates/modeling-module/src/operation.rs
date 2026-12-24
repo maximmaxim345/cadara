@@ -7,6 +7,7 @@ pub mod combine;
 pub mod datum;
 pub mod datum_axis;
 pub mod datum_point;
+pub mod delete_face;
 pub mod draft;
 pub mod extrude;
 pub mod fillet;
@@ -67,6 +68,7 @@ pub enum ModelingOperation {
     Coil(coil::Coil),
     Rib(rib::Rib),
     Draft(draft::DraftFaces),
+    DeleteFace(delete_face::DeleteFace),
 }
 
 /// A change to the operation of one step.
@@ -93,6 +95,7 @@ pub enum ModelingChange {
     Coil(coil::CoilChange),
     Rib(rib::RibChange),
     Draft(draft::DraftFacesChange),
+    DeleteFace(delete_face::DeleteFaceChange),
 }
 
 impl ModelingChange {
@@ -118,6 +121,7 @@ impl ModelingChange {
             Self::Coil(c) => c.undo_name(),
             Self::Rib(c) => c.undo_name(),
             Self::Draft(c) => c.undo_name(),
+            Self::DeleteFace(c) => c.undo_name(),
         }
     }
 
@@ -145,6 +149,7 @@ impl ModelingChange {
             (Self::Coil(a), Self::Coil(b)) => a.sets_same_field(b),
             (Self::Rib(a), Self::Rib(b)) => kind(a) == kind(b),
             (Self::Draft(a), Self::Draft(b)) => kind(a) == kind(b),
+            (Self::DeleteFace(a), Self::DeleteFace(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -186,6 +191,7 @@ impl Operation for ModelingOperation {
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
             (Self::Rib(op), ModelingChange::Rib(c)) => op.apply_change(c),
             (Self::Draft(op), ModelingChange::Draft(c)) => op.apply_change(c),
+            (Self::DeleteFace(op), ModelingChange::DeleteFace(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -227,6 +233,9 @@ impl Operation for ModelingOperation {
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
             (Self::Rib(a), Self::Rib(b)) => wrap(a.changes_to(b), ModelingChange::Rib),
             (Self::Draft(a), Self::Draft(b)) => wrap(a.changes_to(b), ModelingChange::Draft),
+            (Self::DeleteFace(a), Self::DeleteFace(b)) => {
+                wrap(a.changes_to(b), ModelingChange::DeleteFace)
+            }
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

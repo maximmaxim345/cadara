@@ -185,6 +185,10 @@ impl PartWorkspace {
             ..
         } = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset);
         self.only_region = only_region.map(|region| (id, region));
+        if let ModelingOperation::DeleteFace(delete) = &mut operation {
+            let built = Self::model_in_view(&cx.read());
+            crate::selection::connect_faces(&built, &[], &mut delete.faces);
+        }
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
             Self::grow_to_body(&cx.read(), None, &mut operation);

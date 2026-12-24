@@ -14,6 +14,7 @@
 //! scripts that built the four projects with joint loops.
 
 mod common;
+use common::{baseline_path, open_baseline};
 
 use assembly_module::AssemblyModule;
 use model_cache::ModelCache;
@@ -23,11 +24,10 @@ use modeling_module::ModelingModule;
 use occara::shape::Shape;
 use serde::Serialize;
 use serde_json::Value;
-use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
-use storage::files::{deserialize_project, unarchive_project};
+use storage::files::unarchive_project;
 use uuid::Uuid;
 
 /// Longest a debug build may take to build one file, checked only while `CADARA_TEST_TIME_LIMITS` is set.
@@ -101,12 +101,6 @@ struct JointRecord {
     error: Option<String>,
     /// The snaps found by their position, by index.
     warnings: Vec<usize>,
-}
-
-fn path(file: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/baselines")
-        .join(file)
 }
 
 fn part_record(view: &project::ProjectView, data: project::DataId, name: String) -> PartRecord {
@@ -227,18 +221,9 @@ fn assembly_record(
     }
 }
 
-/// Opens `file` as the app imports it.
-fn open(file: &str) -> Arc<project::ProjectView> {
-    let bytes = std::fs::read(path(file)).expect("the baseline is readable");
-    let archive = unarchive_project(&bytes).expect("the baseline unarchives");
-    let reg = modules::registry();
-    let project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
-    Arc::new(project.create_view(&reg).expect("the baseline replays"))
-}
-
 /// Opens `file` and builds every data of every document.
 fn record_of(file: &str) -> Record {
-    let view = open(file);
+    let view = open_baseline(file);
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
     let mut record = Record {
@@ -266,7 +251,7 @@ fn record_of(file: &str) -> Record {
 
 /// Opens `file` and builds the part of `document` step by step, recording the names each step numbered.
 fn names_of(file: &str, document: &str) -> Vec<StepNames> {
-    let view = open(file);
+    let view = open_baseline(file);
     let data = view
         .documents()
         .find(|d| d.name() == document)
@@ -355,7 +340,7 @@ fn compare(name: &str, record: &str, build: impl FnOnce() -> Value + Send + 'sta
             panic!("{name} failed to open or build, see the panic above.")
         }
     };
-    let record_path = path(&format!("{record}.json"));
+    let record_path = baseline_path(&format!("{record}.json"));
     if common::recording() {
         let text = serde_json::to_string_pretty(&now).expect("a record serializes");
         std::fs::write(&record_path, text + "\n").expect("the record is writable");
@@ -501,7 +486,7 @@ fn sketch_fillet_project_builds_as_recorded() {
 fn baselines_read_alike_through_the_migration_pass() {
     let reg = modules::registry();
     let mut read = 0;
-    for entry in std::fs::read_dir(path("")).expect("the baselines are listed") {
+    for entry in std::fs::read_dir(baseline_path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();
         if file
             .extension()
@@ -551,9 +536,14 @@ fn datum_plane_project_builds_as_recorded() {
     check("datum-planes");
 }
 
+#[test]
+fn imported_plate_with_deleted_faces_builds_as_recorded() {
+    check("delete-face");
+}
+
 /// The face center and the centroid of the planar face of `document` in `file` whose centroid lies at `at`.
 fn face_center_of(file: &str, document: &str, at: [f64; 3]) -> ([f64; 3], [f64; 3]) {
-    let view = open(file);
+    let view = open_baseline(file);
     let data = view
         .documents()
         .find(|d| d.name() == document)
@@ -611,7 +601,7 @@ fn a_face_center_inside_a_curved_outer_loop_keeps_its_value() {
 #[test]
 fn reading_face_centers_leaves_every_baseline_part_unchanged() {
     let mut changed = Vec::new();
-    for entry in std::fs::read_dir(path("")).expect("the baselines are listed") {
+    for entry in std::fs::read_dir(baseline_path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();
         if file
             .extension()
@@ -623,7 +613,7 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
             .file_name()
             .and_then(|n| n.to_str())
             .expect("the baseline has a name");
-        let view = open(name);
+        let view = open_baseline(name);
         for document in view.documents() {
             for data in document.data() {
                 let Some(part) = view.open_data_by_id::<ModelingModule>(*data) else {

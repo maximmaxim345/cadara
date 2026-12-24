@@ -682,6 +682,41 @@ impl BuiltModel {
         })
     }
 
+    /// Whether `a` and `b` pick the same face, edge or corner. Pieces of one split by a later step
+    /// share its name, and a pick made on an earlier state holds an older fingerprint.
+    #[must_use]
+    pub fn picks_same(&self, a: &TopoRef, b: &TopoRef) -> bool {
+        if a.name != b.name || a.fingerprint == b.fingerprint {
+            return a.name == b.name;
+        }
+        let [a, b] = [a, b].map(|pick| self.names.resolve_all(pick));
+        a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a.is_same(b))
+    }
+
+    /// `face` with the faces that make up one hole, pocket, boss or run of fillets with it,
+    /// empty when the model does not hold it.
+    #[must_use]
+    pub fn connected_faces(&self, face: &TopoRef) -> Vec<TopoRef> {
+        let picked = self.names.resolve_all(face);
+        let Some(face) = picked.first().and_then(|s| s.as_face()) else {
+            return Vec::new();
+        };
+        let sub = Shape::from_face(&face);
+        let Some(solid) = self
+            .shape
+            .solids()
+            .into_iter()
+            .find(|solid| solid.faces().any(|f| Shape::from_face(&f).is_same(&sub)))
+        else {
+            return Vec::new();
+        };
+        let around = self.names.neighbors(&self.shape);
+        crate::connected_faces::connected_faces(&solid, &face)
+            .iter()
+            .filter_map(|f| around.reference(&Shape::from_face(f)))
+            .collect()
+    }
+
     /// References to the named edges bounding a face, outer and inner loops.
     #[must_use]
     pub fn face_edge_refs(&self, face: &TopoRef) -> Vec<TopoRef> {

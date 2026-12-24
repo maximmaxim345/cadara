@@ -510,9 +510,9 @@ constraints) have their own checks.
 | Nothing, empty part | Sketch (opens the plane picker) |
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Measure, Fillet its edges |
-| Several flat faces | Extrude, Shell with these faces open, Measure (two faces), Fillet their edges |
-| A curved face | Fillet its edges, Shell with this face open, Measure |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Delete face, Measure, Fillet its edges |
+| Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
+| A curved face | Fillet its edges, Delete face, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
 | Several edges | Fillet, Chamfer |
@@ -923,7 +923,7 @@ switcher next to the panel button, on the Projects page too (5.6).
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane, reference plane, and by axis and point with
     the same three words. Image by canvas, picture, photo, reference
-    image.
+    image. Delete face by remove face, heal, defeature, fill hole.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
     Offset by inset. Construction by centerline. Project by include,
     convert entities, use. Fillet by round. Chamfer by bevel. Mirror by
