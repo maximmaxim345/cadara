@@ -6,13 +6,14 @@
 
 use crate::branch_switch::parts;
 use crate::{App, Message};
-use project::{Access, BranchId, ParticipantId, Project};
+use project::{Access, BranchId, ParticipantId, Project, ProjectSource};
 use session::{
     Caller, Code, Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession,
     HostedElsewhere, Name, Person, Settings, Stage,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use storage::fs::Hold;
 use sync::Local;
 
 /// What somebody in a session may do (`docs/specs/sessions.md` section 3).
@@ -50,17 +51,17 @@ pub enum SessionMessage {
 }
 
 impl SessionMessage {
-    /// The project whose session this changes as its host.
+    /// The project whose session this changes as its host, for which this window has to host it.
     fn changes_hosted(&self) -> Option<&Path> {
         match self {
-            Self::Start(path, _)
-            | Self::End(path)
+            Self::End(path)
             | Self::ReplaceCode(path)
             | Self::Admit(path, ..)
             | Self::Decline(path, _)
             | Self::SetRole(path, ..)
             | Self::Remove(path, _) => Some(path),
             Self::Settings(_)
+            | Self::Start(..)
             | Self::Join(..)
             | Self::CancelJoin
             | Self::Disconnect(_)
@@ -78,6 +79,16 @@ struct OwnBranch {
     log_len: usize,
 }
 
+/// An open project to host once this window read what others stored of it. Guests would else be
+/// refused what the user wrote there.
+#[derive(Default)]
+pub struct Returning {
+    /// Keeps the other windows from hosting it, from before this one reads.
+    hold: Option<Hold>,
+    /// What the user is called in the session they asked for, also where there was none.
+    name: Option<Name>,
+}
+
 /// The sessions of this device.
 #[derive(Default)]
 pub struct Sessions {
@@ -92,8 +103,7 @@ pub struct Sessions {
     /// The project of a session just joined, which shows once all of it arrived.
     arriving: Option<PathBuf>,
     own_branches: Vec<OwnBranch>,
-    /// Projects whose session another window had, hosted here once what it stored is read.
-    returning: BTreeSet<PathBuf>,
+    returning: BTreeMap<PathBuf, Returning>,
 }
 
 impl Sessions {
@@ -133,10 +143,20 @@ impl Sessions {
         hosts.any(|(hosted, host)| hosted != path && host.project() == project)
     }
 
+    /// Whether this window hosts the project at `path`.
+    fn hosts_now(&self, path: &Path) -> bool {
+        let host = self.hosts.get(path);
+        host.is_some_and(|host| host.runs() && !host.is_elsewhere())
+    }
+
+    /// Whether this window goes on with the session of the project at `path`, or waits to.
+    fn knows(&self, path: &Path) -> bool {
+        self.hosts.contains_key(path) || self.returning.contains_key(path)
+    }
+
     /// Whether the project at `path` stays open for its session.
     pub fn holds(&self, path: &Path) -> bool {
-        let runs = |host: &HostSession| host.runs() && !host.is_elsewhere();
-        self.hosts.get(path).is_some_and(runs)
+        self.hosts_now(path)
             || self.arriving.as_deref() == Some(path)
             || self
                 .guests
@@ -168,8 +188,8 @@ impl Sessions {
                 own.path = to.to_path_buf();
             }
         }
-        if self.returning.remove(from) {
-            self.returning.insert(to.to_path_buf());
+        if let Some(returning) = self.returning.remove(from) {
+            self.returning.insert(to.to_path_buf(), returning);
         }
         if self.arriving.as_deref() == Some(from) {
             self.arriving = Some(to.to_path_buf());
@@ -272,12 +292,14 @@ impl App {
                 task = self.end_session(&path);
                 Ok(())
             }
-            SessionMessage::ReplaceCode(path) => {
-                if let Some(host) = self.sessions.hosts.get_mut(&path) {
+            SessionMessage::ReplaceCode(path) => match self.sessions.hosts.get_mut(&path) {
+                Some(host) if host.runs() => {
                     host.replace_code();
+                    Ok(())
                 }
-                Ok(())
-            }
+                Some(_) => self.start_session(&path, self.known_person().name),
+                None => Ok(()),
+            },
             SessionMessage::Join(code, name) => self.join_session(code, name),
             SessionMessage::CancelJoin => {
                 self.sessions.joining = None;
@@ -309,7 +331,8 @@ impl App {
                 }
                 let host = self.sessions.hosts.get(&path);
                 if host.is_some_and(HostSession::is_elsewhere) {
-                    self.take_session_back(&path);
+                    self.sessions.returning.entry(path.clone()).or_default();
+                    self.host_once_read(&path);
                 }
                 Ok(())
             }
@@ -383,21 +406,97 @@ impl App {
         if let Some(refusal) = refusal {
             return Err(refusal.to_string());
         }
-        let me = self.person(name.clone())?;
-        // One another window started since this one did.
-        if !self.sessions.hosts.contains_key(path) {
-            self.host_again(path);
-        }
-        if let Some(host) = self.sessions.hosts.get_mut(path) {
-            if host.is_elsewhere() {
-                return Err(HostedElsewhere.to_string());
+        self.person(name.clone())?;
+        if self.sessions.hosts_now(path) {
+            if let Some(host) = self.sessions.hosts.get_mut(path) {
+                host.rename(name);
             }
+            return Ok(());
+        }
+        let returning = self.sessions.returning.entry(path.to_path_buf());
+        returning.or_default().name = Some(name);
+        self.host_once_read(path);
+        Ok(())
+    }
+
+    /// Hosts the open project at `path`, which is in `returning`, once this window keeps the
+    /// others from it and read what they stored. Until then it stays there, and the app calls
+    /// this again.
+    fn host_once_read(&mut self, path: &Path) {
+        let Some(returning) = self.sessions.returning.get(path) else {
+            return;
+        };
+        let is_new = returning.hold.is_none();
+        let project = self.project_of(path).map(|(project, _)| project.uuid());
+        // It is read as it opens.
+        let Some(project) = project else {
+            let returning = self.sessions.returning.remove(path);
+            self.sessions.hosts.remove(path);
+            self.host_again(path, returning.and_then(|returning| returning.hold));
+            return;
+        };
+        if self.sessions.hosts_now(path) {
+            self.sessions.returning.remove(path);
+            return;
+        }
+        if is_new {
+            let hold = match self.sessions.device() {
+                Ok(device) => device.hold(project),
+                Err(e) => {
+                    self.sessions.returning.remove(path);
+                    return self.refuse(e.to_string());
+                }
+            };
+            if hold.is_none() {
+                let returning = self.sessions.returning.remove(path);
+                self.wait_to_host(path);
+                if returning.is_some_and(|returning| returning.name.is_some()) {
+                    self.refuse(HostedElsewhere.to_string());
+                }
+                return;
+            }
+            if let Some(returning) = self.sessions.returning.get_mut(path) {
+                returning.hold = hold;
+            }
+            if let Some((_, _, autosave)) = self.open_project_mut(path) {
+                autosave.check_stored();
+            }
+            // It tells of an error itself, and tries again.
+            let _ = self.flush_autosave();
+        }
+        let has_read = self
+            .open_project_mut(path)
+            .is_none_or(|(_, _, autosave)| autosave.has_checked());
+        if !has_read {
+            return;
+        }
+        let Some(returning) = self.sessions.returning.remove(path) else {
+            return;
+        };
+        self.sessions.hosts.remove(path);
+        self.host_again(path, returning.hold);
+        if let Some(name) = returning.name {
+            if let Err(e) = self.run_session(path, name) {
+                self.refuse(e);
+            }
+        }
+    }
+
+    /// Has the session of the open project at `path`, which this window read, run under `name`,
+    /// a new one when it has none.
+    fn run_session(&mut self, path: &Path, name: Name) -> Result<(), String> {
+        if let Some(host) = self.sessions.hosts.get_mut(path) {
             host.rename(name);
             if !host.runs() {
                 host.replace_code();
             }
-            return Ok(());
+            return if host.is_elsewhere() {
+                Err(HostedElsewhere.to_string())
+            } else {
+                Ok(())
+            };
         }
+        let me = self.known_person();
         let device = self.sessions.device().map_err(|e| e.to_string())?;
         let project = if self.autosave.as_ref().is_some_and(|a| a.path() == path) {
             &self.project
@@ -405,12 +504,57 @@ impl App {
             let mut open = self.open_projects.iter();
             &open
                 .find(|open| open.autosave.path() == path)
-                .expect("it was opened above")
+                .ok_or("The project is not open.")?
                 .project
         };
         let host = HostSession::start(device, path, me, project).map_err(|e| e.to_string())?;
         self.sessions.hosts.insert(path.to_path_buf(), host);
         Ok(())
+    }
+
+    /// Waits for the window that hosts the open project at `path` to close.
+    fn wait_to_host(&mut self, path: &Path) {
+        self.sessions.hosts.remove(path);
+        self.host_again(path, None);
+        // It closed in this moment, so what it stored is still to be read.
+        if self.sessions.hosts_now(path) {
+            self.sessions.hosts.remove(path);
+            let returning = Returning::default();
+            self.sessions
+                .returning
+                .insert(path.to_path_buf(), returning);
+        }
+    }
+
+    /// Keeps other windows from hosting the project at `path`, which is about to be read, when it
+    /// has a session this window doesn't know of. The answer is for [`App::host_opened`].
+    pub(crate) fn hold_session(&mut self, path: &Path) -> Option<Returning> {
+        if self.sessions.knows(path) {
+            return None;
+        }
+        let project = HostSession::project_in(path)?;
+        let hold = self.sessions.device().ok()?.hold(project);
+        Some(Returning { hold, name: None })
+    }
+
+    /// Goes on with the session of the project at `path`, which was read with what
+    /// [`App::hold_session`] gave.
+    pub(crate) fn host_opened(&mut self, path: &Path, session: Returning) {
+        if session.hold.is_some() {
+            self.host_again(path, session.hold);
+        } else {
+            self.wait_to_host(path);
+        }
+    }
+
+    /// Goes on with a session another window began in the open project at `path`, once the app
+    /// gets to it.
+    pub(crate) fn look_for_session(&mut self, path: &Path) {
+        if !self.sessions.knows(path) && HostSession::project_in(path).is_some() {
+            self.sessions
+                .returning
+                .insert(path.to_path_buf(), Returning::default());
+        }
     }
 
     /// Goes on with the sessions this device hosts, as the app starts.
@@ -424,15 +568,16 @@ impl App {
         // Of a project and copies of its folder the first one goes on.
         hosted.sort_by_cached_key(|path| (!HostSession::was_in(path), path.clone()));
         for path in hosted {
-            self.host_again(&path);
+            self.host_again(&path, None);
         }
     }
 
-    /// Goes on with the session the project at `path` hosts, if it does.
-    fn host_again(&mut self, path: &Path) {
+    /// Goes on with the session the project at `path` hosts, if it does. An open project was read
+    /// while `hold` kept other windows from hosting it.
+    fn host_again(&mut self, path: &Path, hold: Option<Hold>) {
         let me = self.known_person();
         let resumed = match self.sessions.device() {
-            Ok(device) => HostSession::resume(device, path, me).map_err(|e| e.to_string()),
+            Ok(device) => HostSession::resume(device, path, me, hold).map_err(|e| e.to_string()),
             Err(e) => Err(e.to_string()),
         };
         match resumed {
@@ -443,26 +588,17 @@ impl App {
                 self.sessions.hosts.insert(path.to_path_buf(), host);
             }
             Ok(Some(host)) if !host.is_needed() => host.forget(),
-            // Its people can only work with it once it opens.
-            Ok(Some(host)) if host.runs() && !self.ensure_open(path) => drop(host),
             Ok(Some(host)) => {
+                let runs = host.runs();
                 self.sessions.hosts.insert(path.to_path_buf(), host);
+                // Its people can only work with it once it opens.
+                if runs && !self.ensure_open(path) {
+                    self.sessions.hosts.remove(path);
+                }
             }
             Ok(None) => {}
             Err(e) => self.say_session_unreadable(path, &e),
         }
-    }
-
-    /// Hosts the project at `path` again after another window did, once this one read what that
-    /// one stored. Guests would else be refused what the user wrote there.
-    fn take_session_back(&mut self, path: &Path) {
-        self.sessions.hosts.remove(path);
-        if let Some((_, _, autosave)) = self.open_project_mut(path) {
-            autosave.check_stored();
-            // It tells of an error itself, and tries again.
-            let _ = self.flush_autosave();
-        }
-        self.sessions.returning.insert(path.to_path_buf());
     }
 
     /// Goes back to the session the open project at `path` is from, if it is from one.
@@ -518,11 +654,9 @@ impl App {
     /// Hands every session what the project changed and takes what arrived, without waiting for a
     /// network. The app calls it after every message.
     pub(crate) fn pump_sessions(&mut self) {
-        // A browser reads what another tab stored in the background.
-        if !storage::fs::store().busy() {
-            for path in std::mem::take(&mut self.sessions.returning) {
-                self.host_again(&path);
-            }
+        let returning: Vec<_> = self.sessions.returning.keys().cloned().collect();
+        for path in returning {
+            self.host_once_read(&path);
         }
         self.grant_own_branches();
         let hosts: Vec<_> = self.sessions.hosts.keys().cloned().collect();
@@ -545,7 +679,11 @@ impl App {
             let free = host.is_free();
             self.sessions.hosts.insert(path.to_path_buf(), host);
             if free {
-                self.take_session_back(path);
+                self.sessions
+                    .returning
+                    .entry(path.to_path_buf())
+                    .or_default();
+                self.host_once_read(path);
             }
             return;
         }
@@ -876,6 +1014,7 @@ impl App {
     }
 
     fn end_session(&mut self, path: &Path) -> iced::Task<Message> {
+        self.sessions.returning.remove(path);
         let task = self.take_rest(path);
         if let Some(mut host) = self.sessions.hosts.remove(path) {
             self.lend(path, |local| host.end(local));

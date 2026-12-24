@@ -4,6 +4,8 @@ use connection::{Network, Relay, ServiceAddress, Wake};
 use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, Weak};
+use storage::fs::Hold;
+use uuid::Uuid;
 
 /// How the devices of a session find each other.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -80,6 +82,13 @@ impl Device {
             #[cfg(not(target_arch = "wasm32"))]
             nearby: Weak::new(),
         }
+    }
+
+    /// Keeps the other windows of this device from hosting `project`, such as while the caller
+    /// reads what they stored. `None` while one of them hosts it, or this one does.
+    #[must_use]
+    pub fn hold(&self, project: Uuid) -> Option<Hold> {
+        storage::fs::store().hold(&storage::layout::hosting_path(&self.root, project))
     }
 
     /// Waits up to a few seconds until everybody was told what was said last, before the app ends.

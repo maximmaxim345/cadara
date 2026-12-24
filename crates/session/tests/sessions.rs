@@ -490,14 +490,14 @@ fn another_install_does_not_go_on_with_a_copied_session() {
     let folder = table.robin.folder.clone();
     let device = &mut table.robin.device;
     assert!(HostSession::was_in(&folder));
-    let resumed = HostSession::resume(device, &folder, person("Kim"));
+    let resumed = HostSession::resume(device, &folder, person("Kim"), None);
     assert!(resumed.unwrap().is_none());
     // One it starts takes the place of the copied one.
     let project = table.robin.project.as_ref().unwrap();
     table.host = HostSession::start(device, &folder, person("Kim"), project).unwrap();
     table.robin.pump_host(&mut table.host);
     assert!(!table.host.is_elsewhere());
-    let robins = HostSession::resume(&mut table.robin.device, &folder, person("Robin"));
+    let robins = HostSession::resume(&mut table.robin.device, &folder, person("Robin"), None);
     assert!(robins.unwrap().is_none());
 }
 

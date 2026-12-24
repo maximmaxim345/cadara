@@ -701,9 +701,12 @@ the file format.
   `host.state` is written against the revision it last read or wrote, so it
   also notices another window where nothing locks. A `HostSession` without
   the session `is_elsewhere`: it closed every connection, and the app refuses
-  changes to it. Once the other window is gone the app reads the log that one
-  stored before it hosts, since a host refuses entries of its own user it
-  doesn't know when a guest sends them back.
+  changes to it. A project that is open already has one way into hosting,
+  `App::host_once_read`: take the `Hold`, read the log other windows stored,
+  then host, and wait while that read failed. A host refuses entries of its
+  own user it doesn't know when a guest sends them back. The app looks for a
+  `host.state` as it starts, when a project opens (the `Hold` comes before
+  the read there too) and when it takes in the log of another window.
 
 ### 3.2 Module system (`crates/module`)
 

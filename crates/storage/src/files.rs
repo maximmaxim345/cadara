@@ -319,6 +319,13 @@ impl Autosave {
         self.seen_len = usize::MAX;
     }
 
+    /// Whether the project holds what another window stored, also after
+    /// [`Autosave::check_stored`]. A write that failed or is under way did not find out yet.
+    #[must_use]
+    pub fn has_checked(&self) -> bool {
+        !self.held && self.saved_len != usize::MAX && !crate::fs::store().busy()
+    }
+
     /// The last log write was held back, since another writer replaced the log first, and the
     /// window has not taken that log in yet.
     #[must_use]
@@ -337,7 +344,7 @@ impl Autosave {
     pub fn stored(&mut self, project: &project::Project) -> usize {
         if self.saved_dropped != project.times_dropped() {
             self.safe = 0;
-        } else if !self.held && self.saved_len != usize::MAX && !crate::fs::store().busy() {
+        } else if self.has_checked() {
             self.safe = self.saved_len;
         }
         self.safe

@@ -79,10 +79,66 @@ struct Hosted {
 impl Hosted {
     fn new(test: &str) -> Self {
         let service = Here::start();
-        let mut shell = shell(&service);
+        let shell = Self::workshop(&service);
+        Self::invite(test, service, shell)
+    }
+
+    /// A shell that shows the project Workshop with one part.
+    fn workshop(service: &Here) -> ShellHarness {
+        let mut shell = shell(service);
         shell.msg("newproject:Personal");
         rename_project(&mut shell, "Workshop");
         shell.msg("newdoc");
+        shell
+    }
+
+    /// One where another window was there before the session, and showed the project if `opened`.
+    /// Alex may edit.
+    fn beside_a_window(test: &str, opened: bool) -> (Self, ShellHarness) {
+        let service = Here::start();
+        let mut shell = Self::workshop(&service);
+        shell.msg("save");
+        let mut second = shell.another_window();
+        use_service(&mut second, &service);
+        if opened {
+            second.msg("openproject:0");
+            second.msg("opendoc:0");
+            second.poll();
+        }
+        let mut hosted = Self::invite(test, service, shell);
+        hosted.shell.msg("admit:0:shared");
+        hosted.until("the project", |_, _, guest| guest.has_arrived());
+        (hosted, second)
+    }
+
+    /// Robin draws a part, Alex a lid on what is there then, and the first window closes. Gives
+    /// that one, which has to stay as long as its folder is needed.
+    fn closes_for(&mut self, second: ShellHarness) -> ShellHarness {
+        self.shell.msg("newdoc");
+        self.until("the part", |_, alex, _| alex.parts().len() == 2);
+        self.alex.draw("/Lid");
+        self.until("the lid", |shell, alex, guest| {
+            documents(shell) == 3 && is_all_stored(alex, guest)
+        });
+        self.shell.quit();
+        std::mem::replace(&mut self.shell, second)
+    }
+
+    /// Alex comes back, and what they draw is stored with nothing refused.
+    fn goes_on(&mut self, parts: usize) {
+        self.until("the guest", |shell, _, _| {
+            dumped(shell, "connected=true") == 1
+        });
+        self.alex.draw("/Knob");
+        self.until("the knob", |shell, alex, guest| {
+            documents(shell) == parts && is_all_stored(alex, guest)
+        });
+        let (peer, link) = self.guest.peer();
+        let refused = link.and_then(|link| peer.refused_by(link));
+        assert_eq!(refused.map_or(0, sync::Keys::count), 0);
+    }
+
+    fn invite(test: &str, service: Here, mut shell: ShellHarness) -> Self {
         shell.msg("invite:Robin");
         until(&mut shell, "the service", || (), is_reached);
         let code = Code::parse(&shell.session_code().unwrap()).unwrap();
@@ -270,6 +326,67 @@ fn a_second_window_hosts_only_after_the_first_one_closed() {
     let (peer, link) = both.guest.peer();
     let refused = link.and_then(|link| peer.refused_by(link));
     assert_eq!(refused.map_or(0, sync::Keys::count), 0);
+}
+
+#[test]
+fn inviting_in_a_window_from_before_goes_on_with_what_the_first_one_stored() {
+    let (mut both, second) = Hosted::beside_a_window("shell-invites-again", true);
+    let _first = both.closes_for(second);
+    assert_eq!(documents(&both.shell), 1);
+    both.shell.msg("invite:Robin");
+    both.goes_on(4);
+}
+
+#[cfg(unix)]
+#[test]
+fn nobody_hosts_before_what_another_window_stored_is_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let (mut both, second) = Hosted::beside_a_window("shell-invites-unread", true);
+    let _first = both.closes_for(second);
+    let folder = both.shell.projects_dir().join("Workshop");
+    let allow = |mode| {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    // The write that finds out what is there fails.
+    allow(0o500);
+    both.shell.msg("invite:Robin");
+    for _ in 0..20 {
+        both.shell.poll();
+        both.alex.pump_guest(&mut both.guest);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(both.shell.session_dump(), Vec::<String>::new());
+    allow(0o700);
+    both.goes_on(4);
+}
+
+#[test]
+fn a_window_from_before_the_session_takes_it_over() {
+    for opened in [true, false] {
+        let (mut both, second) = Hosted::beside_a_window("shell-window-before", opened);
+        let _first = both.closes_for(second);
+        assert_eq!(both.shell.session_dump(), Vec::<String>::new());
+        if opened {
+            // With its next change this window learns of what the first one stored.
+            both.shell.msg("newdoc");
+            both.goes_on(5);
+        } else {
+            both.shell.msg("openproject:0");
+            both.shell.msg("opendoc:0");
+            both.goes_on(4);
+        }
+    }
+}
+
+#[test]
+fn a_window_from_before_the_session_waits_while_the_first_one_hosts() {
+    let (mut both, mut second) = Hosted::beside_a_window("shell-window-waits", false);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+    second.poll();
+    assert_eq!(dumped(&second, "elsewhere=true"), 1);
+    let _first = both.closes_for(second);
+    both.goes_on(4);
 }
 
 #[test]

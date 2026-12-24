@@ -324,7 +324,7 @@ impl HostSession {
             writing: None,
             failure: None,
         };
-        let session = Self::run(device, Host::new(me.name, now_secs()), kept);
+        let session = Self::run(device, Host::new(me.name, now_secs()), kept, None);
         if session.is_elsewhere() {
             return Err(HostedElsewhere.into());
         }
@@ -335,7 +335,9 @@ impl HostSession {
     /// there is none, or one of another install, whose folder was copied here. It also answers
     /// those who still come to one that ended.
     ///
-    /// While another window hosts it this one is [`HostSession::is_elsewhere`].
+    /// While another window hosts it this one is [`HostSession::is_elsewhere`]. For a project
+    /// that is open already the caller passes what [`Device::hold`] gave it before it read what
+    /// other windows stored. Guests would else be refused what the user wrote there.
     ///
     /// # Errors
     /// Returns [`ReadStateError`] for a file that does not read.
@@ -343,6 +345,7 @@ impl HostSession {
         device: &mut Device,
         folder: &Path,
         me: Person,
+        hold: Option<Hold>,
     ) -> Result<Option<Self>, ReadStateError> {
         let Some((file, base)) = read(folder)? else {
             return Ok(None);
@@ -366,7 +369,13 @@ impl HostSession {
             failure: None,
         };
         let host = Host::with(file.session, me.name, now_secs());
-        Ok(Some(Self::run(device, host, kept)))
+        Ok(Some(Self::run(device, host, kept, hold)))
+    }
+
+    /// The project whose session the folder `folder` keeps.
+    #[must_use]
+    pub fn project_in(folder: &Path) -> Option<Uuid> {
+        read(folder).ok().flatten().map(|(file, _)| file.project)
     }
 
     /// Whether the folder `folder` had its session at this place already, so it is no copy of
@@ -376,9 +385,9 @@ impl HostSession {
         read(folder).is_ok_and(|read| read.is_some_and(|(file, _)| file.folder == folder))
     }
 
-    fn run(device: &mut Device, host: Host, kept: Kept) -> Self {
+    fn run(device: &mut Device, host: Host, kept: Kept, hold: Option<Hold>) -> Self {
         let place = storage::layout::hosting_path(&device.root, kept.project);
-        let hold = storage::fs::store().hold(&place);
+        let hold = hold.or_else(|| device.hold(kept.project));
         let kept = Arc::new(Mutex::new(kept));
         let keep = Arc::clone(&kept);
         let store: Store = Box::new(move |session| lock(&keep).store(session));

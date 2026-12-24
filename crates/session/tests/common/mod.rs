@@ -204,7 +204,7 @@ impl App {
 
     /// The session the project of the folder hosts, as another window finds it.
     pub fn host_again(&mut self) -> HostSession {
-        let resumed = HostSession::resume(&mut self.device, &self.folder, self.me.clone());
+        let resumed = HostSession::resume(&mut self.device, &self.folder, self.me.clone(), None);
         resumed.unwrap().unwrap()
     }
 

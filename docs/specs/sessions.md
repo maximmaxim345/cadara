@@ -80,13 +80,22 @@ point, which is not decided yet.
   "Another window of CADara hosts the session of this project, or of a copy
   of it. Change it there, or close that window to go on here." Once the
   first window is closed, the other one reads what that one stored and
-  hosts by itself. In a browser the tab opened last hosts, and the one
-  before leaves its guests to it.
+  hosts by itself, and `Invite…` there does the same. A window that had the
+  project open before the session began learns of it with the next change
+  it saves there. While what the first one stored can't be read, nobody
+  hosts and the window tries again.
+- In a browser the tab opened last hosts, and the one before leaves its
+  guests to it. That one doesn't take them back by itself: once the newer
+  tab is closed, guests have no host until `Invite…` is pressed in the
+  older one or the page is opened again.
 - A session goes on by itself only for the install that started it. In a
   project folder that was copied or synced to somebody else, `Invite…`
   starts a new session. Of a project and copies of its folder on one device
   only one is hosted, the one at the place the session was at last. A
   session that ended keeps no copy from hosting one.
+- When all of `~/CADara` is synced between two computers of one person,
+  both count as the same install and neither learns that the other one
+  hosts. Then only one of them may have CADara open.
 - A backup of a project folder holds the session as it was then. Whoever
   goes back to one from before a `Remove` or a lowered role gives that
   person their old access back, and has to take it away again.

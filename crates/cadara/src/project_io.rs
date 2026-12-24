@@ -406,6 +406,7 @@ impl App {
         self.request_attachments(missing);
         self.close_vanished_tabs();
         self.rescan();
+        self.look_for_session(path);
         self.report_error_on(
             "This project was also saved from another window. Its changes and yours are both kept."
                 .into(),
@@ -588,6 +589,7 @@ impl App {
         if self.project_view_of(path).is_some() {
             return true;
         }
+        let session = self.hold_session(path);
         match self.read_project(path) {
             Ok((mut project, _, stored, upgraded)) => {
                 // Undo must not unwind the load itself.
@@ -650,6 +652,9 @@ impl App {
                 });
                 self.receive_attachments();
                 self.join_again(path);
+                if let Some(session) = session {
+                    self.host_opened(path, session);
+                }
                 if let Some(full) = full {
                     self.report_file_error(full.to_string());
                 }
