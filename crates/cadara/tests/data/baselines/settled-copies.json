@@ -1,0 +1,61 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "004e1e21-74b0-41ab-889b-7568a17dcbf3",
+      "name": "Copies 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            95.00718005364823,
+            0.38516281177934264,
+            0.0,
+            102.4352225836432,
+            40.0,
+            10.0
+          ],
+          "edges": 9,
+          "error": null,
+          "faces": 5,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 6,
+          "volume": 1319.1367328384674,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            95.00718005364823,
+            0.38516281177934264,
+            0.0,
+            102.4352225836432,
+            30.880742768886133,
+            10.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Fillet 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 1233.1224461864058,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

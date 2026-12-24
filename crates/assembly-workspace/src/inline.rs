@@ -15,6 +15,7 @@ impl AssemblyWorkspace {
         }
         self.picker = None;
         self.close_analysis(&cx.read());
+        Self::put_together(cx, "place parts");
         let view = Arc::clone(cx.view);
         let placement = self
             .cache

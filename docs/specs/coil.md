@@ -36,7 +36,8 @@ seeds the tool).
      Revolve's Operation.
 3. Axis takes what Revolve's Axis takes: a sketch line, a straight or
    circular edge, a face (a flat face's normal through its center, a
-   cylinder's or cone's axis), a datum plane's normal or an origin axis.
+   cylinder's or cone's axis), a datum axis, a datum plane's normal or an
+   origin axis.
    One pick fills the field and ends picking. Flip runs the axis the other
    way, so the coil grows from its start the other way, and about a
    straight edge or a curved face starts at its other end. While the dialog
@@ -92,7 +93,9 @@ seeds the tool).
       the box was extruded or turned, and Flip starts it at the other end,
     - the first point of a sketch line, from which the coil runs toward
       its second point, or away from it with Flip,
-    - the center of a flat face,
+    - the center of a flat face, from which the coil runs out of the part
+      (into it on some faces for a coil saved before `Axis::oriented`,
+      `picking.md`, Axis fields),
     - a datum plane's origin, from which the coil runs along the plane's
       normal,
     - the origin for an origin axis, from which the coil runs along that
