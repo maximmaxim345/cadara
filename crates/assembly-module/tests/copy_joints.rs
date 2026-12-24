@@ -33,6 +33,7 @@ const BASE: Uuid = Uuid::from_u128(4);
 const ROW: Uuid = Uuid::from_u128(20);
 const CAPS: Uuid = Uuid::from_u128(21);
 const ON_COPY: Uuid = Uuid::from_u128(30);
+const ON_BASE: Uuid = Uuid::from_u128(35);
 
 fn along(axis: PatternAxis, id: Uuid, part: Uuid, count: u32, spacing: f64) -> InstancePattern {
     InstancePattern {
@@ -585,6 +586,34 @@ fn a_grounded_part_joined_to_a_copy_names_the_copy() {
         let error = JointError::CopyHeld {
             copy: copy(3),
             other: CAP,
+        };
+        assert_eq!(built.joint_errors, [(ON_COPY, error)]);
+    }
+}
+
+/// The grounded base with the leg fixed to it at `offset`, copied to six places 1 mm apart along X.
+fn leg_on_base(offset: [f64; 3]) -> (Assembly, Fixed) {
+    let cube = data_id();
+    let mut assembly = assembly_of(cube, &[(1, 5.0, false), (4, 0.0, true)]);
+    let AssemblyTransaction::AddJoint(joint) = origins(ON_BASE, JointKind::Rigid, LEG, BASE) else {
+        unreachable!("origins adds a joint");
+    };
+    assembly.apply(AssemblyTransaction::AddJoint(Joint { offset, ..joint }));
+    let row = along(PatternAxis::world(WorldAxis::X), ROW, LEG, 6, 1.0);
+    assembly.apply(AssemblyTransaction::AddPattern(row));
+    (assembly, Fixed::of(&[(cube, source_cube())]))
+}
+
+/// The pattern follows the leg the base carries, but the joint would move neither.
+#[test]
+fn a_base_carrying_the_copied_leg_joined_to_a_copy_names_the_copy() {
+    let (mut assembly, sources) = leg_on_base([5.0, 0.0, 0.0]);
+    assembly.apply(origins(ON_COPY, JointKind::Rigid, BASE, copy(3)));
+    for assembly in both_solvers(&assembly) {
+        let built = assembly.build(None, &sources);
+        let error = JointError::CopyHeld {
+            copy: copy(3),
+            other: BASE,
         };
         assert_eq!(built.joint_errors, [(ON_COPY, error)]);
     }

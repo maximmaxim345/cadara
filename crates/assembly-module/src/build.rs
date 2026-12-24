@@ -991,6 +991,15 @@ impl LoopParts {
     }
 }
 
+/// The error naming the first of the `followed` parts a joint `moves`.
+fn first_moved(followed: &[(Uuid, String)], moves: impl Fn(Uuid) -> bool) -> Option<JointError> {
+    let (part, pattern) = followed.iter().find(|(part, _)| moves(*part))?;
+    Some(JointError::Followed {
+        part: *part,
+        pattern: pattern.clone(),
+    })
+}
+
 impl BuildState {
     fn place(&mut self, instance: &Instance, sources: &dyn Sources) {
         let built = sources.built(instance.source, &instance.overrides);
@@ -1095,19 +1104,15 @@ impl BuildState {
 
     /// The error of a joint that could hold only by moving a part of `groups` a pattern follows.
     fn moves_followed(&self, groups: [Uuid; 2]) -> Option<JointError> {
-        let mut followed = self.followed.iter();
-        let (part, pattern) = followed.find(|(part, _)| {
-            groups.contains(&self.group_of(*part)) && !self.part_grounded(*part)
-        })?;
-        Some(JointError::Followed {
-            part: *part,
-            pattern: pattern.clone(),
+        first_moved(&self.followed, |part| {
+            groups.contains(&self.group_of(part)) && !self.part_grounded(part)
         })
     }
 
-    /// The error of a joint that doesn't hold between two `parts` nothing moves, of `groups`.
-    fn held_error(&self, parts: [Uuid; 2], groups: [Uuid; 2]) -> JointError {
-        if let Some(error) = self.moves_followed(groups) {
+    /// The error of a joint that doesn't hold between two `parts` nothing moves.
+    fn held_error(&self, parts: [Uuid; 2]) -> JointError {
+        let follows = |part| parts.contains(&part) && !self.part_grounded(part);
+        if let Some(error) = first_moved(&self.followed, follows) {
             return error;
         }
         let [first, second] = parts;
@@ -1201,8 +1206,7 @@ impl BuildState {
         } else if !constraint.holds(&self.poses()) {
             let groups = [moving_group, fixed_group];
             if parts.iter().all(|p| self.part_held(*p)) {
-                self.joint_errors
-                    .push((joint.id, self.held_error(parts, groups)));
+                self.joint_errors.push((joint.id, self.held_error(parts)));
                 return;
             }
             if !self.solve_joints(constraint, groups) {
@@ -1402,8 +1406,7 @@ impl BuildState {
         let groups = parts.map(|part| self.group_of(part));
         let held = parts.iter().all(|part| self.part_held(*part));
         if held && !applied.constraint.holds(&self.poses()) {
-            self.joint_errors
-                .push((joint.id, self.held_error(parts, groups)));
+            self.joint_errors.push((joint.id, self.held_error(parts)));
             return;
         }
         let place = applied.first();
