@@ -1,193 +1,17 @@
 //! The app in a live session with another device, as its host and as a guest.
 #![cfg(debug_driver)]
 
-#[path = "../../session/tests/common/mod.rs"]
-mod common;
+mod session_shells;
 
-use cadara_lib::harness::ShellHarness;
-use common::{App, Here, QUIET};
 use project::{Access, BranchId, ProjectSource};
-use session::{Code, GuestSession, HostSession, NotJoined, Over, Refusal, Stage};
-use std::path::{Path, PathBuf};
+use session::{Code, GuestSession, NotJoined, Over, Refusal, Stage};
+use session_shells::common::{App, QUIET};
+use session_shells::{
+    documents, dumped, is_all_stored, is_reached, rename_project, until, use_service, Hosted,
+    Joining,
+};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-/// A shell on its Projects page, which reaches the service.
-fn shell(service: &Here) -> ShellHarness {
-    // A folder with something in it gets no example project.
-    let projects = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-example");
-    std::fs::create_dir_all(&projects).unwrap();
-    std::fs::write(projects.join("notes.txt"), "").unwrap();
-    let mut shell = ShellHarness::with_projects(&projects);
-    use_service(&mut shell, service);
-    shell
-}
-
-fn use_service(shell: &mut ShellHarness, service: &Here) {
-    shell.msg(&format!("signaling:{}", service.address().as_str()));
-}
-
-/// The lines of the session `dump` that hold `text`.
-fn dumped(shell: &ShellHarness, text: &str) -> usize {
-    let lines = shell.session_dump();
-    lines.iter().filter(|line| line.contains(text)).count()
-}
-
-/// Whether the session the shown project hosts can be found.
-fn is_reached(shell: &ShellHarness) -> bool {
-    dumped(shell, "service Internet Reached") == 1
-}
-
-fn rename_project(shell: &mut ShellHarness, name: &str) {
-    shell.msg("renameproject:0");
-    shell.msg(&format!("draft:{name}"));
-    shell.msg("submitdraft");
-}
-
-/// Runs the shell and `other` until `done`.
-fn until(
-    shell: &mut ShellHarness,
-    what: &str,
-    mut other: impl FnMut(),
-    mut done: impl FnMut(&ShellHarness) -> bool,
-) {
-    let end = Instant::now() + Duration::from_secs(60);
-    loop {
-        shell.poll();
-        other();
-        if done(shell) {
-            return;
-        }
-        assert!(
-            Instant::now() < end,
-            "waited in vain: {what}, {:?}, {:?}",
-            shell.session_dump(),
-            shell.file_banner()
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-/// The shell hosts the project Workshop with one part, and Alex asked to be let in.
-struct Hosted {
-    service: Here,
-    shell: ShellHarness,
-    alex: App,
-    guest: GuestSession,
-}
-
-impl Hosted {
-    fn new(test: &str) -> Self {
-        let service = Here::start();
-        let shell = Self::workshop(&service);
-        Self::invite(test, service, shell)
-    }
-
-    /// A shell that shows the project Workshop with one part.
-    fn workshop(service: &Here) -> ShellHarness {
-        let mut shell = shell(service);
-        shell.msg("newproject:Personal");
-        rename_project(&mut shell, "Workshop");
-        shell.msg("newdoc");
-        shell
-    }
-
-    /// One where another window was there before the session, and showed the project if `opened`.
-    /// Alex may edit.
-    fn beside_a_window(test: &str, opened: bool) -> (Self, ShellHarness) {
-        let service = Here::start();
-        let mut shell = Self::workshop(&service);
-        shell.msg("save");
-        let mut second = shell.another_window();
-        use_service(&mut second, &service);
-        if opened {
-            second.msg("openproject:0");
-            second.msg("opendoc:0");
-            second.poll();
-        }
-        let mut hosted = Self::invite(test, service, shell);
-        hosted.shell.msg("admit:0:shared");
-        hosted.until("the project", |_, _, guest| guest.has_arrived());
-        (hosted, second)
-    }
-
-    /// Robin draws a part, Alex a lid on what is there then, and the first window closes. Gives
-    /// that one, which has to stay as long as its folder is needed.
-    fn closes_for(&mut self, second: ShellHarness) -> ShellHarness {
-        self.shell.msg("newdoc");
-        self.until("the part", |_, alex, _| alex.parts().len() == 2);
-        self.alex.draw("/Lid");
-        self.until("the lid", |shell, alex, guest| {
-            documents(shell) == 3 && is_all_stored(alex, guest)
-        });
-        self.shell.quit();
-        std::mem::replace(&mut self.shell, second)
-    }
-
-    /// Alex comes back, and what they draw is stored with nothing refused.
-    fn goes_on(&mut self, parts: usize) {
-        self.until("the guest", |shell, _, _| {
-            dumped(shell, "connected=true") == 1
-        });
-        self.alex.draw("/Knob");
-        self.until("the knob", |shell, alex, guest| {
-            documents(shell) == parts && is_all_stored(alex, guest)
-        });
-        let (peer, link) = self.guest.peer();
-        let refused = link.and_then(|link| peer.refused_by(link));
-        assert_eq!(refused.map_or(0, sync::Keys::count), 0);
-    }
-
-    fn invite(test: &str, service: Here, mut shell: ShellHarness) -> Self {
-        shell.msg("invite:Robin");
-        until(&mut shell, "the service", || (), is_reached);
-        let code = Code::parse(&shell.session_code().unwrap()).unwrap();
-        let alex = App::new(test, "Alex", Some(&service));
-        let guest = GuestSession::join(&alex.device, code, alex.me.clone(), &alex.reg);
-        let mut hosted = Self {
-            service,
-            shell,
-            alex,
-            guest,
-        };
-        hosted.until("the request", |shell, _, guest| {
-            dumped(shell, "request 0 Alex") == 1 && matches!(guest.stage(), Stage::Waiting { .. })
-        });
-        hosted
-    }
-
-    /// One where Alex was let in with `role` and has the project.
-    fn joined(test: &str, role: &str) -> Self {
-        let mut hosted = Self::new(test);
-        hosted.shell.msg(&format!("admit:0:{role}"));
-        hosted.until("the project", |_, _, guest| guest.has_arrived());
-        hosted
-    }
-
-    fn until(&mut self, what: &str, done: impl Fn(&ShellHarness, &App, &GuestSession) -> bool) {
-        let (alex, guest) = (&mut self.alex, &mut self.guest);
-        let both = std::cell::RefCell::new((alex, guest));
-        until(
-            &mut self.shell,
-            what,
-            || {
-                let (alex, guest) = &mut *both.borrow_mut();
-                alex.pump_guest(guest);
-            },
-            |shell| {
-                let (alex, guest) = &*both.borrow();
-                done(shell, alex, guest)
-            },
-        );
-    }
-}
-
-/// How many documents the project on screen holds.
-fn documents(shell: &ShellHarness) -> usize {
-    shell
-        .project_view()
-        .map_or(0, |view| view.documents().count())
-}
 
 #[test]
 fn the_host_lets_a_guest_in_and_both_draw() {
@@ -280,12 +104,6 @@ fn what_a_guest_sent_just_before_the_end_stays() {
         });
         assert_eq!(both.guest.waited(), Some(&[][..]), "{end}");
     }
-}
-
-/// Whether the host said that it stored all of the project of `alex`.
-fn is_all_stored(alex: &App, guest: &GuestSession) -> bool {
-    let (peer, link) = guest.peer();
-    link.is_some_and(|link| peer.waiting(link, alex.project()).is_empty())
 }
 
 #[test]
@@ -554,79 +372,6 @@ fn no_copy_and_no_export_holds_the_files_of_a_session() {
     states.retain(|path| !path.starts_with(both.shell.projects_dir().join(".library")));
     let hosted = both.shell.projects_dir().join("Workshop/host.state");
     assert_eq!(states, [hosted]);
-}
-
-/// Robin hosts a project called `title`, and the shell asks to be let in.
-struct Joining {
-    service: Here,
-    robin: App,
-    host: HostSession,
-    shell: ShellHarness,
-}
-
-impl Joining {
-    fn new(test: &str) -> Self {
-        let service = Here::start();
-        let mut robin = App::new(test, "Robin", Some(&service));
-        robin.keep(project::Project::new());
-        robin.draw("/Plate");
-        let folder = robin.folder.clone();
-        let project = robin.project.as_ref().unwrap();
-        let mut host =
-            HostSession::start(&mut robin.device, &folder, robin.me.clone(), project).unwrap();
-        let mut shell = shell(&service);
-        robin.until_found(&mut host);
-        let code = host.code().unwrap().text().replace(' ', "_");
-        shell.msg(&format!("join:{code}:Alex_B"));
-        let mut joining = Self {
-            service,
-            robin,
-            host,
-            shell,
-        };
-        joining.until("the request", |shell, _, host| {
-            !host.requests().is_empty() && dumped(shell, "stage=waiting") == 1
-        });
-        joining
-    }
-
-    fn joined(test: &str, title: &str, access: Access) -> Self {
-        let mut joining = Self::new(test);
-        joining.admit(title, access);
-        joining.until("the project", |shell, _, _| {
-            dumped(shell, "arrived=true") == 1
-        });
-        joining
-    }
-
-    fn admit(&mut self, title: &str, access: Access) {
-        let host = &mut self.host;
-        let caller = host.requests()[0].caller;
-        let admitted = self
-            .robin
-            .lend(|_, local| host.admit(caller, access, false, title, local.unwrap()));
-        admitted.unwrap();
-    }
-
-    fn until(&mut self, what: &str, done: impl Fn(&ShellHarness, &App, &HostSession) -> bool) {
-        let both = std::cell::RefCell::new((&mut self.robin, &mut self.host));
-        until(
-            &mut self.shell,
-            what,
-            || {
-                let (robin, host) = &mut *both.borrow_mut();
-                robin.pump_host(host);
-            },
-            |shell| {
-                let (robin, host) = &*both.borrow();
-                done(shell, robin, host)
-            },
-        );
-    }
-
-    fn folder(&self, name: &str) -> PathBuf {
-        self.shell.projects_dir().join(name)
-    }
 }
 
 #[test]
