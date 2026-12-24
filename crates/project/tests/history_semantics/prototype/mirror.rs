@@ -1,20 +1,22 @@
 //! The real `Project` beside each prototype peer. Every entry a peer writes or receives also goes
-//! to a real project, converted to the stored form, and every view and delivery the
+//! to a real project, converted to the stored form, and every view, review and delivery the
 //! tests read is checked against the real one. The prototype stays as the oracle.
 
 use super::entry::{Entry, Key, Op, Payload, Value, FORKS, LOCAL, MAIN};
 use super::log::{Data, Document, State};
+use super::review::Item;
 use module::{DataSection, Module};
 use project::fixed::{
     fixed_id, BRANCHES_MODULE, BRANCH_LIST, MATERIALS_MODULE, MATERIAL_LIBRARY, RENDER_SETUP,
     RENDER_SETUP_MODULE,
 };
 use project::{
-    BranchId, Change, DataId, DocumentId, LogEntry, LogKey, LogPayload, ModuleId, ModuleRegistry,
-    Path, Project, ProjectView, RemapReferences, SessionId, UserId, ViewReport, FORKS_SCOPE,
+    BranchId, Change, DataId, DocumentId, FieldWrite, FieldWrites, LogEntry, LogKey, LogPayload,
+    ModuleId, ModuleRegistry, Path, Project, ProjectView, RemapReferences, ReviewItem, SessionId,
+    TakenHistory, TakesHistories, UserId, ViewReport, FORKS_SCOPE,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value as Json};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
@@ -136,6 +138,42 @@ macro_rules! fields_module {
             }
         }
 
+        impl FieldWrites for $name {
+            fn field_writes(args: &FieldArgs) -> Vec<FieldWrite> {
+                match args {
+                    FieldArgs::Set { field, value } => vec![FieldWrite {
+                        target: json!(field),
+                        value: serde_json::to_value(value).expect("serializes"),
+                    }],
+                    _ => Vec::new(),
+                }
+            }
+
+            fn write_field(_: &Fields, target: &Json, value: &Json) -> Option<FieldArgs> {
+                Some(FieldArgs::Set {
+                    field: target.as_str()?.to_string(),
+                    value: serde_json::from_value(value.clone()).ok()?,
+                })
+            }
+
+            fn field_value(data: &Fields, target: &Json, _written: &Json) -> Option<Json> {
+                let value = data.fields.get(target.as_str()?)?;
+                Some(serde_json::to_value(value).expect("serializes"))
+            }
+        }
+
+        impl TakesHistories for $name {
+            fn histories(args: &FieldArgs) -> Vec<TakenHistory> {
+                match args {
+                    FieldArgs::Pin { branch, taken, .. } => vec![TakenHistory {
+                        branch: *branch,
+                        taken: taken.clone(),
+                    }],
+                    _ => Vec::new(),
+                }
+            }
+        }
+
         impl RemapReferences for $name {
             fn remap(data: &mut Fields, map: &HashMap<DataId, DataId>) {
                 for value in data.fields.values_mut() {
@@ -164,6 +202,8 @@ pub fn registry() -> ModuleRegistry {
     macro_rules! register {
         ($m:ty) => {
             reg.register::<$m>();
+            reg.register_field_writes::<$m>();
+            reg.register_taken::<$m>();
             reg.register_remap::<$m>();
         };
     }
@@ -713,6 +753,8 @@ fn report_kind(text: &str) -> Option<&'static str> {
         Some("missing source")
     } else if text.contains("is incomplete") {
         Some("incomplete copy")
+    } else if text.contains("its name was taken") {
+        Some("name taken")
     } else {
         None
     }
@@ -816,6 +858,11 @@ pub fn shown_by_real(view: &ProjectView) -> Shown {
             ViewReport::MissingSource { entry, .. } => (unkey(entry), "missing source"),
             ViewReport::IncompleteCopy { entry, .. } => (unkey(entry), "incomplete copy"),
             ViewReport::UnknownKind { entry, .. } => (unkey(entry), "unknown kind"),
+            ViewReport::FolderDeleted { entry, .. } => (unkey(entry), "folder deleted"),
+            ViewReport::FolderGone { entry, .. } => (unkey(entry), "folder gone"),
+            ViewReport::NameTaken { entry, .. } => (unkey(entry), "name taken"),
+            ViewReport::FolderIntoItself { entry, .. } => (unkey(entry), "folder into itself"),
+            ViewReport::NameNumbered { entry, .. } => (unkey(entry), "name numbered"),
         })
         .collect();
     Shown {
@@ -823,6 +870,27 @@ pub fn shown_by_real(view: &ProjectView) -> Shown {
         data,
         user,
         reports,
+    }
+}
+
+/// The prototype's form of a real review item.
+pub fn item(i: &ReviewItem) -> Item {
+    let v = |j: &Json| value(&serde_json::from_value(j.clone()).expect("a value"));
+    Item {
+        branch: if i.branch == BranchId::main() {
+            MAIN.to_string()
+        } else {
+            name_of(i.branch.uuid())
+        },
+        data: name_of(i.data.uuid()),
+        field: i.target.as_str().expect("a field name").to_string(),
+        keys: i.keys.iter().map(unkey).collect(),
+        alternatives: i
+            .alternatives
+            .iter()
+            .map(|(k, j)| (unkey(k), v(j)))
+            .collect(),
+        current: i.current.as_ref().map(v),
     }
 }
 
