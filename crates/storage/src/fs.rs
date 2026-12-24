@@ -130,7 +130,8 @@ pub trait Store: Send + Sync {
         Vec::new()
     }
 
-    /// Whether a guarded write of `path` has yet to land, so the window may still lose it.
+    /// Whether a guarded write or a [`Store::rewrite`] of `path` has yet to land, so the window may
+    /// still lose it.
     fn unsettled(&self, _path: &Path) -> bool {
         false
     }
