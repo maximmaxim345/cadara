@@ -757,6 +757,7 @@ dependencies = [
  "computegraph_macros",
  "dyn-clone",
  "thiserror 2.0.21",
+ "web-time",
 ]
 
 [[package]]

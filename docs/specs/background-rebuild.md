@@ -27,8 +27,11 @@ Worker and stopping a build.
   screen: clicks and the pick list pick what is drawn, the green and red
   preview, Section caps and Measure show and measure what is drawn, and
   handles sit on what is drawn. The dialog and the Design tree follow the
-  session at once (a typed value shows in its field right away), and the
-  step errors shown are those of the model on screen.
+  session at once (a typed value shows in its field right away).
+- The errors, warnings and info lines of the steps are those of the last
+  model that landed. They change as soon as a build lands, also while the
+  view still draws the model before it because the new one's mesh is made
+  (`docs/specs/pending-nodes.md`).
 - Changes made while a build runs never queue up: when the build lands and
   the session moved on, one more build starts for the newest state, and the
   intermediate states are never built.
@@ -46,7 +49,8 @@ Worker and stopping a build.
   0.1 s, on the web at once, an empty model standing in until it lands.
 - A build running longer than 0.3 s names itself in a notice at the bottom,
   and from 2 s on offers Stop (`docs/specs/pending-nodes.md`, "Stopping a
-  build").
+  build"). While the mesh of the model it made takes longer than 0.3 s, the
+  notice says "Drawing the new model".
 
 Like Fusion 360, an edit recomputes only from the edited feature on.
 

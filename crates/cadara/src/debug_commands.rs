@@ -26,6 +26,8 @@ const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long lines wait for a `resize` to arrive, which a system may refuse or change.
 const RESIZE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// What the view waits for while a background output of its scene graph is computed.
+pub const VIEW_WAITS: &str = "the view's mesh or another background output";
 
 /// What a line waits for before it runs.
 #[derive(Clone, Copy)]
@@ -196,7 +198,7 @@ impl App {
             return running;
         };
         if tab.viewport.state.pending() {
-            running.push("the view's mesh or another background output".into());
+            running.push(VIEW_WAITS.into());
         }
         let state = tab.viewport.state.plugin_state::<ModelingViewportState>();
         let moving = state

@@ -401,7 +401,7 @@ pub fn run(
     }
     apply_session_transitions(&mut state, session, mesh, &model.0);
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
-        mesh.errors.iter().any(|e| {
+        model.0.errors.iter().any(|e| {
             session
                 .step(persistent.steps(), e.step)
                 .and_then(|step| step.named_edge(&e.error))
@@ -1357,14 +1357,15 @@ fn apply_session_transitions(
         }
         state.tools.last_tool = session.active_tool;
     }
-    if state.outbox.step_errors != mesh.errors {
-        state.outbox.step_errors.clone_from(&mesh.errors);
+    // What the steps say follows the newest model, whose mesh may still be made.
+    if state.outbox.step_errors != model.errors {
+        state.outbox.step_errors.clone_from(&model.errors);
     }
-    if state.outbox.step_warnings != mesh.warnings {
-        state.outbox.step_warnings.clone_from(&mesh.warnings);
+    if state.outbox.step_warnings != model.warnings {
+        state.outbox.step_warnings.clone_from(&model.warnings);
     }
-    if state.outbox.step_notes != mesh.notes {
-        state.outbox.step_notes.clone_from(&mesh.notes);
+    if state.outbox.step_notes != model.notes {
+        state.outbox.step_notes.clone_from(&model.notes);
     }
     let first_faces = mesh.step_faces();
     let step_faces = || first_faces.iter().map(|face| &mesh.faces[*face]);

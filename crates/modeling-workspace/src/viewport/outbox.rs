@@ -67,13 +67,13 @@ pub enum ViewRequest {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Outbox {
     requests: Vec<ViewRequest>,
-    /// Walk errors of the last build, mirrored for the application.
+    /// Walk errors of the newest model, drawn or not yet, mirrored for the application.
     pub step_errors: Vec<StepError>,
     /// The constraints that over define the edited sketch, mirrored for the application.
     pub sketch_conflicts: Vec<Uuid>,
-    /// Walk warnings of the last build, mirrored for the application.
+    /// Walk warnings of the newest model, mirrored for the application.
     pub step_warnings: Vec<StepWarning>,
-    /// Walk notes of the last build, mirrored for the application.
+    /// Walk notes of the newest model, mirrored for the application.
     pub step_notes: Vec<StepNote>,
     /// One face of each step in the last build, for picking steps from the timeline.
     pub step_faces: super::shared::Shared<Vec<SelectedPick>>,

@@ -546,7 +546,9 @@ impl App {
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
         if self.waits_on_time() || self.shell_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
-        } else if !self.model_cache.idle() {
+        } else if !self.model_cache.idle()
+            || self.tab().is_some_and(|tab| tab.viewport.state.pending())
+        {
             // Counts the seconds of the build notice.
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));

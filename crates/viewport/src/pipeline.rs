@@ -350,6 +350,8 @@ pub struct ViewportPipelineState {
     pipeline_cache: ViewportCache,
     /// Runs the work of background outputs of the scene graph, which otherwise runs where it computes.
     pub spawner: Option<Arc<dyn Spawn>>,
+    /// Whether background outputs were pending when an event last ran, which the app knows of.
+    told_pending: bool,
     /// The caches of the host chain, while the pipeline has one.
     host: Option<Box<Self>>,
     /// What the host handed over for the last frame, which events see too.
@@ -387,8 +389,19 @@ impl ViewportPipelineState {
     /// Panics when the cache mutex is poisoned.
     #[must_use]
     pub fn pending(&self) -> bool {
-        self.scenegraph_cache.cache.lock().unwrap().pending()
-            || self.host.as_ref().is_some_and(|host| host.pending())
+        self.pending_since().is_some()
+    }
+
+    /// When the longest running of the background outputs still being computed started, `None`
+    /// while none is.
+    ///
+    /// # Panics
+    /// Panics when the cache mutex is poisoned.
+    #[must_use]
+    pub fn pending_since(&self) -> Option<iced::time::Instant> {
+        let own = self.scenegraph_cache.cache.lock().unwrap().pending_since();
+        let host = self.host.as_ref().and_then(|host| host.pending_since());
+        own.into_iter().chain(host).min()
     }
 
     /// The version of the project view the scene graph last computed with.
@@ -1113,7 +1126,9 @@ impl ViewportPipeline {
             state.snapshot = None;
         }
         state.state = Some(result);
-        Ok(changed)
+        let pending = state.pending();
+        let told_pending = std::mem::replace(&mut state.told_pending, pending);
+        Ok(changed || pending != told_pending)
     }
 
     pub(crate) fn compute_primitive(
