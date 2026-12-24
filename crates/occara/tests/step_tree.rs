@@ -72,7 +72,7 @@ fn rod(radius: f64) -> Shape {
 fn part(name: &str, radius: f64) -> Product {
     Product {
         name: name.into(),
-        content: Content::Part(rod(radius)),
+        content: Content::Part(rod(radius), None),
     }
 }
 
@@ -274,7 +274,7 @@ fn a_placement_whose_axes_mirror_gives_the_mirrored_solid() {
     let base = Point::new(3.0, 4.0, 0.0).plane_axis_with(&Direction::z());
     let rod = Product {
         name: "Rod".into(),
-        content: Content::Part(Shape::cylinder(&base, 1.0, 2.0).unwrap()),
+        content: Content::Part(Shape::cylinder(&base, 1.0, 2.0).unwrap(), None),
     };
     for (axes, scale, center, read_scale) in [
         ([Some(x), Some(y), Some(z)], 1.0, [13.0, 4.0, 1.0], 1.0),
