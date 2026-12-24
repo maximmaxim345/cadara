@@ -1,6 +1,7 @@
 //! Files of format version 1 open as version 2 (`docs/specs/saved-format.md` section 14.12):
-//! every entry stays as it was written, the body loses its branch and its clock, and two copies
-//! upgraded on their own merge. A build of version 1 refuses a file of version 2.
+//! every entry stays as it was written, the body loses its branch and its clock, a session with a
+//! gap is reported once, and two copies upgraded on their own merge. A build of version 1 refuses
+//! a file of version 2.
 
 #[path = "common/minimal_test_module.rs"]
 mod minimal_test_module;
@@ -9,8 +10,8 @@ use minimal_test_module::MinimalTestModule;
 use project::fixed::{BRANCHES_MODULE, BRANCH_LIST};
 use project::{
     format, BranchId, BranchListArgs, BranchesModule, Change, ChangeBuilder, DataId, DocumentId,
-    LogEntry, LogPayload, ModuleRegistry, OpenBranchArgs, Project, ProjectSource, UserId,
-    FORKS_SCOPE,
+    LoadReport, LogEntry, LogPayload, ModuleRegistry, OpenBranchArgs, Project, ProjectSource,
+    UserId, FORKS_SCOPE,
 };
 use serde_json::Value;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -113,6 +114,7 @@ fn a_version_1_file_opens_with_every_entry_as_written() {
     let old = body(&project.to_bytes(&reg).unwrap());
     let file = version_1_file(old.clone(), BranchId::main());
     let loaded = Project::from_bytes(&file, &reg).unwrap();
+    assert!(loaded.load_reports().is_empty());
     assert_eq!(num(&loaded, &reg, data), (5, 7));
     let saved = loaded.to_bytes(&reg).unwrap();
     assert_eq!(&saved[..8], b"CADARA\x02\x00");
@@ -160,8 +162,9 @@ fn a_version_1_file_with_an_empty_log_opens_and_records_its_root_first() {
     let file = version_1_file(body(&project.to_bytes(&reg).unwrap()), BranchId::main());
     let mut loaded = Project::from_bytes(&file, &reg).unwrap();
     assert!(loaded.log().is_empty());
+    assert!(loaded.load_reports().is_empty());
     assert_eq!(loaded.uuid(), project.uuid());
-    let session = loaded.start_session();
+    let session = loaded.start_session().unwrap();
     let start = &loaded.log()[0];
     assert_eq!(start.key().session, session);
     assert_eq!(start.seen(), Some([].as_slice()));
@@ -169,6 +172,25 @@ fn a_version_1_file_with_an_empty_log_opens_and_records_its_root_first() {
         start.payload(),
         LogPayload::NewSession { root: Some(root), .. } if *root == project.uuid()
     ));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_version_1_session_with_a_gap_is_reported_once_and_the_file_opens() {
+    let reg = registry();
+    let (project, data) = version_1_project(&reg);
+    let mut old = body(&project.to_bytes(&reg).unwrap());
+    // A clock skipped inside the session, as no build of version 1 wrote but a damaged copy may
+    // hold.
+    let log = old["log"].as_array_mut().unwrap();
+    let last = log.last_mut().unwrap();
+    last["lamport"] = (last["lamport"].as_u64().unwrap() + 3).into();
+    let file = version_1_file(old, BranchId::main());
+    let loaded = Project::from_bytes(&file, &reg).unwrap();
+    let session = loaded.log()[0].key().session;
+    assert_eq!(loaded.load_reports(), [LoadReport::GappedSession(session)]);
+    assert_eq!(num(&loaded, &reg, data), (5, 7));
+    let again = Project::from_bytes(&loaded.to_bytes(&reg).unwrap(), &reg).unwrap();
+    assert_eq!(again.load_reports(), loaded.load_reports());
 }
 
 /// The clock a body of version 1 stores can only disagree with its log, so it is not read.
@@ -224,8 +246,15 @@ fn two_copies_upgraded_on_their_own_keep_equal_old_entries_and_merge() {
         log
     };
     assert_eq!(sorted(&a), sorted(&b));
+    assert!(a.waiting().next().is_none() && b.waiting().next().is_none());
+    assert!(a.refused().is_empty() && b.refused().is_empty());
     let (an, bn) = (num(&a, &reg, data).0, num(&b, &reg, data).0);
     assert_eq!(an, bn, "both show the same value");
+    let items = a.review_items(&reg, BranchId::main()).unwrap();
+    assert!(
+        items.is_empty(),
+        "a module without field writes opens no item"
+    );
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -313,7 +342,7 @@ fn fork(project: &mut Project, branch: BranchId, name: &str) {
 
 /// Writes `payload` in the session of the open branch after everything `project` holds.
 fn write(project: &mut Project, scope: Option<DataId>, payload: LogPayload) {
-    let session = project.start_session();
+    let session = project.start_session().unwrap();
     let seen = project.heads();
     let entry = serde_json::json!({
         "lamport": seen.last().unwrap().lamport + 1,
@@ -339,13 +368,18 @@ fn the_version_2_fixture_records_this_build() {
 }
 
 /// The fixture of format version 2 opens, shows what it was written to show on both branches,
-/// and saves back to the same bytes, for every later build.
+/// reports nothing and saves back to the same bytes, for every later build.
 #[wasm_bindgen_test(unsupported = test)]
 fn the_version_2_fixture_opens_and_saves_back_unchanged() {
     let reg = registry();
     let bytes: &[u8] = include_bytes!("data/format-2/project.cadara");
     assert_eq!(&bytes[..8], b"CADARA\x02\x00");
     let project = Project::from_bytes(bytes, &reg).unwrap();
+    assert!(
+        project.load_reports().is_empty(),
+        "{:?}",
+        project.load_reports()
+    );
     assert_eq!(
         project.to_bytes(&reg).unwrap(),
         bytes,
@@ -411,11 +445,40 @@ fn a_copy_at_every_entry_of_the_version_2_fixture_shows_the_log_cut_there() {
     }
 }
 
+/// A purpose this build does not know is kept and applies like any other, from a file and from
+/// another copy.
+#[wasm_bindgen_test(unsupported = test)]
+fn an_unknown_purpose_is_kept_and_applies() {
+    let reg = registry();
+    let base = Project::new();
+    let mut project = base.fork_replica(UserId::new());
+    let id = project.fixed_id(None, "of a later build");
+    let mut cb = ChangeBuilder::from(&project);
+    cb.push(project::Change::EnsureData {
+        id,
+        module: project::ModuleId::from_module::<MinimalTestModule>(),
+        owner: None,
+        purpose: "of a later build".into(),
+    });
+    project.apply_changes_in(cb, id, &reg).unwrap();
+    edit(&mut project, &reg, id, 5);
+
+    let bytes = project.to_bytes(&reg).unwrap();
+    let opened = Project::from_bytes(&bytes, &reg).unwrap();
+    assert_eq!(opened.to_bytes(&reg).unwrap(), bytes);
+    let mut peer = base.fork_replica(UserId::new());
+    peer.merge_remote(&project, &reg).unwrap();
+    for project in [opened, peer] {
+        let view = project.create_view(&reg).unwrap();
+        assert!(view.open_data_by_id::<MinimalTestModule>(id).is_some());
+    }
+}
+
 /// Fixed ids match the test vectors of `docs/specs/saved-format.md`, so every writer derives the
 /// same ids.
 #[wasm_bindgen_test(unsupported = test)]
 fn fixed_ids_match_the_test_vectors_of_the_spec() {
-    use project::fixed::{fixed_id, BRANCH_LIST, MATERIAL_LIBRARY, RENDER_SETUP};
+    use project::fixed::{fixed_id, BRANCH_LIST, MATERIAL_LIBRARY, PROJECT_INFO, RENDER_SETUP};
     let root = uuid::uuid!("7e57da7a-0000-4000-8000-000000000001");
     let document =
         project::DocumentId::from_uuid(uuid::uuid!("da7a0000-0000-4000-8000-000000000003"));
@@ -426,6 +489,10 @@ fn fixed_ids_match_the_test_vectors_of_the_spec() {
     assert_eq!(
         fixed_id(root, None, MATERIAL_LIBRARY).uuid(),
         uuid::uuid!("7caba12a-a66e-5875-abf5-edce5b0526df")
+    );
+    assert_eq!(
+        fixed_id(root, None, PROJECT_INFO).uuid(),
+        uuid::uuid!("b11fe901-0742-50d3-87e1-9c18378dfeef")
     );
     assert_eq!(
         fixed_id(root, Some(document), RENDER_SETUP).uuid(),
