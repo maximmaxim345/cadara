@@ -366,7 +366,10 @@ each failed joint on it and why ("Revolute 1 failed: ...").
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 `Ground`/`Unground`, `Open source document` (opens its tab), `Replace with...`
 (phase 2), `Delete` (deletes the insert row and its joints after a confirm
-listing them).
+listing them). The Delete and Backspace keys do the same to the one part
+selected as a whole, in the view or by its row, and to a selected joint row.
+With a face, several parts or nothing selected, or while a dialog is open,
+they delete no part.
 
 Selection in the viewport while no tool is armed: the first click on an
 inserted part selects the whole part (highlight outline, Parts row selected).
