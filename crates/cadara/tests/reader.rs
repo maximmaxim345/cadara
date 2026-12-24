@@ -299,8 +299,7 @@ fn every_dialog_and_page_is_told_whole() {
     assert_eq!(ground.description(), Some("Select a part to ground it"));
     assembly.workspace_msg("add:insert");
     let insert = told(&mut assembly);
-    assert_eq!(insert.focused().0, Role::Dialog);
-    insert.one(Role::TextInput, "Filter documents");
+    assert_eq!(insert.focused(), (Role::TextInput, "Filter documents"));
     let refused = "An assembly can't be placed in itself";
     assert_eq!(insert.row("Untitled 2"), refused);
     assembly.msg("home");

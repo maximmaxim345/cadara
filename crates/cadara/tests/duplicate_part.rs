@@ -189,6 +189,7 @@ fn a_copy_of_an_imported_step_file_names_the_same_file() {
     shell.resize(1440.0, 900.0);
     shell.msg("newproject:Personal");
     shell.import_step(&step);
+    shell.settle();
     shell.msg("home");
     shell.msg("duplicaterow:0");
     let name = shell_project(&shell);
@@ -260,9 +261,11 @@ fn a_copy_from_the_title_menu_keeps_the_camera_and_leaves_the_draft_behind() {
     let view = saved(&mut shell, "Workshop").1;
     let opened = user_state(&view, primary(&view, "Untitled 1"))["view"].clone();
     shell.msg("opendoc:0");
+    shell.settle_drawn();
     shell.workspace_msg("view:top");
     shell.workspace_msg("edit:1");
     shell.workspace_msg("value:7");
+    shell.settle_drawn();
     let draft = draft_lines(&shell);
     assert!(
         draft.iter().any(|line| line.contains("Depth=7")),
