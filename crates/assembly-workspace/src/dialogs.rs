@@ -7,6 +7,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::build::SourceError;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits};
 use assembly_module::session::{DraftItem, DraftOrigin};
 use assembly_module::swing::{Swing, MOST_TILT};
@@ -944,15 +945,20 @@ impl AssemblyWorkspace {
                 DraftItem::Instance(instance) => self.override_failure(cx, instance),
                 DraftItem::Joint(_) => None,
             };
-            let overridden_empty = failure.is_some();
             lines.extend(failure.map(icara::StatusLine::error));
-            for error in status.instance_errors.into_iter().filter(|e| {
-                !(overridden_empty && **e == assembly_module::build::SourceError::Empty)
-            }) {
-                lines.push(icara::StatusLine::error(error.to_string()));
-            }
-            for error in self.drafted_joint_errors(cx) {
-                lines.push(icara::StatusLine::error(error.to_string()));
+            let empty = status.instance_errors.into_iter();
+            lines.extend(
+                empty
+                    .filter(|e| **e == SourceError::Empty)
+                    .map(|e| icara::StatusLine::error(e.to_string())),
+            );
+            lines.extend(self.failure_statuses(cx, draft.draft.item.id()));
+            for error in &self.drafted_joint_errors(cx) {
+                let text = Self::draft_joint(cx).map_or_else(
+                    || error.to_string(),
+                    |j| self.joint_error_text(cx, j, error),
+                );
+                lines.push(icara::StatusLine::error(text));
             }
             for error in status.input_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));

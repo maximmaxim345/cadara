@@ -997,7 +997,7 @@ impl AssemblyWorkspace {
             workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
                 .or_else(|| self.part_drag_label(cx)),
         ];
-        let dialog = self.export_dialog().or_else(|| {
+        let dialog = self.export_dialog(cx).or_else(|| {
             self.draft_dialog(cx)
                 .map(|dialog| (dialog, Self::draft(cx).map(|d| d.draft.item.id())))
                 .or_else(|| {
