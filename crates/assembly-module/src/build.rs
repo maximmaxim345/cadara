@@ -460,7 +460,13 @@ impl Assembly {
         let mut whole_groups = false;
         loop {
             let state = next.joined_as_shown(built);
-            let joints = || state.joint_moves.iter().zip(&state.joints);
+            let applied = || {
+                state
+                    .joints
+                    .iter()
+                    .map(|(name, joint)| (name, &joint.constraint))
+            };
+            let joints = || state.joint_moves.iter().zip(applied());
             let as_shown = |constraint: &JointConstraint| {
                 let [first, second] = constraint.parts;
                 near(

@@ -996,16 +996,14 @@ by `LinkageDrag` (`src/linkage.rs`): it turns the loop into bodies, joint
 values and closing joints for `src/mechanism.rs`, which moves the values
 toward the cursor and closes the loop after each small step, knows no
 shapes and gives the same bits on every platform. The drag stores the
-values, so the build has no loop left to solve. Sources are read through the `Sources`
-moves nothing, so its part stays at its stored placement. After the joints
+values, so the build has no loop left to solve. After the joints
 `BuildState::fill` places the copies of each pattern (`src/pattern.rs`) in
 list order from where the copied parts lie. A copy is an occurrence no
 instance stands for: its id is a UUID v5 of the pattern, its place and the
 copied part (`copy_id`), so hidden parts and selections keep naming it, its
 `Occurrence::copy` names the instance and its number, and
 `BuiltAssembly::copies` lists it with its pattern. The joints never see
-copies. `src/freedom.rs`
-says what a part may still do. Sources are read through the `Sources`
+copies. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
 
