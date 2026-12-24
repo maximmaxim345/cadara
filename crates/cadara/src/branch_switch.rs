@@ -18,6 +18,7 @@ use workspace_kit::kinds::WorkspaceState;
 
 /// Branch actions on the project of the tab on screen, else the one the Projects page shows.
 #[derive(Debug, Clone)]
+#[cfg_attr(not(debug_driver), allow(dead_code))]
 pub enum BranchMessage {
     /// Creates a branch with this name from the open branch at its newest point and switches to it.
     New(String),
