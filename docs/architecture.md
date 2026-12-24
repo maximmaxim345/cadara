@@ -820,24 +820,24 @@ subshapes kept shared.
 ### 3.4 Assembly module (`crates/assembly-module`)
 
 `Assembly` (`src/assembly.rs`) holds instances (a placement and a target,
-a part, one body of it, or an inline part), joints, inline parts and a
-parameter table (the `Parameters` type of the modeling module). An
+a part, one body of it, or an inline part), joints, patterns, inline parts
+and a parameter table (the `Parameters` type of the modeling module). An
 instance may hold overrides of its part's parameters, by
 `Parameter::id`, which `Sources::built` passes to the build of its part.
 When that build has errors, the assembly build also asks for the part
 with its own values and records in `BuiltAssembly::override_failures`
 the first step that fails only with the overrides, which the Parts panel
 and the dialog show without building.
-Instances and joints keep the numbers typed as expressions beside their
+Instances, joints and patterns keep the numbers typed as expressions beside their
 values (`src/number.rs`, `Numbered`), and the build resolves them against
 the table before it places and joins, recording what can't resolve in
 `input_errors`.
 `AssemblySession` (`src/session.rs`) holds the assembly draft (Insert,
-Move, Joint dialogs), the engine of section 3.2 over a `DraftItem` with
+Move, Joint, Pattern dialogs), the engine of section 3.2 over a `DraftItem` with
 whether only the part's parameters show (`AssemblyDraft`, serialized
 through `src/saved_draft.rs`), the live drag, the animated
 joints and hidden instances. `ItemTool` (`src/tool.rs`, section 3.2) is
-the Insert, Move and Joint dialogs without UI: opening, edits as undo
+the Insert, Move, Joint and Pattern dialogs without UI: opening, edits as undo
 batches, Accept, Cancel, Undo inside the draft and what the build said
 about the drafted item. `src/tool/joint.rs` holds the Joint's inputs
 beside its caller's `JointDialog`: a new joint seeded from two selected
@@ -847,7 +847,9 @@ name, Flip and what blocks Accept. The numbers of the dialogs and their
 limits still live in `crates/assembly-workspace/src/dialogs.rs`, and so does
 refusing a typed one (an offset or angle that does not read, a limit past
 the opposite limit): `ItemTool::edit` writes any value it is given. Tests:
-`tests/joint_tool.rs`. `Assembly::build_shown` (`src/build.rs`)
+`tests/joint_tool.rs`. `src/tool/pattern.rs` holds the same for a pattern
+beside its caller's `PatternDialog` (`tests/pattern_tool.rs`).
+`Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
 groups moves the ungrounded group onto the other, and only a joint inside
@@ -860,6 +862,15 @@ values and closing joints for `src/mechanism.rs`, which moves the values
 toward the cursor and closes the loop after each small step, knows no
 shapes and gives the same bits on every platform. The drag stores the
 values, so the build has no loop left to solve. Sources are read through the `Sources`
+moves nothing, so its part stays at its stored placement. After the joints
+`BuildState::fill` places the copies of each pattern (`src/pattern.rs`) in
+list order from where the copied parts lie. A copy is an occurrence no
+instance stands for: its id is a UUID v5 of the pattern, its place and the
+copied part (`copy_id`), so hidden parts and selections keep naming it, its
+`Occurrence::copy` names the instance and its number, and
+`BuiltAssembly::copies` lists it with its pattern. The joints never see
+copies. `src/freedom.rs`
+says what a part may still do. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
 
@@ -1252,7 +1263,8 @@ workspace's state lives in the modeling session data (the draft, the
 rollback, the active tool), part in `PartWorkspace` fields, part in the view
 state, and caches sit in `RefCell`s so drawing can fill them.
 
-**Assembly workspace** (`crates/assembly-workspace`). Insert, Move and Joint drafts, the Parts,
+**Assembly workspace** (`crates/assembly-workspace`). Insert, Move, Joint and Pattern
+(`patterns.rs`) drafts, the Parts,
 Joints and Parameters panels, the part drag (`drag.rs`) and joint handles.
 Animate (`animation.rs`) subscribes to `iced::window::frames` while
 it plays and commits each frame's joint values as `SessionChange::Animate`,

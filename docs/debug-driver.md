@@ -918,6 +918,19 @@ row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
 press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 `msg jointmenu:<n>` and `msg jointrename:<n>` open its menu or rename it.
 
+`msg pattern` opens the Pattern dialog on the selected parts, `msg
+ptype:<linear|circular>` sets its type, `msg paxis:<x|y|z>` an origin axis,
+`msg pfield:<parts|axis>` and `msg pclear:<parts|axis>` pick into or empty a
+field, `msg value:count=<n>`, `value:spacing=<mm>` and `value:angle=<deg>`
+type the numbers, and `msg flip` toggles Flip. Patterns count from 0 in the
+order they were added: `msg patternrow:<n>` selects the copies of the n-th
+one like a press on its row, `msg patternopen:<n>` clicks its arrow,
+`msg patternhide:<n>` its eye, `msg editpattern:<n>` opens it,
+`msg delpattern:<n>` deletes it, `msg patternmenu:<n>` and
+`msg patternrename:<n>` open its menu or rename it. Copies count from 0 over
+all patterns, as `dump` lists them: `msg copy:<n>` selects one,
+`msg copyhide:<n>` clicks its eye and `msg copymenu:<n>` opens its menu.
+
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
 A part selected with `msg part:<n>` shows its handles, which drag the same
@@ -943,7 +956,9 @@ offset, the dragged instance, the angle and offset it sets, its shift and the
 joint handle it grabbed, and the label beside the cursor), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
-and offset it shows), the open draft and pick field, the Insert picker's
+and offset it shows), each pattern with its parts, kind, expressions,
+error, warning and the note of its row (`debug dump pattern:`), each copy with its pattern and placement
+(`debug dump copy:`), the open draft and pick fields, the Insert picker's
 selected document and filter, the lines of the open dialog's status block
 (`debug dump status: error: ...`) and what blocks its Accept (`debug dump
 accept: blocked=...`, as for a step).

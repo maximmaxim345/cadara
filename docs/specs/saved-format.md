@@ -106,6 +106,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3, only the modeling module: the material of a body (section 16).
     Version 2 args and drafts read unchanged.
+  - Assembly 3: patterns of placed parts (`AddPattern`, `EditPattern`,
+    `RemovePattern` and the drafted pattern). Version 2 args and drafts
+    read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -515,6 +518,19 @@ promise covers more than the bytes:
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
   that shows as much as the orthographic view.
+- The ids of copies: a copy a pattern of placed parts places is a UUID v5
+  of the pattern, its place and the copied part (`copy_id` in
+  `assembly-module`), by which hidden copies are saved. An Assembly that
+  places one with a pattern saves the id too, in the names of a joint's
+  snap, a pattern's axis or a section on a copy's face or edge.
+- Patterns of placed parts (`InstancePattern::apply_change`): a switched
+  type (`SetKind`) sets only the number of the new type. The pattern keeps
+  the count, the count's expression and the axis it has then, whatever the
+  change holds for them, and always loses its left out places and the
+  expressions of `Spacing` and `Angle`, also when the type stays the same.
+  A dialog that wants another axis or count with the switch writes
+  `SetAxis` or `SetCount` after it. A value or an expression for a number
+  the type lacks changes nothing.
 - Numbers: a value written reads back bit for bit, which `serde_json`
   does only with its `float_roundtrip` feature.
 - Materials (section 15): every stored value of the library and its
@@ -586,6 +602,9 @@ message:
   without one still solves. A test in `crates/cadara/tests/part_workspace.rs`
   deletes a parameter through the app and finds the stored solve in the
   saved log.
+- `crates/assembly-module/tests/patterns.rs` and `pattern_tool.rs`: the
+  ids of copies, what a switched pattern type keeps and drops, also through
+  an edit in the dialog, a kept draft and two merges in both orders.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and

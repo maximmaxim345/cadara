@@ -413,6 +413,14 @@ So:
   choice is still a write of its value on the branch, and the value the
   import replaced does not come back.
 
+A switch of the type of a pattern of placed parts (`SetKind`,
+`saved-format.md` section 11) is one write of its type and of the number of
+the new type, not of its count and axis. So one user's `Circular` and
+another's `Count` or `Axis` both stand in either order, unless the dialog
+wrote its own `SetCount` or `SetAxis` after the switch, which competes like
+any write. A `Spacing` typed apart from a switch to `Circular` leaves
+nothing behind in either order.
+
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved
 again after unseen edits, two documents with one path, renames of one

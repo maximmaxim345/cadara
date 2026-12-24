@@ -118,6 +118,11 @@ pub(super) fn model_hit(
                 face: Box::new(selected_pick(hit)),
             }))
         }
+        PickMode::Parts => {
+            return topo()
+                .filter(|hit| hit.name.tag == NameTag::Inserted)
+                .map(ModelHit::Pick);
+        }
         PickMode::Snaps => {
             // Joints place instances, so snaps skip the filter below.
             let near = |at: glam::Vec3| {
@@ -820,6 +825,9 @@ fn apply_model_hit(
         state.start_measurement_after_pair();
     }
     match hit {
+        Some(ModelHit::Pick(hit)) if state.inbox.pick_mode == PickMode::Parts => {
+            toggle(&mut state.view.selected_parts, hit.name.step);
+        }
         Some(ModelHit::Pick(hit)) if state.part_click_target(&hit.name).is_some() => {
             state.view.selected = Shared::default();
             state.view.selected_datums.clear();

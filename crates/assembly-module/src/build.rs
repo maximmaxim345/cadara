@@ -1,15 +1,16 @@
-//! Building an assembly: its instances placed and its joints solved.
+//! Building an assembly: its instances placed, its joints solved and its patterns filled.
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::freedom::Freedom;
 use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{axis_index, Expressions, Number, Numbered};
+use crate::pattern::{copy_id, InstancePattern, PatternError, PlacedCopy, MAX_COPIES};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::model_names::ModelNames;
-use modeling_module::occurrence::{isometry, Occurrence};
+use modeling_module::occurrence::{isometry, CopyOf, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
@@ -71,7 +72,8 @@ pub enum JointError {
 
 #[derive(Debug, Clone)]
 pub struct BuiltAssembly {
-    /// The placed instances as one compound, `occurrences` holding each instance.
+    /// The placed instances and copies as one compound, `occurrences` holding each instance and
+    /// then each copy.
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
     /// Instances whose part fails at a step only with their overrides, each with that step.
@@ -79,7 +81,13 @@ pub struct BuiltAssembly {
     pub joint_errors: Vec<(Uuid, JointError)>,
     /// Joints with a snap found by its position instead of its name, which may be the wrong one, each with that snap's index.
     pub joint_warnings: Vec<(Uuid, usize)>,
-    /// Instances and joints with an expression that does not evaluate, which keep their stored value.
+    /// The copies the patterns placed, in the order of the model's occurrences.
+    pub copies: Vec<PlacedCopy>,
+    /// Patterns that place no copies.
+    pub pattern_errors: Vec<(Uuid, PatternError)>,
+    /// Patterns whose axis was found by its position instead of its name, which may be the wrong one.
+    pub pattern_warnings: Vec<Uuid>,
+    /// Instances, joints and patterns with an expression that gives no value they take, which keep their stored value.
     pub input_errors: Vec<(Uuid, InputError)>,
     /// Per applied joint, the instance its angle and offset move, the one of its two that hangs on
     /// the group's grounded part or root through it, `None` when it closed a loop.
@@ -165,6 +173,9 @@ pub struct WrittenAssembly {
     override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
+    copies: Vec<PlacedCopy>,
+    pattern_errors: Vec<(Uuid, PatternError)>,
+    pattern_warnings: Vec<Uuid>,
     input_errors: Vec<(Uuid, InputError)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
@@ -182,6 +193,9 @@ impl BuiltAssembly {
             override_failures: self.override_failures.clone(),
             joint_errors: self.joint_errors.clone(),
             joint_warnings: self.joint_warnings.clone(),
+            copies: self.copies.clone(),
+            pattern_errors: self.pattern_errors.clone(),
+            pattern_warnings: self.pattern_warnings.clone(),
             input_errors: self.input_errors.clone(),
             joint_moves: self.joint_moves.clone(),
             seated: self.seated.clone(),
@@ -201,6 +215,9 @@ impl WrittenAssembly {
             override_failures: self.override_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
+            copies: self.copies,
+            pattern_errors: self.pattern_errors,
+            pattern_warnings: self.pattern_warnings,
             input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,
@@ -212,7 +229,7 @@ impl WrittenAssembly {
 }
 
 impl Assembly {
-    /// Places the instances and applies the joints in creation order. With a session, its
+    /// Places the instances and applies the joints in creation order, then fills the patterns. With a session, its
     /// draft, dragged item and animated joints are spliced in and its hidden instances are
     /// left out of the shape.
     #[must_use]
@@ -229,11 +246,12 @@ impl Assembly {
     ) -> BuiltAssembly {
         let mut instances = self.instances().to_vec();
         let mut joints = self.joints().to_vec();
+        let mut patterns = self.patterns().to_vec();
         if let Some(draft) = session.and_then(|s| s.draft) {
-            draft.splice_into(&mut instances, &mut joints);
+            draft.splice_into(&mut instances, &mut joints, &mut patterns);
         }
         for dragged in session.iter().flat_map(|s| s.drag) {
-            dragged.splice_into(&mut instances, &mut joints);
+            dragged.splice_into(&mut instances, &mut joints, &mut patterns);
         }
         for played in session.iter().flat_map(|s| s.animated) {
             // An animation shows the values it plays, not those its expressions give.
@@ -253,6 +271,13 @@ impl Assembly {
             let (resolved, error) = joint.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (joint.id, e)));
             state.join(&resolved);
+        }
+        for pattern in &patterns {
+            let (resolved, error) = pattern.resolved(self.parameters());
+            state.input_errors.extend(error.map(|e| (pattern.id, e)));
+            if let Err(error) = state.fill(&resolved, &instances) {
+                state.pattern_errors.push((pattern.id, error));
+            }
         }
         state.into_built(session.map(|s| s.hidden))
     }
@@ -354,10 +379,25 @@ fn override_failure(
         .map(|e| e.step)
 }
 
+/// A part a pattern can copy: an instance or an earlier copy, which may be left out.
+#[derive(Clone, Copy)]
+struct Original {
+    id: Uuid,
+    /// The instance it is or copies.
+    of: Uuid,
+}
+
 #[derive(Default)]
 struct BuildState {
-    /// Placed instances in list order.
+    /// Placed instances in list order, then the copies.
     occurrences: Vec<Occurrence>,
+    copies: Vec<PlacedCopy>,
+    pattern_errors: Vec<(Uuid, PatternError)>,
+    pattern_warnings: Vec<Uuid>,
+    /// What each filled pattern places, the parts it copies and its copies.
+    filled: HashMap<Uuid, Vec<Original>>,
+    /// The highest number a placement of each copied instance has.
+    numbers: HashMap<Uuid, u32>,
     /// Instances joined so far, each pointing towards its rigid group's root.
     joined: HashMap<Uuid, Uuid>,
     /// Every joint applied so far with its name, its axis found once all parts are placed.
@@ -393,6 +433,7 @@ impl BuildState {
                 placement: isometry(&instance.placement),
                 grounded: instance.grounded,
                 shown: false,
+                copy: None,
             }),
             Err(e) => self.instance_errors.push((instance.id, e)),
         }
@@ -524,6 +565,81 @@ impl BuildState {
         }
         self.joint_moves.push((joint.id, moved));
         self.joints.push((joint.name.clone(), applied));
+    }
+
+    /// Places the copies of `pattern`, each held where the pattern puts it.
+    fn fill(
+        &mut self,
+        pattern: &InstancePattern,
+        instances: &[Instance],
+    ) -> Result<(), PatternError> {
+        let mut originals: Vec<Original> = Vec::new();
+        for part in &pattern.parts {
+            let placed = match self.filled.get(part) {
+                Some(placed) => placed.clone(),
+                None if instances.iter().any(|i| i.id == *part) => vec![Original {
+                    id: *part,
+                    of: *part,
+                }],
+                None => continue,
+            };
+            for original in placed {
+                if originals.iter().all(|o| o.id != original.id) {
+                    originals.push(original);
+                }
+            }
+        }
+        if originals.iter().all(|o| self.occurrence(o.id).is_none()) {
+            return Err(PatternError::NoParts);
+        }
+        let places = pattern.kind.places(&self.occurrences)?;
+        if pattern.kind.axis().found_by_position(&self.occurrences) {
+            self.pattern_warnings.push(pattern.id);
+        }
+        if places.len() * originals.len() > MAX_COPIES as usize {
+            return Err(PatternError::TooMany);
+        }
+        let mut filled = originals.clone();
+        for (key, motion) in places {
+            for original in &originals {
+                let id = copy_id(pattern.id, &key, original.id);
+                // A place left out keeps its number, so the names of the others stay.
+                let number = self.numbers.entry(original.of).or_insert(1);
+                *number += 1;
+                let number = *number;
+                filled.push(Original {
+                    id,
+                    of: original.of,
+                });
+                if pattern.skipped.contains(&key) || instances.iter().any(|i| i.id == id) {
+                    continue;
+                }
+                let Some(from) = self.occurrence(original.id) else {
+                    continue;
+                };
+                let copy = Occurrence {
+                    id,
+                    data: from.data,
+                    source: Arc::clone(&from.source),
+                    placement: motion * from.placement,
+                    grounded: true,
+                    shown: false,
+                    copy: Some(CopyOf {
+                        instance: original.of,
+                        number,
+                    }),
+                };
+                self.occurrences.push(copy);
+                self.copies.push(PlacedCopy {
+                    id,
+                    pattern: pattern.id,
+                    key: key.clone(),
+                    of: original.of,
+                });
+            }
+        }
+        self.filled.insert(pattern.id, filled);
+        Ok(())
     }
 
     fn part_grounded(&self, instance: Uuid) -> bool {
@@ -658,6 +774,9 @@ impl BuildState {
             override_failures: self.override_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
+            copies: self.copies,
+            pattern_errors: self.pattern_errors,
+            pattern_warnings: self.pattern_warnings,
             input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,

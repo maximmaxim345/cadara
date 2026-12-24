@@ -2,7 +2,7 @@ use crate::model_names::ModelNames;
 use crate::occurrence::{Leaf, Occurrence};
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
-use crate::operation::pattern::Axis;
+use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
@@ -306,6 +306,19 @@ impl BuiltModel {
     /// A point on `axis` in this model and the direction it runs, `None` when it doesn't resolve.
     #[must_use]
     pub fn axis_line(&self, axis: &Axis) -> Option<([f64; 3], [f64; 3])> {
+        let (origin, direction) = self.resolve_axis(&axis.reference).ok()?;
+        let direction = direction.normalize() * if axis.flip { -1.0 } else { 1.0 };
+        Some((origin.into(), direction.into()))
+    }
+
+    /// A point on the line `reference` names in this model and the line's direction.
+    ///
+    /// # Errors
+    /// Returns [`AxisError`] when the referenced geometry is gone or gives no line.
+    pub fn resolve_axis(
+        &self,
+        reference: &AxisRef,
+    ) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
         let frame = |frames: &[(Uuid, ResolvedFrame)], id: &Uuid| {
             frames
                 .iter()
@@ -341,15 +354,12 @@ impl BuiltModel {
             };
             Ok((lift(at(start)?), lift(at(end)?)))
         };
-        let (origin, direction) = axis_line(
-            &axis.reference,
+        axis_line(
+            reference,
             &self.names,
             |id| frame(&self.datum_frames, id),
             sketch_line,
         )
-        .ok()?;
-        let direction = direction.normalize() * if axis.flip { -1.0 } else { 1.0 };
-        Some((origin.into(), direction.into()))
     }
 
     /// How far the picked regions of a coil's profile reach along its axis, `None` before both are picked.
