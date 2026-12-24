@@ -120,6 +120,7 @@ impl PickField {
                     | FilletError::MeetsSet { .. }
                     | FilletError::NarrowFace { .. }
                     | FilletError::Corner(_)
+                    | FilletError::Touched(_)
                     | FilletError::SeveralChains
                     | FilletError::ClosedChain
                     | FilletError::UnclearStart
@@ -137,7 +138,8 @@ impl PickField {
                 | ChamferError::TooLarge { .. }
                 | ChamferError::Meets { .. }
                 | ChamferError::NarrowFace { .. }
-                | ChamferError::Corner(_),
+                | ChamferError::Corner(_)
+                | ChamferError::Touched(_),
             ) => Self::Edges,
             WalkError::Shell(
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,

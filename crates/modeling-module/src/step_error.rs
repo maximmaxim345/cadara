@@ -103,7 +103,8 @@ impl WalkError {
                 ChamferError::TooLarge { edge, .. }
                 | ChamferError::Meets { edge, .. }
                 | ChamferError::NarrowFace { edge, .. }
-                | ChamferError::Corner(Corner { edge, .. }),
+                | ChamferError::Corner(Corner { edge, .. })
+                | ChamferError::Touched(Corner { edge, .. }),
             ) => edge.0,
             _ => None,
         }
@@ -452,12 +453,23 @@ pub struct Corner {
 }
 
 impl Corner {
-    fn describe(&self, feature: &str) -> String {
-        let place = if self.on_chain {
+    fn place(&self) -> String {
+        if self.on_chain {
             format!("the chain of edges running smoothly on from {}", self.edge)
         } else {
             self.edge.to_string()
-        };
+        }
+    }
+
+    fn describe_touched(&self, feature: &str, size: &str) -> String {
+        format!(
+            "Another edge of the same face only just touches {}, so the {feature} can't be built there. Change an earlier step to leave a gap or an overlap larger than the {size}.",
+            self.place()
+        )
+    }
+
+    fn describe(&self, feature: &str) -> String {
+        let place = self.place();
         let advice = self.radius.map_or_else(
             || "Pick the edges that meet it there too.".into(),
             |radius| {
@@ -486,6 +498,9 @@ pub enum FilletError {
     NarrowFace { edge: PickedEdge, width: Length },
     #[error("{}", .0.describe("fillet"))]
     Corner(Corner),
+    /// Another edge of a face beside the edge touches it in a point.
+    #[error("{}", .0.describe_touched("fillet", "radius"))]
+    Touched(Corner),
     #[error(
         "The fillets on {edge} and {other} meet across the face between them. Try a radius of {builds} or less."
     )]
@@ -534,7 +549,8 @@ impl FilletError {
             | Self::Meets { edge, .. }
             | Self::MeetsSet { edge, .. }
             | Self::NarrowFace { edge, .. }
-            | Self::Corner(Corner { edge, .. }) => edge.0,
+            | Self::Corner(Corner { edge, .. })
+            | Self::Touched(Corner { edge, .. }) => edge.0,
             _ => None,
         }
     }
@@ -558,6 +574,9 @@ pub enum ChamferError {
     NarrowFace { edge: PickedEdge, width: Length },
     #[error("{}", .0.describe("chamfer"))]
     Corner(Corner),
+    /// Another edge of a face beside the edge touches it in a point.
+    #[error("{}", .0.describe_touched("chamfer", "distance"))]
+    Touched(Corner),
     #[error(
         "The chamfers on {edge} and {other} meet across the face between them. Try a distance of {builds} or less."
     )]
