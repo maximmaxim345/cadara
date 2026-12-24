@@ -204,6 +204,7 @@ impl Boxes {
 
     /// Keeps the buttons of what a request shows from now on grey for `time`, also those that are
     /// grey now.
+    #[cfg(debug_driver)]
     pub fn settle_for(&mut self, time: Duration) {
         self.settles = Settles(time);
         if let Some(asked) = self.asked.as_mut().filter(|asked| asked.settles()) {
