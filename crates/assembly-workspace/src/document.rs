@@ -303,7 +303,7 @@ impl AssemblyWorkspace {
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
-        if self.accept_blocker(&cx.read()).is_some() {
+        if self.accept_blocker(&cx.read()).is_some() || cx.refuses(false) {
             return;
         }
         let writes = Self::tool(&cx.read()).accept();

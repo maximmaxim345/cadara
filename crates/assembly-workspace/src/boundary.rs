@@ -253,8 +253,9 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Whether `message` only looks at the data, moves the view, selects or shows and hides,
-    /// so it works while the tab shows an earlier state in History.
+    /// Whether `message` only looks at the data, moves the view, selects, shows and hides or gives
+    /// up an edit, so it works while the tab only reads. It does so in History, and in a project
+    /// whose host lets this user only view, where a dialog may be open since before.
     pub(crate) const fn reads(message: &Message) -> bool {
         use workspace_kit::parameters::ParamMessage as Param;
         use RowMessage as Row;
@@ -276,6 +277,12 @@ impl AssemblyWorkspace {
                     Param::Select(_) | Param::ShowUses(_) | Param::CancelDelete
                 )
             }
+            Message::Draft(draft) => matches!(
+                draft,
+                DraftMessage::Cancel
+                    | DraftMessage::CancelOffsetBox
+                    | DraftMessage::CancelTyping(_)
+            ),
             Message::Animation(animation) => {
                 matches!(
                     animation,
@@ -297,7 +304,8 @@ impl AssemblyWorkspace {
                     | Message::OpenParamsPanel
                     // The user's hint state in the library, not the project.
                     | Message::DismissJointIntro
-                    // What Enter confirms, a picker or a draft, cannot be open in History.
+                    | Message::Picker(PickerMessage::Close)
+                    // Enter refuses itself where it would accept something.
                     | Message::Confirm
                     | Message::Escape
                     | Message::DialogResized(..)

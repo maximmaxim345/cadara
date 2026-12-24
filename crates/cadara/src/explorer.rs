@@ -46,6 +46,23 @@ pub enum ExplorerMessage {
     Tap(Item),
 }
 
+impl ExplorerMessage {
+    /// Whether it changes nothing in the project, so a viewer may do it.
+    pub const fn reads(&self) -> bool {
+        matches!(
+            self,
+            Self::Select(_)
+                | Self::Activate(_)
+                | Self::ToggleFolder(_)
+                | Self::ToggleParts(_)
+                | Self::OpenFolder(_)
+                | Self::CancelDelete
+                | Self::ClearSelection
+                | Self::Tap(_)
+        )
+    }
+}
+
 /// A press on an explorer row that becomes a drag once the cursor travels.
 #[derive(Debug, Clone)]
 #[expect(
@@ -118,6 +135,9 @@ impl App {
     /// Folder a dragged item would be dropped in, never the one it is in, a dragged folder or one inside it.
     pub(crate) fn drop_target(&self) -> Option<FolderPath> {
         let drag = self.home.drag.as_ref().filter(|d| d.moved)?;
+        if self.reads_only(self.page_project()?).is_some() {
+            return None;
+        }
         let target = drag.over.as_ref().map(|(_, f)| f.clone()).or_else(|| {
             let HomeView::Project { folder, .. } = &self.home_view else {
                 return None;
@@ -241,11 +261,26 @@ impl App {
         }
     }
 
+    /// Says so when the user only reads the project at `path`.
+    fn refuses_on_page(&mut self, path: &Path) -> bool {
+        let Some(why) = self.reads_only(path) else {
+            return false;
+        };
+        self.home.confirm_delete = None;
+        // It says so again after a dismissed one.
+        self.file_error.take_if(|(_, dismissed, _)| *dismissed);
+        self.tell(why.text.into_owned());
+        true
+    }
+
     pub(crate) fn update_explorer(&mut self, message: ExplorerMessage) -> iced::Task<Message> {
         use ExplorerMessage as E;
         let Some(path) = self.page_project().map(Path::to_path_buf) else {
             return iced::Task::none();
         };
+        if !message.reads() && self.refuses_on_page(&path) {
+            return iced::Task::none();
+        }
         match message {
             E::Select(item) => {
                 self.home.drag = Some(ItemDrag {
@@ -761,6 +796,7 @@ impl App {
                 text("This project could not be opened.").into(),
             );
         };
+        let reads_only = &self.reads_only(path);
         let small = self.page().small();
         let now = storage::layout::now_secs();
         let edited: std::collections::HashMap<project::DocumentId, u64> = project
@@ -786,9 +822,10 @@ impl App {
                     Some(Message::ExportProject(path.to_path_buf()))
                 ),
                 icara::pill_button("Save a copy", Some(Message::SaveACopy(path.to_path_buf()))),
-                icara::pill_button(
+                writing_pill(
                     "Import STEP\u{2026}",
-                    Some(explorer(ExplorerMessage::ImportStep(root.clone())))
+                    explorer(ExplorerMessage::ImportStep(root.clone())),
+                    reads_only.as_ref()
                 ),
             ]
             .spacing(6),
@@ -801,7 +838,7 @@ impl App {
             (side.into(), Some(filter))
         };
         let heading = self.project_heading(path, folder, name);
-        let actions = self.project_actions(heading, &root, filter);
+        let actions = self.project_actions(heading, &root, filter, reads_only.as_ref());
         let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
         let tree = Tree {
             app: self,
@@ -820,11 +857,11 @@ impl App {
                 iced::widget::container(icara::empty_state_with(
                     "This project has no documents yet. Start with a part.",
                     crate::workspaces::kinds().iter().map(|kind| {
-                        icara::pill_button(
+                        writing_pill(
                             format!("New {}", kind.label().to_lowercase()),
-                            Some(explorer(ExplorerMessage::NewDocument(root.clone(), kind))),
+                            explorer(ExplorerMessage::NewDocument(root.clone(), kind)),
+                            reads_only.as_ref(),
                         )
-                        .into()
                     }),
                 ))
                 .padding([60, 0])
@@ -860,14 +897,16 @@ impl App {
         heading: iced::Element<'a, Message>,
         root: &FolderPath,
         filter: Option<iced::Element<'a, Message>>,
+        reads_only: Option<&workspace::ReadOnly>,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row};
 
         let buttons = row![
-            new_document_button(root),
-            icara::pill_button(
+            new_document_button(root, reads_only),
+            writing_pill(
                 "+ New folder",
-                Some(explorer(ExplorerMessage::StartNewFolder(root.clone())))
+                explorer(ExplorerMessage::StartNewFolder(root.clone())),
+                reads_only
             ),
         ]
         .push(filter)
@@ -1334,8 +1373,24 @@ pub fn kept_mark(kept: bool) -> Option<iced::Element<'static, Message>> {
     kept.then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
 }
 
+/// A button that changes the project, grey with the reason on hover while it `reads_only`.
+fn writing_pill(
+    label: impl iced::widget::text::IntoFragment<'static>,
+    message: Message,
+    reads_only: Option<&workspace::ReadOnly>,
+) -> iced::Element<'static, Message> {
+    let pill = icara::pill_button(label, reads_only.is_none().then_some(message));
+    match reads_only {
+        Some(why) => icara::tooltip(pill, why.text.clone()),
+        None => pill.into(),
+    }
+}
+
 /// `+ New document`, opening the menu of document kinds below it.
-fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
+fn new_document_button(
+    folder: &FolderPath,
+    reads_only: Option<&workspace::ReadOnly>,
+) -> iced::Element<'static, Message> {
     let open = {
         let folder = folder.clone();
         move |at| {
@@ -1345,10 +1400,11 @@ fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
             ))
         }
     };
-    icara::anchored(
-        icara::pill_button("+ New document", Some(open(iced::Point::ORIGIN))),
-        open,
-    )
+    let pill = writing_pill("+ New document", open(iced::Point::ORIGIN), reads_only);
+    if reads_only.is_some() {
+        return pill;
+    }
+    icara::anchored(pill, open)
 }
 
 /// The Delete panel centered over the page, asking `question`.

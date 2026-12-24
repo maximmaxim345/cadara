@@ -59,7 +59,7 @@ fn a_viewer_who_reopens_a_project_is_still_a_viewer_with_the_camera_they_left() 
     assert!((again.yaw - camera.yaw).abs() < 1e-4 && (again.pitch - camera.pitch).abs() < 1e-4);
     window.driver_msg("addparam:width=10");
     assert_eq!(
-        window.file_banner(),
+        window.notice().as_deref(),
         Some("You have view only access to this project.")
     );
     window.quit();

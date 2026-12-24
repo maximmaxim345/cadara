@@ -96,7 +96,10 @@ impl AssemblyWorkspace {
 
     /// Opens the Insert draft of `source` with its origin on the ground plane under the window point `at`, else beside the parts.
     pub(crate) fn insert_at(&mut self, cx: &mut Cx<'_>, source: DataId, at: Option<iced::Point>) {
-        if Self::draft(&cx.read()).is_some() || Self::insertable(&cx.read(), source).is_err() {
+        if Self::draft(&cx.read()).is_some()
+            || Self::insertable(&cx.read(), source).is_err()
+            || cx.refuses(false)
+        {
             return;
         }
         self.picker = None;

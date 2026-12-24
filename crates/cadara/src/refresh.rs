@@ -13,6 +13,7 @@ impl App {
         self.poll_autosave();
         self.pump_sessions();
         let arrived = self.take_arrivals();
+        self.sync_read_only();
         self.poll_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();

@@ -482,6 +482,75 @@ fn a_free_instance_shows_no_move_gizmo_in_history() {
     assert!(assembly.view_state().inbox.part_motions.is_empty());
 }
 
+/// Presses `Cancel` of the dialog `harness` shows, which closes without a word.
+fn cancels(harness: &mut WorkspaceHarness, what: &str) {
+    harness.take_notices();
+    let cancel = harness.ui_text("Cancel").expect(what).center();
+    harness.ui_click(cancel);
+    assert_eq!(harness.take_notices(), Vec::<String>::new(), "{what}");
+}
+
+#[test]
+fn a_dialog_open_before_a_part_only_reads_can_be_cancelled() {
+    let _serial = serial();
+    let mut part = extruded_part();
+    part.msg("add:datum");
+    part.msg("plane:xy");
+    part.read_only();
+    part.take_notices();
+    part.ui_key("Enter");
+    assert_eq!(part.take_notices(), [READ_ONLY]);
+    assert!(part.has_dialog());
+    cancels(&mut part, "the step");
+    assert!(!part.has_dialog());
+
+    for (open, change) in [
+        ("sfillet:chamfer", "sfcorner:0"),
+        ("spattern:linear", "value:count=4"),
+    ] {
+        let mut part = sketched_part();
+        part.msg("row:0");
+        part.ui_key("Enter");
+        let drawn = part.ui_field_texts();
+        part.msg(open);
+        part.msg(change);
+        assert_ne!(part.ui_field_texts(), drawn, "{open}");
+        part.read_only();
+        cancels(&mut part, open);
+        assert_eq!(part.ui_field_texts(), drawn, "{open}");
+        cancels(&mut part, "the sketch");
+        assert!(has(&part.dump(), "sketch=None"), "{:?}", part.dump());
+    }
+}
+
+#[test]
+fn a_dialog_open_before_an_assembly_only_reads_can_be_cancelled() {
+    let _serial = serial();
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/recovery/four-drafts"
+    );
+    let data = serde_json::from_value(serde_json::json!("f8b3a074-f46e-4b7b-b138-817cc65131fd"))
+        .expect("a data id");
+    for open in ["move:1", "add:insert"] {
+        let mut assembly = WorkspaceHarness::load(std::path::Path::new(folder), data);
+        assembly.msg("cancel");
+        assert_eq!(assembly.ui_text("Cancel"), None);
+        assembly.msg(open);
+        if open == "move:1" {
+            assembly.msg("value:x=25");
+        }
+        assembly.read_only();
+        if open == "move:1" {
+            assembly.take_notices();
+            assembly.ui_key("Enter");
+            assert_eq!(assembly.take_notices(), [READ_ONLY]);
+        }
+        cancels(&mut assembly, open);
+        assert_eq!(assembly.ui_text("Cancel"), None, "{open}");
+    }
+}
+
 #[test]
 fn a_writing_message_only_the_root_refuses_opens_nothing() {
     let _serial = serial();

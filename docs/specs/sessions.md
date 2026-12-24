@@ -209,7 +209,10 @@ the guest at any time from the session list.
   request code they were admitted with, their role and whether they are
   connected, with `Change access` and `Remove`.
 - A viewer's writing tools are greyed with "Robin gave you view only
-  access.". A viewer can still orbit, cut and hide parts for themselves:
+  access.", in a document as on the page of the project (`+ New document`,
+  `+ New folder`, `Import STEP…` and the entries of its menus). A dialog that
+  was open when the role was lowered keeps its changes, which `Accept` can't
+  store, and `Cancel` closes it. A viewer can still orbit, cut and hide parts for themselves:
   their camera, sections and hidden parts (`saved-format.md` section 6)
   stay on their device. They are no entries of the project's log, not in
   the viewer's copy either, so nothing the viewer writes later can name

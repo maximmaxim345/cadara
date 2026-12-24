@@ -1613,6 +1613,26 @@ impl App {
             .collect()
     }
 
+    /// The entries of a menu, those that write greyed on the page of a project the user only
+    /// reads.
+    fn greyed_for_a_reader(
+        &self,
+        items: Vec<icara::MenuItem<Message>>,
+    ) -> Vec<icara::MenuItem<Message>> {
+        let page = self.home_view.project_path();
+        let Some(why) = page.and_then(|path| self.reads_only(path)) else {
+            return items;
+        };
+        let keep = |message: &Message| match message {
+            Message::Home(HomeMessage::Explorer(message)) => message.reads(),
+            _ => true,
+        };
+        let items = items.into_iter();
+        items
+            .map(|item| item.greyed_unless(&keep, why.short))
+            .collect()
+    }
+
     /// The context menu of the Projects tab, when open.
     fn home_menu(&self) -> Option<iced::Element<'_, Message>> {
         use crate::explorer::ExplorerMessage as E;
@@ -1695,6 +1715,7 @@ impl App {
                 ]
             }
         };
+        let items = self.greyed_for_a_reader(items);
         let height = icara::menu::menu_height(&items);
         let window = self.home.window;
         let position = iced::Point::new(

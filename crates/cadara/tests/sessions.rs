@@ -717,6 +717,43 @@ fn a_guest_opens_the_project_on_the_branch_they_may_edit() {
 }
 
 #[test]
+fn the_tools_of_a_viewer_say_who_gave_them_view_only_access() {
+    let mut both = Joining::joined("shell-viewer", "Workshop", Access::View);
+    both.shell.msg("opendoc:0");
+    let why = "Robin gave you view only access.";
+    assert_eq!(both.shell.reads_only(), Some(why.into()));
+    both.shell.workspace_msg("addparam");
+    assert_eq!(both.shell.notice(), Some(why.into()));
+    // History keeps its own reason, and the present has the one of the host again.
+    both.shell.msg("history");
+    let history = "Viewing history. Back to present to edit.";
+    assert_eq!(both.shell.reads_only(), Some(history.into()));
+    both.shell.msg("present");
+    assert_eq!(both.shell.reads_only(), Some(why.into()));
+
+    let who = both.host.participants()[0].id;
+    both.host.set_access(who, Access::Edit);
+    both.until("the access", |shell, _, _| {
+        dumped(shell, "access Edit") == 1
+    });
+    assert_eq!(both.shell.reads_only(), None);
+}
+
+#[test]
+fn the_page_of_a_project_somebody_only_views_changes_nothing_and_names_the_host() {
+    let mut both = Joining::joined("shell-viewer-page", "Workshop", Access::View);
+    let why = "Robin gave you view only access.";
+    let (entries, parts) = (both.shell.log_len(), documents(&both.shell));
+    for writes in ["newdoc", "newfolder:Bolts"] {
+        both.shell.dismiss_file_banner();
+        both.shell.msg(writes);
+        assert_eq!(both.shell.file_banner(), Some(why), "{writes}");
+    }
+    assert_eq!(both.shell.log_len(), entries);
+    assert_eq!(documents(&both.shell), parts);
+}
+
+#[test]
 fn a_project_this_device_hosts_is_not_joined_as_well() {
     let mut both = Joining::joined("shell-hosts-and-joins", "Workshop", Access::Edit);
     let host = &mut both.host;

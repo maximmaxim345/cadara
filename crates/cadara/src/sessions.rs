@@ -6,7 +6,7 @@
 
 use crate::branch_switch::parts;
 use crate::{App, Message};
-use project::{Access, BranchId, ParticipantId, Project, ProjectSource};
+use project::{Access, BranchId, ParticipantId, Project, ProjectSource, WriteRefusal};
 use session::{
     Caller, Code, Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession,
     HostedElsewhere, Name, Person, Settings, Stage,
@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use storage::fs::Hold;
 use sync::Local;
+use workspace::ReadOnly;
 
 /// What somebody in a session may do (`docs/specs/sessions.md` section 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -734,6 +735,11 @@ impl App {
         }
     }
 
+    /// Tells the user something about a session, on whichever page they are.
+    pub(crate) fn tell(&mut self, text: String) {
+        self.report_error_on(text, crate::project_io::ErrorOn::Notice);
+    }
+
     fn say_file_not_stored(&mut self, error: &std::io::Error) {
         self.report_file_error(format!(
             "A file from the session could not be stored, retrying. {error}."
@@ -1055,6 +1061,52 @@ impl App {
     pub(crate) fn leave_sessions(&mut self) {
         self.pump_sessions();
         self.sessions.finish();
+    }
+
+    /// Greys what writes in the tabs of projects whose host lets this device only read, or only
+    /// write on another branch.
+    pub(crate) fn sync_read_only(&mut self) {
+        for index in 0..self.tabs.len() {
+            // A tab in History has a reason of its own.
+            if self.tabs[index].history.is_some() {
+                continue;
+            }
+            let why = self.reads_only(&self.tabs[index].path);
+            let tab = &mut self.tabs[index];
+            let host = tab.host.as_mut().map(|host| &mut host.workspace);
+            for workspace in std::iter::once(&mut tab.workspace).chain(host) {
+                if workspace.read_only() != why.as_ref() {
+                    workspace.set_read_only(why.clone());
+                }
+            }
+        }
+    }
+
+    /// Why the open project at `path` takes no change on its open branch from the user, with the
+    /// name of the host who decided so.
+    pub(crate) fn refusal(&self, path: &Path) -> Option<String> {
+        let refusal = self.project_of(path)?.0.write_refusal()?;
+        let host = self.sessions.guest(path).and_then(GuestSession::host);
+        Some(match host {
+            Some(host) if refusal == WriteRefusal::ViewOnly => {
+                format!("{} gave you view only access.", host.as_str())
+            }
+            _ => refusal.to_string(),
+        })
+    }
+
+    /// Why everything that writes is grey in the open project at `path`.
+    pub(crate) fn reads_only(&self, path: &Path) -> Option<ReadOnly> {
+        let short = match self.project_of(path)?.0.write_refusal()? {
+            WriteRefusal::ViewOnly => "View only access",
+            WriteRefusal::OtherBranch => "Not your branch",
+            // Whoever may edit hears of it with the edit.
+            WriteRefusal::SharedByBranches | WriteRefusal::ClocksUsedUp => return None,
+        };
+        Some(ReadOnly {
+            text: self.refusal(path)?.into(),
+            short,
+        })
     }
 
     /// Runs `Poll` as long as sessions have something to do as time passes.

@@ -154,8 +154,9 @@ pub fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message
 }
 
 impl PartWorkspace {
-    /// Whether `message` only looks at the data, moves the view, selects or shows and hides,
-    /// so it works while the tab shows an earlier state in History.
+    /// Whether `message` only looks at the data, moves the view, selects, shows and hides or gives
+    /// up an edit, so it works while the tab only reads. It does so in History, and in a project
+    /// whose host lets this user only view, where a dialog may be open since before.
     pub(crate) const fn reads(message: &Message) -> bool {
         use crate::parameters::ParamMessage as Param;
         use design_panel::{StepMessage as Step, TreeKey};
@@ -182,7 +183,11 @@ impl PartWorkspace {
             _ => matches!(
                 message,
                 Message::Poll
-                    // What Enter confirms cannot be open in History, and Enter on a row refuses itself.
+                    | Message::SketchPattern(PatternMessage::Cancel)
+                    | Message::SketchPolygon(crate::sketch_polygons::PolygonMessage::Cancel)
+                    | Message::SketchFillet(FilletMessage::Cancel)
+                    | Message::DrawSize(crate::draw_size::DrawSizeMessage::Cancel)
+                    // Enter refuses itself where it would accept a step or open a row.
                     | Message::Confirm
                     | Message::Panel(_)
                     | Message::OpenMenu(..)

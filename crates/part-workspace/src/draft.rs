@@ -340,6 +340,7 @@ impl PartWorkspace {
         };
         if self.has_invalid_number(&cx.read(), &draft.item.operation)
             || self.accept_blocker(&draft.item.operation).is_some()
+            || cx.refuses(false)
         {
             return;
         }

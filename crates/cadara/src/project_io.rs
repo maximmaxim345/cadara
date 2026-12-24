@@ -43,8 +43,9 @@ const MAX_JOINS: usize = 3;
 pub enum EditProjectError<E> {
     #[error("The project is not open.")]
     NotOpen,
-    #[error(transparent)]
-    Refused(#[from] project::WriteRefusal),
+    /// The project takes no change now, for this reason.
+    #[error("{0}")]
+    Refused(String),
     #[error(transparent)]
     Edit(E),
 }
@@ -752,6 +753,10 @@ impl App {
         scope: Option<project::DataId>,
         record: impl FnOnce(&project::ProjectView, &mut project::ChangeBuilder) -> Result<(), E>,
     ) -> Result<(), EditProjectError<E>> {
+        if let Some(refusal) = self.refusal(path) {
+            self.report_file_error(refusal.clone());
+            return Err(EditProjectError::Refused(refusal));
+        }
         let (project, view) = if self.project_path() == Some(path) {
             (&mut self.project, &mut self.project_view)
         } else if let Some(open) = self
@@ -763,10 +768,6 @@ impl App {
         } else {
             return Err(EditProjectError::NotOpen);
         };
-        if let Some(refusal) = project.write_refusal() {
-            self.report_file_error(refusal.to_string());
-            return Err(refusal.into());
-        }
         let mut cb = project::ChangeBuilder::from(view.as_ref());
         record(view, &mut cb).map_err(EditProjectError::Edit)?;
         match scope {
@@ -785,6 +786,10 @@ impl App {
 
     /// Steps the project-level undo history of the open project at `path` and lists it anew on the Projects page.
     pub(crate) fn undo_redo_project(&mut self, path: &std::path::Path, undo: bool) {
+        if let Some(refusal) = self.refusal(path) {
+            self.report_file_error(refusal);
+            return;
+        }
         let (project, view) = if self.project_path() == Some(path) {
             (&mut self.project, &mut self.project_view)
         } else if let Some(open) = self
@@ -796,10 +801,6 @@ impl App {
         } else {
             return;
         };
-        if let Some(refusal) = project.write_refusal() {
-            self.report_file_error(refusal.to_string());
-            return;
-        }
         if undo {
             project.undo();
         } else {

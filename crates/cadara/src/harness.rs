@@ -1538,6 +1538,12 @@ impl ShellHarness {
             .map(|(text, _, _)| text.clone())
     }
 
+    /// Why the tab on screen only reads, `None` while it may write.
+    #[must_use]
+    pub fn reads_only(&self) -> Option<String> {
+        self.app.read_only().map(|why| why.text.to_string())
+    }
+
     /// The text of the delete confirm on the Projects page, `None` while none is open.
     #[must_use]
     pub fn delete_question(&self) -> Option<String> {
