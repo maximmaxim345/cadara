@@ -5,6 +5,7 @@ use crate::parts_panel::PanelMessage;
 use crate::selection::PickField;
 use crate::sketch_losses::{changed, deleted_curves};
 use crate::sketch_patterns::PatternField;
+use crate::sketch_transforms::TransformField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::{OwnedShape, SketchChange, SketchEntity};
@@ -160,6 +161,7 @@ impl PartWorkspace {
         self.apply_projections(cx);
         self.apply_pattern_picks(cx);
         self.apply_fillet_picks(cx);
+        self.apply_transform_picks(cx);
         let clicked = cx
             .viewport
             .state
@@ -236,7 +238,7 @@ impl PartWorkspace {
         self.hold_glyphs(&cx.read());
         self.sync_glyph_boxes(&cx.read());
         self.sync_calibration(&cx.read());
-        Self::sync_manipulator(&cx.read());
+        self.sync_manipulator(&cx.read());
         self.sync_handle_offer(&cx.read());
         Self::sync_preview_guard(cx);
         self.restore_document(cx);
@@ -250,6 +252,7 @@ impl PartWorkspace {
         self.sync_part_highlight(&cx.read());
         self.sync_pattern_highlight(&cx.read());
         self.sync_fillet_highlight(&cx.read());
+        Self::sync_transform_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
         iced::Task::batch([placement, self.show_new_row(&cx.read())])
     }
@@ -260,6 +263,8 @@ impl PartWorkspace {
             && self
                 .pattern_field
                 .is_some_and(|f| f != PatternField::Curves))
+            || (Self::transform_draft(cx).is_some()
+                && self.transform_field == Some(TransformField::Center))
             || self.active_field.is_some_and(PickField::takes_one);
         if cx
             .viewport

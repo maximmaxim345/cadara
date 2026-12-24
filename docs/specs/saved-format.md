@@ -182,6 +182,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     change stay, and the other body counts as unmarked. Older args and
     drafts read unchanged. A step without marks builds the same shape as
     before.
+  - 27 of the Part module: the open Move dialog of a sketch in a kept draft
+    (`sketch-transform.md`). Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

@@ -448,6 +448,31 @@ pub struct FilletDraft {
     pub preview_from: Option<usize>,
 }
 
+/// What the sketch move dialog does.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TransformDialog {
+    /// Picked curves and points, in pick order, a polygon by its circle.
+    pub picks: Vec<Uuid>,
+    pub center: crate::operation::sketch_transform::TransformCenter,
+    pub values: crate::operation::sketch_transform::TransformValues,
+    /// Leaves the original and adds a copy at the new place.
+    pub copy: bool,
+}
+
+/// The sketch move dialog open over the draft's sketch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TransformDraft {
+    /// What the ids of the geometry it adds come from.
+    pub id: Uuid,
+    pub dialog: TransformDialog,
+    /// The dialog as it opened.
+    pub opened: TransformDialog,
+    /// Text typed into the number fields.
+    pub texts: BTreeMap<crate::operation::sketch_transform::TransformValue, String>,
+    /// Draft undo steps when the dialog opened, which its preview starts from and Cancel undoes back to.
+    pub history: usize,
+}
+
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionData {
@@ -475,6 +500,9 @@ pub struct SessionData {
     pub sketch_polygon: Option<PolygonDraft>,
     /// The sketch fillet dialog open over the draft's sketch, which ends with the draft.
     pub sketch_fillet: Option<FilletDraft>,
+    /// The sketch move dialog open over the draft's sketch, which ends with the draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sketch_transform: Option<TransformDraft>,
 }
 
 impl SessionData {
@@ -611,6 +639,8 @@ pub enum SessionChange {
     SetSketchPolygon(Option<PolygonDraft>),
     /// Opens, changes or closes (`None`) the sketch fillet dialog of the open draft.
     SetSketchFillet(Option<FilletDraft>),
+    /// Opens, changes or closes (`None`) the sketch move dialog of the open draft.
+    SetSketchTransform(Option<TransformDraft>),
     CloseDraft,
 }
 
@@ -646,6 +676,7 @@ impl DataSection for SessionData {
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
                 self.sketch_fillet = None;
+                self.sketch_transform = None;
             }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
@@ -697,12 +728,14 @@ impl DataSection for SessionData {
             SessionChange::SetSketchPattern(pattern) => self.sketch_pattern = pattern,
             SessionChange::SetSketchPolygon(polygon) => self.sketch_polygon = polygon,
             SessionChange::SetSketchFillet(fillet) => self.sketch_fillet = fillet,
+            SessionChange::SetSketchTransform(transform) => self.sketch_transform = transform,
             SessionChange::CloseDraft => {
                 self.draft = None;
                 self.draft_notice = None;
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
                 self.sketch_fillet = None;
+                self.sketch_transform = None;
             }
         }
     }
@@ -731,6 +764,7 @@ impl DataSection for SessionData {
             SessionChange::SetSketchPattern(_) => "Change sketch pattern dialog",
             SessionChange::SetSketchPolygon(_) => "Change polygon dialog",
             SessionChange::SetSketchFillet(_) => "Change sketch fillet dialog",
+            SessionChange::SetSketchTransform(_) => "Change sketch move dialog",
             SessionChange::CloseDraft => "Close step dialog",
         }
         .into()

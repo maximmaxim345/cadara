@@ -2184,6 +2184,40 @@ fn read_solution(sketch: &Sketch, translated: &Translated) -> Solution {
     (positions, radii)
 }
 
+/// How far a constraint may be from holding where nothing solved the sketch, in mm or radians.
+const UNMET: f64 = 1e-7;
+
+/// The driving constraints of `sketch` that do not hold where its geometry lies.
+pub(crate) fn unmet(sketch: &Sketch) -> Vec<Uuid> {
+    let translated = translate(sketch, &HashSet::new());
+    translated
+        .constraints
+        .iter()
+        .filter(|(_, index)| translated.sys.residual(*index) > UNMET)
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// Where the `free` points of `sketch` settle with every other point and every circle held, `None` when they cannot.
+pub(crate) fn settle(sketch: &Sketch, free: &HashSet<Uuid>) -> Option<Vec<(Uuid, Point2D)>> {
+    let mut held = sketch.clone();
+    for (id, point) in &mut held.points {
+        point.fixed |= !free.contains(id);
+    }
+    let circles = held.entities.iter().map(|(id, _)| *id).collect();
+    let mut translated = translate(&held, &circles);
+    if translated.sys.solve().status != SolveStatus::Converged {
+        return None;
+    }
+    let (positions, _) = read_solution(&held, &translated);
+    Some(
+        positions
+            .into_iter()
+            .filter(|(id, _)| free.contains(id))
+            .collect(),
+    )
+}
+
 /// The changes that make driven dimension `id` drive at `value`, `None` while
 /// the other constraints define it or cannot reach `value`.
 #[must_use]

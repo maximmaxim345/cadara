@@ -830,6 +830,7 @@ impl PartWorkspace {
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
                 lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
+                lines.push(format!("debug dump move: {}", self.transform_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
                 lines.push(format!(
                     "debug dump parameters: selected={:?}",
@@ -894,6 +895,9 @@ impl PartWorkspace {
             return Some(message);
         }
         if let Some(message) = self.debug_material_message(head, arg) {
+            return Some(message);
+        }
+        if let Some(message) = Self::debug_transform_message(cx, head, arg) {
             return Some(message);
         }
         if let Some(message) =

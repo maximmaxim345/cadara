@@ -442,10 +442,7 @@ impl OverlayLayer {
             .state
             .inbox
             .manipulator
-            .filter(|_| {
-                content.sketch.sketch.is_none()
-                    && content.state.inbox.pick_mode != PickMode::Calibrate
-            })
+            .filter(|_| content.state.inbox.pick_mode != PickMode::Calibrate)
             .and_then(|m| {
                 let triangles = manipulator_triangles(&camera, bounds, &m, &content.state);
                 color_buffer(device, &triangles, "manipulator")

@@ -37,6 +37,7 @@ pub mod sketch_polygon;
 mod sketch_projection;
 pub mod sketch_scale;
 pub mod sketch_solve;
+pub mod sketch_transform;
 pub mod sweep;
 pub mod thicken;
 pub mod thread;

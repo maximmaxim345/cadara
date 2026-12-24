@@ -16,6 +16,7 @@ use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::sketch_polygons::PolygonMessage;
+use crate::sketch_transforms::{TransformField, TransformMessage};
 use crate::step_kind::StepKind;
 use crate::suggestions::Suggest;
 use crate::tool_fit::ToolFit;
@@ -38,7 +39,8 @@ const fn reads_selection(message: &Message) -> bool {
         Message::Sketch(SketchMessage::ToggleConstruction)
         | Message::Suggest(Suggest::Constrain(..))
         | Message::SketchPattern(PatternMessage::Open(_))
-        | Message::SketchFillet(FilletMessage::Open(_)) => true,
+        | Message::SketchFillet(FilletMessage::Open(_))
+        | Message::SketchTransform(TransformMessage::Open) => true,
         _ => false,
     }
 }
@@ -60,6 +62,11 @@ impl PartWorkspace {
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
+        if Self::transform_draft(&cx.read()).is_some() {
+            if let Some(task) = self.transform_gate(cx, message) {
+                return Some(task);
+            }
+        }
         match message {
             // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
             Message::Confirm if confirming_delete => {
@@ -170,6 +177,7 @@ impl PartWorkspace {
                 | Message::Analysis(workspace_kit::analysis::AnalysisMessage::BoxSelect)
                 | Message::SketchPattern(PatternMessage::Open(_))
                 | Message::SketchFillet(FilletMessage::Open(_))
+                | Message::SketchTransform(TransformMessage::Open)
         );
         if !presses_tool || self.dimension_edit.is_none() {
             return None;
@@ -205,6 +213,36 @@ impl PartWorkspace {
         true
     }
 
+    /// The keys and buttons the open move dialog takes or holds back, `None` for the rest.
+    fn transform_gate(
+        &mut self,
+        cx: &mut Cx<'_>,
+        message: &Message,
+    ) -> Option<iced::Task<Message>> {
+        match message {
+            Message::Confirm => return Some(self.submit_transform(cx)),
+            Message::Step(StepMessage::AcceptStep) => {
+                self.update_sketch_transform(cx, TransformMessage::Accept);
+            }
+            Message::Step(StepMessage::CancelStep) => {
+                self.update_sketch_transform(cx, TransformMessage::Cancel);
+            }
+            Message::Draft(DraftMessage::AddStep(_)) => {}
+            Message::DimensionKey
+            | Message::Constraint(_)
+            | Message::Sketch(
+                SketchMessage::ToolKey(_)
+                | SketchMessage::ToolButton(_)
+                | SketchMessage::ConvertRuler
+                | SketchMessage::DeleteLostProjections(_)
+                | SketchMessage::DeleteSelection
+                | SketchMessage::ToggleConstruction,
+            ) => self.notify("Finish the move first.".into()),
+            _ => return None,
+        }
+        Some(iced::Task::none())
+    }
+
     /// Typing in sketch mode that no value takes: says what to do.
     pub(crate) fn drop_sketch_typing(&mut self, cx: &crate::ViewCx<'_>) {
         let sketching = Self::session(cx)
@@ -217,6 +255,7 @@ impl PartWorkspace {
             || Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some()
         {
             return;
         }
@@ -326,7 +365,10 @@ impl PartWorkspace {
         {
             return true;
         }
-        if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()
+        if self.number_edit.is_some()
+            || self.pattern_edit.is_some()
+            || self.fillet_typing.is_some()
+            || self.transform_typing.is_some()
         {
             self.cancel_typing(cx);
             return true;
@@ -334,7 +376,7 @@ impl PartWorkspace {
         if self.cancel_draw_size(&cx.read()) {
             return true;
         }
-        if self.cancel_value_drag(cx) {
+        if self.cancel_value_drag(cx) || self.cancel_transform_drag(cx) {
             return true;
         }
         let cancelled = cx
@@ -352,6 +394,14 @@ impl PartWorkspace {
                 self.notify(KEEPS_CHANGES.into());
             } else {
                 self.update_sketch_fillet(cx, FilletMessage::Cancel);
+            }
+        } else if Self::transform_draft(&cx.read()).is_some() {
+            if self.transform_field == Some(TransformField::Center) {
+                self.transform_field = Some(TransformField::Picks);
+            } else if Self::transform_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
+                self.update_sketch_transform(cx, TransformMessage::Cancel);
             }
         } else if Self::pattern_draft(&cx.read()).is_some() {
             if let Some(field) = self.pattern_field {

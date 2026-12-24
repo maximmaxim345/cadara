@@ -51,10 +51,14 @@ pub(super) fn start_drag(
     state.tools.tool_drag = false;
     state.tools.manipulator_hover = None;
     state.tools.value_handle_hover = false;
+    if state.inbox.pick_mode != PickMode::Calibrate
+        && grab_manipulator(state, bounds, state.grab_px(touch))
+    {
+        return;
+    }
     if !in_sketch_mode
         && state.inbox.pick_mode != PickMode::Calibrate
-        && (grab_manipulator(state, bounds, state.grab_px(touch))
-            || grab_joint_handle(state, bounds, touch)
+        && (grab_joint_handle(state, bounds, touch)
             || grab_value_handle(state, bounds, state.grab_px(touch), touch))
     {
         return;
@@ -781,6 +785,9 @@ pub(super) fn handle_left_release(
                     }
                     state.tools.model_picks = state.model_refs();
                 } else if session.active_tool == SketchTool::Select {
+                    if session.sketch_transform.is_some() {
+                        state.outbox.replace(ViewRequest::SketchPlace(hit.pos()));
+                    }
                     let pick = sketch_pick_at(state, active_sketch, &hit, mesh, bounds, None);
                     if pick.is_none() {
                         let region =

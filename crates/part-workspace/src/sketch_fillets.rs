@@ -233,7 +233,9 @@ impl PartWorkspace {
     /// The Fillet and Chamfer tools of the Modify group.
     pub(crate) fn fillet_tools(cx: &ViewCx<'_>) -> Vec<icara::Tool<Message>> {
         let open = Self::fillet_draft(cx).map(|e| (is_fillet(e.dialog.shape), e.existing));
-        let other_dialog = Self::pattern_draft(cx).is_some() || Self::polygon_draft(cx).is_some();
+        let other_dialog = Self::pattern_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some();
         [
             (icara::Icon::Fillet, "Fillet", CornerShape::Fillet),
             (
@@ -342,7 +344,10 @@ impl PartWorkspace {
             }
             return;
         }
-        if Self::pattern_draft(&cx.read()).is_some() || Self::polygon_draft(&cx.read()).is_some() {
+        if Self::pattern_draft(&cx.read()).is_some()
+            || Self::polygon_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
+        {
             return;
         }
         let Some((_, sketch)) =
@@ -407,6 +412,7 @@ impl PartWorkspace {
         if Self::fillet_draft(&cx.read()).is_some()
             || Self::pattern_draft(&cx.read()).is_some()
             || Self::polygon_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
         {
             return;
         }

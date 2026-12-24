@@ -28,6 +28,8 @@ pub enum Field {
     SketchPattern(modeling_module::operation::sketch_pattern::PatternValue),
     /// A value of the open sketch fillet dialog.
     SketchFillet(modeling_module::operation::sketch_fillet::FilletValue),
+    /// A value of the open sketch move dialog.
+    SketchTransform(modeling_module::operation::sketch_transform::TransformValue),
     /// The real distance between the calibration points of a reference image.
     Calibration,
     /// The side count of the open polygon dialog or of the polygon being drawn.
@@ -77,6 +79,7 @@ impl PartWorkspace {
             Field::SketchPattern(value) => value.number().unit(),
             Field::PolygonSides => Unit::Count,
             Field::SketchFillet(value) => crate::sketch_fillets::fillet_unit(value),
+            Field::SketchTransform(value) => crate::sketch_transforms::transform_unit(value),
         }
     }
 
@@ -99,7 +102,7 @@ impl PartWorkspace {
         let accepted = match field {
             Field::Step(_) => unreachable!("step numbers returned above"),
             Field::Dimension | Field::Calibration | Field::DrawSize => value > 0.0,
-            Field::SketchOffset | Field::SectionOffset => true,
+            Field::SketchOffset | Field::SectionOffset | Field::SketchTransform(_) => true,
             Field::SketchPattern(pattern) => {
                 pattern.accepts(value) && Self::pattern_fits(cx, pattern, value)
             }
@@ -136,6 +139,9 @@ impl PartWorkspace {
             Field::Step(number) => number.hint(),
             Field::SketchPattern(value) => value.hint(),
             Field::PolygonSides => "Enter a whole number from 3 to 100.",
+            Field::SketchTransform(
+                modeling_module::operation::sketch_transform::TransformValue::Angle,
+            ) => "Enter an angle, like 30.",
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
             Field::Dimension | Field::Calibration | Field::DrawSize | Field::SketchFillet(_) => {
                 "Enter a length above 0, like 5 or 5 mm."
@@ -351,6 +357,7 @@ impl PartWorkspace {
             }
             Field::PolygonSides => !self.polygon_focused && Self::polygon_draft(cx).is_some(),
             Field::SketchFillet(value) => self.fillet_field_ready(cx, value),
+            Field::SketchTransform(value) => self.transform_field_ready(cx, value),
             _ => false,
         };
         let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
@@ -372,6 +379,7 @@ impl PartWorkspace {
             Field::Step(_)
                 | Field::SketchPattern(_)
                 | Field::SketchFillet(_)
+                | Field::SketchTransform(_)
                 | Field::PolygonSides
                 | Field::SketchOffset
         ) {
@@ -413,6 +421,7 @@ impl PartWorkspace {
             Field::DrawSize => self.set_draw_size_text(&cx.read(), text),
             Field::PolygonSides => self.polygon_sides_input(cx, text),
             Field::SketchFillet(value) => self.fillet_number_input(cx, value, text),
+            Field::SketchTransform(value) => self.transform_number_input(cx, value, text),
             Field::Calibration => {
                 if let Some(calibration) = &mut self.calibration {
                     calibration.distance = Some(text);
@@ -468,6 +477,12 @@ impl PartWorkspace {
                 self.fillet_number_input(cx, value, text);
             }
         }
+        self.follow_parameters(cx);
+        if let Some(edit) = Self::transform_draft(&cx.read()).cloned() {
+            for (value, text) in edit.texts {
+                self.transform_number_input(cx, value, text);
+            }
+        }
         if let Some(text) = Self::polygon_draft(&cx.read()).and_then(|e| e.sides_text.clone()) {
             self.polygon_sides_input(cx, text);
         }
@@ -505,6 +520,7 @@ impl PartWorkspace {
             Field::SectionOffset => self.analysis.section_offset_input().map(str::to_string),
             Field::SketchPattern(value) => Self::pattern_field_text(cx, value),
             Field::SketchFillet(value) => Self::fillet_field_text(cx, value),
+            Field::SketchTransform(value) => Self::transform_field_text(cx, value),
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
             Field::DrawSize => self.draw_size_text(),
             Field::PolygonSides => Self::polygon_sides_text(cx),
@@ -626,6 +642,14 @@ impl PartWorkspace {
                     {
                         self.fillet_typing = None;
                     }
+                    Field::SketchTransform(value)
+                        if self
+                            .transform_typing
+                            .as_ref()
+                            .is_some_and(|(v, _)| *v == value) =>
+                    {
+                        self.transform_typing = None;
+                    }
                     Field::SketchOffset if self.params.typing == Some(field) => {
                         self.params.typing = None;
                         self.apply_sketch_offset(cx);
@@ -645,6 +669,9 @@ impl PartWorkspace {
                     Field::SketchPattern(value) => self.note_pattern_edit(&cx.read(), value),
                     Field::PolygonSides => self.note_polygon_typing(&cx.read()),
                     Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),
+                    Field::SketchTransform(value) => {
+                        self.note_transform_typing(&cx.read(), value);
+                    }
                     _ => {}
                 }
                 self.update_number_text(cx, field, text);
@@ -658,6 +685,9 @@ impl PartWorkspace {
                     Field::SketchPattern(value) => self.focused_pattern = Some(value),
                     Field::PolygonSides => self.polygon_focused = true,
                     Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),
+                    Field::SketchTransform(value) => {
+                        self.note_transform_typing(&cx.read(), value);
+                    }
                     _ => {}
                 }
                 if self.params.typing != Some(field) {

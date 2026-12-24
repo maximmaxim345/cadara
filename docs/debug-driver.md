@@ -968,6 +968,18 @@ and puts its corners back. `dump` logs every fillet with its corner and
 constraint count, and the open dialog's shape, corners, values and what
 blocks Accept.
 
+The Move tool of a sketch (`docs/specs/sketch-transform.md`): `msg smove`
+presses it. `msg smcurve:<n>` and `msg smpoint:<n>` toggle the sketch's n-th
+stored entity or point like clicks while `Curves and points` picks, `msg
+smpick:<geometry|center>` clicks that field or `Center`, `msg
+smcenter:<middle|origin|n|x,y>` sets the center to the middle, the origin,
+the n-th stored point or a place in mm, `msg smvalue:<x|y|angle>=<text>`
+types into a number field (`msg value:` does the same while it is open),
+`msg smcopy:<0|1>` ticks Copy, and `msg smaccept` and `msg smcancel` close
+the dialog, as `msg accept` and `msg cancel` do first. `dump` logs how much
+is picked, the values, the center, what the dialog says it removes and what
+blocks Accept.
+
 ## Assemblies
 
 In an Assembly tab, `n` counts from 0: instances in the Parts panel and

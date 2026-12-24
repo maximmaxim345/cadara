@@ -298,7 +298,8 @@ impl PartWorkspace {
                 && self.plane_pick.is_none()
                 && Self::pattern_draft(cx).is_none()
                 && Self::polygon_draft(cx).is_none()
-                && Self::fillet_draft(cx).is_none();
+                && Self::fillet_draft(cx).is_none()
+                && Self::transform_draft(cx).is_none();
             return Some((
                 "Plane",
                 pick.then_some(Message::Sketch(SketchMessage::ChangeSketchPlane)),
@@ -327,6 +328,9 @@ impl PartWorkspace {
             }
             if Self::fillet_draft(cx).is_some() {
                 return self.fillet_dialog(cx);
+            }
+            if Self::transform_draft(cx).is_some() {
+                return self.transform_dialog(cx);
             }
             let sketch = Self::shown_sketch(cx, step.id, sketch);
             return Self::drafting(cx, step.id).then(|| self.sketch_dialog(cx, step.id, &sketch));

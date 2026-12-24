@@ -6,8 +6,9 @@ use crate::numbers::{Field, Number, NumberMessage, Unit};
 use crate::selection::PickField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::focus::Direction;
-#[cfg(debug_driver)]
 use modeling_module::operation::sketch_pattern::PatternValue;
+#[cfg(debug_driver)]
+use modeling_module::operation::sketch_transform::TransformValue;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::ValueHandle;
 use workspace::Read;
@@ -229,6 +230,7 @@ impl PartWorkspace {
             || Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some()
             || self.calibration.is_some()
             || (self.dialog.end_face_pending && PickField::EndFace.summary(operation).is_none())
         {
@@ -325,6 +327,9 @@ impl PartWorkspace {
                 if let Some(task) = self.type_fillet(cx, text) {
                     return task;
                 }
+                if let Some(task) = self.type_transform(cx, text) {
+                    return task;
+                }
                 if let Some(task) = self.type_draw_size(&cx.read(), text) {
                     return task;
                 }
@@ -350,6 +355,9 @@ impl PartWorkspace {
     pub(crate) fn submit_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         if Self::fillet_draft(&cx.read()).is_some() {
             return self.submit_fillet(cx);
+        }
+        if Self::transform_draft(&cx.read()).is_some() {
+            return self.submit_transform(cx);
         }
         if Self::polygon_draft(&cx.read()).is_some() {
             if self.polygon_typing.take().is_some() {
@@ -402,7 +410,7 @@ impl PartWorkspace {
             self.sync_offset_input(&cx.read());
             return;
         }
-        if self.cancel_fillet_typing(cx) {
+        if self.cancel_fillet_typing(cx) || self.cancel_transform_typing(cx) {
             self.params.typing = None;
             return;
         }
@@ -486,6 +494,9 @@ impl PartWorkspace {
         if let Some(value) = self.current_pattern_value(cx) {
             return Some(Field::SketchPattern(value));
         }
+        if let Some(value) = self.current_transform_value(cx) {
+            return Some(Field::SketchTransform(value));
+        }
         if Self::polygon_draft(cx).is_some() {
             return Some(Field::PolygonSides);
         }
@@ -510,6 +521,11 @@ impl PartWorkspace {
                 let values = Self::pattern_values(&cx.read());
                 let at = values.iter().position(|v| *v == value);
                 self.pattern_target = at.map(|at| values[next(at, values.len())]);
+            }
+            Some(Field::SketchTransform(value)) => {
+                let values = TransformValue::ALL;
+                let at = values.iter().position(|v| *v == value);
+                self.transform_target = at.map(|at| values[next(at, values.len())]);
             }
             Some(Field::Step(number)) => {
                 let numbers = Self::draft(&cx.read())
@@ -537,7 +553,8 @@ impl PartWorkspace {
         self.polygon_typing = None;
         let polygon = std::mem::take(&mut self.polygon_focused);
         let step = self.end_number_edit(cx) || self.focused_number.take().is_some();
-        fillet || pattern || polygon || step
+        let transform = self.transform_typing.take().is_some();
+        fillet || pattern || polygon || step || transform
     }
 
     /// Digits go to the number `field` once the ring is on it or on a control before it.
@@ -556,6 +573,11 @@ impl PartWorkspace {
             .find(|value| is(Field::SketchPattern(*value)))
         {
             self.pattern_target = Some(value);
+        } else if let Some(value) = TransformValue::ALL
+            .into_iter()
+            .find(|value| is(Field::SketchTransform(*value)))
+        {
+            self.transform_target = Some(value);
         } else if let Some(number) = Self::draft(&cx.read()).and_then(|draft| {
             Number::of(&draft.item.operation)
                 .iter()
@@ -573,6 +595,7 @@ impl PartWorkspace {
             || self.pattern_edit.is_some()
             || self.focused_pattern.is_some()
             || self.fillet_typing.is_some()
+            || self.transform_typing.is_some()
     }
 
     /// The box beside the tip of the draft's handle, while the handle shows.
@@ -668,6 +691,7 @@ fn number_field_id(number: Field) -> Option<iced::widget::Id> {
         Field::Step(number) => Some(step_field_id(number)),
         Field::SketchFillet(value) => Some(crate::sketch_fillets::fillet_field_id(value)),
         Field::SketchPattern(value) => Some(crate::sketch_patterns::pattern_field_id(value)),
+        Field::SketchTransform(value) => Some(crate::sketch_transforms::field_id(value)),
         Field::PolygonSides => Some(iced::widget::Id::new(crate::sketch_polygons::SIDES_FIELD)),
         _ => None,
     }

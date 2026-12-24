@@ -815,8 +815,8 @@ to itself (`Operation::apply_change`).
 it splices in (`Splice::Insert` or `Replace`), whether it previews, and its
 own undo checkpoints. `StepDraft::accept` turns it into the persistent
 transactions of one undo step, and `src/saved_draft.rs` gives its
-serialized form. Sketch pattern, polygon and fillet dialogs are sub drafts
-(`PatternDraft`, `PolygonDraft`, `FilletDraft`). Specs:
+serialized form. Sketch pattern, polygon, fillet and move dialogs are sub
+drafts (`PatternDraft`, `PolygonDraft`, `FilletDraft`, `TransformDraft`). Specs:
 `docs/specs/sketch.md`, `docs/specs/background-rebuild.md`.
 
 **The step tool.** `StepTool` (`src/tool.rs`, section 3.2) is the step
@@ -958,7 +958,7 @@ and saved changes replay through `System::solve` alone, whose bits
 `tests/recorded_bits.rs` holds for every constraint kind. Profiles and
 regions come from `src/profile.rs`. Specs: `docs/specs/sketch.md`,
 `drag-constrain.md`, `sketch-patterns.md`, `sketch-polygons.md`,
-`sketch-fillets.md`, `sketch-offset.md`.
+`sketch-fillets.md`, `sketch-offset.md`, `sketch-transform.md`.
 
 **Transfer.** `src/transfer.rs` writes built models as one kernel compound
 plus JSON, so the web worker can hand them to the page with shared
