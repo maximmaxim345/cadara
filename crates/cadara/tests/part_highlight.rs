@@ -183,3 +183,25 @@ fn a_shift_or_ctrl_click_on_a_face_adds_it_to_the_part_selection() {
         assert_eq!(selected(&part), Some(part_body(&part, 0)), "{held:?} adds");
     }
 }
+
+#[test]
+fn a_combine_highlights_the_bodies_of_both_fields_while_either_picks() {
+    let mut part = extruded(&[([0.0, 0.0], [40.0, 25.0]), ([60.0, 0.0], [80.0, 25.0])]);
+    let (first, second) = (part_body(&part, 0), part_body(&part, 1));
+    let held = |part: &WorkspaceHarness| part.view_state().inbox.held_bodies.clone();
+    part.msg("add:combine");
+    assert!(held(&part).is_empty(), "both fields are empty");
+
+    part.click_world(TOP);
+    assert_eq!(view_picks(&part), 0, "picking moved on to Tools");
+    assert_eq!(held(&part), [first], "the picked Target");
+
+    part.click_world([70.0, 12.5, 10.0]);
+    assert_eq!(view_picks(&part), 6, "Tools holds every face of its body");
+    part.msg("field:target");
+    assert_eq!(view_picks(&part), 6, "Target holds every face of its body");
+    assert_eq!(held(&part), [second], "the picked Tools");
+
+    part.msg("cancel");
+    assert!(held(&part).is_empty(), "a closed dialog holds nothing");
+}

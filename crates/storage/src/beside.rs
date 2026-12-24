@@ -4,6 +4,45 @@
 use crate::files::SaveError;
 use std::path::{Path, PathBuf};
 
+/// The files holding what a project keeps beside its log, `None` for what it keeps none of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Files {
+    waiting: Option<Vec<u8>>,
+    viewer: Option<Vec<u8>>,
+    /// The viewer file may hold the state of the user of this install, who is not known yet, so
+    /// it stays as it is.
+    leave_viewer: bool,
+}
+
+impl Files {
+    /// The files for what `project` keeps beside its log.
+    ///
+    /// # Errors
+    /// Returns [`project::ToBytesError`] when an entry fails to serialize.
+    pub fn of(
+        project: &project::Project,
+        registry: &project::ModuleRegistry,
+    ) -> Result<Self, project::ToBytesError> {
+        Ok(Self {
+            waiting: project.waiting_to_bytes(registry)?,
+            viewer: project.viewer_to_bytes(registry)?,
+            leave_viewer: project.user_state_held(),
+        })
+    }
+
+    /// Writes the files to the project folder `folder`, removing those there is nothing for.
+    ///
+    /// # Errors
+    /// Returns [`SaveError`] when writing or removing one fails.
+    pub fn write(self, folder: &Path) -> Result<(), SaveError> {
+        replace(&crate::layout::waiting_path(folder), self.waiting)?;
+        if self.leave_viewer {
+            return Ok(());
+        }
+        replace(&crate::layout::viewer_path(folder), self.viewer)
+    }
+}
+
 /// Writes what `project` keeps beside its log to its folder `folder`, removing the file of what it
 /// keeps none of.
 ///
@@ -14,18 +53,7 @@ pub fn write(
     project: &project::Project,
     registry: &project::ModuleRegistry,
 ) -> Result<(), SaveError> {
-    replace(
-        &crate::layout::waiting_path(folder),
-        project.waiting_to_bytes(registry)?,
-    )?;
-    // The file may hold the state of the user of this install, who is not known yet.
-    if project.user_state_held() {
-        return Ok(());
-    }
-    replace(
-        &crate::layout::viewer_path(folder),
-        project.viewer_to_bytes(registry)?,
-    )
+    Files::of(project, registry)?.write(folder)
 }
 
 fn replace(path: &Path, bytes: Option<Vec<u8>>) -> Result<(), SaveError> {

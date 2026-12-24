@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use storage::files::write_project;
 use storage::layout::{library_dir, log_path};
 use workspace_kit::ui::library::{
-    create_collection, load_state, move_project, record_document_opened, record_opened,
-    rename_collection, scan, Listing, RenameCollectionError, RECENT_DOCUMENTS,
+    create_collection, describe_collection, load_state, move_project, record_document_opened,
+    record_opened, rename_collection, scan, Listing, RenameCollectionError, RECENT_DOCUMENTS,
 };
 
 fn registry() -> project::ModuleRegistry {
@@ -391,5 +391,26 @@ fn draw_button_variants_missing_or_unknown_take_their_defaults_and_keep_the_rest
         serde_json::to_value(state.draw_variants).unwrap(),
         serde_json::json!(["CenterRectangle", "Circle", "Arc", "Polygon"])
     );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_renamed_collection_keeps_the_description_written_for_it() {
+    let reg = registry();
+    let root = fresh_root();
+    create_collection(&root, "Work").unwrap();
+    describe_collection(&root, "Work", " Client\nparts ").unwrap();
+    rename_collection(&root, "Work", "Clients").unwrap();
+
+    let listing = scan(
+        &root,
+        &reg,
+        project::UserId::local(),
+        &Listing::default(),
+        &[],
+    );
+
+    assert_eq!(listing.collections[1].name, "Clients");
+    assert_eq!(listing.collections[1].description, "Client parts");
     std::fs::remove_dir_all(&root).unwrap();
 }
