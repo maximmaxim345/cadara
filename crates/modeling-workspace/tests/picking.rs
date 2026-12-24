@@ -337,6 +337,80 @@ fn ray_triangle_hits_and_misses() {
     assert!(ray_triangle(&parallel, a, b, c).is_none());
 }
 
+/// Rectangles in space with the origin of a ray in front of each, and where in the rectangle
+/// to aim, from 0 to 1 along both sides.
+fn rectangles() -> impl Iterator<Item = ([Vec3; 4], Vec3, [f32; 2])> {
+    // Evenly spread numbers from 0 to 1, the same in every run.
+    let spread = |i: u16, seed: f32| (f32::from(i) * seed).fract();
+    (1..=20_000).map(move |i| {
+        let turn = glam::Quat::from_euler(
+            glam::EulerRot::XYZ,
+            spread(i, 0.618_034) * 6.0,
+            spread(i, 0.414_214) * 6.0,
+            spread(i, 0.732_051) * 6.0,
+        );
+        let width = turn * Vec3::X * 50.0f32.mul_add(spread(i, 0.236_068), 10.0);
+        let height = turn * Vec3::Y * 50.0f32.mul_add(spread(i, 0.645_751), 10.0);
+        let corner = Vec3::new(spread(i, 0.316_625), spread(i, 0.605_551), 0.3) * 100.0;
+        let eye = corner
+            + width * spread(i, 0.123_106)
+            + height * spread(i, 0.358_899)
+            + turn * Vec3::Z * 200.0f32.mul_add(spread(i, 0.795_832), 50.0);
+        let aim = [spread(i, 0.385_165), spread(i, 0.567_764)].map(|at| 0.98f32.mul_add(at, 0.01));
+        let corners = [
+            corner,
+            corner + width,
+            corner + width + height,
+            corner + height,
+        ];
+        (corners, eye, aim)
+    })
+}
+
+fn ray_to(eye: Vec3, point: Vec3) -> Ray {
+    Ray {
+        origin: eye,
+        dir: (point - eye).normalize(),
+    }
+}
+
+#[test]
+fn a_ray_on_the_seam_of_two_triangles_hits_one_of_them() {
+    let mut missed = 0;
+    for ([a, b, c, d], eye, [along, _]) in rectangles() {
+        let point = a.lerp(c, along);
+        let ray = ray_to(eye, point);
+        match ray_triangle(&ray, a, b, c).or_else(|| ray_triangle(&ray, a, c, d)) {
+            Some(t) => assert!((t - point.distance(eye)).abs() < 1e-2, "{t}"),
+            None => missed += 1,
+        }
+    }
+    assert_eq!(missed, 0, "rays through the diagonal of a rectangle");
+}
+
+#[test]
+fn a_ray_on_the_corner_of_four_triangles_hits_one_of_them() {
+    let missed = rectangles()
+        .filter(|(corners, eye, [x, y])| {
+            let [a, b, _, d] = *corners;
+            let middle = a + (b - a) * *x + (d - a) * *y;
+            let ray = ray_to(*eye, middle);
+            (0..4).all(|i| ray_triangle(&ray, middle, corners[i], corners[(i + 1) % 4]).is_none())
+        })
+        .count();
+    assert_eq!(missed, 0, "rays through the corner inside a rectangle");
+}
+
+#[test]
+fn a_ray_just_outside_a_rectangle_misses_it() {
+    for ([a, b, c, d], eye, [along, _]) in rectangles() {
+        let outward = (a - d).normalize() * 0.005;
+        let ray = ray_to(eye, a.lerp(b, along) + outward);
+        assert_eq!(ray_triangle(&ray, a, b, c), None);
+        assert_eq!(ray_triangle(&ray, a, c, d), None);
+    }
+}
+
 #[test]
 fn a_triangle_seen_edge_on_is_hit_nowhere_beside_it() {
     let (low, high) = (Vec3::new(-15.0, -3.0, -7.0), Vec3::new(15.0, 3.0, 7.0));
