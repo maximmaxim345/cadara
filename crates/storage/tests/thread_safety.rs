@@ -8,6 +8,8 @@ fn stores_are_send_and_sync() {
     shared::<storage::fs::MemoryStore>();
     #[cfg(not(target_arch = "wasm32"))]
     shared::<storage::fs::DiskStore>();
+    #[cfg(not(target_arch = "wasm32"))]
+    shared::<storage::building::BuildNote>();
     #[cfg(target_arch = "wasm32")]
     shared::<storage::fs::BrowserStore>();
 }

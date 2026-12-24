@@ -424,7 +424,13 @@ fn picture(design: &Design) -> Vec<u8> {
     let mesh = shape
         .mesh_mapped(modeling_module::VIEW_DEFLECTION)
         .expect("the design meshes");
-    workspace_kit::ui::thumbnail::render(mesh.vertices(), mesh.indices(), PICTURE.0, PICTURE.1)
+    workspace_kit::ui::thumbnail::render(
+        mesh.vertices(),
+        mesh.indices(),
+        |_| workspace_kit::ui::thumbnail::BASE,
+        PICTURE.0,
+        PICTURE.1,
+    )
 }
 
 /// Checks the shipped picture of a design, or records the design with its picture.
