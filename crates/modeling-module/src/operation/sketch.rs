@@ -1832,7 +1832,13 @@ pub enum ComputeRegionsError {
     Wire,
     #[error("A region's curves could not make a flat face. Check them for curves that cross.")]
     Face,
+    #[error("The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.")]
+    TooFar,
 }
+
+/// A region reaching further from the origin of its sketch than this, in mm, that fails to build
+/// fails for its size: a circle of a larger radius makes no face.
+const REGION_REACH: f64 = 1e8;
 
 /// The B-Rep edge of one profile curve fragment on the sketch plane.
 /// `None` for degenerate fragments.
@@ -2074,17 +2080,29 @@ fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
 /// The regions of the sketch as B-Rep faces, none for a sketch of open curves.
 ///
 /// # Errors
-/// Returns [`ComputeRegionsError`] on wire or face conversion failures.
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures and for a loop too large
+/// for a region.
 pub fn compute_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
     frame: &ResolvedFrame,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
     let profile = build_profile(sketch_id, sketch);
+    if profile.too_large {
+        return Err(ComputeRegionsError::TooFar);
+    }
     profile
         .regions
         .iter()
-        .map(|region| build_sketch_region(sketch, &profile, region, frame))
+        .map(|region| {
+            build_sketch_region(sketch, &profile, region, frame).map_err(|e| {
+                if profile.reach(region) > REGION_REACH {
+                    ComputeRegionsError::TooFar
+                } else {
+                    e
+                }
+            })
+        })
         .collect()
 }
 

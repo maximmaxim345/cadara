@@ -27,7 +27,7 @@ pub mod point_drag;
 pub mod point_pick;
 pub mod reference_images;
 mod rendering;
-pub use overlay_layer::{dimension_lines, AXIS_COLORS};
+pub use overlay_layer::{dimension_lines, Segment, AXIS_COLORS};
 pub use rendering::{RenderPrimitive, RAY_QUERY_SHADER};
 pub mod pattern_handles;
 mod round_edges;

@@ -92,6 +92,10 @@ pub enum StrokeDepth {
     Overlay,
 }
 
+/// The most dashes and gaps a polyline is drawn with, far more than a screen is wide. A sketch of
+/// many kilometers would take all memory otherwise.
+const MAX_DASHES: f32 = 100_000.0;
+
 /// One stroked segment, drawn as a quad instance. A zero-length segment
 /// draws as a square dot.
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -117,9 +121,12 @@ impl Segment {
         }
     }
 
-    /// Dashes of length `dash` along a polyline, with equal gaps.
+    /// Dashes of length `dash` along a polyline, with equal gaps. Solid when that takes too many pieces to see.
+    #[must_use]
     pub fn dashed(points: &[glam::Vec3], width: f32, dash: f32) -> Vec<Self> {
-        if dash <= 0.0 {
+        let length: f32 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
+        let dashes = length / dash;
+        if dash <= 0.0 || dashes > MAX_DASHES || dashes.is_nan() {
             return Self::polyline(points, width).collect();
         }
         let mut out = Vec::new();

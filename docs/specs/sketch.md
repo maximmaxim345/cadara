@@ -180,6 +180,12 @@ In sketch mode the header replaces the Document and Create groups with:
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
   regions still build.
+- A dimension takes any length. When the kernel can't make a region of the
+  sketch at that size, or its area is too large for a number, the dialog's
+  status block and the Design tree row say "The sketch is too large or too
+  far from its origin to build. Undo the last change or enter smaller
+  dimensions."
+  Curves around no region are never too large.
 - The sketch shades its closed regions while it is edited
   (`pending-nodes.md` says what shows while they are found). A sketch whose
   curves cross at more than 1500 points (`REGION_CROSSING_LIMIT`, counted
