@@ -5,6 +5,8 @@ use crate::history_mode::HistoryMessage;
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
+use iced::keyboard::{key::Named, Key};
+use model_cache::Soon;
 
 /// Title messages, see `App::update_title`.
 #[derive(Debug, Clone)]
@@ -16,6 +18,10 @@ pub enum TitleMessage {
     ShowAssembly,
     /// Moves the inline part on screen into a Part document of its own.
     MoveToOwnDocument,
+    /// Copies the document on screen into a new tab.
+    Duplicate,
+    /// Makes a drawing of the part or assembly on screen and opens it.
+    NewDrawing,
     DocRenameDraft(String),
     CommitDocRename,
 }
@@ -31,6 +37,7 @@ impl App {
             TitleMessage::StartDocRename
                 | TitleMessage::CommitDocRename
                 | TitleMessage::MoveToOwnDocument
+                | TitleMessage::NewDrawing
         );
         if writes && self.shown_history().is_some() {
             self.tabs[index].menu = None;
@@ -101,6 +108,14 @@ impl App {
                 let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
                 self.open_data(&path, document, host);
             }
+            TitleMessage::Duplicate => {
+                self.tabs[index].menu = None;
+                if self.inline_of(&self.tabs[index]).is_some() {
+                    return iced::Task::none();
+                }
+                let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
+                return self.duplicate(&path, document, true);
+            }
             TitleMessage::MoveToOwnDocument => {
                 self.tabs[index].menu = None;
                 let Some((host, _, _)) = self.inline_of(&self.tabs[index]) else {
@@ -109,8 +124,70 @@ impl App {
                 let (path, part) = (self.tabs[index].path.clone(), self.tabs[index].data);
                 self.move_to_own_document(&path, host, part, Some(part));
             }
+            TitleMessage::NewDrawing => self.new_drawing(index),
         }
         iced::Task::none()
+    }
+
+    /// Makes a drawing of what the tab at `index` edits, beside its document, and opens it.
+    fn new_drawing(&mut self, index: usize) {
+        self.tabs[index].menu = None;
+        let (path, source) = (self.tabs[index].path.clone(), self.tabs[index].data);
+        let Ok(model) = self.drawable(index) else {
+            return;
+        };
+        let mut drawing = None;
+        let result = self.edit_project(&path, None, |view, cb| {
+            let owner = view.owner_of(source).and_then(|id| view.open_document(id));
+            let (name, folder) = owner.map_or_else(
+                || ("Part".into(), project::FolderPath::Root),
+                |document| {
+                    let folder = document.path().map(project::Path::parent);
+                    (
+                        document.name().into_owned(),
+                        folder.unwrap_or(project::FolderPath::Root),
+                    )
+                },
+            );
+            let taken: Vec<_> = view.documents().map(|d| d.name().into_owned()).collect();
+            let name = std::iter::once(format!("{name} drawing"))
+                .chain((2..=taken.len() + 1).map(|n| format!("{name} drawing {n}")))
+                .find(|name| !taken.contains(name))
+                .expect("one more name than documents leaves one free");
+            let at = project::Path::in_folder(&folder, &name)?;
+            drawing = Some(drawing_workspace::start(view, cb, at, source, &model)?);
+            Ok::<(), NewDrawingError>(())
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Creating the drawing failed. {e}"));
+        }
+        if let Some((document, data)) = drawing {
+            self.open_data(&path, document, data);
+        }
+    }
+
+    /// The built model of what the tab at `index` edits.
+    ///
+    /// # Errors
+    /// Returns why it can't be drawn.
+    fn drawable(
+        &self,
+        index: usize,
+    ) -> Result<std::sync::Arc<modeling_module::persistent_data::BuiltModel>, &'static str> {
+        let tab = &self.tabs[index];
+        if self.inline_of(tab).is_some() {
+            return Err("Move the part to its own document first");
+        }
+        let built = (self
+            .project_view_of(&tab.path)
+            .zip(self.model_cache_of(&tab.path)))
+        .map(|(view, cache)| cache.built_now(view, tab.data));
+        match built {
+            None | Some(Soon::Building) => Err("The model is still being built"),
+            Some(Soon::Built(Ok(model))) if model.shape.faces().next().is_some() => Ok(model),
+            Some(Soon::Built(Ok(model))) if model.errors.is_empty() => Err("Model something first"),
+            Some(Soon::Built(_) | Soon::Failed) => Err("The model could not be built"),
+        }
     }
 
     /// The document name as plain text opening the document menu, or the
@@ -120,7 +197,7 @@ impl App {
             return iced::widget::container(
                 iced::widget::column![
                     icara::commit_outside(
-                        icara::system_keyboard(
+                        icara::name_field(
                             icara::inline_text(
                                 DOC_TITLE_ID,
                                 draft,
@@ -145,16 +222,16 @@ impl App {
             .into();
         }
         let below = self.title_menu_at();
-        let assembly = self
+        let kind = self
             .tab()
             .and_then(|tab| self.project_view.module_of(tab.data))
             .and_then(crate::workspaces::kind_of)
-            == Some(crate::workspaces::ASSEMBLY);
+            .filter(|kind| *kind != crate::workspaces::PART);
         let host = self.in_place_names();
         let under = match (&host, self.tab().and_then(|tab| self.inline_of(tab))) {
             (Some((instance, assembly)), _) => Some(format!("{instance} in {assembly}")),
             (None, Some((_, _, host))) => Some(format!("in {host}")),
-            (None, None) => assembly.then(|| crate::workspaces::ASSEMBLY.label().to_string()),
+            (None, None) => kind.map(|kind| kind.label().to_string()),
         };
         let under = match (under, self.shown_history().is_some()) {
             (Some(under), true) => Some(format!("{under} · Read only")),
@@ -219,6 +296,22 @@ impl App {
             .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
     }
 
+    /// The entry making a drawing of the part or assembly on screen, none for a drawing.
+    fn new_drawing_item(&self) -> Option<icara::MenuItem<Message>> {
+        let index = self.active_doc?;
+        let kind = self
+            .project_view
+            .module_of(self.tabs[index].data)
+            .and_then(crate::workspaces::kind_of)?;
+        (kind != crate::workspaces::DRAWING).then(|| match self.drawable(index) {
+            Ok(_) => menu_item(
+                "New drawing",
+                Some(Message::Title(TitleMessage::NewDrawing)),
+            ),
+            Err(reason) => menu_item("New drawing", None).detail(reason),
+        })
+    }
+
     /// Entries of the document menu under the title box, around the workspace's `entries`.
     pub(crate) fn title_menu_items(
         &self,
@@ -272,12 +365,21 @@ impl App {
             })
             .into_iter()
             .flatten();
+        let duplicate = (!inline).then(|| {
+            writes(menu_item(
+                "Duplicate",
+                Some(Message::Title(TitleMessage::Duplicate)),
+            ))
+        });
         std::iter::once(writes(menu_item(
             "Rename",
             Some(Message::Title(TitleMessage::StartDocRename)),
         )))
+        .chain(duplicate)
         .chain(inline_entries)
         .chain(entries)
+        .chain(self.new_drawing_item().map(writes))
+        .chain(self.lesson_menu_item())
         .chain(export.map(|(export, blocker)| {
             blocker.map_or_else(
                 || {
@@ -301,6 +403,15 @@ impl App {
     }
 }
 
+/// Why a drawing could not be made.
+#[derive(Debug, thiserror::Error)]
+enum NewDrawingError {
+    #[error(transparent)]
+    Path(#[from] project::PathCreationError),
+    #[error(transparent)]
+    Shape(#[from] drawing_workspace::NoShape),
+}
+
 /// The document title box: plain wrapping text in a translucent panel,
 /// with a hover fill and a chevron hinting at the menu a press opens.
 /// `kind` shows in small type below the name, `lead` before it, `back` above it.
@@ -311,7 +422,7 @@ fn title_box<'a>(
     lead: Option<iced::Element<'a, Message>>,
     back: Option<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
-    let padding = if lead.is_some() { [4, 8] } else { [8, 12] };
+    let title = icara::density::line(icara::theme::TEXT_TITLE);
     let body = move |hovered: bool| {
         let name =
             iced::widget::column![iced::widget::text(label.clone()).size(icara::theme::TEXT_TITLE)]
@@ -337,13 +448,19 @@ fn title_box<'a>(
                 border: iced::Border::default().rounded(icara::theme::RADIUS_MD),
                 ..iced::widget::container::Style::default()
             })
-            .padding(padding)
+            .padding([icara::density::padding(4.0, title), 8.0])
             .width(iced::Length::Fill)
     };
+    let menu = on_press.clone();
     let name = iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
         .on_press(on_press)
         .interaction(iced::mouse::Interaction::Pointer);
-    let inset = if lead.is_some() { 4 } else { 0 };
+    let name = icara::focus::stop(name, "Document menu", icara::focus::Role::Button)
+        .on_press_maybe(Some(move || menu.clone()))
+        .on_key(|key| {
+            (*key == Key::Named(Named::F2)).then_some(Message::Title(TitleMessage::StartDocRename))
+        })
+        .radius(|_theme| icara::theme::RADIUS_MD.into());
     let row = iced::widget::row![]
         .push(lead)
         .push(name)
@@ -351,7 +468,7 @@ fn title_box<'a>(
         .align_y(iced::Alignment::Center);
     iced::widget::container(iced::widget::column![].push(back).push(row).spacing(2))
         .style(icara::theme::panel_translucent_style)
-        .padding(inset)
+        .padding(4)
         .width(iced::Length::Fill)
         .into()
 }

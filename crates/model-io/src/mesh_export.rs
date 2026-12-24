@@ -262,37 +262,82 @@ fn object_names<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-/// 3MF package with one object per part, named by its name.
+/// The material of 3MF objects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Base {
+    pub name: String,
+    /// sRGB codes of its color.
+    pub color: [u8; 3],
+}
+
+/// One object of a 3MF package.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Object {
+    pub name: String,
+    pub base: Option<Base>,
+    pub triangles: Triangles,
+}
+
+/// `text` as an XML attribute holds it, without the characters XML can't hold.
+fn escaped(text: &str) -> String {
+    text.replace(
+        |c: char| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'),
+        "",
+    )
+    .replace('&', "&amp;")
+    .replace('<', "&lt;")
+    .replace('>', "&gt;")
+    .replace('"', "&quot;")
+}
+
+/// 3MF package of `objects`, with a group of the materials they use.
 #[must_use]
-pub fn three_mf(parts: &[(String, Triangles)]) -> Vec<u8> {
+pub fn three_mf(objects: &[Object]) -> Vec<u8> {
     use std::fmt::Write as _;
+    let mut bases: Vec<&Base> = Vec::new();
+    for base in objects.iter().filter_map(|object| object.base.as_ref()) {
+        if !bases.contains(&base) {
+            bases.push(base);
+        }
+    }
+    let group = objects.len() + 1;
     let mut model = String::from(concat!(
         r#"<?xml version="1.0" encoding="UTF-8"?>"#,
         "\n",
         r#"<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">"#,
         "\n<resources>\n",
     ));
-    for (id, (name, part)) in (1..).zip(parts) {
-        let name = name
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;");
-        let _ = writeln!(
-            model,
-            r#"<object id="{id}" name="{name}" type="model"><mesh><vertices>"#
-        );
-        for [x, y, z] in &part.vertices {
+    if !bases.is_empty() {
+        let _ = writeln!(model, r#"<basematerials id="{group}">"#);
+        for Base { name, color } in &bases {
+            let name = escaped(name);
+            let [r, g, b] = color;
+            let _ = writeln!(
+                model,
+                r##"<base name="{name}" displaycolor="#{r:02X}{g:02X}{b:02X}"/>"##
+            );
+        }
+        model.push_str("</basematerials>\n");
+    }
+    for (id, object) in (1..).zip(objects) {
+        let name = escaped(&object.name);
+        let _ = write!(model, r#"<object id="{id}" name="{name}" type="model""#);
+        let base = object.base.as_ref();
+        if let Some(index) = base.and_then(|base| bases.iter().position(|b| *b == base)) {
+            let _ = write!(model, r#" pid="{group}" pindex="{index}""#);
+        }
+        model.push_str("><mesh><vertices>\n");
+        for [x, y, z] in &object.triangles.vertices {
             let _ = writeln!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#);
         }
         model.push_str("</vertices><triangles>\n");
-        for [a, b, c] in &part.triangles {
+        for [a, b, c] in &object.triangles.triangles {
             let _ = writeln!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#);
         }
         model.push_str("</triangles></mesh></object>\n");
     }
     model.push_str("</resources>\n<build>\n");
-    for id in 1..=parts.len() {
+    for id in 1..=objects.len() {
         let _ = writeln!(model, r#"<item objectid="{id}"/>"#);
     }
     model.push_str("</build>\n</model>\n");

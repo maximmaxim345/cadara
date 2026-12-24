@@ -1,7 +1,8 @@
 # Live sessions: inviting, joining with a code, roles and going offline
 
 Status: draft for the owner's review (step 31 of the foundations plan).
-Nothing here is built yet.
+Built so far is only what a viewer may write and what they keep to
+themselves (section 3), in the `project` crate and without any UI.
 
 Scope: a host inviting people into a project with a session code, guests
 joining with it, the three roles, what every guest receives and shares,
@@ -182,7 +183,20 @@ the guest at any time from the session list.
 - A viewer's writing tools are greyed with "Robin gave you view only
   access.". A viewer can still orbit, cut and hide parts for themselves:
   their camera, sections and hidden parts (`saved-format.md` section 6)
-  stay on their device.
+  stay on their device. They are no entries of the project's log, not in
+  the viewer's copy either, so nothing the viewer writes later can name
+  one the host never got. They come back after a restart
+  (`saved-format.md` section 14.16).
+- A viewer raised to an editor writes in a new session from then on. Only
+  what they write in it can be shared, and it names only entries of the
+  shared project. Their view doesn't change: what they turned, cut and hid
+  while viewing still shows, and their first edit on a branch writes it
+  anew, as one user state entry of the new session right before the edit.
+  Raising alone writes nothing.
+- An editor lowered to a viewer keeps their view too. The session they
+  wrote in ends, what the host accepted stays in the project, what it did
+  not is refused work (section 6), and what they turn, cut and hide from
+  then on is private again. Raised once more, they start another session.
 - Every write is checked by the host against the writer's role and
   branch at the moment it arrives: a step, a merge and its destination,
   and the writer's own user state. A write the role doesn't allow is
@@ -509,13 +523,12 @@ plan step 32) needs.
 17. Where the sync status sits on Wide and Medium. Proposal: in the
     title box under the document's kind ("Assembly, Up to date").
     Alternative: a status pill at the right end of the tab strip.
-18. A viewer's own view after being raised to an editor. Proposal: the
-    camera, sections and hidden parts kept on the device become their
-    saved user state with their next write. Alternative: they start from
-    the project's saved view.
+18. A viewer's own view after being raised to an editor. Settled in
+    section 3: it stays, and their next edit writes it as their saved user
+    state. Left: starting from the project's saved view.
 19. A silent author's draft. Proposal: it goes away 30 s after the last
     word from its author. Alternative: it stays until the host reports
     the author gone.
-20. A viewer's editable copy. Proposal: `Save a copy` in the project's
-    menu makes an independent project from the local copy. Alternative:
-    only `Export project…`, which already exists.
+20. A viewer's editable copy. Settled: `Save a copy` in the project's menu
+    (`projects.md`) makes an independent project from the local copy, with
+    the viewer's own view. Left: only `Export project…`.

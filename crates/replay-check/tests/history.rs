@@ -94,14 +94,18 @@ fn timelines(history: &History, view: &ProjectView) -> String {
     let start = history.entries().first().map_or(0, |e| millis(e.time));
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.name().into_owned(), d.id));
-    let assembly = project::ModuleId::from_module::<assembly_module::AssemblyModule>();
-    let mut out = String::new();
-    for document in documents {
-        let kind = if view.module_of(document.primary()) == Some(assembly) {
+    let kind = |module| {
+        if module == project::ModuleId::from_module::<assembly_module::AssemblyModule>() {
             "Assembly"
+        } else if module == project::ModuleId::from_module::<drawing_module::DrawingModule>() {
+            "Drawing"
         } else {
             "Part"
-        };
+        }
+    };
+    let mut out = String::new();
+    for document in documents {
+        let kind = view.module_of(document.primary()).map_or("Part", kind);
         writeln!(out, "{} ({kind})", document.name()).expect("writes to a string");
         for mark in history.marks(document.primary()) {
             let entry = history.entry(mark.position).expect("marks are positions");
@@ -239,20 +243,43 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
+    body_materials: "body-materials",
     coil: "coil",
+    datum_axes: "datum-axes",
+    draft: "draft",
+    taper: "taper",
+    datum_planes: "datum-planes",
+    delete_face: "delete-face",
+    copies_of_copies: "copies-of-copies",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
+    door_on_two_hinges: "door-on-two-hinges",
+    drawing: "drawing",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    exploded_views: "exploded-views",
+    four_bar: "four-bar",
+    four_bar_together: "four-bar-together",
     holes: "holes",
+    joint_conflict: "joint-conflict",
+    materials: "materials",
+    named_views: "named-views",
+    offset_face: "offset-face",
+    thicken: "thicken",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
+    settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
+    shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
+    slider_crank: "slider-crank",
     sweep_chain: "sweep-chain",
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+    rib: "rib",
 }

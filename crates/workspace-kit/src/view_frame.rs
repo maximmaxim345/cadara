@@ -7,6 +7,7 @@ use modeling_module::persistent_user_data::SavedView;
 use modeling_workspace::viewport::manipulator::Handle;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
+use viewport::gesture::Pointer;
 use workspace::DialogPlace;
 
 /// Gap between the floating panels and the window edge.
@@ -77,7 +78,7 @@ fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout)
 }
 
 /// Margins under the header, right of the side panels and above the floating buttons, beside
-/// the view cube and below it and its buttons.
+/// the view cube and the card under it, and below them.
 fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
     let open = iced::Padding {
         top: layout.top,
@@ -89,11 +90,15 @@ fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
     };
     [
         iced::Padding {
-            right: VIEW_CUBE_MARGIN + layout.cube + MARGIN,
+            right: VIEW_CUBE_MARGIN
+                + layout
+                    .card
+                    .map_or(layout.cube, |card| card.width.max(layout.cube))
+                + MARGIN,
             ..open
         },
         iced::Padding {
-            top: below_cube(layout) + MARGIN,
+            top: below_cube(layout) + MARGIN + layout.card.map_or(0.0, |card| card.height + MARGIN),
             ..open
         },
     ]
@@ -171,6 +176,18 @@ pub fn sync_free_frame(
             s.inbox.top_inset = layout.top + layout.safe_area.top;
             s.inbox.right_inset = layout.safe_area.right;
             s.inbox.small_view_cube = layout.cube < VIEW_CUBE_SIZE;
+        });
+}
+
+/// Hands `read` how the 3D view of `viewport` reads the pointer, once it drew.
+pub fn pointer(viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>)) {
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            read(Pointer {
+                free_at: s.view.pointer_free.then_some(s.view.cursor_position),
+                recognizer: &mut s.view.recognizer,
+            });
         });
 }
 
@@ -307,6 +324,24 @@ pub fn covers(
     covers
 }
 
+/// How far down the header covers the view while a dialog of `dialog_height` is open, with the
+/// chip a phone shows a dialog as, in fractions of the view's height.
+#[must_use]
+pub fn header_cover(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: f32,
+) -> f32 {
+    let header = panel_covers(viewport, layout)
+        .first()
+        .map_or(0.0, |header| header.y + header.height);
+    match layout.dialog {
+        DialogPlace::Chip { at } => header
+            .max((layout.safe_area.top + at.y + dialog_height) / viewport.bounds().height.max(1.0)),
+        _ => header,
+    }
+}
+
 /// The floating panels over the view while no dialog is open, in fractions of the view's size.
 ///
 /// They are the header, the side panels, the view cube with the
@@ -363,6 +398,14 @@ fn panel_covers(viewport: &viewport::Viewport, layout: &workspace::Layout) -> Ve
             layout.cube,
             layout.cube + view_controls(),
         )])
+        .chain(layout.card.map(|card| {
+            fraction(
+                bounds.width - VIEW_CUBE_MARGIN - card.width,
+                below_cube(layout) + MARGIN,
+                card.width,
+                card.height,
+            )
+        }))
         .chain(safe_strips(view, safe))
         .collect()
 }

@@ -304,6 +304,15 @@ impl Log {
         self.roots.values().next()
     }
 
+    /// The root the entries at `keys` record: the lowest recording key's among them. Fixed ids an
+    /// entry writes derive from the root of its own history, which no later arrival moves.
+    pub fn root_among(&self, keys: &BTreeSet<Key>) -> Option<&String> {
+        self.roots
+            .iter()
+            .find(|(k, _)| keys.contains(k))
+            .map(|(_, root)| root)
+    }
+
     /// The fixed id of the data serving `purpose` for `owner` (`None` for the project), derived
     /// from the root, so every copy, branch and peer of one project agrees.
     pub fn fixed_id(root: &str, purpose: &str, owner: Option<&str>) -> DataId {
@@ -636,6 +645,45 @@ impl Log {
         state
     }
 
+    /// Gives the document `doc` an entry with `seen` just put down a number after its name
+    /// while another document shows its path.
+    fn settle_name(&self, state: &mut State, key: &Key, doc: &str) {
+        if self.entries[key].seen.is_none() {
+            return;
+        }
+        let shown = |d: &Document| match &d.name {
+            Some(name) => format!("{}/{name}", d.path.rsplit_once('/').map_or("", |(f, _)| f)),
+            None => d.path.clone(),
+        };
+        let Some(asked) = state.documents.get(doc).map(shown) else {
+            return;
+        };
+        let taken = |path: &str| {
+            state
+                .documents
+                .iter()
+                .any(|(other, d)| other != doc && shown(d) == path)
+        };
+        let mut path = asked.clone();
+        while taken(&path) {
+            path = match path
+                .rsplit_once(" (")
+                .and_then(|(name, end)| Some((name, end.strip_suffix(')')?.parse::<usize>().ok()?)))
+            {
+                Some((name, n)) => format!("{name} ({})", n + 1),
+                None => format!("{path} (2)"),
+            };
+        }
+        if path != asked {
+            let d = state.documents.get_mut(doc).expect("shown above");
+            d.path = path;
+            d.name = None;
+            state
+                .reports
+                .push(format!("{key:?}: {doc} got a number, its name was taken"));
+        }
+    }
+
     fn apply_entry(&self, state: &mut State, key: &Key, keep: impl Fn(&Op) -> bool) {
         match &self.entries[key].payload {
             Payload::Changes(ops) => {
@@ -675,11 +723,13 @@ impl Log {
                         data: Vec::new(),
                     },
                 );
+                self.settle_name(state, key, doc);
             }
             Op::RenameDocument { doc, name } => {
                 if let Some(d) = state.documents.get_mut(doc) {
                     d.name = Some(name.clone());
                 }
+                self.settle_name(state, key, doc);
             }
             Op::DeleteDocument(doc) => {
                 if let Some(d) = state.documents.remove(doc) {
@@ -786,6 +836,10 @@ impl Log {
                 map,
             } => {
                 let src = self.state(branch, &self.closure(taken));
+                let root = self
+                    .root_among(&self.reached(taken))
+                    .or_else(|| self.root())
+                    .cloned();
                 let Some(src_doc) = src.documents.get(source) else {
                     state
                         .reports
@@ -798,7 +852,7 @@ impl Log {
                     let d = src.data.get(id)?;
                     let purpose = d.purpose.as_ref()?;
                     (d.owner.as_ref() == Some(source))
-                        .then(|| Some(Self::fixed_id(self.root()?, purpose, Some(doc))))
+                        .then(|| Some(Self::fixed_id(root.as_ref()?, purpose, Some(doc))))
                         .flatten()
                 };
                 let named: BTreeMap<&DataId, &DataId> = map.iter().map(|(a, b)| (a, b)).collect();
@@ -860,6 +914,7 @@ impl Log {
                         data: src_doc.data.iter().map(|id| map[id].clone()).collect(),
                     },
                 );
+                self.settle_name(state, key, doc);
             }
             Op::Pin {
                 pin,

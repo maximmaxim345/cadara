@@ -1,0 +1,35 @@
+[package]
+name = "drawing-workspace"
+description = "The Drawing workspace of CADara: lays views of parts and assemblies out on sheets of paper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[features]
+# Keeps the debug driver's hooks in builds without debug assertions, such as `--release`.
+debug-driver = ["workspace-kit/debug-driver"]
+
+[dependencies]
+bytemuck = { workspace = true, features = ["derive"] }
+computegraph.workspace = true
+iced.workspace = true
+icara.workspace = true
+viewport.workspace = true
+workspace.workspace = true
+workspace-kit.workspace = true
+modeling-module.workspace = true
+assembly-module.workspace = true
+drawing-module.workspace = true
+module.workspace = true
+model-cache.workspace = true
+view-lines.workspace = true
+project.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
