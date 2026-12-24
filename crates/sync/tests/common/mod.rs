@@ -6,6 +6,7 @@
 #[path = "../../../modules/tests/common/peers.rs"]
 pub mod peers;
 
+pub mod acts;
 pub mod messages;
 
 use peers::Peer as Part;
