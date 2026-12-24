@@ -440,7 +440,16 @@ the new type, not of its count and axis. So one user's `Circular` and
 another's `Count` or `Axis` both stand in either order, unless the dialog
 wrote its own `SetCount` or `SetAxis` after the switch, which competes like
 any write. A `Spacing` typed apart from a switch to `Circular` leaves
-nothing behind in either order.
+nothing behind in either order. A switch shows every copy again, so a copy
+left out apart from it stays out only when the switch applies first, and
+neither opens an item.
+
+A choice gives the field what the chosen branch had. What that branch set
+after a switch goes along with it as further transactions of the same entry:
+the `Spacing` or `Angle` typed for the new type of a pattern and the copies
+it left out since, or the end radius of a fillet that changes along its
+edges. So does a number typed after any other setting that brought it, such
+as the depth of an extent, when the step does not hold that number.
 
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved
@@ -1447,10 +1456,15 @@ module declares (`FieldWrites`). The modeling module declares each number of
 a step and each sketch dimension, typed as a number or as an expression, the
 plane of a sketch, its offset, the numbers of its patterns, the sides of its
 polygons and the radius of a circle without a dimension, a step's other
-settings one field per kind of change, its name and
-suppression, the expression of each parameter and the units. A further set
-of edges of a fillet has fields of its own, and adding or removing one is
-none. The assembly module declares each number of a placement, a joint or a
+settings one field per kind of change, the direction a dimension between two
+points runs, its name and suppression, the expression of each parameter and the units. A further set
+of edges of a fillet has fields of its own. Adding or removing one is none,
+and an edit of a set removed apart from it is lost like one of a deleted
+step (section 16). A module can tell that a change alters a part of another
+field (`touches`): the second size, the sides and the flip of a chamfer
+compete with making it equal again, the end radius of a fillet with taking
+the change along its edges away. The assembly module declares each number of
+a placement, a joint or a
 pattern of placed parts the same way, the other settings of the three, each
 place such a pattern leaves out, the steps of an exploded view as one field,
 its trail lines, the names of all these and of inline parts, and the

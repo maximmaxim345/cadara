@@ -464,15 +464,26 @@ keeps the source frozen while the review is open (section 5).
   put back to where its branch had it: "Main changed this, and a later change
   on Tall put it back. The result uses 0 mm."
 - A sketch has fields for its dimensions, its plane and the offset of that,
-  the numbers of its patterns, the sides of a polygon and the diameter of a
-  circle without a dimension. Where a point lies is no field: a point
-  dragged on both branches gives no item.
+  the numbers of its patterns, the sides of a polygon, the diameter of a
+  circle without a dimension and the direction of a dimension between two
+  points (Aligned, Horizontal, Vertical). Where a point lies is no field: a
+  point dragged on both branches gives no item.
 - A pattern of placed parts has its Type, Parts, Direction or Axis, Count,
   Spacing or Angle, its name and each copy it leaves out as fields. An
   exploded view has its Steps, Trail lines and name. Its steps are one
   field, as every edit writes the whole list: two branches that changed them
   give one item, "1 step: 40 mm" and "2 steps: 40 mm, 25 mm", and the branch
   not chosen loses its steps. More than three steps read as their number.
+- Choosing the Type of a pattern brings what its branch set for that type:
+  Circular with the 180 degrees typed after the switch, and the copies left
+  out since. A copy left out on one branch and a type switched on the other
+  give no item: the later change decides, and a switch shows every copy again.
+- A chamfer made equal on one branch and given another second size, other
+  sides or a flip on the other is one item, Chamfer type. An end radius
+  typed on one branch and taken away on the other is one too, Change along
+  the edge.
+- A change of a further set of edges that the other branch removed tells
+  "Set 2 of Fillet 1 was deleted on Tall, so this change has no effect."
 - Only a field needs a choice. Everything else tells what happened, says
   so in full sentences and does not count as left open. Edits of one
   deleted object on one branch are one item, and a deleted document stands
