@@ -327,12 +327,14 @@ impl Page {
             _ => 0.0,
         };
         let mut layout = workspace::Layout {
+            window: self.window,
             safe_area: self.safe_area,
             top: self.top(),
             column: (self.panels && !self.small()).then_some(workspace::Column {
                 left: workspace_kit::view_frame::COLUMN_MARGIN,
                 width: crate::SIDE_PANEL_WIDTH,
             }),
+            drawer: (self.panels && self.small()).then(|| self.drawer_width()),
             dialog,
             chip: (self.class == SizeClass::Phone)
                 .then(|| iced::Point::new(FLOAT_MARGIN, self.top())),

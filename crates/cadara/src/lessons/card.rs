@@ -308,11 +308,7 @@ impl Said<'_> {
 pub fn step_title<'a>(title: String) -> iced::widget::Text<'a> {
     iced::widget::text(title)
         .size(theme::TEXT_ROW)
-        .font(iced::Font {
-            family: theme::SANS,
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::DEFAULT
-        })
+        .font(icara::fonts::SANS_SEMIBOLD)
         .color(theme::INK)
 }
 
@@ -321,6 +317,7 @@ fn close<'a>() -> Element<'a, Message> {
         icara::Icon::Close,
         Some(Message::Lesson(LessonMessage::Hide)),
     )
+    .name("Close")
     .into()
 }
 
@@ -423,15 +420,14 @@ fn line<'a>(said: &Said<'_>, width: f32) -> Element<'a, Message> {
     } else {
         format!("{} {}", said.count, said.title)
     };
-    container(icara::floating_button(
-        iced::widget::text(title)
+    let button = icara::floating_button(
+        iced::widget::text(title.clone())
             .size(theme::TEXT_BODY)
             .wrapping(iced::widget::text::Wrapping::None),
         false,
         Some(Message::Lesson(LessonMessage::Unfold(true))),
-    ))
-    .max_width(width)
-    .into()
+    );
+    container(button.name(title)).max_width(width).into()
 }
 
 fn offer<'a>() -> Element<'a, Message> {
@@ -560,10 +556,12 @@ impl App {
             .on_resize(measured);
         let folds = foldable && form == Form::Short && !matches!(shown, Shown::Offer);
         let card: Element<'_, Message> = if folds {
-            icara::press_outside(card, Message::Lesson(LessonMessage::Unfold(false)))
+            icara::press_outside(card, |_| Message::Lesson(LessonMessage::Unfold(false)))
         } else {
             card.into()
         };
+        let hide = !matches!(shown, Shown::Offer);
+        let card = self.page_card(card, hide.then_some(Message::Lesson(LessonMessage::Hide)));
         Some(place.put(card))
     }
 }

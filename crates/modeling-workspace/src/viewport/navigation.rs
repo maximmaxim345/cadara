@@ -59,6 +59,34 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
     state.view.had_body = has_body;
 }
 
+/// Whether `event` or a gesture in progress moves the view by hand, which framing gives way to.
+fn acts(state: &ModelingViewportState, event: &iced::Event) -> bool {
+    use iced::mouse::Event as Mouse;
+    let acting = matches!(
+        event,
+        iced::Event::Mouse(Mouse::ButtonPressed(_) | Mouse::WheelScrolled { .. })
+            | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
+    );
+    acting || state.view.recognizer.holding()
+}
+
+/// Frames the scene after a sketch once the model with that sketch has `settled`.
+pub(super) fn fit_after_sketch(
+    state: &mut ModelingViewportState,
+    event: &iced::Event,
+    settled: bool,
+) {
+    if !state.view.sketch_fit_pending {
+        return;
+    }
+    if acts(state, event) {
+        state.view.sketch_fit_pending = false;
+    } else if settled {
+        state.view.sketch_fit_pending = false;
+        state.fit_animated();
+    }
+}
+
 /// Frames the scene beside a newly opened or closed dialog once its draft is `drafted` and the
 /// model `settled`, if `points`, or the `changed` ones the draft adds or removes, reach under a panel.
 pub fn fit_if_covered(
@@ -70,13 +98,7 @@ pub fn fit_if_covered(
     changed: &[glam::Vec3],
     bounds: iced::Rectangle,
 ) {
-    use iced::mouse::Event as Mouse;
-    let acting = matches!(
-        event,
-        iced::Event::Mouse(Mouse::ButtonPressed(_) | Mouse::WheelScrolled { .. })
-            | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
-    );
-    if acting || state.view.recognizer.holding() {
+    if acts(state, event) {
         state.inbox.fit_if_covered = None;
         return;
     }
@@ -90,6 +112,10 @@ pub fn fit_if_covered(
     else {
         return;
     };
+    if request.resized {
+        frame_resized(state, &request, points, bounds);
+        return;
+    }
     // A restored close-up, a scene larger than the view, stays as it was saved.
     if request.restore
         && state
@@ -115,6 +141,47 @@ pub fn fit_if_covered(
         }
     } else if !framed.same_as(&shown) {
         state.view.restored = None;
+    }
+}
+
+/// Brings `points` out from under the covers of a resized window, unless the user placed the view.
+/// Every size starts from the view before the first one, so a window back at its size shows it again.
+/// A sketch in a lower window first keeps its size on screen, which a phone turned on its side halves.
+fn frame_resized(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) {
+    if !state.view_is_framed() {
+        return;
+    }
+    let from = state.view.camera.clone();
+    let before = state.view.before_resize.take();
+    let before = before.unwrap_or_else(|| (from.clone(), state.view.framed_size));
+    state.view.camera = before.0.clone();
+    let sketching = state.view.last_active_sketch.is_some();
+    if let Projection::Orthographic { height } = &mut state.view.camera.projection {
+        if sketching && before.1.height > bounds.height {
+            *height *= bounds.height / before.1.height;
+        }
+    }
+    state.note_framed();
+    if sketching && state.view.scene_bounds.is_none() {
+        state.frame_empty_sketch();
+    } else {
+        frame_if_covered(state, request, points, &[], bounds);
+    }
+    if let Some(moved) = state.view.view_animation.take() {
+        state.view.camera = moved.to;
+    }
+    state.view.before_resize = Some(before);
+    if !state
+        .view_of(&state.view.camera)
+        .same_as(&state.view_of(&from))
+    {
+        state.view.restored = None;
+        state.animate_to(from);
     }
 }
 
@@ -444,6 +511,7 @@ pub(super) fn view_cube_gesture(
             state.view.hovered_snap = None;
             state.view.hovered_snap_pick = None;
             state.view.snap_candidates.clear();
+            state.view.point_hover = None;
             state.view.plane_hover = None;
             state.view.axis_hover = None;
             state.tools.sketch_hover = None;

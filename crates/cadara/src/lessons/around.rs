@@ -13,7 +13,6 @@ const USUAL_PROMPT: f32 = 32.0;
 pub struct Around {
     prompt: f32,
     notice: Size,
-    banner: Size,
     start: Size,
     pub card: Option<Rectangle>,
 }
@@ -23,7 +22,6 @@ impl Default for Around {
         Self {
             prompt: USUAL_PROMPT,
             notice: Size::ZERO,
-            banner: Size::ZERO,
             start: Size::ZERO,
             card: None,
         }
@@ -34,10 +32,8 @@ impl Default for Around {
 pub enum AroundMessage {
     /// The prompt under a tool's chip got this size.
     Prompt(Size),
-    /// The notice at the bottom of the page got this size.
+    /// The notice at the bottom of the page, with the banner of a file error, got this size.
     Notice(Size),
-    /// The banner of a failed file operation got this size.
-    Banner(Size),
     /// The words and buttons in the middle of an empty document got this size.
     Start(Size),
 }
@@ -47,7 +43,6 @@ impl Around {
         match message {
             AroundMessage::Prompt(size) => self.prompt = size.height,
             AroundMessage::Notice(size) => self.notice = size,
-            AroundMessage::Banner(size) => self.banner = size,
             AroundMessage::Start(size) => self.start = size,
         }
     }
@@ -55,11 +50,9 @@ impl Around {
 
 /// Which hints the page shows now.
 #[derive(Debug, Clone, Copy, Default)]
-#[allow(clippy::struct_excessive_bools)]
 pub struct Hints {
     pub prompt: bool,
     pub notice: bool,
-    pub banner: bool,
     pub start: bool,
 }
 
@@ -72,7 +65,7 @@ pub struct Room {
     /// Bottom of the page's free part, above a sheet and the suggestion bar.
     bottom: f32,
     /// The hints lower on the page.
-    hints: [Option<Rectangle>; 3],
+    hints: [Option<Rectangle>; 2],
 }
 
 impl Room {
@@ -96,8 +89,6 @@ impl Room {
             Rectangle::new(corner, size)
         };
         let middle = page.window.width / 2.0;
-        // A sheet along the bottom covers the banner.
-        let banner = shown.banner && sheet <= 0.0;
         let start = around.start;
         Self {
             dialog,
@@ -111,7 +102,6 @@ impl Room {
                 shown
                     .notice
                     .then(|| above(around.notice, middle + beside / 2.0, bottom)),
-                banner.then(|| above(around.banner, middle, bottom)),
                 shown.start.then(|| {
                     above(
                         start,

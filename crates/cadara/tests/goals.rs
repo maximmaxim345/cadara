@@ -517,7 +517,7 @@ fn the_ring_leads_to_history_one_press_after_the_other() {
     let title = "Undo a mistake or see an older version";
     let compact = (820.0, 1180.0);
     // Whether `text` shows inside of `ring`, apart from the card.
-    let beside = |shell: &ShellHarness, text: &str, ring: iced::Rectangle| {
+    let beside = |shell: &mut ShellHarness, text: &str, ring: iced::Rectangle| {
         let texts = shell.texts_beside_card();
         let mut texts = texts.iter();
         texts.any(|(shown, at)| shown == text && ring.contains(at.center()))
@@ -547,10 +547,10 @@ fn the_ring_leads_to_history_one_press_after_the_other() {
             assert!(part.panels_shown());
         }
         let name = part.goal_ring().expect("a ring around the name");
-        assert!(beside(&part, "Untitled 1", name), "{size:?} {name:?}");
+        assert!(beside(&mut part, "Untitled 1", name), "{size:?} {name:?}");
         part.page_tap(name.center());
         let entry = part.goal_ring().expect("a ring around the entry");
-        assert!(beside(&part, "History", entry), "{size:?} {entry:?}");
+        assert!(beside(&mut part, "History", entry), "{size:?} {entry:?}");
         part.page_tap(entry.center());
         assert_eq!(part.goal_ring(), None);
         assert!(part.shows_text("Back to present"), "{size:?}");
@@ -654,7 +654,7 @@ fn the_card_never_covers_the_dialog() {
 }
 
 /// Asserts that the card covers no text of the page and stays inside the window.
-fn assert_card_is_clear(shell: &ShellHarness, size: (f32, f32), when: &str) {
+fn assert_card_is_clear(shell: &mut ShellHarness, size: (f32, f32), when: &str) {
     let card = shell.lesson_card().expect("the card shows");
     for (text, at) in shell.texts_beside_card() {
         assert!(
@@ -680,12 +680,12 @@ fn the_card_leaves_the_hints_of_a_phone_readable() {
         for form in ["goal:fold", "goal:unfold"] {
             ask(&mut part, &[form]);
             assert!(part.shows_text("Pick a plane or a flat face in the view."));
-            assert_card_is_clear(&part, size, form);
+            assert_card_is_clear(&mut part, size, form);
         }
         let mut assembly = open(size, "newassembly");
         ask(&mut assembly, &["goal:open:Make a hinge that turns"]);
         assert!(assembly.shows_text("New part"));
-        assert_card_is_clear(&assembly, size, "in an empty Assembly");
+        assert_card_is_clear(&mut assembly, size, "in an empty Assembly");
     }
 }
 

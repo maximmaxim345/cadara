@@ -4,6 +4,7 @@ use super::picking::screen_ray;
 use super::sketch_mode::cursor_on_plane;
 use super::state::ModelingViewportState;
 use iced::time::Instant;
+use modeling_module::free_curve::Chain;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -23,8 +24,8 @@ pub struct SketchFollow {
 /// How long the view waits for a typed change to show, which a value equal to the old one never does.
 const WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Movement below this is solver noise, not a change.
-const MOVED: f64 = 1e-9;
+/// Movement below this many pixels is solver noise or rounding, not a change the user sees.
+const MOVED_PX: f64 = 0.5;
 
 /// Holding the fixed point still may zoom out at most this many times as far as zooming about the free area's center.
 const HOLD_COST: f32 = 1.5;
@@ -88,7 +89,7 @@ pub fn follow(
     let Some(frame) = view.last_sketch_frame.clone() else {
         return;
     };
-    let (points, anchor) = changed(&follow.before, shown, follow.anchor);
+    let (points, anchor) = changed(follow, shown, view.camera.world_per_pixel(bounds.height));
     state.view.sketch_follow = None;
     let screen = |p: Point2D| {
         let world = frame.lift(p);
@@ -159,18 +160,21 @@ pub fn follow(
     view.camera.zoom_at(1.0 / scale, at);
     view.camera.clip_to(view.scene_bounds);
     if framed {
-        view.framed_zoom = Some(view.camera.view_height());
+        state.note_framed();
     }
     state.animate_to(from);
 }
 
-/// The points spanning the curves of `after` that moved from `before`, or are new, and the
-/// point that stays on screen: `anchor`, else the changed point that moved least.
+/// The points spanning the curves of `after` that moved from the sketch `follow` saw before by
+/// more than [`MOVED_PX`] at `world_per_px`, or are new, and the point that stays on screen:
+/// the anchor of `follow`, else the changed point that moved least.
 fn changed(
-    before: &Sketch,
+    follow: &SketchFollow,
     after: &Sketch,
-    anchor: Option<Point2D>,
+    world_per_px: f32,
 ) -> (Vec<Point2D>, Option<Point2D>) {
+    let (before, anchor) = (&follow.before, follow.anchor);
+    let moved = MOVED_PX * f64::from(world_per_px);
     let was: HashMap<Uuid, Point2D> = before.points.iter().map(|(id, p)| (*id, p.pos)).collect();
     let radius: HashMap<Uuid, f64> = before
         .entities
@@ -191,22 +195,23 @@ fn changed(
             SketchEntity::Line { start, end } => vec![*start, *end],
             SketchEntity::Circle { center, .. } => vec![*center],
             SketchEntity::Arc { center, start, end } => vec![*center, *start, *end],
+            SketchEntity::Spline { .. } => entity.points(),
             SketchEntity::Projected { .. } => continue,
         };
-        let moved: Vec<(Point2D, f64)> = ends
+        let travels: Vec<(Point2D, f64)> = ends
             .iter()
             .filter_map(|p| Some((after.point_position(*p)?, travel(*p)?)))
             .collect();
         let resized = match entity {
             SketchEntity::Circle { radius: r, .. } => {
-                radius.get(id).is_none_or(|old| (old - r).abs() > MOVED)
+                radius.get(id).is_none_or(|old| (old - r).abs() > moved)
             }
             _ => false,
         };
-        if !resized && moved.iter().all(|(_, d)| *d <= MOVED) {
+        if !resized && travels.iter().all(|(_, d)| *d <= moved) {
             continue;
         }
-        for &(at, d) in &moved {
+        for &(at, d) in &travels {
             if still.is_none_or(|(least, _)| d < least) {
                 still = Some((d, at));
             }
@@ -246,6 +251,8 @@ fn extent(sketch: &Sketch, entity: &SketchEntity) -> Vec<Point2D> {
                 })
                 .collect()
         }
+        SketchEntity::Spline { .. } => Chain::of(sketch, entity)
+            .map_or_default(|chain| modeling_module::free_curve::sampled(chain.pieces(), 16)),
         SketchEntity::Projected { .. } => vec![],
     }
 }
