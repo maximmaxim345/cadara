@@ -181,6 +181,7 @@ baselines! {
     offset_face: "offset-face",
     thicken: "thicken",
     merged_peers: "merged-peers",
+    lid_snap: "lid-snap",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
