@@ -616,7 +616,8 @@ impl DrawingWorkspace {
                     Some(DialogMessage::View(ViewMessage::Side(side)))
                 });
                 (
-                    column![field, sides].spacing(8).into(),
+                    // A short sheet shows the choice each new side view is about.
+                    column![field, icara::short_end(sides)].spacing(8).into(),
                     follows.map(of_the(&format!("As {parent}"))),
                 )
             }
@@ -698,7 +699,7 @@ impl DrawingWorkspace {
             (direction != Direction::Iso || !has_sides)
                 .then_some(DialogMessage::View(ViewMessage::From(direction)))
         });
-        column![shows, directions]
+        column![shows, icara::short_end(directions)]
             .push(has_sides.then(|| note("Iso is off, since this view has side views.")))
             .spacing(8)
             .into()

@@ -1062,6 +1062,33 @@ fn new_side_views_go_around_their_view_clear_of_the_others() {
     assert_ne!(draft, front);
 }
 
+#[test]
+fn a_short_sheet_offers_the_side_and_the_direction_of_a_view() {
+    let _serial = serial();
+    for (width, height) in [(390.0, 844.0), (820.0, 1180.0)] {
+        let mut shell = showing("Plate");
+        shell.msg("newdrawing");
+        shell.settle();
+        shell.resize(width, height);
+        for (tool, choice) in [("sideview", "Above"), ("baseview", "Bottom")] {
+            shell.workspace_msg(tool);
+            shell.settle();
+            shell.comes_to_rest();
+            shell.click_text(choice);
+            shell.settle();
+            shell.workspace_msg("accept");
+            shell.settle();
+        }
+        let shown: Vec<_> = (drawing(&shell).sheets()[0].views()[1..].iter())
+            .map(|view| match view.shows {
+                Shows::Side { side, .. } => format!("{side:?}"),
+                Shows::Model { direction, .. } => format!("{direction:?}"),
+            })
+            .collect();
+        assert_eq!(shown, ["Above", "Bottom"], "{width} x {height}");
+    }
+}
+
 /// Applies `change` to the drawing on screen as another person's.
 fn change_drawing(shell: &mut ShellHarness, change: DrawingTransaction) {
     let data = shell.tab_data().expect("a tab is on screen");
