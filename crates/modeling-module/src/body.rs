@@ -899,6 +899,7 @@ impl BodyTracker {
     /// Re-identifies the solids of `model` after `step` changed it, numbering
     /// its new bodies from `part_number`. Solids `heir` admits claim it before
     /// older bodies.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn update(
         &mut self,
         step: Uuid,
