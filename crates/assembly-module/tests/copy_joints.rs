@@ -6,6 +6,7 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
+use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::{Expressions, Number};
 use assembly_module::pattern::{
     copy_id, CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind, PatternAxis,
@@ -78,6 +79,20 @@ fn row() -> (Assembly, Fixed) {
     let row = along(PatternAxis::world(WorldAxis::X), ROW, LEG, 6, 2.0);
     assembly.apply(AssemblyTransaction::AddPattern(row));
     (assembly, Fixed::of(&[(cube, source_cube())]))
+}
+
+/// `assembly` with its loops closed one after the other as before, and with all joints solved
+/// together.
+fn both_solvers(assembly: &Assembly) -> [Assembly; 2] {
+    let mut together = assembly.clone();
+    for joint in assembly.joints() {
+        together.apply(AssemblyTransaction::EditJoint {
+            id: joint.id,
+            change: JointChange::SetTogether(true),
+        });
+    }
+    assert!(together.solves_together() && !assembly.solves_together());
+    [assembly.clone(), together]
 }
 
 fn place(built: &BuiltAssembly, id: Uuid) -> Vector3<f64> {
@@ -155,8 +170,10 @@ fn a_joint_that_would_move_what_a_pattern_follows_fails() {
     let held = Uuid::from_u128(31);
     assembly.apply(origins(held, JointKind::Rigid, LEG, CAP));
     assembly.apply(origins(ON_COPY, JointKind::Rigid, CAP, copy(3)));
-    let built = assembly.build(None, &sources);
-    assert_eq!(built.joint_errors, [(ON_COPY, followed(LEG))]);
+    for assembly in both_solvers(&assembly) {
+        let built = assembly.build(None, &sources);
+        assert_eq!(built.joint_errors, [(ON_COPY, followed(LEG))]);
+    }
 }
 
 #[test]
@@ -170,12 +187,14 @@ fn a_joint_would_not_move_the_part_holding_the_axis() {
         change: InstancePatternChange::SetAxis(axis),
     });
     assembly.apply(origins(ON_COPY, JointKind::Rigid, KNOB, copy(3)));
-    let built = assembly.build(None, &sources);
-    assert!(
-        matches!(&built.joint_errors[..], [(ON_COPY, JointError::Followed { part, .. })] if *part == KNOB),
-        "{:?}",
-        built.joint_errors
-    );
+    for assembly in both_solvers(&assembly) {
+        let built = assembly.build(None, &sources);
+        assert!(
+            matches!(&built.joint_errors[..], [(ON_COPY, JointError::Followed { part, .. })] if *part == KNOB),
+            "{:?}",
+            built.joint_errors
+        );
+    }
 }
 
 #[test]
@@ -219,10 +238,12 @@ fn a_part_hanging_on_two_copies_is_checked() {
     assembly.apply(origins(ON_COPY, JointKind::Rigid, CAP, copy(3)));
     let second = Uuid::from_u128(31);
     assembly.apply(origins(second, JointKind::Rigid, CAP, copy(4)));
-    let built = assembly.build(None, &sources);
-    let conflict = JointError::Conflict("Joint 1".into());
-    assert_eq!(built.joint_errors, [(second, conflict)]);
-    assert_at(&built, CAP, [6.0, 0.0, 0.0]);
+    for assembly in both_solvers(&assembly) {
+        let built = assembly.build(None, &sources);
+        let conflict = JointError::Conflict("Joint 1".into());
+        assert_eq!(built.joint_errors, [(second, conflict)]);
+        assert_at(&built, CAP, [6.0, 0.0, 0.0]);
+    }
 }
 
 /// The leg copied to six places in a row, or around the origin from x 10.
@@ -342,12 +363,13 @@ fn assert_same_places(before: &BuiltAssembly, after: &BuiltAssembly) {
 /// closes the loop.
 #[test]
 fn a_bar_hinged_to_two_copies_stays_when_they_are_taken_out() {
-    for legs_first in [false, true] {
+    for (legs_first, solver) in [(false, 0), (true, 0), (false, 1), (true, 1)] {
         let (assembly, sources) = bar_on_two_legs(legs_first);
+        let assembly = &both_solvers(&assembly)[solver];
         let before = assembly.build(None, &sources);
         assert_eq!(before.joint_errors, []);
         let session = AssemblySession::default();
-        let tool = ItemTool::new(&assembly, &session);
+        let tool = ItemTool::new(assembly, &session);
         for edits in [
             tool.take_out(&[copy(3)], &before),
             tool.take_out(&[copy(2)], &before),
@@ -384,16 +406,18 @@ fn a_copied_hinge_keeps_its_bar_where_a_loop_turned_it() {
     row.parts.push(CAP);
     assembly.apply(AssemblyTransaction::AddPattern(row));
     let sources = Fixed::of(&[(cube, source_cube()), (bars, bar)]);
-    let before = assembly.build(None, &sources);
-    assert_eq!(before.joint_errors, []);
-    let session = AssemblySession::default();
-    for edit in ItemTool::new(&assembly, &session).break_up(ROW, &before) {
-        assembly.apply(edit);
+    for mut assembly in both_solvers(&assembly) {
+        let before = assembly.build(None, &sources);
+        assert_eq!(before.joint_errors, []);
+        let session = AssemblySession::default();
+        for edit in ItemTool::new(&assembly, &session).break_up(ROW, &before) {
+            assembly.apply(edit);
+        }
+        assert_eq!(assembly.joints().len(), 4);
+        let after = assembly.build(None, &sources);
+        assert_eq!(after.joint_errors, []);
+        assert_same_places(&before, &after);
     }
-    assert_eq!(assembly.joints().len(), 4);
-    let after = assembly.build(None, &sources);
-    assert_eq!(after.joint_errors, []);
-    assert_same_places(&before, &after);
 }
 
 /// An expression or a limit keeps its number, so without the loop the bar swings back.
@@ -514,31 +538,36 @@ fn bracket_on_two_bolts(on: Option<Uuid>, hinged: bool) -> (Assembly, Fixed) {
 
 #[test]
 fn a_bracket_on_a_bolt_and_its_copy_leaves_the_lid_its_hinge() {
-    let (assembly, sources) = bracket_on_two_bolts(Some(LID), true);
-    let built = assembly.build(None, &sources);
-    assert_eq!(built.joint_errors, []);
-    for part in [LID, LEG, BRACKET] {
-        let freedom = built.freedom(part);
-        assert!(
-            matches!(freedom, Freedom::Joint { turns: true, .. }),
-            "{freedom:?}"
+    for solver in 0..2 {
+        let (assembly, sources) = bracket_on_two_bolts(Some(LID), true);
+        let assembly = &both_solvers(&assembly)[solver];
+        let built = assembly.build(None, &sources);
+        assert_eq!(built.joint_errors, []);
+        for part in [LID, LEG, BRACKET] {
+            let freedom = built.freedom(part);
+            assert!(
+                matches!(freedom, Freedom::Joint { turns: true, .. }),
+                "{freedom:?}"
+            );
+        }
+        assert_eq!(
+            built.freedom(copy(1)),
+            built.freedom(LEG),
+            "dragged like the bolt"
         );
+
+        let (assembly, sources) = bracket_on_two_bolts(Some(LID), false);
+        let assembly = &both_solvers(&assembly)[solver];
+        let built = assembly.build(None, &sources);
+        assert_eq!(built.freedom(LID), Freedom::Free { root: LID });
+
+        // Along an axis of the world the copy does not turn with the lid.
+        let (assembly, sources) = bracket_on_two_bolts(None, true);
+        let assembly = &both_solvers(&assembly)[solver];
+        let built = assembly.build(None, &sources);
+        assert_eq!(built.joint_errors, []);
+        assert_eq!(built.freedom(LID), Freedom::Held);
     }
-    assert_eq!(
-        built.freedom(copy(1)),
-        built.freedom(LEG),
-        "dragged like the bolt"
-    );
-
-    let (assembly, sources) = bracket_on_two_bolts(Some(LID), false);
-    let built = assembly.build(None, &sources);
-    assert_eq!(built.freedom(LID), Freedom::Free { root: LID });
-
-    // Along an axis of the world the copy does not turn with the lid.
-    let (assembly, sources) = bracket_on_two_bolts(None, true);
-    let built = assembly.build(None, &sources);
-    assert_eq!(built.joint_errors, []);
-    assert_eq!(built.freedom(LID), Freedom::Held);
 }
 
 /// The lid lies free, but its bracket turns on the bolt and on a copy that doesn't go with the lid.
@@ -549,10 +578,12 @@ fn a_loop_over_a_copy_that_stands_still_holds_a_free_part() {
         id: ON_COPY,
         change: JointChange::SetKind(JointKind::Revolute),
     });
-    let built = assembly.build(None, &sources);
-    assert_eq!(built.joint_errors, []);
-    assert_eq!(built.freedom(LID), Freedom::Held);
-    assert_eq!(built.freedom(BRACKET), Freedom::Held);
+    for assembly in both_solvers(&assembly) {
+        let built = assembly.build(None, &sources);
+        assert_eq!(built.joint_errors, []);
+        assert_eq!(built.freedom(LID), Freedom::Held);
+        assert_eq!(built.freedom(BRACKET), Freedom::Held);
+    }
 }
 
 /// An axis along the edge of `part` that runs along X.
@@ -578,14 +609,16 @@ fn a_loop_over_a_copy_between_two_free_parts_holds_both() {
         ..along(edge_of(LEG), ROW, LEG, 2, 2.0)
     }));
     assembly.apply(origins(ON_COPY, JointKind::Revolute, KNOB, copy(1)));
-    let built = assembly.build(None, &sources);
-    assert_eq!(built.joint_errors, []);
-    assert_at(&built, copy(1), [2.0, 0.0, 0.0]);
-    for part in [LEG, CAP, copy(1)] {
-        assert_eq!(built.freedom(part), Freedom::Held);
+    for assembly in both_solvers(&assembly) {
+        let built = assembly.build(None, &sources);
+        assert_eq!(built.joint_errors, []);
+        assert_at(&built, copy(1), [2.0, 0.0, 0.0]);
+        for part in [LEG, CAP, copy(1)] {
+            assert_eq!(built.freedom(part), Freedom::Held);
+        }
+        // Both joints turn about the same axis.
+        assert_eq!(built.freedom(KNOB), Freedom::Linkage { joint: on_cap });
     }
-    // Both joints turn about the same axis.
-    assert_eq!(built.freedom(KNOB), Freedom::Linkage { joint: on_cap });
 }
 
 /// A copy of a copy that goes with the lid moves with it too, though the bolt they copy stands still.
@@ -612,15 +645,17 @@ fn a_loop_over_a_copy_of_a_moving_copy_holds_still() {
         )));
         let second = copy_id(CAPS, &CopyKey::Index(1), copy(1));
         assembly.apply(origins(ON_COPY, JointKind::Revolute, BRACKET, second));
-        let built = assembly.build(None, &sources);
-        assert_eq!(built.joint_errors, []);
-        assert_at(&built, second, [0.0; 3]);
-        let expected = if on == LID {
-            Freedom::Held
-        } else {
-            Freedom::Linkage { joint: hinge }
-        };
-        assert_eq!(built.freedom(LID), expected);
+        for assembly in both_solvers(&assembly) {
+            let built = assembly.build(None, &sources);
+            assert_eq!(built.joint_errors, []);
+            assert_at(&built, second, [0.0; 3]);
+            let expected = if on == LID {
+                Freedom::Held
+            } else {
+                Freedom::Linkage { joint: hinge }
+            };
+            assert_eq!(built.freedom(LID), expected);
+        }
     }
 }
 
@@ -665,10 +700,155 @@ fn a_grounded_part_joined_to_a_copy_names_the_copy() {
         change: InstanceChange::SetGrounded(true),
     });
     assembly.apply(origins(ON_COPY, JointKind::Rigid, CAP, copy(3)));
-    let built = assembly.build(None, &sources);
-    let error = JointError::CopyHeld {
-        copy: copy(3),
-        other: CAP,
+    for assembly in both_solvers(&assembly) {
+        let built = assembly.build(None, &sources);
+        let error = JointError::CopyHeld {
+            copy: copy(3),
+            other: CAP,
+        };
+        assert_eq!(built.joint_errors, [(ON_COPY, error)]);
+    }
+}
+
+const COUPLER: Uuid = Uuid::from_u128(5);
+const ROCKER: Uuid = Uuid::from_u128(6);
+
+/// Three bars closing a four bar on two copies of a leg 3 mm apart, whose pattern goes along an
+/// edge of the base the leg is fixed to when `on_base`, else along X.
+fn four_bar_on_copies(on_base: bool) -> (Assembly, Fixed) {
+    let (cube, bars) = (data_id(), data_id());
+    let mut assembly = assembly_of(cube, &[(1, 0.0, false), (4, 0.0, false)]);
+    for (part, x) in [(CAP, 30.0), (COUPLER, 40.0), (ROCKER, 50.0)] {
+        let placed = common::instance(part.as_u128(), bars, x, false);
+        assembly.apply(AssemblyTransaction::AddInstance(placed));
+    }
+    let mut axis = PatternAxis::world(WorldAxis::X);
+    if on_base {
+        assembly.apply(origins(ON_COPY, JointKind::Rigid, LEG, BASE));
+        axis.on = Some(BASE);
+        axis.reference = AxisRef::Edge(Box::new(edge_at(&source_cube(), [0.5, 0.0, 0.0])));
+    }
+    assembly.apply(AssemblyTransaction::AddPattern(along(
+        axis, ROW, LEG, 3, 3.0,
+    )));
+    let bar = bar();
+    let hole = |part, x| {
+        SnapOn(
+            part,
+            SnapGeometry::CircleCenter(edge_at(&bar, [x, 0.0, 1.0])),
+        )
     };
-    assert_eq!(built.joint_errors, [(ON_COPY, error)]);
+    let leg = |index| SnapOn(copy(index), SnapGeometry::Origin { axis: WorldAxis::Z });
+    let hinges = [
+        (hole(CAP, 0.0), leg(1), 90.0),
+        (hole(COUPLER, 0.0), hole(CAP, 2.0), -90.0),
+        (hole(ROCKER, 0.0), leg(2), 90.0),
+        (hole(ROCKER, 2.0), hole(COUPLER, 2.0), 0.0),
+    ];
+    for (number, (first, second, angle_deg)) in (40..).zip(hinges) {
+        let snap = |SnapOn(part, at)| Some(Box::new(Snap::new(part, at, None)));
+        assembly.apply(AssemblyTransaction::AddJoint(Joint {
+            id: Uuid::from_u128(number),
+            name: format!("Hinge {}", number - 39),
+            kind: JointKind::Revolute,
+            first: snap(first),
+            second: snap(second),
+            axis: JointAxis::Z,
+            angle_deg,
+            flip: true,
+            ..Joint::default()
+        }));
+    }
+    let sources = Fixed::of(&[(cube, source_cube()), (bars, bar)]);
+    (assembly, sources)
+}
+
+struct SnapOn(Uuid, SnapGeometry);
+
+#[test]
+fn a_loop_of_bars_on_two_copies_moves_as_a_linkage() {
+    for (on_base, solver) in [(false, 0), (true, 0), (false, 1), (true, 1)] {
+        let (assembly, sources) = four_bar_on_copies(on_base);
+        let mut assembly = both_solvers(&assembly)[solver].clone();
+        let built = assembly.build(None, &sources);
+        assert_eq!(built.joint_errors, []);
+        // The hinges on copies come after those between bars.
+        for (part, joint) in [(CAP, 40), (COUPLER, 41), (ROCKER, 43)] {
+            let joint = Uuid::from_u128(joint);
+            assert_eq!(built.freedom(part), Freedom::Linkage { joint });
+        }
+        let root = if on_base { BASE } else { LEG };
+        assert_eq!(built.freedom(LEG), Freedom::Free { root });
+
+        let crank = built.placement(CAP).unwrap();
+        let grab = crank * nalgebra::Point3::new(2.0, 0.0, 1.0);
+        let mut drag = LinkageDrag::new(&built, CAP, grab.coords.into()).unwrap();
+        let hinge = crank * nalgebra::Point3::origin();
+        let turn = nalgebra::Rotation3::from_axis_angle(&Vector3::z_axis(), -0.3);
+        let to = hinge + turn * (grab - hinge);
+        drag.pull([to.x, to.y, 300.0], [0.0, 0.0, -1.0]);
+        for value in drag.changed() {
+            let joint = assembly.joint(value.joint).unwrap();
+            for change in joint.dragged(value.angle_deg, value.offset) {
+                let id = value.joint;
+                assembly.apply(AssemblyTransaction::EditJoint { id, change });
+            }
+        }
+        let after = assembly.build(None, &sources);
+        assert_eq!(after.joint_errors, []);
+        assert_at(&after, copy(1), [3.0, 0.0, 0.0]);
+        let turned = crank
+            .rotation
+            .angle_to(&after.placement(CAP).unwrap().rotation);
+        assert!(
+            (turned - 0.3).abs() < 1e-3,
+            "the crank turned by {turned} rad"
+        );
+    }
+}
+
+/// Joints whose turns and shifts across the axis a loop changed store them too.
+#[test]
+fn a_bar_on_ball_and_planar_joints_stays_when_the_copies_are_taken_out() {
+    for kinds in [
+        [JointKind::Ball, JointKind::Ball],
+        [JointKind::Planar, JointKind::Revolute],
+    ] {
+        let (mut assembly, sources) = bar_on_two_legs(false);
+        for (id, kind) in HINGES.into_iter().zip(kinds) {
+            let change = JointChange::SetKind(kind);
+            assembly.apply(AssemblyTransaction::EditJoint { id, change });
+        }
+        for mut assembly in both_solvers(&assembly) {
+            let before = assembly.build(None, &sources);
+            assert_eq!(before.joint_errors, []);
+            let session = AssemblySession::default();
+            for edit in ItemTool::new(&assembly, &session).break_up(ROW, &before) {
+                assembly.apply(edit);
+            }
+            let after = assembly.build(None, &sources);
+            assert_eq!(after.joint_errors, []);
+            assert_same_places(&before, &after);
+        }
+    }
+}
+
+#[test]
+fn deleting_a_joint_leaves_what_hangs_on_a_copy_to_its_joint() {
+    let (mut assembly, sources) = row();
+    assembly.apply(origins(ON_COPY, JointKind::Revolute, CAP, copy(3)));
+    let on_cap = Uuid::from_u128(31);
+    assembly.apply(origins(on_cap, JointKind::Rigid, KNOB, CAP));
+    let before = assembly.build(None, &sources);
+    let kept = assembly.kept_without_joint(on_cap, &before);
+    assert!(
+        kept.iter()
+            .all(|edit| matches!(edit, AssemblyTransaction::EditInstance { id: KNOB, .. })),
+        "{kept:?}"
+    );
+    assembly.apply(AssemblyTransaction::RemoveJoint(on_cap));
+    for edit in kept {
+        assembly.apply(edit);
+    }
+    assert_same_places(&before, &assembly.build(None, &sources));
 }

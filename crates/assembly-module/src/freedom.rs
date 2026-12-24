@@ -1,8 +1,8 @@
 //! How far a built instance or a copy of one can still move, for drags of it.
 
-use crate::build::BuiltAssembly;
-use crate::linkage::{Bodies, Loop};
-use nalgebra::Isometry3;
+use crate::build::{BallFrame, BuiltAssembly};
+use crate::linkage::{Bodies, Jointed, Loop};
+use nalgebra::{Isometry3, Vector3};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
@@ -23,6 +23,10 @@ pub enum Freedom {
         axis: Isometry3<f64>,
         turns: bool,
         slides: bool,
+        /// Where a Planar joint slides this instance as each of its two offsets across the axis grows.
+        across: Option<[Vector3<f64>; 2]>,
+        /// Where a Ball joint turns this instance.
+        ball: Option<BallFrame>,
     },
     /// Joints hold it in a loop that leaves motion, or loops pushed the one it hangs by off its
     /// stored values: a drag changes several of them, see
@@ -60,7 +64,7 @@ impl MovingBodies {
     fn pulled_by(&mut self, bodies: &Bodies<'_>, own: usize) -> Option<&[Uuid]> {
         let of = bodies.loops.iter().position(|l| l.places(own))?;
         // The same bodies move whichever is pulled, unless an expression holds the joint placing it.
-        let pulled = bodies.bound(own).then_some(own);
+        let pulled = bodies.joint_bound(own).then_some(own);
         let moving = self.0.entry((of, pulled));
         Some(moving.or_insert_with(|| bodies.moving(&bodies.loops[of], own)))
     }
@@ -130,11 +134,14 @@ impl<'a> Follow<'a> {
 }
 
 impl BuiltAssembly {
-    pub(crate) fn group_of(&self, mut instance: Uuid) -> Uuid {
-        while let Some(parent) = self.joined.get(&instance) {
-            instance = *parent;
+    pub(crate) fn jointed(&self) -> Jointed<'_> {
+        Jointed {
+            occurrences: &self.model.occurrences,
+            applied: &self.applied,
+            moves: &self.joint_moves,
+            joined: &self.joined,
+            copies: &self.copies,
         }
-        instance
     }
 
     /// The axis of the applied `joint` through its offset second snap, Z pointing the way a
@@ -147,16 +154,33 @@ impl BuiltAssembly {
             .map(|applied| applied.axis)
     }
 
-    pub(crate) fn grounded(&self, instance: Uuid) -> bool {
-        self.model
-            .occurrences
+    /// Where the applied `joint` slides the part it moved as each of its offsets along
+    /// [`JointAxis::across`](crate::joint::JointAxis::across) grows, `None` for a joint that failed.
+    #[must_use]
+    pub fn joint_across(&self, joint: Uuid) -> Option<[Vector3<f64>; 2]> {
+        self.applied
             .iter()
-            .any(|o| o.id == instance && o.grounded)
+            .find(|applied| applied.id == joint)
+            .map(|applied| applied.across)
+    }
+
+    /// Where the applied Ball `joint` turns the part it moved, `None` for another motion or a
+    /// joint that failed.
+    #[must_use]
+    pub fn joint_ball(&self, joint: Uuid) -> Option<BallFrame> {
+        self.applied
+            .iter()
+            .find(|applied| applied.id == joint)?
+            .ball
+    }
+
+    pub(crate) fn grounded(&self, instance: Uuid) -> bool {
+        self.jointed().grounded(instance)
     }
 
     fn freedoms(&self) -> &Freedoms {
         self.freedoms.get_or_init(|| {
-            let bodies = Bodies::of(self);
+            let bodies = Bodies::of(self.jointed());
             let mut moving = MovingBodies::default();
             let instances = self.find_freedoms(&bodies, &mut moving);
             let copies = self.find_copy_moves(&bodies, &instances, &mut moving);
@@ -215,11 +239,18 @@ impl BuiltAssembly {
                     axis,
                     turns,
                     slides,
+                    across,
+                    ball,
                 } => Freedom::Joint {
                     joint,
                     axis: by * axis,
                     turns,
                     slides,
+                    across: across.map(|ways| ways.map(|way| by * way)),
+                    ball: ball.map(|ball| BallFrame {
+                        frame: by * ball.frame,
+                        ..ball
+                    }),
                 },
                 other => other,
             };
@@ -245,12 +276,12 @@ impl BuiltAssembly {
     ) -> HashMap<Uuid, Freedom> {
         let occurrences = self.model.occurrences.iter();
         let fixed = occurrences.filter(|o| bodies.body(o.id).is_none());
-        let grounded: BTreeSet<Uuid> = fixed.map(|o| self.group_of(o.id)).collect();
+        let grounded: BTreeSet<Uuid> = fixed.map(|o| self.jointed().group_of(o.id)).collect();
         let mut freedom = |instance: Uuid| {
             let Some(body) = bodies.body(instance) else {
                 return Freedom::Held;
             };
-            let root = self.group_of(body);
+            let root = self.jointed().group_of(body);
             let fixed = if grounded.contains(&root) {
                 Freedom::Held
             } else {
@@ -268,6 +299,8 @@ impl BuiltAssembly {
                         axis: applied.axis,
                         turns: applied.kind().turns(),
                         slides: applied.kind().slides(),
+                        across: applied.kind().slides_across().then_some(applied.across),
+                        ball: applied.ball,
                     }
                 } else if bodies.storable(own, root) {
                     // The next build would return it to its values unless the drag stores where

@@ -254,7 +254,7 @@ fn limits(min: f64, max: f64) -> JointChange {
             min: Some(min),
             max: Some(max),
         },
-        offset: Limits::default(),
+        ..JointLimits::default()
     })
 }
 
@@ -390,12 +390,12 @@ fn a_loop_closed_beyond_a_limit_waits_for_the_drag_to_bring_it_back() {
 
     for by in [0.2, 5.0, 0.0, 49.0 - shown + 1.5] {
         pull(&mut drag, around(grab, by));
-        drag.snap(Some(50.0), None);
+        drag.snap([(Number::Angle, 50.0)]);
         assert_eq!(drag.changed(), []);
         assert_eq!(drag.own().angle_deg, shown);
         let beyond = drag.beyond().unwrap();
         assert_eq!(beyond.joint, id(CRANK_JOINT));
-        assert!(beyond.turns && beyond.above);
+        assert!(beyond.number == Number::Angle && beyond.above);
         assert_eq!(beyond.limit, 50.0);
     }
     pull(&mut drag, around(grab, 45.0 - shown));
@@ -521,7 +521,7 @@ fn a_dragged_bar_snaps_its_own_joint_and_the_others_follow() {
     }
     // Radians and back would store 119.99999999999999 for some of them.
     for degree in (60..=120).rev().step_by(5).chain([90]) {
-        drag.snap(Some(f64::from(degree)), None);
+        drag.snap([(Number::Angle, f64::from(degree))]);
         assert_eq!(drag.own().angle_deg, f64::from(degree));
     }
     let (_, built) = f.shown(&drag);
@@ -535,7 +535,7 @@ fn a_dragged_bar_snaps_its_own_joint_and_the_others_follow() {
     // The rocker's end keeps it from an angle it can't reach.
     let mut drag = LinkageDrag::new(&start, id(ROCKER), center(&start, PIN)).unwrap();
     let before = drag.own();
-    drag.snap(Some(before.angle_deg + 120.0), None);
+    drag.snap([(Number::Angle, before.angle_deg + 120.0)]);
     assert_eq!(drag.own(), before);
 }
 

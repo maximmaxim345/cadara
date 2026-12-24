@@ -15,6 +15,7 @@ use assembly_module::pattern::{
     PatternError,
 };
 use assembly_module::session::AssemblySession;
+use assembly_module::swing::Swing;
 use common::{assembly_of, at, data_id, edge_at, face_at, source_cube, source_cylinder, Fixed};
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::operation::extrude::ExtrudeExtent;
@@ -26,7 +27,7 @@ use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use module::DataSection;
-use nalgebra::{Isometry3, Point3};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -254,6 +255,8 @@ fn assert_pulled_copies_follow(assembly: &Assembly, sources: &Fixed) -> usize {
             axis,
             turns: true,
             slides: false,
+            across: None,
+            ball: None,
         } = *freedom
         else {
             panic!("{freedom:?}");
@@ -277,6 +280,48 @@ fn pulling_any_copy_turns_the_joint_of_the_first_leg() {
         ..joint
     }));
     assert_eq!(assert_pulled_copies_follow(&assembly, &sources), 5);
+}
+
+/// A Ball and a Planar joint move the copies about the center and along the plane where they lie.
+#[test]
+fn pulling_a_copy_of_a_leg_on_a_ball_or_a_plane_moves_as_the_leg_seen_from_it() {
+    for kind in [JointKind::Ball, JointKind::Planar] {
+        let (mut assembly, sources) = jointed_legs();
+        for change in [JointChange::SetKind(kind), JointChange::SetAngle(0.0)] {
+            assembly.apply(AssemblyTransaction::EditJoint { id: JOINT, change });
+        }
+        let before = assembly.build(None, &sources);
+        assert_eq!(before.joint_errors, []);
+        let joint = assembly.joint(JOINT).unwrap();
+        let swing = Swing {
+            tilt_deg: 20.0,
+            direction_deg: 30.0,
+        };
+        let change = match kind {
+            JointKind::Ball => joint.swung(swing),
+            _ => joint.slid_across(joint.across().map(|offset| offset + 3.0)),
+        };
+        assembly.apply(AssemblyTransaction::EditJoint {
+            id: JOINT,
+            change: change.unwrap(),
+        });
+        let after = assembly.build(None, &sources);
+        let freedoms = draggable(&before);
+        assert_eq!(freedoms.len(), 5);
+        for (id, freedom) in freedoms {
+            let step = match freedom {
+                Freedom::Joint {
+                    ball: Some(ball), ..
+                } => ball.frame * swing.rotation() * ball.frame.inverse(),
+                Freedom::Joint {
+                    across: Some([first, second]),
+                    ..
+                } => Translation3::from((first + second) * 3.0) * UnitQuaternion::identity(),
+                _ => panic!("{freedom:?}"),
+            };
+            assert_same_place(&placement(&after, id), &(step * placement(&before, id)));
+        }
+    }
 }
 
 #[test]
@@ -443,6 +488,9 @@ fn plate(step: u128, x: f64) -> Arc<BuiltModel> {
         points: None,
         references: Vec::new(),
         drill: None,
+        concentric: None,
+        size: None,
+        thread: None,
     };
     common::add(&mut plate, step, ModelingOperation::Hole(hole));
     let plate = plate.build();
