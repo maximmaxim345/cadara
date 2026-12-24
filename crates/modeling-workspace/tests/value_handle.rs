@@ -1,6 +1,7 @@
 use glam::Vec3;
 use modeling_module::number::Number;
-use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget, SecondSize, Uneven};
+use modeling_module::operation::draft::DraftFaces;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::shell::Shell;
@@ -59,6 +60,7 @@ fn unit_square() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -88,6 +90,7 @@ fn model(cube: bool) -> PersistentData {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
@@ -105,6 +108,7 @@ fn previewed(pd: &PersistentData, operation: ModelingOperation) -> RichMesh {
                 expressions: vec![],
                 suppressed: false,
                 merged: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -164,15 +168,15 @@ fn a_fillet_arrow_moves_with_the_rounded_face() {
         .into_iter()
         .find(|e| e.polyline.iter().all(|p| p.x > 0.99 && p.y > 0.99))
         .expect("the cube has a vertical edge at (1, 1)");
-    let operation = ModelingOperation::Fillet(Fillet {
-        radius: 0.25,
-        target: FilletTarget::Edges(vec![TopoRef {
-            name: corner.name,
+    let operation = ModelingOperation::Fillet(Fillet::new(
+        0.25,
+        FilletTarget::Edges(vec![TopoRef {
+            name: corner.name.clone(),
             selector: RefSelector::Single,
             fingerprint: corner.fingerprint,
             adjacency: vec![],
         }]),
-    });
+    ));
     let handle = handle_of(&pd, &operation);
     // A fillet of radius r rounds about the vertical axis at (1 - r, 1 - r).
     for radius in [0.25, 0.5] {
@@ -184,6 +188,39 @@ fn a_fillet_arrow_moves_with_the_rounded_face() {
         );
         assert!((at.z - 0.5).abs() < 1e-3, "{at}");
     }
+}
+
+#[test]
+fn a_second_distance_without_a_place_gets_no_handle_instead_of_that_of_the_first() {
+    let pd = model(true);
+    let corner = rich_mesh(&pd.build())
+        .edges
+        .into_iter()
+        .find(|e| e.polyline.iter().all(|p| p.x > 0.99 && p.y > 0.99))
+        .expect("the cube has a vertical edge at (1, 1)");
+    let edge = TopoRef {
+        name: corner.name.clone(),
+        selector: RefSelector::Single,
+        fingerprint: corner.fingerprint,
+        adjacency: vec![],
+    };
+    let operation = ModelingOperation::Chamfer(Chamfer {
+        uneven: Some(Box::new(Uneven {
+            size: SecondSize::Distance(0.5),
+            sides: vec![],
+            flip: false,
+        })),
+        ..Chamfer::new(0.25, ChamferTarget::Edges(vec![edge]))
+    });
+    let mut mesh = previewed(&pd, operation.clone());
+    let number_of = |mesh: &RichMesh| {
+        let step = Uuid::from_u128(DRAFT);
+        value_handle(step, &operation, mesh, Some(Number::SecondDistance)).map(|h| h.number)
+    };
+    assert_eq!(number_of(&mesh), Some(Number::SecondDistance));
+    let preview = mesh.preview.as_mut().expect("the draft previews");
+    preview.number_handles.clear();
+    assert_eq!(number_of(&mesh), None);
 }
 
 /// A cylinder of radius 15 and height 20 standing on the origin.
@@ -220,6 +257,7 @@ fn cylinder() -> PersistentData {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
@@ -233,15 +271,15 @@ fn a_chamfer_arrow_of_a_circular_edge_starts_on_the_edge() {
         .into_iter()
         .find(|e| e.polyline.iter().all(|p| (p.z - 20.0).abs() < 1e-3))
         .expect("the cylinder has a top rim");
-    let operation = ModelingOperation::Chamfer(Chamfer {
-        distance: 5.0,
-        target: ChamferTarget::Edges(vec![TopoRef {
-            name: rim.name,
+    let operation = ModelingOperation::Chamfer(Chamfer::new(
+        5.0,
+        ChamferTarget::Edges(vec![TopoRef {
+            name: rim.name.clone(),
             selector: RefSelector::Single,
             fingerprint: rim.fingerprint,
             adjacency: vec![],
         }]),
-    });
+    ));
     let handle = handle_of(&pd, &operation);
     let start = handle.at(0.0);
     assert!((start.truncate().length() - 15.0).abs() < 1e-3, "{start}");
@@ -262,7 +300,7 @@ fn a_shell_arrow_moves_an_inner_wall_with_the_thickness() {
     let operation = ModelingOperation::Shell(Shell {
         thickness: -0.1,
         faces: vec![TopoRef {
-            name: top.name,
+            name: top.name.clone(),
             selector: RefSelector::Single,
             fingerprint: top.fingerprint,
             adjacency: vec![],
@@ -499,4 +537,56 @@ fn a_count_dragged_far_below_two_in_one_move_stops_at_two() {
     };
     let (_, value) = drag_to(&camera, handle, -3.0, false);
     assert_eq!(value, Some(2.0));
+}
+
+/// The +X side of the unit cube, tilted by `degrees` about XY.
+fn tilted_side(pd: &PersistentData, degrees: f64, flipped: bool) -> ModelingOperation {
+    let side = rich_mesh(&pd.build())
+        .faces
+        .into_iter()
+        .find(|f| (f.fingerprint.centroid[0] - 1.0).abs() < 1e-6)
+        .expect("the cube has a side")
+        .clone();
+    ModelingOperation::Draft(DraftFaces {
+        faces: vec![TopoRef {
+            name: side.name.clone(),
+            selector: RefSelector::Single,
+            fingerprint: side.fingerprint,
+            adjacency: vec![],
+        }],
+        neutral: Some(SketchPlane::World(Plane::XY)),
+        flipped,
+        angle: degrees.to_radians(),
+    })
+}
+
+#[test]
+fn a_draft_knob_turns_with_the_side_about_the_neutral_plane() {
+    let pd = model(true);
+    for flipped in [false, true] {
+        let handle = handle_of(&pd, &tilted_side(&pd, 10.0, flipped));
+        assert!(handle.at(0.0).distance(Vec3::new(1.0, 0.5, 1.0)) < 1e-3);
+        let sine = 10f32.to_radians().sin() * if flipped { -1.0 } else { 1.0 };
+        let knob = Vec3::new(1.0 - sine, 0.5, 10f32.to_radians().cos());
+        assert!(handle.at(10.0).distance(knob) < 1e-3, "{}", handle.at(10.0));
+    }
+}
+
+#[test]
+fn a_draft_knob_steps_by_whole_degrees() {
+    let camera = iso();
+    let handle = ValueHandle {
+        target: HandleTarget::Step(Uuid::nil()),
+        number: Number::DraftAngle,
+        value: 3.0,
+        shape: HandleShape::Arc {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::X * 20.0,
+            both_ways: false,
+            range: [-89.0, 89.0],
+        },
+    };
+    let (_, value) = drag_to(&camera, handle, 8.2, false);
+    assert_eq!(value, Some(8.0));
 }

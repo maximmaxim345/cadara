@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "crates/project",
+  "crates/project-info",
   "crates/opencascade-sys",
   "crates/occara",
   "crates/viewport",
@@ -16,6 +17,9 @@ members = [
   "crates/modeling-workspace",
   "crates/modeling-module",
   "crates/assembly-module",
+  "crates/materials",
+  "crates/render-setup",
+  "crates/drawing-module",
   "crates/model-cache",
   "crates/model-io",
   "crates/model-mesh",
@@ -26,15 +30,19 @@ members = [
   "crates/wasm-libc",
   "crates/replay-check",
   "crates/shots",
+  "crates/sync",
+  "crates/view-lines",
   "crates/signaling",
   "crates/joining",
   "crates/connection",
-  "crates/sync",
 ]
 resolver = "2"
 
 [workspace.dependencies]
+accesskit = "0.25"
+accesskit_unix = "0.24"
 project = { path = "crates/project" }
+project-info = { path = "crates/project-info" }
 # To enable debugging of OpenCASCADE itself, use this instead:
 # opencascade-sys = { path = "crates/opencascade-sys", features = ["debug"] }
 opencascade-sys = { path = "crates/opencascade-sys" }
@@ -50,6 +58,9 @@ assembly-workspace = { path = "crates/assembly-workspace" }
 modeling-workspace = { path = "crates/modeling-workspace" }
 modeling-module = { path = "crates/modeling-module" }
 assembly-module = { path = "crates/assembly-module" }
+materials = { path = "crates/materials" }
+render-setup = { path = "crates/render-setup" }
+drawing-module = { path = "crates/drawing-module" }
 model-cache = { path = "crates/model-cache" }
 model-io = { path = "crates/model-io" }
 model-mesh = { path = "crates/model-mesh" }
@@ -71,7 +82,7 @@ dyn-clone = "1.0"
 uuid = { version = "1.16", features = ["v4", "v5", "serde", "js"] }
 serde = { version = "1.0", features = ["derive", "alloc", "rc"] }
 bytemuck = "1.22"
-glam = { version = "0.33", features = ["bytemuck", "serde"] }
+glam = { version = "0.34", features = ["bytemuck", "serde"] }
 walkdir = "3.0"
 paste = "1.0"
 
@@ -101,6 +112,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 nalgebra = { version = "0.35", features = ["serde-serialize"] }
 web-time = "1.1"
 flate2 = "1.1"
+adler2 = "2.0"
 blake3 = "1.8"
 spake2 = "0.4"
 chacha20poly1305 = "0.10"
@@ -116,6 +128,7 @@ mdns-sd = { version = "0.23.1", default-features = false, features = ["async"] }
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.18"
 libc = "0.2"
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
 # Pinned: replay of old sketch changes computes with it (`docs/specs/saved-format.md` section 11).
 libm = "=0.2.16"
 trash = "5.2"
@@ -152,4 +165,8 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.matrixmultiply]
+opt-level = 3
+
+# A slice of the lines of a view should be as short in a dev build.
+[profile.dev.package.view-lines]
 opt-level = 3
