@@ -998,6 +998,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "joining",
+ "js-sys",
  "log",
  "rcgen",
  "rtc",
@@ -1014,6 +1015,10 @@ dependencies = [
  "tokio-tungstenite",
  "url",
  "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "web-sys",
  "webrtc",
 ]
 

@@ -378,6 +378,9 @@ impl Hosting {
                     relay: self.relay.clone(),
                 };
                 let connection = Connection::answer(&self.network, ice, offer);
+                // Natively the other side has to wait anyway.
+                #[cfg(target_arch = "wasm32")]
+                connection.set_stranger(true);
                 let name = None;
                 self.connections.insert(caller, Guest { connection, name });
                 return;
@@ -414,6 +417,8 @@ impl Hosting {
                 if !self.connections.contains_key(&caller) {
                     return;
                 }
+                #[cfg(target_arch = "wasm32")]
+                self.connections[&caller].connection.set_stranger(false);
                 self.guests.insert(participant, caller);
                 HostEvent::Connected { participant, name }
             }

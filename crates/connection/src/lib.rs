@@ -5,37 +5,35 @@
 //! - [`Connection`] is one direct connection to another device over `WebRTC`, encrypted from one to
 //!   the other. It is the [`sync::Transport`] of a peer, and has a channel of its own for `joining`.
 //! - [`Socket`] is a connection to a signaling service.
-//! - [`Network`] is what both run on: a thread of its own.
+//! - [`Network`] is what both run on: a thread of its own, on the web the page itself.
 //!
-//! The web build has none of this yet.
+//! The web app has the same types and functions over the `WebSocket` and `WebRTC` of its browser.
 #![warn(clippy::nursery)]
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
-mod settings;
-pub use settings::{BadAddress, Ice, Relay, ServiceAddress};
-
-#[cfg(not(target_arch = "wasm32"))]
 mod hosting;
-#[cfg(not(target_arch = "wasm32"))]
 mod limits;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
-#[cfg(not(target_arch = "wasm32"))]
+mod settings;
 mod visiting;
-#[cfg(not(target_arch = "wasm32"))]
-pub use {
-    hosting::{HostEvent, Hosting, ServiceState, Store, Stored},
-    native::{Connection, Network, Socket},
-    visiting::{GuestEvent, NotJoined, Visiting},
-};
+#[cfg(target_arch = "wasm32")]
+mod web;
 
-/// Called when there is something to pump, from another thread.
+pub use hosting::{HostEvent, Hosting, ServiceState, Store, Stored};
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::{Connection, Network, Socket};
+pub use settings::{BadAddress, Ice, Relay, ServiceAddress};
+pub use visiting::{GuestEvent, NotJoined, Visiting};
+#[cfg(target_arch = "wasm32")]
+pub use web::{Connection, Network, Socket};
+
+/// Called when there is something to pump, natively from another thread.
 pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
 
 /// Messages one pump takes of a service, so that one that never stops can't hold the app.
-#[cfg(not(target_arch = "wasm32"))]
 const AT_ONCE: usize = 16;
 
 /// What happened on a [`Connection`].
