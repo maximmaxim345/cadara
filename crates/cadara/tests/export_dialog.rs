@@ -319,6 +319,10 @@ fn a_press_beside_the_formats_or_esc_closes_only_them() {
     click(&mut part, "STEP");
     part.ui_key("Escape");
     assert!(part.ui_text(formats).is_none() && part.has_dialog());
+
+    click(&mut part, "STEP");
+    click(&mut part, "Format");
+    assert!(part.ui_text(formats).is_none(), "its label closes it too");
     part.ui_key("Escape");
     assert!(!part.has_dialog());
 }
@@ -331,7 +335,8 @@ fn an_open_step_and_measure_get_none_of_the_clicks_and_show_again() {
     let before = edges(&part);
     part.msg("export");
     part.click_world([10.0, 5.0, 10.0]);
-    assert!(part.ui_text("Writes Part 2.step.").is_some());
+    let line = "Writes Part 2.step. Accept Fillet 1 first to export it too.";
+    assert!(part.ui_text(line).is_some());
     assert_eq!(edges(&part), before);
     part.ui_key("Escape");
     assert!(part.ui_text("Edges").is_some() && part.has_dialog());
@@ -346,6 +351,44 @@ fn an_open_step_and_measure_get_none_of_the_clicks_and_show_again() {
     part.ui_key("Escape");
     assert_eq!(edges(&part), 1);
     assert!(part.ui_text("Measure").is_some());
+}
+
+#[test]
+fn the_line_says_to_accept_the_open_step_first() {
+    let mut part = boxes(1);
+    part.msg("edit:1");
+    part.msg("export");
+    assert!(part.ui_text("Writes Untitled 1.step.").is_some());
+    part.ui_key("Escape");
+    part.msg("value:25");
+    part.msg("export");
+    let line = "Writes Untitled 1.step. Accept Extrude 1 first to export its changes.";
+    assert!(part.ui_text(line).is_some());
+    part.ui_key("Escape");
+    part.msg("accept");
+    part.msg("export");
+    assert!(part.ui_text("Writes Untitled 1.step.").is_some());
+    part.ui_key("Escape");
+
+    part.msg("add:shell");
+    part.msg("export");
+    let line = "Writes Untitled 1.step. Accept Shell 1 first to export it too.";
+    assert!(part.ui_text(line).is_some());
+
+    // The view hides the second box while the first one is edited, no file does.
+    let mut part = boxes(2);
+    part.msg("edit:1");
+    part.msg("export");
+    let line = "Writes Untitled 1.step with 2 separate parts. Accept Extrude 1 first to see the whole model and export its changes.";
+    assert!(part.ui_text(line).is_some());
+}
+
+#[test]
+fn a_double_click_adds_or_drops_a_part_once() {
+    let mut part = boxes(2);
+    part.msg("export");
+    part.double_click_world([10.0, 5.0, 10.0]);
+    assert!(part.ui_text("Writes Part 2.step.").is_some());
 }
 
 #[test]
@@ -599,12 +642,6 @@ fn a_phone_shows_every_input_at_once_over_the_view() {
 fn the_model_moves_over_the_export_sheet_whatever_the_sheet_behind_it_was() {
     let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
     let window = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(390.0, 844.0));
-    let rest = |shell: &mut cadara_lib::harness::ShellHarness| {
-        for _ in 0..3 {
-            shell.comes_to_rest();
-            shell.settle();
-        }
-    };
     // The sketch shows as a chip, the step as a sheet folded to its title.
     for (doc, step) in [(0, Some("edit:0")), (0, Some("edit:1")), (1, None)] {
         let mut shell = cadara_lib::harness::ShellHarness::with_projects(&projects);
@@ -631,6 +668,108 @@ fn the_model_moves_over_the_export_sheet_whatever_the_sheet_behind_it_was() {
             assert!(at.y < title.y, "{doc} {step:?}: {at:?} {title:?}");
         }
     }
+}
+
+/// The shell showing document `doc` of a saved project at `size`: the Part of a plate, or the
+/// Assembly placing it twice.
+fn opened(doc: usize, size: iced::Size) -> cadara_lib::harness::ShellHarness {
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = cadara_lib::harness::ShellHarness::with_projects(&projects);
+    shell.resize(size.width, size.height);
+    shell.msg("openproject:0");
+    shell.msg(&format!("opendoc:{doc}"));
+    rest(&mut shell);
+    shell
+}
+
+fn rest(shell: &mut cadara_lib::harness::ShellHarness) {
+    for _ in 0..3 {
+        shell.comes_to_rest();
+        shell.settle();
+    }
+}
+
+#[test]
+fn clicks_on_the_page_pick_parts_and_leave_the_rest_of_it_alone() {
+    let size = iced::Size::new(1440.0, 900.0);
+    let window = iced::Rectangle::with_size(size);
+    // On the plate's top, clear of its holes.
+    let plate = |shell: &cadara_lib::harness::ShellHarness| {
+        let camera = shell.camera().expect("the view has a camera");
+        camera
+            .world_to_screen([-35.0, -20.0, 8.0], window)
+            .expect("the plate lies in front of the camera")
+    };
+    let mut part = opened(0, size);
+    part.click_text("Extrude 1");
+    // A press on Export itself takes the keys from the tree.
+    part.workspace_msg("export");
+    rest(&mut part);
+    part.click_at(plate(&part));
+    part.click_text("Sketch 1");
+    part.click_text("Fillet");
+    assert!(part.shows_text("Format") && !part.shows_text("Edges"));
+    part.click_text("Cancel");
+    // Enter opens the selected row.
+    part.key("Enter");
+    let open = part.dump();
+    assert!(
+        open.iter()
+            .any(|line| line.contains("draft: Some((\"Extrude 1\"")),
+        "{open:#?}"
+    );
+
+    let mut assembly = opened(1, size);
+    assembly.click_text("Export");
+    rest(&mut assembly);
+    assert!(assembly.shows_text("All 2 parts"));
+    assembly.click_view(plate(&assembly));
+    assert!(assembly.shows_text("Pick parts") || !assembly.shows_text("All 2 parts"));
+    assert!(
+        assembly.shows_text("Export 1 file"),
+        "{:#?}",
+        assembly.texts()
+    );
+}
+
+#[test]
+fn the_eye_of_a_row_leaves_its_part_out_and_a_double_click_picks_it_once() {
+    let mut shell = opened(1, iced::Size::new(1440.0, 900.0));
+    shell.click_text("Export");
+    rest(&mut shell);
+    let row = shell
+        .text_bounds("Untitled 1 (2)")
+        .expect("the panel lists it")
+        .center();
+    shell.click_at(iced::Point::new(282.0, row.y));
+    assert!(
+        shell.shows_text("Add 1 hidden part"),
+        "{:#?}",
+        shell.texts()
+    );
+    assert!(!shell.shows_text("All 2 parts"));
+    shell.double_click_text("Untitled 1 (2)");
+    assert!(shell.shows_text("All 2 parts"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn a_phone_opens_the_parts_panel_over_the_dialog() {
+    let mut shell = opened(1, iced::Size::new(390.0, 844.0));
+    shell.density(true);
+    shell.workspace_msg("export");
+    rest(&mut shell);
+    let title = shell
+        .text_bounds("Export")
+        .expect("the sheet has its title");
+    // The button of the panels rests on the sheet's edge.
+    shell.click_at(iced::Point::new(34.0, title.y - 56.0));
+    assert!(shell.panels_shown());
+    shell.click_text("Untitled 1 (2)");
+    assert!(shell.panels_shown(), "the row keeps the panels open");
+    assert!(!shell.shows_text("All 2 parts"), "{:#?}", shell.texts());
+    shell.click_text("+ Insert");
+    shell.key("Escape");
+    assert!(!shell.panels_shown() && shell.shows_text("Export 1 file"));
 }
 
 /// A saved assembly placing a part twice, opened while its builds are held back.
