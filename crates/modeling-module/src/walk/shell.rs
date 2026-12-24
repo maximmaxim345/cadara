@@ -1,8 +1,11 @@
+use super::split_face::SplitWords;
 use super::{body_is_empty, WalkState};
-use crate::operation::shell::Shell;
+use crate::operation::shell::{Shell, ShellChange};
+use crate::operation::ModelingChange;
+use crate::persistent_data::ModelingTransaction;
 use crate::step_error::ShellError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
-use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder, SurfaceType};
+use occara::shape::{Compound, Face, Shape, ShapeHistory, ShapeState, ShellBuilder, SurfaceType};
 use uuid::Uuid;
 
 /// How near an inner wall may come to a face it stands behind, as a share of the thickness.
@@ -12,6 +15,7 @@ const LEAST_WALL: f64 = 0.99;
 const SWALLOWED: f64 = 3.0;
 
 impl WalkState<'_> {
+    #[allow(clippy::too_many_lines)]
     pub(super) fn apply_shell(&mut self, step: Uuid, shell: &Shell) {
         if shell.faces.is_empty() {
             return;
@@ -20,29 +24,23 @@ impl WalkState<'_> {
             self.fail(step, ShellError::NoBody);
             return;
         }
-        let (chosen, unresolved) = self.names.resolve_each(&shell.faces, Shape::as_face);
-        if unresolved {
+        let picked = self.picked_faces(&shell.faces);
+        if picked.unresolved {
             self.fail(step, ShellError::MissingFace);
         }
+        let split = self.split_warnings(step, &shell.faces, &picked, &split_words(), |faces| {
+            ModelingTransaction::Edit {
+                step_id: step,
+                change: ModelingChange::Shell(ShellChange::SetFaces(faces)),
+            }
+        });
+        let chosen = picked.faces;
         if chosen.is_empty() {
             return;
         }
         // The kernel hollows no compound of several solids, so each solid holding opened faces is hollowed on its own.
         let solids = self.body.solids();
-        let mut groups: Vec<(Shape, Vec<&Face>)> = Vec::new();
-        for face in &chosen {
-            let sub = Shape::from_face(face);
-            let Some(solid) = solids
-                .iter()
-                .find(|solid| solid.faces().any(|f| Shape::from_face(&f).is_same(&sub)))
-            else {
-                continue;
-            };
-            match groups.iter_mut().find(|(s, _)| s.is_same(solid)) {
-                Some((_, faces)) => faces.push(face),
-                None => groups.push((solid.clone(), vec![face])),
-            }
-        }
+        let mut groups = by_solid(&solids, &chosen);
         if let [(solid, _)] = groups.as_mut_slice() {
             if solids.len() == 1 {
                 *solid = self.body.clone();
@@ -50,10 +48,13 @@ impl WalkState<'_> {
         }
         // A handle drag rebuilds every frame, so the sharp joins wait for its release.
         let retry = !self.handle_drag;
+        // The kernel writes tolerances and curves into the body also when it fails.
+        let untouched = self.body.state();
         let mut hollowed = Vec::new();
         for (solid, faces) in &groups {
             let Some((builder, result)) = hollow(solid, faces, shell.thickness, retry) else {
-                self.fail(step, shell_error(solid, faces, shell.thickness, retry));
+                let error = shell_error(solid, faces, shell.thickness, retry, &untouched);
+                self.fail(step, error);
                 return;
             };
             hollowed.push((solid, builder, result));
@@ -105,7 +106,37 @@ impl WalkState<'_> {
             }
             self.body = result;
         }
+        self.warnings.extend(split);
         self.preview_offset(step, &offsets, shell.thickness.abs());
+    }
+}
+
+/// The `faces` by the one of `solids` that holds them.
+fn by_solid<'f>(solids: &[Shape], faces: &'f [Face]) -> Vec<(Shape, Vec<&'f Face>)> {
+    let mut groups: Vec<(Shape, Vec<&Face>)> = Vec::new();
+    for face in faces {
+        let sub = Shape::from_face(face);
+        let Some(solid) = solids
+            .iter()
+            .find(|solid| solid.faces().any(|f| Shape::from_face(&f).is_same(&sub)))
+        else {
+            continue;
+        };
+        match groups.iter_mut().find(|(s, _)| s.is_same(solid)) {
+            Some((_, faces)) => faces.push(face),
+            None => groups.push((solid.clone(), vec![face])),
+        }
+    }
+    groups
+}
+
+/// How a Shell's warnings speak of the pieces of a split face.
+fn split_words() -> SplitWords {
+    SplitWords {
+        taken: "open",
+        spared: ["stays closed", "stay closed"],
+        act: "open",
+        pick_again: ShellError::MissingFace.into(),
     }
 }
 
@@ -248,11 +279,23 @@ fn walls_at_thickness(builder: &ShellBuilder, solid: &Shape, thickness: f64) -> 
         })
 }
 
-/// Why `solid` does not hollow with `faces` opened, trying the other joins when `retry`.
-fn shell_error(solid: &Shape, faces: &[&Face], thickness: f64, retry: bool) -> ShellError {
+/// Why `solid` does not hollow with `faces` opened, trying the other joins when `retry`, with its body left `untouched`.
+fn shell_error(
+    solid: &Shape,
+    faces: &[&Face],
+    thickness: f64,
+    retry: bool,
+    untouched: &ShapeState,
+) -> ShellError {
+    let builds = |attempt: &dyn Fn() -> bool| {
+        untouched.restore();
+        let builds = attempt();
+        untouched.restore();
+        builds
+    };
     // Thin walls that do build mean the thickness is the input to change.
     let thin = thickness / 10.0;
-    if hollow(solid, faces, thin, false).is_some() {
+    if builds(&|| hollow(solid, faces, thin, false).is_some()) {
         ShellError::TooThick
     } else if faces.iter().any(|face| {
         Shape::from_face(face)
@@ -264,7 +307,7 @@ fn shell_error(solid: &Shape, faces: &[&Face], thickness: f64, retry: bool) -> S
     } else if faces.iter().any(|face| face.has_holes()) {
         // The kernel builds no wall around a blind hole or boss in an opened face.
         ShellError::FaceWithHoles
-    } else if retry && rejoined(solid, faces, thin, true).is_some() {
+    } else if retry && builds(&|| rejoined(solid, faces, thin, true).is_some()) {
         ShellError::TooThick
     } else {
         ShellError::Kernel
