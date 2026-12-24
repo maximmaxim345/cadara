@@ -2165,7 +2165,7 @@ impl ShellHarness {
 
     /// The project folder of the project `name` in Personal.
     #[must_use]
-    pub fn project_folder(&self, name: &str) -> PathBuf {
+    pub fn personal_project_folder(&self, name: &str) -> PathBuf {
         storage::layout::collection_dir(&self.root, storage::layout::PERSONAL).join(name)
     }
 
@@ -2463,11 +2463,6 @@ impl ShellHarness {
     #[must_use]
     pub fn projects_dir(&self) -> &std::path::Path {
         &self.root
-    }
-
-    /// Renders every thumbnail the shell asked for, as its worker does in a window.
-    pub fn render_thumbnails(&mut self) {
-        self.app.render_waiting_thumbnails();
     }
 
     /// The documents of the shown project by name, each with whether its thumbnail is what it

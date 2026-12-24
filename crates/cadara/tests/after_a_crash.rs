@@ -219,7 +219,6 @@ fn placed_in_an_assembly(project: &mut Project, part: DataId) -> DataId {
         grounded: true,
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
-        kept: None,
     };
     data.apply_persistent(AssemblyTransaction::AddInstance(instance), &mut changes);
     project.apply_changes(changes, &reg).unwrap();

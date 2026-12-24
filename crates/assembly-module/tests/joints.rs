@@ -2180,6 +2180,8 @@ fn a_joint_on_a_new_body_holds_once_a_later_step_rounds_it_except_in_a_saved_par
         let rounded = Fillet {
             radius: 0.1,
             target: FilletTarget::Edges(vec![edge_at(&source, [1.0, 0.5, 2.0])]),
+            end: None,
+            more_sets: Vec::new(),
         };
         add(&mut part, 6, ModelingOperation::Fillet(rounded));
         f.sources = Fixed::of(&[(f.data, Arc::new(part.build()))]);

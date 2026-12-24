@@ -9,6 +9,7 @@ use occara::shape::{Compound, Face, Shape, ShapeHistory, ShapeState, ShellBuilde
 use uuid::Uuid;
 
 impl WalkState<'_> {
+    #[allow(clippy::too_many_lines)]
     pub(super) fn apply_shell(&mut self, step: Uuid, shell: &Shell) {
         if shell.faces.is_empty() {
             return;

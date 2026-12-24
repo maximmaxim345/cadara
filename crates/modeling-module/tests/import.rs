@@ -210,7 +210,7 @@ fn turned_box_step() -> Vec<u8> {
         .unwrap();
     occara::step::write(&Product {
         name: "Box".into(),
-        content: Content::Part(turned.copy_op().shape().unwrap()),
+        content: Content::Part(turned.copy_op().shape().unwrap(), None),
     })
     .unwrap()
 }

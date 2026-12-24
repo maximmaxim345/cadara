@@ -64,6 +64,8 @@ fn part() -> (project::ModuleRegistry, Project, DocumentId, DataId) {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     });
     for (id, operation, part_number) in [(1, sketch, None), (2, extrude, Some(1))] {
         let view = project.create_view(&reg).unwrap();

@@ -95,6 +95,8 @@ fn fillet(edge: TopoRef, radius: f64) -> ModelingOperation {
     ModelingOperation::Fillet(Fillet {
         radius,
         target: FilletTarget::Edges(vec![edge]),
+        end: None,
+        more_sets: Vec::new(),
     })
 }
 

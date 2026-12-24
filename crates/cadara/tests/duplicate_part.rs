@@ -53,7 +53,7 @@ fn picture(folder: &Path) -> PathBuf {
 fn saved(shell: &mut ShellHarness, name: &str) -> (project::Project, ProjectView) {
     shell.msg("save");
     let reg = modules::registry();
-    let folder = shell.project_folder(name);
+    let folder = shell.personal_project_folder(name);
     let log = std::fs::read(storage::layout::log_path(&folder)).unwrap();
     let mut project = storage::files::deserialize_project(&log, &reg).unwrap();
     let new = InstallUser::new_random();
@@ -373,7 +373,7 @@ fn a_copy_made_while_writes_fail_is_written_once_they_succeed() {
     shell.add_project_folder(&folder.join("project"), "Workshop");
     shell.msg("opendoc:0");
 
-    let readonly = ReadOnly::new(shell.project_folder("Workshop"));
+    let readonly = ReadOnly::new(shell.personal_project_folder("Workshop"));
     shell.msg("duplicate");
     shell.workspace_msg("addparam:width=12 mm");
     shell.autosave();

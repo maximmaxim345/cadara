@@ -611,14 +611,6 @@ impl App {
         }
     }
 
-    /// Renders what waits for a render worker, for the harness, which starts none.
-    #[cfg(debug_driver)]
-    pub(crate) fn render_waiting_thumbnails(&mut self) {
-        while let Some(job) = self.thumbnails.waiting.pop() {
-            self.update_thumbnails(job.run());
-        }
-    }
-
     /// Hands waiting jobs to the render worker once it runs, and takes finished renders.
     pub(crate) fn update_thumbnails(&mut self, event: Event) {
         let (data, rendered) = match event {

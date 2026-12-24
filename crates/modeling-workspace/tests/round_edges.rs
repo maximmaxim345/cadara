@@ -96,6 +96,8 @@ impl Part {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         };
         for (n, operation) in [
             ModelingOperation::Sketch(sketch),

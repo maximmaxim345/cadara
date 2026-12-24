@@ -781,6 +781,8 @@ fn a_fillet_on_a_rib_follows_its_thickness() {
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(vec![reference]),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     assert!(pd.build().errors.is_empty(), "{:?}", pd.build().errors);
