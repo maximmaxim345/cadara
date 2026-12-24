@@ -7,7 +7,7 @@
 use crate::home::ActiveTab;
 use crate::project_io::ErrorOn;
 use crate::step_dialog::{StepImport, StepImportMessage};
-use crate::undo::notice_panel;
+use crate::undo::{notice_panel, notice_text};
 use crate::{App, Message};
 use assembly_module::AssemblyModule;
 use iced::time::Instant;
@@ -424,7 +424,7 @@ impl App {
     /// A notice for each file being read, once its read ran [`SHOW_AFTER`], and for each one that
     /// waits for an answer elsewhere. A `shielded` notice keeps presses from what lies under it.
     pub(crate) fn read_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
-        let notice = |text, answers: Vec<_>| notice_panel(text, answers, shielded);
+        let notice = |text, answers: Vec<_>| notice_panel(notice_text(text), answers, shielded);
         let answer = |label: &'static str, message| {
             iced::Element::from(icara::pill_button(label, Some(message)))
         };

@@ -11,8 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
 use storage::fs::{self, OtherTab};
-use storage::layout::{attachment_path, backups_dir, log_path};
-use storage::recovery::KeptDraft;
+use storage::layout::{
+    attachment_path, backups_dir, card_cache_path, card_key_path, library_dir, log_path,
+    projects_root,
+};
+use storage::recovery::OpenDraft;
 use storage::unused::{Swept, FRESH};
 use uuid::Uuid;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
@@ -28,7 +31,10 @@ fn registry(newer: bool) -> ModuleRegistry {
     reg
 }
 
-fn no_drafts(_: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+fn no_drafts(
+    _: &project::ProjectView,
+    _: project::BranchId,
+) -> Result<Vec<OpenDraft>, serde_json::Error> {
     Ok(Vec::new())
 }
 
@@ -108,6 +114,7 @@ impl Writer {
                 name: name.into(),
                 operation: ModelingOperation::Sketch(Sketch::default()),
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
@@ -449,4 +456,35 @@ async fn a_tab_still_open_stores_the_files_of_a_project_another_tab_deleted() {
     assert!(fs::store().read_blob(&blob).await.is_ok());
     fs::store().remove_dir_all(&path).unwrap();
     stored().await;
+}
+
+#[wasm_bindgen_test]
+async fn a_card_storage_refuses_is_dropped_without_a_save_error() {
+    wasm_libc::init();
+    let mut tab = OtherTab::new();
+    fs::swap_tab(&mut tab);
+    fs::store().load().await;
+    let path = PathBuf::from(format!("/Personal/Card {}", Uuid::new_v4()));
+    fs::store().create_dir_all(&path).unwrap();
+    fs::store()
+        .create_dir_all(&library_dir(&projects_root()))
+        .unwrap();
+    stored().await;
+
+    fs::close_storage();
+    fs::store()
+        .write_atomic(&card_cache_path(&path), b"card")
+        .unwrap();
+    fs::store()
+        .write_atomic(&card_key_path(&projects_root()), &[7; 32])
+        .unwrap();
+    assert!(fs::store().poll_writes().is_none());
+    assert!(!fs::store().busy(), "nothing is retried");
+
+    fs::store().write_atomic(&log_path(&path), b"log").unwrap();
+    assert!(
+        matches!(fs::store().poll_writes(), Some(Err(_))),
+        "the log a closed storage refuses is reported"
+    );
+    fs::swap_tab(&mut tab);
 }

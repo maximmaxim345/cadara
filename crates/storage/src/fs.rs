@@ -15,7 +15,7 @@ mod memory;
 
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 #[doc(hidden)]
-pub use browser::{swap_tab, OtherTab};
+pub use browser::{close_storage, swap_tab, OtherTab};
 #[cfg(target_arch = "wasm32")]
 pub use browser::{sweep_unused, BrowserStore};
 #[cfg(not(target_arch = "wasm32"))]
@@ -230,6 +230,12 @@ impl Revision {
     #[must_use]
     pub fn hex(&self) -> String {
         blake3::Hash::from_bytes(self.0).to_hex().to_string()
+    }
+
+    /// The hash keyed with `key`, as lowercase hex: only a holder of `key` can name it.
+    #[must_use]
+    pub fn keyed_hex(&self, key: &[u8; 32]) -> String {
+        blake3::keyed_hash(key, &self.0).to_hex().to_string()
     }
 }
 
