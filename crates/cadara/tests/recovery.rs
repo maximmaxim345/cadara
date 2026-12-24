@@ -489,7 +489,6 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     use assembly_module::session::{DraftItem, DraftOrigin as ItemOrigin};
     use assembly_module::AssemblyModule;
     use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
-    use module::Module;
     let (dir, reg, mut project, kept) = four_drafts();
     let written = std::fs::read(recovery_path(&dir)).unwrap();
     let mut guards = recovery::PreviewGuards::default();
