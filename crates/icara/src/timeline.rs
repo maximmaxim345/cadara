@@ -5,8 +5,9 @@ use crate::theme::{ACCENT, DANGER, OUTLINE};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::time::Instant;
 use iced::widget::canvas::{Frame, Path, Stroke};
-use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::{window, Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// How the rail treats one row of the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,8 +122,9 @@ impl<'a, Message> Timeline<'a, Message> {
         self
     }
 
-    /// Sends `on_scroll(dy)` each frame a mouse drag of the cursor or a row
-    /// holds near the top or bottom of the visible part, `dy` in pixels down.
+    /// Sends `on_scroll(dy)` once a frame while a mouse drag of the cursor or
+    /// a row holds near the top or bottom of the visible part and more of the
+    /// timeline lies beyond it, `dy` in pixels down.
     #[must_use]
     pub fn on_edge_scroll(mut self, on_scroll: impl Fn(f32) -> Message + 'a) -> Self {
         self.on_edge_scroll = Some(Box::new(on_scroll));
@@ -157,6 +159,12 @@ impl<'a, Message> Timeline<'a, Message> {
         } else {
             return;
         };
+        let bounds = layout.bounds();
+        let beyond = if dy < 0.0 {
+            viewport.y - bounds.y
+        } else {
+            bounds.y + bounds.height - (viewport.y + viewport.height)
+        };
         if let Event::Window(iced::window::Event::RedrawRequested(_)) = event {
             let gap = self.gap_at(layout, position.y);
             if let Some((_, moving)) = &mut state.moving {
@@ -168,6 +176,14 @@ impl<'a, Message> Timeline<'a, Message> {
                     shell.publish(on_drag(gap));
                 }
             }
+        }
+        // Less than half a pixel is rounding of a list at its end.
+        if beyond < 0.5 {
+            return;
+        }
+        // iced repeats a frame up to three times while it brings messages.
+        if let Some(frame) = frame_of(event).filter(|frame| state.scrolled != Some(*frame)) {
+            state.scrolled = Some(frame);
             shell.publish(on_scroll(dy));
         }
         shell.request_redraw();
@@ -462,6 +478,16 @@ struct State {
     touch: Option<TouchDrag>,
     /// The scroll translation from layout to window coordinates, which only `overlay` receives.
     translation: Vector,
+    /// The frame that last scrolled a drag at the edge.
+    scrolled: Option<Instant>,
+}
+
+/// The time of the frame `event` draws, `None` for any other event.
+const fn frame_of(event: &Event) -> Option<Instant> {
+    match event {
+        Event::Window(window::Event::RedrawRequested(at)) => Some(*at),
+        _ => None,
+    }
 }
 
 /// A finger press on the cursor or a row, moving it once held.
