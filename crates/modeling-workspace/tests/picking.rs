@@ -58,6 +58,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {
@@ -66,6 +67,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        folder: None,
     }));
     pd.apply(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -75,12 +77,15 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH_STEP),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
+        folder: None,
     }));
     pd
 }
@@ -111,6 +116,7 @@ fn cylinder() -> BuiltModel {
         polygons: vec![],
         fillets: vec![],
         automatic: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     for (id, operation) in [
@@ -121,10 +127,12 @@ fn cylinder() -> BuiltModel {
                 sketch_id: Uuid::from_u128(SKETCH_STEP),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -134,6 +142,7 @@ fn cylinder() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -168,6 +177,7 @@ fn drilled_box() -> BuiltModel {
         polygons: vec![],
         fillets: vec![],
         automatic: vec![],
+        settles: false,
     };
     for (id, operation) in [
         (300, ModelingOperation::Sketch(hole)),
@@ -177,10 +187,12 @@ fn drilled_box() -> BuiltModel {
                 sketch_id: Uuid::from_u128(300),
                 extent: ExtrudeExtent::ThroughAll,
                 picked_mode: Some(ExtrudeMode::Subtract),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -190,6 +202,7 @@ fn drilled_box() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -329,6 +342,106 @@ fn ray_triangle_hits_and_misses() {
         dir: Vec3::new(1.0, 0.0, 0.0),
     };
     assert!(ray_triangle(&parallel, a, b, c).is_none());
+}
+
+/// Rectangles in space with the origin of a ray in front of each, and where in the rectangle
+/// to aim, from 0 to 1 along both sides.
+fn rectangles() -> impl Iterator<Item = ([Vec3; 4], Vec3, [f32; 2])> {
+    // Evenly spread numbers from 0 to 1, the same in every run.
+    let spread = |i: u16, seed: f32| (f32::from(i) * seed).fract();
+    (1..=20_000).map(move |i| {
+        let turn = glam::Quat::from_euler(
+            glam::EulerRot::XYZ,
+            spread(i, 0.618_034) * 6.0,
+            spread(i, 0.414_214) * 6.0,
+            spread(i, 0.732_051) * 6.0,
+        );
+        let width = turn * Vec3::X * 50.0f32.mul_add(spread(i, 0.236_068), 10.0);
+        let height = turn * Vec3::Y * 50.0f32.mul_add(spread(i, 0.645_751), 10.0);
+        let corner = Vec3::new(spread(i, 0.316_625), spread(i, 0.605_551), 0.3) * 100.0;
+        let eye = corner
+            + width * spread(i, 0.123_106)
+            + height * spread(i, 0.358_899)
+            + turn * Vec3::Z * 200.0f32.mul_add(spread(i, 0.795_832), 50.0);
+        let aim = [spread(i, 0.385_165), spread(i, 0.567_764)].map(|at| 0.98f32.mul_add(at, 0.01));
+        let corners = [
+            corner,
+            corner + width,
+            corner + width + height,
+            corner + height,
+        ];
+        (corners, eye, aim)
+    })
+}
+
+fn ray_to(eye: Vec3, point: Vec3) -> Ray {
+    Ray {
+        origin: eye,
+        dir: (point - eye).normalize(),
+    }
+}
+
+#[test]
+fn a_ray_on_the_seam_of_two_triangles_hits_one_of_them() {
+    let mut missed = 0;
+    for ([a, b, c, d], eye, [along, _]) in rectangles() {
+        let point = a.lerp(c, along);
+        let ray = ray_to(eye, point);
+        match ray_triangle(&ray, a, b, c).or_else(|| ray_triangle(&ray, a, c, d)) {
+            Some(t) => assert!((t - point.distance(eye)).abs() < 1e-2, "{t}"),
+            None => missed += 1,
+        }
+    }
+    assert_eq!(missed, 0, "rays through the diagonal of a rectangle");
+}
+
+#[test]
+fn a_ray_on_the_corner_of_four_triangles_hits_one_of_them() {
+    let missed = rectangles()
+        .filter(|(corners, eye, [x, y])| {
+            let [a, b, _, d] = *corners;
+            let middle = a + (b - a) * *x + (d - a) * *y;
+            let ray = ray_to(*eye, middle);
+            (0..4).all(|i| ray_triangle(&ray, middle, corners[i], corners[(i + 1) % 4]).is_none())
+        })
+        .count();
+    assert_eq!(missed, 0, "rays through the corner inside a rectangle");
+}
+
+#[test]
+fn a_ray_just_outside_a_rectangle_misses_it() {
+    for ([a, b, c, d], eye, [along, _]) in rectangles() {
+        let outward = (a - d).normalize() * 0.005;
+        let ray = ray_to(eye, a.lerp(b, along) + outward);
+        assert_eq!(ray_triangle(&ray, a, b, c), None);
+        assert_eq!(ray_triangle(&ray, a, c, d), None);
+    }
+}
+
+#[test]
+fn a_triangle_seen_edge_on_is_hit_nowhere_beside_it() {
+    let (low, high) = (Vec3::new(-15.0, -3.0, -7.0), Vec3::new(15.0, 3.0, 7.0));
+    let mut hits = 0;
+    for step in 0..20_000_u16 {
+        let along = f32::from(step) / 20_000.0;
+        let origin = Vec3::new(300.0, 1400.0, 90.0);
+        let ray = Ray {
+            origin,
+            dir: (low.lerp(high, along) - origin).normalize(),
+        };
+        // The ray runs a thousandth of a millimeter off the triangle's plane.
+        let b = low.lerp(origin, 0.02) + Vec3::X * 0.001;
+        if let Some(t) = ray_triangle(&ray, low, high, b) {
+            let at = ray.origin + ray.dir * t;
+            let (min, max) = (low.min(b), high.max(b));
+            assert!(
+                at.cmpge(min - 0.3).all() && at.cmple(max + 0.3).all(),
+                "{at} lies beside the triangle"
+            );
+            hits += 1;
+        }
+    }
+    assert!(hits > 9_000, "only {hits} rays hit");
 }
 
 #[test]
@@ -599,6 +712,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
         polygons: vec![],
         fillets: vec![],
         automatic: vec![],
+        settles: false,
     };
     for (id, operation) in [
         (300, ModelingOperation::Sketch(boss)),
@@ -608,10 +722,12 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
                 sketch_id: Uuid::from_u128(300),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -621,6 +737,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
             name: "step".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -684,6 +801,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     for (id, operation) in [
@@ -694,10 +812,12 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
                 sketch_id: Uuid::from_u128(SKETCH_STEP),
                 extent: ExtrudeExtent::Blind { depth: 0.3 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -707,6 +827,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
             name: "step".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -903,6 +1024,8 @@ fn face_clicks_in_an_edge_field(
 #[test]
 fn face_click_in_an_edge_field_toggles_its_edges() {
     use modeling_module::topo::name::SubshapeKind;
+    use modeling_workspace::viewport::outbox::ViewRequest;
+    use modeling_workspace::viewport::state::ModelingViewportState;
 
     let [first, second] = face_clicks_in_an_edge_field(&demo_box());
     assert_eq!(first.view.selected.len(), 4, "the top cap's four edges");
@@ -912,6 +1035,18 @@ fn face_click_in_an_edge_field_toggles_its_edges() {
         .iter()
         .all(|p| p.kind == SubshapeKind::Edge));
     assert!(second.view.selected.is_empty(), "a second click drops them");
+    let clicked = |state: &ModelingViewportState| {
+        state.clone().outbox.take(|request| match request {
+            ViewRequest::FaceEdgesPicked(face, edges) => Some((face.kind, edges.len())),
+            _ => None,
+        })
+    };
+    assert_eq!(clicked(&first), [(SubshapeKind::Face, 4)]);
+    assert_eq!(
+        clicked(&second),
+        clicked(&first),
+        "a click that drops them tells nothing"
+    );
 }
 
 #[test]
@@ -936,16 +1071,17 @@ fn face_click_in_an_edge_field_leaves_out_its_smooth_edges() {
         id: Uuid::from_u128(500),
         before: None,
         name: "fillet".into(),
-        operation: ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![TopoRef {
+        operation: ModelingOperation::Fillet(Fillet::new(
+            0.1,
+            FilletTarget::Edges(vec![TopoRef {
                 name: built.names.name_of(&back_top).expect("named").clone(),
                 selector: RefSelector::Single,
                 fingerprint: NameRegistry::fingerprint(&back_top),
                 adjacency: vec![],
             }]),
-        }),
+        )),
         part_number: None,
+        folder: None,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -1427,12 +1563,15 @@ fn rich_mesh_carries_walk_errors() {
             sketch_id: Uuid::from_u128(12345),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
+        folder: None,
     }));
     let mesh = common::drawn(pd.build());
     assert_eq!(mesh.errors.len(), 1);
@@ -1469,6 +1608,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
         part_number: None,
+        folder: None,
     });
 
     let mut reg = project::ModuleRegistry::new();
@@ -1572,6 +1712,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
         part_number: None,
+        folder: None,
     }));
     data.apply_session(SessionChange::EnterSketch(sketch_id));
     proj.apply_changes(cb, &reg).unwrap();
@@ -1661,6 +1802,7 @@ fn jittery_touchpad_click_still_draws() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
         part_number: None,
+        folder: None,
     });
     let mut reg = project::ModuleRegistry::new();
     reg.register::<modeling_module::ModelingModule>();
@@ -1770,6 +1912,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     pd.apply(ModelingTransaction::Create(Create {
@@ -1778,6 +1921,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        folder: None,
     }));
     pd.apply(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -1787,12 +1931,15 @@ fn rich_mesh_names_merged_touching_rectangles() {
             sketch_id: Uuid::from_u128(SKETCH_STEP),
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
+        folder: None,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -1853,6 +2000,7 @@ impl RectangleSketch {
             name: "sketch".into(),
             operation: ModelingOperation::Sketch(Sketch::default()),
             part_number: None,
+            folder: None,
         });
         let mut reg = project::ModuleRegistry::new();
         reg.register::<modeling_module::ModelingModule>();
@@ -1888,9 +2036,17 @@ impl RectangleSketch {
         state: &modeling_workspace::viewport::state::ModelingViewportState,
         event: iced::mouse::Event,
     ) -> modeling_workspace::viewport::state::ModelingViewportState {
+        self.send_event(state, iced::Event::Mouse(event))
+    }
+
+    fn send_event(
+        &self,
+        state: &modeling_workspace::viewport::state::ModelingViewportState,
+        event: iced::Event,
+    ) -> modeling_workspace::viewport::state::ModelingViewportState {
         self.node.run(
             &viewport::ViewportEvent::new(
-                iced::Event::Mouse(event),
+                event,
                 self.bounds,
                 iced::advanced::mouse::Cursor::Unavailable,
             ),
@@ -1959,6 +2115,57 @@ fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
         state.view.camera.pos, camera_before.pos,
         "a drawing drag must not pan the camera"
     );
+}
+
+/// The dialog of a sketch opened again leaves the view picking nothing of the model.
+#[test]
+fn a_finger_draws_from_its_press_to_above_itself_while_the_model_takes_no_picks() {
+    use iced::touch::{Event as Touch, Finger};
+    use modeling_module::operation::sketch::SketchChange;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+
+    let sketch = RectangleSketch::new(Uuid::from_u128(79), test_bounds());
+    let corners = |mode| {
+        let mut state = ModelingViewportState::default();
+        state.inbox.pick_mode = mode;
+        let id = Finger(1);
+        let at = |x, y| iced::Point::new(x, y);
+        let camera = state.view.camera.clone();
+        for event in [
+            Touch::FingerPressed {
+                id,
+                position: at(300.0, 300.0),
+            },
+            Touch::FingerMoved {
+                id,
+                position: at(380.0, 360.0),
+            },
+            Touch::FingerMoved {
+                id,
+                position: at(460.0, 420.0),
+            },
+            Touch::FingerLifted {
+                id,
+                position: at(460.0, 420.0),
+            },
+        ] {
+            state = sketch.send_event(&state, iced::Event::Touch(event));
+        }
+        assert_eq!(
+            state.view.camera.pos, camera.pos,
+            "{mode:?}: the view moved"
+        );
+        sketch_changes(&state)
+            .into_iter()
+            .filter_map(|(_, change)| match change {
+                SketchChange::AddPoint { point, .. } => Some((point.pos.x, point.pos.y)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let drawn = corners(PickMode::Off);
+    assert_eq!(drawn.len(), 4, "the four corners of the rectangle");
+    assert_eq!(drawn, corners(PickMode::Normal));
 }
 
 #[test]
@@ -2047,6 +2254,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut txs = vec![ModelingTransaction::Create(Create {
         id: Uuid::from_u128(SKETCH_STEP),
@@ -2054,6 +2262,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        folder: None,
     })];
     if with_extrude {
         txs.push(ModelingTransaction::Create(Create {
@@ -2064,12 +2273,15 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
                 sketch_id: Uuid::from_u128(SKETCH_STEP),
                 extent: ExtrudeExtent::Blind { depth: 0.3 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
             part_number: None,
+            folder: None,
         }));
     }
     txs
@@ -2528,8 +2740,10 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
         part_number: None,
+        folder: None,
     }));
     let state = ModelingViewportState {
         view: modeling_workspace::viewport::state::ViewState {
@@ -2570,8 +2784,10 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
         part_number: None,
+        folder: None,
     }));
     let state = ModelingViewportState {
         view: modeling_workspace::viewport::state::ViewState {
@@ -2636,8 +2852,10 @@ fn axis_click_beside_a_bore_takes_its_rim() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
         part_number: None,
+        folder: None,
     }));
     let state = ModelingViewportState {
         view: modeling_workspace::viewport::state::ViewState {
@@ -2704,6 +2922,7 @@ fn hidden_datums_never_pick() {
             ..Default::default()
         }),
         part_number: None,
+        folder: None,
     }));
     let state = ModelingViewportState {
         view: modeling_workspace::viewport::state::ViewState {
@@ -2813,6 +3032,7 @@ fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
             ..Default::default()
         }),
         part_number: None,
+        folder: None,
     }));
     // Looking down at the far quarter of the datum through the XZ and YZ planes.
     let camera = Camera {
@@ -2866,6 +3086,7 @@ fn a_datum_parallel_to_an_origin_plane_competes_with_it_by_depth() {
             ..Default::default()
         }),
         part_number: None,
+        folder: None,
     }));
     let mesh = rich_mesh(&pd.build());
     let center = iced::Point::new(400.0, 400.0);
@@ -3056,6 +3277,43 @@ fn the_pick_list_of_an_edge_field_offers_the_face_for_its_edges() {
 }
 
 #[test]
+fn the_pick_list_of_a_path_field_offers_edges_without_their_face() {
+    use modeling_module::topo::name::SubshapeKind;
+    use modeling_workspace::viewport::pick_list::{candidates, PickCandidate};
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+
+    let mesh = rich_mesh(&demo_box());
+    let camera = test_camera();
+    let ndc = camera
+        .view_projection_matrix()
+        .project_point3(Vec3::new(0.98, 0.5, 0.3));
+    let at = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * test_bounds().width,
+        (1.0 - ndc.y) / 2.0 * test_bounds().height,
+    );
+    let state = ModelingViewportState {
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            ..Default::default()
+        }
+        .into(),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::CurvesAndEdges,
+            ..Default::default()
+        }
+        .into(),
+        ..ModelingViewportState::default()
+    };
+    let under = candidates(&state, &[], &mesh, at, test_bounds());
+    assert!(!under.is_empty());
+    assert!(
+        (under.iter())
+            .all(|c| matches!(c, PickCandidate::Pick(hit) if hit.kind == SubshapeKind::Edge)),
+        "{under:?}"
+    );
+}
+
+#[test]
 fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
     use model_mesh::mesh_cache::SharedModel;
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
@@ -3095,6 +3353,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
                 )],
                 zoom_out: false,
                 pan_first: false,
+                zoom_in: false,
                 changed: false,
                 focus: Vec::new(),
                 restore: false,
@@ -3156,6 +3415,7 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        folder: None,
     });
 
     let mut reg = project::ModuleRegistry::new();
@@ -3246,6 +3506,7 @@ fn box_under_a_datum() -> Vec<ModelingTransaction> {
             ..Default::default()
         }),
         part_number: None,
+        folder: None,
     }));
     txs
 }

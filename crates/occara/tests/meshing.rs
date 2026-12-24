@@ -181,3 +181,15 @@ fn points_between_those_of_an_edge_lie_on_its_curve() {
         }
     }
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_face_counts_the_triangles_of_its_kept_triangulation() {
+    wasm_libc::init();
+    let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let shape = Shape::cylinder(&plane, 1.0, 1.0).unwrap();
+    let triangles = || shape.faces().map(|f| f.triangle_count()).sum::<usize>();
+    assert_eq!(triangles(), 0);
+    shape.triangulate(0.01).unwrap();
+    let mesh = shape.mesh_mapped(0.01).unwrap();
+    assert_eq!(triangles(), mesh.indices().len() / 3);
+}
