@@ -480,7 +480,7 @@ impl Project {
         reg: &ModuleRegistry,
         branch: BranchId,
     ) -> Result<Reviewed, ProjectViewError> {
-        let rules = Rules::new(&self.log, reg);
+        let rules = std::rc::Rc::new(Rules::new(&self.log, reg));
         let history = rules.up_to(Upto::Tip);
         let state = replay::state_at(&rules, reg, self.user, branch, &history)?;
         let items = items(&rules, reg, self.user, branch, &history, &state);

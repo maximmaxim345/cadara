@@ -23,7 +23,9 @@ impl App {
         self.notice_failed_build();
         self.undo_for_tap();
         // The workspace on screen retains the cache itself, between its syncs.
-        let Some(task) = self.with_workspace(WorkspaceState::refresh) else {
+        let refreshed = self.with_workspace(WorkspaceState::refresh);
+        self.sync_lesson();
+        let Some(task) = refreshed else {
             self.model_cache.retain(&self.project_view);
             return iced::Task::none();
         };
