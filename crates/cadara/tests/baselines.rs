@@ -14,9 +14,9 @@
 //! scripts that built the four projects with joint loops.
 
 mod common;
+use common::{baseline_path, open_baseline};
 
 use assembly_module::AssemblyModule;
-use common::{baseline, open_baseline};
 use model_cache::ModelCache;
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{Fingerprint, TopoName};
@@ -238,7 +238,11 @@ fn record_of(file: &str) -> Record {
             } else if view.open_data_by_id::<AssemblyModule>(*data).is_some() {
                 record.assemblies.push(assembly_record(&view, *data, name));
             } else {
-                panic!("{name} is neither a part nor an assembly");
+                assert_eq!(
+                    view.module_of(*data),
+                    Some(project::fixed::RENDER_SETUP_MODULE),
+                    "{name} is a part, an assembly or the render setup, which builds nothing"
+                );
             }
         }
     }
@@ -336,7 +340,7 @@ fn compare(name: &str, record: &str, build: impl FnOnce() -> Value + Send + 'sta
             panic!("{name} failed to open or build, see the panic above.")
         }
     };
-    let record_path = baseline(&format!("{record}.json"));
+    let record_path = baseline_path(&format!("{record}.json"));
     if common::recording() {
         let text = serde_json::to_string_pretty(&now).expect("a record serializes");
         std::fs::write(&record_path, text + "\n").expect("the record is writable");
@@ -387,6 +391,26 @@ fn drilled_holes_build_as_recorded() {
 }
 
 #[test]
+fn part_beside_a_material_library_builds_as_recorded() {
+    check("materials");
+}
+
+#[test]
+fn a_part_and_an_assembly_with_named_views_build_as_recorded() {
+    check("named-views");
+}
+
+#[test]
+fn split_bars_with_assigned_materials_build_as_recorded() {
+    check("body-materials");
+}
+
+#[test]
+fn an_assembly_with_exploded_views_builds_as_recorded() {
+    check("exploded-views");
+}
+
+#[test]
 fn tester_a_jar_keeps_its_numbered_names() {
     compare("tester-a Jar", "tester-a-jar-names", || {
         serde_json::to_value(names_of("tester-a.cadara", "Jar")).expect("a record serializes")
@@ -434,6 +458,11 @@ fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
 }
 
 #[test]
+fn four_bar_solved_together_closes_within_a_limit_as_recorded() {
+    check("four-bar-together");
+}
+
+#[test]
 fn slider_crank_closed_by_its_slider_builds_as_recorded() {
     check("slider-crank");
 }
@@ -444,8 +473,18 @@ fn door_held_by_two_hinges_builds_as_recorded() {
 }
 
 #[test]
+fn arms_on_ball_joints_lean_as_recorded() {
+    check("ball-arms");
+}
+
+#[test]
 fn joint_a_shorter_shelf_breaks_fails_as_recorded() {
     check("joint-conflict");
+}
+
+#[test]
+fn peers_merged_apart_build_as_recorded() {
+    check("merged-peers");
 }
 
 #[test]
@@ -477,7 +516,7 @@ fn sketch_fillet_project_builds_as_recorded() {
 fn baselines_read_alike_through_the_migration_pass() {
     let reg = modules::registry();
     let mut read = 0;
-    for entry in std::fs::read_dir(baseline("")).expect("the baselines are listed") {
+    for entry in std::fs::read_dir(baseline_path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();
         if file
             .extension()
@@ -515,6 +554,31 @@ fn baselines_read_alike_through_the_migration_pass() {
 #[test]
 fn coil_project_builds_as_recorded() {
     check("coil");
+}
+
+#[test]
+fn datum_axis_project_builds_as_recorded() {
+    check("datum-axes");
+}
+
+#[test]
+fn datum_plane_project_builds_as_recorded() {
+    check("datum-planes");
+}
+
+#[test]
+fn imported_plate_with_deleted_faces_builds_as_recorded() {
+    check("delete-face");
+}
+
+#[test]
+fn imported_plate_with_moved_faces_builds_as_recorded() {
+    check("offset-face");
+}
+
+#[test]
+fn thickened_faces_build_as_recorded() {
+    check("thicken");
 }
 
 /// The face center and the centroid of the planar face of `document` in `file` whose centroid lies at `at`.
@@ -577,7 +641,7 @@ fn a_face_center_inside_a_curved_outer_loop_keeps_its_value() {
 #[test]
 fn reading_face_centers_leaves_every_baseline_part_unchanged() {
     let mut changed = Vec::new();
-    for entry in std::fs::read_dir(baseline("")).expect("the baselines are listed") {
+    for entry in std::fs::read_dir(baseline_path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();
         if file
             .extension()
@@ -612,4 +676,34 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
         }
     }
     assert!(changed.is_empty(), "{changed:?}");
+}
+
+#[test]
+fn rib_project_builds_as_recorded() {
+    check("rib");
+}
+
+#[test]
+fn draft_project_builds_as_recorded() {
+    check("draft");
+}
+
+#[test]
+fn taper_project_builds_as_recorded() {
+    check("taper");
+}
+
+#[test]
+fn copies_of_copies_saved_left_behind_build_as_recorded() {
+    check("copies-of-copies");
+}
+
+#[test]
+fn copies_of_copies_sharing_an_id_build_as_recorded() {
+    check("shared-copy-ids");
+}
+
+#[test]
+fn copies_of_copies_that_follow_build_as_recorded() {
+    check("settled-copies");
 }
