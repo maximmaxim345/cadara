@@ -267,6 +267,46 @@ fn a_chamfer_names_a_corner_only_when_picking_the_edges_there_builds() {
     );
 }
 
+/// A shaft of radius 5 with a block from z = 10 on it, whose side at y = 0 meets the shaft along its seam.
+fn block_on_a_shaft() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(circle_sketch((0.0, 0.0), 5.0, 100)),
+    );
+    extrude(&mut pd, 2, 1, 30.0);
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY).with_offset(10.0),
+            300,
+            (0.0, 0.0),
+            (8.0, 3.0),
+        )),
+    );
+    extrude(&mut pd, 4, 3, 4.0);
+    pd
+}
+
+#[test]
+fn a_fillet_or_chamfer_ending_along_the_seam_of_a_shaft_fails_instead_of_crashing() {
+    let pd = block_on_a_shaft();
+    let arc = edges_where(&pd, |e| {
+        e.circle_radius().is_some() && e.centroid().is_some_and(|c| (c.z() - 10.0).abs() < 1e-6)
+    });
+    assert_eq!(arc.len(), 1);
+    assert_eq!(
+        probe_errors(pd.clone(), fillet(arc.clone(), 1.0)),
+        [WalkError::Fillet(FilletError::KernelOnEdge)]
+    );
+    assert_eq!(
+        probe_errors(pd, chamfer(arc, 1.0)),
+        [WalkError::Chamfer(ChamferError::KernelOnEdge)]
+    );
+}
+
 #[test]
 fn a_fillet_the_kernel_refuses_from_the_picked_edge_starts_from_another_edge_of_its_chain() {
     let pd = saved_part(include_bytes!("data/drybox-1.log"));

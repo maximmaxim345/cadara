@@ -217,7 +217,7 @@ fn degenerate_faces_report_no_centroid() {
     .unwrap()
     .face()
     .unwrap()
-    .extrude_op(&Vector::new(0.0, 0.0, 0.0))
+    .extrude_op(&Vector::new(0.0, 0.0, f64::NAN))
     .shape()
     .unwrap();
     assert!(flat.faces().any(|f| f.centroid().is_none()));

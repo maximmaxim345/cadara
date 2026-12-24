@@ -1,6 +1,7 @@
 use occara::{
     geom::{Axis, Curve2D, Direction, Direction2D, Point, Point2D, TrimmedCurve2D},
     shape::{AddableToWire, Compound, Edge, Loft, OperationError, Shape, Wire},
+    step::{Content, Product},
 };
 use std::f64::consts::TAU;
 use wasm_bindgen_test::*;
@@ -123,4 +124,36 @@ fn a_zero_vector_has_no_direction() {
 fn a_circle_of_negative_radius_is_an_error() {
     wasm_libc::init();
     assert!(Edge::circle(&Point::origin(), &Direction::z(), -1.0).is_err());
+}
+
+// The offset faces meet in a line the kernel makes no edge of.
+#[wasm_bindgen_test(unsupported = test)]
+fn shell_whose_offset_faces_meet_without_an_edge_is_an_error() {
+    wasm_libc::init();
+    let circle = |z: f64, radius: f64| {
+        let edge = Edge::circle(&Point::new(50.0, 30.0, z), &Direction::z(), radius).unwrap();
+        Wire::new(&[&edge]).unwrap()
+    };
+    let (foot, waist, top) = (circle(0.0, 3.0), circle(5.0, 12.0), circle(10.0, 3.0));
+    let body = Loft::new_solid()
+        .add_wires(&[&foot, &waist, &top])
+        .build()
+        .unwrap();
+    // Only the body a STEP file gives back meets like this.
+    let step = occara::step::write(&Product {
+        name: "Body".into(),
+        content: Content::Part(body),
+    })
+    .unwrap();
+    let body = &occara::step::read(&step).unwrap().solids[0].shape;
+    let opening = body
+        .faces()
+        .find(|f| (f.centroid().unwrap().z() - 10.0).abs() < 1e-6)
+        .expect("the body has a flat top");
+    let mut shell = body.shell();
+    shell
+        .faces_to_remove(&[&opening])
+        .tolerance(1e-4)
+        .sharp_joins(true);
+    assert!(shell.offset(3.0).build().is_err());
 }
