@@ -348,6 +348,7 @@ impl App {
         kind: Kind,
     ) -> iced::Task<Message> {
         let mut created = None;
+        let length = self.new_document_length;
         let result = self.edit_project(path, None, |view, cb| {
             let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
             let name = (1..=taken.len() + 1)
@@ -355,7 +356,7 @@ impl App {
                 .find(|n| !taken.contains(n))
                 .expect("one more name than documents leaves one free");
             let at = DocPath::in_folder(folder, &name)?;
-            created = Some(kind.create(view, cb, at).0);
+            created = Some(kind.create(view, cb, at, length).0);
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {

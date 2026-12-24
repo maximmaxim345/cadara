@@ -8,7 +8,6 @@ use crate::draft::DraftBatch;
 use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
 use modeling_module::persistent_data::{ModelingTransaction, Step};
-use modeling_module::session_data::SessionChange;
 use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::ruler::Measure;
 use std::borrow::Cow;

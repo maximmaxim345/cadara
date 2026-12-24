@@ -300,6 +300,9 @@ pub fn outcome(saved: Result<Option<String>, ExportError>) -> Option<workspace::
     }
 }
 
+/// What a program opening an STL file has to be told, since the file cannot say it.
+const STL_NOTE: &str = "STL has no unit. The numbers are millimeters.";
+
 /// The modal Export dialog, `extra` below its format and refinement.
 pub fn dialog<'a, M: Clone + 'a>(
     choices: Choices,
@@ -345,6 +348,13 @@ pub fn dialog<'a, M: Clone + 'a>(
                 refinement("High", Refinement::High),
             ],
         ));
+    }
+    if choices.format == Format::Stl {
+        body = body.push(
+            iced::widget::text(STL_NOTE)
+                .size(icara::theme::TEXT_SMALL)
+                .width(iced::Length::Fill),
+        );
     }
     if let Some(extra) = extra {
         body = body.push(extra);

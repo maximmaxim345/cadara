@@ -1,5 +1,5 @@
 use crate::body::BodyId;
-use crate::expression::{Expression, Parameter, Units};
+use crate::expression::{Expression, LengthUnit, Parameter, Units};
 use crate::number::Input;
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{Settled, SettledStep};
@@ -93,6 +93,16 @@ pub struct Reorder {
 }
 
 impl ModelingTransaction {
+    /// What a new part records to show lengths in `length`, `None` for the unit it has anyway.
+    #[must_use]
+    pub fn start_in(length: LengthUnit) -> Option<Self> {
+        let units = Units {
+            length,
+            ..Units::default()
+        };
+        (units != Units::default()).then_some(Self::SetUnits(units))
+    }
+
     /// The step an edit or expression transaction targets.
     #[must_use]
     pub(crate) const fn step_id(&self) -> Option<Uuid> {
