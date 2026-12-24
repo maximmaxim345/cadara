@@ -94,7 +94,7 @@ fn row(part: &mut WorkspaceHarness, at: usize) -> Rectangle {
     label + iced::Vector::new(0.0, (at as f32 - index as f32) * ROW_HEIGHT)
 }
 
-const ROW_HEIGHT: f32 = 28.0;
+const ROW_HEIGHT: f32 = 32.0;
 
 /// The middle of an arrow of row `at`, measured from the right end of the rows.
 fn arrow(part: &mut WorkspaceHarness, at: usize, down: bool) -> Point {
@@ -169,6 +169,103 @@ fn a_dragged_row_lands_where_it_is_let_go() {
     part.ui_key("Escape");
     part.ui_release();
     assert_eq!(sections(&part), [a, b, c, d]);
+}
+
+#[test]
+fn a_finger_drags_a_row_after_a_long_press() {
+    let mut part = stacked(4, false);
+    let [a, b, c, d] = sections(&part)[..] else {
+        panic!("four sections");
+    };
+    let start = row(&mut part, 0).center();
+    part.ui_finger_drag(start, start + iced::Vector::new(0.0, 2.3 * ROW_HEIGHT));
+    assert_eq!(sections(&part), [b, c, a, d]);
+}
+
+#[test]
+fn a_dragged_row_stays_when_the_order_changes_under_it() {
+    let mut part = stacked(4, false);
+    part.msg("sectiondown:0");
+    let moved = sections(&part);
+    let start = row(&mut part, 0).center();
+    part.ui_press(start);
+    part.ui_move(start + iced::Vector::new(0.0, 20.0));
+    part.ui_move(start + iced::Vector::new(0.0, 60.0));
+    part.msg("undo");
+    let before = sections(&part);
+    assert_ne!(before, moved);
+    part.ui_move(start + iced::Vector::new(0.0, 62.0));
+    part.ui_release();
+    assert_eq!(sections(&part), before);
+}
+
+#[test]
+fn the_arrow_keys_leave_the_list_alone_while_a_text_field_or_a_confirm_is_open() {
+    let mut part = stacked(3, false);
+    part.msg("accept");
+    part.msg("addparam:w=20");
+    part.msg("edit:1");
+    part.msg("value:w");
+    part.msg("accept");
+    let loft = steps(&part) - 1;
+    part.msg(&format!("edit:{loft}"));
+    part.ui_key("ArrowDown");
+    let (order, rows) = (sections(&part), list(&part));
+    assert!(rows.as_ref().unwrap().starts_with("\"1. Sketch 1\"*"));
+    let press_all = |part: &mut WorkspaceHarness, open: &str| {
+        for held in [&[][..], &["alt"]] {
+            for key in ["ArrowDown", "ArrowUp"] {
+                part.ui_key_holding(key, held);
+                assert_eq!(sections(part), order, "{open}: {held:?} {key}");
+                assert_eq!(list(part), rows, "{open}: {held:?} {key}");
+            }
+        }
+    };
+    part.msg("editparamvalue:w");
+    press_all(&mut part, "a parameter");
+    part.msg("escape");
+    part.msg("delparam:w");
+    press_all(&mut part, "the confirm of a delete");
+    part.msg("confirmdelparam");
+    assert_eq!(sections(&part), order);
+    part.ui_key_holding("ArrowDown", &["alt"]);
+    assert_eq!(sections(&part), [order[1], order[0], order[2]]);
+}
+
+#[test]
+fn a_row_undone_under_the_pointer_gives_the_highlight_back_to_the_selected_one() {
+    let mut part = stacked(3, false);
+    let highlighted = |part: &WorkspaceHarness| part.view_state().inbox.step_highlight;
+    let [first, _, last] = sections(&part)[..] else {
+        panic!("three sections");
+    };
+    part.ui_key("ArrowDown");
+    assert_eq!(highlighted(&part), Some(first));
+    let at = row(&mut part, 2).center();
+    part.ui_move(at);
+    assert_eq!(highlighted(&part), Some(last));
+    part.msg("undo");
+    assert_eq!(sections(&part).len(), 2);
+    assert_eq!(highlighted(&part), Some(first));
+}
+
+#[test]
+fn undo_after_accept_takes_a_move_back() {
+    let mut part = stacked(3, false);
+    let [a, b, c] = sections(&part)[..] else {
+        panic!("three sections");
+    };
+    part.msg("accept");
+    let loft = steps(&part) - 1;
+    part.msg(&format!("edit:{loft}"));
+    part.msg("sectiondown:0");
+    part.msg("accept");
+    for (key, order) in [("undo", [a, b, c]), ("redo", [b, a, c])] {
+        part.msg(key);
+        part.msg(&format!("edit:{loft}"));
+        assert_eq!(sections(&part), order, "{key}");
+        part.msg("cancel");
+    }
 }
 
 #[test]

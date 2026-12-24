@@ -89,9 +89,10 @@ impl PartWorkspace {
     /// The sketch of the row under the pointer, else of the selected one.
     pub(crate) fn pointed_section(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
         let loft = Self::drafted_loft(cx).filter(|_| Self::lists_sections(cx))?;
-        let at = self.loft_rows.hovered;
-        at.or_else(|| self.selected_section(loft))
-            .and_then(|at| loft.sections.get(at).copied())
+        // The row under the pointer may be gone after an undo, which sends no exit.
+        let hovered = self.loft_rows.hovered.and_then(|at| loft.sections.get(at));
+        let selected = || loft.sections.get(self.selected_section(loft)?);
+        hovered.or_else(selected).copied()
     }
 
     /// Selects the next or the previous row, the outermost one while none is selected.
@@ -155,8 +156,13 @@ impl PartWorkspace {
                 self.move_section(cx, &loft, from, Ok(drop_target(from, gap)));
             }
             LoftMessage::EdgeScroll(dy) => {
+                let list = if Self::floats(&cx.read()) {
+                    LIST_SCROLL
+                } else {
+                    icara::SHEET_INPUTS
+                };
                 return iced::widget::operation::scroll_by(
-                    LIST_SCROLL,
+                    list,
                     scrollable::AbsoluteOffset { x: 0.0, y: dy },
                 );
             }
@@ -250,22 +256,27 @@ impl PartWorkspace {
             })
             .collect();
         let dragged = loft.clone();
-        let list = icara::timeline(rows).on_reorder(
-            move |from, gap| dragged.reordered(from, drop_target(from, gap)).is_some(),
-            |from, gap| Message::Loft(LoftMessage::Drop { from, gap }),
-        );
-        Some(
-            if matches!(
-                Self::dialog_layout(cx).dialog,
-                workspace::DialogPlace::Float { .. }
-            ) {
-                let list = list.on_edge_scroll(|dy| Message::Loft(LoftMessage::EdgeScroll(dy)));
-                container(scrollable(column![list]).id(LIST_SCROLL))
-                    .max_height(FLOATING_HEIGHT)
-                    .into()
-            } else {
-                list.into()
-            },
+        let list = icara::timeline(rows)
+            .on_reorder(
+                move |from, gap| dragged.reordered(from, drop_target(from, gap)).is_some(),
+                |from, gap| Message::Loft(LoftMessage::Drop { from, gap }),
+            )
+            .rows_named(&loft.sections)
+            .on_edge_scroll(|dy| Message::Loft(LoftMessage::EdgeScroll(dy)));
+        Some(if Self::floats(cx) {
+            container(scrollable(column![list]).id(LIST_SCROLL))
+                .max_height(FLOATING_HEIGHT)
+                .into()
+        } else {
+            list.into()
+        })
+    }
+
+    /// Whether the dialog floats, so the list scrolls and not the dialog's inputs.
+    fn floats(cx: &ViewCx<'_>) -> bool {
+        matches!(
+            Self::dialog_layout(cx).dialog,
+            workspace::DialogPlace::Float { .. }
         )
     }
 }

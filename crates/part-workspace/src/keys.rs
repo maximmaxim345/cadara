@@ -79,13 +79,23 @@ impl PartWorkspace {
             )
             | Message::DimensionKey
             | Message::Step(StepMessage::TreeKey(_))
+            | Message::Loft(LoftMessage::ShiftSelected(_))
             | Message::Analysis(
                 workspace_kit::analysis::AnalysisMessage::Section(_)
                 | workspace_kit::analysis::AnalysisMessage::ToggleMeasure,
             ) if confirming_delete => Some(iced::Task::none()),
+            // A text field lets the arrow keys through.
+            Message::Step(StepMessage::TreeKey(
+                design_panel::TreeKey::Up | design_panel::TreeKey::Down,
+            ))
+            | Message::Loft(LoftMessage::ShiftSelected(_))
+                if self.types_text() || self.params.confirm_delete.is_some() =>
+            {
+                Some(iced::Task::none())
+            }
             Message::Step(StepMessage::TreeKey(
                 key @ (design_panel::TreeKey::Up | design_panel::TreeKey::Down),
-            )) if !confirming_delete && Self::lists_sections(&cx.read()) => {
+            )) if Self::lists_sections(&cx.read()) => {
                 let later = *key == design_panel::TreeKey::Down;
                 Some(self.step_section_row(&cx.read(), later))
             }
@@ -119,6 +129,14 @@ impl PartWorkspace {
             }
             _ => None,
         }
+    }
+
+    /// Whether a text field of the page is open, a name, a parameter or a number.
+    const fn types_text(&self) -> bool {
+        self.renaming.is_some()
+            || self.params.edit.is_some()
+            || self.number_edit.is_some()
+            || self.focused_number.is_some()
     }
 
     /// Typing in sketch mode that no value takes: says what to do.

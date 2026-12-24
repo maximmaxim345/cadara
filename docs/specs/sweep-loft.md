@@ -145,7 +145,11 @@ keep their `SweepSide` names from the profile edge and the path curve.
     dragged like a step in the Design tree, by finger after a long press, and
     Esc puts a dragged row back. The arrow keys select a row, and Alt+Up and
     Alt+Down move the selected one, and the list scrolls to it. A moved row
-    stays selected.
+    stays selected. While a parameter or a number is being typed, or a delete
+    waits for its confirm, these keys do nothing in the list.
+  - A row dragged to the edge of the list scrolls it, in a sheet with all its
+    inputs. An Undo or another move of the sections during the drag ends it,
+    and the row stays.
   - Each move is one Undo in the dialog, and the preview follows at once. A
     move never changes which sketches the loft has. A section picked in the
     view goes to the end of the list, as before.
@@ -156,8 +160,9 @@ keep their `SweepSide` names from the profile edge and the path curve.
     already has a Point in the middle, its arrows bring it to an end.
   - The sketch of the row under the pointer, else of the selected row, is
     highlighted in the view.
-  - In the floating dialog the list scrolls on its own past six sections, so
-    Accept stays in the window. In a sheet it scrolls with the other inputs.
+  - In the floating dialog the list scrolls on its own past five sections, at
+    touch density past four, so Accept stays in the window. In a sheet it
+    scrolls with the other inputs.
 - A loft to a point works with every Operation, and along a centerline with
   one region. With more regions it says "A loft to a point follows a
   centerline only with one region. Leave out the centerline, or use one
