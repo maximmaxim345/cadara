@@ -11,6 +11,10 @@ use std::fmt::Display;
 /// The most bytes a text in an entry of another peer takes.
 pub const MAX_TEXT: usize = 64 << 10;
 
+/// The latest time an entry of another peer was written, the end of the year 9999 in milliseconds
+/// since the Unix epoch. A system may fail to hold a much later one.
+const MAX_WALL_CLOCK: u64 = 253_402_300_799_999;
+
 /// The bound an entry passes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 enum Passed {
@@ -26,6 +30,9 @@ enum Passed {
 /// The bound `entry` passes, of its texts and numbers first and then of the args of its modules
 /// (`DataSection::check`). A module `reg` lacks is not asked.
 pub fn past_bounds(entry: &LogEntry, reg: &ModuleRegistry) -> Option<Invalid> {
+    if entry.wall_clock > MAX_WALL_CLOCK {
+        return Some(Invalid::TimeTooLate);
+    }
     if let Err(passed) = entry.serialize(Look) {
         return Some(match passed {
             Passed::Text => Invalid::TextTooLong,

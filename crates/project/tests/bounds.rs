@@ -164,6 +164,26 @@ fn an_entry_at_the_bounds_is_taken() {
 
 /// Every text counts, also those no module holds.
 #[wasm_bindgen_test(unsupported = test)]
+fn an_entry_written_past_the_year_9999_is_refused() {
+    let end = 253_402_300_799_999;
+    for (time, taken) in [(end, true), (end + 1, false), (u64::MAX, false)] {
+        let mut project = Project::new();
+        let (lamport, session) = (0, SessionId::new());
+        let start = LogPayload::NewSession {
+            user: UserId::new(),
+            branch: project::BranchId::main(),
+            root: None,
+            name: None,
+        };
+        let key = LogKey { lamport, session };
+        let entry = LogEntry::new(key, time, None, Some(vec![]), start);
+        let delivery = project.receive(&[entry], &registry::<1>());
+        assert_eq!(delivery.refused, usize::from(!taken), "{time}");
+        assert_eq!(project.log_len(), usize::from(taken), "{time}");
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn a_name_too_long_is_refused_wherever_it_stands() {
     let reg = registry::<1>();
     let long = "x".repeat(MAX_TEXT + 1);

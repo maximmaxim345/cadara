@@ -118,6 +118,8 @@ pub enum Invalid {
     TextTooLong,
     /// A number is infinite or none.
     NumberNotFinite,
+    /// The time it was written is past the year 9999.
+    TimeTooLate,
     /// A module refuses the args of a transaction.
     Args(module::CheckError),
 }
