@@ -11,7 +11,8 @@ the saved view in `saved-format.md` section 6.
   leave free: the header, the left column, the open dialog, the view cube
   and its `View ▾` button, and the suggestion bar, which framing counts as
   covered in every mode (`ux-core.md` section 3.1), in sketch mode with the
-  Phone tool strip (`Layout::with_strip`).
+  Phone tool strip (`Layout::with_strip`), and while an exploded view shows
+  with its slider (`Layout::with_controls`).
 - `F` or Fit in the `View ▾` menu frame the scene beside the view cube or,
   when that leaves more (a window held upright), below it and its `View ▾`
   button (`view_frame::column_insets`).
@@ -22,11 +23,13 @@ the saved view in `saved-format.md` section 6.
 - A bottom sheet counts the floating buttons on its edge as covered.
 - In History the timeline counts as covered in the suggestion bar's place,
   and opening, stepping and leaving History never frame (`history.md`).
+- The card of a guided lesson counts as covered with the view cube it
+  lies under, except in a sketch and on a phone (`lessons.md` section 4, `Layout::card`).
 
 ## A dialog opening
 
 - A dialog that opens (a step's, the sketch's or its pattern's, Section,
-  Insert, Move, Joint) frames the scene once its size is known, animated
+  Material, Insert, Move, Joint) frames the scene once its size is known, animated
   and keeping the view direction, when what the view draws reaches under
   the header, the left column, the dialog or the view cube at their
   measured sizes (`view_frame::covers`, `navigation::fit_if_covered`).
@@ -53,6 +56,14 @@ the saved view in `saved-format.md` section 6.
   same way for those parts, the suggestion bar counted, once they build
   (`AssemblyWorkspace::history_fit`), also when it brings back the only
   part (`Inbox::body_from_history`).
+- An undo or redo that brings a body back into an empty Part keeps the view,
+  so undoing a part to its start and redoing it ends at the view it began
+  with (`Inbox::body_from_history`). The next first body the user makes
+  frames as usual.
+- Accept of the Explode dialog and opening an exploded view's eye do so for
+  the parts it moves, zooming out where they don't fit. The dialog itself,
+  `Put together` and closing an eye move no camera (`assembly.md` section
+  12).
 - The Interference panel frames like a dialog once per opening, when the
   first result of that opening lands or its check is stopped, beside the
   panel at the size it then has, at once when that result lands in the
@@ -76,8 +87,11 @@ the saved view in `saved-format.md` section 6.
   side sheet) while no dialog shows pans the scene out from under the
   panels and the suggestion bar the same way.
 - Leaving a sketch turns back to the view from before it (also for a
-  sketch reopened after a relaunch) and frames the scene. A face view comes
-  back orthographic until the next orbit, like after a face click.
+  sketch reopened after a relaunch) and frames the scene. While the model
+  with the finished sketch still builds, it turns back at once and frames,
+  animated, when that model shows. A press or wheel scroll before then
+  drops the framing. A face view comes back orthographic until the next
+  orbit, like after a face click.
 
 ## Sketches
 
@@ -96,7 +110,8 @@ the saved view in `saved-format.md` section 6.
   first point of a typed shape, else the changed point that moved least.
   It zooms about the free area's center instead when that point lies near
   or outside the free area's edge, so that holding it would zoom out more
-  than 1.5 times as far (`sketch_follow.rs`).
+  than 1.5 times as far (`sketch_follow.rs`). Curves that moved by less
+  than half a pixel count as unchanged.
 - Show free (`sketch.md` section 2) pans the free points and curves, with
   the marks around the points, into the free area when they reach under a
   panel or the suggestion bar or out of the view, zooming out only when
