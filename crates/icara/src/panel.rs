@@ -2,12 +2,12 @@
 
 use crate::button::{self, button, Button};
 use crate::theme::{
-    error_banner_style, panel_style, INK, OUTLINE, PANEL_OUTLINE, RADIUS_SM, RADIUS_XL, SERIF,
-    TEXT_BODY, TEXT_HEADING,
+    error_banner_style, panel_style, INK, OUTLINE, PANEL_OUTLINE, RADIUS_SM, RADIUS_XL, TEXT_BODY,
+    TEXT_HEADING,
 };
 use iced::border::Radius;
 use iced::widget::{column, container, rule, text};
-use iced::{Element, Font, Padding};
+use iced::{Element, Padding};
 
 fn heading_rule(theme: &iced::Theme) -> rule::Style {
     let mut style = rule::default(theme);
@@ -255,11 +255,7 @@ pub fn lone_footer<'a, Message: 'a>(
 /// Serif heading used as panel titles.
 pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
     text(label)
-        .font(Font {
-            family: SERIF,
-            weight: iced::font::Weight::Semibold,
-            ..Font::DEFAULT
-        })
+        .font(crate::fonts::SERIF_SEMIBOLD)
         .size(TEXT_HEADING)
         .color(INK)
 }

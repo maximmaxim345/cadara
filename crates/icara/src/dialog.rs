@@ -148,10 +148,9 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     where
         Message: Clone,
     {
-        let name = text(self.title).size(TEXT_BODY).font(iced::Font {
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::DEFAULT
-        });
+        let name = text(self.title)
+            .size(TEXT_BODY)
+            .font(crate::fonts::SANS_SEMIBOLD);
         let label = row![inline_icon(chip.icon, 18.0), name]
             .push(
                 chip.detail

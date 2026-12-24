@@ -1901,10 +1901,7 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
 /// The `CADara` wordmark: serif CAD with a small ara.
 fn wordmark<'a>() -> iced::Element<'a, Message> {
     iced::widget::row![
-        iced::widget::text("CAD").size(30).font(iced::Font {
-            family: icara::theme::SERIF,
-            ..iced::Font::DEFAULT
-        }),
+        iced::widget::text("CAD").size(30).font(icara::fonts::SERIF),
         iced::widget::text("ara").size(icara::theme::TEXT_GLYPH),
     ]
     .align_y(iced::Alignment::End)
