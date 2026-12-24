@@ -30,9 +30,16 @@ the saved view in `saved-format.md` section 6.
   and keeping the view direction, when what the view draws reaches under
   the header, the left column, the dialog or the view cube at their
   measured sizes (`view_frame::covers`, `navigation::fit_if_covered`).
-- When the user zoomed since the last automatic framing, it only pans the
-  scene into the free area at that zoom, unless the scene reaches behind
-  the camera or past its far plane.
+- When the user zoomed since the last automatic framing, it only pans, at
+  that zoom, and only when a panel covers what the step adds or removes or
+  the handle of its number, or they lie out of the view
+  (`navigation::uncover_draft`). It pans the scene into the free area when
+  the scene fits there, else the step with its handle, and of a step too
+  large for the free area, or reaching behind the camera, the handle. A step
+  and a handle that both show leave the view as it is.
+- A dialog that draws no step of its own, like Section or a step without its
+  picks, pans the scene into the free area at the user's zoom, unless the
+  scene reaches behind the camera or past its far plane.
 - A press or wheel scroll drops the framing, a camera turn postpones it
   until the turn ends, and preview rebuilds never frame.
 - Closing the dialog of the first body frames the scene automatically.
