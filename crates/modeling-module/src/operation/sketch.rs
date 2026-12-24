@@ -1658,6 +1658,11 @@ impl crate::operation::Operation for Sketch {
         {
             arms.insert(*end);
         }
+        let sides = if arms.is_empty() {
+            HashMap::new()
+        } else {
+            self.arm_sides()
+        };
         let copies: HashSet<Uuid> = if structural {
             self.pattern_copies()
                 .into_iter()
@@ -1859,6 +1864,9 @@ impl crate::operation::Operation for Sketch {
             SketchChange::SettleCopies => self.settles = true,
         }
         self.drop_unused_arms(&arms);
+        if structural {
+            self.settle_arm_sides(&sides);
+        }
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
         }

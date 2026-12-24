@@ -884,7 +884,7 @@ fn x03_line_end_on_line_attach() {
 }
 
 #[test]
-fn x04_spline_point_moves_alone() {
+fn x04_spline_point_carries_its_arm() {
     let mut part = start();
     tool(
         &mut part,
@@ -893,14 +893,36 @@ fn x04_spline_point_moves_alone() {
     );
     part.msg("escape");
     select(&mut part, (60.0, 44.0));
+    click(&mut part, (26.0, 7.0));
     let base = sketch(&part);
+    let spline = base.entities[0].0;
+    let (ahead, _) = base
+        .arm_ends(spline, 2)
+        .expect("every point of a spline has an arm");
+    let pulled = (ahead.x + 1.5, ahead.y - 2.0);
+    drag(&mut part, (ahead.x, ahead.y), pulled);
+    let armed = sketch(&part);
+    let mut c = Checks::default();
+    c.check(armed.points.len() == 5, || {
+        format!("{} points instead of 4 and an arm", armed.points.len())
+    });
+    c.check(near(p(&armed, 5), pulled, 0.25), || {
+        format!("the arm ends at {:?}, not {pulled:?}", p(&armed, 5))
+    });
+    let mv = moved(&armed, &base, &[1, 2, 3, 4], 1e-6);
+    c.check(mv.is_empty(), || format!("the arm moved points {mv:?}"));
+
+    let reach = (p(&armed, 5).0 - 26.0, p(&armed, 5).1 - 7.0);
     drag(&mut part, (26.0, 7.0), (30.0, 3.0));
     let sk = sketch(&part);
-    let mut c = Checks::default();
     c.check(near(p(&sk, 3), (30.0, 3.0), 0.25), || {
         format!("dragged P3 at {:?}, not (30,3)", p(&sk, 3))
     });
-    let mv = moved(&sk, &base, &[1, 2, 4], 1e-6);
+    let carried = (p(&sk, 5).0 - p(&sk, 3).0, p(&sk, 5).1 - p(&sk, 3).1);
+    c.check(near(carried, reach, 1e-6), || {
+        format!("the arm changed from {reach:?} to {carried:?}")
+    });
+    let mv = moved(&sk, &armed, &[1, 2, 4], 1e-6);
     c.check(mv.is_empty(), || format!("points {mv:?} moved"));
     c.check(violations(&sk).is_empty(), || {
         format!("violations {:?}", violations(&sk))

@@ -43,6 +43,7 @@ pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
 pub mod sketch_regions;
+pub mod spline_arms;
 pub mod state;
 pub mod value_floor;
 pub mod value_handle;

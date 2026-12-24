@@ -5,6 +5,7 @@ use std::sync::Arc;
 use workspace::Read;
 
 use crate::constraint_tool::ConstraintMessage;
+use crate::glyphs::element_name;
 use crate::sketch_plane;
 
 use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};

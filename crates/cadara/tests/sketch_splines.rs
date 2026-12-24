@@ -1,8 +1,8 @@
-//! Splines in a sketch of the Part workspace, drawn, edited and refused through the tools of the view.
+//! Splines in a sketch of the Part workspace, drawn, shaped and refused through the tools of the view.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::sketch::{Sketch, SketchEntity};
+use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use part_workspace::{Message, PartWorkspace};
@@ -149,6 +149,166 @@ fn delete_takes_a_selected_point_out_of_its_spline() {
     press_tile(&mut part, "Remove point");
     assert_eq!(splines(&part), [(3, false)]);
     assert_eq!(sketch(&part).points.len(), 3);
+}
+
+#[test]
+fn a_pulled_arm_bends_the_spline_in_one_undo_step() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    part.msg("tool:select");
+    let on = on_curve(&part);
+    click(&mut part, on);
+    let before = sketch(&part);
+    let (id, _) = before.entities[0];
+    let (_, back) = before.arm_ends(id, 1).expect("every point has an arm");
+    let (from, to) = (
+        part.sketch_on_screen(back.x, back.y),
+        part.sketch_on_screen(back.x - 4.0, back.y + 3.0),
+    );
+    pull(&mut part, from, to, 0);
+    let after = sketch(&part);
+    let (_, back) = after.arm_ends(id, 1).expect("every point has an arm");
+    let at = part.sketch_on_screen(back.x, back.y);
+    assert!(at.distance(to) < 1.0, "{at:?} is not {to:?}");
+    assert_eq!(after.points.len(), 5, "one arm is stored");
+    part.msg("undo");
+    assert_eq!(sketch(&part), before);
+}
+
+/// Drags from `from` to `to` after holding still for `hold_ms`.
+fn pull(part: &mut WorkspaceHarness, from: iced::Point, to: iced::Point, hold_ms: u64) {
+    part.move_to(from);
+    part.wait(400);
+    part.press();
+    for _ in 0..hold_ms / 50 {
+        part.wait(50);
+        part.move_to(from);
+    }
+    for step in 1..=10u8 {
+        let t = f32::from(step) / 10.0;
+        part.wait(40);
+        part.move_to(from + (to - from) * t);
+    }
+    part.release();
+}
+
+#[test]
+fn an_arm_end_held_still_before_the_pull_draws_no_box() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    part.msg("tool:select");
+    let on = on_curve(&part);
+    click(&mut part, on);
+    let id = sketch(&part).entities[0].0;
+    let ahead = |part: &WorkspaceHarness| {
+        let (ahead, _) = sketch(part)
+            .arm_ends(id, 1)
+            .expect("every point has an arm");
+        part.sketch_on_screen(ahead.x, ahead.y)
+    };
+    // Clear of the curve first, where a held press may draw a box.
+    for (off, hold_ms) in [((0.0, -70.0), 0), ((25.0, 10.0), 1000)] {
+        let from = ahead(&part);
+        let to = from + iced::Vector::new(off.0, off.1);
+        pull(&mut part, from, to, hold_ms);
+        let at = ahead(&part);
+        assert!(at.distance(to) < 1.0, "{at:?} is not {to:?}");
+    }
+}
+
+#[test]
+fn a_clicked_arm_end_takes_a_horizontal() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    part.msg("tool:select");
+    let on = on_curve(&part);
+    click(&mut part, on);
+    let id = sketch(&part).entities[0].0;
+    let (ahead, _) = sketch(&part)
+        .arm_ends(id, 1)
+        .expect("every point has an arm");
+    click(&mut part, (ahead.x, ahead.y));
+    // Clear of the curve, only the arm is left selected.
+    let on = on_curve(&part);
+    click(&mut part, on);
+    press_tile(&mut part, "Horizontal");
+    let after = sketch(&part);
+    let (ahead, back) = after.arm_ends(id, 1).expect("the arm is stored");
+    assert!((ahead.y - back.y).abs() < 1e-3, "{ahead:?} {back:?}");
+}
+
+#[test]
+fn deleting_the_last_point_names_the_dimension_its_neighbor_loses() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    part.msg("tool:select");
+    click(&mut part, WAVE[2]);
+    let id = sketch(&part).entities[0].0;
+    let ahead = |part: &WorkspaceHarness| {
+        let (ahead, _) = sketch(part)
+            .arm_ends(id, 2)
+            .expect("every point has an arm");
+        ahead
+    };
+    let from = ahead(&part);
+    let from = part.sketch_on_screen(from.x, from.y);
+    pull(&mut part, from, from + iced::Vector::new(20.0, -30.0), 0);
+    click(&mut part, (2.0, 34.0));
+    part.msg("constraint:dimension");
+    let end = ahead(&part);
+    click(&mut part, (end.x, end.y));
+    click(&mut part, WAVE[2]);
+    let (x, y) = (WAVE[2].0 + end.x, WAVE[2].1 + end.y);
+    click(&mut part, (x / 2.0 - 1.0, y / 2.0 + 1.0));
+    part.msg("dimcommit");
+    part.msg("tool:select");
+    let held = sketch(&part);
+    assert_eq!(held.constraints.len(), 1);
+
+    click(&mut part, WAVE[3]);
+    press_tile(&mut part, "Remove point");
+    let after = sketch(&part);
+    assert_eq!(after.constraints, []);
+    let (_, before) = held.arm_ends(id, 2).expect("the arm is used");
+    let (_, now) = after.arm_ends(id, 2).expect("the arm is used");
+    assert!(now.distance(before) < 1e-9, "the curve jumps");
+    let notice = part.notice().expect("it says what went");
+    assert!(
+        notice.starts_with("Deleting Point 4 removed Distance "),
+        "{notice}"
+    );
+    part.msg("undo");
+    assert_eq!(sketch(&part), held);
+}
+
+#[test]
+fn tangent_joins_a_spline_smoothly_to_a_line() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    part.msg("tool:line");
+    click(&mut part, WAVE[3]);
+    click(&mut part, (60.0, 21.0));
+    part.msg("tool:select");
+    let on = on_curve(&part);
+    click(&mut part, on);
+    click(&mut part, (52.0, 23.5));
+    press_tile(&mut part, "Tangent");
+    let after = sketch(&part);
+    assert!(after
+        .constraints
+        .iter()
+        .any(|(_, c)| matches!(c, SketchConstraint::Parallel { .. })));
+    let held: Vec<String> = part
+        .dump()
+        .into_iter()
+        .filter(|line| line.contains("Tangent [Line 1, Spline 1]"))
+        .collect();
+    assert_eq!(held.len(), 1, "it is named as the Tangent it was asked for");
 }
 
 #[test]

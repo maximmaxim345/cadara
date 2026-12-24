@@ -15,6 +15,8 @@ use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
 use crate::suggestions::{Preset, Suggest};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+#[cfg(debug_driver)]
+use modeling_module::operation::sketch_spline::named_by_curves;
 use modeling_module::operation::{
     coil::CoilSection,
     extrude::ExtrudeMode,
@@ -522,6 +524,7 @@ impl PartWorkspace {
             if let Some((_, sketch)) = Self::active_sketch(cx) {
                 let sketch = sketch.with_anchors_as_fixes();
                 let named = |constraint: &SketchConstraint| {
+                    let constraint = &named_by_curves(&sketch, constraint);
                     let names: Vec<String> = constraint_picks(&sketch, constraint)
                         .into_iter()
                         .map(|pick| element_name(&sketch, pick))

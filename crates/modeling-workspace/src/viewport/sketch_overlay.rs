@@ -282,6 +282,15 @@ impl ActiveSketchDraw {
         self.freedom.get_or_init(|| sketch_freedom(&self.sketch))
     }
 
+    /// This sketch with the arm a drag pulls, which it stores at its release.
+    #[must_use]
+    pub fn with_arm(&self, drag: &super::point_drag::PointDrag) -> Self {
+        Self {
+            sketch: drag.with_arm(&self.sketch).into_owned(),
+            ..self.clone()
+        }
+    }
+
     /// This sketch with the projections of `model` resolved in it, drawn like projected geometry.
     #[must_use]
     pub fn with_model(&self, model: &ModelSnaps) -> std::borrow::Cow<'_, Self> {

@@ -11,8 +11,10 @@ use crate::viewport::{
     camera::{Camera, DEFAULT_VIEW_SIZE},
     dimension_layout,
     overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
+    point_drag::PointDrag,
     ruler,
     sketch_mode::{tessellate_entity, PreviewLine},
+    spline_arms::{shown_arms, ArmEnd},
     state::ModelingViewportState,
     value_floor,
 };
@@ -266,6 +268,7 @@ fn overlay_line_list(
             segment(pair[0], pair[1]);
         }
     }
+    strokes.extend(arm_strokes(active, state));
     strokes.extend(tool_curves(active, state, world_per_px));
     if let Some(line) = state.tools.touch_lift {
         let ends = line.map(|p| lift_vec3(&active.frame, p));
@@ -313,6 +316,53 @@ fn overlay_line_list(
         ));
     }
     (lines, strokes)
+}
+
+/// The shown spline arms, a thin line from their point to a dot at each end.
+fn arm_strokes(
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    state: &ModelingViewportState,
+) -> Vec<(Stroke, Vec<Segment>)> {
+    let pulled = state.tools.point_drag.as_ref().and_then(PointDrag::arm);
+    shown_arms(state, &active.sketch)
+        .into_iter()
+        .flat_map(|end| {
+            let [from, at] = [end.from, end.at].map(|p| lift_vec3(&active.frame, p));
+            let under = |other: &ArmEnd| other.is(&end);
+            let stroke = if end.handle.is_some_and(|handle| {
+                let pick = crate::viewport::sketch_mode::SketchPick::Point(handle);
+                sketch_stroke(state, &pick) == Stroke::Selected
+            }) {
+                Stroke::Selected
+            } else if pulled
+                .as_ref()
+                .or(state.tools.arm_hover.as_ref())
+                .is_some_and(under)
+            {
+                Stroke::Hovered
+            } else {
+                Stroke::Free
+            };
+            [
+                (
+                    Stroke::Ruler,
+                    vec![Segment {
+                        a: from,
+                        b: at,
+                        width: 1.0,
+                    }],
+                ),
+                (
+                    stroke,
+                    vec![Segment {
+                        a: at,
+                        b: at,
+                        width: stroke.dot_width(),
+                    }],
+                ),
+            ]
+        })
+        .collect()
 }
 
 /// The curves the active drawing tool's next click adds, as strokes.

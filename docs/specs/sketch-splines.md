@@ -1,7 +1,8 @@
 # Sketch splines: smooth curves through points
 
-Scope: the Spline drawing tool, shaping a spline by its points, the regions
-it bounds, and what the other sketch tools say about it.
+Scope: the Spline drawing tool, shaping a spline by its points and arms,
+Tangent at its ends, the regions it bounds, and what the other sketch tools
+say about it.
 
 Builds on: the Line tool's chain (sketch.md section 2), sketch patterns
 (sketch-patterns.md), drags (drag-constrain.md).
@@ -21,7 +22,20 @@ Builds on: the Line tool's chain (sketch.md section 2), sketch patterns
 
 Afterwards, with the Select tool:
 
-- Dragging a point bends the curve through its new place.
+- A click on the spline, on one of its points or on an arm end shows the
+  arms: a thin line through each point with a dot at both ends. On a phone
+  (where the view cube is small) only the selected point shows its arms, so
+  a click on the curve alone shows none there.
+- Dragging a point moves it and its arm with it. Dragging either end of an arm
+  turns the curve at its point, and a longer arm holds that direction longer.
+  The other end turns along and keeps its length, so a pull along the arm
+  bends one side of the curve only. At a free end of the curve the arm has one
+  length for both sides, so a pull on either end bends the curve and a
+  dimension on the arm does too. While a constraint holds the arm's direction,
+  a pull changes the length alone. The point never moves with its arm's end.
+  An arm end snaps to nothing. The arms start where the curve has them, so the
+  first pull bends from there. With an arm in place, dragging the points on
+  one side of it leaves the curve on the other alone.
 - A double click on the curve adds a point there. The curve shifts a little
   beside it, as it now bends evenly across one more point (0.3 to 1.6 mm on a
   test curve 41 mm wide). Next to an arm it stays as it was on the arm's
@@ -30,17 +44,30 @@ Afterwards, with the Select tool:
   tile of a selected spline adds one where the spline was clicked. After a
   second press, or once the curve moved off that place, it adds one in the
   middle of its longest piece.
-- Delete, or the `Remove point` tile, takes a selected point out of the
-  curve while two stay. Of a spline with two points the whole curve goes. A
-  point another curve ends on takes that curve along, as for lines.
+- Delete, or the `Remove point` tile, takes a selected point out of the curve
+  while two stay. Of a spline with two points the whole curve goes. A point
+  another curve ends on takes that curve along, as for lines. Delete on an arm
+  end gives the arm back to the curve. Where a point becomes the last one and
+  its arm has to change its length, the dimensions that held it go, and a
+  notice names them: "Deleting Point 4 removed Distance 12 mm".
 - Dragging the curve moves the whole spline like a line.
 - Construction, box select, Mirror, the patterns and Sweep (path, guide and
-  centerline) take a spline like a line.
+  centerline) take a spline like a line. A copy shows no arms, since it
+  follows its source.
 
 Constraints:
 
 - Its points are points: Coincident, Horizontal, dimensions and the rest take
   them.
+- An arm end takes Coincident and dimensions as the point it is. Horizontal,
+  Vertical, Parallel, Perpendicular and Tangent take it as its arm, also
+  with the arm's own point picked beside it. An arm end, its point and a line
+  take an Angle. A click on an arm end nobody used yet stores the arm first.
+- `Tangent` on a spline and a line, arc or other spline that share an end
+  turns the spline's arm there into the direction of the other curve and
+  holds it. Two curves that share both ends take one Tangent per corner, the
+  second press holds the other. The glyph and the notices name it as Tangent
+  with both curves.
 
 What the other tools say, in a notice at the bottom or in the tip of a greyed
 button:
@@ -53,7 +80,7 @@ button:
 | sketch Fillet or Chamfer at a spline's end | "A corner with a spline can't be rounded here. Round the edge of the solid with Fillet." |
 | a point held on a spline | "A point can't stay on a spline yet. Use one of the spline's own points." |
 | Dimension on a spline | "A spline has no single size. Dimension its points." |
-| Tangent with a spline | "Tangent can't take a spline yet" |
+| Tangent with a curve that shares no end | "Tangent on a spline needs a line, arc or spline that shares one of its ends" |
 | Rib along a spline, or along a chain with one | "A rib can't follow a spline yet. Draw its edge with lines and arcs." |
 | Parallel or Equal with a spline | what they need, as for every wrong pick |
 
@@ -64,15 +91,26 @@ profile.
 ## Data model
 
 - `SketchEntity::Spline { through, closed }` with a `SplinePoint { point,
-  handle, back }` per point. `handle` is a sketch point the curve heads for as
-  it leaves the point, the end of the point's arm. `back` is how long the arm
-  is on its other side, in millimeters. That end lies opposite, so the arm
-  keeps one direction and the curve stays smooth. No tool sets either yet.
-  The app always writes both. Without `back`, or with one that is not finite
-  or not above 1e-7, the length follows from the distance to both neighbors
-  (below).
+  handle, back }` per point. `handle` is the sketch point at the arm's end
+  toward the next point, left out while nobody used the arm. `back` is how
+  long the arm is on its other side, in millimeters. That end lies opposite,
+  so the arm keeps one direction and the curve stays smooth. The app writes
+  both between two pieces of the curve. Without `back`, or with one that is
+  not finite or not above 1e-7, the length follows from the distance to both
+  neighbors (below). At a free end the arm has one length, that of its end:
+  `back` is never written there and one sent all the same is ignored.
+- When a point becomes a free end or stops being one (points added or
+  removed, the curve closed or opened), the curve beside it stays as it was
+  (`Sketch::settle_arm_sides`). An arm that leaves a free end gets the length
+  it had as `back`. One whose point becomes the last takes the length of the
+  side before the point, as that side shapes the curve now. Its end moves
+  there, and a dimension that held the end elsewhere goes.
 - The id of an arm's end stands for the arm in constraints on lines
-  (`Sketch::entity` resolves it to a line from its point to its end).
+  (`Sketch::entity` resolves it to a line from its point to its end). A
+  Tangent at a spline's end is stored as a Parallel of the arm and the line or
+  other arm, or a Tangent of the arm and the arc
+  (`sketch_spline::tangent_changes`), and shown as the Tangent of the two
+  curves (`named_by_curves`).
 - `AddSplinePoint { entity, between, point }` names the two neighbors instead
   of a place in the list, `RemoveSplinePoint` and `SetSplineHandle` change one
   point. `SetSplineClosed { entity, closed }` closes or opens it, and leaves a
@@ -81,8 +119,9 @@ profile.
   their ids where they lie alike.
 - An arm's end belongs to its spline: it goes with its point, with the spline
   and when the arm is given back, with the constraints on it.
-- After a solve the arms of moved points move along with them, and so do the
-  copies of their ends (`sketch_spline::carry_arms`). Mirror and the patterns copy `back`, and a
+- After a solve the arms of moved points move along with them, unless the
+  drag pulls the arm itself, and so do the copies of their ends
+  (`sketch_spline::carry_arms`). Mirror and the patterns copy `back`, and a
   sketch scaled onto its first dimension scales it.
 
 Two writers at once:
@@ -121,8 +160,8 @@ bit, natively and on the web. It uses only `+ - * /` and `sqrt`.
 3. An arm is used when its end lies more than 1e-7 mm from its point. The
    control point after the point is the arm's end, the one before the point
    lies opposite. It is `back` away, or without a usable `back` as far as the
-   arm's end times `h` before the point over `h` after it, and as far as the
-   arm's end at a free end of the curve.
+   arm's end times `h` before the point over `h` after it. At a free end of
+   the curve it is as far as the arm's end, whatever `back` says.
 4. A used arm splits the curve. What lies on one side knows nothing of the
    other, so with a stored `back` dragging the next point leaves the curve
    before the arm alone.
@@ -157,8 +196,9 @@ is up to 0.2 % off.
 ## Tests
 
 - `crates/modeling-module/tests/splines.rs`: the curve, areas, crossings,
-  bodies with Fillet and Shell, arms, patterns and edits of two writers.
-  `spline_names.rs`: the names of the pieces while points come and go.
-- `crates/modeling-workspace/tests/spline_tool.rs`: the tool and the
-  refusals. `crates/cadara/tests/sketch_splines.rs`: all of it through
+  bodies with Fillet and Shell, arms, arms at a free end, patterns, edits of
+  two writers and Tangent. `spline_names.rs`: the names of the pieces while
+  points come and go.
+- `crates/modeling-workspace/tests/spline_tool.rs`: the tool, the arms and the
+  constraint picks. `crates/cadara/tests/sketch_splines.rs`: all of it through
   the workspace.
