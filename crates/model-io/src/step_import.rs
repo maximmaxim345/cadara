@@ -75,6 +75,7 @@ fn import_step(
             names: None,
         }),
         part_number: None,
+        folder: None,
     })
 }
 
@@ -431,6 +432,7 @@ impl Importer<'_> {
                 names: None,
             }),
             part_number: None,
+            folder: None,
         }));
         Ok(data.into())
     }

@@ -26,7 +26,7 @@ const BRACKET: &[u8] = include_bytes!("../../occara/tests/data/bracket.step");
 fn part(name: &str, shape: Shape) -> Product {
     Product {
         name: name.into(),
-        content: Content::Part(shape),
+        content: Content::Part(shape, None),
     }
 }
 

@@ -16,6 +16,8 @@ struct StepModel {
   std::vector<occara::shape::Shape> solids;
   // Part name of each solid, empty when the file names none.
   std::vector<std::string> names;
+  // Red, green and blue of each solid, linear, empty when the file gives it none as a whole.
+  std::vector<std::vector<double>> colors;
   // Shells and faces outside any solid, which are not imported.
   std::size_t skipped = 0;
 };
@@ -30,6 +32,8 @@ struct StepOccurrence {
 
 struct StepTreeProduct {
   std::string name;
+  // Linear red, green and blue of the whole part, empty for none.
+  std::vector<double> color;
   bool assembly = false;
   // Solids of a part, where the part has them.
   std::vector<occara::shape::Shape> solids;
@@ -62,7 +66,7 @@ struct StepWatch {
 };
 
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
-                                    const StepWatch &watch, bool as_kernel);
+                                    const StepWatch &watch, bool as_kernel, bool colors);
 
 // Every solid of the tree where the file places it, in file order.
 std::unique_ptr<StepModel> flat(const StepTree &tree);
@@ -71,6 +75,8 @@ struct StepProduct {
   std::string name;
   // Null for an assembly.
   TopoDS_Shape shape;
+  // Linear red, green and blue from 0 to 1, empty for none.
+  std::vector<double> color;
   // Index of each product the assembly places, with its placement.
   std::vector<std::pair<std::size_t, gp_Trsf>> components;
 };
