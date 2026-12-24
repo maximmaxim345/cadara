@@ -62,7 +62,7 @@ as `#[wasm_bindgen_test]` in the browser.
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 | `signaling` | The service that introduces two devices of a session to each other: its messages, its rules and the program `cadara-signaling` (`docs/signaling.md`), without a UI. Nothing in the app uses it yet |
 | `joining` | How a guest proves itself to the host of a session and comes back: the code, what both sides do, step by step, and all the cryptography in `proof`, without a network or a UI. Nothing in the app uses it yet |
-| `connection` | Connects the devices of a session natively: to signaling services and directly to each other over `WebRTC`, on a thread of its own, without a UI. Nothing in the app uses it yet |
+| `connection` | Connects the devices of a session: to signaling services and directly to each other over `WebRTC`, without a UI. Natively on a thread of its own, on the web through the browser. Nothing in the app uses it yet |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):
@@ -598,15 +598,25 @@ the file format.
   or a `Guest` of `joining` and do the steps these return: talk to signaling
   services (`Socket`), make and answer connections (`Connection`) and call
   the caller's `Store`. No step after a `Store` runs before it succeeded, so
-  nobody gets a pass the host forgot. Only who is thrown out hears so and is
+  nobody gets a pass the host forgot. It may succeed later
+  (`Stored::Later`), as in a browser, whose storage writes in the
+  background. Only who is thrown out hears so and is
   gone at once. The caller pumps them like a `Peer`
   and is woken when something arrived. Sockets and connections run on the
   one thread of a `Network` and reach the caller through bounded queues,
-  and a side that doesn't read makes the other one wait. A `Connection` is
+  and a side that doesn't read makes the other one wait. A pump that leaves
+  messages behind wakes the caller again. A `Connection` is
   the `Transport` of a `Peer` and has a channel of its own for `joining`.
   What a guest sends for `sync` before it is let in ends its connection.
   The end of a connection is told after the messages that arrived before it
-  were read.
+  were read. On the web (`src/web.rs`) the same types stand on the
+  browser's own `WebSocket` and `WebRTC`, whose events fill the queues on
+  the page's one thread. A page can't make the other side wait, so a
+  connection with 64 MiB unread ends, with 1 MiB before a host let the
+  guest in. It doesn't see the pings of a service
+  either, so a `Socket` opens and closes a room of its own every 30 s and
+  counts as lost after 75 s without an answer. The times and sizes both
+  share are in `src/limits.rs`.
 
 ### 3.2 Module system (`crates/module`)
 
@@ -1739,7 +1749,7 @@ the web, also with every solve stored.
 
 **Thread safety.** Public types of `computegraph`, `project`, `model-cache`,
 `model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver`, `sync`,
-`joining`, `connection` and `occara` are `Send + Sync` and each crate has a
+`joining`, `connection` (natively) and `occara` are `Send + Sync` and each crate has a
 `tests/thread_safety.rs`. Threads exist only natively: the page
 is single threaded and the worker has its own memory. OCCT shapes share
 their topology, and meshing writes triangulations into it (onto edges by
