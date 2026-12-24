@@ -6,8 +6,8 @@ mod minimal_test_module;
 
 use minimal_test_module::MinimalTestModule;
 use project::{
-    BranchId, ChangeBuilder, DataId, LogPayload, ModuleRegistry, Project, SessionId, UserId,
-    UserStateAt,
+    BranchId, BranchesModule, ChangeBuilder, DataId, LogPayload, ModuleRegistry, Project,
+    SessionId, UserId, UserStateAt,
 };
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -191,6 +191,27 @@ fn a_fork_of_a_project_that_holds_user_state_back_does_too() {
     set_user_state(&mut fork, &reg, data, 1);
     assert_eq!(shown(&fork, &reg, data).1, 1);
     assert_eq!(fork.log_len(), project.log_len());
+}
+
+/// The branch a user has open is user state too, of the whole project.
+#[wasm_bindgen_test(unsupported = test)]
+fn the_branch_opened_while_user_state_is_held_is_written_once_it_is_let_go() {
+    let reg = registry();
+    let (mut project, _) = project_of(UserId::new(), &reg);
+    project.hold_user_state(true);
+    let branch = BranchId::new();
+    project.create_branch(branch, "Tall", &reg).unwrap();
+    let list = project.fixed_id(None, project::fixed::BRANCH_LIST);
+    let open = |project: &Project| {
+        let view = project.create_view(&reg).unwrap();
+        let list = view.open_data_by_id::<BranchesModule>(list).unwrap();
+        list.persistent_user.branch
+    };
+    assert_eq!(open(&project), Some(branch));
+    assert_eq!(writers_of_user_state(&project), []);
+    project.hold_user_state(false);
+    assert_eq!(writers_of_user_state(&project), [project.user()]);
+    assert_eq!(open(&project), Some(branch));
 }
 
 #[wasm_bindgen_test(unsupported = test)]
