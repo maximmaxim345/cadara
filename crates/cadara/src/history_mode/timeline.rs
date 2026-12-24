@@ -433,10 +433,7 @@ fn draw_labels(frame: &mut Frame, dots: &[Dot], scale: Scale, width: f32) {
 }
 
 /// The font [`icara::text_width`] measures, which a canvas doesn't take from the app.
-const FONT: iced::Font = iced::Font {
-    family: icara::theme::SANS,
-    ..iced::Font::DEFAULT
-};
+const FONT: iced::Font = icara::fonts::SANS;
 
 fn text(frame: &mut Frame, content: &str, at: Point, color: iced::Color, right: bool) {
     frame.fill_text(canvas::Text {
