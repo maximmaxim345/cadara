@@ -5,6 +5,7 @@ use workspace::Read;
 
 use crate::glyphs::element_name;
 use crate::numbers::{Field, Input, NumberMessage, Unit};
+use crate::sketch_losses::changed;
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_fillet::{
     fillet_changes, ChamferKind, Corner, CornerError, CornerShape, FilletError, FilletValue,
@@ -70,7 +71,7 @@ pub fn fillet_picks(sketch: &Sketch, id: Uuid) -> Vec<SketchPick> {
     })
 }
 
-fn fillet_field_id(value: FilletValue) -> iced::widget::Id {
+pub fn fillet_field_id(value: FilletValue) -> iced::widget::Id {
     iced::widget::Id::from(format!("fillet-number-{}", value.label()))
 }
 
@@ -109,6 +110,19 @@ fn fillet_error(sketch: &Sketch, shape: CornerShape, error: FilletError) -> Stri
     }
 }
 
+/// Whether `pick` is a spline or a corner one ends at.
+fn on_spline(sketch: &Sketch, pick: SketchPick) -> bool {
+    match pick {
+        SketchPick::Entity(id) => sketch.spline_points(id).is_some(),
+        SketchPick::Point(point) => sketch.entities.iter().any(|(id, entity)| {
+            matches!(entity, SketchEntity::Spline { .. })
+                && sketch
+                    .end_points(*id)
+                    .is_some_and(|ends| ends.iter().any(|end| sketch.joined_points(*end, point)))
+        }),
+    }
+}
+
 fn corner_error(sketch: &Sketch, error: CornerError) -> String {
     match error {
         CornerError::Owned(owner) => sketch.fillet(owner).map_or_else(
@@ -141,15 +155,6 @@ fn corner_error(sketch: &Sketch, error: CornerError) -> String {
         ),
         other => other.to_string(),
     }
-}
-
-/// The constraints `fillets` of `sketch` hold their corners with.
-fn owned_constraints(sketch: &Sketch, fillets: &[Uuid]) -> Vec<Uuid> {
-    fillets
-        .iter()
-        .filter_map(|id| sketch.fillet(*id))
-        .flat_map(|f| f.corners.iter().flat_map(|c| c.constraints.iter().copied()))
-        .collect()
 }
 
 /// The sketch and dialog the fillet blocker last judged, with its answer.
@@ -241,7 +246,9 @@ impl PartWorkspace {
     /// The Fillet and Chamfer tools of the Modify group.
     pub(crate) fn fillet_tools(cx: &ViewCx<'_>) -> Vec<icara::Tool<Message>> {
         let open = Self::fillet_draft(cx).map(|e| (is_fillet(e.dialog.shape), e.existing));
-        let other_dialog = Self::pattern_draft(cx).is_some() || Self::polygon_draft(cx).is_some();
+        let other_dialog = Self::pattern_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some();
         [
             (icara::Icon::Fillet, "Fillet", CornerShape::Fillet),
             (
@@ -302,19 +309,23 @@ impl PartWorkspace {
             }
             FilletMessage::Release(id) | FilletMessage::Delete(id) => {
                 self.selected_constraint = None;
-                if let Some((step, _)) = Self::active_sketch(&cx.read()).filter(|(step, sketch)| {
-                    Self::drafting(&cx.read(), *step) && sketch.fillet(id).is_some()
-                }) {
-                    let change = if matches!(message, FilletMessage::Release(_)) {
-                        SketchChange::ReleaseFillet { id }
-                    } else {
-                        SketchChange::DeleteFillet { id }
-                    };
-                    if let Some((_, sketch)) = Self::active_sketch(&cx.read()) {
-                        self.name_fillet_drops(cx, step, &sketch, std::slice::from_ref(&change));
-                    }
-                    Self::edit_sketch(cx, step, vec![change]);
+                let active = Self::active_sketch(&cx.read())
+                    .filter(|(step, _)| Self::drafting(&cx.read(), *step));
+                let Some((step, sketch)) = active else {
+                    return;
+                };
+                let Some(shape) = sketch.fillet(id).map(|f| f.shape) else {
+                    return;
+                };
+                if matches!(message, FilletMessage::Delete(_)) {
+                    self.delete_from_sketch(cx, step, &sketch, vec![], Some(id), "the selection");
+                    return;
                 }
+                let changes = vec![SketchChange::ReleaseFillet { id }];
+                let what = format!("Taking control of {}", fillet_name(&sketch, id, shape));
+                let after = changed(&sketch, &changes);
+                self.name_losses(cx, step, [&sketch, &after], &[id], &what);
+                Self::edit_sketch(cx, step, changes);
             }
             FilletMessage::Pick(pick) => {
                 if let (Some(edit), Some((_, sketch))) = (
@@ -346,7 +357,10 @@ impl PartWorkspace {
             }
             return;
         }
-        if Self::pattern_draft(&cx.read()).is_some() || Self::polygon_draft(&cx.read()).is_some() {
+        if Self::pattern_draft(&cx.read()).is_some()
+            || Self::polygon_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
+        {
             return;
         }
         let Some((_, sketch)) =
@@ -417,6 +431,7 @@ impl PartWorkspace {
         if Self::fillet_draft(&cx.read()).is_some()
             || Self::pattern_draft(&cx.read()).is_some()
             || Self::polygon_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
         {
             return;
         }
@@ -532,60 +547,12 @@ impl PartWorkspace {
                 );
             }
         }
-        let opened = Self::draft(&cx.read())
-            .and_then(|draft| draft.history.get(edit.history))
-            .and_then(|checkpoint| match &checkpoint.snapshot.operation {
-                ModelingOperation::Sketch(opened) => Some(opened.clone()),
-                _ => None,
-            });
+        let opened = Self::sketch_opened(&cx.read(), edit.history).cloned();
         if let Some(opened) = opened {
-            let owned = owned_constraints(&opened, &[edit.id]);
-            let removed = opened
-                .constraints
-                .iter()
-                .filter(|(id, c)| {
-                    !owned.contains(id)
-                        && !opened.is_automatic(*id)
-                        && !matches!(c, SketchConstraint::Coincident { .. })
-                        && sketch.constraints.iter().all(|(i, _)| i != id)
-                })
-                .map(|(id, _)| *id)
-                .collect();
             let name = fillet_name(&sketch, edit.id, edit.dialog.shape);
-            self.name_removed(cx, step, &opened, removed, &name);
+            self.name_losses(cx, step, [&opened, &sketch], &[edit.id], &name);
         }
         self.close_fillet_dialog(cx);
-    }
-
-    /// Names in a notice the user constraints and dimensions the fillet deletes in `changes` drop from `sketch`.
-    pub(crate) fn name_fillet_drops(
-        &mut self,
-        cx: &Cx<'_>,
-        step: Uuid,
-        sketch: &Sketch,
-        changes: &[SketchChange],
-    ) {
-        let deleted: Vec<Uuid> = changes
-            .iter()
-            .filter_map(|change| match change {
-                SketchChange::DeleteFillet { id } => Some(*id),
-                _ => None,
-            })
-            .collect();
-        let owned = owned_constraints(sketch, &deleted);
-        let removed = modeling_module::operation::sketch_edit::dropped(sketch, changes)
-            .into_iter()
-            .filter(|id| !owned.contains(id))
-            .collect();
-        let what = match deleted[..] {
-            [] => return,
-            [id] => sketch.fillet(id).map_or_else(
-                || "Deleting the fillet".to_string(),
-                |f| format!("Deleting {}", fillet_name(sketch, id, f.shape)),
-            ),
-            _ => "Deleting the fillets".to_string(),
-        };
-        self.name_removed(cx, step, sketch, removed, &what);
     }
 
     /// The number of the open dialog that typing goes to: the one Tab moved to, else the first.
@@ -664,22 +631,19 @@ impl PartWorkspace {
         true
     }
 
-    /// Tab: keeps what was typed and moves typing to the dialog's next number.
-    pub(crate) fn tab_fillet(&mut self, cx: &ViewCx<'_>) -> Option<iced::Task<Message>> {
+    /// The numbers of the open dialog, none without one.
+    pub(crate) fn fillet_values(cx: &ViewCx<'_>) -> Vec<FilletValue> {
+        Self::fillet_draft(cx).map_or_default(|edit| FilletValue::of(edit.dialog.shape).to_vec())
+    }
+
+    /// The number of the open dialog that is typed into, else the one typing goes to.
+    pub(crate) fn current_fillet_value(&self, cx: &ViewCx<'_>) -> Option<FilletValue> {
         let edit = Self::fillet_draft(cx)?;
-        let values = FilletValue::of(edit.dialog.shape);
-        let current = self
-            .fillet_typing
-            .as_ref()
-            .map_or_else(|| self.fillet_typing_target(edit), |(v, _)| *v);
-        let index = values.iter().position(|v| *v == current).unwrap_or(0);
-        self.fillet_target = Some(values[(index + 1) % values.len()]);
-        self.params.typing = None;
-        Some(if self.fillet_typing.take().is_some() {
-            crate::value_box::unfocus()
-        } else {
-            iced::Task::none()
-        })
+        Some(
+            self.fillet_typing
+                .as_ref()
+                .map_or_else(|| self.fillet_typing_target(edit), |(value, _)| *value),
+        )
     }
 
     /// Whether the open fillet dialog differs from what it opened with.
@@ -769,7 +733,12 @@ impl PartWorkspace {
                 }
             }),
             Err(error) => {
-                self.notify(corner_error(&base, error));
+                self.notify(if on_spline(&base, pick) {
+                    "A corner with a spline can't be rounded here. Round the edge of the solid with Fillet."
+                        .into()
+                } else {
+                    corner_error(&base, error)
+                });
                 self.blink_prompt();
             }
         }
@@ -851,9 +820,7 @@ impl PartWorkspace {
                 .preview_from
                 .and_then(|at| Self::draft(cx)?.history.get(at))
                 .and_then(|checkpoint| match &checkpoint.snapshot.operation {
-                    ModelingOperation::Sketch(before) => {
-                        Some(Self::shown_sketch(cx, step, before.clone()))
-                    }
+                    ModelingOperation::Sketch(before) => Some(Self::shown_sketch(cx, step, before)),
                     _ => None,
                 });
             (!solves(&sketch) && before.is_some_and(|before| solves(&before)))
