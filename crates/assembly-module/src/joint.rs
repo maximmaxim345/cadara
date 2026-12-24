@@ -66,7 +66,7 @@ impl JointKind {
             Number::Offset => self.slides(),
             Number::Across(_) => self.slides_across(),
             Number::Tilt | Number::Direction => self.swings(),
-            Number::Position(_) | Number::Rotation(_) => false,
+            Number::Position(_) | Number::Rotation(_) | Number::Count | Number::Spacing => false,
         }
     }
 }

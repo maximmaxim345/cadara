@@ -2,8 +2,9 @@
 
 Scope: assembly content inside a unified document (see projects.md): inserting
 parts or documents from the same project, placing and moving them with a
-manipulator, joints on geometry, grounding, how all of it shows in the Design
-timeline and Parts panel, and the first-time experience.
+manipulator, joints on geometry, grounding, patterns of placed parts (section
+12), how all of it shows in the Design timeline and Parts panel, and the
+first-time experience.
 
 Builds on: drafts (every insert and joint is a draft with Cancel/Accept, one
 undo entry), the timeline rail and rows (design-panel.md), selection fields and
@@ -56,7 +57,9 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I):
 1. A wide dialog opens that looks like the project page (projects.md): the
    breadcrumb of this project, folders as an inline tree, document rows with
    64x40 thumbnails and names, a `Filter documents` field. Users see the
-   project exactly as they know it from the Projects tab.
+   project exactly as they know it from the Projects tab. The caret starts in
+   the filter, so typing after I narrows the list and starts no tool. On a
+   touch screen it waits for a tap, so no keyboard covers the list.
 2. The current document is shown greyed with the tooltip "A document can't be
    inserted into itself". Documents that already insert this one are greyed
    with "Crankshaft already uses this document".
@@ -64,7 +67,8 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I):
    the dialog, except on Compact and Phone, where the dialog takes the
    window's width and the list all of it. In a short window the list gives
    up height so `Insert` stays on screen. Double-click, Enter, or `Insert`
-   places it (step 5). A
+   places it (step 5). With the keyboard Tab leads into the list, Up and Down
+   select, Right and Left open and close a folder and Enter places the row. A
    document with several parts can be expanded to pick one part, or inserted
    whole.
 4. Drag a row out of the dialog into the viewport: goes to Path B step 2.
@@ -140,14 +144,14 @@ Handles on a selected part:
 - A part placed by a joint, or fixed by Rigid joints to such a part, shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute and a Planar, the same about the part's own axis for a Ball, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
-- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet), which M on such a part shows as a notice.
+- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet or that doesn't build), which M on such a part shows as a notice.
 - A Parts row reads `free` for a part no joint or grounding holds.
 
 ## 3. Joints
 
 Flow (tool first):
 1. Assemble > `Joint` (J). The Joint dialog opens with two selection fields
-   `Moving part snap` (active) and `Fixed to snap`, and motion type `Rigid`
+   `Snap 1` (active) and `Snap 2`, and motion type `Rigid`
    preselected.
 2. Hover over any part: the face under the cursor is tinted and its snap
    points appear as small hollow circles (Fusion joint origins): on a planar
@@ -190,21 +194,28 @@ Which part moves:
 
 Rules:
 - Picks on the same part for both fields: the click is refused with the
-  notice "Both snaps would be on Leaf. Pick this one on another part." Two
-  instances of one document are different parts.
+  notice "Both snaps would be on Leaf. Pick this one on another part.", also
+  when the assembly shows only that part. Two instances of one document are
+  different parts.
 - An edge or vertex snap names the face it sits on, and `Use the other
   face` puts it on the other face along its edge. An edge picked from the
   front face of the usual view takes the front face.
-- Clicking a filled field clears it and makes it active. Esc clears the active
-  field, a second Esc cancels the draft unless it has changes.
-- A joint that conflicts with existing joints (cannot be satisfied): the
-  preview shows the parts where they would go in `DANGER` tint, Accept disabled,
-  message names the joints it conflicts with ("This joint conflicts with
-  Rigid 1 and Rigid 3. Edit or delete one of them."), more than three as
-  "Rigid 1, Rigid 2 and 3 more". It can't hold with those together, and
-  would without any one of them (`crates/assembly-module/src/together.rs`).
-  In a loop of more than 30 joints it names only the last one that holds
-  its part.
+- Clicking a filled field makes it active and keeps its snap until a new
+  pick replaces it, its ✕ clears it. Esc ends the active field's picking
+  and keeps its snap, a second Esc cancels the draft unless it has
+  changes.
+- A joint that conflicts with existing joints (cannot be satisfied): the parts
+  stay where the other joints hold them and the part the joint moves shows
+  where the joint alone would put it, a translucent ghost in `DANGER` tint,
+  Accept disabled, message names the joints it conflicts with ("This joint
+  conflicts with Rigid 1 and Rigid 3. Edit or delete one of them."), more
+  than three as "Rigid 1, Rigid 2 and 3 more". It can't hold with those
+  together, and would without any one of them
+  (`crates/assembly-module/src/together.rs`). In a loop of more than 30
+  joints it names only the last one that holds its part. While a field
+  picks, the ghost leaves with the preview, and the message, in place of the
+  field's prompt, and the disabled Accept stay until a pick changes the
+  joint, also while editing a stored joint that fails.
 - The joint that comes last in the list and can't hold with those before it
   is the one that fails. While a joint is open in its dialog it counts as
   the last, so an edit fails the joint being edited, not the one it breaks.
@@ -262,7 +273,9 @@ Rules:
 - The rows under the snaps keep their place while the dialog shows the
   joint: a snap cleared or picked again with a shorter chip text, or an
   edge snap's "On" line that leaves, leaves its space empty until the
-  dialog closes or shows another joint.
+  dialog closes or shows another joint. A snap chip keeps to one line, a
+  text too long for it cuts the part's name and keeps its number and the
+  snap.
 - A new joint is named after its type ("Revolute 1"), and a joint the user
   never renamed takes the new type's name when its type changes, also
   while editing it.
@@ -318,6 +331,15 @@ Rules:
   typing to the next number (outlined in `ACCENT`), so letters are
   shortcuts again and a digit types into that number. Enter keeps a typed
   value with the dialog open, Enter with nothing typed accepts it.
+- Typing stays with the number the user last typed into, clicked or set
+  with its handle: after Enter in it, a digit typed outside fields replaces
+  its value, until Tab, a click into another number or a drag of another
+  handle moves typing. The fields of a part's parameters in the Insert and
+  Parameters dialogs take typing the same way, and Tab in one moves to the
+  next, after the last to the dialog's first number.
+- A typed Rotate value also moves the part's position, since the part turns
+  about its middle. X, Y and Z show the new position in place of what was
+  typed into them, and one Undo takes back the turn and the move together.
 - Text a number of the Insert, Move or Joint dialog refuses, typed into
   its field or the Offset box, moves the part back to the value the number
   held before the typing, and Esc in the field puts that value back. The
@@ -331,15 +353,30 @@ Rules:
 - A snap whose geometry disappears after a source-part edit: the joint row goes
   to the error state with the reason as its tooltip, and editing it shows the
   empty field ready to repick.
+- Deleting a joint keeps the parts it held where they show, in the same undo
+  step: a part it leaves free stores where it shows as its placement, and a
+  joint whose two parts would now turn or slide against each other, anywhere
+  in a chain, stores the turn and slide they show as its `Angle` and
+  `Offset`, a Planar joint also its offsets across the axis and a Ball its
+  `Tilt` and `Direction`. Joints the others still hold keep what they store, unless a part
+  hanging on them would move. A value the delete moves replaces its
+  expression, as a drag does, and one it doesn't keeps it. A value past its
+  joint's limit stores the limit, so that part moves to the limit. A joint
+  that failed beside the deleted one holds its parts by what it stores. One
+  Undo brings back the joint with the values from before.
+- Known limit: two people who at the same time each delete one of the two
+  joints holding a part move it back to its Insert placement, since each
+  still sees the part held by the other joint and stores no place for it.
 - A failed joint holds nothing: its parts stay where the last Accept or
   drag put them, in an assembly not solved together where they were
   inserted or last moved, and their Parts rows show the error badge with "Revolute 1 failed: " and the
-  reason as their tooltip.
+  reason as their tooltip. A joint on a part that is not placed names it
+  ("Base doesn't build, so this joint can't hold it. Open it to fix it.").
 
 ```
 ┌ Joint ────────────────────────────┐
-│ Moving part snap [ Shaft: circle ✕]│
-│ Fixed to snap    [ Housing: hole ✕]│
+│ Snap 1 [ Shaft: circle, moves ✕]  │
+│ Snap 2 [ Housing: hole ✕]         │
 │ Motion   [ Rigid | Revolute | Slider ]
 │          [ Cylindrical | Planar | Ball ]
 │ Offset   [ 0 mm ]   Angle [ 0 ° ] │
@@ -379,14 +416,31 @@ Parts panel rows for inserts (projects.md unified documents): cube with link
 badge, an instance not renamed showing its source's name, numbered from
 its second placement ("Bolt", "Bolt 2", "Untitled 1 (2)"), which it keeps
 when others go, like Fusion,
-secondary text "from Bolt", pin when grounded, eye. Right side shows `●` in
-`DANGER` when the part is involved in a failing joint, its tooltip naming
-each failed joint on it and why ("Revolute 1 failed: ...").
+secondary text "from Bolt" with its overrides ("from Arm, length 40 mm"),
+pin when grounded, eye. Secondary text without room is cut between its
+values, never inside one ("from Arm, …"), and the row's tip then shows it
+whole, in one tip with the row's error where it has one. Right side shows `●` in
+`DANGER` when the part fails or is involved in a failing joint, its tooltip
+naming why and each failed joint on it ("Revolute 1 failed: ..."):
+- A part that builds nothing is not placed. Its row names the first step
+  that fails, that step's own error and where to fix it ("Base doesn't
+  build, Extrude 1 fails. ... Open Base to fix it.").
+- A part that builds without a failing step is placed without what the step
+  makes ("Fillet 1 of Base fails. ... Open Base to fix it.").
+- A placed assembly says the same of the parts inside it, at any depth
+  ("Base in Main doesn't build, ...").
+- A part with nothing modeled yet has not failed and shows no badge.
+- The Insert and Move dialogs show the same line in their status block.
 
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 `Ground`/`Unground`, `Open source document` (opens its tab), `Replace with...`
 (phase 2), `Delete` (deletes the insert row and its joints after a confirm
-listing them).
+listing them). The Delete and Backspace keys do the same to the one part
+selected as a whole, in the view or by its row, and to a selected joint row.
+With a face, several parts or nothing selected, or while a dialog is open,
+they delete no part.
+
+The keys of the rows are in `design-panel.md`, Keyboard.
 
 Selection in the viewport while no tool is armed: the first click on an
 inserted part selects the whole part (highlight outline, Parts row selected).
@@ -438,10 +492,10 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | Ball | rolls about its center, its turn knob turns it about its own axis |
 | Rigid on a part of a row above, also through other Rigid joints | as that part, so a handle opens its door |
 | On a loop that leaves motion, like a linkage or a door on two hinges | moves with every other part of the loop |
-| Moved by a joint with a motion link (section 13) | moves with every part linked to it |
+| Moved by a joint with a motion link (section 15) | moves with every part linked to it |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
 | Grounded, Rigid on a grounded part, held by a loop | nothing, the drag pans |
-| Inside a flexible sub-assembly (section 12), where one of its joints leaves it motion | as in its own assembly, for this instance alone, and with the joints around that hold it |
+| Inside a flexible sub-assembly (section 14), where one of its joints leaves it motion | as in its own assembly, for this instance alone, and with the joints around that hold it |
 | Inside any other placed assembly | the whole assembly, by the row it is in |
 
 A joint's motion wins over the group: a Revolute part in a loose group
@@ -508,12 +562,13 @@ turns, the group's other parts drag the group.
 - Snapping: the angle and a Ball's tilt snap to 15, 5 or 1 degree and each offset to the
   round step a draft's value handle takes (at most a fifth of the distance
   dragged and a tenth of the value, never finer than 4 px on screen, 8 px
-  for a finger). An offset of a Planar joint and every number in a loop
-  keep their stored value, and with it their expression, until the drag
-  moved them by half a step. Shift held during the drag drags
-  freely. A free drag never snaps (Move gives exact numbers). In a loop the
-  joint that places the dragged part snaps, the others follow, and where the
-  loop can't reach the step the part stays unsnapped.
+  for a finger). Each number keeps its stored value, and with it its
+  expression, until the drag moved it by half a step, so a drag along the
+  axis of a Cylindrical joint leaves a typed angle as it is. Shift held
+  during the drag drags freely. A free drag never snaps (Move gives exact
+  numbers). In a loop the joint that places the dragged part snaps, the
+  others follow, and where the loop can't reach the step the part stays
+  unsnapped.
 - Without limits a Slider slides without end and a Revolute turns past
   full turns (the angle keeps its value, 400 degrees stays 400). A joint
   with limits stops the drag at them, see section 9, also when it is
@@ -833,7 +888,7 @@ Where the user sets them:
   which opens the same instance draft with only the `Parameters` group,
   titled "Parameters of Leg 2". It is greyed with "Leg has no
   parameters" for a part without any, and with "Only parts have
-  parameters" for a placed assembly, whose joints section 12 sets. A held instance (jointed,
+  parameters" for a placed assembly, whose joints section 14 sets. A held instance (jointed,
   grounded) can be configured too, which Move can't do.
 - One value field per parameter of the part, in the part's order,
   labeled with its name and the unit of the part's value, showing the
@@ -897,8 +952,8 @@ When the part changes:
   the dialog names the step in its status lines above the footer
   ("Fillet 1 fails with these values." and why, `steps.md`), so the line
   moves none of the fields. One that leaves the part with nothing to
-  build says "Leg builds nothing with these values." instead of the
-  instance vanishing silently.
+  build, where the part's own values build something, says "Leg builds
+  nothing with these values.".
 
 Undo: typing into a field is one draft undo step per field, like the
 placement numbers, and Accept commits the whole draft (placement and
@@ -936,7 +991,237 @@ Nth instance, `msg override:name=text` types into a parameter field of
 the open instance dialog (empty text resets it), and `dump` lists each
 instance's overrides.
 
-## 12. Flexible sub-assemblies
+## 12. Exploded views
+
+An exploded view shows the parts moved apart along straight lines, to show
+how they go together. It never changes where a part is placed: joints,
+exports, thumbnails and other assemblies read the real places
+(`crates/assembly-module/src/explosion.rs`).
+
+Making one:
+- `Explode` in the Assemble group ("exploded view" and "take apart" find
+  it) opens the Explode dialog, greyed with fewer than two placed parts.
+  Parts selected before it fill the first step.
+- A step moves its parts together along one line. A click in the view or on
+  a Parts row takes a part into the open step, another click on it takes it
+  out, and a box takes all it holds. Parts of earlier steps are picked
+  where they stand now. Only picked parts move, parts joined to them stay.
+- Arrows in the middle of the picked parts move them: X, Y and Z of the
+  assembly, and for a part a joint placed the way it leaves that joint. A
+  joint on a flat face, a circle or a cylinder's end leaves out of the flat
+  face there, so a bolt leaves a counterbore through its mouth. Any other
+  joint leaves out of the side of the other part it sits on, or away from
+  the other part for a joint on its origin. That way out is chosen from the
+  start, else Z. Pulling an arrow sets direction and distance together,
+  with the snap steps of `ux-core.md` section 2.5, also through zero to the
+  other side. Esc or Undo during a pull takes back the pull alone.
+- `Along` takes an edge or a face of a placed part too: a straight edge, a
+  circle's or cylinder's axis, a flat face's normal. A direction is kept in
+  the frame of the part it follows, so it turns with the part when a joint
+  turns it. `Flip` turns it around.
+- `Distance` is typed, or shown and typed at the tip of the arrow, clear of
+  the other arrows where there is room. It takes plain arithmetic (`2*40`)
+  and no parameter names. A negative distance runs against the direction.
+- `Space evenly`, shown for a step of two or more parts, moves the part
+  nearest along the line by the distance, the next by twice that, the one
+  after by three times, so a stack of washers is one step. Parts whose
+  middles lie at one height, less than 0.05 mm from the next, move alike.
+  A negative distance or `Flip` counts from the other end. The arrows stand
+  one distance from the middle of the parts, whatever the parts farther out
+  move, so a pull sets the distance between them.
+- `Suggest steps`, shown while no step has parts, fills the list with
+  ordinary steps to change or delete, as one Undo in the dialog. Grounded
+  parts stay, or the largest part when none or all are grounded. A part held
+  by a joint leaves along it with the parts joined onto it, another one
+  along the axis of the assembly it lies farthest off the parts that stay.
+  The copies of a pattern leave as the part they copy does, turned as they
+  are, and stay when it is grounded. Copies of one part leaving the same way
+  share a step, spaced evenly when they lie in line. Each goes as far as its box needs to clear the ones it
+  passes, plus a tenth of the assembly's size, and the outermost parts come
+  off first. It checks no collisions on the way, so a hinge in a housing
+  needs a hand.
+- `+ Next step` starts a step with nothing picked, greyed while a step
+  moves nothing. Pulling another arrow of a step that has a distance starts
+  one with the same parts, so an L shaped way out is two pulls.
+- The list holds the steps in order. A press opens one, and the view then
+  shows the steps up to it, the later ones greyed. Rows drag to reorder,
+  and their menu has `Move up`, `Move down` and `Delete`. Steps add up, so
+  their order changes no end position.
+- Accept saves the exploded view as one undo step named after it
+  ("Exploded 1"), without the steps that move nothing, and shows it whole.
+  Cancel shows what showed before, also after Undo opened the dialog again.
+
+Showing one:
+- The Exploded views panel sits between Joints and Sections once one
+  exists. The eye of a row shows its parts apart, one view at a time. The
+  row menu has `Edit`, `Rename`, `Duplicate` and `Delete`, and a double
+  click edits. With the keyboard's ring on a row F2 renames, Delete or
+  Backspace deletes and H does what the eye does. A row whose steps lost their parts or their direction shows
+  the warning mark with the reason.
+- Controls above the suggestion bar slide the parts while a view shows: its
+  name, Play, a slider from `Together` to `Apart` and `Put together`, which
+  closes the view. On a phone held upright they take two lines, and a phone
+  on its side leaves out the name (`Panels::controls`). They show whatever
+  is selected and hide while a dialog, Measure, Section or Interference is
+  open.
+- With the keyboard Tab and F6 reach the controls before the suggestion bar
+  (`ux-core.md` 6.5). Left and Right move the slider by a twentieth, and
+  Home and End go to Play and `Put together`.
+- The slider goes through the steps in their order, each step that moves a
+  part taking an equal share of it, so the last step comes apart last.
+  Nothing it does is saved or can be undone, and it moves no camera.
+- Play slides on to `Apart`, or back to `Together` once there, one second
+  per step and at most 8 s in all. Pressed again, Esc, a click in the view
+  or any other action stops it where it is.
+- An eye opens a view where the slider left it in this tab, or apart when
+  that was together. Accept shows it apart.
+- `Trail lines` in the dialog draws a thin chain line from where each part
+  stands to where it shows, around the corners of its steps, from the
+  middle of the part. Parts hide the lines behind them, and while a slow
+  move builds, the lines stay with the parts the view still shows. The
+  choice is saved with the exploded view, on for a new one. Hidden parts
+  have no line.
+- Accept and opening an eye move the camera only to bring a moved part back
+  into the free area (`framing.md`).
+- Which view shows belongs to the tab and is not saved. A document opens
+  together. A named view keeps it (`named-views.md`), so recalling one shows
+  the parts as far apart as they were when it was saved.
+
+What the other tools do while the parts show apart:
+- Select, Hide, Show, Rename, Parameters, Open, Delete, Undo and Redo work,
+  and the parts stay apart.
+- Ground grounds the part at its real place.
+- Insert, New part, Move, Joint, Edit in place, Interference and playing
+  joints show the parts together first and say so once: "Shown together
+  again to place parts." (to find overlaps, to play the joints).
+- Opening an eye closes Interference, which compares where the parts really
+  stand and checks only once the view draws them together again.
+- Measure works inside one part, and between parts the exploded view moves
+  together. Position and Center of mass read where the part stands. Picks on
+  parts shown apart from each other show no numbers but "These parts are
+  apart." with `Put together`, which keeps the picks and measures them where
+  they stand (`section-measure.md`).
+- A drag on a part moves the camera, not the part, and a selected part shows
+  no handles.
+- Section cuts what shows, where it shows. A new one starts in the middle
+  of the parts where they really stand.
+- Exports and thumbnails read the real places. A hidden part stays left
+  out of an export.
+
+When parts change:
+- A deleted part stays in its steps and is skipped, so Undo of the delete
+  brings it back into them. A step left without parts does nothing ("Its
+  parts are gone."), as does one whose direction follows a deleted part
+  ("The part this direction follows is gone.", with `Pick again` in the
+  dialog).
+- A joint that moves or a part that grows keeps the distance: the steps
+  start from wherever the part stands.
+- Two people editing the steps of one view at once: the later edit wins
+  whole. When another person deletes the view shown here, the parts go
+  together and a notice says so. When its dialog is open, Accept adds it
+  again as the dialog has it.
+- An evenly spaced step counts the parts that are there. When one of them is
+  deleted, those behind it move up a place and show one distance closer,
+  also in a named view, and Undo of the delete puts them back.
+- A placed assembly moves as one piece, its own exploded views don't show.
+
+Not built: exploded views on drawings.
+
+## 13. Patterns of placed parts
+
+A pattern copies placed parts in a line or around an axis: one leg becomes
+six, one bracket a row of brackets.
+
+- `Pattern` in the Assemble group, among the tiles of a selected part or
+  selected parts and in the command search opens it, greyed until a part is
+  placed. A second one on a part that a pattern copies already opens that
+  pattern from its tile (`Edit pattern`), the toolbar always starts a new
+  one.
+- A pattern is an entry of its own (`InstancePattern`), not a set of
+  inserted parts. The copies are computed at every build from where the
+  copied parts lie then, after the joints, so turning the joint of the
+  first leg turns all six, and nothing about a copy is saved but whether
+  it is hidden. Its id is saved there, and in an Assembly placing this one
+  by every joint, pattern axis and section on the copy.
+- A pattern copies instances, sub-assemblies with all they place, and
+  patterns that come before it in the list, which gives a grid. It copies
+  parts, not the joints between them.
+- Copies add nothing to the joints. They hold still like grounded parts:
+  a drag, `Move`, `Ground` and a joint don't take a copy, and the tip of
+  its greyed `Move` and a notice for `M` or `G` say "Placed by Pattern 1".
+  A part dragged by a joint takes its copies along.
+
+The dialog:
+
+```
+┌ Pattern 1 ─────────────────────────┐
+│ Type    [ Linear | Circular ]      │
+│ Parts   [ Leg                    x]│
+│ Axis    [ Table top, edge        x]│
+│ Origin axis  [ X ][ Y ][ Z ] [Flip]│
+│ Count   [ 6            ]           │
+│ Angle   [ 360 deg      ]           │
+│              [ Cancel ] [ Accept ] │
+└────────────────────────────────────┘
+```
+
+- `Parts` takes whole parts from the view, a box or their rows, a second
+  click taking a part out again. A click on a copy of another pattern
+  takes that whole pattern, and refuses one that comes after this one. The
+  copies of the open pattern can't be picked. It opens with the selected
+  parts and then picks its direction, or picks parts when none was
+  selected.
+- `Direction` or `Axis` takes a straight or round edge or a flat or round
+  face of a placed part, or an origin axis, by click or by `X`, `Y`, `Z`
+  under it. A pick ends picking. The axis follows the part it lies on,
+  which may be a copied one, as a row along the bracket's own edge.
+  Copies can't hold the axis, so a pick on one says so in a notice. The
+  axis shows in the view as in a Part's Pattern (`picking.md`, Axis fields).
+- `Count` includes the copied part, 2 to 500. A pattern makes at most 500
+  copies, those of a pattern it copies counted too.
+- `Spacing` goes from one place to the next. In a new pattern it follows
+  the parts and the direction, one and a half times their size along it in
+  whole millimeters, until a value is typed. A typed one stays through
+  Undo after Cancel and comes back with `Linear` after a look at
+  `Circular`.
+- Another `Type` keeps a changed count and a picked axis, and starts with
+  its own `Spacing` or `Angle`. In a pattern opened again an expression
+  typed there before is gone then, also when the type is switched back.
+- `Angle` is the whole sweep, 360° at first. A full turn spreads the places
+  evenly, less puts the last one on its end.
+- `Count`, `Spacing` and `Angle` take expressions over the Assembly's
+  parameters (`assembly-parameters.md`).
+- On a phone the sheet ends at `Count`, the rest is behind `All inputs`.
+- Accept, Cancel, Undo inside the dialog and Undo after Cancel work as in
+  Insert and Joint. One pattern is one undo step.
+
+In the Parts panel a pattern has a row below the first part it copies,
+"Pattern 1" with "6 x Leg", closed after Accept. Its arrow opens the rows
+of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
+
+- A click on the pattern's row selects its copies, a click on a copy's row
+  or on a copy in the view that copy. Double-click on the pattern opens the
+  dialog, on a copy the document of its part.
+- The eye of the pattern hides or shows all copies, the one of a copy that
+  copy alone. Hidden copies are kept per user like hidden parts, and stay
+  hidden when the count changes and in a reopened tab.
+- The menu of the pattern's row has `Rename`, `Edit`, `Hide copies` and
+  `Delete`, the menu of a copy's row `Hide`, `Edit pattern` and `Open`.
+- Deleting the last part a pattern copies deletes the pattern, after a
+  question naming it with its number of copies. One Undo brings both back.
+  Deleting one of several copied parts keeps the pattern with the rest.
+- A pattern whose axis is gone places no copies. Its row carries the red
+  mark, and the row's tip and the dialog say why. Nothing else in the
+  Assembly changes.
+- An axis found again by its position or its neighbors, as after the hole it
+  is on was made again a little aside, may be the wrong one. The row and
+  the dialog then warn like a joint: "Axis was found by its position, check
+  it." or "Direction was found ...", in the dialog with `Pick again`.
+
+Copies count as parts in Interference, Measure, Section, the thumbnail and
+exports (`export.md`), and in an Assembly placed in another one.
+
+## 14. Flexible sub-assemblies
 
 A placed assembly is one rigid part, its joints standing where its own
 document has them. An instance made flexible moves those joints for
@@ -988,7 +1273,7 @@ How it behaves:
   a typed value or `Reset` puts at the value the document has.
 - A position wins over the document's value and over an expression on that
   joint, and stays within the joint's limits, also when the document
-  narrows them later. A loop closed or a motion link (section 13) added in the
+  narrows them later. A loop closed or a motion link (section 15) added in the
   document later keeps the positions too, and the joints without one follow.
   Where two positions no longer fit each other, that of the joint that
   applies first holds.
@@ -1010,7 +1295,7 @@ How it behaves:
   of the joints around it as one undo step. Joints that hold one part of the
   instance only, its frame or its leaf, move no joint of it, and parts fixed
   to each other, like a leaf and its handle, count as one.
-  Motion links inside the instance (section 13) hold there too: a strut that
+  Motion links inside the instance (section 15) hold there too: a strut that
   turns one of two linked gears turns the other, past full turns as well.
 - Where joints around it hold the instance, a value typed in `Positions`
   holds against them too: they follow, Accept stores their numbers along,
@@ -1035,6 +1320,8 @@ How it behaves:
   does a motion link that fails there, and one between two positions that
   don't fit it: "Motion link 1 keeps a joint off its position. Give one of them
   another value or Reset it."
+- A copy of a pattern (section 13) stands at the positions of the instance
+  it copies.
 - A position of a joint that was deleted, or whose motion no longer has
   that value, stays stored and does nothing, like an override.
 
@@ -1080,7 +1367,7 @@ resets it) and `msg
 positionreset:Hinge` is its `Reset`. `dump` logs the positions of each
 flexible instance and how the parts in it drag.
 
-## 13. Motion links
+## 15. Motion links
 
 A motion link makes the values of two joints move together by a ratio, like
 Fusion's Motion Link: gears, a rack and pinion, belts, a lead screw. Phase:
@@ -1207,10 +1494,13 @@ Phase 2: dragging parts (section 7), drag and drop from the `+ Insert` browser a
 faces, Cylindrical, Planar and Ball joints, joint limits, local axes for the manipulator, `Replace with...`, free-part markers.
 
 Phase 3: in-context modeling on inserted geometry, motion studies, contact
-sets, exploded views, bill of materials.
+sets, bill of materials.
+
+Built since: patterns of placed parts (section 13), flexible
+sub-assemblies (section 14) and motion links (section 15).
 
 Out of scope: inserting from other projects (Notes.md: assemblies only work
-inside one project), patterns of inserts.
+inside one project).
 
 ## Acceptance criteria
 

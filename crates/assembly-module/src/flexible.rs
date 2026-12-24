@@ -111,7 +111,7 @@ impl PlacedValue {
             Number::Across(i) => self.across[i],
             Number::Tilt => self.tilt_deg,
             Number::Direction => self.direction_deg,
-            Number::Position(_) | Number::Rotation(_) => None,
+            Number::Position(_) | Number::Rotation(_) | Number::Count | Number::Spacing => None,
         }
     }
 
@@ -122,7 +122,7 @@ impl PlacedValue {
             Number::Across(i) => self.across[i] = value,
             Number::Tilt => self.tilt_deg = value,
             Number::Direction => self.direction_deg = value,
-            Number::Position(_) | Number::Rotation(_) => {}
+            Number::Position(_) | Number::Rotation(_) | Number::Count | Number::Spacing => {}
         }
     }
 

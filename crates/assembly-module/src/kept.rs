@@ -171,12 +171,11 @@ impl BuiltAssembly {
                 if !of(applied.parts()[0]) || bodies.stands_as_stored(applied) {
                     continue;
                 }
-                let at = bodies.value(applied);
                 let Some(joint) = assembly.joint(applied.id) else {
-                    kept.extend(self.positions(applied, at));
+                    kept.extend(self.positions(applied, bodies.value(applied)));
                     continue;
                 };
-                let mut at = at;
+                let mut at = bodies.value(applied);
                 for number in Number::JOINT {
                     if joint.expressions.get(number).is_some() {
                         if let Some(stored) = joint.value(number) {
@@ -194,6 +193,22 @@ impl BuiltAssembly {
         let parts = self.stands.iter().filter(|part| of(part.id));
         kept.extend(parts.filter_map(|part| lies(assembly.instance(part.id)?, &part.placement)));
         kept
+    }
+
+    /// The changes storing where the joints inside flexible instances stand that move with the
+    /// parts of `joint`, for when it goes.
+    pub(crate) fn flexed_with(&self, joint: Uuid) -> Vec<AssemblyTransaction> {
+        let Some(going) = self.applied.iter().find(|applied| applied.id == joint) else {
+            return Vec::new();
+        };
+        let jointed = self.jointed();
+        let group = jointed.group_of(going.parts()[0]);
+        let bodies = Bodies::of(jointed);
+        (self.applied.iter())
+            .filter(|applied| jointed.group_of(applied.parts()[0]) == group)
+            .filter(|applied| !bodies.stands_as_stored(applied))
+            .flat_map(|applied| self.positions(applied, bodies.value(applied)))
+            .collect()
     }
 
     /// The changes storing that `joint`, inside a flexible instance, stands `at` its values.

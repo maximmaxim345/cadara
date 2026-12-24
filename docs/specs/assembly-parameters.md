@@ -21,11 +21,11 @@ Parameters panel of an Assembly tab:
 - Renaming a parameter to a name an inline part reading it has of its own
   is refused, naming the part ("Leg has its own parameter “d”.").
 - Delete of a parameter nothing uses removes it at once. Delete of a used
-  one asks first and names the users: the instances and joints of the
+  one asks first and names the users: the instances, joints and patterns of the
   assembly and the steps of its inline parts that read it, directly or
   through other parameters ("Revolute 1 and Extrude 1 in Leg use it and
   keep its current value."). Every use then holds the parameter's value.
-- Show uses selects the rows of the instances and joints that read it in
+- Show uses selects the rows of the instances, joints and patterns that read it in
   the Parts and Joints panels.
 - Assemblies have no unit setting yet: plain numbers read as millimeters
   and degrees, as their fields always did. A row holding a plain number
@@ -42,7 +42,8 @@ and the Offset and Angle of a joint.
   current value. The list floats over the rows below the field, so none
   of them moves, also in a Part dialog.
 - A number that reads a parameter follows it: changing `gap` from 10 to 20
-  moves the joint at once, without opening its dialog.
+  moves the joint at once, without opening its dialog. The Insert, Move
+  or Joint dialog open on such a number shows its new value too.
 - Dragging a part or a joint in the view, the manipulator of Insert and
   Move, rotating about the middle and grounding store the moved value in
   place of the expression of each number they change, like a Part's

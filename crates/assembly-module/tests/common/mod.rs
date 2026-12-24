@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod exploded;
+
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::flexible::PlacedWith;
@@ -104,6 +106,7 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -135,10 +138,12 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -211,6 +216,7 @@ pub fn drill(pd: &mut PersistentData, step: u128, kind: HoleKind, extent: Extrud
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
 }
@@ -247,15 +253,13 @@ pub fn source_turned_pin(radius: f64, height: f64) -> Arc<BuiltModel> {
         2,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(1),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(1),
-                    entity: Uuid::from_u128(113),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(1),
+                entity: Uuid::from_u128(113),
+            })),
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -327,10 +331,12 @@ pub fn source_grooved() -> Arc<BuiltModel> {
             sketch_id: Uuid::from_u128(3),
             extent: ExtrudeExtent::Symmetric { depth: 10.0 },
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     Arc::new(source.build())

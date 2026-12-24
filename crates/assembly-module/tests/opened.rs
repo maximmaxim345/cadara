@@ -10,10 +10,12 @@ use assembly_module::motion_link::{
     LinkError, LinkedMotion, LinkedValue, MotionLink, MotionLinkChange,
 };
 use assembly_module::number::Number;
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use assembly_module::session::{AssemblySession, DraftItem, SessionChange};
 use assembly_module::tool::ItemTool;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::occurrence::placement;
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::transfer::{Reader, Writer};
 use module::tool::Write;
 use module::DataSection;
@@ -354,6 +356,61 @@ fn a_position_that_moves_nothing_stores_nothing() {
         matches!(writes[..], [Write::Session(SessionChange::CloseDraft)]),
         "{writes:?}"
     );
+}
+
+#[test]
+fn deleting_a_joint_around_the_box_keeps_the_lid_where_it_holds_it() {
+    for joint in [CLOSING, STRUT_JOINT, ARM_JOINT] {
+        let (documents, mut room) = room();
+        let shown = documents.build(&room);
+        let kept = room.kept_without_joint(id(joint), &shown);
+        room.apply(AssemblyTransaction::RemoveJoint(id(joint)));
+        for change in kept {
+            room.apply(change);
+        }
+        let built = documents.build(&room);
+        assert_built(&built);
+        assert_same_places(&shown, &built);
+    }
+}
+
+#[test]
+fn a_copy_of_the_box_has_its_lid_where_the_joints_around_the_box_put_it() {
+    let (documents, mut room) = room();
+    let alone = documents.build(&room);
+    room.apply(AssemblyTransaction::AddPattern(InstancePattern {
+        id: id(940),
+        name: "Pattern 1".into(),
+        parts: vec![id(BOX)],
+        kind: InstancePatternKind::Linear {
+            direction: PatternAxis::world(WorldAxis::Y),
+            count: 2,
+            spacing: 500.0,
+        },
+        skipped: Vec::new(),
+        expressions: assembly_module::number::Expressions::default(),
+    }));
+    let built = documents.build(&room);
+    assert_built(&built);
+    let copy = built.model.occurrences.last().unwrap();
+    assert!(copy.copy.is_some());
+    let placed = |built: &BuiltAssembly| {
+        let mut parts = built.model.occurrences.iter();
+        parts.find(|o| o.id == id(BOX)).unwrap().clone()
+    };
+    let original = placed(&built);
+    assert!(Arc::ptr_eq(&copy.source, &original.source));
+    let apart = original.placement.inv_mul(&copy.placement);
+    assert!((apart.translation.vector.norm() - 500.0).abs() < 1e-9);
+    let inside = |part: &modeling_module::occurrence::Occurrence| {
+        let lid = part.source.occurrences.iter().find(|o| o.id == id(LID));
+        lid.unwrap().placement
+    };
+    assert!(near(&inside(copy), &inside(&placed(&alone))));
+    let stored = documents.lid(50.0);
+    let stored = documents.build(&stored);
+    let lid = stored.model.occurrences.iter().find(|o| o.id == id(LID));
+    assert!(!near(&inside(copy), &lid.unwrap().placement), "it opened");
 }
 
 #[test]

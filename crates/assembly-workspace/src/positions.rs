@@ -111,6 +111,8 @@ const fn field(number: Number) -> Field {
         Number::Across(i) => Field::Across(i),
         Number::Tilt => Field::Tilt,
         Number::Direction => Field::Direction,
+        Number::Count => Field::Count,
+        Number::Spacing => Field::Spacing,
     }
 }
 
