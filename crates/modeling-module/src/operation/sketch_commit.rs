@@ -75,7 +75,33 @@ pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
     }
 }
 
-/// What committing `changes` to the stored `sketch` writes, the solver's moves included.
+/// `changes` to `sketch` with the deletes of the polygons whose center goes with them, as one on a dropped copy does.
+///
+/// Replaying a change keeps such a polygon's sides until the next one, which saved projects rely on, so an edit deletes it itself.
+#[must_use]
+pub fn with_lost_polygons(sketch: &Sketch, mut changes: Vec<SketchChange>) -> Vec<SketchChange> {
+    if sketch.polygons.is_empty() || sketch.patterns.is_empty() {
+        return changes;
+    }
+    let mut after = sketch.clone();
+    for change in &changes {
+        after.apply_change(change.clone());
+    }
+    // Deleting one can drop a pattern of it, and with that the center of another.
+    while let Some(id) = after.polygons.iter().find_map(|(id, polygon)| {
+        let had = sketch
+            .polygon(*id)
+            .is_some_and(|p| sketch.has_point(p.center));
+        (had && !after.has_point(polygon.center)).then_some(*id)
+    }) {
+        let delete = SketchChange::DeletePolygon { id };
+        after.apply_change(delete.clone());
+        changes.push(delete);
+    }
+    changes
+}
+
+/// What committing `changes` to the stored `sketch` writes, the solver's moves and [`with_lost_polygons`] included.
 ///
 /// `walked` is the stored sketch the walk last built from, with its result.
 ///
@@ -107,6 +133,7 @@ pub fn solve_edit(
         )
     };
     let before = shown(&sketch);
+    let changes = with_lost_polygons(&sketch, changes);
     for change in &changes {
         sketch.apply_change(change.clone());
     }

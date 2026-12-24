@@ -9,6 +9,7 @@ use crate::{Cx, PartWorkspace, ViewCx};
 use modeling_module::operation::sketch::{
     Sketch, SketchChange, SketchConstraint, ORIGIN, X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_commit::with_lost_polygons;
 use modeling_module::operation::sketch_edit;
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_workspace::viewport::sketch_mode::{delete_changes, SketchPick};
@@ -32,11 +33,11 @@ pub fn listed(names: &[String]) -> String {
     }
 }
 
-/// `sketch` after `changes`.
+/// `sketch` after an edit making `changes`.
 pub fn changed(sketch: &Sketch, changes: &[SketchChange]) -> Sketch {
     let mut after = sketch.clone();
-    for change in changes {
-        after.apply_change(change.clone());
+    for change in with_lost_polygons(sketch, changes.to_vec()) {
+        after.apply_change(change);
     }
     after
 }
@@ -73,11 +74,6 @@ impl PartWorkspace {
         names: impl Fn(Uuid, &SketchConstraint) -> bool,
     ) -> Vec<String> {
         let asked = |id: &Uuid| picked.contains(id);
-        // A polygon centered on a dropped copy keeps its record until the next edit.
-        let stands = |sketch: &Sketch, id: Uuid| {
-            let center = sketch.polygon(id).map(|p| p.center);
-            center.is_some_and(|c| sketch.point_position(c).is_some())
-        };
         let patterns = before
             .patterns
             .iter()
@@ -86,7 +82,7 @@ impl PartWorkspace {
         let polygons = before
             .polygons
             .iter()
-            .filter(|(id, _)| !asked(id) && stands(before, *id) && !stands(after, *id))
+            .filter(|(id, _)| !asked(id) && after.polygon(*id).is_none())
             .map(|(id, _)| polygon_name(before, *id));
         let fillets = before
             .fillets
