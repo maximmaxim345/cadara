@@ -130,6 +130,12 @@ impl PartWorkspace {
     fn delete_parameter(&mut self, cx: &mut Cx<'_>, name: String) {
         let value = expression::parameter_literal(&name, &Self::scope_parameters(&cx.read()));
         if let Some(value) = &value {
+            if !Self::persistent(&cx.read()).may_replace_parameter(&name, value) {
+                cx.request(workspace::Request::Notice(
+                    workspace_kit::parameters::kept_notice(&name),
+                ));
+                return;
+            }
             self.replace_in_typed(&name, value);
         }
         let drafting = Self::draft(&cx.read()).is_some();
@@ -181,12 +187,18 @@ impl PartWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
-        workspace_kit::parameters::edit_error(
-            Self::persistent(cx).parameters(),
-            &Self::outer_parameters(cx),
-            edit,
-            Self::units(cx),
-        )
+        let persistent = Self::persistent(cx);
+        workspace_kit::parameters::rename_too_long(edit, |from, to| {
+            persistent.may_replace_parameter(from, to)
+        })
+        .or_else(|| {
+            workspace_kit::parameters::edit_error(
+                persistent.parameters(),
+                &Self::outer_parameters(cx),
+                edit,
+                Self::units(cx),
+            )
+        })
     }
 
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {

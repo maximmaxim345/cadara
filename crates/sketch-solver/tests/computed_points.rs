@@ -29,7 +29,10 @@ fn rotated_points_add_no_freedom() {
     sys.constrain(Constraint::Distance(center, base, 2.0));
 
     assert_eq!(sys.solve().status, SolveStatus::Converged);
-    assert_eq!(sys.analyze(), ConstraintState::UnderConstrained { dof: 1 });
+    assert_eq!(
+        sys.analyze(),
+        Some(ConstraintState::UnderConstrained { dof: 1 })
+    );
     let (x, y) = sys.point(copies[1]);
     assert!((x.hypot(y) - 2.0).abs() < 1e-8);
 }

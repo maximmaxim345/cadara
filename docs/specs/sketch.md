@@ -108,7 +108,7 @@ In sketch mode the header replaces the Document and Create groups with:
 └──────────────────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
-- `Select` (`toolbar::select_tool`) is the first button of the Draw group, and of the Create group in a Part and the Assemble group in an Assembly. It draws pressed while no tool is armed (outside a sketch: no Measure, Section panel or Insert picker open). A press on it disarms the armed tool: the sketch tool, else Measure, the Section panel (one holding changes stays open and says so like Esc) and the Insert picker. An open dialog greys it like the other tools. Its menu holds `Select` and `Box select` (checked while the next drag draws a box), which the tool gallery shows as two tiles.
+- `Select` (`box_select::select_tool`) is the first button of the Draw group, and of the Create group in a Part and the Assemble group in an Assembly. It draws pressed while no tool is armed (outside a sketch: no Measure, Section panel or Insert picker open). A press on it disarms the armed tool: the sketch tool, else Measure, the Section panel (one holding changes stays open and says so like Esc) and the Insert picker. An open dialog greys it like the other tools. Its menu holds `Select` and `Box select` (checked while the next drag draws a box), which the tool gallery shows as two tiles.
 - An armed tool's button (and gallery tile) draws with an `ACCENT` fill and a white glyph and label, a pressed one (Select, the Construction and Ground toggles) grey. Constrain buttons carry no mark for the selection.
 - `Line` draws a chain, each click starting the next line where the last
   ended. A click on the chain's first point, or on a free end of curves
@@ -138,6 +138,15 @@ In sketch mode the header replaces the Document and Create groups with:
   defined` in `DANGER` with the conflicting constraints highlighted
   (section 3, "Over defined sketches"). The suggestion bar reads the same
   line while nothing is selected.
+- A sketch whose constraints take more than about a minute to solve
+  (`saved-format.md` section 11) keeps its curves where they are, and the
+  line reads `Too large to solve` in `DANGER` (tooltip "The curves stay
+  where they are. Split the sketch into several."). Adding a constraint or
+  typing a value then writes nothing and the prompt says "This sketch is too
+  large to solve. Split it into several sketches.", as do the pattern,
+  polygon and fillet dialogs in place of accepting. A sketch the walk solves
+  again (parameters, projected edges) fails with the same line. One that
+  solves but is too large to tell what is still free reads `Solved`.
 - Show free: an under defined sketch offers to show what can still move,
   as a `Show what is still free` checkbox, first in the dialog's list of
   checkboxes under the degrees of freedom line (ticked while it shows,

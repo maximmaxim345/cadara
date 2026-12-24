@@ -3,6 +3,7 @@
 
 use crate::body::PartId;
 use crate::built_model::{BuiltModel, ToolPreview};
+use crate::expression::Values;
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
@@ -193,10 +194,11 @@ impl PersistentData {
         state.handle_drag = plan.handle_drag;
         let outer = sources.outer_parameters(&self.outer_names(steps));
         let parameters = self.parameters().scoped(&outer);
+        let values = Values::new(&parameters);
         let resolved: Vec<_> = plan
             .steps
             .iter()
-            .map(|(s, _)| s.resolved(&parameters))
+            .map(|(s, _)| s.resolved(&values))
             .collect();
         let mut before = 0;
         let planned: Vec<cache::Planned<'_, '_>> = plan

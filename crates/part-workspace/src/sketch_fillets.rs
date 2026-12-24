@@ -838,9 +838,8 @@ impl PartWorkspace {
             }
         }
         let blocker = build(&sketch, edit).err().or_else(|| {
-            let solves = |sketch: &Sketch| {
-                solve_sketch(sketch, None).status == sketch_solver::SolveStatus::Converged
-            };
+            let unsolved =
+                |sketch: &Sketch| crate::sketch_dialog::unsolved(solve_sketch(sketch, None).status);
             let before = edit
                 .preview_from
                 .and_then(|at| Self::draft(cx)?.history.get(at))
@@ -850,8 +849,9 @@ impl PartWorkspace {
                     }
                     _ => None,
                 });
-            (!solves(&sketch) && before.is_some_and(|before| solves(&before)))
-                .then(|| "This would over define the sketch.".to_string())
+            unsolved(&sketch)
+                .filter(|_| before.is_some_and(|before| unsolved(&before).is_none()))
+                .map(str::to_string)
         });
         *self.fillet_blocked.borrow_mut() = Some((sketch, edit.clone(), blocker.clone()));
         blocker

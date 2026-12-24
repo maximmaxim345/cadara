@@ -186,6 +186,27 @@ pub fn edit_error(
         .map(|e| e.to_string())
 }
 
+/// Why renaming the row of `edit` does nothing, asking `may_replace` whether the expressions reading it may take the new name.
+#[must_use]
+pub fn rename_too_long(
+    edit: &ParamEdit,
+    may_replace: impl FnOnce(&str, &str) -> bool,
+) -> Option<String> {
+    let from = edit.original.as_deref()?;
+    let to = edit.name.trim();
+    (from != to && !may_replace(from, to)).then(|| {
+        format!(
+            "Too many values use \u{201c}{from}\u{201d} for a name this long. Enter a shorter one."
+        )
+    })
+}
+
+/// The notice when parameter `name` stays, since putting its value where it is used makes the expressions too long.
+#[must_use]
+pub fn kept_notice(name: &str) -> String {
+    format!("\u{201c}{name}\u{201d} stays, too many values use it to write its value into each.")
+}
+
 /// What saving a valid edit of a row of `own` changes.
 pub struct Saved {
     /// The parameter to set under the row's old name, `None` when its expression is unchanged.

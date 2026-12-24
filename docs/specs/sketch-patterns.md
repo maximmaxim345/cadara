@@ -101,6 +101,14 @@ Edits aimed at a copy (`DeletePoint`, `DeleteEntity`, `SetPointFixed`,
 deletes its copies, never its sources. A pattern makes at most 500 instances,
 all directions together.
 
+All patterns of a sketch make at most 100,000 points and curves together
+(`MAX_COPIES`). The first pattern that would pass it and those after it stay
+in the sketch and make none until there is room again. The pattern dialog
+can't be accepted past it ("The patterns of this sketch would make too many
+copies."), and a sketch that gets there another way warns in its status
+block and on its Design tree row: "The patterns of this sketch make too many
+copies, so the last ones make none."
+
 Copies are placed from their sources, so only structural changes (adding or
 deleting curves, construction, patterns) reconcile in full. A `MovePoint` or
 `SetCircleRadius` only re-places the copies of the patterns that copy or

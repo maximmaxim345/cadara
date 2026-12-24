@@ -220,6 +220,8 @@ pub enum SketchError {
     MergeContradicts,
     #[error("Edits that didn't know of each other left this sketch with no positions that fit its constraints. Move its points closer to the shape you want, or change a value.")]
     MergeUnsolved,
+    #[error("{}", crate::operation::sketch_solve::TOO_LARGE_TO_SOLVE)]
+    TooLarge,
 }
 
 /// Why a model edge can't be projected into a sketch.

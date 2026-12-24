@@ -1,8 +1,9 @@
 //! The parameter table of a part or assembly.
 
-use crate::expression::{self, Expression, Parameter, ParameterOverrides, Units};
+use crate::expression::{self, Expression, Parameter, ParameterOverrides, Units, Values};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 /// The named values a document's numbers read, in the order they were added.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -71,24 +72,25 @@ impl Parameters {
     /// `name` and the parameters reading it directly or through others.
     #[must_use]
     pub fn readers(&self, name: &str) -> Vec<String> {
-        let mut using = vec![name.to_string()];
-        loop {
-            let more: Vec<String> = self
-                .0
-                .iter()
-                .filter(|p| !using.contains(&p.name))
-                .filter(|p| {
-                    expression::names(&p.expression.text)
-                        .iter()
-                        .any(|n| using.contains(n))
-                })
-                .map(|p| p.name.clone())
-                .collect();
-            if more.is_empty() {
-                return using;
+        let mut readers: HashMap<String, Vec<&str>> = HashMap::new();
+        for parameter in &self.0 {
+            for read in expression::names(&parameter.expression.text) {
+                readers.entry(read).or_default().push(&parameter.name);
             }
-            using.extend(more);
         }
+        let mut using = vec![name.to_string()];
+        let mut seen = HashSet::from([name]);
+        let mut at = 0;
+        while let Some(read) = using.get(at) {
+            let more = readers.get(read).into_iter().flatten();
+            let more: Vec<String> = more
+                .filter(|reader| seen.insert(**reader))
+                .map(|reader| (*reader).to_string())
+                .collect();
+            using.extend(more);
+            at += 1;
+        }
+        using
     }
 
     /// These parameters, then those of `outer` that none of them hides.
@@ -97,7 +99,8 @@ impl Parameters {
         if outer.is_empty() {
             return Cow::Borrowed(&self.0);
         }
-        let hidden = |p: &&Parameter| self.0.iter().any(|own| own.name == p.name);
+        let own: HashSet<&str> = self.0.iter().map(|p| p.name.as_str()).collect();
+        let hidden = |p: &&Parameter| own.contains(p.name.as_str());
         Cow::Owned(
             self.0
                 .iter()
@@ -120,11 +123,12 @@ impl Parameters {
     }
 
     fn outer_rows(&self, keep: impl Fn(&str) -> bool) -> Vec<Parameter> {
+        let values = Values::new(&self.0);
         self.0
             .iter()
             .filter(|p| keep(&p.name))
             .map(|p| {
-                expression::parameter_literal(&p.name, &self.0).map_or_else(
+                values.literal(&p.name).map_or_else(
                     || p.clone(),
                     |value| Parameter {
                         id: p.id,

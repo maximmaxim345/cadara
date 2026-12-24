@@ -6,7 +6,7 @@ use crate::joint_solver::{self, JointConstraint};
 use crate::number::{Expressions, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
-use modeling_module::expression::ParameterOverrides;
+use modeling_module::expression::{ParameterOverrides, Values};
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
@@ -186,13 +186,14 @@ impl Assembly {
             splice(&mut joints, &played, |j| j.id);
         }
         let mut state = BuildState::default();
+        let values = Values::new(self.parameters());
         for instance in &instances {
-            let (resolved, error) = instance.resolved(self.parameters());
+            let (resolved, error) = instance.resolved(&values);
             state.input_errors.extend(error.map(|e| (instance.id, e)));
             state.place(&resolved, sources);
         }
         for joint in &joints {
-            let (resolved, error) = joint.resolved(self.parameters());
+            let (resolved, error) = joint.resolved(&values);
             state.input_errors.extend(error.map(|e| (joint.id, e)));
             state.join(&resolved);
         }

@@ -103,6 +103,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3: the bounds on the work of a replay (section 11). Args and drafts of
+    version 2 read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -556,6 +558,50 @@ promise covers more than the bytes:
 - Numbers: a value written reads back bit for bit, which `serde_json`
   does only with its `float_roundtrip` feature.
 
+- Bounds on the work of a replay, below. Entries that come from other
+  devices can make small changes multiply, so what a replay does is bounded
+  by counts every device agrees on.
+
+### Bounds on the work of a replay
+
+Every bound counts bytes, items or multiplications of what the changes
+before it left, never time or memory, so every device stops at the same
+place. How many steps a solve takes depends on its values, which are the
+same bits on every platform (section 13). A change past a bound is not
+refused, it applies less:
+
+| What | Bound | Past it |
+|---|---|---|
+| Parentheses inside each other in an expression | 256 (`MAX_NESTING`) | the expression has no value, its field says why |
+| Text of all expressions of a document after a parameter is renamed, or deleted with its value | 4 MiB (`MAX_REPLACED_TEXT`), or what it was before | the change applies nothing |
+| Points and curves the patterns of one sketch make | 100,000 (`MAX_COPIES`) | the first pattern past it and those after it make none (`sketch-patterns.md`) |
+| Points one computed point of a sketch reads, a polygon on a copy of a polygon on a copy and so on, or radii one radius reads, an offset of an offset and so on | 1,000 (`MAX_READS` in `sketch-solver`) | the point or radius holds still in the solve |
+| One solve of a sketch | 10,000,000,000 multiplications (`sketch_solver::MAX_WORK`), counted from the structure of its equations, about a minute on a laptop | the sketch stays as it was (`sketch.md`) |
+
+A solve isn't begun when ten steps of it would pass the bound, so most
+sketches too large to solve are told apart at once. One already at rest
+needs no solve and is never too large.
+
+Each bound holds for one change or one sketch, not for a whole replay, so
+that a change does the same whichever ones came before it. Many heavy
+changes still add up: a hundred that each solve a sketch near the bound
+take a hundred times as long.
+
+Parameters need no bound: each is worked out once however many others read
+it, without recursion.
+
+The heaviest solve of the baselines takes less than a thousandth of its
+bound, and no baseline reaches a hundredth of any other. A bound changes
+what a stored change does, so moving one raises the module's version, and
+comes with a migration that keeps what older changes did.
+
+The bounds came with modeling version 3 and assembly version 3 without
+such a migration, as the one exception to the promise above: a project
+saved before them opens, and what lies past a bound builds differently
+from then on. A pattern of 499 copies of an outline of 101 lines, for
+example, makes more than 100,000 points and curves, so its copies are gone
+and its step warns. No known project comes near.
+
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
 is reported and dropped, the project still opens), `waiting.entries` and
 `viewer.state` (section 14.16), `.library/state.json`
@@ -622,6 +668,11 @@ message:
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and
   a new variant fails until `CADARA_RECORD=1` adds a line using it.
+- `crates/modeling-module/tests/bounded_expressions.rs`,
+  `bounded_copies.rs` and `bounded_solves.rs`,
+  `crates/assembly-module/tests/bounded_parameters.rs` and
+  `crates/sketch-solver/tests/bounded_work.rs`: each bound holds at its
+  number and not before, and leaves the data as described.
 - `crates/modeling-module/tests/saved_defaults.rs`: fields added after
   that build and before the every-change log read as recorded when a saved
   change leaves them out.

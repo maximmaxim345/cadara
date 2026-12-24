@@ -1,6 +1,6 @@
 use super::{PersistentData, Settled, Step};
 use crate::expression::{
-    parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
+    parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity, Values,
 };
 use crate::number::{Input, Number, Unit};
 use crate::operation::sketch::{Sketch, SketchChange, SketchConstraint};
@@ -30,7 +30,7 @@ impl PersistentData {
         step: &'a Step,
         outer: &[Parameter],
     ) -> (Cow<'a, Step>, Option<InputError>) {
-        step.resolved(&self.parameters.scoped(outer))
+        step.resolved(&Values::new(&self.parameters.scoped(outer)))
     }
 
     /// The names the parameters and `steps` read that no own parameter holds.
@@ -104,6 +104,19 @@ impl PersistentData {
         }
     }
 
+    /// Whether `to` can take the place of parameter `from`, `false` when the expressions of the
+    /// document would grow past [`crate::expression::MAX_REPLACED_TEXT`], which leaves it as it is.
+    #[must_use]
+    pub fn may_replace_parameter(&self, from: &str, to: &str) -> bool {
+        let parameters = self.parameters.iter().map(|p| &p.expression);
+        let steps = self
+            .steps
+            .iter()
+            .flat_map(|s| s.expressions.iter().map(|(_, e)| e));
+        let texts = parameters.chain(steps).map(|e| e.text.as_str());
+        crate::expression::may_replace(texts, from, to)
+    }
+
     /// Every expression of the document: parameters first, then step inputs.
     pub(super) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut Expression> {
         self.parameters.expressions_mut().chain(
@@ -165,11 +178,11 @@ fn resolve_input(
     input: &Input,
     expression: &Expression,
     operation: &mut ModelingOperation,
-    parameters: &[Parameter],
+    parameters: &Values<'_>,
 ) -> Result<(), InputError> {
     let label = input.label();
     let value = expression
-        .evaluate(input.unit(operation), parameters)
+        .evaluate_with(input.unit(operation), parameters)
         .map_err(|error| InputError::Expression { label, error })?;
     match (input, operation) {
         (Input::Number(number), operation) => {
@@ -220,7 +233,7 @@ fn resolve_input(
 
 impl Step {
     /// The step with the values of the expressions that evaluate, and the first that does not.
-    pub(crate) fn resolved(&self, parameters: &[Parameter]) -> (Cow<'_, Self>, Option<InputError>) {
+    pub(crate) fn resolved(&self, parameters: &Values<'_>) -> (Cow<'_, Self>, Option<InputError>) {
         let mut resolved = Cow::Borrowed(self);
         let mut error = None;
         for (input, expression) in self.live_expressions() {
@@ -334,7 +347,7 @@ impl Step {
         self.expressions.retain(|(input, expression)| {
             !(expression.is_plain()
                 && input.is_in(operation)
-                && resolve_input(input, expression, operation, &[]).is_ok())
+                && resolve_input(input, expression, operation, &Values::new(&[])).is_ok())
         });
         if self.expressions.len() == before {
             return None;

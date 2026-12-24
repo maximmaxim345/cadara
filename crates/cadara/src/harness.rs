@@ -470,6 +470,12 @@ impl WorkspaceHarness {
     /// # Panics
     /// Panics when the workspace has no message of that name.
     pub fn msg(&mut self, name: &str) {
+        self.msg_notice(name);
+    }
+
+    /// Runs [`Self::msg`], returning the notice shown before the builds it starts, which may
+    /// take longer than a notice stays.
+    pub fn msg_notice(&mut self, name: &str) -> Option<String> {
         match name {
             "undo" | "redo" => {
                 self.with_workspace(|workspace, lend| workspace.undo(lend, name == "redo"));
@@ -485,8 +491,10 @@ impl WorkspaceHarness {
                 assert!(ran, "the workspace has no message `{name}`");
             }
         }
+        let notice = self.notice();
         self.refresh();
         self.settle();
+        notice
     }
 
     /// Hands `message` to the workspace on screen, as the shell routes a workspace's message.

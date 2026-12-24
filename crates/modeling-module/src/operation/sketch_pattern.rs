@@ -15,6 +15,13 @@ use uuid::Uuid;
 /// The most instances one pattern makes, all directions together.
 pub const MAX_INSTANCES: u32 = 500;
 
+/// The most points and curves the patterns of one sketch make together.
+pub const MAX_COPIES: usize = 100_000;
+
+/// The warning of a sketch whose patterns would make more than [`MAX_COPIES`].
+pub const TOO_MANY_COPIES: &str =
+    "The patterns of this sketch make too many copies, so the last ones make none.";
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SketchPattern {
     /// Drawn lines, circles and arcs to copy.
@@ -576,6 +583,7 @@ impl SketchPattern {
     #[must_use]
     pub fn source_points(&self, sketch: &Sketch) -> Vec<Uuid> {
         let mut points: Vec<Uuid> = Vec::new();
+        let mut seen = HashSet::new();
         for source in &self.sources {
             let entity = sketch.entity(*source);
             let own = match (&self.kind, entity) {
@@ -587,7 +595,7 @@ impl SketchPattern {
                 (_, entity) => entity.map_or_default(|e| e.points()),
             };
             for point in own {
-                if !points.contains(&point) {
+                if seen.insert(point) {
                     points.push(point);
                 }
             }
@@ -668,11 +676,35 @@ impl Sketch {
         }
     }
 
+    /// The patterns that make copies: the first ones that keep within [`MAX_COPIES`] together.
+    pub(crate) fn copying_patterns(&self) -> &[(Uuid, SketchPattern)] {
+        let mut left = MAX_COPIES;
+        let mut take = |instances: usize, items: usize| {
+            let rest = instances
+                .checked_mul(items)
+                .and_then(|copies| left.checked_sub(copies));
+            left = rest.unwrap_or(left);
+            rest.is_some()
+        };
+        let past = self.patterns.iter().position(|(_, pattern)| {
+            let instances = pattern.kind.instances().len();
+            !(take(instances, pattern.sources.len())
+                && take(instances, pattern.source_points(self).len()))
+        });
+        &self.patterns[..past.unwrap_or(self.patterns.len())]
+    }
+
+    /// Whether the patterns would make more than [`MAX_COPIES`], so that the last ones make none.
+    #[must_use]
+    pub fn too_many_copies(&self) -> bool {
+        self.copying_patterns().len() < self.patterns.len()
+    }
+
     /// Every point and entity the patterns generate, in generation order.
     #[must_use]
     pub fn pattern_copies(&self) -> Vec<(Uuid, PatternCopy)> {
         let mut out = Vec::new();
-        for (pattern_id, pattern) in &self.patterns {
+        for (pattern_id, pattern) in self.copying_patterns() {
             let points = pattern.source_points(self);
             for index in pattern.kind.instances() {
                 for source in points.iter().chain(&pattern.sources) {
@@ -872,10 +904,13 @@ impl Sketch {
             .enumerate()
             .map(|(at, (id, _))| (*id, at))
             .collect();
-        for pattern_id in patterns {
-            let Some(pattern) = self.pattern(*pattern_id).cloned() else {
-                continue;
-            };
+        let copying: Vec<(Uuid, SketchPattern)> = self
+            .copying_patterns()
+            .iter()
+            .filter(|(id, _)| patterns.contains(id))
+            .cloned()
+            .collect();
+        for (pattern_id, pattern) in &copying {
             let points = pattern.source_points(self);
             let offset = pattern.offset_plan(self).map(|plan| {
                 let placed = plan.positions(self);
