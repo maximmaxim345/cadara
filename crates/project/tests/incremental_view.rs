@@ -31,9 +31,19 @@ struct Setup {
 ///
 /// `TestModule` is left out since its default data differs on every replay.
 fn setup() -> Setup {
+    setup_of(Project::new())
+}
+
+/// [`setup`] with a log of version 1, where an Undo goes on from the entry it reaches.
+fn setup_version_1() -> Setup {
+    let mut project = Project::new();
+    project.write_as_version_1(true);
+    setup_of(project)
+}
+
+fn setup_of(mut project: Project) -> Setup {
     let mut reg = ModuleRegistry::new();
     reg.register::<MinimalTestModule>();
-    let mut project = Project::new();
     let mut cb = ChangeBuilder::from(&project);
     let view = project.create_view(&reg).unwrap();
     let doc = view.create_document::<MinimalTestModule>(&mut cb, "/doc".try_into().unwrap());
@@ -259,7 +269,7 @@ fn undo_and_redo_go_on_from_the_replay_of_the_view_before() {
         data,
         orphan,
         ..
-    } = setup();
+    } = setup_version_1();
     // A fork holds no session and shared data, which leaves the entries of the log to compare.
     let fork = |project: &Project| project.fork_replica(UserId::local());
     let mut project = fork(&project);
@@ -365,7 +375,7 @@ fn a_file_holding_an_entry_twice_loads_it_once() {
         mut project,
         data,
         ..
-    } = setup();
+    } = setup_version_1();
     edit(&mut project, &reg, data, 30);
     edit(&mut project, &reg, data, 31);
     let json = project::format::decode(&project.to_bytes(&reg).unwrap()).unwrap();
@@ -376,6 +386,7 @@ fn a_file_holding_an_entry_twice_loads_it_once() {
     let file = project::format::encode(&serde_json::to_vec(&body).unwrap());
 
     let mut loaded = Project::from_bytes(&file, &reg).unwrap();
+    loaded.write_as_version_1(true);
     assert_eq!(loaded.log_len(), project.log_len());
     let twice = project.log()[project.log_len() - 2].key();
     assert_eq!(loaded.load_reports(), [LoadReport::Repeated(twice)]);

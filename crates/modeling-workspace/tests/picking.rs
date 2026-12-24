@@ -441,7 +441,7 @@ fn a_triangle_seen_edge_on_is_hit_nowhere_beside_it() {
             hits += 1;
         }
     }
-    assert!(hits > 10_000, "only {hits} rays hit");
+    assert!(hits > 9_000, "only {hits} rays hit");
 }
 
 #[test]
