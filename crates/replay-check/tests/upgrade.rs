@@ -126,15 +126,15 @@ fn patterned_sketch() -> Sketch {
     });
     sketch.apply_change(SketchChange::SetPattern {
         id: id(40),
-        pattern: SketchPattern {
-            sources: vec![CIRCLE],
-            kind: PatternKind::Circular {
+        pattern: SketchPattern::new(
+            vec![CIRCLE],
+            PatternKind::Circular {
                 center: CENTER,
                 count: 5,
                 angle: 360f64.to_radians(),
                 spread: AngleSpread::Total,
             },
-        },
+        ),
     });
     sketch
 }
@@ -161,6 +161,7 @@ fn upgraded(reg: &ModuleRegistry) -> Project {
         name: "Sketch 2".into(),
         operation: ModelingOperation::Sketch(patterned_sketch()),
         part_number: None,
+        folder: None,
         joins_touching: false,
     });
     let parameter = ModelingTransaction::SetParameter(Parameter {
@@ -189,7 +190,8 @@ fn saved(project: &Project, reg: &ModuleRegistry) -> Value {
         .expect("the body is JSON")
 }
 
-/// The entries of `saved`, each without its session and wall clock, which differ by copy.
+/// The entries of `saved`, each without its wall clock, its session and those its `seen` names,
+/// which differ by copy.
 fn entries(saved: &Value) -> Vec<String> {
     saved["log"]
         .as_array()
@@ -200,6 +202,14 @@ fn entries(saved: &Value) -> Vec<String> {
             let fields = entry.as_object_mut().expect("an entry is a map");
             fields.remove("session");
             fields.remove("wall_clock");
+            for key in fields
+                .get_mut("seen")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                key.as_array_mut().expect("a key is a pair").truncate(1);
+            }
             serde_json::to_string(&entry).expect("JSON serializes")
         })
         .collect()
@@ -243,11 +253,10 @@ fn an_upgraded_copy_writes_the_entries_of_the_recorded_copy() {
         serde_json::from_slice(&project::format::decode(&baseline_log()).expect("a CADara file"))
             .expect("the body is JSON");
     assert_eq!(copy["modules"], other["modules"]);
-    assert!(copy["modules"]
-        .as_object()
-        .expect("module versions")
-        .values()
-        .all(|version| version.as_u64() >= Some(2)));
+    for (module, version) in copy["modules"].as_object().expect("module versions") {
+        let module = serde_json::from_value(module.as_str().into()).expect("a module id");
+        assert_eq!(reg.version(module).map(Value::from), Some(version.clone()));
+    }
 
     let (copy, other, old) = (entries(&copy), entries(&other), entries(&baseline));
     assert_eq!(copy.len(), other.len());
