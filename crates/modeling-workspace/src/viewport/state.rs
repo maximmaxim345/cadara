@@ -223,13 +223,27 @@ pub struct ModelingViewportState {
     pub outbox: super::outbox::Outbox,
 }
 
-/// A mesh compared by identity, so states holding it stay cheap to compare.
+/// A mesh compared by identity, so states holding it stay cheap to compare. It keeps no mesh
+/// alive, so a tab off screen lets its scene go.
 #[derive(Debug, Clone)]
-pub struct DrawnMesh(pub std::sync::Arc<model_mesh::rich_mesh::RichMesh>);
+pub struct DrawnMesh(std::sync::Weak<model_mesh::rich_mesh::RichMesh>);
+
+impl DrawnMesh {
+    #[must_use]
+    pub fn new(mesh: &std::sync::Arc<model_mesh::rich_mesh::RichMesh>) -> Self {
+        Self(std::sync::Arc::downgrade(mesh))
+    }
+
+    /// The mesh, `None` once nothing draws it any more.
+    #[must_use]
+    pub fn get(&self) -> Option<std::sync::Arc<model_mesh::rich_mesh::RichMesh>> {
+        self.0.upgrade()
+    }
+}
 
 impl PartialEq for DrawnMesh {
     fn eq(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.0, &other.0)
+        self.0.ptr_eq(&other.0)
     }
 }
 
