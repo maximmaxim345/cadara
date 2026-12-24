@@ -93,8 +93,8 @@ bool loop_crosses_seam(const TopoDS_Shape &shape) {
   return false;
 }
 
-// Of the two rims a round hole leaves in a round wall the kernel takes the one at the seam of the
-// wall for both, and `BRepOffsetAPI_DraftAngle` reads past the end of a list splitting the seam there.
+// Older kernels moved a round hole opposite the seam of a round wall onto that seam, where
+// `BRepOffsetAPI_DraftAngle` reads past the end of a list, so a loop across a seam stops the step.
 class DraftMaker : public BRepOffsetAPI_DraftAngle {
 public:
   using BRepOffsetAPI_DraftAngle::BRepOffsetAPI_DraftAngle;

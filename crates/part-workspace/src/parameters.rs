@@ -1,5 +1,6 @@
 //! The Parameters panel: named values of the document that number fields use.
 
+use crate::row_selection::RowSelection;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
@@ -54,7 +55,7 @@ impl PartWorkspace {
             ParamMessage::Select(name) => {
                 self.params.selected = Some(name);
                 self.params.shown_uses.clear();
-                self.tree_selected = None;
+                self.rows = RowSelection::default();
             }
             ParamMessage::NameInput(text) => {
                 self.params.typing = None;

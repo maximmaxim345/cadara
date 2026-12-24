@@ -29,6 +29,7 @@ fn add(pd: &mut PersistentData, step: u128, operation: ModelingOperation) {
         name: format!("Step {step}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 

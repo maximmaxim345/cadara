@@ -87,6 +87,12 @@ impl NameRegistry {
         }
     }
 
+    /// How many names it holds.
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.entries.len()
+    }
+
     pub(crate) fn entries(&self) -> &[(TopoName, Vec<LiveSubshape>)] {
         &self.entries
     }

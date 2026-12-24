@@ -89,6 +89,7 @@ fn model(cube: bool) -> PersistentData {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
@@ -221,6 +222,7 @@ fn cylinder() -> PersistentData {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd

@@ -626,7 +626,7 @@ What the user sees:
   of a cut, check it."
 - The step takes the piece with the stored id, and its mark does not speak
   against it: the step has no mark, since it was saved before modeling version
-  25 or its body was whole when it was picked. Or all marked faces are there
+  26 or its body was whole when it was picked. Or all marked faces are there
   and several pieces hold them, none at the marked center, like the two equal
   pieces of a ring between two slots after a resize. Or no piece holds all of
   them, and the one with the stored id holds faces of more steps than any

@@ -96,6 +96,9 @@ impl From<assembly_module::number::Number> for Number {
             Bound::Rotation(i) => Self::Rotation(i),
             Bound::Offset => Self::Offset,
             Bound::Angle => Self::Angle,
+            Bound::Across(i) => Self::Across(i),
+            Bound::Tilt => Self::Tilt,
+            Bound::Direction => Self::Direction,
             Bound::Count => Self::Count,
             Bound::Spacing => Self::Spacing,
         }

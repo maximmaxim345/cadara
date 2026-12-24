@@ -162,6 +162,7 @@ impl DraftItem {
         match self {
             Self::Instance(instance) => instance.sync(parameters),
             Self::Joint(joint) => joint.sync(parameters),
+            Self::Pattern(pattern) => pattern.sync(parameters),
         }
     }
 

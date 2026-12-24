@@ -63,6 +63,7 @@ pub mod tab;
 pub mod tab_to;
 mod tag_pill;
 pub mod tap_area;
+pub mod tap_outside;
 pub mod theme;
 pub mod tile_grid;
 pub mod timeline;
@@ -115,8 +116,8 @@ pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, Me
 pub use one_line::one_line;
 pub use overflow::{anchored, overflow};
 pub use panel::{
-    action_footer, alert_caption, caption, collapsible_panel, dialog_footer, error_banner,
-    folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
+    action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,
+    error_banner, folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};
@@ -138,8 +139,9 @@ pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use tab_to::tab_to;
 pub use tag_pill::{removable_tag, tag_labels, tag_pill, tag_row};
 pub use tap_area::{tap_area, TapArea};
+pub use tap_outside::tap_outside;
 pub use theme::theme;
-pub use timeline::{show_row, timeline, RailMark};
+pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};
 pub use toolbar::{
     captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, SearchEntry,
     Tool, ToolGroup, ToolHelp, TOOL_STRIP_HEIGHT,

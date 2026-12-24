@@ -441,7 +441,7 @@ impl AssemblyWorkspace {
                 Self::copied_names(cx, &pattern),
                 pattern.kind,
                 pattern.skipped,
-                expressions(&pattern.expressions),
+                expressions(&pattern),
                 self.pattern_error(cx, pattern.id),
                 self.pattern_warning(cx, &pattern),
                 Self::pattern_note(cx, &pattern),

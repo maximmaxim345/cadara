@@ -156,12 +156,12 @@ pub trait Numbered: Clone {
     }
 
     /// Types `number` as `expression`, storing the value of a plain one, `None` keeping the value.
-    /// Does nothing for a number the item has not.
+    /// A number the item has not takes none, but loses the one it had, as after a change of the kind.
     fn set_expression(&mut self, number: Number, expression: Option<Expression>) {
+        self.expressions_mut().remove(number);
         if self.value(number).is_none() {
             return;
         }
-        self.expressions_mut().remove(number);
         let Some(expression) = expression else {
             return;
         };

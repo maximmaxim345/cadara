@@ -81,6 +81,7 @@ fn move_chamfer_above_mirror(pd: &mut PersistentData) {
     pd.apply(ModelingTransaction::Reorder(Reorder {
         id: Uuid::from_u128(CHAMFER),
         before: Some(Uuid::from_u128(MIRROR)),
+        folder: None,
     }));
 }
 

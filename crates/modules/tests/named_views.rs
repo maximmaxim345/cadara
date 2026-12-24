@@ -77,6 +77,7 @@ fn part() -> (project::ModuleRegistry, Project, DocumentId, DataId) {
                     name: format!("Step {id}"),
                     operation,
                     part_number,
+                    folder: None,
                 }),
                 &mut cb,
             );

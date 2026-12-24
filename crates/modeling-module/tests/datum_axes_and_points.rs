@@ -389,7 +389,7 @@ fn a_step_on_a_deleted_datum_axis_or_point_says_what_to_pick() {
         add(&mut pd, SECOND, datum(second));
         assert!(pd.build().errors.is_empty(), "{:?}", pd.build().errors);
         assert!(
-            pd.order_blocker(2, 4).is_some(),
+            pd.order_blocker(2..3, 4).is_some(),
             "a datum stays above what it is made of"
         );
         delete(&mut pd, DATUM);

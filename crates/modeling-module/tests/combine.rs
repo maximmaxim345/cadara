@@ -377,11 +377,16 @@ fn the_combine_reorders_only_below_the_steps_making_its_bodies() {
             .expect("the step is in the timeline")
     };
     let combine_at = index(&pd, COMBINE);
-    assert!(pd.order_blocker(combine_at, index(&pd, 4)).is_some());
-    assert!(pd.order_blocker(combine_at, index(&pd, 5)).is_none());
+    assert!(pd
+        .order_blocker(combine_at..combine_at + 1, index(&pd, 4))
+        .is_some());
+    assert!(pd
+        .order_blocker(combine_at..combine_at + 1, index(&pd, 5))
+        .is_none());
     pd.apply(ModelingTransaction::Reorder(Reorder {
         id: Uuid::from_u128(COMBINE),
         before: Some(Uuid::from_u128(5)),
+        folder: None,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);

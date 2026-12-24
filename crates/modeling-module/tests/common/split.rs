@@ -95,6 +95,7 @@ pub fn create(
         name: format!("Step {n}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 

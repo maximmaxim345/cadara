@@ -145,13 +145,23 @@ No outline, no rounded box, no pill around rows.
 ## Interaction rules
 
 Mouse:
-- Click row: select it (replaces the selection). Ctrl/Cmd+click toggles it in a
-  multi-selection, Shift+click selects a contiguous range. Click empty panel
-  space: clear the step selection.
+- Click row: select it (replaces the selection). Ctrl/Cmd+click adds the row
+  to the selection or takes it out, Shift+click selects every row from the
+  last one clicked to this one, across the rollback marker too. Click empty
+  panel space: clear the step selection.
+- Selecting rows releases what is picked in the view, as a pick in the view
+  ends the row selection. While Measure is open its picks stay.
+- With several rows selected Suppress, Show, Hide, Delete and Group into
+  folder act on all of them. What takes one step (Edit, Rename, Roll back to
+  here, the plane or feature a new tool starts from, the actions of the
+  suggestion bar) needs exactly one row selected. The suggestion bar then
+  reads "3 steps selected" and offers nothing. A drag moves the row under
+  the pointer alone, whatever is selected. The view highlights what every
+  selected step made.
 - Double-click row: edit the step (opens its draft dialog, rolls back to it). A
   sketch opens in sketch mode. Double-click a rolled-back row edits it too.
-- Right-click row: select it (if not already in the selection) and open the
-  context menu.
+- Right-click row: select it alone (if not already in the selection) and open
+  the context menu.
 - Press on a row and move more than 4 px vertically: start a reorder drag (see
   below). Less than 4 px is a click.
 - Press on the grip `⠿` or the arrow and drag: move the cursor. It snaps to the
@@ -167,6 +177,19 @@ Mouse:
   highlight only draws: it builds and meshes nothing and leaves the ray
   traced picture as it is.
 
+Touch:
+- A tap selects the row alone. `Select more` in the row menu (a long press)
+  makes each following tap add a row or take it out, and a tap on a folder
+  row its steps.
+- While that is on, the head of the Design panel reads "3 selected" in place
+  of its title, with `Actions`, which opens the menu of the selection, and
+  `Done`, which ends it and keeps the rows selected. A long press on a row
+  opens the same menu, adding the row first when it is not selected.
+- Choosing an action in that menu ends it too. A tap outside the panel or
+  Esc ends it and clears the selection, and so does opening a dialog. A
+  press anywhere inside the panel keeps it on, and so does a scroll, a pinch
+  or a long press outside it.
+
 Context menu (NEW `context_menu`), items in this order, disabled items shown
 greyed with no tooltip needed:
 1. `Edit` (Enter)
@@ -174,19 +197,27 @@ greyed with no tooltip needed:
 3. `Show` / `Hide` (only for eye rows) (H)
 4. `Roll back to here` (moves the cursor to just after this row) and `Roll to
    end` when the cursor is not at the end
-5. separator
-6. `Suppress`, or `Unsuppress` on a suppressed step (see Suppress)
-7. `Delete` (Delete / Backspace)
+5. `Select more` (only at touch density, and not while it is on)
+6. separator
+7. `Group into folder` (Ctrl/Cmd+G, see Folders)
+8. `Suppress`, or `Unsuppress` on a suppressed step (see Suppress)
+9. `Delete` (Delete / Backspace)
+
+With several rows selected the menu shows items 3, 5, 7, 8 and 9. It reads
+`Hide` while one of the steps with an eye shows, and `Suppress` while one
+is not suppressed, so mixed ones end alike.
 
 Keyboard (only while the Design panel has focus, which a click in it gives,
 and never while a text field is focused):
-- Up / Down: move selection. Enter: edit. F2: rename. Delete: delete. Esc:
-  clear selection. H: toggle visibility.
+- Up / Down: move selection. Shift+Up / Shift+Down: grow or shrink it.
+  Enter: edit. F2: rename. Delete: delete. Esc: clear selection. H: toggle
+  visibility. Folder rows take these keys too (see Folders).
 - Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z keep their global meaning.
 
 Inline rename:
 - F2 or `Rename` swaps the name label for a text field of the same size and
-  position, text fully selected. No separate rename box anywhere.
+  position, text fully selected. No separate rename box anywhere. The tree
+  scrolls to the field when its row is out of view.
 - Enter or clicking elsewhere commits (one undo entry named "Rename Sketch 1").
   Esc reverts. Empty or whitespace-only names revert.
 - Duplicate names are allowed (Fusion allows them).
@@ -210,7 +241,12 @@ Delete:
   Sketch 1? Extrude 1 and Fillet 2 use it and will show errors." with
   `Cancel` and `Delete`. Independent steps delete without a prompt (undo is
   the safety net). One undo entry for the whole deletion, multi-selection
-  included.
+  included. Several steps ask once, and only when a step outside the
+  selection depends on one of them: "Delete 3 steps? Extrude 4 uses them
+  and will show errors."
+- A step that acts on the body without naming it (a Subtract, a Hole, a
+  Shell, a Fillet of the whole body) depends on the deletion when every step
+  before it that makes a body goes or depends on it.
 
 Drafts and the panel:
 - While any draft is open, the panel is in the disabled state above: no select,
@@ -225,7 +261,8 @@ Suppress takes a step out of the model without deleting it (Fusion and
 Onshape convention).
 
 - The row menu offers `Suppress`, and `Unsuppress` on a suppressed step
-  (`StepMessage::Suppress`). It acts on the selected row.
+  (`StepMessage::Suppress`). It acts on the selected rows, several of them
+  in one undo step.
 - Suppression is part of the design: a flag on the step
   (`Step::suppressed`, `ModelingTransaction::Suppress`) in the document's
   `PersistentData`, saved with the project, one undo step per toggle
@@ -255,6 +292,105 @@ Onshape convention).
   it were not suppressed, and Accept keeps it suppressed. The suggestion
   bar offers no Finish and extrude for a suppressed sketch. Suppress is not
   offered while a draft or sketch is open.
+
+## Folders
+
+A folder holds adjacent steps under one name, so a part with many steps
+stays readable. It changes nothing about the model: grouping, ungrouping,
+renaming and collapsing never move a step and never change what builds.
+How folders are stored, and what two people get who change them apart, is in
+`saved-format.md` section 18.
+
+Making one:
+- `Group into folder` in the row menu, or Ctrl/Cmd+G, puts the selected
+  steps and every step between the first and the last of them into a new
+  folder. One selected step makes a folder of one. The folder is named
+  "Folder N" with the lowest free number, opens, and its name opens for
+  renaming. Making it is one undo entry, naming it another.
+- When the selection holds all steps of exactly one folder and steps beside
+  it, those steps join that folder and it keeps its name.
+- Steps the selection takes out of another folder leave that one. A folder
+  left without steps is gone.
+- There are no folders inside folders: `Group into folder` is greyed while
+  steps of one folder lie on both sides of the selection, and while the
+  selection is exactly one folder.
+- The rows a press reaches with Shift or Ctrl/Cmd include folder rows, each
+  standing for all its steps. Shift+Up and Shift+Down take a collapsed folder
+  as one row and an open one step by step.
+
+The row:
+- It stands above its first step and shows a triangle, the folder icon, the
+  name and the number of steps. The rail passes it with a tick, and the rows
+  of its steps are indented 14 px while it is open.
+- A click on the triangle collapses or opens it. A collapsed folder with a
+  failed step shows the error sign, else with a warning the warning sign,
+  and its tip gives the step and its text. An open one leaves the signs to
+  its steps.
+- A click elsewhere on the row selects all its steps, like Ctrl/Cmd+click on
+  each. Double click, `Rename` and F2 rename it.
+- It draws rolled back when all its steps are, and struck through in
+  `DISABLED_INK` when all are suppressed.
+- Hovering it highlights nothing in the view.
+- Its menu: `Rename`, `Collapse` or `Open`, `Show` or `Hide` (only with a
+  step that has an eye), `Roll back to here` (after its last step) and `Roll
+  to end`, a separator, `Suppress` or `Unsuppress`, `Ungroup`
+  (Ctrl/Cmd+Shift+G), `Delete`.
+- Keys: Up and Down stop on it like on a step, Left collapses it and Right
+  opens it, Left on a step inside goes to its folder. H, Delete and F2 act
+  on it.
+
+What acts on all its steps:
+- `Suppress` and `Unsuppress` are one undo entry, named in the tips ("Undo
+  suppressing Bolt holes").
+- `Show` and `Hide` set the eye of each step that has one, in one saved
+  change of this user and outside undo like every eye (see Eye toggle).
+  Bodies stay with the Parts panel.
+- `Ungroup` removes the folder and keeps the steps where they are.
+- `Delete` deletes the steps, and the folder with them, as deleting several
+  selected steps does, in one undo entry.
+
+Collapsed or open:
+- Which folders are collapsed is this user's own state, saved in
+  `PersistentUserData::collapsed_folders` outside undo. A folder is open
+  until its user collapses it.
+- A folder stays open without changing that choice while the rollback marker
+  or an open draft stands inside it, while its name is being edited, and
+  while a step inside made a face, edge, region or datum selected in the
+  view, so the marked row shows. Selecting a row in it releases that pick,
+  and the folder stays open while one of its rows is selected. Its triangle
+  is greyed meanwhile. After that it is as the user left it.
+- A step that fails marks a collapsed folder and does not open it.
+- A folder that collapses with only some of its steps selected takes them out
+  of the selection, so no action reaches a row that does not show. One with
+  all of them selected stays selected.
+- A folder the marker is dragged out of stays open until the drag lets go.
+
+The rollback marker:
+- It stands inside a folder only between two of its steps. Above the first
+  and below the last step it stands outside. Dragged along the tree it jumps
+  over a collapsed folder.
+- A new step goes where the marker stands, so it joins a folder only when
+  the marker stands inside it.
+
+Dragging:
+- A step dropped between two steps of an open folder joins it. At the ends
+  the row under the pointer decides: over the lower half of the folder row
+  or the upper half of the first step it lands first in the folder, over
+  the lower half of the last step last in it, and past them outside. The
+  insertion line starts at the indent when the step lands inside. So a drop
+  that leaves the order alone still puts a step into a folder or takes it
+  out.
+- A step dropped on a collapsed folder lands above or below it.
+- Dragging the folder row moves all its steps as one, in one undo entry
+  ("Undo moving Bolt holes"). It follows the rules of a single step: no step
+  goes before one it uses or after one using it, with the same red line and
+  notice. A folder can't land inside another: the line is red and the notice
+  reads "A folder can't go inside another folder." Over the lower half of
+  that folder's last step it lands below it.
+- By finger all of it starts with a long press, as for a step.
+
+While a draft is open the folder rows are fixed like the other rows, only
+the triangle works.
 
 ## Panel translucency
 
@@ -295,8 +431,8 @@ Same separators and hover/selected fills as the Design rows. No rail.
 
 Rules:
 - Click row: select the part (whole body highlights in the viewport, faces of
-  it get the selection tint, its edges keep their line). Ctrl/Cmd+click and
-  Shift+click as in Design. Esc, a click on empty space in the view or a
+  it get the selection tint, its edges keep their line). One row at a time,
+  Ctrl/Cmd and Shift change nothing. Esc, a click on empty space in the view or a
   click on a face or edge there ends the selection, the face or edge taking
   its place. A click with Shift or Ctrl/Cmd held adds the face or edge to
   the selected part. A part matches by its body, so of two bodies whose
@@ -411,11 +547,11 @@ Phase 1 (smallest version that feels right):
 - Parts panel with disjoint-solid parts, eyes, rename. Name tracking may be
   positional in phase 1 if per-body identity is not ready (see decision 3).
 
-Phase 2: drag to reorder with dependency check, multi-select operations,
+Phase 2: drag to reorder with dependency check,
 Units submenu, Description, Duplicate, `Hide others`, panel resize handle,
 horizontal timeline option (Notes.md).
 
-Out of scope: feature groups/folders in the timeline.
+Out of scope: folders inside folders.
 
 ## Acceptance criteria
 
@@ -454,6 +590,14 @@ New debug messages needed: `msg rename:<n>` (start inline rename of step n),
 11. `msg suppress:1` with Sketch 1 and Extrude 1: the Extrude row draws grey
     and struck through, the body and its Parts row disappear and Sketch 1
     shows. `msg undo` brings the body back.
+12. `msg row:0` and `msg rowsto:2` of three steps: three rows draw selected
+    and `dump` lists them. `msg delete` deletes them without a question,
+    one `msg undo` brings all three back.
+13. Steps 2 to 4 of six grouped, `shot`: one folder row above them with "3",
+    its steps indented. Collapsed, `dump` lists the folder and hides the
+    three rows, and a failing step 3 shows the error sign on the folder.
+    Reopening the project keeps it collapsed, `msg undo` ungroups the steps
+    and leaves their order.
 
 ## Decisions
 

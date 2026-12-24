@@ -7,6 +7,7 @@ use crate::theme::{
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::keyboard::Modifiers;
 use iced::widget::{container, row, space, stack, text};
 use iced::{Background, Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector};
 
@@ -22,6 +23,8 @@ const ICON_INSET: f32 = 6.0;
 const NOTE_GAP: f32 = 8.0;
 /// Between the icon and the name.
 const ICON_GAP: f32 = 6.0;
+/// How far the rows inside a folder are indented, which is also the room its triangle takes.
+pub const FOLDER_INDENT: f32 = 14.0;
 /// From a row's left edge to where its name starts.
 pub const NAME_INSET: f32 = ICON_INSET + ICON_SIZE + ICON_GAP;
 
@@ -76,6 +79,8 @@ pub fn tree_row<'a, Message>(
     TreeRow {
         glyph,
         name: name.into(),
+        inset: 0.0,
+        disclosure: None,
         trailing: None,
         state: RowState::Normal,
         error: false,
@@ -83,6 +88,7 @@ pub fn tree_row<'a, Message>(
         tip: None,
         selected: false,
         on_press: None,
+        on_held_press: None,
         on_double_click: None,
         on_right_press: None,
     }
@@ -108,10 +114,37 @@ fn swatch<'a, Message: 'a>(color: Option<Color>, ink: Color) -> Element<'a, Mess
     container(square).center(ICON_SIZE).into()
 }
 
+/// The message of a press on a row with these modifiers held, `None` for those that change nothing.
+type OnHeldPress<'a, Message> = Box<dyn Fn(Modifiers) -> Option<Message> + 'a>;
+
+/// The triangle of a folder row, pointing down while `open`, greyed without `on_toggle`.
+fn triangle<'a, Message: Clone + 'a>(
+    open: bool,
+    on_toggle: Option<Message>,
+) -> Element<'a, Message> {
+    let glyph = if open {
+        crate::Icon::ChevronDown
+    } else {
+        crate::Icon::ChevronRight
+    };
+    let ink = if on_toggle.is_some() {
+        INK
+    } else {
+        DISABLED_INK
+    };
+    crate::hit_area(
+        iced::widget::button(container(crate::icon(glyph, 12.0, ink)).center(FOLDER_INDENT))
+            .style(|_theme, _status| iced::widget::button::Style::default())
+            .padding(0)
+            .on_press_maybe(on_toggle),
+    )
+}
+
 fn row_content<'a, Message: Clone + 'a>(
     glyph: RowIcon,
     name: NameCell<'a, Message>,
     tipped: bool,
+    (inset, triangle): (f32, Option<Element<'a, Message>>),
     trailing: Option<Element<'a, Message>>,
     state: RowState,
     badge: Option<Element<'a, Message>>,
@@ -140,6 +173,10 @@ fn row_content<'a, Message: Clone + 'a>(
         }
     };
     let icon = container(icon).width(22);
+    let icon: Element<'a, Message> = match triangle {
+        Some(triangle) => row![triangle, icon].align_y(iced::Alignment::Center).into(),
+        None => icon.into(),
+    };
     let name: Element<'a, Message> = match name {
         NameCell::Struck(label) => {
             iced::widget::rich_text([iced::widget::span::<(), _>(label).strikethrough(true)])
@@ -198,7 +235,7 @@ fn row_content<'a, Message: Clone + 'a>(
     }
     container(content.push(space().width(2)))
         .padding(iced::Padding {
-            left: ICON_INSET,
+            left: ICON_INSET + inset,
             right: 4.0,
             ..iced::Padding::ZERO
         })
@@ -256,6 +293,9 @@ impl<Message> From<String> for NameCell<'_, Message> {
 pub struct TreeRow<'a, Message> {
     glyph: RowIcon,
     name: NameCell<'a, Message>,
+    inset: f32,
+    /// Whether the folder is open and what its triangle sends.
+    disclosure: Option<(bool, Option<Message>)>,
     trailing: Option<Element<'a, Message>>,
     state: RowState,
     error: bool,
@@ -263,6 +303,7 @@ pub struct TreeRow<'a, Message> {
     tip: Option<String>,
     selected: bool,
     on_press: Option<Message>,
+    on_held_press: Option<OnHeldPress<'a, Message>>,
     on_double_click: Option<Message>,
     on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
 }
@@ -272,6 +313,20 @@ impl<'a, Message> TreeRow<'a, Message> {
     #[must_use]
     pub fn trailing(mut self, trailing: impl Into<Option<Element<'a, Message>>>) -> Self {
         self.trailing = trailing.into();
+        self
+    }
+
+    /// Starts the row's content `inset` pixels further right.
+    #[must_use]
+    pub const fn inset(mut self, inset: f32) -> Self {
+        self.inset = inset;
+        self
+    }
+
+    /// Shows the triangle of a folder before the icon, greyed without `on_toggle`.
+    #[must_use]
+    pub fn disclosure(mut self, open: bool, on_toggle: Option<Message>) -> Self {
+        self.disclosure = Some((open, on_toggle));
         self
     }
 
@@ -315,6 +370,14 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
+    /// Sends what `on_press` gives for the modifiers a mouse press holds in place of the message
+    /// of a plain press, whose second one then is no double click either.
+    #[must_use]
+    pub fn on_held_press(mut self, on_press: impl Fn(Modifiers) -> Option<Message> + 'a) -> Self {
+        self.on_held_press = Some(Box::new(on_press));
+        self
+    }
+
     #[must_use]
     pub fn on_double_click(mut self, message: Message) -> Self {
         self.on_double_click = Some(message);
@@ -333,6 +396,7 @@ struct Row<'a, Message> {
     content: Element<'a, Message>,
     selected: bool,
     on_press: Option<Message>,
+    on_held_press: Option<OnHeldPress<'a, Message>>,
     on_double_click: Option<Message>,
     on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
 }
@@ -347,6 +411,7 @@ impl<Message> Row<'_, Message> {
 struct State {
     previous_click: Option<mouse::Click>,
     window_cursor: Option<Point>,
+    modifiers: Modifiers,
     tracker: crate::pointer::Tracker,
 }
 
@@ -496,6 +561,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
             tree.state.downcast_mut::<State>().window_cursor = Some(*position);
             shell.request_redraw();
         }
+        if let Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = event {
+            tree.state.downcast_mut::<State>().modifiers = *modifiers;
+        }
         if !self.interactive() {
             return;
         }
@@ -534,6 +602,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let state = tree.state.downcast_mut::<State>();
+                let held = self.on_held_press.as_ref();
+                if let Some(message) = held.and_then(|on_press| on_press(state.modifiers)) {
+                    state.previous_click = None;
+                    shell.publish(message);
+                    shell.capture_event();
+                    return;
+                }
                 let click = mouse::Click::new(position, mouse::Button::Left, state.previous_click);
                 state.previous_click = Some(click);
                 if let Some(message) = &self.on_press {
@@ -603,6 +678,10 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
                 row.glyph,
                 row.name,
                 tip.is_some(),
+                (
+                    row.inset,
+                    row.disclosure.map(|(open, toggle)| triangle(open, toggle)),
+                ),
                 row.trailing,
                 row.state,
                 if row.error {
@@ -613,6 +692,7 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             ),
             selected: row.selected,
             on_press: row.on_press,
+            on_held_press: row.on_held_press,
             on_double_click: row.on_double_click,
             on_right_press: row.on_right_press,
         });

@@ -140,7 +140,3 @@ appended).
 
 - Two angles about a parting line, and a parting line that is not flat.
 - Faces of a free form surface, which the kernel doesn't tilt.
-- A round wall with a round hole or boss through the side opposite the
-  wall's seam, the negative x side of the sketch it was extruded from. The
-  kernel mixes up the rims there and can crash, so occara stops it and the
-  step says the faces could not be tilted. Through the other sides both work.

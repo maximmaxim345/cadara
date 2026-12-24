@@ -62,6 +62,31 @@ pub enum ModelingTransaction {
         marks: Vec<PieceMark>,
     },
     SetBodyMaterial(SetBodyMaterial),
+    /// Puts adjacent steps into a new folder.
+    Group {
+        id: Uuid,
+        name: String,
+        /// All steps from the first to the last selected one.
+        steps: Vec<Uuid>,
+    },
+    RenameFolder {
+        id: Uuid,
+        new_name: String,
+    },
+    /// Removes a folder and keeps its steps.
+    Ungroup {
+        id: Uuid,
+        /// The folder's name when removed, for naming the change in undo history.
+        name: String,
+    },
+    /// Moves the steps of a folder before a step, `None` moves them to the end.
+    MoveFolder {
+        id: Uuid,
+        before: Option<Uuid>,
+        /// The steps in the folder when moved. One in another folder by now moves too, and all of
+        /// them do when the folder is gone.
+        steps: Vec<Uuid>,
+    },
 }
 
 /// Gives the body `id` its own material, replacing the entry it has.
@@ -80,6 +105,9 @@ pub struct Create {
     pub name: String,
     pub operation: ModelingOperation,
     pub part_number: Option<u32>,
+    /// The folder the step goes into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -105,6 +133,9 @@ pub struct RenameBody {
 pub struct Reorder {
     pub id: Uuid,
     pub before: Option<Uuid>,
+    /// The folder the step goes into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Uuid>,
 }
 
 impl ModelingTransaction {
@@ -126,7 +157,11 @@ impl ModelingTransaction {
             | Self::SetParameter(_)
             | Self::RenameParameter { .. }
             | Self::DeleteParameter { .. }
-            | Self::SetUnits(_) => None,
+            | Self::SetUnits(_)
+            | Self::Group { .. }
+            | Self::RenameFolder { .. }
+            | Self::Ungroup { .. }
+            | Self::MoveFolder { .. } => None,
         }
     }
 
@@ -197,6 +232,10 @@ impl ModelingTransaction {
             Self::DeleteParameter { .. } => "Delete parameter",
             Self::SetUnits(_) => "Set units",
             Self::ReplaceReferences { .. } | Self::MarkPieces { .. } => "Accept repair",
+            Self::Group { .. } => "Group",
+            Self::RenameFolder { .. } => "Rename folder",
+            Self::Ungroup { .. } => "Ungroup",
+            Self::MoveFolder { .. } => "Move folder",
         }
         .into()
     }

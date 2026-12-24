@@ -8,15 +8,15 @@ use iced::{Rectangle, Vector};
 /// Scrolls the vertical scrollable `list` as little as needed until the field `field` inside it
 /// shows, with half the field's height to spare above and below. Nothing moves while it shows.
 pub fn show_field<Message: Send + 'static>(
-    list: &'static str,
-    field: &'static str,
+    list: impl Into<Id> + 'static,
+    field: impl Into<Id> + 'static,
 ) -> iced::Task<Message> {
     operate(show_field_operation(list, field)).discard()
 }
 
 /// The widget operation of [`show_field`].
 #[must_use]
-pub fn show_field_operation(list: &'static str, field: &'static str) -> impl Operation {
+pub fn show_field_operation(list: impl Into<Id>, field: impl Into<Id>) -> impl Operation {
     ShowField {
         list: list.into(),
         field: field.into(),

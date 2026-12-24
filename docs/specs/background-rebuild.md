@@ -125,7 +125,8 @@ Nothing new is saved. Both caches live in memory for the session:
 ## Left out
 
 - Cancelling a running build when the state it builds is already stale. It
-  finishes and is shown. Only Cancel of a draft and Stop end one.
+  finishes and is shown. Only Cancel of a draft, Stop and, natively,
+  leaving History (`history.md` section 4) end one.
 - Reusing steps of other walks than the last and the running one of each
   part, for example when two tabs show the same part at different rollback
   positions.

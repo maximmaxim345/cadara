@@ -593,7 +593,10 @@ the file format.
   one entry, a full `LogKey`: the entries up to it in key order, with
   `UserStateAt::Present` the per user state entries after it, and no
   session or shared data, so no open draft. The copy has a project id of
-  its own, so nothing planned on one applies to the other, and
+  its own, so nothing planned on one applies to the other. It also knows
+  the project it was made of (`copy_of`), so a validator recorded on the
+  project or one copy of it holds on another while what it read is alike
+  (`CacheValidator::is_cache_valid`), and
   `carry_view_state` hands what one copy kept for the user to the next,
   without its session data, where a draft opened in History would live. It
   replays from a snapshot line kept for copies (`Snapshots::browsing`, by
@@ -963,7 +966,10 @@ subshapes kept shared. The kernel writes and reads the triangles of a shape
 one number at a time, which took most of a transfer, so
 `Shape::write_binary` (`crates/occara/cpp/binary.cpp`) puts them behind the
 kernel's bytes as one block, with a flag in front that says whether they follow. The page needs them: without triangles the
-bounding box of a rounded body takes seconds.
+bounding box of a rounded body takes seconds. A model placing others is written without a shape and
+names of its own, which the reader makes of theirs, and
+`Reader::read_sharing` puts models the page already holds in the place of
+those sent, so every state of an assembly shares its parts.
 
 ### 3.4 Assembly module (`crates/assembly-module`)
 
@@ -1009,16 +1015,14 @@ by `LinkageDrag` (`src/linkage.rs`): it turns the loop into bodies, joint
 values and closing joints for `src/mechanism.rs`, which moves the values
 toward the cursor and closes the loop after each small step, knows no
 shapes and gives the same bits on every platform. The drag stores the
-values, so the build has no loop left to solve. Sources are read through the `Sources`
-moves nothing, so its part stays at its stored placement. After the joints
+values, so the build has no loop left to solve. After the joints
 `BuildState::fill` places the copies of each pattern (`src/pattern.rs`) in
 list order from where the copied parts lie. A copy is an occurrence no
 instance stands for: its id is a UUID v5 of the pattern, its place and the
 copied part (`copy_id`), so hidden parts and selections keep naming it, its
 `Occurrence::copy` names the instance and its number, and
 `BuiltAssembly::copies` lists it with its pattern. The joints never see
-copies. `src/freedom.rs`
-says what a part may still do. Sources are read through the `Sources`
+copies. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
 
@@ -1099,10 +1103,19 @@ assembly through `ProjectInputs::outer_parameters`, and its entry keeps
 the names and values it read (`OuterRead`, `src/inputs.rs`), so changing
 an assembly parameter rebuilds only the inline parts that read it. Besides the build of each data used last, the eight older
 builds used most recently across the whole cache stay, so undo finds them
-(`OLDER`, `drop_oldest`). The build the project itself used last stays
-too when read only copies of it (`ProjectView::is_read_only_copy`) used
-later ones, and stands in for the project's next build (`last_used`), so
-browsing History never leaves an earlier model in the present. The shown model a view got stays the answer
+(`OLDER`, `drop_oldest`). Each entry notes when the project used it last
+and when a read only copy of the project (`ProjectView::is_read_only_copy`)
+did, so what copies use changes neither which builds stay for the project
+nor which one stands in for its next (`last_used`), and browsing History
+never leaves an earlier model in the present. The builds only copies used
+stay besides those, so a point of History visited before shows at once,
+within a bound the caches of all projects share (`Copies`,
+`src/copies.rs`, section 3.13). The worker keeps none for copies, since the
+page does. `release_copies` drops them when the last tab of the project
+leaves History, frees them on another thread natively
+(`Background::discard`) and lets go of the builds running for a copy, whose
+results nothing keeps. `retain` drops nothing for a copy, which may lack
+data the project holds, nor what a copy used. The shown model a view got stays the answer
 for that view while the kept and running builds stay as they were
 (`answers`, `generation`), so the places of one frame that ask for it,
 each row of the Parts panel among them, check the kept builds once. The
@@ -1568,13 +1581,17 @@ through the parts (`overlay_layer/ghosts.rs`).
   the copy is dropped with History. Stepping makes a new copy from the
   project and keeps the workspace and viewport. `Workspace::point_changed`
   then hides in the copy's empty session what the user state says is hidden.
-  The model cache is shared, but each copy has a project id of its own, so
-  taking up a point builds it from the walk cache. `poll_history` (after the
+  The model cache is shared, and a build of one point is taken for every
+  other where what it read is alike, so only points not seen before build,
+  from the walk cache. A drag along the timeline takes up a point at once
+  when its model is kept (`ModelCache::shown_landed`), else only once the
+  pointer rests there or lifts (`HistoryMode::passing`), so it never builds
+  the points it passes. `poll_history` (after the
   workspace's refresh) takes the camera of the tab's own viewport over once
   the new one exists, keeps automatic framing off, notes the point on screen
   and adds the marks of changes made in other tabs. The point on screen is
-  the one whose copy the drawn model was built from
-  (`ModelCache::built_from`), the selected one or one passed on the way.
+  the one whose copy shows the drawn model (`ModelCache::is_shown`), the
+  selected one or one passed on the way.
   The selected one landed once the viewport drew its copy
   (`ViewportState::computed_version`) with its own model and not a
   stand-in, and did not build when nothing builds it any more and it has
@@ -1929,8 +1946,16 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   most recently across the cache (`OLDER`, `drop_oldest`).
   `ModelCache::retain` drops the entries of data the view no longer holds
   and of session states it no longer shows. Each entry keeps the
-  `ProjectView` it was built on, and each view holds its own copy of every
-  data (section 2), so old views live as long as the entries built on them.
+  `ProjectView` it was built on, and views share every data alike in them
+  (section 2), so an old view that lives as long as the entries built on it
+  costs the data changed since.
+- **Builds of visited points** (`Copies`,
+  `crates/model-cache/src/copies.rs`), one bound for all open projects: the
+  builds only History's copies used, at most 96 and at most 384 MB, 128 MB
+  on the web, those used longest ago going first, until the last tab of a
+  project leaves History. A build counts with the faces no other kept build
+  holds, its names and the mesh it arrived with from the worker, estimated
+  from their numbers (`Size`), as the kernel tells no size.
 - **Walk cache** (`WalkCache`, `crates/modeling-module/src/walk/cache.rs`),
   one per part, kept by the model cache: the walk state after each step of
   the last walk that kept its steps, so it grows with steps times model
@@ -2464,7 +2489,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     `project`.
     Placeholder docs in `crates/viewport/src/lib.rs`.
 15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
-    identity memo, section 3.4), `rich_mesh::mesh_with`'s `static SOURCES`
+    identity memo, section 3.4), the bound of the builds of visited points
+    (`Copies::of_all_projects`), `rich_mesh::mesh_with`'s `static SOURCES`
     (`crates/model-mesh/src/rich_mesh.rs`, used in the
     worker), `transfer::label`'s `static LABELS`, which leaks each distinct
     label once (`crates/modeling-module/src/transfer.rs`), the raw pointer

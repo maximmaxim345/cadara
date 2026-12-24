@@ -11,6 +11,7 @@ use crate::design_panel::StepMessage;
 use crate::material_dialog::MaterialMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
+use crate::row_selection::RowSelection;
 use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::PatternMessage;
@@ -52,7 +53,7 @@ impl PartWorkspace {
         if let Some(task) = self.size_list_key(cx, message) {
             return Some(task);
         }
-        let confirming_delete = self.confirm_delete_step.is_some();
+        let confirming_delete = self.confirm_delete_steps.is_some();
         if !confirming_delete && self.material_key(cx, message) {
             return Some(iced::Task::none());
         }
@@ -122,7 +123,7 @@ impl PartWorkspace {
                 if self.tree_focused
                     && (!matches!(message, Message::Confirm)
                         || icara::focus::shown().is_none())
-                    && self.tree_selected.is_some()
+                    && !self.rows.ids(&Self::steps(&cx.read())).is_empty()
                     && Self::session(&cx.read()).active_sketch.is_none()
                     && Self::draft(&cx.read()).is_none() =>
             {
@@ -364,7 +365,7 @@ impl PartWorkspace {
             if !Self::polygon_changed(&cx.read()) {
                 self.update_sketch_polygon(cx, PolygonMessage::Cancel);
             }
-        } else if self.confirm_delete_step.is_some() {
+        } else if self.confirm_delete_steps.is_some() {
             let _ = self.update_tree(cx, &StepMessage::CancelDeleteStep);
         } else if self.params.edit.is_some() {
             self.params.edit = None;
@@ -448,7 +449,8 @@ impl PartWorkspace {
                             || !s.view.picked_regions.is_empty()
                             || !s.view.picked_curves.is_empty()))
             });
-        let row_selected = model_picks && self.tree_selected.is_some();
+        let row_selected = model_picks
+            && (self.rows.more() || !self.rows.ids(&Self::steps(&cx.read())).is_empty());
         if has_selection
             || row_selected
             || self.selected_constraint.is_some()
@@ -456,7 +458,7 @@ impl PartWorkspace {
         {
             if model_picks {
                 self.release_fields(&cx.read());
-                self.tree_selected = None;
+                self.rows = RowSelection::default();
             }
             self.body_selected = None;
             cx.viewport

@@ -794,6 +794,28 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// [`Self::ui_click`] with `modifiers` held, like `hold` around it.
+    pub fn ui_click_holding(&mut self, at: iced::Point, modifiers: iced::keyboard::Modifiers) {
+        let held =
+            |modifiers| iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers));
+        self.ui_event(&held(modifiers));
+        self.ui_click(at);
+        self.ui_event(&held(iced::keyboard::Modifiers::empty()));
+    }
+
+    /// Right clicks the window point `at` through the page's widgets.
+    pub fn ui_right_click(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(Button::Right),
+            Event::ButtonReleased(Button::Right),
+        ] {
+            self.ui_event(&iced::Event::Mouse(event));
+        }
+        self.settle();
+    }
+
     /// Taps the window point `at` with a finger, like `uitouch 1 down` then `uitouch 1 up`. The
     /// workspace's layers and dialog get the finger, the view does not, and the finger is noted
     /// as the last pointer like the shell's page notes it.
@@ -814,6 +836,23 @@ impl WorkspaceHarness {
             self.ui_event(&iced::Event::Touch(event));
         }
         self.settle();
+    }
+
+    /// Puts a finger down at the window point `from` and lifts it at `to`, which scrolls the list
+    /// under it, like the `uitouch` lines of [`Self::ui_tap`] with a move between them.
+    pub fn ui_swipe(&mut self, from: iced::Point, to: iced::Point) {
+        use iced::touch::{Event, Finger};
+        icara::pointer::note_kind(icara::pointer::Kind::Touch);
+        let id = Finger(1);
+        for (at, event) in [
+            (from, Event::FingerPressed { id, position: from }),
+            (to, Event::FingerMoved { id, position: to }),
+            (to, Event::FingerLifted { id, position: to }),
+        ] {
+            self.ui.cursor = at;
+            self.ui_event(&iced::Event::Touch(event));
+            self.settle();
+        }
     }
 
     /// Moves the pointer to the window point `at`, like `uimove X Y`.
@@ -2402,6 +2441,20 @@ impl ShellHarness {
         assert!(build.join().expect("the build lands"), "a build was held");
     }
 
+    /// What an export of the document on screen carries in its file name, `None` in the present.
+    #[must_use]
+    pub fn export_stamp(&self) -> Option<String> {
+        self.app.export_stamp()
+    }
+
+    /// How many builds are held back since [`Self::hold_builds`].
+    #[must_use]
+    pub fn builds_held(&self) -> usize {
+        self.held.as_ref().map_or(0, |held| {
+            held.work.lock().expect("no held work panics").len()
+        })
+    }
+
     /// Runs the builds held back and tells the shell they landed, without drawing a frame.
     pub fn land_undrawn(&mut self) {
         if let Some(held) = &self.held {
@@ -2554,6 +2607,88 @@ impl ShellHarness {
         for message in messages {
             self.run(message);
         }
+    }
+
+    /// Presses the mouse at `from`, drags to `to` and holds it there for `frames` frames 100 ms
+    /// apart, then lets go, running the messages of each step.
+    pub fn drag_and_hold(&mut self, from: iced::Point, to: iced::Point, frames: u32) {
+        use iced::mouse::{Button, Event as Mouse};
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        let start = iced::time::Instant::now();
+        let mouse = |event| iced::Event::Mouse(event);
+        let mut steps = vec![
+            (from, mouse(Mouse::CursorMoved { position: from })),
+            (from, mouse(Mouse::ButtonPressed(Button::Left))),
+            (to, mouse(Mouse::CursorMoved { position: to })),
+        ];
+        steps.extend((1..=frames).map(|frame| {
+            let now = start + iced::time::Duration::from_millis(100) * frame;
+            let frame = iced::window::Event::RedrawRequested(now);
+            (to, iced::Event::Window(frame))
+        }));
+        steps.push((to, mouse(Mouse::ButtonReleased(Button::Left))));
+        for (at, event) in steps {
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let _ = ui.update(
+                &[event],
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+        }
+        self.frame();
+    }
+
+    /// Puts a finger down at `from`, then moves it along `path` within one frame, running the
+    /// messages of both.
+    pub fn touch_along_in_a_frame(&mut self, from: iced::Point, path: &[iced::Point]) {
+        let id = iced::touch::Finger(1);
+        let down = iced::touch::Event::FingerPressed { id, position: from };
+        let moves = path
+            .iter()
+            .map(|&position| iced::touch::Event::FingerMoved { id, position });
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        for events in [vec![down], moves.collect()] {
+            let events: Vec<_> = events.into_iter().map(iced::Event::Touch).collect();
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let _ = ui.update(
+                &events,
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+        }
+        self.frame();
+    }
+
+    /// Lets a drag along the timeline of History rest on a point after `rest`, whatever time the
+    /// test takes.
+    pub const fn rest_drags_after(&mut self, rest: std::time::Duration) {
+        self.app.drag_rest = rest;
     }
 
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
