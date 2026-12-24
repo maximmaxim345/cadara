@@ -987,6 +987,7 @@ impl BuildState {
                 };
                 let copy = Occurrence {
                     id,
+                    data: from.data,
                     source: Arc::clone(&from.source),
                     placement: motion * from.placement,
                     grounded: true,
