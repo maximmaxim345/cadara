@@ -33,6 +33,7 @@ mod conflicts;
 mod constraint;
 mod jacobian;
 pub mod math;
+mod plan;
 #[doc(hidden)]
 pub mod rank;
 pub mod real;
@@ -46,5 +47,6 @@ use math::mul_add;
 
 pub use conflicts::Swap;
 pub use constraint::Constraint;
+pub use plan::Plan;
 pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
 pub use system::{OffsetCurve, PointHandle, ScalarHandle, System};

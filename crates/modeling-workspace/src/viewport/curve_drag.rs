@@ -3,9 +3,7 @@
 use modeling_module::operation::sketch::{
     projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_module::operation::sketch_solve::{
-    detached, rim_turned, solve_curve_drag, DragSolve, Turn,
-};
+use modeling_module::operation::sketch_solve::{detached, rim_turned, DragSolve, DragSolver, Turn};
 use modeling_module::operation::Operation;
 use uuid::Uuid;
 
@@ -41,6 +39,7 @@ pub struct CurveDrag {
     holder: Option<Holder>,
     /// The rim attachments a rim drag turns around, found on its first move.
     turn: Option<Turn>,
+    solver: DragSolver,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,6 +119,7 @@ impl CurveDrag {
             moves: vec![],
             holder: None,
             turn: None,
+            solver: DragSolver::default(),
         })
     }
 
@@ -212,11 +212,15 @@ impl CurveDrag {
 
     /// Resizes the curve toward the pulls, else moves it when that gets closer.
     fn solve_on(&self, base: &Sketch, frozen: &[Uuid]) -> Option<DragSolve> {
-        let resized = solve_curve_drag(base, &self.pulls, &self.guides, frozen);
+        let resized = self
+            .solver
+            .solve_curve_drag(base, &self.pulls, &self.guides, frozen);
         if self.moves.is_empty() || resized.as_ref().is_some_and(|s| s.gap <= 1e-9) {
             return resized;
         }
-        let moved = solve_curve_drag(base, &self.pulls, &self.moves, frozen);
+        let moved = self
+            .solver
+            .solve_curve_drag(base, &self.pulls, &self.moves, frozen);
         match (resized, moved) {
             (Some(resized), Some(moved)) if moved.gap < resized.gap => Some(moved),
             (resized, moved) => resized.or(moved),

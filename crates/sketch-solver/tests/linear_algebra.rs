@@ -60,6 +60,13 @@ fn dense(rows: &[Row], columns: usize) -> DMatrix<f64> {
     m
 }
 
+/// The values of several matrices side by side, as a factorization takes them.
+fn lanes<const LANES: usize>(matrices: [&Vec<f64>; LANES]) -> Vec<[f64; LANES]> {
+    (0..matrices[0].len())
+        .map(|at| matrices.map(|m| m[at]))
+        .collect()
+}
+
 #[test]
 fn sparse_cholesky_solves_like_a_dense_one_and_refuses_indefinite_matrices() {
     let mut random = Random::new(0x5eed_c401);
@@ -94,9 +101,27 @@ fn sparse_cholesky_solves_like_a_dense_one_and_refuses_indefinite_matrices() {
                 }
             }
         }
-        let factor = symbolic.factor(&values);
+        let b: Vec<f64> = (0..n).map(|_| random.range(-1.0, 1.0)).collect();
+        let [sparse] = symbolic.factor(lanes([&values])).solve(&b);
+        // Half of the other matrices are indefinite, which leaves the first as it is.
+        let mut other = values.clone();
+        other[symbolic.entry(0, 0).expect("every diagonal is stored")] *=
+            if case % 2 == 0 { -1.0 } else { 3.0 };
+        let [alone] = symbolic.factor(lanes([&other])).solve(&b);
+        let bits = |x: &Option<Vec<f64>>| {
+            x.as_ref()
+                .map(|x| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>())
+        };
+        for (pair, expected) in [
+            (symbolic.factor(lanes([&values, &other])), [&sparse, &alone]),
+            (symbolic.factor(lanes([&other, &values])), [&alone, &sparse]),
+        ] {
+            let solved = pair.solve(&b);
+            assert_eq!(bits(&solved[0]), bits(expected[0]), "case {case}");
+            assert_eq!(bits(&solved[1]), bits(expected[1]), "case {case}");
+        }
         if indefinite {
-            assert!(factor.is_none(), "case {case} is indefinite");
+            assert!(sparse.is_none(), "case {case} is indefinite");
             continue;
         }
         let condition = {
@@ -106,9 +131,8 @@ fn sparse_cholesky_solves_like_a_dense_one_and_refuses_indefinite_matrices() {
         if condition > 1e8 {
             continue;
         }
-        let factor = factor.unwrap_or_else(|| panic!("case {case} is positive definite"));
-        let b: Vec<f64> = (0..n).map(|_| random.range(-1.0, 1.0)).collect();
-        let sparse = DVector::from_vec(factor.solve(&b));
+        let sparse = sparse.unwrap_or_else(|| panic!("case {case} is positive definite"));
+        let sparse = DVector::from_vec(sparse);
         let reference = matrix
             .cholesky()
             .expect("the dense factor exists for a positive definite matrix")

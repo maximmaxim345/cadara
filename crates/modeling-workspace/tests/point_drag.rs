@@ -3,7 +3,8 @@ mod common;
 use common::hand::{dragged, draw, draw_on, holds, point_at, position, Hand};
 use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN, Y_AXIS,
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    ORIGIN, Y_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::{solve_sketch, DragSolve};
@@ -248,6 +249,72 @@ fn a_stored_automatic_direction_breaks_though_its_line_could_follow() {
     assert!(at(&solved, 1).distance(Point2D::new(0.0, 0.5)) < 1e-9);
     let after = released(&point_drag, &sketch, &solved);
     assert!(after.constraints.is_empty(), "{:?}", after.constraints);
+}
+
+#[test]
+fn a_point_two_lengths_pin_never_flips_to_the_other_side_of_their_base() {
+    let length = |n, a, b| {
+        let constraint = SketchConstraint::Distance {
+            a: id(a),
+            b: id(b),
+            value: 404.0_f64.sqrt(),
+            axis: DistanceAxis::Aligned,
+        };
+        (id(n), constraint)
+    };
+    let sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 0.0, true),
+            point(2, 40.0, 0.0, true),
+            point(3, 20.0, 2.0, false),
+        ],
+        entities: vec![line(11, 1, 3), line(12, 2, 3)],
+        constraints: vec![length(21, 1, 3), length(22, 2, 3)],
+        ..Sketch::default()
+    };
+    let mut point_drag = PointDrag::new(id(3));
+    for below in [0.5, 5.0, 30.0, 3.0, 0.5] {
+        let solved = drag(&mut point_drag, &sketch, &[(20.0, 2.0 - below)]);
+        let end = at(&solved, 3);
+        assert!(end.distance(Point2D::new(20.0, 2.0)) < 1e-6, "{end:?}");
+        assert!((point_drag.gap_px / PX_PER_WORLD - below).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn an_arc_of_fixed_chord_pulled_by_an_end_follows_with_its_other_end() {
+    let sketch = Sketch {
+        points: vec![
+            point(1, 0.0, 1.0, false),
+            point(2, 1.0, 0.0, false),
+            point(3, -1.0, 0.0, false),
+        ],
+        entities: vec![(
+            id(11),
+            SketchEntity::Arc {
+                center: id(1),
+                start: id(3),
+                end: id(2),
+            },
+        )],
+        constraints: vec![(
+            id(21),
+            SketchConstraint::Distance {
+                a: id(3),
+                b: id(2),
+                value: 2.0,
+                axis: DistanceAxis::Aligned,
+            },
+        )],
+        ..Sketch::default()
+    };
+    let mut point_drag = PointDrag::new(id(2));
+    for x in [1.4, 1.9, 2.6] {
+        let solved = drag(&mut point_drag, &sketch, &[(x, 0.35)]);
+        let (end, start) = (at(&solved, 2), at(&solved, 3));
+        assert!(end.distance(Point2D::new(x, 0.35)) < 1e-6, "{end:?}");
+        assert!((end.distance(start) - 2.0).abs() < 1e-6, "{start:?}");
+    }
 }
 
 #[test]

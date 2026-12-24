@@ -212,8 +212,12 @@ impl System {
     }
 
     #[must_use]
+    #[inline]
     pub fn point(&self, h: PointHandle) -> (f64, f64) {
-        self.point_at(h, &|slot| self.vars[slot])
+        match self.points[h.0] {
+            PointDef::Var(slot) => (self.vars[slot], self.vars[slot + 1]),
+            _ => self.point_at(h, &|slot| self.vars[slot]),
+        }
     }
 
     /// The point with the variable of each slot at `var`.
@@ -287,6 +291,7 @@ impl System {
     }
 
     #[must_use]
+    #[inline]
     pub fn scalar(&self, h: ScalarHandle) -> f64 {
         self.scalar_at(h, &|slot| self.vars[slot])
     }
@@ -297,6 +302,44 @@ impl System {
             ScalarDef::Var(slot) => var(slot),
             ScalarDef::Offset { base, delta } => self.scalar_at(base, var) + delta.into(),
         }
+    }
+
+    /// The values of `points` and `scalars`.
+    pub(crate) fn values<const POINTS: usize, const SCALARS: usize>(
+        &self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+    ) -> ([(f64, f64); POINTS], [f64; SCALARS]) {
+        let mut out = ([(0.0, 0.0); POINTS], [0.0; SCALARS]);
+        for (value, &p) in out.0.iter_mut().zip(&points) {
+            *value = self.point(p);
+        }
+        for (value, &s) in out.1.iter_mut().zip(&scalars) {
+            *value = self.scalar(s);
+        }
+        out
+    }
+
+    /// The variables holding `points`, by their first of two, and `scalars`, `None` when one is computed.
+    pub(crate) fn places<const POINTS: usize, const SCALARS: usize>(
+        &self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+    ) -> Option<([usize; POINTS], [usize; SCALARS])> {
+        let mut out = ([0; POINTS], [0; SCALARS]);
+        for (place, p) in out.0.iter_mut().zip(points) {
+            let PointDef::Var(slot) = self.points[p.0] else {
+                return None;
+            };
+            *place = slot;
+        }
+        for (place, s) in out.1.iter_mut().zip(scalars) {
+            let ScalarDef::Var(slot) = self.scalars[s.0] else {
+                return None;
+            };
+            *place = slot;
+        }
+        Some(out)
     }
 
     pub(crate) fn point_defs(&self) -> &[PointDef] {

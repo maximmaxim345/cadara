@@ -11,13 +11,14 @@ use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
 use crate::operation::Operation;
 use sketch_solver::math;
 use sketch_solver::{
-    Constraint, ConstraintState, Kept, PointHandle, ScalarHandle, SolveStatus, Swap, System,
+    Constraint, ConstraintState, Kept, Plan, PointHandle, ScalarHandle, SolveStatus, Swap, System,
 };
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
+use std::sync::{Arc, Mutex, PoisonError};
 use uuid::Uuid;
 
 /// Positions and radii after solving, which the UI commits as `MovePoint` and `SetCircleRadius` changes.
@@ -60,6 +61,7 @@ fn round_handles(
 }
 
 /// A sketch as solver variables and constraints.
+#[derive(Debug, Clone)]
 struct Translated {
     sys: System,
     points: HashMap<Uuid, PointHandle>,
@@ -1181,10 +1183,13 @@ impl Groups {
     }
 
     fn join(&mut self, ids: impl IntoIterator<Item = Uuid>) {
-        let roots: Vec<Uuid> = ids.into_iter().filter_map(|id| self.root(id)).collect();
-        if let Some((first, others)) = roots.split_first() {
-            for other in others {
-                self.parent.insert(*other, *first);
+        let mut first = None;
+        for mut id in ids {
+            let Some(root) = self.root(id) else { continue };
+            let first = *first.get_or_insert(root);
+            // Points the whole chain at the root, so chains stay short however many joins there are.
+            while let Some(next) = self.parent.insert(id, first).filter(|next| *next != id) {
+                id = next;
             }
         }
     }
@@ -1517,12 +1522,14 @@ fn followed(sketch: &Sketch, point: Uuid) -> HashSet<Uuid> {
 }
 
 /// A group a drag carries and the automatic attachments it follows the groups above it by, with the reference of each that follows.
+#[derive(Debug, Clone)]
 struct Carried {
     geometry: HashSet<Uuid>,
     carriers: Vec<(Uuid, Uuid)>,
 }
 
 /// One level of what a drag carries and the attachments that carry what lies below it.
+#[derive(Debug, Clone)]
 struct Level {
     groups: Vec<Carried>,
     below: Vec<Uuid>,
@@ -1681,7 +1688,8 @@ pub fn drag_pinned(
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
 ) -> bool {
-    let (local, fixed_radii) = drag_system(&upstream(sketch, point), point, held, frozen);
+    let upstream = upstream(sketch, &carried(sketch, point));
+    let (local, fixed_radii) = drag_system(&upstream, point, held, frozen);
     let mut translated = translate(&local, &fixed_radii);
     translated.sys.solve().status == SolveStatus::Converged
         && translated
@@ -1690,10 +1698,10 @@ pub fn drag_pinned(
             .is_some_and(|h| translated.sys.determined().point(*h))
 }
 
-/// `sketch` without what a drag of `point` carries through automatic attachments.
-fn upstream(sketch: &Sketch, point: Uuid) -> Sketch {
+/// `sketch` without what a drag carries down its `levels` of automatic attachments.
+fn upstream(sketch: &Sketch, levels: &[Level]) -> Sketch {
     let mut upstream = sketch.clone();
-    if let Some(level) = carried(sketch, point).first() {
+    if let Some(level) = levels.first() {
         upstream
             .constraints
             .retain(|(id, _)| !level.below.contains(id));
@@ -1710,7 +1718,7 @@ pub fn solve_drag(
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
 ) -> Option<DragSolve> {
-    solve_pulls(sketch, &[(point, target)], &[], held, frozen)
+    DragSolver::default().solve_drag(sketch, point, target, held, frozen)
 }
 
 /// Solves a drag of a whole curve, its `pulls` pulled toward their targets.
@@ -1724,59 +1732,226 @@ pub fn solve_curve_drag(
     guides: &[(Uuid, Point2D)],
     frozen: &[Uuid],
 ) -> Option<DragSolve> {
-    solve_pulls(sketch, pulls, guides, &[], frozen)
+    DragSolver::default().solve_curve_drag(sketch, pulls, guides, frozen)
 }
 
-/// [`solve_drag`] of the group of the first of `pulls`, each pulled point toward its target.
-fn solve_pulls(
-    sketch: &Sketch,
-    pulls: &[(Uuid, Point2D)],
-    guides: &[(Uuid, Point2D)],
-    held: &[(Uuid, SketchConstraint)],
-    frozen: &[Uuid],
-) -> Option<DragSolve> {
-    let (point, _) = *pulls.first()?;
-    let mut solved = solve_pulled(&upstream(sketch, point), pulls, guides, held, frozen)?;
-    let mut at = sketch.clone();
-    for level in carried(sketch, point).iter().skip(1) {
+/// Solves the moves of one drag, keeping what stays the same from move to move.
+///
+/// What it keeps never changes a result, so any two are equal, and clones share it.
+#[derive(Debug, Clone, Default)]
+pub struct DragSolver(Arc<Mutex<Vec<PreparedDrag>>>);
+
+impl PartialEq for DragSolver {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// The drags a [`DragSolver`] keeps: the judged and the shown one of a move, and two snaps or breaks tried.
+const PREPARED: usize = 4;
+
+/// Everything about a drag that its targets leave as it is.
+#[derive(Debug)]
+struct PreparedDrag {
+    sketch: Sketch,
+    held: Vec<(Uuid, SketchConstraint)>,
+    frozen: Vec<Uuid>,
+    /// The points pulled and then those guided, the first of them the one whose group is solved.
+    points: Vec<Uuid>,
+    levels: Vec<Level>,
+    /// The geometry the drag solves, its circles whose radius holds still, and it as a system without pulls.
+    local: Sketch,
+    fixed_radii: HashSet<Uuid>,
+    system: Translated,
+    pull: Plan,
+    exact: Plan,
+}
+
+impl DragSolver {
+    /// [`solve_drag`] with what earlier solves prepared.
+    #[must_use]
+    pub fn solve_drag(
+        &self,
+        sketch: &Sketch,
+        point: Uuid,
+        target: Point2D,
+        held: &[(Uuid, SketchConstraint)],
+        frozen: &[Uuid],
+    ) -> Option<DragSolve> {
+        self.solve_pulls(sketch, &[(point, target)], &[], held, frozen)
+    }
+
+    /// [`solve_curve_drag`] with what earlier solves prepared.
+    #[must_use]
+    pub fn solve_curve_drag(
+        &self,
+        sketch: &Sketch,
+        pulls: &[(Uuid, Point2D)],
+        guides: &[(Uuid, Point2D)],
+        frozen: &[Uuid],
+    ) -> Option<DragSolve> {
+        self.solve_pulls(sketch, pulls, guides, &[], frozen)
+    }
+
+    /// Solves the group of the first of `pulls`, each pulled point toward its target, and what it carries after it.
+    fn solve_pulls(
+        &self,
+        sketch: &Sketch,
+        pulls: &[(Uuid, Point2D)],
+        guides: &[(Uuid, Point2D)],
+        held: &[(Uuid, SketchConstraint)],
+        frozen: &[Uuid],
+    ) -> Option<DragSolve> {
+        let (point, _) = *pulls.first()?;
+        let points: Vec<Uuid> = pulls.iter().chain(guides).map(|(id, _)| *id).collect();
+        let mut prepared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = prepared.iter().position(|p| {
+            p.points == points && p.held == held && p.frozen == frozen && p.sketch == *sketch
+        });
+        let mut drag = known.map_or_else(
+            || PreparedDrag::new(sketch, point, points, held, frozen),
+            |at| prepared.remove(at),
+        );
+        let solved = drag.solve(pulls, guides);
+        prepared.insert(0, drag);
+        prepared.truncate(PREPARED);
+        solved
+    }
+}
+
+impl PreparedDrag {
+    fn new(
+        sketch: &Sketch,
+        point: Uuid,
+        points: Vec<Uuid>,
+        held: &[(Uuid, SketchConstraint)],
+        frozen: &[Uuid],
+    ) -> Self {
+        let levels = carried(sketch, point);
+        let (local, fixed_radii) = drag_system(&upstream(sketch, &levels), point, held, frozen);
+        let system = translate(&local, &fixed_radii);
+        Self {
+            sketch: sketch.clone(),
+            held: held.to_vec(),
+            frozen: frozen.to_vec(),
+            points,
+            levels,
+            local,
+            fixed_radii,
+            system,
+            pull: Plan::default(),
+            exact: Plan::default(),
+        }
+    }
+
+    fn solve(
+        &mut self,
+        pulls: &[(Uuid, Point2D)],
+        guides: &[(Uuid, Point2D)],
+    ) -> Option<DragSolve> {
+        let mut solved = self.solve_pulled(pulls, guides)?;
+        let (sketch, frozen) = (&self.sketch, &self.frozen);
+        let mut at = sketch.clone();
+        for level in self.levels.iter().skip(1) {
+            apply_solution(
+                &mut at,
+                &SolvedSketch {
+                    status: SolveStatus::Converged,
+                    state: None,
+                    positions: solved.positions.clone(),
+                    radii: solved.radii.clone(),
+                },
+            );
+            for group in &level.groups {
+                let directions = carried_directions(sketch, group);
+                let followed = follow(sketch, &at, level, group, frozen, &[]).or_else(|| {
+                    let followed = follow(sketch, &at, level, group, frozen, &directions)?;
+                    solved.stuck.extend(&directions);
+                    Some(followed)
+                });
+                match followed {
+                    Some((positions, radii)) => {
+                        for (id, pos) in positions {
+                            match solved.positions.iter_mut().find(|(i, _)| *i == id) {
+                                Some((_, at)) => *at = pos,
+                                None => solved.positions.push((id, pos)),
+                            }
+                        }
+                        for (id, radius) in radii {
+                            match solved.radii.iter_mut().find(|(i, _)| *i == id) {
+                                Some((_, at)) => *at = radius,
+                                None => solved.radii.push((id, radius)),
+                            }
+                        }
+                    }
+                    None => solved
+                        .stuck
+                        .extend(group.carriers.iter().map(|(id, _)| *id)),
+                }
+            }
+        }
+        Some(solved)
+    }
+
+    /// The solve without what the drag carries through automatic attachments.
+    fn solve_pulled(
+        &mut self,
+        pulls: &[(Uuid, Point2D)],
+        guides: &[(Uuid, Point2D)],
+    ) -> Option<DragSolve> {
+        let mut pulled = self.system.clone();
+        for (point, target) in pulls {
+            let handle = *pulled.points.get(point)?;
+            pulled.sys.constrain(Constraint::Drag {
+                p: handle,
+                target: (target.x, target.y),
+                weight: 0.05,
+            });
+        }
+        // A pull this faint only decides what the pulls and constraints leave free.
+        for (point, target) in guides {
+            if let Some(&handle) = pulled.points.get(point) {
+                pulled.sys.constrain(Constraint::Drag {
+                    p: handle,
+                    target: (target.x, target.y),
+                    weight: 0.005,
+                });
+            }
+        }
+        // A soft pull first, then an exact solve from there, so the points stop where they get closest.
+        let reached = self.pull.solve(&mut pulled.sys).status == SolveStatus::Converged;
+        let (positions, radii) = read_solution(&self.local, &pulled);
+        if reached {
+            return Some(DragSolve {
+                positions,
+                radii,
+                gap: pull_gap(&pulled, pulls)?,
+                stuck: vec![],
+            });
+        }
+        let mut local = self.local.clone();
         apply_solution(
-            &mut at,
+            &mut local,
             &SolvedSketch {
                 status: SolveStatus::Converged,
                 state: None,
-                positions: solved.positions.clone(),
-                radii: solved.radii.clone(),
+                positions,
+                radii,
             },
         );
-        for group in &level.groups {
-            let directions = carried_directions(sketch, group);
-            let followed = follow(sketch, &at, level, group, frozen, &[]).or_else(|| {
-                let followed = follow(sketch, &at, level, group, frozen, &directions)?;
-                solved.stuck.extend(&directions);
-                Some(followed)
-            });
-            match followed {
-                Some((positions, radii)) => {
-                    for (id, pos) in positions {
-                        match solved.positions.iter_mut().find(|(i, _)| *i == id) {
-                            Some((_, at)) => *at = pos,
-                            None => solved.positions.push((id, pos)),
-                        }
-                    }
-                    for (id, radius) in radii {
-                        match solved.radii.iter_mut().find(|(i, _)| *i == id) {
-                            Some((_, at)) => *at = radius,
-                            None => solved.radii.push((id, radius)),
-                        }
-                    }
-                }
-                None => solved
-                    .stuck
-                    .extend(group.carriers.iter().map(|(id, _)| *id)),
-            }
+
+        let mut exact = translate(&local, &self.fixed_radii);
+        if self.exact.solve(&mut exact.sys).status != SolveStatus::Converged {
+            return None;
         }
+        let (positions, radii) = read_solution(&local, &exact);
+        Some(DragSolve {
+            positions,
+            radii,
+            gap: pull_gap(&exact, pulls)?,
+            stuck: vec![],
+        })
     }
-    Some(solved)
 }
 
 /// The automatic directions on the lines of `group`.
@@ -1916,69 +2091,6 @@ fn pull_gap(translated: &Translated, pulls: &[(Uuid, Point2D)]) -> Option<f64> {
     pulls.iter().try_fold(0.0, |gap: f64, (point, target)| {
         let (x, y) = translated.sys.point(*translated.points.get(point)?);
         Some(gap.max(Point2D::new(x, y).distance(*target)))
-    })
-}
-
-/// [`solve_pulls`] without what the drag carries through automatic attachments.
-fn solve_pulled(
-    sketch: &Sketch,
-    pulls: &[(Uuid, Point2D)],
-    guides: &[(Uuid, Point2D)],
-    held: &[(Uuid, SketchConstraint)],
-    frozen: &[Uuid],
-) -> Option<DragSolve> {
-    let (point, _) = *pulls.first()?;
-    let (mut local, fixed_radii) = drag_system(sketch, point, held, frozen);
-    let mut pulled = translate(&local, &fixed_radii);
-    for (point, target) in pulls {
-        let handle = *pulled.points.get(point)?;
-        pulled.sys.constrain(Constraint::Drag {
-            p: handle,
-            target: (target.x, target.y),
-            weight: 0.05,
-        });
-    }
-    // A pull this faint only decides what the pulls and constraints leave free.
-    for (point, target) in guides {
-        if let Some(&handle) = pulled.points.get(point) {
-            pulled.sys.constrain(Constraint::Drag {
-                p: handle,
-                target: (target.x, target.y),
-                weight: 0.005,
-            });
-        }
-    }
-    // A soft pull first, then an exact solve from there, so the points stop where they get closest.
-    let reached = pulled.sys.solve().status == SolveStatus::Converged;
-    let (positions, radii) = read_solution(&local, &pulled);
-    if reached {
-        return Some(DragSolve {
-            positions,
-            radii,
-            gap: pull_gap(&pulled, pulls)?,
-            stuck: vec![],
-        });
-    }
-    apply_solution(
-        &mut local,
-        &SolvedSketch {
-            status: SolveStatus::Converged,
-            state: None,
-            positions,
-            radii,
-        },
-    );
-
-    let mut exact = translate(&local, &fixed_radii);
-    if exact.sys.solve().status != SolveStatus::Converged {
-        return None;
-    }
-    let (positions, radii) = read_solution(&local, &exact);
-    Some(DragSolve {
-        positions,
-        radii,
-        gap: pull_gap(&exact, pulls)?,
-        stuck: vec![],
     })
 }
 

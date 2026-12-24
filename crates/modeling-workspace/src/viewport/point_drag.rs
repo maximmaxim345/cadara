@@ -5,7 +5,7 @@ use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
 use modeling_module::operation::sketch_solve::{
-    detached, drag_pinned, solve_drag, turned, DragSolve, Turn,
+    detached, drag_pinned, turned, DragSolve, DragSolver, Turn,
 };
 use modeling_module::operation::Operation;
 use uuid::Uuid;
@@ -61,6 +61,7 @@ pub struct PointDrag {
     shown: Option<Pinned>,
     /// The rim attachments the drag turns around, found on its first move.
     turn: Option<Turn>,
+    solver: DragSolver,
 }
 
 /// The attachments among `detached` that `sketch` moved more than `slack` apart, with the tangents resting on them.
@@ -104,11 +105,20 @@ pub(super) fn moved_apart(sketch: &Sketch, detached: &[Uuid], slack: f64) -> Vec
         .collect()
 }
 
-/// Whether `state` pins the point, with the solve that showed it.
+/// Whether `state` pins the point.
 #[derive(Debug, Clone, PartialEq)]
 struct Pinned {
     state: State,
-    solve: Option<DragSolve>,
+    hold: Hold,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Hold {
+    /// The only solve so far, the next move looks whether it pins the point.
+    Unknown(DragSolve),
+    Free,
+    /// The point can't move, with the solve that showed it.
+    Pinned(DragSolve),
 }
 
 /// The held snaps, the number of broken constraints and whether the drag was free when an answer was found.
@@ -251,7 +261,8 @@ fn position(solved: &DragSolve, point: Uuid) -> Option<Point2D> {
         .map(|(_, p)| *p)
 }
 
-/// Solves the drag, reusing the solve of a state that pins the point, since the cursor then only changes the gap.
+/// Solves the drag with `solve`, reusing the solve of a state that pins the point, since the cursor then only changes the gap.
+#[allow(clippy::too_many_arguments)]
 fn pinned_solve(
     state: State,
     cache: &mut Option<Pinned>,
@@ -260,23 +271,35 @@ fn pinned_solve(
     target: Point2D,
     held: &[(Uuid, SketchConstraint)],
     frozen: &[Uuid],
+    solve: impl FnOnce() -> Option<DragSolve>,
 ) -> Option<DragSolve> {
-    if let Some(Pinned { solve, .. }) = cache.as_ref().filter(|c| c.state == state) {
-        if let Some(solved) = solve {
-            let at = solved.positions.iter().find(|(id, _)| *id == point)?.1;
-            return Some(DragSolve {
-                gap: at.distance(target),
-                ..solved.clone()
+    let known = cache.take_if(|c| c.state == state).map(|c| c.hold);
+    let verdict = match known {
+        None => {
+            let solved = solve()?;
+            *cache = Some(Pinned {
+                state,
+                hold: Hold::Unknown(solved.clone()),
             });
+            return Some(solved);
         }
-        return solve_drag(base, point, target, held, frozen);
-    }
-    let solved = solve_drag(base, point, target, held, frozen)?;
+        // A far cursor can pull a pinned point over to another solution, so the first solve stays.
+        Some(Hold::Unknown(first)) if drag_pinned(base, point, held, frozen) => Hold::Pinned(first),
+        Some(Hold::Unknown(_)) => Hold::Free,
+        Some(known) => known,
+    };
+    let solved = match &verdict {
+        Hold::Pinned(first) => Some(DragSolve {
+            gap: position(first, point)?.distance(target),
+            ..first.clone()
+        }),
+        _ => solve(),
+    };
     *cache = Some(Pinned {
         state,
-        solve: drag_pinned(base, point, held, frozen).then(|| solved.clone()),
+        hold: verdict,
     });
-    Some(solved)
+    solved
 }
 
 impl PointDrag {
@@ -304,6 +327,7 @@ impl PointDrag {
             judged: None,
             shown: None,
             turn: None,
+            solver: DragSolver::default(),
         }
     }
 
@@ -507,8 +531,9 @@ impl PointDrag {
         let inferred = self.inference(&base, cursor, &cooling);
         let px = |solved: &DragSolve| solved.gap * cursor.px_per_world;
         // Snaps and breaks are judged with the far ends of automatically directed lines still, so such a line can't dodge them by moving along.
+        let kept = self.solver.clone();
         let judge = |held: &[(Uuid, SketchConstraint)], base: &Sketch| {
-            solve_drag(
+            kept.solve_drag(
                 base,
                 point,
                 cursor.pos,
@@ -574,17 +599,7 @@ impl PointDrag {
         }
         // User constraints never break, so without an automatic one holding the point the far ends follow.
         if self.holding.is_none() && solved.gap > 1e-9 {
-            let base = self.base(sketch);
-            let frozen = frozen_by(&base, point, &self.held);
-            solved = pinned_solve(
-                self.state(),
-                &mut self.shown,
-                &base,
-                point,
-                cursor.pos,
-                &self.held,
-                &frozen,
-            )?;
+            solved = self.shown_solve(sketch, solved, cursor)?;
         }
         self.break_stuck(sketch, &solved.stuck, cursor);
         self.gap_px = px(&solved);
@@ -623,6 +638,43 @@ impl PointDrag {
             cursor.pos,
             &self.held,
             &frozen,
+            || {
+                self.solver
+                    .solve_drag(&base, self.point, cursor.pos, &self.held, &frozen)
+            },
+        )
+    }
+
+    /// The solve the drag shows, where the far ends follow, `judged` being the judging solve of this move.
+    fn shown_solve(
+        &mut self,
+        sketch: &Sketch,
+        judged: DragSolve,
+        cursor: Cursor,
+    ) -> Option<DragSolve> {
+        let base = self.base(sketch);
+        let frozen = frozen_by(&base, self.point, &self.held);
+        // Without a far end that only judging holds still, both solve the same.
+        let pinned = matches!(&self.judged, Some(j) if matches!(j.hold, Hold::Pinned(_)));
+        let same = !pinned
+            && judged_frozen(&base, self.point, &self.held)
+                .iter()
+                .all(|id| frozen.contains(id));
+        pinned_solve(
+            self.state(),
+            &mut self.shown,
+            &base,
+            self.point,
+            cursor.pos,
+            &self.held,
+            &frozen,
+            || {
+                if same {
+                    return Some(judged);
+                }
+                self.solver
+                    .solve_drag(&base, self.point, cursor.pos, &self.held, &frozen)
+            },
         )
     }
 
@@ -675,6 +727,7 @@ impl PointDrag {
                         cursor.pos,
                         &self.held,
                         &frozen,
+                        || judge(&self.held, base),
                     )
                 })
                 .as_ref()
