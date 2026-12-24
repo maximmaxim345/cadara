@@ -446,7 +446,7 @@ impl PartWorkspace {
     }
 
     /// Changes the open dialog, previewing its pattern in the sketch when that changed.
-    fn change_pattern(cx: &mut Cx<'_>, change: impl FnOnce(&mut PatternDraft)) {
+    pub(crate) fn change_pattern(cx: &mut Cx<'_>, change: impl FnOnce(&mut PatternDraft)) {
         let Some(before) = Self::pattern_draft(&cx.read()).cloned() else {
             return;
         };
@@ -986,7 +986,7 @@ impl PartWorkspace {
                 .expressions
                 .iter()
                 .find(|(i, _)| *i == input)
-                .map(|(_, e)| e.text.clone())
+                .map(|(_, e)| Self::formula_text(cx, e, value.number().unit()))
         });
         expression.or_else(|| {
             value

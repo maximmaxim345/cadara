@@ -78,6 +78,7 @@ impl AssemblyWorkspace {
                     original: None,
                     name: String::new(),
                     expression: String::new(),
+                    opened: String::new(),
                 });
                 cx.shared.params_collapsed = false;
                 cx.shared.params_opened = true;
@@ -183,6 +184,7 @@ impl AssemblyWorkspace {
         self.params.edit = Some(ParamEdit {
             original: Some(name),
             name: parameter.name,
+            opened: parameter.expression.text.clone(),
             expression: parameter.expression.text,
         });
         cx.shared.params_opened = true;
@@ -512,6 +514,7 @@ impl AssemblyWorkspace {
             outer: None,
             edit,
             error: edit.and_then(|edit| Self::edit_error(cx, edit)),
+            note: None,
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
             on_menu: Message::ParamMenu,

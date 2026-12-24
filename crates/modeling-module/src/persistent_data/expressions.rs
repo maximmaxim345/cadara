@@ -136,23 +136,14 @@ impl PersistentData {
     #[must_use]
     pub fn parameter_units(&self, name: &str, draft: Option<&Step>) -> Vec<Unit> {
         let using = self.parameters.readers(name);
-        let new_draft = draft.filter(|d| self.steps.iter().all(|s| s.id != d.id));
         let mut units = vec![];
-        for step in self
-            .steps
-            .iter()
-            .map(|s| draft.filter(|d| d.id == s.id).unwrap_or(s))
-            .chain(new_draft)
-        {
-            for (input, expression) in step.live_expressions() {
-                let unit = input.unit(&step.operation);
-                if !units.contains(&unit)
-                    && crate::expression::names(&expression.text)
-                        .iter()
-                        .any(|n| using.contains(n))
-                {
-                    units.push(unit);
-                }
+        for (unit, expression) in self.inputs(draft) {
+            if !units.contains(&unit)
+                && crate::expression::names(&expression.text)
+                    .iter()
+                    .any(|n| using.contains(n))
+            {
+                units.push(unit);
             }
         }
         units

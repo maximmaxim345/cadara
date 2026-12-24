@@ -484,7 +484,7 @@ impl PartWorkspace {
     }
 
     /// Changes the open dialog, previewing it in the sketch when what it makes changed.
-    fn change_fillet(cx: &mut Cx<'_>, change: impl FnOnce(&mut FilletDraft)) {
+    pub(crate) fn change_fillet(cx: &mut Cx<'_>, change: impl FnOnce(&mut FilletDraft)) {
         let Some(before) = Self::fillet_draft(&cx.read()).cloned() else {
             return;
         };
@@ -837,7 +837,7 @@ impl PartWorkspace {
                 .expressions
                 .iter()
                 .find(|(i, _)| *i == Input::Dimension(dimension))
-                .map(|(_, e)| e.text.clone())
+                .map(|(_, e)| Self::formula_text(cx, e, fillet_unit(value)))
         });
         expression.or_else(|| {
             let shown = edit.dialog.values.get(value);

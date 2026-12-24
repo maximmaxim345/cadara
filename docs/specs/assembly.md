@@ -892,9 +892,10 @@ Where the user sets them:
   grounded) can be configured too, which Move can't do.
 - One value field per parameter of the part, in the part's order,
   labeled with its name and the unit of the part's value, showing the
-  expression in effect and its value when it is no plain number
+  expression in effect and its value when it is no number in the part's unit
   ("= 120 mm"). An overridden field notes the part's own value ("In Leg:
-  60 mm") with `Reset` beside it. Typing the part's own text back or clearing the field resets it.
+  60 mm") with `Reset` beside it. What is typed is read and noted like in a
+  row of the Parameters panel (`design-panel.md`). Typing the part's own text back or clearing the field resets it.
   Enter in a field keeps what was typed with the dialog open, Enter with
   nothing typed since the field took the focus accepts the dialog, as in
   the placement numbers.

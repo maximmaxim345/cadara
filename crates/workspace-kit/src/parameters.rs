@@ -4,6 +4,7 @@ use icara::menu_item;
 use iced::keyboard::{key::Named, Key};
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units};
 use modeling_module::number::Unit;
+use modeling_module::persistent_data::TypedNote;
 use uuid::Uuid;
 
 pub const NAME_FIELD: &str = "parameter-name";
@@ -21,6 +22,8 @@ pub struct ParamEdit {
     pub original: Option<String>,
     pub name: String,
     pub expression: String,
+    /// The value's text when the row opened, which saves nothing while it stays.
+    pub opened: String,
 }
 
 #[derive(Debug, Clone)]
@@ -205,7 +208,7 @@ pub fn saved(own: &[Parameter], edit: ParamEdit, units: Units) -> Saved {
         .and_then(|original| own.iter().find(|p| &p.name == original));
     // Setting the value under the old name leaves a `name` created meanwhile alone.
     let set = match old {
-        Some(old) if old.expression.text == text => None,
+        Some(_) if edit.opened == text => None,
         _ => Some(Parameter {
             id: old.map_or_else(Uuid::new_v4, |p| p.id),
             name: edit.original.clone().unwrap_or_else(|| name.clone()),
@@ -216,10 +219,11 @@ pub fn saved(own: &[Parameter], edit: ParamEdit, units: Units) -> Saved {
     Saved { set, renamed, name }
 }
 
-/// The value of `parameter` in `scope` as a row shows it, unless the expression is a plain number.
+/// The value of `parameter` in `scope` as a row shows it, unless the expression is a number in `units`.
 #[must_use]
 pub fn value_text(parameter: &Parameter, scope: &[Parameter], units: Units) -> Option<String> {
-    if expression::is_literal(&parameter.expression.text) {
+    let expression = &parameter.expression;
+    if expression::is_literal(&expression.text) && !expression.is_foreign_in(units) {
         return None;
     }
     let value = expression::parameter_value(&parameter.name, scope);
@@ -233,6 +237,62 @@ pub fn value_text(parameter: &Parameter, scope: &[Parameter], units: Units) -> O
         ),
         Err(e) => e.to_string(),
     })
+}
+
+/// The line under a value being typed that `note` tells about, in a document in `units`.
+#[must_use]
+pub fn typed_note(note: &TypedNote, units: Units) -> String {
+    let angle = |unit: &str| matches!(unit, "deg" | "rad");
+    let kind = |unit| if angle(unit) { "an angle" } else { "a length" };
+    match note {
+        TypedNote::Stored { text, unit, count } => {
+            let stored = format!("Stored as {text}, as older steps take {} here.", kind(unit));
+            match count {
+                Some(count) => format!("{stored} For a count type {count}."),
+                None => stored,
+            }
+        }
+        TypedNote::Converted { text, unit } => {
+            format!("Stored as {text}, as older steps read this number in {unit}.")
+        }
+        TypedNote::ReadAs {
+            value,
+            units: read_in,
+            perhaps,
+            instead,
+        } => {
+            let value = crate::ui::numbers::format_value(*value);
+            let sizes: Vec<String> = read_in.iter().map(|s| format!("{value} {s}")).collect();
+            let is_angle = read_in.iter().all(|unit| angle(unit));
+            let when = if *perhaps {
+                format!("As {},", if is_angle { "an angle" } else { "a length" })
+            } else {
+                "Without a unit".to_owned()
+            };
+            let note = format!("{when} older steps read this as {}.", sizes.join(" or "));
+            let Some(text) = instead else {
+                return note;
+            };
+            let unit = if is_angle {
+                units.angle.name()
+            } else {
+                units.length.name()
+            };
+            if text.parse::<f64>().is_ok() {
+                let unit = if is_angle {
+                    units.suffix(Unit::Degree)
+                } else {
+                    units.suffix(Unit::Millimeter)
+                };
+                return format!("{note} Type {text} for {value} {unit}.");
+            }
+            format!("{note} Type {text} for {}.", unit.to_lowercase())
+        }
+        TypedNote::Size { value, unit } => {
+            format!("Older steps read this number in {unit}. Type {value} for this size.")
+        }
+        TypedNote::PlainOnly => "Some formulas take only a number without a unit here.".into(),
+    }
 }
 
 pub fn menu_items<M>(name: &str, wrap: fn(ParamMessage) -> M) -> Vec<icara::MenuItem<M>> {
@@ -288,6 +348,7 @@ pub fn folded_panel<'a, M: Clone + 'a>(count: usize, open: M) -> iced::Element<'
 }
 
 /// One row of a Parameters panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub name: String,
     /// The expression as the row shows it.
@@ -382,6 +443,8 @@ pub struct Panel<'a, M> {
     pub edit: Option<&'a ParamEdit>,
     /// Why `edit` can't be saved, `None` when it can.
     pub error: Option<String>,
+    /// What becomes of the typed value of `edit`, where that is not what it says.
+    pub note: Option<String>,
     pub selected: Option<&'a str>,
     pub wrap: fn(ParamMessage) -> M,
     pub on_menu: fn(String, iced::Point) -> M,
@@ -394,7 +457,7 @@ pub struct Panel<'a, M> {
 impl<'a, M: Clone + 'a> Panel<'a, M> {
     /// The name and value fields of the row being typed, with why it cannot be saved.
     fn editor(&self, edit: &'a ParamEdit) -> iced::Element<'a, M> {
-        use icara::theme::{DANGER, TEXT_CAPTION};
+        use icara::theme::{DANGER, DISABLED_INK, TEXT_CAPTION};
         use iced::widget::{column, row, text};
 
         let wrap = self.wrap;
@@ -439,9 +502,15 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             .error
             .clone()
             .filter(|_| !edit.name.trim().is_empty() || !edit.expression.trim().is_empty());
+        let color = if error.is_some() {
+            DANGER
+        } else {
+            DISABLED_INK
+        };
+        let line = error.or_else(|| self.note.clone());
         icara::commit_outside(
             column![fields]
-                .push(error.map(|e| text(e).size(TEXT_CAPTION).color(DANGER)))
+                .push(line.map(|line| text(line).size(TEXT_CAPTION).color(color)))
                 .spacing(2),
             wrap(ParamMessage::Commit),
             self.escape.clone(),

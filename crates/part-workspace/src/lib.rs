@@ -216,6 +216,8 @@ pub struct PartWorkspace {
     lesson_shapes: std::cell::RefCell<Vec<(Uuid, crate::facts::Shapes)>>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
+    /// The rows the Parameters panel last showed.
+    parameter_rows: std::cell::RefCell<Option<crate::parameters::ShownRows>>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
     /// The sketch and pattern the pattern dialog last judged, with its answers.
@@ -331,6 +333,7 @@ impl PartWorkspace {
             glyph_rows: std::cell::RefCell::default(),
             lesson_shapes: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
+            parameter_rows: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
             judged_pattern: std::cell::RefCell::default(),
             transform_built: std::cell::RefCell::default(),

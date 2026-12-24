@@ -177,7 +177,7 @@ impl PartWorkspace {
                 step.expressions
                     .into_iter()
                     .find(|(input, _)| *input == Input::Dimension(id))
-                    .map(|(_, e)| e.text)
+                    .map(|(_, e)| Self::formula_text(cx, &e, measure_unit(ruler.measure)))
             })
             .unwrap_or_else(|| Self::value_text(cx, measure_unit(ruler.measure), ruler.value))
     }

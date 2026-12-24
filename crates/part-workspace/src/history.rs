@@ -254,7 +254,10 @@ impl PartWorkspace {
                     T::SetParameter(parameter) => {
                         return workspace_kit::history::setting(
                             &parameter.name,
-                            &Self::parameter_expression_text(cx, parameter),
+                            &crate::parameters::shown_expression(
+                                &self.parameter_reads(cx),
+                                parameter,
+                            ),
                         )
                     }
                     T::Group { id, name, .. } => {

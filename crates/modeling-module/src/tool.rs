@@ -578,17 +578,6 @@ impl<'a> StepTool<'a> {
         writes
     }
 
-    /// Whether `input` of step `step_id` holds `expression`, the draft's version while drafting.
-    #[must_use]
-    pub fn holds_expression(
-        &self,
-        step_id: Uuid,
-        input: Input,
-        expression: Option<&Expression>,
-    ) -> bool {
-        self.expression_of(step_id, input) == expression
-    }
-
     /// The draft's operation with the values its expressions have now, reading `outer`, the
     /// parameters of the assembly around the part.
     #[must_use]

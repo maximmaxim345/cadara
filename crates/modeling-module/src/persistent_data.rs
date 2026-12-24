@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 mod expressions;
 mod folders;
+mod plain_parameters;
 mod settled;
 mod transaction;
 
@@ -27,6 +28,7 @@ pub use crate::built_model::{
 pub use crate::step_error::{StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
 pub use folders::Folder;
+pub use plain_parameters::{Fitted, ParameterReads, TypedNote};
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
 pub use transaction::{
     Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder, SetBodyMaterial,
