@@ -5,6 +5,7 @@ use crate::{
     ProjectSource, ProjectView,
 };
 use module::{DataSection, Module};
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -17,11 +18,15 @@ enum AccessEvent {
     OpenDocumentDataById(DocumentId, DataId),
     OpenDocumentDataByType(DocumentId, ModuleId),
     AccessPesistent(DataId),
+    /// One part of the persistent data, as its module names the part.
+    AccessPersistentPart(DataId, Cow<'static, str>),
     AccessPesistentUser(DataId),
     AccessShared(DataId),
     AccessSession(DataId),
     Attachment(AttachmentId),
     Owner(DataId),
+    /// The data a data reads, as its module's references give them.
+    References(DataId),
     /// A result that stands in for one still being made, which no view keeps valid.
     Unsettled,
 }
@@ -154,6 +159,19 @@ impl CacheValidator {
                         return false;
                     }
                 }
+                AccessEvent::AccessPersistentPart(data_id, part) => {
+                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
+                        (None, None) => {}
+                        (None, Some(_)) | (Some(_), None) => return false,
+                        (Some(old), Some(new)) => {
+                            if old.module != new.module
+                                || !old.data.persistent_part_eq(new.data.as_ref(), part)
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
                 AccessEvent::AccessPesistentUser(data_id) => {
                     if !same_section(
                         old_view,
@@ -183,6 +201,11 @@ impl CacheValidator {
                 }
                 AccessEvent::Owner(id) => {
                     if old_view.owner_of(*id) != new_view.owner_of(*id) {
+                        return false;
+                    }
+                }
+                AccessEvent::References(id) => {
+                    if old_view.references(*id) != new_view.references(*id) {
                         return false;
                     }
                 }
@@ -311,14 +334,14 @@ impl TrackedProjectView {
         self.0.owner_of(data)
     }
 
-    /// The data `data` reads directly, recording the access to its persistent data.
+    /// The data `data` reads directly, recording only those.
     #[must_use]
     pub fn references(&self, data: DataId) -> Vec<DataId> {
-        self.1.track(AccessEvent::AccessPesistent(data));
+        self.1.track(AccessEvent::References(data));
         self.0.references(data)
     }
 
-    /// Like [`ProjectView::reaches`], recording the persistent data of every data it reads.
+    /// Like [`ProjectView::reaches`], recording the references of every data it reads.
     #[must_use]
     pub fn reaches(&self, from: DataId, to: DataId) -> bool {
         crate::references::reaches(from, to, |data| self.references(data))
@@ -622,6 +645,17 @@ impl<'a, M: Module> TrackedDataView<'a, M> {
     #[must_use]
     pub fn persistent(&self) -> &'a &<M as Module>::PersistentData {
         self.1.track(AccessEvent::AccessPesistent(self.0.id));
+        &self.0.persistent
+    }
+
+    /// Accesses the persistent data section to read only its part `part`, as the module names
+    /// it in [`DataSection::part_eq`], so a cache of what was read holds while that part holds.
+    #[must_use]
+    pub fn persistent_part(&self, part: &'static str) -> &'a &<M as Module>::PersistentData {
+        self.1.track(AccessEvent::AccessPersistentPart(
+            self.0.id,
+            Cow::Borrowed(part),
+        ));
         &self.0.persistent
     }
 

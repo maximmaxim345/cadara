@@ -15,11 +15,14 @@ publish = false
 module.workspace = true
 project.workspace = true
 modeling-module.workspace = true
+render-setup.workspace = true
+serde_json.workspace = true
 occara.workspace = true
+sketch-solver.workspace = true
 uuid.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
 nalgebra.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true

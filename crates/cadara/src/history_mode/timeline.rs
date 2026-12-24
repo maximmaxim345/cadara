@@ -5,7 +5,7 @@ use super::local_time::Local;
 use icara::theme::{ACCENT, DIMMED_INK, INK, OUTLINE, PANEL, SEPARATOR, TEXT_CAPTION, TEXT_SMALL};
 use iced::time::{Duration, Instant};
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::{mouse, touch, window, Point, Rectangle, Renderer, Size, Theme};
+use iced::{mouse, touch, window, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 /// Height of the line with its tip row above and dates below.
 pub const HEIGHT: f32 = 64.0;
@@ -73,7 +73,7 @@ pub struct Dot {
 
 impl Dot {
     /// The tip a pointer resting on it shows.
-    fn tip(&self) -> String {
+    pub fn tip(&self) -> String {
         self.at.map_or_else(
             || format!("Present · {}", self.name),
             |at| format!("{} · {}", self.name, at.label()),
@@ -511,16 +511,19 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
             );
             frame.fill(&Path::circle(at, SELECTED_DOT / 2.0), ACCENT);
         }
+        let above = if line.dates { NAMES_Y } else { 0.0 };
+        let tip = hovered.map(|index| {
+            let at = Point::new(x(index), above);
+            Tip::of(&dots[index].tip(), at, bounds.width)
+        });
         if line.dates {
             draw_labels(&mut frame, line, scale, bounds.width);
             if spacing >= NAMED {
-                draw_names(&mut frame, line, scale, bounds.width);
+                draw_names(&mut frame, line, scale, bounds.width, tip.as_ref());
             }
         }
-        if let Some(index) = hovered {
-            let above = if line.dates { NAMES_Y } else { 0.0 };
-            let at = Point::new(x(index), above);
-            draw_tip(&mut frame, &dots[index].tip(), at, bounds.width);
+        if let Some(tip) = tip {
+            tip.draw(&mut frame);
         }
         vec![frame.into_geometry()]
     }
@@ -655,7 +658,7 @@ fn draw_labels(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
 
 /// What each change did above its mark, the selected one's first and in ink, a name too long for
 /// its room without its numbers.
-fn draw_names(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
+fn draw_names(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32, tip: Option<&Tip>) {
     let spacing = scale.spacing(line.dots);
     let others = scale
         .named(line.dots)
@@ -682,10 +685,13 @@ fn draw_names(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
             } else {
                 DIMMED_INK
             };
-            frame.fill_text(canvas::Text {
-                size: TEXT_CAPTION.into(),
-                ..label(name, Point::new(left, NAMES_Y), color)
-            });
+            // A canvas draws its text over its shapes, so the panel of the tip hides none.
+            if !tip.is_some_and(|tip| tip.covers(left, right)) {
+                frame.fill_text(canvas::Text {
+                    size: TEXT_CAPTION.into(),
+                    ..label(name, Point::new(left, NAMES_Y), color)
+                });
+            }
             taken.push((left, right));
             break;
         }
@@ -699,10 +705,7 @@ fn label(content: &str, at: Point, color: iced::Color) -> canvas::Text {
         position: at,
         color,
         size: TEXT_SMALL.into(),
-        font: iced::Font {
-            family: icara::theme::SANS,
-            ..iced::Font::DEFAULT
-        },
+        font: icara::fonts::SANS,
         ..canvas::Text::default()
     }
 }
@@ -711,17 +714,42 @@ fn text(frame: &mut Frame, content: &str, at: Point, color: iced::Color) {
     frame.fill_text(label(content, at, color));
 }
 
-/// The tip of a mark across from `at`, above the line and inside the timeline.
-fn draw_tip(frame: &mut Frame, tip: &str, at: Point, width: f32) {
-    let tip = icara::cut_to_width(tip, TEXT_SMALL, width - 12.0);
-    let wide = icara::text_width(&tip, TEXT_SMALL) + 12.0;
-    let left = (at.x - wide / 2.0).clamp(0.0, (width - wide).max(0.0));
-    let rect = Path::rounded_rectangle(
-        Point::new(left, at.y + 0.5),
-        Size::new(wide, 18.0),
-        icara::theme::RADIUS_XS.into(),
-    );
-    frame.fill(&rect, PANEL);
-    frame.stroke(&rect, Stroke::default().with_color(OUTLINE).with_width(1.0));
-    text(frame, &tip, Point::new(left + 6.0, at.y + 1.5), INK);
+/// The tip of a mark, above the line and inside the timeline.
+struct Tip {
+    text: String,
+    at: Point,
+    wide: f32,
+}
+
+impl Tip {
+    /// `text` across from `at` in a timeline `width` wide.
+    fn of(text: &str, at: Point, width: f32) -> Self {
+        let text = icara::cut_to_width(text, TEXT_SMALL, width - 12.0);
+        let wide = (icara::text_width(&text, TEXT_SMALL) + 12.0).ceil();
+        let left = (at.x - wide / 2.0)
+            .clamp(0.0, (width - wide).max(0.0))
+            .floor();
+        Self {
+            text,
+            at: Point::new(left, at.y),
+            wide,
+        }
+    }
+
+    /// Whether it lies over what is drawn from `left` to `right`.
+    fn covers(&self, left: f32, right: f32) -> bool {
+        left < self.at.x + self.wide && self.at.x < right
+    }
+
+    fn draw(&self, frame: &mut Frame) {
+        let rect = Path::rounded_rectangle(
+            // Half a pixel in, so the outline isn't cut at the edges of the timeline.
+            self.at + Vector::new(0.5, 0.5),
+            Size::new(self.wide - 1.0, 18.0),
+            icara::theme::RADIUS_XS.into(),
+        );
+        frame.fill(&rect, PANEL);
+        frame.stroke(&rect, Stroke::default().with_color(OUTLINE).with_width(1.0));
+        text(frame, &self.text, self.at + Vector::new(6.0, 1.5), INK);
+    }
 }

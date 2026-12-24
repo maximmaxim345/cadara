@@ -83,6 +83,8 @@ fn extrude(depth: f64) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     })
 }
 
@@ -219,6 +221,8 @@ fn a_change_of_a_deleted_or_undone_step_says_that_it_has_no_effect() {
         ModelingOperation::Fillet(Fillet {
             radius: 0.2,
             target: FilletTarget::WholeBody,
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     shop.part(step);
@@ -272,6 +276,7 @@ fn a_curve_drawn_on_the_copy_of_a_corner_the_other_branch_trimmed_off_says_that_
                 angle: 1.0,
                 spread: AngleSpread::Step,
             },
+            mixed_ids: false,
         },
     }));
     shop.bring_to_tall();
@@ -374,6 +379,8 @@ fn a_pick_on_a_line_drawn_again_is_repaired_and_one_that_is_gone_is_lost() {
                 ModelingOperation::Fillet(Fillet {
                     radius: 1.0,
                     target: FilletTarget::Edges(vec![edge]),
+                    end: None,
+                    more_sets: Vec::new(),
                 }),
             ));
         });
@@ -421,6 +428,7 @@ fn a_joint_whose_part_or_face_the_other_branch_changed_shows_in_the_assembly() {
         modeling_module::persistent_data::Reorder {
             id: Uuid::from_u128(5),
             before: Some(FILLET),
+            folder: None,
         },
     ));
     shop.on_tall(|shop| {
