@@ -74,10 +74,19 @@ impl<'a, Message> ShareColumn<'a, Message> {
         let others = &natural[main + 1..];
         let minimum: Vec<f32> = others.iter().map(|n| n.min(self.floor)).collect();
         let floors = minimum.iter().sum::<f32>();
+        // An endless floor holds only the others at their own heights.
+        let main_floor = if self.floor.is_finite() {
+            natural[main].min(self.floor)
+        } else {
+            0.0
+        };
         let main_height = natural[main]
-            .min((self.main_share * column).max(room - others.iter().sum::<f32>()))
-            .min(room - floors)
-            .max(natural[main].min(self.floor));
+            .min(
+                (self.main_share * column)
+                    .max(room - others.iter().sum::<f32>())
+                    .max(main_floor),
+            )
+            .min((room - floors).max(main_floor));
         let mut heights = natural[..main].to_vec();
         heights.push(main_height);
         heights.extend(crate::share_row::share(
