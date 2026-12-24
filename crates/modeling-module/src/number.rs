@@ -293,6 +293,7 @@ impl Number {
                 | DatumKind::Axis(_)
                 | DatumKind::Point(_) => &[],
             },
+            ModelingOperation::OffsetFace(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
             ModelingOperation::Move(_) => &[
@@ -380,6 +381,7 @@ impl Number {
                 DatumKind::Offset => Some(d.offset),
                 _ => None,
             },
+            (Self::Offset, ModelingOperation::OffsetFace(o)) => Some(o.offset),
             (Self::DatumAngle, ModelingOperation::Datum(d)) => match d.kind {
                 DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } => {
                     Some(angle.to_degrees())
@@ -484,6 +486,7 @@ impl Number {
                 }),
             ) => *wall = value,
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
+            (Self::Offset, ModelingOperation::OffsetFace(o)) => o.offset = value,
             (Self::DatumAngle, ModelingOperation::Datum(d)) => {
                 if let DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } =
                     &mut d.kind

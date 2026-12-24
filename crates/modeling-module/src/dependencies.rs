@@ -18,8 +18,8 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, DeleteFaceError, DraftFacesError, ExtentError,
-    FilletError, HoleError, PatternError, PlaneError, PointError, ProfileError, ShellError,
-    SketchError, WalkError,
+    FilletError, HoleError, OffsetFaceError, PatternError, PlaneError, PointError, ProfileError,
+    ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -186,6 +186,11 @@ impl ModelingOperation {
                     topo_refs(face, &mut refs);
                 }
             }
+            Self::OffsetFace(offset) => {
+                for face in &offset.faces {
+                    topo_refs(face, &mut refs);
+                }
+            }
         }
         refs
     }
@@ -333,6 +338,7 @@ impl ModelingOperation {
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
             Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
+            Self::OffsetFace(_) => OffsetFaceError::MissingFace.into(),
             _ => return None,
         })
     }
@@ -483,6 +489,7 @@ impl ModelingOperation {
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
             Self::DeleteFace(delete) => refs.extend(&mut delete.faces),
+            Self::OffsetFace(offset) => refs.extend(&mut offset.faces),
             Self::Sweep(sweep) => {
                 refs.extend(sweep.along.iter_mut().filter_map(|curve| match curve {
                     PathCurve::Edge { reference, .. } => Some(&mut **reference),
@@ -498,7 +505,11 @@ impl ModelingOperation {
     fn acts_on_body(&self) -> bool {
         match self {
             Self::Fillet(fillet) => matches!(fillet.target, FilletTarget::WholeBody),
-            Self::Shell(_) | Self::Hole(_) | Self::Rib(_) | Self::DeleteFace(_) => true,
+            Self::Shell(_)
+            | Self::Hole(_)
+            | Self::Rib(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_) => true,
             _ => self.material_mode() == Some(ExtrudeMode::Subtract),
         }
     }

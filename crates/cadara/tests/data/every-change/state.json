@@ -5016,6 +5016,73 @@
                 },
                 "part_number": 2,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "e6e8ab11-8bff-11c4-ecd8-e57288da1ee7",
+                "name": "abf0e0f527964c820afaeea566523ff8f1748d1c2ae5847d1cf4bf2172903280",
+                "operation": {
+                  "OffsetFace": {
+                    "faces": [
+                      {
+                        "adjacency": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "fe55e634-9957-a9f0-e5fe-f296a5f77aa3",
+                            "tag": {
+                              "FaceExtrudeCap": {
+                                "side": "Start"
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            1.25,
+                            5.75,
+                            3.0
+                          ],
+                          "geometry": {
+                            "Plane": {
+                              "normal": [
+                                8.75,
+                                2.0,
+                                7.0
+                              ]
+                            }
+                          },
+                          "size": 1.5
+                        },
+                        "name": {
+                          "kind": "Edge",
+                          "parents": [
+                            {
+                              "kind": "Face",
+                              "parents": [],
+                              "step": "a13bcef6-f051-474c-6cee-98ce4c8db6c2",
+                              "tag": "FilletFace"
+                            }
+                          ],
+                          "step": "38c2e81f-a3d2-acb0-59b0-e50d767a25e9",
+                          "tag": {
+                            "SplitPiece": {
+                              "index": 2
+                            }
+                          }
+                        },
+                        "selector": {
+                          "Fragment": {
+                            "index": 1
+                          }
+                        }
+                      }
+                    ],
+                    "offset": 2.25
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
               }
             ],
             "units": {

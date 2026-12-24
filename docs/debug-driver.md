@@ -575,7 +575,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern`, `move` and `deleteface`,
+`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern`, `move`, `deleteface` and `offsetface`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -621,7 +621,7 @@ with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip an
 axis, the axes drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
 `msg connected` presses the Connected faces checkbox of the Delete face dialog,
-whose Faces `msg field:faces` picks.
+whose Faces `msg field:faces` picks, as in the Offset face dialog.
 `msg dgroup:<plane|axis|point>` sets the Type of a Datum and
 `msg dtype:<offset|angle|midway|points|edgepoint|tangent|axis|axispoints|axisplanes|point|pointlines|pointplane>`
 its Method, the first six of a plane, then three of an axis and of a point (and picks into its
@@ -660,7 +660,7 @@ shape may be wrong" warning, keeping the repaired picks, and `msg looksright:<n>
 presses the n-th Looks right of the step, counted from 0.
 
 Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
-Chamfer, Shell or Draft shows a drag handle on its number (an arrow, or a knob
+Chamfer, Shell, Draft or Offset face shows a drag handle on its number (an arrow, or a knob
 on the arc of a Revolve or Draft). `dump` logs the label and value its box shows and its `grab` point: drag it
 with `move`/`press`/`move`/`release` split over several command files. Drags
 snap to steps by the distance dragged, the value and zoom (see `docs/specs/ux-core.md` section 2.5), Shift drags freely. The

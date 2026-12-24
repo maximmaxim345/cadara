@@ -349,6 +349,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Rib(_) => "Rib",
             modeling_module::operation::ModelingOperation::Draft(_) => "Draft",
             modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
+            modeling_module::operation::ModelingOperation::OffsetFace(_) => "Offset face",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -479,7 +480,7 @@ impl PartWorkspace {
                     panel = panel.push(self.number_fields(cx, &numbered));
                 }
             }
-            ModelingOperation::Shell(_) => {
+            ModelingOperation::Shell(_) | ModelingOperation::OffsetFace(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
@@ -1289,6 +1290,7 @@ impl PartWorkspace {
                 Some(PickField::Profiles)
             }
             ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
+            ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Rib(r) if r.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Datum(d) => datum::missing(d).map(|input| match input {
                 DatumInput::Axis => PickField::Axis,

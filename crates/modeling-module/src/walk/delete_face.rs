@@ -34,7 +34,11 @@ impl WalkState<'_> {
 
     /// Puts what each solid of the body became in its place, its names carried over by the history.
     /// While `step` is the previewed draft and only adds material, the body stays and the preview holds that material.
-    fn replace_solids<H: ShapeHistory>(&mut self, step: Uuid, made: Vec<(Shape, (H, Shape))>) {
+    pub(super) fn replace_solids<H: ShapeHistory>(
+        &mut self,
+        step: Uuid,
+        made: Vec<(Shape, (H, Shape))>,
+    ) {
         let mut body = self.body.clone();
         let mut histories = Vec::new();
         for (solid, (history, made)) in made {
@@ -64,7 +68,7 @@ impl WalkState<'_> {
 }
 
 /// The solids of `body` that hold faces of `picked`, each with those faces.
-fn picks_by_solid(body: &Shape, picked: &[Face]) -> Vec<(Shape, Vec<Shape>)> {
+pub(super) fn picks_by_solid(body: &Shape, picked: &[Face]) -> Vec<(Shape, Vec<Shape>)> {
     let with_picks = |solid: Shape| {
         let picks: Vec<Shape> = solid
             .faces()
@@ -76,7 +80,7 @@ fn picks_by_solid(body: &Shape, picked: &[Face]) -> Vec<(Shape, Vec<Shape>)> {
     body.solids().into_iter().filter_map(with_picks).collect()
 }
 
-fn holds(shapes: &[Shape], shape: &Shape) -> bool {
+pub(super) fn holds(shapes: &[Shape], shape: &Shape) -> bool {
     shapes.iter().any(|s| s.is_same(shape))
 }
 

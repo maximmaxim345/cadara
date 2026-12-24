@@ -17,6 +17,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     hole::{EdgeDistance, EdgeLine, Hole, SketchPoints},
+    offset_face::OffsetFace,
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     point::PointRef,
     shell::Shell,
@@ -30,7 +31,7 @@ use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::{datum, extrude, StepTool};
 use modeling_module::topo::name::{
-    Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
+    Fingerprint, GeometryKey, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
 use modeling_workspace::viewport::axis_pick::AxisCandidate;
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -113,8 +114,8 @@ impl PickField {
     pub fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
-            ExtentError, FilletError, HoleError, MoveError, PatternError, ProfileError,
-            ProfileFeature, RibError, ShellError,
+            ExtentError, FilletError, HoleError, MoveError, OffsetFaceError, PatternError,
+            ProfileError, ProfileFeature, RibError, ShellError,
         };
         let picks_edges = |error: &FilletError| {
             matches!(
@@ -164,6 +165,9 @@ impl PickField {
                 | DeleteFaceError::NeverMeet { .. }
                 | DeleteFaceError::TakesOthers
                 | DeleteFaceError::Kernel,
+            )
+            | WalkError::OffsetFace(
+                OffsetFaceError::MissingFace | OffsetFaceError::Smooth | OffsetFaceError::Kernel,
             ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
@@ -398,7 +402,9 @@ impl PickField {
             Self::OpenFaces
                 if matches!(
                     operation,
-                    ModelingOperation::Draft(_) | ModelingOperation::DeleteFace(_)
+                    ModelingOperation::Draft(_)
+                        | ModelingOperation::DeleteFace(_)
+                        | ModelingOperation::OffsetFace(_)
                 ) =>
             {
                 "Faces"
@@ -536,6 +542,9 @@ impl PickField {
             Self::OpenFaces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
                 "Pick the faces to delete."
             }
+            Self::OpenFaces if matches!(operation, ModelingOperation::OffsetFace(_)) => {
+                "Pick the faces to move."
+            }
             Self::OpenFaces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
@@ -560,7 +569,8 @@ impl PickField {
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_)
             | ModelingOperation::Draft(_)
-            | ModelingOperation::DeleteFace(_) => Some(Self::OpenFaces),
+            | ModelingOperation::DeleteFace(_)
+            | ModelingOperation::OffsetFace(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             ModelingOperation::Rib(_) => Some(Self::Curve),
@@ -608,7 +618,9 @@ impl PickField {
             }
             ModelingOperation::Fillet(f) => crate::fillet_sets::fields(f),
             ModelingOperation::Chamfer(_) => vec![Self::Edges],
-            ModelingOperation::Shell(_) | ModelingOperation::DeleteFace(_) => vec![Self::OpenFaces],
+            ModelingOperation::Shell(_)
+            | ModelingOperation::DeleteFace(_)
+            | ModelingOperation::OffsetFace(_) => vec![Self::OpenFaces],
             ModelingOperation::Datum(d) => match &d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
@@ -758,6 +770,9 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => {
                 count(d.faces.len(), "face", "faces")
             }
+            (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => {
+                count(o.faces.len(), "face", "faces")
+            }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -802,6 +817,7 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::Draft(d)) => d.faces.clear(),
             (Self::Plane, ModelingOperation::Draft(d)) => d.neutral = None,
             (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
+            (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
@@ -947,7 +963,8 @@ impl PickField {
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::Draft(DraftFaces { faces, .. })
-                | ModelingOperation::DeleteFace(DeleteFace { faces }),
+                | ModelingOperation::DeleteFace(DeleteFace { faces })
+                | ModelingOperation::OffsetFace(OffsetFace { faces, .. }),
             ) => {
                 state
                     .view
@@ -1465,7 +1482,8 @@ impl PickField {
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::Draft(DraftFaces { faces, .. })
-                | ModelingOperation::DeleteFace(DeleteFace { faces }),
+                | ModelingOperation::DeleteFace(DeleteFace { faces })
+                | ModelingOperation::OffsetFace(OffsetFace { faces, .. }),
             ) => {
                 *faces = refs(state, SubshapeKind::Face, faces);
             }
@@ -2665,26 +2683,64 @@ fn settle_round_pick(state: &mut ModelingViewportState, context: &ReadContext) {
     }
 }
 
-/// Gives the one face `faces` holds beyond `before` the faces that make up a feature with it, and
-/// takes those of the one face it lost away. Whether that changed `faces`.
-pub fn connect_faces(built: &BuiltModel, before: &[TopoRef], faces: &mut Vec<TopoRef>) -> bool {
-    let beyond = |all: &[TopoRef], rest: &[TopoRef]| -> Option<TopoRef> {
-        let mut beyond = all
-            .iter()
-            .filter(|face| !rest.iter().any(|other| built.picks_same(other, face)));
-        let only = beyond.next()?.clone();
-        beyond.next().is_none().then_some(only)
+/// The smallest radius of the round ones of `faces`.
+fn smallest_radius(faces: &[TopoRef]) -> Option<f64> {
+    faces
+        .iter()
+        .filter_map(|face| match face.fingerprint.geometry {
+            GeometryKey::Cylinder { radius, .. } | GeometryKey::Sphere { radius } => Some(radius),
+            GeometryKey::Torus { minor, .. } => Some(minor),
+            _ => None,
+        })
+        .reduce(f64::min)
+}
+
+/// The faces a Delete face or Offset face step holds, none for other steps.
+fn faces_of(operation: &ModelingOperation) -> &[TopoRef] {
+    match operation {
+        ModelingOperation::DeleteFace(DeleteFace { faces })
+        | ModelingOperation::OffsetFace(OffsetFace { faces, .. }) => faces,
+        _ => &[],
+    }
+}
+
+/// Brings the faces that go with those picked since `before` into `operation`, and takes those of the dropped ones away.
+/// Delete face brings what makes up a feature with one picked face, unless `single`, and takes several picked at once as they are.
+/// Offset face brings what every picked face runs smoothly into, since it can't move without them.
+/// Whether that changed the faces.
+pub fn bring_faces(
+    built: &BuiltModel,
+    single: bool,
+    before: Option<&ModelingOperation>,
+    operation: &mut ModelingOperation,
+) -> bool {
+    let before = before.map_or(&[][..], faces_of);
+    let (faces, smooth) = match operation {
+        ModelingOperation::DeleteFace(DeleteFace { faces }) if !single => (faces, false),
+        ModelingOperation::OffsetFace(OffsetFace { faces, .. }) => (faces, true),
+        _ => return false,
+    };
+    let beyond = |all: &[TopoRef], rest: &[TopoRef]| -> Vec<TopoRef> {
+        all.iter()
+            .filter(|face| !rest.iter().any(|other| built.picks_same(other, face)))
+            .cloned()
+            .collect()
+    };
+    let with = |picked: Vec<TopoRef>| -> Vec<TopoRef> {
+        match picked.as_slice() {
+            _ if smooth => picked.iter().flat_map(|f| built.smooth_faces(f)).collect(),
+            [only] => built.connected_faces(only),
+            _ => Vec::new(),
+        }
     };
     let count = faces.len();
-    if let Some(added) = beyond(faces, before) {
-        for face in built.connected_faces(&added) {
-            if !faces.iter().any(|held| built.picks_same(held, &face)) {
-                faces.push(face);
-            }
+    let added = beyond(faces, before);
+    let dropped = with(beyond(before, faces));
+    faces.retain(|held| !dropped.iter().any(|face| built.picks_same(face, held)));
+    for face in with(added) {
+        if !faces.iter().any(|held| built.picks_same(held, &face)) {
+            faces.push(face);
         }
-    } else if let Some(dropped) = beyond(before, faces) {
-        let connected = built.connected_faces(&dropped);
-        faces.retain(|held| !connected.iter().any(|face| built.picks_same(face, held)));
     }
     faces.len() != count
 }
@@ -3858,18 +3914,16 @@ impl PartWorkspace {
                 holds_edge: &holds_edge,
             },
         );
-        if let (ModelingOperation::DeleteFace(before), ModelingOperation::DeleteFace(now), false) = (
-            &draft.item.operation,
-            &mut operation,
+        if bring_faces(
+            &built,
             self.dialog.single_faces,
+            Some(&draft.item.operation),
+            &mut operation,
         ) {
-            if connect_faces(&built, &before.faces, &mut now.faces) {
-                read.view.selected = now
-                    .faces
-                    .iter()
-                    .map(|face| to_pick(face, SubshapeKind::Face))
-                    .collect();
-            }
+            read.view.selected = faces_of(&operation)
+                .iter()
+                .map(|face| to_pick(face, SubshapeKind::Face))
+                .collect();
         }
         let picked_on = self.edges_picked_on(&cx.read());
         crate::fillet_sets::take_from_others(
@@ -3964,6 +4018,12 @@ impl PartWorkspace {
                     _ => None,
                 });
                 extrude::size_to_profiles(e, sketch.as_ref());
+            }
+            ModelingOperation::OffsetFace(o) => {
+                // A hole smaller than the offset would close.
+                if let Some(radius) = smallest_radius(&o.faces) {
+                    o.offset = o.offset.min(radius / 2.0);
+                }
             }
             ModelingOperation::Fillet(f) if cx.shared.last_sizes.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {

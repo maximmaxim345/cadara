@@ -412,6 +412,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `materials.md`: materials and mass of bodies: the material library, the Material dialog, drawing, mass and the colors of an export
 - `named-views.md`: views saved under a name in a document, recalled on any screen shape, and the render setup that holds them
 - `naming.md`: stable names for faces and edges and how picks are repaired
+- `offset-face.md`: the Offset face step moving faces of any body along their normals
 - `pending-nodes.md`: values computed away from the drawing thread and stopping a build
 - `picking.md`: what a click picks, the pick list, Plane and Axis fields and how the selection seeds a tool
 - `projects.md`: the Projects page, project and folder management and document tabs

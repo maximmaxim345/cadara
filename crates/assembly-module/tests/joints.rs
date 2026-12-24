@@ -10,6 +10,7 @@ use modeling_module::operation::delete_face::DeleteFace;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::offset_face::OffsetFace;
 use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
@@ -599,6 +600,45 @@ fn a_slider_on_edge_snaps_shifts_along_the_edges() {
     let built = front_edges(JointKind::Slider, JointAxis::Y, joint);
     assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [-0.3, 0.0, 1.0]);
     assert_near(placed(&built, B, [1.0, 1.0, 1.0]), [0.7, 1.0, 2.0]);
+}
+
+/// Two cubes joined by `joint`, picked before the top of the cube was raised by 0.5.
+fn raised(joint: impl Fn(&BuiltModel) -> Joint) -> BuiltAssembly {
+    let mut source = PersistentData::default();
+    cube(&mut source, 0.0, 1);
+    let before = source.build();
+    add(
+        &mut source,
+        3,
+        ModelingOperation::OffsetFace(OffsetFace {
+            faces: vec![face_at(&before, TOP)],
+            offset: 0.5,
+        }),
+    );
+    let after = Arc::new(source.build());
+    assert!((after.shape.volume() - 1.5).abs() < 1e-9);
+    let mut f = Fixture::new(after, &[(A, 0.0, true), (B, 5.0, false)]);
+    f.join(JOINT, joint(&before));
+    let built = f.build();
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    built
+}
+
+#[test]
+fn a_joint_on_a_moved_face_moves_with_it() {
+    let built = raised(|source| stack(source, B, A));
+    assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.5]);
+}
+
+#[test]
+fn a_joint_on_faces_across_from_a_moved_one_stays_where_it_was() {
+    let built = raised(|source| Joint {
+        first: snap(B, face_at(source, BOTTOM)),
+        second: snap(A, face_at(source, BOTTOM)),
+        ..Joint::default()
+    });
+    assert_near(placed(&built, B, [0.5, 0.5, 0.0]), [0.5, 0.5, 0.0]);
+    assert_near(placed(&built, B, [0.5, 0.5, 1.0]), [0.5, 0.5, -1.0]);
 }
 
 #[test]

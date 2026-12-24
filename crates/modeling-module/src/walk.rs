@@ -40,6 +40,7 @@ mod edge_feature;
 mod edge_sets;
 mod extrude;
 mod hole;
+mod offset_face;
 mod overlaps;
 pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
 mod import;
@@ -1027,6 +1028,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
             ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
+            ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
         }
         if let Some(name) = step
             .operation

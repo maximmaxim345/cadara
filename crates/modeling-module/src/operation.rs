@@ -16,6 +16,7 @@ pub mod hole_size;
 pub mod import;
 pub mod loft;
 pub mod move_body;
+pub mod offset_face;
 pub mod open_chain;
 pub mod pattern;
 pub mod point;
@@ -69,6 +70,7 @@ pub enum ModelingOperation {
     Rib(rib::Rib),
     Draft(draft::DraftFaces),
     DeleteFace(delete_face::DeleteFace),
+    OffsetFace(offset_face::OffsetFace),
 }
 
 /// A change to the operation of one step.
@@ -96,6 +98,7 @@ pub enum ModelingChange {
     Rib(rib::RibChange),
     Draft(draft::DraftFacesChange),
     DeleteFace(delete_face::DeleteFaceChange),
+    OffsetFace(offset_face::OffsetFaceChange),
 }
 
 impl ModelingChange {
@@ -122,6 +125,7 @@ impl ModelingChange {
             Self::Rib(c) => c.undo_name(),
             Self::Draft(c) => c.undo_name(),
             Self::DeleteFace(c) => c.undo_name(),
+            Self::OffsetFace(c) => c.undo_name(),
         }
     }
 
@@ -150,6 +154,7 @@ impl ModelingChange {
             (Self::Rib(a), Self::Rib(b)) => kind(a) == kind(b),
             (Self::Draft(a), Self::Draft(b)) => kind(a) == kind(b),
             (Self::DeleteFace(a), Self::DeleteFace(b)) => kind(a) == kind(b),
+            (Self::OffsetFace(a), Self::OffsetFace(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -192,6 +197,7 @@ impl Operation for ModelingOperation {
             (Self::Rib(op), ModelingChange::Rib(c)) => op.apply_change(c),
             (Self::Draft(op), ModelingChange::Draft(c)) => op.apply_change(c),
             (Self::DeleteFace(op), ModelingChange::DeleteFace(c)) => op.apply_change(c),
+            (Self::OffsetFace(op), ModelingChange::OffsetFace(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -235,6 +241,9 @@ impl Operation for ModelingOperation {
             (Self::Draft(a), Self::Draft(b)) => wrap(a.changes_to(b), ModelingChange::Draft),
             (Self::DeleteFace(a), Self::DeleteFace(b)) => {
                 wrap(a.changes_to(b), ModelingChange::DeleteFace)
+            }
+            (Self::OffsetFace(a), Self::OffsetFace(b)) => {
+                wrap(a.changes_to(b), ModelingChange::OffsetFace)
             }
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)

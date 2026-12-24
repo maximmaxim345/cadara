@@ -317,6 +317,7 @@ baselines! {
     joint_conflict: "joint-conflict",
     materials: "materials",
     named_views: "named-views",
+    offset_face: "offset-face",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",

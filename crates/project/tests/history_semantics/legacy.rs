@@ -396,6 +396,7 @@ baselines!(
     "four-bar",
     "holes",
     "joint-conflict",
+    "offset-face",
     "pin-in-hole",
     "polygons",
     "settled-angle",

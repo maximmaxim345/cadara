@@ -77,6 +77,8 @@ pub enum WalkError {
     #[error(transparent)]
     DeleteFace(#[from] DeleteFaceError),
     #[error(transparent)]
+    OffsetFace(#[from] OffsetFaceError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     #[error(transparent)]
     Rib(#[from] RibError),
@@ -960,4 +962,46 @@ fn never_meet(kept: usize, picked: usize) -> String {
         format!("{kept} of the {picked} picked faces can't go, since the faces around them don't meet without them")
     };
     format!("{which}, so the body would stay open. Pick all faces of a hole, pocket, boss, fillet or chamfer.")
+}
+
+/// Why picked faces could not move along their normals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum OffsetFaceError {
+    #[error("Offset face needs a body. Make a body first.")]
+    NoBody,
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error("A picked face runs smoothly into one that is not picked, like a fillet, and can't move without it. Pick that face too.")]
+    Smooth,
+    #[error("The offset is larger than the radius of a picked face. Enter a smaller offset.")]
+    RadiusGone,
+    #[error("The faces can't move that far, since a face would vanish or the body would cross itself. Enter a smaller offset.")]
+    TooFar,
+    #[error("The faces can't move that far, since {face} would pass through {other}. Enter a smaller offset.")]
+    Crossing { face: FaceLook, other: FaceLook },
+    #[error("The faces around the picked ones can't follow them. Pick other faces, or fewer.")]
+    Kernel,
+}
+
+/// What a message calls a face, which has no name of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum FaceLook {
+    #[error("a flat face facing up")]
+    Up,
+    #[error("a flat face facing down")]
+    Down,
+    #[error("a flat face facing to the right")]
+    Right,
+    #[error("a flat face facing to the left")]
+    Left,
+    #[error("a flat face facing to the back")]
+    Back,
+    #[error("a flat face facing to the front")]
+    Front,
+    #[error("a slanted face")]
+    Slanted,
+    #[error("a round face")]
+    Round,
+    #[error("a curved face")]
+    Curved,
 }

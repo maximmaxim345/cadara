@@ -185,9 +185,12 @@ impl PartWorkspace {
             ..
         } = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset);
         self.only_region = only_region.map(|region| (id, region));
-        if let ModelingOperation::DeleteFace(delete) = &mut operation {
+        if matches!(
+            operation,
+            ModelingOperation::DeleteFace(_) | ModelingOperation::OffsetFace(_)
+        ) {
             let built = Self::model_in_view(&cx.read());
-            crate::selection::connect_faces(&built, &[], &mut delete.faces);
+            crate::selection::bring_faces(&built, false, None, &mut operation);
         }
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
@@ -300,6 +303,9 @@ impl PartWorkspace {
                     .last_sizes
                     .shell
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
+            }
+            ModelingOperation::OffsetFace(offset) => {
+                offset.offset = size(0.05).unwrap_or(offset.offset);
             }
             ModelingOperation::Hole(hole) => {
                 if let Some(last) = &cx.shared.last_sizes.hole {

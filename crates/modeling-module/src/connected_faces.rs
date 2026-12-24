@@ -43,6 +43,17 @@ impl Meetings {
         }
     }
 
+    fn index_of(&self, face: &Face) -> Option<usize> {
+        let face = Shape::from_face(face);
+        self.faces
+            .iter()
+            .position(|f| Shape::from_face(f).is_same(&face))
+    }
+
+    fn faces_at(&self, indices: &[usize]) -> Vec<Face> {
+        indices.iter().map(|i| self.faces[*i].clone()).collect()
+    }
+
     /// The faces across each edge of the face at `index`, with that edge.
     fn neighbors(&self, index: usize) -> impl Iterator<Item = (u64, usize)> + '_ {
         self.faces[index]
@@ -179,16 +190,41 @@ impl Meetings {
     }
 }
 
+/// `face` of `solid` with the faces it runs smoothly into, and those they run into.
+pub fn smooth_faces(solid: &Shape, face: &Face) -> Vec<Face> {
+    let meetings = Meetings::of(solid);
+    let Some(start) = meetings.index_of(face) else {
+        return vec![face.clone()];
+    };
+    let smooth = meetings.reached(start, |edge, _| meetings.smooth.contains(&edge));
+    meetings.faces_at(&smooth)
+}
+
+/// Whether one of `picks` runs smoothly into a face of `solid` that is not among them.
+pub fn parts_smooth_faces(solid: &Shape, picks: &[Shape]) -> bool {
+    let meetings = Meetings::of(solid);
+    let picked: Vec<bool> = meetings
+        .faces
+        .iter()
+        .map(|face| {
+            let face = Shape::from_face(face);
+            picks.iter().any(|pick| pick.is_same(&face))
+        })
+        .collect();
+    (0..picked.len())
+        .filter(|index| picked[*index])
+        .any(|index| {
+            meetings
+                .neighbors(index)
+                .any(|(edge, other)| !picked[other] && meetings.smooth.contains(&edge))
+        })
+}
+
 /// `face` of `solid` with the faces that make up one hole, pocket, boss or run of fillets with it,
 /// alone when it belongs to none.
 pub fn connected_faces(solid: &Shape, face: &Face) -> Vec<Face> {
     let meetings = Meetings::of(solid);
-    let sub = Shape::from_face(face);
-    let Some(start) = meetings
-        .faces
-        .iter()
-        .position(|f| Shape::from_face(f).is_same(&sub))
-    else {
+    let Some(start) = meetings.index_of(face) else {
         return vec![face.clone()];
     };
     let fillets = |radius| meetings.round_run(start, radius);
@@ -198,8 +234,5 @@ pub fn connected_faces(solid: &Shape, face: &Face) -> Vec<Face> {
         .or_else(|| meetings.enclosed(start))
         .or_else(|| meetings.round_radius(start).map(fillets))
         .unwrap_or_else(|| vec![start]);
-    connected
-        .into_iter()
-        .map(|index| meetings.faces[index].clone())
-        .collect()
+    meetings.faces_at(&connected)
 }

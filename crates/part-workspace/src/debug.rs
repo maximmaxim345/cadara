@@ -923,6 +923,7 @@ impl PartWorkspace {
                 "rib" => StepKind::Rib,
                 "draft" => StepKind::Draft,
                 "deleteface" => StepKind::DeleteFace,
+                "offsetface" => StepKind::OffsetFace,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {

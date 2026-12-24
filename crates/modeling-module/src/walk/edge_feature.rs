@@ -285,6 +285,30 @@ fn made_faces_cross(chosen: &[Edge], history: &dyn ShapeHistory, result: &Shape)
     })
 }
 
+/// The first of `changed` with a face of `faces`, those of their solid, that it meets without sharing a corner.
+/// Unlike [`made_faces_cross`] it also finds two changed faces crossing each other.
+pub(super) fn crossing_pair(changed: &[Shape], faces: &[Shape]) -> Option<(Shape, Shape)> {
+    let around: Vec<(&Shape, HashSet<u64>, BoundingBox)> = faces
+        .iter()
+        .filter_map(|face| Some((face, corners(face), face.enclosing_box()?)))
+        .collect();
+    changed.iter().find_map(|face| {
+        let (_, own, own_box) = around.iter().find(|(other, ..)| other.is_same(face))?;
+        around
+            .iter()
+            .find(|(other, corners, other_box)| {
+                corners.is_disjoint(own) && boxes_touch(own_box, other_box) && face.meets(other)
+            })
+            .map(|(other, ..)| (face.clone(), (*other).clone()))
+    })
+}
+
+fn corners(face: &Shape) -> HashSet<u64> {
+    face.vertices()
+        .map(|v| Shape::from_vertex(&v).identity_hash())
+        .collect()
+}
+
 /// Minimum and maximum corner of a box around a shape.
 pub(super) type BoundingBox = ([f64; 3], [f64; 3]);
 
