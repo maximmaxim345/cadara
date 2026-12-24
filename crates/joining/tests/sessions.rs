@@ -1,0 +1,454 @@
+//! What a host and its guests go through, from the code to the end of the session.
+
+mod common;
+
+use common::{description, name, person, wrong_ending, World, NET};
+use joining::{Guest, GuestStep, Host, HostStep, NotAdmitted, Refusal, Way, ENDED_FOR, MOST_WRONG};
+use signaling::{FromService, PROTOCOL};
+use uuid::Uuid;
+use wasm_bindgen_test::wasm_bindgen_test;
+
+const ALEX: Uuid = Uuid::from_u128(1);
+
+/// A session with Alex admitted, and with what Alex comes back.
+fn with_alex() -> (World, Way) {
+    let mut world = World::new();
+    let i = world.visit(world.code(), "Alex");
+    world.admit_last(1);
+    let way = world.guests[i].way_back();
+    (world, way)
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_guest_asks_and_is_admitted() {
+    let mut world = World::new();
+    let i = world.visit(world.code(), "Alex");
+    let request = world.guests[i].request().expect("it waits");
+    let requests = world.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!((&requests[0].1, requests[0].2.as_str()), (&request, "Alex"));
+    let [GuestStep::ShowRequest { host, .. }] = &world.guests[i].steps[..] else {
+        panic!("{:?}", world.guests[i].steps);
+    };
+    assert_eq!(host.as_str(), "Robin");
+    world.admit_last(1);
+    let steps = &world.guests[i].steps;
+    assert!(
+        matches!(steps[..], [_, GuestStep::Admitted(_)]),
+        "{steps:?}"
+    );
+    // The guest's connection to the service is no longer in use.
+    let used = world.guests[i].guest.service(FromService::Hello {
+        protocol: 9,
+        stun: None,
+    });
+    assert_eq!(used, []);
+    assert_eq!(world.guests[i].guest.service_lost(), []);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn several_guests_ask_with_one_code() {
+    let mut world = World::new();
+    let alex = world.visit(world.code(), "Alex");
+    let sam = world.visit(world.code(), "Alex");
+    let requests = world.requests();
+    assert_eq!(requests.len(), 2);
+    assert_ne!(requests[0].1, requests[1].1);
+    world.host(|host| host.decline(requests[0].0));
+    assert_eq!(world.guests[alex].refusal(), Some(Refusal::Declined));
+    assert_eq!(
+        world.host.admit(requests[0].0, ALEX),
+        Err(NotAdmitted::Gone)
+    );
+    world.admit_last(1);
+    assert_eq!(world.guests[sam].refusal(), None);
+    // A second guest is never the same participant.
+    world.visit(world.code(), "Kim");
+    let kim = world.requests()[2].0;
+    assert_eq!(world.host.admit(kim, ALEX), Err(NotAdmitted::Known));
+    assert!(world.host.admit(kim, Uuid::from_u128(2)).is_ok());
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_guest_that_leaves_takes_its_request_along() {
+    let mut world = World::new();
+    let i = world.visit(world.code(), "Alex");
+    let caller = world.requests()[0].0;
+    world.hang_up(i);
+    assert_eq!(world.steps.last(), Some(&HostStep::Withdrawn(caller)));
+    assert_eq!(world.host.admit(caller, ALEX), Err(NotAdmitted::Gone));
+    assert_eq!(world.host.decline(caller), []);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn an_admitted_guest_comes_back_without_asking() {
+    let (mut world, way) = with_alex();
+    world.hang_up(0);
+    let mut alex = person("Alex");
+    alex.name = name("Alexandra");
+    for restart in [false, true] {
+        if restart {
+            world.restart_host();
+        }
+        let i = world.visit_as(way.clone(), alex.clone());
+        let host = name("Robin");
+        assert_eq!(world.guests[i].steps, [GuestStep::Welcome { host }]);
+        let Some(HostStep::Returned {
+            participant, name, ..
+        }) = world.steps.last()
+        else {
+            panic!("{:?}", world.steps.last());
+        };
+        assert_eq!((*participant, name.as_str()), (ALEX, "Alexandra"));
+        world.hang_up(i);
+    }
+    assert_eq!(world.requests().len(), 1);
+    // Its changes carry the user id the host admitted.
+    let i = world.visit(way, "Sam");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Declined));
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_second_connection_of_a_guest_ends_the_first() {
+    let (mut world, way) = with_alex();
+    let i = world.visit(way, "Alex");
+    assert_eq!(world.guests[0].refusal(), Some(Refusal::Elsewhere));
+    assert_eq!(world.guests[i].refusal(), None);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_replaced_code_says_so_and_changes_nothing_for_others() {
+    let (mut world, way) = with_alex();
+    let old = world.code();
+    world.host(Host::new_code);
+    assert_ne!(world.code(), old);
+    assert_eq!(world.guests[0].refusal(), None);
+    let i = world.visit(old.clone(), "Sam");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Ended));
+    let i = world.visit(world.code(), "Sam");
+    assert!(world.guests[i].request().is_some());
+    let i = world.visit(way, "Alex");
+    assert_eq!(world.guests[i].refusal(), None);
+    // After 30 days nobody has the old code any longer.
+    world.wait(ENDED_FOR);
+    let i = world.visit(old, "Sam");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Absent));
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn the_end_reaches_everybody() {
+    let (mut world, way) = with_alex();
+    let code = world.code();
+    let sam = world.visit(code.clone(), "Sam");
+    // Kim is in the middle of the exchange.
+    let kim = world.start(code.clone(), person("Kim"));
+    for _ in 0..3 {
+        world.step();
+    }
+    world.host(Host::end);
+    assert!(!world.host.runs() && world.host.is_needed());
+    assert_eq!(world.host.code(), None);
+    for i in [0, sam, kim] {
+        assert_eq!(world.guests[i].refusal(), Some(Refusal::Ended));
+    }
+    assert!(matches!(world.steps.last(), Some(HostStep::Withdrawn(_))));
+    world.restart_host();
+    assert!(!world.host.runs());
+    for way in [&way, &code] {
+        let i = world.visit(way.clone(), "Alex");
+        assert_eq!(world.guests[i].refusal(), Some(Refusal::Ended));
+    }
+    world.wait(ENDED_FOR);
+    assert!(!world.host.is_needed());
+    assert_eq!(world.rooms.rooms(), 0);
+    let i = world.visit(way, "Alex");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Absent));
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_session_can_run_again_with_a_new_code() {
+    let (mut world, way) = with_alex();
+    world.host(Host::end);
+    world.host(Host::new_code);
+    assert!(world.host.runs());
+    let i = world.visit(world.code(), "Sam");
+    assert!(world.guests[i].request().is_some());
+    let i = world.visit(way, "Alex");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Ended));
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_removed_guest_learns_it_until_it_is_forgotten() {
+    let (mut world, way) = with_alex();
+    world.host(|host| host.remove(ALEX));
+    assert_eq!(world.guests[0].refusal(), Some(Refusal::Removed));
+    let i = world.visit(way.clone(), "Alex");
+    assert_eq!(world.guests[i].refusal(), None);
+    world.host(|host| host.forget(ALEX));
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Removed));
+    let i = world.visit(way, "Alex");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Absent));
+    // The place is free again.
+    world.visit(world.code(), "Alex");
+    world.admit_last(1);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_guest_without_its_host_hears_so() {
+    let (mut world, way) = with_alex();
+    let code = world.code();
+    world.go_offline();
+    assert_eq!(world.guests[0].refusal(), None, "it stays connected");
+    for way in [&way, &code] {
+        let i = world.visit(way.clone(), "Alex");
+        assert_eq!(world.guests[i].refusal(), Some(Refusal::Absent));
+    }
+    world.go_online();
+    let i = world.visit(way, "Alex");
+    assert_eq!(world.guests[i].refusal(), None);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_code_closes_after_twenty_wrong_endings() {
+    let (mut world, way) = with_alex();
+    let (code, wrong) = (world.code(), Way::Code(wrong_ending(&world.host)));
+    for n in 1..=MOST_WRONG {
+        // The count is kept over a restart.
+        if n == 10 {
+            world.restart_host();
+        }
+        assert!(world.host.code().is_some());
+        world.now += 60;
+        let i = world.visit(wrong.clone(), "Mallory");
+        assert_eq!(world.guests[i].refusal(), Some(Refusal::Wrong));
+    }
+    assert_eq!(world.requests().len(), 1, "only the one of Alex");
+    assert_eq!(world.steps.last(), Some(&HostStep::CodeClosed));
+    assert!(world.host.runs() && world.host.code().is_none());
+    let i = world.visit(code, "Sam");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Absent));
+    let i = world.visit(way, "Alex");
+    assert_eq!(world.guests[i].refusal(), None);
+    world.host(Host::new_code);
+    let i = world.visit(world.code(), "Sam");
+    assert!(world.guests[i].request().is_some());
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_ninth_request_has_to_wait() {
+    let mut world = World::new();
+    for _ in 0..8 {
+        let i = world.visit(world.code(), "Alex");
+        assert!(world.guests[i].request().is_some());
+    }
+    let i = world.visit(world.code(), "Sam");
+    assert_eq!(world.guests[i].refusal(), Some(Refusal::Busy));
+    world.hang_up(0);
+    let i = world.visit(world.code(), "Sam");
+    assert!(world.guests[i].request().is_some());
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn somebody_else_with_the_first_half_changes_the_code() {
+    let mut world = World::new();
+    world.go_offline();
+    let old = world.code();
+    // The service forgot the host, and another one has the room now.
+    world.rooms = signaling::Rooms::new(signaling::Limits::default());
+    let Way::Code(taken) = &old else {
+        unreachable!()
+    };
+    let other = world.rooms.connect([10, 9, 9, 9].into(), 0).unwrap();
+    let claim = format!("{:032x}", 5);
+    let open = format!(
+        r#"{{"open":{{"room":"{}","claim":"{claim}"}}}}"#,
+        taken.room.as_str()
+    );
+    world.rooms.receive(other, &open, world.now * 1000);
+    world.go_online();
+    assert_eq!(world.steps, [HostStep::CodeChanged]);
+    assert_ne!(world.code(), old);
+    assert_eq!(world.stored, *world.host.state());
+    let i = world.visit(world.code(), "Alex");
+    assert!(world.guests[i].request().is_some());
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_service_can_not_change_the_code_forever() {
+    let mut host = Host::new(name("Robin"), 0);
+    let hello = || FromService::Hello {
+        protocol: PROTOCOL,
+        stun: None,
+    };
+    host.service(NET, hello());
+    let mut changes = 0;
+    for now in 0..200 {
+        host.tick(now * 30);
+        assert_eq!(host.service(NET, hello()), [], "it said so already");
+        let room = host.code().unwrap().room.clone();
+        changes += usize::from(!host.service(NET, FromService::Taken { room }).is_empty());
+    }
+    assert_eq!(changes, 5);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_new_code_opens_where_the_service_gives_no_more_rooms() {
+    let mut world = World::new();
+    let i = world.visit(world.code(), "Alex");
+    world.admit_last(1);
+    world.hang_up(i);
+    // As after many guests: the same one again and again, each with a room of its own.
+    let mut json = serde_json::to_value(world.host.state()).unwrap();
+    let known = json["known"].as_array_mut().unwrap();
+    for n in 2..120_u128 {
+        let mut other = known[0].clone();
+        other["participant"] = Uuid::from_u128(n).to_string().into();
+        other["pass"]["room"] = format!("{n:032x}").into();
+        known.push(other);
+    }
+    let state = serde_json::from_value(json).unwrap();
+    let mut world = World::of(Host::with(state, name("Robin"), world.now));
+    assert_eq!(world.rooms.rooms(), 100);
+    world.host(Host::new_code);
+    assert_eq!(world.rooms.rooms(), 100);
+    let i = world.visit(world.code(), "Sam");
+    assert!(world.guests[i].request().is_some());
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_room_given_up_while_it_opens_is_closed() {
+    let mut host = Host::new(name("Robin"), 0);
+    let room = host.code().unwrap().room.clone();
+    let steps = host.service(NET, FromService::Opened { room });
+    assert_eq!(steps, []);
+    let room = joining::Pass::random().room;
+    let steps = host.service(NET, FromService::Opened { room });
+    assert!(matches!(steps[..], [HostStep::Service(..)]), "{steps:?}");
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_second_window_of_the_host_takes_over_for_good() {
+    let (mut world, _) = with_alex();
+    let mut second = World::of(Host::with(world.stored.clone(), name("Robin"), world.now));
+    let room = world.host.code().unwrap().room.clone();
+    let replaced = FromService::Replaced { room };
+    let steps = world.host.service(NET, replaced.clone());
+    assert_eq!(steps, [HostStep::Elsewhere]);
+    assert_eq!(world.host.service(NET, replaced), []);
+    // It doesn't ask for the rooms again.
+    world.now += 1000;
+    assert_eq!(world.host.tick(world.now), []);
+    let i = second.visit(second.code(), "Sam");
+    assert!(second.guests[i].request().is_some());
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn rooms_the_service_refused_are_asked_for_again() {
+    let mut host = Host::new(name("Robin"), 0);
+    let hello = FromService::Hello {
+        protocol: PROTOCOL,
+        stun: None,
+    };
+    let open = host.service(NET, hello);
+    assert!(matches!(open[..], [HostStep::Service(..)]));
+    let room = host.code().unwrap().room.clone();
+    host.service(NET, FromService::Busy { room: room.clone() });
+    assert_eq!(host.tick(59), []);
+    assert_eq!(host.tick(60), open);
+    host.service(NET, FromService::Opened { room });
+    assert_eq!(host.tick(200), []);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_silent_guest_does_not_keep_its_place() {
+    let mut world = World::new();
+    // Each goes one message further than the one before.
+    for messages in 0..14 {
+        let i = world.start(world.code(), person("Alex"));
+        for _ in 0..messages {
+            world.step();
+        }
+        let asked = world.requests().len();
+        world.now += 121;
+        let steps = world.host.tick(world.now);
+        assert!(steps.len() <= 2, "{steps:?}");
+        world.host(|_| steps);
+        world.hang_up(i);
+        assert!(world.requests().len() <= asked + 1);
+    }
+    for _ in 0..8 {
+        let i = world.visit(world.code(), "Alex");
+        assert!(world.guests[i].request().is_some());
+    }
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn an_older_or_newer_app_is_told_apart() {
+    for (protocol, why) in [
+        (PROTOCOL + 1, Refusal::Update),
+        (PROTOCOL - 1, Refusal::OtherIsOlder),
+    ] {
+        let code = joining::Code::random();
+        let mut guest = Guest::new(Way::Code(code), person("Alex"));
+        let steps = guest.service(FromService::Hello {
+            protocol,
+            stun: None,
+        });
+        assert_eq!(steps, [GuestStep::Refused(why)]);
+    }
+    // A guest of the next version hears which one the host has.
+    for (theirs, why) in [(2, Refusal::Update), (0, Refusal::OtherIsOlder)] {
+        let mut world = World::new();
+        world.meddler = Some(Box::new(move |n, data| {
+            // The guest's message has another version, and the answer is the bare version.
+            let set = |bytes: &mut Vec<u8>| match n {
+                0 => bytes[0] = theirs,
+                _ => {
+                    assert_eq!(*bytes, [1]);
+                    bytes[0] = theirs;
+                }
+            };
+            vec![common::changed(data, set)]
+        }));
+        let i = world.visit(world.code(), "Alex");
+        assert_eq!(world.guests[i].refusal(), Some(why));
+        assert_eq!(world.stored, *world.host.state(), "not a wrong ending");
+    }
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_connection_that_never_opens_ends_quietly() {
+    let mut world = World::new();
+    let i = world.start(world.code(), person("Alex"));
+    while world.guests[i].caller.is_none() {
+        assert!(world.step());
+    }
+    let caller = world.guests[i].caller.unwrap();
+    assert_eq!(world.host.disconnected(caller), []);
+    assert_eq!(world.host.answered(caller, description(0)), []);
+    assert_eq!(world.host.control(caller, b"{}"), []);
+    let steps = world.guests[i].guest.disconnected();
+    assert_eq!(steps, [GuestStep::Refused(Refusal::Broken)]);
+    assert_eq!(world.guests[i].guest.disconnected(), []);
+}

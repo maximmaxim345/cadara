@@ -2345,6 +2345,7 @@ dependencies = [
  "signaling",
  "spake2",
  "thiserror 2.0.21",
+ "uuid",
  "wasm-bindgen-test",
 ]
 

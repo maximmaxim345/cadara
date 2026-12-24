@@ -3,9 +3,13 @@
 //!
 //! - A [`Code`] is what people pass on. Its first half names a room of the signaling service, its
 //!   second half never leaves the devices.
+//! - [`Host`] and [`Guest`] hold what each side does. The caller hands them what arrived and does
+//!   the steps they return: it moves the messages of the service (`signaling`) and of the control
+//!   channel, and makes the `WebRTC` connection from the descriptions they pass on.
 //! - [`proof`] is all the cryptography.
 //!
-//! A guest comes with the code the first time, and with a [`Pass`] later.
+//! A guest asks once with the code. The host's user admits it, and it gets a [`Pass`], with which it
+//! comes back without asking.
 #![warn(clippy::nursery)]
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
@@ -23,9 +27,15 @@ macro_rules! hidden {
 }
 
 mod code;
+mod control;
+mod guest;
+mod host;
 pub mod proof;
 
 pub use code::{Code, Ending, NoCode, Pass, Secret};
+pub use control::{BadName, Control, Description, Name, Person, MAX_CONTROL, MAX_NAME};
+pub use guest::{Guest, GuestStep, Refusal, Way, MOST_HOSTS};
+pub use host::{Caller, Host, HostState, HostStep, NotAdmitted, Via, ENDED_FOR, MOST_WRONG};
 
 /// Random bytes of the system, for a secret.
 fn random<const N: usize>() -> [u8; N] {

@@ -1,6 +1,6 @@
-//! Codes and passes as people and files write them.
+//! Codes, passes and names as people and files write them.
 
-use joining::{Code, NoCode, Pass, Secret};
+use joining::{BadName, Code, Name, NoCode, Pass, Secret, MAX_NAME};
 use wasm_bindgen_test::wasm_bindgen_test;
 
 #[test]
@@ -63,4 +63,25 @@ fn a_pass_survives_its_file_and_hides_itself() {
             .to_string();
         assert!(!error.contains("abc") && !error.contains("Zm9v"), "{error}");
     }
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_name_fits_into_a_sentence() {
+    let name = |text: &str| Name::try_from(text.to_owned());
+    assert_eq!(name("  Alex Ö. 林 ").unwrap().as_str(), "Alex Ö. 林");
+    assert!(name(&"ö".repeat(MAX_NAME)).is_ok());
+    let long = "ö".repeat(MAX_NAME + 1);
+    for text in [
+        "",
+        "  ",
+        "a\nb",
+        "a\u{202e}b",
+        "a\u{2066}b",
+        "a\u{0}",
+        &long,
+    ] {
+        assert_eq!(name(text), Err(BadName), "{text:?}");
+    }
+    assert!(serde_json::from_str::<Name>("\"a\\nb\"").is_err());
 }
