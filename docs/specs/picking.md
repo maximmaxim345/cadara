@@ -262,7 +262,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   of the drawn curves alone (`Profile::drawn_filled_regions`), so ribs
   drawn on a projected edge or a circle drawn in a projected face extrude
   alone and a rectangle drawn around a projected face extrudes whole. A
-  sketch whose drawn curves close nothing picks every filled region.
+  projected edge an Offset copies counts as drawn, so the wall beside it
+  extrudes with what is drawn elsewhere. A sketch whose drawn curves close
+  nothing picks every filled region.
 - An Offset copy draws a wall beside its source
   (`Profile::offset_filled_regions`, also for a tool opened by hand), as
   `ux-core.md` section 3.2 describes.

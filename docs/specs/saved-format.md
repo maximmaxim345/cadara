@@ -137,6 +137,11 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 5 of the Part module: `ExtrudeExtent::UpToNextBackward` (section 11).
   - 6 of the Part module: the Fix constraint (`sketch.md`).
   - 7 of the Part module: the Collinear constraint (`sketch.md`).
+  - 8 of the Part module: a sketch pattern may copy projected edges
+    (`docs/specs/sketch-patterns.md` section 6). No stored form changed, so
+    older args and drafts read unchanged, but an older build drops such a
+    source from its pattern when it replays the change. No older build
+    stored one: each refused projected edges as sources.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

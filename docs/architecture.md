@@ -727,7 +727,10 @@ fingerprint and reporting when it did (`repaired_by_neighbors`,
 **Sketches and the solver.** A `Sketch` (`src/operation/sketch.rs`) stores
 points with solved positions, entities, constraints, construction ids,
 automatic constraints, dimension placements, driven dimensions, and the
-patterns, polygons and fillets that own generated geometry. Positions are
+patterns, polygons and fillets that own generated geometry. A projected
+edge is stored as a reference alone, so it and its pattern copies have
+geometry only in the sketch the walk resolved or the view shows
+(`src/operation/sketch_projection.rs`). Positions are
 stored already solved: the UI commits the moves that
 `src/operation/sketch_commit.rs` solves (`solve_edit`, with
 `sketch_solve::solve_sketch`, `solve_typed` and `typed_moves` from

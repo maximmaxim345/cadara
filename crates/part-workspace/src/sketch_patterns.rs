@@ -5,7 +5,7 @@ use workspace::Read;
 
 use crate::numbers::{Field, Input};
 use modeling_module::operation::sketch::{
-    Sketch, SketchChange, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
+    Point2D, Sketch, SketchChange, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{
     AngleSpread, PatternKind, PatternRow, PatternValue, SketchPattern,
@@ -359,19 +359,8 @@ impl PartWorkspace {
             picks.retain(|id| *id != axis);
             pattern.kind = PatternKind::Mirror { axis };
         }
-        let refused = picks
-            .iter()
-            .find_map(|id| curve_refusal(&sketch, &pattern, *id));
-        for pick in &picks {
-            if !pattern.can_copy(&sketch, *pick) {
-                continue;
-            }
-            for curve in pattern.copy_set(&sketch, *pick) {
-                if !pattern.sources.contains(&curve) {
-                    pattern.sources.push(curve);
-                }
-            }
-        }
+        let refused = picks.iter().find_map(|id| curve_refusal(&sketch, *id));
+        add_curves(&sketch, &mut pattern, picks);
         let field = if pattern.sources.is_empty() || axis.is_some() {
             PatternField::Curves
         } else {
@@ -384,7 +373,7 @@ impl PartWorkspace {
         };
         self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, layouts, Some(field));
         if let Some(reason) = refused {
-            self.notify(reason);
+            self.notify(reason.into());
         }
     }
 
@@ -651,47 +640,31 @@ impl PartWorkspace {
         if let Some(boundary) = region.filter(|_| field == PatternField::Curves) {
             let profile = build_profile(step, &sketch);
             let mut toggled = false;
-            let mut added = false;
             Self::change_pattern(cx, |edit| {
                 let mut pattern = edit.pattern.clone();
                 toggled = pattern.toggle_region(&sketch, &profile, &boundary)
                     && !branches(&sketch, &pattern);
                 if toggled {
-                    added = pattern.sources.len() > edit.pattern.sources.len();
                     edit.pattern = pattern;
                 }
             });
-            if added {
-                if let Some(edit) = Self::pattern_draft(&cx.read()) {
-                    let left = edit
-                        .pattern
-                        .region_left_out(&sketch, &profile, &boundary)
-                        .len();
-                    if left > 0 {
-                        self.notify(projected_left_out(&edit.pattern, left));
-                    }
-                }
-            }
             if !toggled {
-                if let Some(reason) = Self::pattern_draft(&cx.read())
-                    .filter(|edit| {
-                        edit.pattern
-                            .region_curves(&sketch, &profile, &boundary)
-                            .is_empty()
-                    })
-                    .and_then(|edit| {
-                        boundary
-                            .iter()
-                            .find_map(|key| curve_refusal(&sketch, &edit.pattern, key.entity))
-                    })
-                {
-                    self.notify(reason);
+                let empty = Self::pattern_draft(&cx.read()).is_some_and(|edit| {
+                    edit.pattern
+                        .region_curves(&sketch, &profile, &boundary)
+                        .is_empty()
+                });
+                let refused = boundary
+                    .iter()
+                    .find_map(|key| curve_refusal(&sketch, key.entity));
+                if let Some(reason) = refused.filter(|_| empty) {
+                    self.notify(reason.into());
                 }
                 self.blink_prompt();
             }
         }
         // A box adds what the field takes and passes over the rest, a click toggles its pick.
-        let (picks, boxed) = cx
+        let (mut picks, boxed) = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -701,6 +674,19 @@ impl PartWorkspace {
                 )
             })
             .unwrap_or_default();
+        if boxed && field == PatternField::Curves {
+            let picks = std::mem::take(&mut picks);
+            Self::change_pattern(cx, |edit| {
+                add_curves(&sketch, &mut edit.pattern, entities(picks));
+            });
+        }
+        if boxed && !picks.is_empty() {
+            // A box takes the curve over a projected edge alone, as a click does.
+            let coverings = sketch.coverings();
+            picks.retain(
+                |pick| !matches!(pick, SketchPick::Entity(id) if coverings.of(*id).is_some()),
+            );
+        }
         let mut filled = false;
         for pick in picks {
             let pick = match Self::pattern_draft(&cx.read())
@@ -722,21 +708,12 @@ impl PartWorkspace {
                 (PatternField::Curves, SketchPick::Entity(id))
                     if matches!(edit.pattern.kind, PatternKind::Offset { .. }) =>
                 {
-                    if !boxed {
-                        taken = toggle_chain(&sketch, &mut edit.pattern, id);
-                    } else if !edit.pattern.sources.contains(&id) {
-                        edit.pattern.sources.push(id);
-                        if branches(&sketch, &edit.pattern) {
-                            edit.pattern.sources.pop();
-                        }
-                    }
+                    taken = toggle_chain(&sketch, &mut edit.pattern, id);
                 }
                 (PatternField::Curves, SketchPick::Entity(id)) => {
                     let set = edit.pattern.copy_set(&sketch, id);
                     if set.iter().all(|c| edit.pattern.sources.contains(c)) {
-                        if !boxed {
-                            edit.pattern.sources.retain(|s| !set.contains(s));
-                        }
+                        edit.pattern.sources.retain(|s| !set.contains(s));
                     } else {
                         for curve in set {
                             if !edit.pattern.sources.contains(&curve) {
@@ -798,23 +775,14 @@ impl PartWorkspace {
             })
             .unwrap_or_default();
         let refused = selected.iter().find_map(|pick| match pick {
-            SketchPick::Entity(id) => curve_refusal(&sketch, &pattern, *id),
+            SketchPick::Entity(id) => curve_refusal(&sketch, *id),
             SketchPick::Point(_) => None,
         });
-        for pick in selected {
-            if let SketchPick::Entity(id) = pick {
-                if pattern.can_copy(&sketch, id) && !pattern.sources.contains(&id) {
-                    pattern.sources.push(id);
-                    if branches(&sketch, &pattern) {
-                        pattern.sources.pop();
-                    }
-                }
-            }
-        }
+        add_curves(&sketch, &mut pattern, entities(selected));
         let field = pattern.sources.is_empty().then_some(PatternField::Curves);
         self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, default_layouts(), field);
         if let Some(reason) = refused {
-            self.notify(reason);
+            self.notify(reason.into());
         }
     }
 
@@ -1444,13 +1412,19 @@ const fn set_reference(kind: &mut PatternKind, field: PatternField, id: Uuid) {
 
 /// Adds the chain of curve `id` to an offset, or drops it once the offset holds all of it. `false` when the pick changes nothing.
 fn toggle_chain(sketch: &Sketch, pattern: &mut SketchPattern, id: Uuid) -> bool {
-    let chain: Vec<Uuid> = match sketch.entity(id) {
-        Some(SketchEntity::Circle { .. }) => vec![id],
-        _ => sketch.connected_chain(id),
-    }
-    .into_iter()
-    .filter(|c| pattern.can_copy(sketch, *c))
-    .collect();
+    let coverings = sketch.coverings();
+    let id = coverings.of(id).unwrap_or(id);
+    let mut chain = if matches!(sketch.entity(id), Some(SketchEntity::Circle { .. })) {
+        vec![id]
+    } else {
+        // A projected edge under another curve would branch the chain of that one.
+        let mut uncovered = sketch.clone();
+        uncovered
+            .entities
+            .retain(|(id, _)| coverings.of(*id).is_none());
+        uncovered.connected_chain(id)
+    };
+    chain.retain(|c| pattern.can_copy(sketch, *c));
     let before = pattern.sources.clone();
     if pattern.sources.contains(&id) {
         pattern.sources.retain(|s| !chain.contains(s));
@@ -1466,13 +1440,47 @@ fn toggle_chain(sketch: &Sketch, pattern: &mut SketchPattern, id: Uuid) -> bool 
     pattern.sources != before
 }
 
-/// Whether three or more of an offset's curves share one end, which it cannot join.
-fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
-    if !matches!(pattern.kind, PatternKind::Offset { .. }) {
-        return false;
+/// Adds each of `picks` the pattern may copy to its curves, but no projected edge another curve covers and none that would branch an offset.
+fn add_curves(sketch: &Sketch, pattern: &mut SketchPattern, picks: impl IntoIterator<Item = Uuid>) {
+    if branches(sketch, pattern) {
+        return;
     }
-    let ends: Vec<modeling_module::operation::sketch::Point2D> = pattern
-        .sources
+    let offset = matches!(pattern.kind, PatternKind::Offset { .. });
+    let coverings = sketch.coverings();
+    let mut ends = curve_ends(sketch, &pattern.sources);
+    for pick in picks {
+        if !pattern.can_copy(sketch, pick) || coverings.of(pick).is_some() {
+            continue;
+        }
+        for curve in pattern.copy_set(sketch, pick) {
+            if pattern.sources.contains(&curve) {
+                continue;
+            }
+            let held = ends.len();
+            ends.extend(curve_ends(sketch, &[curve]));
+            // Only ends beside those of the new curve can have become too many.
+            let (_, new) = ends.split_at(held);
+            let beside = |at: &&Point2D| new.iter().any(|n| n.distance(**at) <= 1e-6);
+            if offset && ends.iter().filter(beside).any(|at| crowded(&ends, *at)) {
+                ends.truncate(held);
+                continue;
+            }
+            pattern.sources.push(curve);
+        }
+    }
+}
+
+/// The curves among `picks`.
+fn entities(picks: Vec<SketchPick>) -> impl Iterator<Item = Uuid> {
+    picks.into_iter().filter_map(|pick| match pick {
+        SketchPick::Entity(id) => Some(id),
+        SketchPick::Point(_) => None,
+    })
+}
+
+/// Where the lines and arcs among `curves` end.
+fn curve_ends(sketch: &Sketch, curves: &[Uuid]) -> Vec<Point2D> {
+    curves
         .iter()
         .filter_map(|id| match sketch.entity(*id)? {
             SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
@@ -1481,34 +1489,21 @@ fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
             _ => None,
         })
         .flatten()
-        .collect();
-    ends.iter()
-        .any(|a| ends.iter().filter(|b| a.distance(**b) <= 1e-6).count() > 2)
+        .collect()
 }
 
-/// Why a pattern takes no projected edge, and what to do instead.
-fn projected_refusal(pattern: &SketchPattern) -> String {
-    format!(
-        "Projected edges can't be {}. Draw curves over them and pick those.",
-        copy_verb(pattern)
-    )
+/// Whether three or more of `ends` lie at `at`.
+fn crowded(ends: &[Point2D], at: Point2D) -> bool {
+    ends.iter().filter(|b| at.distance(**b) <= 1e-6).count() > 2
 }
 
-/// That a region pick passed over `left` projected edges, and what to do instead.
-fn projected_left_out(pattern: &SketchPattern, left: usize) -> String {
-    let were = if left == 1 { "was" } else { "were" };
-    format!(
-        "Projected edges can't be {}, so {left} {were} left out. Draw curves over them and pick those.",
-        copy_verb(pattern)
-    )
-}
-
-const fn copy_verb(pattern: &SketchPattern) -> &'static str {
-    if matches!(pattern.kind, PatternKind::Offset { .. }) {
-        "offset"
-    } else {
-        "copied"
+/// Whether three or more of an offset's curves share one end, which it cannot join.
+fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
+    if !matches!(pattern.kind, PatternKind::Offset { .. }) {
+        return false;
     }
+    let ends = curve_ends(sketch, &pattern.sources);
+    ends.iter().any(|at| crowded(&ends, *at))
 }
 
 /// The names of a pattern's curves, a polygon it copies whole named once as the polygon.
@@ -1535,12 +1530,11 @@ pub fn source_names(sketch: &Sketch, pattern: &SketchPattern) -> Vec<String> {
     names
 }
 
-/// Why the pattern takes no curve `id` as a curve to copy, `None` when it takes it or has no reason to give.
-fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<String> {
-    if sketch.pattern_copy(id).is_some() {
-        return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
-    }
-    (sketch.is_projected(id) && !pattern.can_copy(sketch, id)).then(|| projected_refusal(pattern))
+/// Why no pattern takes curve `id` as a curve to copy, `None` when it takes it or has no reason to give.
+fn curve_refusal(sketch: &Sketch, id: Uuid) -> Option<&'static str> {
+    sketch
+        .pattern_copy(id)
+        .map(|_| "A pattern's copies can't be copied again. Pick the curves they copy.")
 }
 
 /// What a click fills `field` with: curves to copy, or a line or point outside the pattern.
@@ -1553,8 +1547,8 @@ fn taken_pick(
 ) -> Result<SketchPick, Option<String>> {
     let taken = match (field, pick) {
         (PatternField::Curves, SketchPick::Entity(target)) => {
-            if let Some(reason) = curve_refusal(sketch, pattern, target) {
-                return Err(Some(reason));
+            if let Some(reason) = curve_refusal(sketch, target) {
+                return Err(Some(reason.into()));
             }
             pattern.can_copy(sketch, target)
         }

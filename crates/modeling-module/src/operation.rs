@@ -25,6 +25,7 @@ pub mod sketch_freedom;
 mod sketch_offset;
 pub mod sketch_pattern;
 pub mod sketch_polygon;
+mod sketch_projection;
 pub mod sketch_scale;
 pub mod sketch_solve;
 pub mod sweep;

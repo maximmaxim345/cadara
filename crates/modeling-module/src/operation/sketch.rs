@@ -1012,7 +1012,7 @@ impl Sketch {
         })
     }
 
-    /// Whether `id` is a projected edge or vertex, which the walk resolves onto fixed points.
+    /// Whether `id` is a projected edge or vertex, which the walk resolves onto fixed points. The copy a pattern makes of one is not.
     #[must_use]
     pub fn is_projected(&self, id: Uuid) -> bool {
         let fixed = |p: &Uuid| {
@@ -1023,7 +1023,8 @@ impl Sketch {
             .find(|(i, _)| *i == id)
             .is_some_and(|(_, entity)| match entity {
                 SketchEntity::Projected { .. } => true,
-                drawn => drawn.points().iter().all(fixed),
+                // The offset of a projected circle shares its center.
+                drawn => drawn.points().iter().all(fixed) && self.pattern_copy(id).is_none(),
             })
     }
 
@@ -1282,9 +1283,7 @@ impl Sketch {
             );
             *entity = resolved.clone();
         }
-        out.place_polygons();
-        let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
-        out.place_copies(&patterns);
+        out.place_on_projections();
         out
     }
 
