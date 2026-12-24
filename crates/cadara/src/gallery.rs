@@ -72,7 +72,8 @@ impl App {
         };
         if page.small() {
             let sheet = icara::Dialog::new("All tools", body)
-                .full_sheet(page.window.height * SHEET_HEIGHT, Some(field));
+                .pinned(field)
+                .full_sheet(page.window.height * SHEET_HEIGHT);
             return Some(
                 stack![
                     close(icara::floating::scrim_style),

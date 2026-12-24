@@ -59,6 +59,10 @@ pub struct Dialog<'a, Message> {
     pub chip: Option<DialogChip<'a, Message>>,
     /// Floating, the hint and footer keep the lowest place they had while this stays the same.
     pub hold: Option<u64>,
+    /// Stays in view under the title, also of a collapsed sheet.
+    pinned: Option<Element<'a, Message>>,
+    /// The body is a list that scrolls where the window has no room for all of it.
+    list: bool,
 }
 
 impl<'a, Message: 'a> Dialog<'a, Message> {
@@ -70,7 +74,28 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             hint: None,
             chip: None,
             hold: None,
+            pinned: None,
+            list: false,
         }
+    }
+
+    /// Keeps `pinned` in view under the title, also of a collapsed sheet.
+    #[must_use]
+    pub fn pinned(mut self, pinned: impl Into<Element<'a, Message>>) -> Self {
+        self.pinned = Some(pinned.into());
+        self
+    }
+
+    /// The body is a list of items in place of inputs, which scrolls where the window has no room
+    /// for all of it.
+    #[must_use]
+    pub const fn list(mut self) -> Self {
+        self.list = true;
+        self
+    }
+
+    pub const fn is_list(&self) -> bool {
+        self.list
     }
 
     /// Keeps the footer where it was lowest while `key` stays the same, so a line leaving the hint moves no button.
@@ -133,6 +158,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 on_discard: f(chip.on_discard),
             }),
             hold: self.hold,
+            pinned: self.pinned.map(|pinned| pinned.map(f.clone())),
+            list: self.list,
         }
     }
 
@@ -213,12 +240,33 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let hint = self
             .hint
             .map(|hint| container(hint).padding(iced::Padding::ZERO.top(8)));
-        let column = match self.hold {
-            Some(key) => column![
-                self.body,
-                crate::held_height::held_height(column![].push(hint), key)
-            ],
-            None => column![self.body].push(hint),
+        let hint: Option<Element<'a, Message>> = match self.hold {
+            Some(key) => Some(crate::held_height::held_height(column![].push(hint), key)),
+            None => hint.map(Into::into),
+        };
+        let pinned = self.pinned.map(|pinned| {
+            container(pinned)
+                .padding(iced::Padding::ZERO.bottom(8))
+                .into()
+        });
+        let column: Element<'a, Message> = if self.list {
+            let above = usize::from(pinned.is_some());
+            let list = scrollable(self.body).width(Length::Fill).spacing(4);
+            // The list gives up height first, so what lies around it stays whole.
+            crate::share_column(
+                pinned
+                    .into_iter()
+                    .chain([list.into()])
+                    .chain(hint)
+                    .collect(),
+                above,
+                0.0,
+                f32::INFINITY,
+                0.0,
+            )
+            .into()
+        } else {
+            column![].push(pinned).push(self.body).push(hint).into()
         };
         let footer = self
             .footer
@@ -230,7 +278,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     }
 
     /// The dialog across the bottom of the window, sending `on_measure` of its inputs' whole
-    /// height and of their height down to the first number field, else the first input.
+    /// height and of their height down to the first number field, else the first input. A list
+    /// has no short height: its toggle collapses it and opens it whole.
     pub fn bottom_sheet(
         self,
         height: SheetHeight<Message>,
@@ -241,15 +290,18 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     where
         Message: Clone,
     {
-        let (label, chevron) = if height.collapsed {
-            ("Inputs", Icon::ChevronUp)
-        } else if height.full {
+        let (label, chevron) = if (height.full || self.list) && !height.collapsed {
             ("Fewer", Icon::ChevronDown)
+        } else if self.list {
+            ("All items", Icon::ChevronUp)
+        } else if height.collapsed {
+            ("Inputs", Icon::ChevronUp)
         } else {
             ("All inputs", Icon::ChevronUp)
         };
         let toggle = sheet_button(label, chevron, height.on_toggle.clone());
-        let title: Element<'a, Message> = if height.more || height.collapsed {
+        let toggles = height.more || height.collapsed || self.list;
+        let title: Element<'a, Message> = if toggles {
             mouse_area(heading(self.title))
                 .on_press(height.on_toggle)
                 .into()
@@ -257,12 +309,14 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             heading(self.title).into()
         };
         let head = row![title, space().width(Length::Fill)]
-            .push((height.more || height.collapsed).then(|| crate::hit_area(toggle)))
+            .push(toggles.then(|| crate::hit_area(toggle)))
             .align_y(iced::Alignment::Center)
             .padding([0, 12]);
+        let pinned = self.pinned.map(sheet_pinned);
         if height.collapsed && height.inputs <= 0.0 {
             return container(
                 column![crate::drag_bar::drag_bar(on_drag, on_release), head]
+                    .push(pinned)
                     .push(self.hint.map(sheet_hint))
                     .push(self.footer.map(|f| f.in_sheet(0.0)))
                     .spacing(4),
@@ -271,34 +325,28 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             .width(Length::Fill)
             .into();
         }
+        let list = self.list;
         let body = crate::first_input::measure(
             container(self.body).padding([8, 12]).width(Length::Fill),
             4.0,
-            on_measure,
+            move |full, short| on_measure(full, if list { full } else { short }),
         );
         let inputs = container(scrollable(body).width(Length::Fill)).max_height(height.inputs);
         container(
-            column![
-                crate::drag_bar::drag_bar(on_drag, on_release),
-                head,
-                hairline(OUTLINE),
-                inputs,
-            ]
-            .push(self.hint.map(sheet_hint))
-            .push(self.footer.map(|f| f.in_sheet(0.0))),
+            column![crate::drag_bar::drag_bar(on_drag, on_release), head]
+                .push(pinned.map(|pinned| container(pinned).padding(iced::Padding::ZERO.top(4))))
+                .push(hairline(OUTLINE))
+                .push(inputs)
+                .push(self.hint.map(sheet_hint))
+                .push(self.footer.map(|f| f.in_sheet(0.0))),
         )
         .style(bottom_sheet_style)
         .width(Length::Fill)
         .into()
     }
 
-    /// The dialog across the bottom of the window, `pinned` under its title, its inputs taking
-    /// `height` and scrolling past it.
-    pub fn full_sheet(
-        self,
-        height: f32,
-        pinned: Option<Element<'a, Message>>,
-    ) -> Element<'a, Message>
+    /// The dialog across the bottom of the window, its inputs taking `height` and scrolling past it.
+    pub fn full_sheet(self, height: f32) -> Element<'a, Message>
     where
         Message: Clone,
     {
@@ -308,7 +356,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 hairline(OUTLINE),
             ]
             .push(
-                pinned.map(|pinned| {
+                self.pinned.map(|pinned| {
                     container(pinned).padding(iced::Padding::from([8, 12]).bottom(0))
                 }),
             )
@@ -334,7 +382,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         Message: Clone,
     {
         let (label, chevron) = if collapsed {
-            ("Inputs", Icon::ChevronDown)
+            let label = if self.list { "All items" } else { "Inputs" };
+            (label, Icon::ChevronDown)
         } else {
             ("Hide", Icon::ChevronUp)
         };
@@ -345,9 +394,11 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         ]
         .align_y(iced::Alignment::Center)
         .padding([8, 12]);
+        let pinned = self.pinned.map(sheet_pinned);
         if collapsed {
             return container(
                 column![head]
+                    .push(pinned)
                     .push(self.hint.map(sheet_hint))
                     .push(self.footer.map(|f| f.in_sheet(FOOTER_CORNER))),
             )
@@ -356,14 +407,15 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             .into();
         }
         container(
-            column![
-                head,
-                hairline(OUTLINE),
-                scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
-                    .height(Length::Fill),
-            ]
-            .push(self.hint.map(sheet_hint))
-            .push(self.footer.map(|f| f.in_sheet(FOOTER_CORNER))),
+            column![head]
+                .push(pinned)
+                .push(hairline(OUTLINE))
+                .push(
+                    scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
+                        .height(Length::Fill),
+                )
+                .push(self.hint.map(sheet_hint))
+                .push(self.footer.map(|f| f.in_sheet(FOOTER_CORNER))),
         )
         .style(drawer_style)
         .width(width)
@@ -421,6 +473,13 @@ const POPOVER_INSET: f32 = 4.0 - PANEL_OUTLINE;
 /// Height of a chip's discard button and the hairline over it.
 fn discard_height() -> f32 {
     crate::density::height(crate::density::line(TEXT_BODY) + 16.0) + 1.0
+}
+
+/// `pinned` under a sheet's title row, inset like its inputs.
+fn sheet_pinned<'a, Message: 'a>(pinned: Element<'a, Message>) -> Element<'a, Message> {
+    container(pinned)
+        .padding(iced::Padding::from([0, 12]).bottom(8))
+        .into()
 }
 
 /// `hint` inset like a sheet's inputs.
