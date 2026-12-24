@@ -76,13 +76,15 @@ impl Place {
     }
 }
 
-/// The text of a step for the part's `facts`, and the lines above it.
+/// The text of a step for the part's `facts`, and the lines above it. The page shows a control
+/// it names while `named`.
 fn words<'a>(
     guide: Guide,
     step: &'a StepText,
     facts: &Facts,
     again: bool,
     page: Page,
+    named: bool,
 ) -> (Vec<&'a Words>, &'a Words) {
     let solid = guide == Guide::Hole && facts.solids > 0;
     let finished = guide == Guide::Extrude && facts.sketches > 0 && !facts.sketching;
@@ -94,16 +96,27 @@ fn words<'a>(
         "dialog"
     } else if finished {
         "finished"
-    } else if guide == Guide::Resize && facts.size_number.is_none() {
-        "free"
+    } else if guide == Guide::Resize {
+        match (facts.sketching, facts.size_number.is_some()) {
+            (false, true) => "",
+            (false, false) => "free",
+            (true, true) => "open",
+            (true, false) => "open-free",
+        }
     } else {
         ""
     };
     let drawn = matches!(guide, Guide::Outline | Guide::Hole) && !solid;
     let sketched = guide == Guide::Solid || solid;
     let reopens = drawn && facts.sketches > 0 && !facts.sketching;
+    let text = step.when.get(case).unwrap_or(&step.words);
+    let controls = controls(text.now());
+    let hidden = controls
+        .iter()
+        .any(|label| facts.deselected.contains(label));
     let hints = [
         (again, "again"),
+        (hidden && !named, "deselect"),
         (reopens, "reopen-sketch"),
         (guide == Guide::Outline && facts.loose_curves, "gap"),
         (sketched && facts.sketching, "leave-sketch"),
@@ -121,7 +134,18 @@ fn words<'a>(
         .filter(|(shows, _)| *shows)
         .filter_map(|(_, hint)| texts().hints.get(hint))
         .collect();
-    (hints, step.when.get(case).unwrap_or(&step.words))
+    (hints, text)
+}
+
+/// The controls `text` names.
+fn controls(text: &str) -> Vec<String> {
+    let pieces = icara::guide_pieces(text).into_iter();
+    pieces
+        .filter_map(|piece| match piece {
+            icara::GuidePiece::Control(label) => Some(label.to_owned()),
+            icara::GuidePiece::Words(_) => None,
+        })
+        .collect()
 }
 
 /// `words` with the names and numbers of the part in place of `{sketch}`, `{size}` and the
@@ -158,7 +182,7 @@ struct Said<'a> {
 
 impl Said<'_> {
     /// What the running lesson `shown` says, `None` for the offer.
-    fn of(shown: &Shown, page: Page) -> Option<Self> {
+    fn of(shown: &Shown, page: Page, named: bool) -> Option<Self> {
         let written = |id: &str| -> Option<&'static LessonText> { texts().lessons.get(id) };
         match shown {
             Shown::Offer => None,
@@ -172,7 +196,7 @@ impl Said<'_> {
                 let step = lesson(id)?.steps.get(*at)?;
                 let lesson = written(id)?;
                 let said = lesson.steps.get(step.id)?;
-                let (hints, text) = words(step.guide, said, facts, *again, page);
+                let (hints, text) = words(step.guide, said, facts, *again, page, named);
                 let count = format!("{}/{}", at + 1, done.len());
                 Some(Said {
                     lesson: &lesson.title,
@@ -258,6 +282,13 @@ fn body<'a>(said: &Said<'_>) -> iced::widget::Column<'a, Message> {
         .spacing(6)
 }
 
+/// The link that draws a ring around the control the text names, while it is on the page.
+fn show_me<'a>(named: bool) -> Option<Element<'a, Message>> {
+    let label = texts().show_me.as_str();
+    let ring = Some(Message::Lesson(LessonMessage::ShowMe));
+    named.then(|| icara::link_button(label, ring).into())
+}
+
 fn end_button<'a>(said: &Said<'a>) -> Element<'a, Message> {
     let (label, message) = &said.end;
     let message = Some(Message::Lesson(message.clone()));
@@ -269,7 +300,7 @@ fn end_button<'a>(said: &Said<'a>) -> Element<'a, Message> {
 }
 
 /// The whole card of a running or finished lesson.
-fn full<'a>(said: &Said<'a>) -> Element<'a, Message> {
+fn full<'a>(said: &Said<'a>, named: bool) -> Element<'a, Message> {
     let head = row![
         container(icara::heading(said.lesson)).padding([2, 8]),
         space().width(Length::Fill),
@@ -280,7 +311,10 @@ fn full<'a>(said: &Said<'a>) -> Element<'a, Message> {
         icara::guide_marks(said.marks.iter().copied(), said.count.clone()),
         step_title(said.title.clone()),
         body(said),
-        container(end_button(said)).align_right(Length::Fill),
+        row![]
+            .push(show_me(named))
+            .push(space().width(Length::Fill))
+            .push(end_button(said)),
     ]
     .spacing(6);
     framed(
@@ -293,9 +327,12 @@ fn full<'a>(said: &Said<'a>) -> Element<'a, Message> {
     )
 }
 
-/// The card without the lesson's name and marks, whose title folds it on a phone.
-fn short<'a>(said: &Said<'a>, folds: bool) -> Element<'a, Message> {
-    let title = if matches!(said.end.1, LessonMessage::Done) {
+/// The card without the lesson's name and marks, whose title folds it on a phone. The number
+/// alone leaves room for `Show me`.
+fn short<'a>(said: &Said<'a>, folds: bool, named: bool) -> Element<'a, Message> {
+    let title = if named {
+        said.count.clone()
+    } else if matches!(said.end.1, LessonMessage::Done) {
         said.title.clone()
     } else {
         format!("{} {}", said.count, said.title)
@@ -308,7 +345,10 @@ fn short<'a>(said: &Said<'a>, folds: bool) -> Element<'a, Message> {
     } else {
         title.into()
     };
-    let head = row![title, end_button(said), close()]
+    let head = row![title]
+        .push(show_me(named))
+        .push(end_button(said))
+        .push(close())
         .spacing(2)
         .align_y(iced::Alignment::Center);
     framed(column![
@@ -367,14 +407,29 @@ fn framed<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
 }
 
 /// The lines and the text the card shows for `shown`.
-#[cfg(debug_driver)]
-pub(super) fn shown_text(shown: &Shown, page: Page) -> Option<String> {
-    let said = Said::of(shown, page)?;
+pub(super) fn shown_text(shown: &Shown, page: Page, named: bool) -> Option<String> {
+    let said = Said::of(shown, page, named)?;
     let lines = said.hints.into_iter().chain([said.text]);
     Some(lines.collect::<Vec<_>>().join("\n"))
 }
 
 impl App {
+    /// The document `page` with a ring around the control the lesson names, once asked for.
+    pub(crate) fn with_ring<'a>(&'a self, page: Element<'a, Message>) -> Element<'a, Message> {
+        let shown = self.lessons.shown.as_ref();
+        let named = self.lessons.control.is_some();
+        let text = shown.and_then(|shown| shown_text(shown, self.page(), named));
+        let labels = text.map_or_else(Vec::new, |text| controls(&text));
+        let wanted = icara::PointOut {
+            labels,
+            turn: self.lessons.asked.saturating_sub(1),
+            ring: self.lessons.ringed,
+        };
+        icara::point_out(page, wanted, |pointed| {
+            Message::Lesson(LessonMessage::Pointed(pointed))
+        })
+    }
+
     /// The card in its corner of the document page, under every dialog and menu. It ends above
     /// the open `dialog` and `above_bar`, the room of the suggestion bar at the window's bottom.
     pub(crate) fn lesson_layer(
@@ -398,9 +453,10 @@ impl App {
             Shown::End { .. } if dialog.is_some() => Form::Short,
             _ => Form::Full,
         };
-        let card = Said::of(shown, page).map_or_else(offer, |said| match form {
-            Form::Full => full(&said),
-            Form::Short => short(&said, phone),
+        let named = self.lessons.control.is_some();
+        let card = Said::of(shown, page, named).map_or_else(offer, |said| match form {
+            Form::Full => full(&said, named),
+            Form::Short => short(&said, phone, named),
             Form::Line => line(&said, place.width),
         });
         let card = container(card).id(CARD_ID);

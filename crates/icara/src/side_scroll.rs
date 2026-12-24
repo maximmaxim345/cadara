@@ -77,9 +77,10 @@ impl State {
     }
 }
 
-/// The offset and content width a side scroll reports to operations on its content.
-struct Scrolled {
-    offset: f32,
+/// The offset and content width a side scroll reports to operations on its content, which may
+/// change the offset.
+pub struct Scrolled {
+    pub offset: f32,
     width: f32,
 }
 
@@ -315,17 +316,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SideScroll<'_, Me
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        let state = tree.state.downcast_mut::<State>();
         let mut scrolled = Scrolled {
-            offset: tree.state.downcast_ref::<State>().offset,
+            offset: state.offset,
             width: content(layout).bounds().width,
         };
         operation.custom(None, layout.bounds(), &mut scrolled);
-        self.content.as_widget_mut().operate(
-            &mut tree.children[0],
-            content(layout),
-            renderer,
-            operation,
-        );
+        state.offset = scrolled.offset.clamp(0.0, hidden(layout).max(0.0));
+        operation.traverse(&mut |operation| {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                content(layout),
+                renderer,
+                operation,
+            );
+        });
     }
 
     fn update(

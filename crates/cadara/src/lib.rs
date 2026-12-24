@@ -596,7 +596,7 @@ impl App {
         let _builds = model_cache::NoBuildsHere::enter();
         let content = icara::focus::root(icara::touch_hover(match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
-            home::ActiveTab::Document => self.document_page(),
+            home::ActiveTab::Document => self.with_ring(self.document_page()),
         }));
         #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {

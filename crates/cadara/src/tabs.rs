@@ -804,13 +804,14 @@ impl App {
         } else {
             150.0
         };
+        let button = icara::floating_menu_button(
+            glyph,
+            name,
+            max_label,
+            Message::Tab(TabMessage::ToggleSwitcher),
+        );
         icara::swipe(
-            icara::floating_menu_button(
-                glyph,
-                name,
-                max_label,
-                Message::Tab(TabMessage::ToggleSwitcher),
-            ),
+            iced::widget::container(button).id(icara::NO_CONTROL),
             |later| Message::Tab(TabMessage::Swipe(later)),
         )
     }
