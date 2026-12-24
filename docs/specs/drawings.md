@@ -123,6 +123,9 @@ the rest.
 - Undo and Redo without a choice to step to say to press Accept or Cancel first
   while the drawing has a step for them, else "Nothing to undo" and "Nothing to
   redo".
+- On a phone and an upright tablet its short sheet shows the inputs down to
+  `Direction`, or to `Seen from` for a side view, so the view is chosen
+  without `All inputs`.
 - The dialog says when the view passes the border of the sheet, and names its
   first side view that does.
 - `Accept` is greyed with its reason while nothing is picked, when what the
