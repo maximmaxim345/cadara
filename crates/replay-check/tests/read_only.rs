@@ -7,6 +7,7 @@ use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
 use module::Module;
 use project::{BranchId, Project, ProjectView, UserId, UserStateAt};
+use render_setup::RenderSetupModule;
 use std::collections::BTreeMap;
 use std::io::Read;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -32,17 +33,19 @@ fn same(a: &ProjectView, b: &ProjectView) -> bool {
             d.data().iter().all(|id| {
                 view.open_data_by_id::<ModelingModule>(*id).is_some()
                     || view.open_data_by_id::<AssemblyModule>(*id).is_some()
+                    || view.open_data_by_id::<RenderSetupModule>(*id).is_some()
             })
         })
     };
     assert!(
         only_known_modules(a) && only_known_modules(b),
-        "every data is a part or an assembly"
+        "every data is a part, an assembly or a render setup"
     );
     a.folders() == b.folders()
         && documents(a) == documents(b)
         && data_of::<ModelingModule>(a) == data_of::<ModelingModule>(b)
         && data_of::<AssemblyModule>(a) == data_of::<AssemblyModule>(b)
+        && data_of::<RenderSetupModule>(a) == data_of::<RenderSetupModule>(b)
 }
 
 fn check(name: &str, archive: &[u8]) {
@@ -153,20 +156,37 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
+    body_materials: "body-materials",
     coil: "coil",
+    datum_axes: "datum-axes",
+    draft: "draft",
+    taper: "taper",
+    datum_planes: "datum-planes",
+    delete_face: "delete-face",
+    copies_of_copies: "copies-of-copies",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    exploded_views: "exploded-views",
     four_bar: "four-bar",
     gears: "gears",
+    four_bar_together: "four-bar-together",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    materials: "materials",
+    named_views: "named-views",
+    offset_face: "offset-face",
+    thicken: "thicken",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
+    settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
+    shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
@@ -174,4 +194,5 @@ baselines! {
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+    rib: "rib",
 }

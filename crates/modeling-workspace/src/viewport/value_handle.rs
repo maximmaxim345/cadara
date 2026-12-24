@@ -93,6 +93,9 @@ pub enum HandleTarget {
     SketchOffset(Uuid),
     /// A value of the open sketch pattern dialog.
     Pattern(PatternValue),
+    /// How far a step of an exploded view moves its parts along a line: X, Y and Z of the
+    /// assembly for 0 to 2, else a line of the parts.
+    Explode(u8),
 }
 
 /// The tool a selection handle opens.
@@ -152,6 +155,8 @@ pub struct ValueDragged {
 }
 
 /// The handle of the drafted `step` on `wanted` where the walk placed one, else on its [`Number::main_handle`].
+///
+/// The radii of a fillet and the sizes of a chamfer beyond the first have no other to stand in for them.
 #[must_use]
 pub fn value_handle(
     step: Uuid,
@@ -160,14 +165,18 @@ pub fn value_handle(
     wanted: Option<Number>,
 ) -> Option<ValueHandle> {
     let preview = mesh.preview.as_ref()?;
-    let placed = wanted
-        .filter(|number| Number::of(operation).contains(number))
-        .and_then(|number| {
-            let (_, anchor) = preview.number_handles.iter().find(|(n, _)| *n == number)?;
-            Some((number, *anchor))
-        });
+    let wanted = wanted.filter(|number| Number::of(operation).contains(number));
+    let placed = wanted.and_then(|number| {
+        let (_, anchor) = preview.number_handles.iter().find(|(n, _)| *n == number)?;
+        Some((number, *anchor))
+    });
     let (number, anchor) = match placed {
         Some(placed) => placed,
+        None if wanted
+            .is_some_and(|n| n.has_own_handle() && Number::main_handle(operation) != Some(n)) =>
+        {
+            return None;
+        }
         None => (Number::main_handle(operation)?, preview.handle?),
     };
     let value = number.get(operation)?;
@@ -297,6 +306,7 @@ impl ValueHandle {
     }
 
     /// The finest step the zoom allows along an arrow, or the angle step of an arc's size on screen.
+    /// The angle of a Draft is a few degrees, so its knob always steps by one.
     #[must_use]
     pub fn floor(&self, camera: &Camera, bounds: iced::Rectangle, touch: bool) -> f64 {
         let at = self.at(self.value);
@@ -311,7 +321,7 @@ impl ValueHandle {
                     }
                 })
             }
-            (HandleShape::Arc { center, axis, .. }, _) => {
+            (HandleShape::Arc { center, axis, .. }, _) if self.number != Number::DraftAngle => {
                 let axis = axis.normalize_or_zero();
                 let hub = center + axis * axis.dot(at - center);
                 angle_step(at.distance(hub) / px)
@@ -351,11 +361,13 @@ impl ValueHandle {
     /// Whether the drag runs through zero to either sign, choosing the step's kind or mode.
     #[must_use]
     pub const fn signed(&self) -> bool {
-        matches!(self.target, HandleTarget::Selection(_))
-            || matches!(
-                (self.target, self.shape),
-                (HandleTarget::Step(_), HandleShape::Knob { .. })
-            )
+        matches!(
+            self.target,
+            HandleTarget::Selection(_) | HandleTarget::Explode(_)
+        ) || matches!(
+            (self.target, self.shape),
+            (HandleTarget::Step(_), HandleShape::Knob { .. })
+        )
     }
 
     /// The number and its value the handle shows at `value`: a knob dragged against its arrow sizes a chamfer.
@@ -387,6 +399,22 @@ impl ValueHandle {
         Some((tip, direction))
     }
 
+    /// How far `cursor` lies from the handle's line on screen, infinite where it has none.
+    fn line_distance(&self, camera: &Camera, bounds: iced::Rectangle, cursor: glam::Vec2) -> f32 {
+        self.outline(self.value, camera, bounds)
+            .and_then(|line| {
+                line.iter()
+                    .map(|p| to_screen(camera, bounds, *p))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .map_or(f32::INFINITY, |points| {
+                points
+                    .windows(2)
+                    .map(|pair| segment_distance(cursor, pair[0], pair[1]))
+                    .fold(f32::INFINITY, f32::min)
+            })
+    }
+
     /// Whether `cursor` lies within `grab_px` of the arrow or the knob.
     #[must_use]
     pub fn grabs(
@@ -397,23 +425,14 @@ impl ValueHandle {
         grab_px: f32,
     ) -> bool {
         let cursor = glam::Vec2::new(cursor.x, cursor.y);
-        let Some(line) = self.outline(self.value, camera, bounds) else {
+        if self.outline(self.value, camera, bounds).is_none() {
             return false;
-        };
+        }
         let on_knob = || {
             to_screen(camera, bounds, self.at(self.value))
                 .is_some_and(|knob| knob.distance(cursor) <= KNOB_PX + grab_px)
         };
-        let on_arrow = || {
-            line.iter()
-                .map(|p| to_screen(camera, bounds, *p))
-                .collect::<Option<Vec<_>>>()
-                .is_some_and(|points| {
-                    points
-                        .windows(2)
-                        .any(|pair| segment_distance(cursor, pair[0], pair[1]) <= grab_px)
-                })
-        };
+        let on_arrow = || self.line_distance(camera, bounds, cursor) <= grab_px;
         match self.shape {
             HandleShape::Arrow { .. } => on_arrow(),
             HandleShape::Arc { .. } => on_knob(),
@@ -674,8 +693,9 @@ pub(super) fn grab_pattern_handle(
     true
 }
 
-/// The pattern handle within `grab_px` of `cursor` whose knob or tip lies nearest it.
-fn pattern_handle_at(
+/// The pattern handle within `grab_px` of `cursor` whose knob or tip lies nearest it. The arrows
+/// of an exploded view start at one point, so the line nearest it counts for them.
+pub(super) fn pattern_handle_at(
     state: &ModelingViewportState,
     bounds: iced::Rectangle,
     cursor: iced::Point,
@@ -689,6 +709,9 @@ fn pattern_handle_at(
         .filter(|h| h.grabs(&state.view.camera, bounds, cursor, grab_px))
         .min_by(|a, b| {
             let distance = |h: &ValueHandle| {
+                if matches!(h.target, HandleTarget::Explode(_)) {
+                    return h.line_distance(&state.view.camera, bounds, at);
+                }
                 to_screen(&state.view.camera, bounds, h.at(h.value))
                     .map_or(f32::MAX, |p| p.distance(at))
             };

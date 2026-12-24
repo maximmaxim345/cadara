@@ -36,6 +36,15 @@ pub(super) fn sketch_buffers(
     camera.set_aspect(bounds.width, bounds.height);
     let overlay = sketch.sketch.as_ref().map(|active| {
         let active = active.with_model(&state.model_refs());
+        let pulled = state
+            .tools
+            .point_drag
+            .as_ref()
+            .filter(|d| d.arm().is_some());
+        let active = pulled.map_or_else(
+            || active.clone(),
+            |drag| std::borrow::Cow::Owned(active.with_arm(drag)),
+        );
         build_overlay_buffers(device, &active, state, &camera, bounds)
     });
     let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
