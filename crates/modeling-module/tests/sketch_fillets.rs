@@ -986,3 +986,104 @@ fn a_patterned_corner_leaves_nothing_behind_in_the_pattern() {
         }
     }
 }
+
+/// The arc centers of the fillet, `None` for a center the sketch does not hold.
+fn centers(sketch: &Sketch) -> Vec<Option<Point2D>> {
+    let fillet = sketch.fillet(FILLET).expect("recorded");
+    fillet
+        .corners
+        .iter()
+        .filter_map(|c| match sketch.entity(c.curve) {
+            Some(SketchEntity::Arc { center, .. }) => Some(sketch.point_position(center)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The positions of the points of `sketch`, sorted.
+fn positions(sketch: &Sketch) -> Vec<(i64, i64)> {
+    let rounded = |v: f64| (v * 1e6).round() as i64;
+    let mut points: Vec<(i64, i64)> = sketch
+        .points
+        .iter()
+        .map(|(_, p)| (rounded(p.pos.x), rounded(p.pos.y)))
+        .collect();
+    points.sort_unstable();
+    points
+}
+
+const CHAMFERS: [CornerSize; 3] = [
+    CornerSize::Equal(3.0),
+    CornerSize::TwoDistances(3.0, 4.0),
+    CornerSize::DistanceAngle(3.0, 0.5),
+];
+
+#[test]
+fn a_chamfer_turned_into_a_fillet_is_the_fillet_made_at_once() {
+    for corners in [&[1][..], &[1, 2, 3, 4]] {
+        let fillet = filleted(CornerSize::Radius(3.0), corners);
+        for chamfer in CHAMFERS {
+            let mut sketch = filleted(chamfer, corners);
+            edited(&mut sketch, corners, CornerSize::Radius(3.0));
+            assert_eq!(centers(&sketch), centers(&fillet), "{chamfer:?}");
+            assert_eq!(positions(&sketch), positions(&fillet), "{chamfer:?}");
+            assert_eq!(sketch.constraints.len(), fillet.constraints.len());
+            assert_eq!(
+                solve_sketch(&sketch, None).state,
+                Some(ConstraintState::FullyConstrained)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_fillet_turned_into_a_chamfer_leaves_no_center() {
+    for corners in [&[1][..], &[1, 2, 3, 4]] {
+        for size in CHAMFERS {
+            let chamfer = filleted(size, corners);
+            let mut sketch = filleted(CornerSize::Radius(3.0), corners);
+            edited(&mut sketch, corners, size);
+            assert_eq!(positions(&sketch), positions(&chamfer), "{size:?}");
+            assert_eq!(sketch.constraints.len(), chamfer.constraints.len());
+        }
+    }
+}
+
+#[test]
+fn a_fillet_turned_into_a_chamfer_and_back_leaves_a_circle_on_its_old_center_alone() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2]);
+    let circle = circle_on_first_center(&mut sketch);
+    let Some(SketchEntity::Circle { center: old, .. }) = sketch.entity(circle) else {
+        panic!("the circle was added");
+    };
+    let at = sketch.point_position(old);
+    edited(&mut sketch, &[1, 2], CornerSize::Equal(5.0));
+    assert_eq!(sketch.point_position(old), at);
+    edited(&mut sketch, &[1, 2], CornerSize::Radius(5.0));
+    assert_eq!(sketch.point_position(old), at);
+    assert_eq!(centers(&sketch).len(), 2);
+    assert!(centers(&sketch).iter().all(|c| c.is_some() && *c != at));
+}
+
+#[test]
+fn a_new_radius_gives_a_saved_arc_without_a_center_its_center() {
+    let fillet = filleted(CornerSize::Radius(4.0), &[1, 2]);
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2]);
+    let curves: Vec<Uuid> = sketch
+        .fillet(FILLET)
+        .expect("recorded")
+        .corners
+        .iter()
+        .map(|c| c.curve)
+        .collect();
+    for curve in curves {
+        let Some(SketchEntity::Arc { center, .. }) = sketch.entity(curve) else {
+            panic!("a fillet corner is an arc");
+        };
+        sketch.points.retain(|(id, _)| *id != center);
+    }
+    assert_eq!(centers(&sketch), [None, None]);
+    edited(&mut sketch, &[1, 2], CornerSize::Radius(4.0));
+    assert_eq!(centers(&sketch), centers(&fillet));
+    assert_eq!(positions(&sketch), positions(&fillet));
+}

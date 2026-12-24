@@ -60,6 +60,26 @@ pub enum RowLead<'a, Message> {
 
 /// The disclosure chevron of a row whose children show while `expanded`.
 fn chevron<'a, Message: Clone + 'a>(expanded: bool, on_toggle: Message) -> Element<'a, Message> {
+    disclosure(expanded, CHEVRON_WIDTH, on_toggle).into()
+}
+
+/// The disclosure chevron of a list row in the gutter beside it, under touch density with the
+/// target a finger needs.
+pub fn gutter_chevron<'a, Message: Clone + 'a>(
+    expanded: bool,
+    on_toggle: Message,
+) -> Element<'a, Message> {
+    crate::hit_area(
+        disclosure(expanded, crate::timeline::GUTTER, on_toggle)
+            .height(crate::tree_row::ROW_HEIGHT),
+    )
+}
+
+fn disclosure<'a, Message: Clone + 'a>(
+    expanded: bool,
+    width: f32,
+    on_toggle: Message,
+) -> button::Button<'a, Message> {
     let glyph = if expanded {
         Icon::ChevronDown
     } else {
@@ -68,9 +88,8 @@ fn chevron<'a, Message: Clone + 'a>(expanded: bool, on_toggle: Message) -> Eleme
     button(container(icon(glyph, 14.0, INK)).center(Length::Fill))
         .style(|_theme, _status| button::Style::default())
         .padding(0)
-        .width(CHEVRON_WIDTH)
+        .width(width)
         .on_press(on_toggle)
-        .into()
 }
 
 /// Side of a [`file_row`] a dragged item would land on, marked by a thin line indented to the tree depth it lands at.

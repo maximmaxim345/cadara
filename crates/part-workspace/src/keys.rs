@@ -60,6 +60,11 @@ impl PartWorkspace {
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
         match message {
+            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
+            Message::Confirm if confirming_delete => {
+                Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
+            }
+            Message::Confirm if self.params.confirm_delete.is_some() => Some(iced::Task::none()),
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
                 Some(iced::Task::none())
@@ -89,17 +94,7 @@ impl PartWorkspace {
                 Some(iced::Task::none())
             }
             Message::Draft(DraftMessage::AddStep(_)) if pattern_open => Some(iced::Task::none()),
-            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
-            Message::Confirm if confirming_delete => {
-                Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
-            }
-            Message::Confirm | Message::Number(NumberMessage::TypeKey(_))
-                if self.params.confirm_delete.is_some() =>
-            {
-                Some(iced::Task::none())
-            }
             Message::Draft(DraftMessage::AddStep(_))
-            | Message::Number(NumberMessage::TypeKey(_))
             | Message::Sketch(
                 SketchMessage::ToolKey(_)
                 | SketchMessage::DeleteSelection
@@ -125,6 +120,8 @@ impl PartWorkspace {
             }
             Message::Confirm | Message::Sketch(SketchMessage::DeleteSelection)
                 if self.tree_focused
+                    && (!matches!(message, Message::Confirm)
+                        || icara::focus::shown().is_none())
                     && self.tree_selected.is_some()
                     && Self::session(&cx.read()).active_sketch.is_none()
                     && Self::draft(&cx.read()).is_none() =>
@@ -265,7 +262,6 @@ impl PartWorkspace {
         } else if self.calibration.is_none()
             && Self::draft(&cx.read())
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
-            && !self.overlay_open(&cx.read())
         {
             self.accept_draft(cx);
         }
@@ -318,12 +314,15 @@ impl PartWorkspace {
         self.handle(cx, Message::Draft(DraftMessage::AddStep(kind)))
     }
 
-    /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
+    /// Esc: the pick list, a box selection and the Export dialog take it, then the Delete parameter question, typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if Self::close_pick_list(cx.viewport) || self.size_list.take().is_some() {
             return true;
         }
-        if workspace_kit::box_select::cancel_box(cx.viewport) || self.export.take().is_some() {
+        if workspace_kit::box_select::cancel_box(cx.viewport)
+            || self.export.take().is_some()
+            || self.params.confirm_delete.take().is_some()
+        {
             return true;
         }
         if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()
@@ -523,9 +522,8 @@ pub fn shortcut(
     }
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),
-        Key::Named(Named::Tab) if !modifiers.shift() && !modifiers.control() => {
-            Some(Message::Number(NumberMessage::TabKey))
-        }
+        Key::Named(Named::Tab) => workspace_kit::modifiers::tab_direction(modifiers)
+            .map(|direction| Message::Number(NumberMessage::TabKey(direction))),
         Key::Character(c) if !primary && !modifiers.alt() && starts_number(c) => {
             Some(Message::Number(NumberMessage::TypeKey(c.to_string())))
         }

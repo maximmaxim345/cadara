@@ -76,3 +76,11 @@ pub fn starts_number(text: &str) -> bool {
     let mut chars = text.chars();
     matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_digit() || c == '.' || c == '-')
 }
+
+/// Whether Tab leaves a number, the one with the ring or the one typing goes to without a ring.
+///
+/// With the ring on another control digits already go to the next number.
+#[must_use]
+pub fn tab_leaves_number() -> bool {
+    icara::focus::shown().is_none_or(|ring| ring.role == icara::focus::Role::Number)
+}

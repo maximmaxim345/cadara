@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use uuid::Uuid;
 
 /// Result of replaying all steps.
@@ -457,6 +457,23 @@ impl BuiltModel {
     /// A point on `axis` in this model and the direction it runs, `None` when it doesn't resolve.
     #[must_use]
     pub fn axis_line(&self, axis: &Axis) -> Option<([f64; 3], [f64; 3])> {
+        let (origin, direction) = self.axis_run(axis).ok()?;
+        Some((origin.into(), direction.normalize().into()))
+    }
+
+    /// A point on the line `reference` names in this model and the line's direction.
+    ///
+    /// # Errors
+    /// Returns [`AxisError`] when the referenced geometry is gone or gives no line.
+    pub fn resolve_axis(
+        &self,
+        reference: &AxisRef,
+    ) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
+        self.axis_run(&Axis::picked(reference.clone()))
+    }
+
+    /// A point on `axis` in this model and the direction it runs.
+    fn axis_run(&self, axis: &Axis) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
         let frame = |frames: &[(Uuid, ResolvedFrame)], id: &Uuid| {
             frames
                 .iter()
@@ -492,15 +509,13 @@ impl BuiltModel {
             };
             Ok((lift(at(start)?), lift(at(end)?)))
         };
-        let (origin, direction) = axis_line(
+        axis_line(
             axis,
             &self.names,
             |id| frame(&self.datum_frames, id),
             |id| of_step(&self.datum_axes, id),
             sketch_line,
         )
-        .ok()?;
-        Some((origin.into(), direction.normalize().into()))
     }
 
     /// `held` once `reference` is picked into its field. Another axis drops the flip, and the
@@ -696,7 +711,7 @@ impl BuiltModel {
     #[must_use]
     pub fn holds_edge(&self, edge: &TopoRef) -> bool {
         self.names
-            .pieces(edge, |sub| self.neighbors().of(sub))
+            .edge_pieces(edge, |sub| self.neighbors().of(sub))
             .len()
             == 1
     }
@@ -901,25 +916,6 @@ impl BuiltModel {
             frame.normal
         };
         Some((frame.origin.into(), pull.into()))
-    }
-
-    /// The frame of `plane` in this model.
-    fn plane_frame(&self, plane: &SketchPlane) -> Option<ResolvedFrame> {
-        match plane {
-            SketchPlane::World(plane) => Some(ResolvedFrame::world(*plane)),
-            SketchPlane::Offset { base, distance } => {
-                Some(self.plane_frame(base)?.offset(*distance))
-            }
-            SketchPlane::Datum(id) => self
-                .datum_frames
-                .iter()
-                .find(|(datum, _)| datum == id)
-                .map(|(_, frame)| frame.clone()),
-            SketchPlane::Face {
-                reference,
-                frame_hint,
-            } => self.face_frame(reference, frame_hint),
-        }
     }
 
     /// What a hole on the flat `face` placed at the center of the round `edge` takes that center

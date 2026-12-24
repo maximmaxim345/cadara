@@ -1,5 +1,5 @@
 //! The dialogs of an open draft: Insert and Move with the placement fields,
-//! and Joint with its snaps, motion and axis.
+//! Joint with its snaps, motion and axis, and the frame and numbers of Pattern.
 
 use crate::boundary::{turned_about, DraftMessage, Message};
 use crate::joints::SnapField;
@@ -9,8 +9,11 @@ use workspace::Read;
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::SourceError;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits};
+use assembly_module::number::Numbered;
 use assembly_module::session::{DraftItem, DraftOrigin};
 use assembly_module::swing::{Swing, MOST_TILT};
+use assembly_module::tool::pattern::{PatternField, PatternType};
+use icara::focus::Direction;
 use modeling_module::expression::{Expression, ExpressionError, Parameter, Units};
 use modeling_module::number::Unit;
 use modeling_module::placement::Placement;
@@ -26,8 +29,12 @@ pub enum Number {
     Rotation(usize),
     /// Shift along the joint axis.
     Offset,
-    /// Turn about the joint axis.
+    /// Turn about the joint axis, or the whole sweep of a circular pattern.
     Angle,
+    /// Places of a pattern, with the one its parts lie at.
+    Count,
+    /// Distance from one place of a linear pattern to the next.
+    Spacing,
     MinAngle,
     MaxAngle,
     MinOffset,
@@ -81,6 +88,20 @@ pub const UNITS: Units = Units {
     angle: modeling_module::expression::AngleUnit::Degree,
 };
 
+impl From<assembly_module::number::Number> for Number {
+    fn from(number: assembly_module::number::Number) -> Self {
+        use assembly_module::number::Number as Bound;
+        match number {
+            Bound::Position(i) => Self::Position(i),
+            Bound::Rotation(i) => Self::Rotation(i),
+            Bound::Offset => Self::Offset,
+            Bound::Angle => Self::Angle,
+            Bound::Count => Self::Count,
+            Bound::Spacing => Self::Spacing,
+        }
+    }
+}
+
 impl Number {
     /// What the number is called in the dialog of a joint about `axis`, which names the shifts across it.
     pub const fn label(self, axis: JointAxis) -> &'static str {
@@ -96,6 +117,8 @@ impl Number {
             Self::Tilt => "Tilt",
             Self::Direction => "Direction",
             Self::MaxTilt => "Maximum tilt",
+            Self::Count => "Count",
+            Self::Spacing => "Spacing",
             Self::MinAngle => "Minimum angle",
             Self::MaxAngle => "Maximum angle",
             Self::MinOffset => "Minimum offset",
@@ -118,11 +141,13 @@ impl Number {
         match self {
             Self::Position(_)
             | Self::Offset
+            | Self::Spacing
             | Self::MinOffset
             | Self::MaxOffset
             | Self::Across(_)
             | Self::MinAcross(_)
             | Self::MaxAcross(_) => Unit::Millimeter,
+            Self::Count => Unit::Count,
             Self::Rotation(_)
             | Self::Angle
             | Self::MinAngle
@@ -137,6 +162,7 @@ impl Number {
     pub fn of(item: &DraftItem) -> Vec<Self> {
         match item {
             DraftItem::Instance(_) => PLACEMENT.to_vec(),
+            DraftItem::Pattern(pattern) => pattern.kind.numbers().map(Self::from).to_vec(),
             DraftItem::Joint(joint) => Self::of_motion(joint.kind)
                 .iter()
                 .copied()
@@ -193,6 +219,8 @@ impl Number {
             Self::Rotation(i) => Bound::Rotation(i),
             Self::Offset => Bound::Offset,
             Self::Angle => Bound::Angle,
+            Self::Count => Bound::Count,
+            Self::Spacing => Bound::Spacing,
             Self::Across(i) => Bound::Across(i),
             Self::Tilt => Bound::Tilt,
             Self::Direction => Bound::Direction,
@@ -212,6 +240,7 @@ impl Number {
         match item {
             DraftItem::Instance(instance) => instance.expressions.get(bound),
             DraftItem::Joint(joint) => joint.expressions.get(bound),
+            DraftItem::Pattern(pattern) => pattern.expressions.get(bound),
         }
     }
 
@@ -252,8 +281,9 @@ impl Number {
         }
     }
 
-    pub const fn get(self, item: &DraftItem) -> Option<f64> {
+    pub fn get(self, item: &DraftItem) -> Option<f64> {
         match (self, item) {
+            (_, DraftItem::Pattern(pattern)) => pattern.value(self.bound()?),
             (Self::Position(i), DraftItem::Instance(instance)) => {
                 Some(instance.placement.translation[i])
             }
@@ -345,6 +375,8 @@ impl Number {
             DraftItem::Joint(joint) => {
                 edit_joint(joint, JointChange::SetExpression(bound, expression))
             }
+            // Typed through the tool, which stores the value of a plain expression.
+            DraftItem::Pattern(_) => return None,
         })
     }
 }
@@ -386,6 +418,9 @@ pub fn evaluate(number: Number, text: &str, parameters: &[Parameter]) -> Result<
             ExpressionError::Invalid if number.unit() == Unit::Degree => {
                 "Enter an angle, like 30.".to_string()
             }
+            ExpressionError::Invalid if number.unit() == Unit::Count => {
+                "Enter a whole number, like 3.".to_string()
+            }
             ExpressionError::Invalid => "Enter a length, like 5 or 5 mm.".to_string(),
             e => e.to_string(),
         })
@@ -396,11 +431,13 @@ pub fn value_with_unit(unit: Unit, value: f64) -> String {
     let text = workspace_kit::ui::numbers::value_text(UNITS, unit, value);
     match unit {
         Unit::Degree => format!("{text}\u{b0}"),
+        Unit::Count => text,
         _ => format!("{text} {}", UNITS.suffix(unit)),
     }
 }
 
-/// The value `text` stands for in `number` of `item`, refused when it would pass the opposite limit or is no tilt.
+/// The value `text` stands for in `number` of `item`, refused when it would pass the opposite limit, is
+/// no tilt or a pattern can't take it.
 /// Only numbers that take an expression read `parameters`.
 pub fn value(
     item: &DraftItem,
@@ -416,6 +453,10 @@ pub fn value(
     let value = evaluate(number, text, parameters)?;
     match item {
         DraftItem::Joint(joint) => number.order_error(joint, value).map_or(Ok(value), Err),
+        DraftItem::Pattern(_) => number
+            .bound()
+            .and_then(|n| n.pattern_refusal(value))
+            .map_or(Ok(value), |refusal| Err(refusal.into())),
         DraftItem::Instance(_) => Ok(value),
     }
 }
@@ -506,9 +547,20 @@ impl AssemblyWorkspace {
         if holds(&item, number, typed, expression.as_ref()) {
             return;
         }
+        if let (DraftItem::Pattern(_), Some(bound)) = (&item, number.bound()) {
+            let typed = self.numbers.get(&number).map_or("", |text| text.trim());
+            let expression = Expression::new(typed, UNITS);
+            let edits = Self::tool(&cx.read()).with_pattern_number(
+                &mut self.pattern_dialog,
+                bound,
+                expression,
+            );
+            self.edit_draft(cx, Some(batch), edits);
+            return;
+        }
         let middle = match &item {
             DraftItem::Instance(instance) => self.part_middle(&cx.read(), instance.id),
-            DraftItem::Joint(_) => Vector3::zeros(),
+            DraftItem::Joint(_) | DraftItem::Pattern(_) => Vector3::zeros(),
         };
         let mut edits = number.edit(&item, typed, middle);
         if edits.is_empty() {
@@ -636,7 +688,11 @@ impl AssemblyWorkspace {
         }
     }
 
-    fn number_field<'a>(&'a self, cx: &ViewCx<'a>, number: Number) -> iced::Element<'a, Message> {
+    pub(crate) fn number_field<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        number: Number,
+    ) -> iced::Element<'a, Message> {
         let typed = self.number_text(cx, number);
         let (error, held) = self.number_hints(cx, number, &typed);
         // A kept value a limit holds shows as held, while the typed text keeps its note.
@@ -717,6 +773,7 @@ impl AssemblyWorkspace {
                     Number::Angle | Number::Offset | Number::Across(_) | Number::Tilt
                 )
             })
+            .filter(|_| Self::draft_joint(cx).is_some())
             .and_then(Result::ok)
             .zip(Self::draft(cx).and_then(|d| number.get(&d.draft.item)))
             .filter(|(typed, held)| (typed - held).abs() > 1e-9)
@@ -793,42 +850,75 @@ impl AssemblyWorkspace {
             .map_or_default(|part| part.parameters().iter().map(|p| p.id).collect())
     }
 
-    /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to
-    /// its first, from a part parameter field to the next one, after the last to the first number.
-    pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
-        if let Some(current) = self.override_target(cx) {
-            let ids = Self::override_ids(cx);
-            let next = ids
-                .iter()
-                .position(|id| *id == current)
-                .and_then(|i| ids.get(i + 1));
-            self.override_target = next.copied();
-            if next.is_none() {
-                self.number_target = None;
-            }
-            if self.focused_override.take().is_some() {
-                return iced::advanced::widget::operate(
-                    iced::advanced::widget::operation::focusable::unfocus(),
-                );
-            }
-            return iced::Task::none();
+    /// Tab: keeps what was typed and moves the ring to the dialog's next control.
+    ///
+    /// Typing moves to the next number at once, for a digit that comes before the ring moved.
+    pub(crate) fn step_ring(
+        &mut self,
+        cx: &ViewCx<'_>,
+        direction: Direction,
+    ) -> iced::Task<Message> {
+        let in_box = self.offset_box.take().map(|_| Number::Offset);
+        if in_box.is_some() {
+            self.typed_number = None;
         }
+        let over = self.override_target(cx);
+        let typed = self.focused_number.take().or(in_box);
+        let from = typed.or_else(|| self.typing_target(cx));
+        let leave = self.focused_override.take().is_some() || typed.is_some();
+        if direction == Direction::Forward && workspace_kit::ui::numbers::tab_leaves_number() {
+            match over {
+                Some(current) => self.next_override(cx, current),
+                None => self.next_number(cx, from),
+            }
+        }
+        let from = over
+            .map(crate::overrides::override_field_id)
+            .or_else(|| from.map(field_id));
+        icara::focus::step(direction, from, leave)
+            .map(|reached| Message::Draft(DraftMessage::RingAt(reached.number)))
+    }
+
+    /// Moves typing from the part parameter `current` to the next one, after the last to the first number.
+    fn next_override(&mut self, cx: &ViewCx<'_>, current: Uuid) {
+        let ids = Self::override_ids(cx);
+        let next = ids
+            .iter()
+            .position(|id| *id == current)
+            .and_then(|i| ids.get(i + 1));
+        self.override_target = next.copied();
+        if next.is_none() {
+            self.number_target = None;
+        }
+    }
+
+    /// Moves typing from `current` to the dialog's next number, after its last to its first.
+    fn next_number(&mut self, cx: &ViewCx<'_>, current: Option<Number>) {
         let numbers = self.live_numbers(cx);
-        if numbers.is_empty() {
-            return iced::Task::none();
-        }
-        let next = self
-            .focused_number
-            .or_else(|| self.typing_target(cx))
+        let next = current
             .and_then(|current| numbers.iter().position(|n| *n == current))
             .map_or(0, |i| (i + 1) % numbers.len());
         self.number_target = numbers.get(next).copied();
-        if self.focused_number.take().is_some() {
-            return iced::advanced::widget::operate(
-                iced::advanced::widget::operation::focusable::unfocus(),
-            );
+    }
+
+    /// Digits go to the number `field` once the ring is on it or on a control before it.
+    pub(crate) fn ring_at(&mut self, cx: &ViewCx<'_>, field: Option<&iced::widget::Id>) {
+        if self.focused_number.is_some() || self.focused_override.is_some() {
+            return;
         }
-        iced::Task::none()
+        let number = self
+            .live_numbers(cx)
+            .into_iter()
+            .find(|number| Some(&field_id(*number)) == field);
+        let over = Self::override_ids(cx)
+            .into_iter()
+            .find(|id| Some(&crate::overrides::override_field_id(*id)) == field);
+        if number.is_some() {
+            self.number_target = number;
+            self.override_target = None;
+        } else if over.is_some() {
+            self.override_target = over;
+        }
     }
 
     /// A digit, `.` or `-` typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
@@ -898,6 +988,7 @@ impl AssemblyWorkspace {
                 (title, fields.into())
             }
             DraftItem::Joint(joint) => (joint.name.clone(), self.joint_fields(cx, joint)),
+            DraftItem::Pattern(pattern) => (pattern.name.clone(), self.pattern_fields(cx, pattern)),
         };
         let blocker = self.accept_blocker(cx);
         // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
@@ -908,7 +999,9 @@ impl AssemblyWorkspace {
             .then_some(self.field)
             .flatten()
             .filter(|_| !kept_failure)
-            .map(|field| icara::prompt_line(icara::pointer::tap_word(field.prompt()), false));
+            .map(SnapField::prompt)
+            .or_else(|| self.pattern_prompt(cx))
+            .map(|prompt| icara::prompt_line(icara::pointer::tap_word(prompt), false));
         let reason = blocker.clone().filter(|r| !r.is_empty());
         let below = (!lines.is_empty() || prompt.is_some() || reason.is_some()).then(|| {
             column![icara::status_block(lines)].push(prompt.or_else(|| {
@@ -943,7 +1036,7 @@ impl AssemblyWorkspace {
             // Why the overrides fail the part, in place of the bare "builds nothing".
             let failure = match &draft.draft.item {
                 DraftItem::Instance(instance) => self.override_failure(cx, instance),
-                DraftItem::Joint(_) => None,
+                DraftItem::Joint(_) | DraftItem::Pattern(_) => None,
             };
             lines.extend(failure.map(icara::StatusLine::error));
             let empty = status.instance_errors.into_iter();
@@ -960,6 +1053,9 @@ impl AssemblyWorkspace {
                 );
                 lines.push(icara::StatusLine::error(text));
             }
+            for error in status.pattern_errors {
+                lines.push(icara::StatusLine::error(error.to_string()));
+            }
             for error in status.input_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
@@ -970,6 +1066,13 @@ impl AssemblyWorkspace {
                     icara::StatusLine::warning(field.found_by_position())
                         .action("Pick again", pick),
                 );
+            }
+            if let Some(pattern) = Self::draft_pattern(cx).filter(|_| status.axis_by_position) {
+                let again = DraftMessage::ActivatePattern(PatternField::Axis);
+                let pick = (self.pattern_field != Some(PatternField::Axis))
+                    .then_some(Message::Draft(again));
+                let found = PatternType::of(&pattern.kind).found_by_position();
+                lines.push(icara::StatusLine::warning(found).action("Pick again", pick));
             }
         }
         let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
@@ -1033,7 +1136,8 @@ impl AssemblyWorkspace {
                     text("A joint snaps two parts together and sets how they can move.")
                         .size(icara::theme::TEXT_SMALL)
                         .width(iced::Length::Fill),
-                    icara::icon_pill_button(icara::Icon::Close, Some(Message::DismissJointIntro)),
+                    icara::icon_pill_button(icara::Icon::Close, Some(Message::DismissJointIntro))
+                        .name("Close the introduction"),
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center),
@@ -1158,7 +1262,7 @@ impl AssemblyWorkspace {
             let toggle = move |_| Message::Draft(DraftMessage::ToggleLimit(number));
             rows = rows.push(if number.get(&item).is_some() {
                 row![
-                    icara::checkbox("", true, toggle),
+                    icara::bare_checkbox(number.label(), true, toggle),
                     self.number_field(cx, number)
                 ]
                 .align_y(iced::Alignment::Center)

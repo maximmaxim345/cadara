@@ -6,10 +6,11 @@ use crate::operation::sketch::{Point2D, ResolvedFrame};
 use crate::operation::sketch_chain::{join, JoinError};
 use crate::operation::sweep::{PathCurve, Sweep};
 use crate::step_error::{PathError, ProfileError};
-use crate::topo::name::{CurveFragmentKey, FragmentStart};
+use crate::topo::name::{CurveFragmentKey, FragmentStart, TopoName};
 use nalgebra::{Point3, Vector3};
 use occara::shape::{Edge, EdgeEnd, Shape};
 use std::cell::LazyCell;
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -33,6 +34,8 @@ pub(super) struct SweepPath {
     pub arc: Option<(ArcSpan, ResolvedFrame)>,
     /// Whether the path closes, `false` for one in a sketch, which lies in a plane.
     pub closed_in_space: bool,
+    /// Where a round sweep starts, `None` for a drawn profile, whose plane decides that.
+    pub start: Option<Point3<f64>>,
 }
 
 /// Why a path gives no curves, with the sketch it misses.
@@ -44,7 +47,7 @@ impl WalkState<'_> {
         if sweep.along.is_empty() {
             self.path_in_sketch(sweep)
         } else {
-            self.path_in_space(&sweep.along)
+            self.path_in_space(&sweep.along, sweep.round.is_some())
         }
     }
 
@@ -72,11 +75,20 @@ impl WalkState<'_> {
                 .map(|arc| (arc, path.frame.clone())),
             _ => None,
         };
-        Ok(SweepPath {
-            edges: order
+        let edges: Vec<Edge> = order
+            .iter()
+            .filter_map(|entity| path.entity_edges.get(entity).cloned())
+            .collect();
+        let start = sweep.round.as_ref().and_then(|_| {
+            let ends: Vec<[CurveEnd; 2]> = edges
                 .iter()
-                .filter_map(|entity| path.entity_edges.get(entity).cloned())
-                .collect(),
+                .map(|edge| edge.ends().map(CurveEnd::of))
+                .collect::<Option<_>>()?;
+            start_of(&ends, |i, side| EndRank::Sketch(order[i], side))
+        });
+        Ok(SweepPath {
+            edges,
+            start,
             keys: order.into_iter().map(key).collect(),
             arc,
             closed_in_space: false,
@@ -84,7 +96,7 @@ impl WalkState<'_> {
     }
 
     /// The curves of `along`, ordered by where their ends lie in space.
-    fn path_in_space(&self, along: &[PathCurve]) -> Result<SweepPath, PathFailure> {
+    fn path_in_space(&self, along: &[PathCurve], round: bool) -> Result<SweepPath, PathFailure> {
         let pieces = self.edge_pieces(along)?;
         let mut curves: Vec<(Uuid, Edge)> = Vec::with_capacity(along.len());
         // The picked curve each entry of `curves` comes from.
@@ -135,12 +147,30 @@ impl WalkState<'_> {
         {
             return Err((PathError::Loose.into(), None));
         }
+        let start = round.then(|| {
+            let around = LazyCell::new(|| self.names.neighbors(&self.body));
+            start_of(&ends, |i, side| match picked[i] {
+                PathCurve::Sketch { curve, .. } => EndRank::Sketch(*curve, side),
+                PathCurve::Edge { reference, .. } => {
+                    let at = ends[i][side].at;
+                    let corner = pieces.iter().flatten().find_map(|piece| {
+                        piece.vertices().find(|vertex| {
+                            let p = vertex.point();
+                            (Point3::new(p.x(), p.y(), p.z()) - at).norm() <= JOIN_DISTANCE
+                        })
+                    });
+                    let faces = corner.map(|vertex| around.of(&Shape::from_vertex(&vertex)));
+                    EndRank::Edge(&reference.name, faces.unwrap_or_default())
+                }
+            })
+        });
         Ok(SweepPath {
             arc: match &curves[..] {
                 [(_, edge)] => edge_arc(edge),
                 _ => None,
             },
             closed_in_space: !ends.iter().flatten().any(open),
+            start: start.flatten(),
             keys: order.iter().map(|&i| key(curves[i].0)).collect(),
             edges: order.iter().map(|&i| curves[i].1.clone()).collect(),
         })
@@ -156,7 +186,7 @@ impl WalkState<'_> {
         for curve in along {
             let mut live = Vec::new();
             if let PathCurve::Edge { reference, .. } = curve {
-                live = self.names.pieces(reference, |sub| around.of(sub));
+                live = self.names.edge_pieces(reference, |sub| around.of(sub));
                 lost += usize::from(live.is_empty());
                 if live.len() > 1 && !joined(&live) {
                     return Err((PathError::EdgeSplit.into(), None));
@@ -190,7 +220,7 @@ fn joined(pieces: &[&Shape]) -> bool {
 }
 
 /// The key naming the faces swept along the curve `entity`.
-const fn key(entity: Uuid) -> CurveFragmentKey {
+pub(super) const fn key(entity: Uuid) -> CurveFragmentKey {
     CurveFragmentKey {
         entity,
         start: FragmentStart::Own,
@@ -223,6 +253,42 @@ impl CurveEnd {
     fn continues(&self, next: &Self) -> bool {
         self.meets(next) && self.out.angle(&-next.out) <= TANGENT_ANGLE
     }
+}
+
+/// What tells the ends of a path apart, whatever order and direction it was picked in. The start
+/// is the least of them, and names the ends of a round sweep. Part of the saved format.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum EndRank<'a> {
+    /// A sketch curve and its end as drawn.
+    Sketch(Uuid, usize),
+    /// An edge of the body and the faces around its corner there. Its id comes from the click.
+    Edge(&'a TopoName, Vec<TopoName>),
+}
+
+/// Where the path starts, given `rank` by the place of a curve and the side of its end: at a free
+/// end, or at any end of a closed path. Ends of the same rank go by where they lie.
+fn start_of<'a>(
+    ends: &[[CurveEnd; 2]],
+    rank: impl Fn(usize, usize) -> EndRank<'a>,
+) -> Option<Point3<f64>> {
+    let all: Vec<(usize, usize, &CurveEnd)> = (ends.iter().enumerate())
+        .flat_map(|(i, [first, last])| [(i, 0, first), (i, 1, last)])
+        .collect();
+    let mut from: Vec<_> = (all.iter().copied())
+        .filter(|(.., end)| all.iter().filter(|(.., e)| end.meets(e)).count() == 1)
+        .collect();
+    if from.is_empty() {
+        from = all;
+    }
+    let place = |a: &CurveEnd, b: &CurveEnd| {
+        (0..3)
+            .find(|&i| (a.at[i] - b.at[i]).abs() > JOIN_DISTANCE)
+            .map_or(Ordering::Equal, |i| a.at[i].total_cmp(&b.at[i]))
+    };
+    from.into_iter()
+        .map(|(i, side, end)| (rank(i, side), end))
+        .min_by(|(a, p), (b, q)| a.cmp(b).then_with(|| place(p, q)))
+        .map(|(_, end)| end.at)
 }
 
 /// The edges of a model with where their ends lie, to follow smooth chains through it.

@@ -191,39 +191,81 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
     secondary: (&'a str, Option<Message>),
     primary: (&'a str, Option<Message>),
 ) -> Element<'a, Message> {
-    footer_bar(secondary, primary, FOOTER_CORNER, FOOTER_CORNER)
+    column![
+        rule::horizontal(1).style(heading_rule),
+        iced::widget::row![
+            footer_action(secondary, Radius::new(0).bottom_left(FOOTER_CORNER)),
+            rule::vertical(1).style(heading_rule),
+            footer_action(primary, Radius::new(0).bottom_right(FOOTER_CORNER)),
+        ]
+        .height(crate::density::height(32.0)),
+    ]
+    .into()
 }
 
 /// Radius of a footer's corner that follows a rounded corner of the panel's outline.
 pub(crate) const FOOTER_CORNER: f32 = RADIUS_XL - PANEL_OUTLINE;
 
-/// A [`dialog_footer`] whose bottom corners round by `left` and `right`.
-pub(crate) fn footer_bar<'a, Message: Clone + 'a>(
-    secondary: (&'a str, Option<Message>),
-    primary: (&'a str, Option<Message>),
+/// A footer's action, greyed without a message, with its corners rounded by `radius`.
+fn footer_action<'a, Message: Clone + 'a>(
+    (label, on_press): (&'a str, Option<Message>),
+    radius: Radius,
+) -> Button<'a, Message> {
+    footer_button(
+        text(label)
+            .size(TEXT_BODY)
+            .width(iced::Length::Fill)
+            .height(iced::Length::Fill)
+            .align_x(iced::Alignment::Center)
+            .align_y(iced::Alignment::Center),
+        on_press,
+        radius,
+    )
+    .name(label)
+}
+
+/// The [`dialog_footer`] of a dialog Enter accepts, its bottom corners rounded by `left` and `right`.
+///
+/// The keyboard reaches `accept` before `cancel`, also while it is greyed, so the control after
+/// the last input never discards the dialog.
+pub(crate) fn accept_bar<'a, Message: Clone + 'a>(
+    cancel: (&'a str, Option<Message>),
+    accept: (&'a str, Option<Message>),
     left: f32,
     right: f32,
 ) -> Element<'a, Message> {
-    let action = |(label, on_press): (&'a str, Option<Message>), radius: Radius| {
-        footer_button(
-            text(label)
-                .size(TEXT_BODY)
-                .width(iced::Length::Fill)
-                .height(iced::Length::Fill)
-                .align_x(iced::Alignment::Center)
-                .align_y(iced::Alignment::Center),
-            on_press,
-            radius,
-        )
-    };
+    let cancel = footer_action(cancel, Radius::new(0).bottom_left(left)).takes_enter(true);
+    let accept = footer_action(accept, Radius::new(0).bottom_right(right))
+        .takes_enter(true)
+        .greyed_too(true);
+    action_first(cancel, accept)
+}
+
+/// A [`dialog_footer`] whose `action`, like Export, the keyboard reaches before `cancel`, also
+/// while it is greyed, for a dialog Enter doesn't accept.
+pub fn action_footer<'a, Message: Clone + 'a>(
+    cancel: (&'a str, Option<Message>),
+    action: (&'a str, Option<Message>),
+) -> Element<'a, Message> {
+    action_first(
+        footer_action(cancel, Radius::new(0).bottom_left(FOOTER_CORNER)),
+        footer_action(action, Radius::new(0).bottom_right(FOOTER_CORNER)).greyed_too(true),
+    )
+}
+
+/// `cancel` left and `action` right, which the keyboard reaches first.
+fn action_first<'a, Message: Clone + 'a>(
+    cancel: Button<'a, Message>,
+    action: Button<'a, Message>,
+) -> Element<'a, Message> {
     column![
         rule::horizontal(1).style(heading_rule),
-        iced::widget::row![
-            action(secondary, Radius::new(0).bottom_left(left)),
+        crate::action_row::action_row(
+            cancel,
             rule::vertical(1).style(heading_rule),
-            action(primary, Radius::new(0).bottom_right(right)),
-        ]
-        .height(crate::density::height(32.0)),
+            action,
+            crate::density::height(32.0),
+        ),
     ]
     .into()
 }

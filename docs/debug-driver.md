@@ -66,9 +66,9 @@ those lines drawn):
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `F2`, `Space` (which
-  types a space into a focused field), or a character,
-  e.g. `key f`) replayed into the
+  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `ArrowLeft`,
+  `ArrowRight`, `Home`, `End`, `F2`, `Space` (which types a space into a
+  focused field), or a character, e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
 - `hold [cmd|ctrl|shift]...`: holds these modifiers for the viewport and
   the widget tree until the next `hold` (`hold` alone lets go), so a
@@ -575,7 +575,8 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern` and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern` and `move`,
+and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
@@ -595,6 +596,9 @@ Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
 (`debug dump size: M5 Normal`, `custom`) and the thread
 (`debug dump thread: M5 x 0.8`, `none`). Its numbers type by label, such as
 `msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
+`msg sweepprofile:<sketch|round>` sets the Sweep's Profile, and `msg hollow`
+toggles Hollow of a round one, whose sizes type as `msg value:diameter=<mm>`
+and `msg value:thickness=<mm>`.
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
 picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
 Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
@@ -663,16 +667,19 @@ same line names the handle on the selection (`Selection(Extrude)` or
 `dump` logs where the value box sits and whether it is typed into
 (`debug dump value box:`), and `msg valuebox` clicks it.
 `key 1`, `key .` and `key -` type into the open step dialog's number that
-takes typing like a real key press, `key Tab` moves typing to its next
-number and `key Enter` keeps the typed value or, with nothing typed,
-finishes the dialog. `dump` logs that number, whether its value box or its
+takes typing like a real key press, `key Tab` keeps it and moves the
+ring to the dialog's next control and typing to the next number (`key Tab
+shift` moves the ring back), `key Space` and `key Enter` press the control
+with the ring, and without one `key Enter` keeps the typed value or, with
+nothing typed, finishes the dialog. `dump` logs the control with the ring
+(`debug dump ring: "Flip" in Dialog`, or `none`). It logs the number typing goes to, whether its value box or its
 dialog field shows it ready and what is typed into
 (`debug dump typing: target=Some("Depth") ready=box edit=None`), then the
 open sketch pattern dialog's number that takes typing, the one whose
 field has the focus and the one typed into
 (`pattern=Some("Count") pattern_focused=None pattern_edit=None`). In the
 sketch pattern dialog `key Escape` puts back the number typed into, `key
-Tab` moves typing to its next number and `key Enter` keeps the typed value
+Tab` moves the ring on and typing to its next number and `key Enter` keeps the typed value
 or, with nothing typed, accepts the pattern.
 While a sketch is open `dump` logs the text of its dialog's Offset field
 (`debug dump sketch offset: "40"`).
@@ -996,6 +1003,19 @@ row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
 press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 `msg jointmenu:<n>` and `msg jointrename:<n>` open its menu or rename it.
 
+`msg pattern` opens the Pattern dialog on the selected parts, `msg
+ptype:<linear|circular>` sets its type, `msg paxis:<x|y|z>` an origin axis,
+`msg pfield:<parts|axis>` and `msg pclear:<parts|axis>` pick into or empty a
+field, `msg value:count=<n>`, `value:spacing=<mm>` and `value:angle=<deg>`
+type the numbers, and `msg flip` toggles Flip. Patterns count from 0 in the
+order they were added: `msg patternrow:<n>` selects the copies of the n-th
+one like a press on its row, `msg patternopen:<n>` clicks its arrow,
+`msg patternhide:<n>` its eye, `msg editpattern:<n>` opens it,
+`msg delpattern:<n>` deletes it, `msg patternmenu:<n>` and
+`msg patternrename:<n>` open its menu or rename it. Copies count from 0 over
+all patterns, as `dump` lists them: `msg copy:<n>` selects one,
+`msg copyhide:<n>` clicks its eye and `msg copymenu:<n>` opens its menu.
+
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
 A part selected with `msg part:<n>` shows its handles, which drag the same
@@ -1021,7 +1041,9 @@ offset, the dragged instance, the angle and offset it sets, its shift and the
 joint handle it grabbed, and the label beside the cursor), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
-and offset it shows), the open draft and pick field, the Insert picker's
+and offset it shows), each pattern with its parts, kind, expressions,
+error, warning and the note of its row (`debug dump pattern:`), each copy with its pattern and placement
+(`debug dump copy:`), the open draft and pick fields, the Insert picker's
 selected document and filter, the lines of the open dialog's status block
 (`debug dump status: error: ...`) and what blocks its Accept (`debug dump
 accept: blocked=...`, as for a step) and, while the Export dialog is open,
@@ -1072,17 +1094,19 @@ points and measured distance.
 
 ## Lessons
 
-A debug session starts without the offer of the first lesson, so an empty
-part shows no card. `msg lesson:offer` turns the offer on as a first launch
-does, `msg lesson:start` presses its `Show me` (it starts the lesson in the
-part on screen also without the offer) and `msg lesson:decline` its `No
-thanks`. `msg lesson:open` presses the lesson's card in the Learning
-Center. `msg lesson:skip`, `msg lesson:hide` and `msg lesson:done` press
-`Skip`, the cross and `Done` of the card, `msg lesson:show` sends `Show
-lesson` of the title menu, and `msg lesson:unfold` and `msg lesson:fold`
-open and fold the card on a phone. `dump` logs `debug dump lesson:` with
-`none`, `offer`, `hidden`, or the lesson, the step on screen and the steps
-done (`key-tag at hole, done start-sketch outline`, `again` behind the step
+A debug session starts without the offer of the first lesson, so an
+empty part shows no card. `msg lesson:offer` turns the offer on as a
+first launch does, `msg lesson:start` presses its `Show me` (it starts
+the lesson in the part on screen also without the offer) and `msg
+lesson:decline` its `No thanks`. `msg lesson:open` presses the lesson's
+card in the Learning Center. `msg lesson:skip`, `msg lesson:hide` and
+`msg lesson:done` press `Skip`, the cross and `Done` of the card, `msg
+lesson:show` sends `Show lesson` of the title menu, `msg lesson:unfold`
+and `msg lesson:fold` open and fold the card on a phone, and `msg
+lesson:showme` presses its `Show me`, which draws a ring around the
+control the step names. `dump` logs `debug dump lesson:` with `none`,
+`offer`, `hidden`, or the lesson, the step on screen and the steps done
+(`key-tag at hole, done start-sketch outline`, `again` behind the step
 that comes up a second time).
 
 ## Section, Measure and Export

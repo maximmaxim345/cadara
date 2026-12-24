@@ -523,6 +523,7 @@ impl App {
                 self.debug_dump_pivot();
                 self.debug_dump_camera();
                 self.debug_dump_tool_search();
+                log::error!("debug dump ring: {}", crate::debug_driver::ring());
                 self.debug_dump_layout();
                 self.debug_dump_row_drag();
                 for line in self.debug_history_dump() {

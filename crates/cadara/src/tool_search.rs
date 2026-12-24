@@ -2,7 +2,6 @@
 
 use crate::layout::Page;
 use crate::{home, App, Message};
-use iced::advanced::widget::operation::{Focusable, Operation, Outcome};
 use iced::keyboard::{key::Named, Key, Modifiers};
 use std::path::PathBuf;
 use workspace_kit::view_frame::FLOAT_MARGIN;
@@ -38,28 +37,6 @@ pub enum ToolSearchMessage {
     /// Gives the field the focus back after a press beside it in the search.
     Focus,
     Close,
-}
-
-/// Finds whether any text field has the focus.
-struct AnyFocused(bool);
-
-impl Operation<bool> for AnyFocused {
-    fn focusable(
-        &mut self,
-        _id: Option<&iced::widget::Id>,
-        _bounds: iced::Rectangle,
-        state: &mut dyn Focusable,
-    ) {
-        self.0 |= state.is_focused();
-    }
-
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<bool>)) {
-        operate(self);
-    }
-
-    fn finish(&self) -> Outcome<bool> {
-        Outcome::Some(self.0)
-    }
 }
 
 impl App {
@@ -98,7 +75,7 @@ impl App {
                     in_gallery: false,
                 });
                 // The number a digit typed just before starts editing takes the focus only now.
-                return iced::advanced::widget::operate(AnyFocused(false)).then(|typing| {
+                return icara::focus::drop_ring().then(|typing| {
                     if typing {
                         iced::Task::done(Message::ToolSearch(ToolSearchMessage::Close))
                     } else {

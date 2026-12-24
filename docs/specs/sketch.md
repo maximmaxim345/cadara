@@ -71,7 +71,8 @@ plane, a datum plane or a flat face. Positive moves the sketch along the
 plane's normal (out of the solid for a face). It takes expressions and
 parameters like every number field, and is stored as `SketchPlane::Offset`
 around the plane. Enter and Tab keep a text that evaluates and leave the
-field, so the next keys are shortcuts again, and a click elsewhere keeps it
+field, Tab with the ring on the next control (`steps.md`, Keyboard), so
+letters are shortcuts again, and a click elsewhere keeps it
 too, so the sketch moves before Finish. Esc puts back the text the field
 showed before typing. The offset belongs to the sketch, not to
 the picked plane: picking another plane keeps it, and a face plane keeps it
@@ -1123,7 +1124,8 @@ show no size yet, and the line shows no angle yet.
 - Typing (`crates/part-workspace/src/draw_size.rs`): a digit, `.` or `-` that no field takes
   types into the first value (length, width, diameter), which is outlined in
   `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value
-  (height, then back to width). A click or tap on a pill types into it,
+  (height, then back to width), Shift+Tab to the one before, staying on the
+  first. A click or tap on a pill types into it,
   with the on-screen keyboard on touch (`icara::system_keyboard`). The
   shape holds still while the mouse is over a pill or a panel
   (`pointer_free`). A value reads units and parameters

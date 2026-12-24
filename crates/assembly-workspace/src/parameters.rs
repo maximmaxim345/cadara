@@ -22,7 +22,7 @@ use uuid::Uuid;
 pub struct ParamsUi {
     pub edit: Option<ParamEdit>,
     pub selected: Option<String>,
-    /// Instances and joints highlighted by Show uses.
+    /// Instances, joints and patterns highlighted by Show uses.
     pub shown_uses: Vec<Uuid>,
     pub confirm_delete: Option<String>,
     /// The open row menu and where it opens.
@@ -160,7 +160,7 @@ impl AssemblyWorkspace {
                 .is_some_and(|part| part.persistent.parameters().iter().all(|p| p.name != name))
     }
 
-    /// The instances and joints reading parameter `name`, by their numbers or overrides.
+    /// The instances, joints and patterns reading parameter `name`, by their numbers or overrides.
     fn assembly_uses(cx: &ViewCx<'_>, name: &str) -> Vec<Uuid> {
         let assembly = Self::assembly(cx);
         let mut uses = assembly.parameter_uses(name);
@@ -172,15 +172,16 @@ impl AssemblyWorkspace {
         uses
     }
 
-    /// What reads parameter `name`: instances, joints, then steps of inline parts, by name.
+    /// What reads parameter `name`: instances, joints, patterns, then steps of inline parts, by name.
     fn parameter_users(cx: &ViewCx<'_>, name: &str) -> Vec<String> {
         let assembly = Self::assembly(cx);
         let mut users: Vec<String> = Self::assembly_uses(cx, name)
             .into_iter()
             .map(|id| {
-                assembly
-                    .joint(id)
-                    .map_or_else(|| Self::instance_name(cx, id), |joint| joint.name.clone())
+                let joint = assembly.joint(id).map(|joint| joint.name.clone());
+                joint
+                    .or_else(|| assembly.pattern(id).map(|pattern| pattern.name.clone()))
+                    .unwrap_or_else(|| Self::instance_name(cx, id))
             })
             .collect();
         for data in Self::reading_parts(cx, name) {

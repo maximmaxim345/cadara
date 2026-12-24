@@ -11,7 +11,7 @@ use crate::operation::{
     move_body::MoveBody,
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
-    sweep::SweepOrientation,
+    sweep::{RoundProfile, Sweep, SweepOrientation},
     ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
@@ -272,6 +272,13 @@ impl Number {
                 ..
             }) => &[Self::Angle, Self::SecondAngle],
             ModelingOperation::Revolve(_) => &[Self::Angle],
+            ModelingOperation::Sweep(Sweep {
+                round: Some(RoundProfile { wall, .. }),
+                ..
+            }) => match wall {
+                Some(_) => &[Self::Diameter, Self::Thickness],
+                None => &[Self::Diameter],
+            },
             ModelingOperation::Sweep(s) => match (&s.guide, s.orientation) {
                 (Some(_), _) => &[],
                 (None, SweepOrientation::Perpendicular) => &[Self::Taper, Self::Twist],
@@ -357,6 +364,18 @@ impl Number {
             (Self::Taper, ModelingOperation::Extrude(e)) => Some(e.taper.to_degrees()),
             (Self::Taper, ModelingOperation::Sweep(s)) => Some(s.taper.to_degrees()),
             (Self::Twist, ModelingOperation::Sweep(s)) => Some(s.twist.to_degrees()),
+            (
+                Self::Diameter,
+                ModelingOperation::Sweep(Sweep {
+                    round: Some(round), ..
+                }),
+            ) => Some(round.diameter),
+            (
+                Self::Thickness,
+                ModelingOperation::Sweep(Sweep {
+                    round: Some(round), ..
+                }),
+            ) => round.wall,
             (Self::Offset, ModelingOperation::Datum(d)) => match d.kind {
                 DatumKind::Offset => Some(d.offset),
                 _ => None,
@@ -448,6 +467,22 @@ impl Number {
             (Self::Taper, ModelingOperation::Extrude(e)) => e.taper = value.to_radians(),
             (Self::Taper, ModelingOperation::Sweep(s)) => s.taper = value.to_radians(),
             (Self::Twist, ModelingOperation::Sweep(s)) => s.twist = value.to_radians(),
+            (
+                Self::Diameter,
+                ModelingOperation::Sweep(Sweep {
+                    round: Some(round), ..
+                }),
+            ) => round.diameter = value,
+            (
+                Self::Thickness,
+                ModelingOperation::Sweep(Sweep {
+                    round:
+                        Some(RoundProfile {
+                            wall: Some(wall), ..
+                        }),
+                    ..
+                }),
+            ) => *wall = value,
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
             (Self::DatumAngle, ModelingOperation::Datum(d)) => {
                 if let DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } =

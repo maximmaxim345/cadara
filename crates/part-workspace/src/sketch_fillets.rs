@@ -71,7 +71,7 @@ pub fn fillet_picks(sketch: &Sketch, id: Uuid) -> Vec<SketchPick> {
     })
 }
 
-fn fillet_field_id(value: FilletValue) -> iced::widget::Id {
+pub fn fillet_field_id(value: FilletValue) -> iced::widget::Id {
     iced::widget::Id::from(format!("fillet-number-{}", value.label()))
 }
 
@@ -606,22 +606,19 @@ impl PartWorkspace {
         true
     }
 
-    /// Tab: keeps what was typed and moves typing to the dialog's next number.
-    pub(crate) fn tab_fillet(&mut self, cx: &ViewCx<'_>) -> Option<iced::Task<Message>> {
+    /// The numbers of the open dialog, none without one.
+    pub(crate) fn fillet_values(cx: &ViewCx<'_>) -> Vec<FilletValue> {
+        Self::fillet_draft(cx).map_or_default(|edit| FilletValue::of(edit.dialog.shape).to_vec())
+    }
+
+    /// The number of the open dialog that is typed into, else the one typing goes to.
+    pub(crate) fn current_fillet_value(&self, cx: &ViewCx<'_>) -> Option<FilletValue> {
         let edit = Self::fillet_draft(cx)?;
-        let values = FilletValue::of(edit.dialog.shape);
-        let current = self
-            .fillet_typing
-            .as_ref()
-            .map_or_else(|| self.fillet_typing_target(edit), |(v, _)| *v);
-        let index = values.iter().position(|v| *v == current).unwrap_or(0);
-        self.fillet_target = Some(values[(index + 1) % values.len()]);
-        self.params.typing = None;
-        Some(if self.fillet_typing.take().is_some() {
-            crate::value_box::unfocus()
-        } else {
-            iced::Task::none()
-        })
+        Some(
+            self.fillet_typing
+                .as_ref()
+                .map_or_else(|| self.fillet_typing_target(edit), |(value, _)| *value),
+        )
     }
 
     /// Whether the open fillet dialog differs from what it opened with.

@@ -16,6 +16,7 @@
 //! the sketch and idle strokes, the camera's right vector, which handles and snap markers face,
 //! and its yaw, pitch and roll, which turn the view cube.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -159,9 +160,8 @@ impl Highlights {
                 ..Self::default()
             };
         }
-        let in_part = |name: &TopoName, parts: &[uuid::Uuid]| {
-            name.tag == NameTag::Inserted && parts.contains(&name.step)
-        };
+        let selected_parts: HashSet<_> = state.view.selected_parts.iter().copied().collect();
+        let placed_part = |name: &TopoName| (name.tag == NameTag::Inserted).then_some(name.step);
         let hovered_part = state
             .view
             .hovered
@@ -212,7 +212,7 @@ impl Highlights {
                 let look = if state.inbox.named.as_ref() == Some(&edge.name) {
                     EdgeLook::Hovered
                 } else if is_selected(&edge.name, &edge.fingerprint)
-                    || in_part(&edge.name, &state.view.selected_parts)
+                    || placed_part(&edge.name).is_some_and(|part| selected_parts.contains(&part))
                     || edge
                         .adjacency
                         .iter()
@@ -225,7 +225,7 @@ impl Highlights {
                 {
                     EdgeLook::Outline
                 } else if is_hovered(&edge.name, &edge.fingerprint)
-                    || in_part(&edge.name, hovered_part.as_slice())
+                    || (hovered_part.is_some() && placed_part(&edge.name) == hovered_part)
                     || edge
                         .adjacency
                         .iter()

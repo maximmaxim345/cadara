@@ -158,6 +158,7 @@ impl PartWorkspace {
             started: !steps.is_empty() || session.draft.is_some(),
             sketching: drawn.is_some(),
             drafting: session.draft.is_some() && session.active_sketch.is_none(),
+            deselected: self.deselected_actions(cx),
             front: state
                 .as_ref()
                 .filter(|s| s.view.view_animation.is_none() && s.view.last_active_sketch.is_none())

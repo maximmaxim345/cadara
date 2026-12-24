@@ -115,6 +115,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             |s| crate::ellipsized_before(s, TEXT_BODY, kept_end),
         );
         let mut chip = row![button(summary)
+            .name(label.clone())
             .style(ghost_button_style)
             .padding([
                 crate::density::padding(2.0, crate::density::line(TEXT_BODY) + 2.0),
@@ -126,6 +127,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
         if let Some(on_clear) = on_clear.filter(|_| picked) {
             chip = chip.push(crate::hit_area(
                 button(crate::icon(crate::Icon::Close, 12.0, INK))
+                    .name(format!("Clear {label}"))
                     .style(ghost_button_style)
                     .padding([
                         crate::density::padding(0.0, 12.0 + 2.0),

@@ -333,6 +333,13 @@ impl Sketch {
         }
     }
 
+    /// Whether a curve ends or is centered on `point`.
+    fn ends_or_centers_on(&self, point: Uuid) -> bool {
+        self.entities
+            .iter()
+            .any(|(_, e)| e.points().contains(&point))
+    }
+
     /// Points joined to `id` by Coincident, `id` included.
     fn coincident_with(&self, id: Uuid) -> Vec<Uuid> {
         let mut class = vec![id];
@@ -998,19 +1005,17 @@ impl Build<'_> {
         let sides = [end_on(corner.sides[0].0)?, end_on(corner.sides[1].0)?];
         let ends = sides.map(|s| s.end);
         let curve = kept.curve;
-        let old_center = match self.work.entity(curve) {
-            Some(SketchEntity::Arc { center, .. }) => Some(center),
-            _ => None,
-        };
+        let old_center = self.work.center_of(curve);
         let center = old_center.unwrap_or_else(|| self.free_part(corner.sharp, CENTER));
         let mut points: Vec<(Uuid, Point2D)> = ends.into_iter().zip(placed.ends).collect();
         points.extend(placed.center.map(|(c, _)| (center, c)));
-        for (id, pos) in points {
-            match self.work.point_position(id) {
+        for (point, pos) in points {
+            match self.work.point_position(point) {
                 Some(at) if at == pos => {}
-                Some(_) => self.push(SketchChange::MovePoint { id, pos }),
+                Some(_) => self.push(SketchChange::MovePoint { id: point, pos }),
+                // A chamfer has no center, nor has an arc an earlier version turned one into.
                 None => self.push(SketchChange::AddPoint {
-                    id,
+                    id: point,
                     point: SketchPoint { pos, fixed: false },
                 }),
             }
@@ -1025,8 +1030,10 @@ impl Build<'_> {
             self.push(SketchChange::SetEntity { id: curve, entity });
         }
         let constraints = self.set_constraints(corner, curve, ends, &placed, Some(kept))?;
-        if let Some(id) = old_center.filter(|c| placed.center.is_none() && self.is_unused(*c)) {
-            self.push(SketchChange::DeletePoint { id });
+        if let Some(left) = old_center.filter(|c| {
+            placed.center.is_none() && self.work.point_position(*c).is_some() && self.is_unused(*c)
+        }) {
+            self.push(SketchChange::DeletePoint { id: left });
         }
         Ok(FilletCorner {
             sharp: corner.sharp,
@@ -1212,11 +1219,7 @@ pub fn corner_removal<S: std::hash::BuildHasher>(
     }
     let ends = corner.sides.iter().map(|s| (s.end, Some(s.was)));
     for (point, heir) in ends.chain(center.map(|c| (c, None))) {
-        let used = work
-            .entities
-            .iter()
-            .any(|(_, e)| e.points().contains(&point));
-        if used || work.point_position(point).is_none() {
+        if work.ends_or_centers_on(point) || work.point_position(point).is_none() {
             continue;
         }
         if let Some(heir) = heir {

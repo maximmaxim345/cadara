@@ -1,7 +1,7 @@
 // Builds run this, replay never does, so it may use the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
-use crate::body::PartId;
+use crate::body::{Body, BodyId, PartId};
 use crate::built_model::{BuiltModel, ToolPreview, WallThread};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
 use crate::operation::combine::CombineChange;
@@ -51,8 +51,10 @@ mod reference_image;
 mod references;
 mod revolve;
 mod rib;
+mod round_profile;
 mod shell;
 mod sketch;
+mod split_face;
 mod sweep;
 mod sweep_path;
 
@@ -193,6 +195,7 @@ impl PersistentData {
         let mut state = WalkState::new(&recorder, steps);
         state.preview_step = plan.preview;
         state.handle_drag = plan.handle_drag;
+        state.part_names = self.body_names().to_vec();
         let outer = sources.outer_parameters(&self.outer_names(steps));
         let parameters = self.parameters().scoped(&outer);
         let resolved: Vec<_> = plan
@@ -421,6 +424,10 @@ struct WalkState<'a> {
     step_names: HashMap<Uuid, String>,
     /// The steps making a New body that holds no face, edge or corner of another one.
     own_body_steps: HashSet<Uuid>,
+    /// The names the user gave parts, for the warnings naming them.
+    part_names: Vec<(BodyId, String)>,
+    /// Whether a warning so far read `part_names`.
+    read_part_names: bool,
     bodies: crate::body::BodyTracker,
     /// The body whose identity the solids of the step being applied take first, see [`crate::body::BodyTracker::update`].
     heir: Option<crate::body::Heir>,
@@ -467,6 +474,8 @@ impl<'a> WalkState<'a> {
                 .filter(|s| s.operation.new_body_owns_faces() == Some(true))
                 .map(|s| s.id)
                 .collect(),
+            part_names: Vec::new(),
+            read_part_names: false,
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
@@ -480,6 +489,18 @@ impl<'a> WalkState<'a> {
             overlaps: overlaps::Overlaps::default(),
             diagnosis_left: edge_feature::DIAGNOSIS_TIME,
         }
+    }
+
+    /// The name the Parts panel shows for `body`.
+    fn part_name(&mut self, body: &Body) -> String {
+        self.read_part_names = true;
+        let named = |same: &dyn Fn(&BodyId) -> bool| {
+            let (_, name) = self.part_names.iter().find(|(id, _)| same(id))?;
+            Some(name.clone())
+        };
+        named(&|id| *id == body.id)
+            .or_else(|| named(&|id| self.bodies.listed(id).is_some_and(|b| b.id == body.id)))
+            .unwrap_or_else(|| body.default_name())
     }
 
     fn volume_of(&self, shape: &Shape) -> f64 {

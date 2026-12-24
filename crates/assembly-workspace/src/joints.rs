@@ -208,7 +208,8 @@ impl AssemblyWorkspace {
             match Self::tool(&cx.read()).pick_snap(&self.joint_dialog, field, snap) {
                 Ok(edits) => edits,
                 Err(refusal) => {
-                    let SnapRefusal::SamePart { instance } = refusal;
+                    let (SnapRefusal::SamePart { instance } | SnapRefusal::Copy { copy: instance }) =
+                        refusal;
                     let name = Self::instance_name(&cx.read(), instance);
                     cx.request(workspace::Request::Notice(refusal.message(&name)));
                     self.activate_field(&cx.read(), field);
@@ -504,7 +505,9 @@ impl AssemblyWorkspace {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(!picking));
             }
         }
+        let pattern = self.pattern_outlined(&cx.read());
         let outlined: Vec<Uuid> = match (Self::draft_joint(&cx.read()), self.hovered_joint) {
+            _ if pattern.is_some() => pattern.unwrap_or_default(),
             (Some(joint), _) => self.moved_by(&cx.read(), joint.id).into_iter().collect(),
             (None, Some(hovered)) => {
                 Self::assembly(&cx.read())

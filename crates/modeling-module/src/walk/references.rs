@@ -111,10 +111,18 @@ pub fn axis_line(
     axis: &Axis,
     names: &NameRegistry,
     datum: impl Fn(&Uuid) -> Option<ResolvedFrame>,
+    datum_axis: impl Fn(&Uuid) -> Option<WorldLine>,
     sketch_line: impl Fn(&Uuid, &Uuid) -> Result<(Point3<f64>, Point3<f64>), AxisError>,
 ) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
     let normal = FaceNormal::new(axis.oriented);
-    let (origin, direction) = reference_line(&axis.reference, names, normal, datum, sketch_line)?;
+    let (origin, direction) = reference_line(
+        &axis.reference,
+        names,
+        normal,
+        datum,
+        datum_axis,
+        sketch_line,
+    )?;
     Ok((origin, if axis.flip { -direction } else { direction }))
 }
 

@@ -137,7 +137,7 @@ pub fn assembly_product(
         .ok_or(ExportError::Empty)?;
     let mut instances = assembly.persistent.instances().to_vec();
     if let Some(draft) = &assembly.session_data.draft {
-        draft.splice_into(&mut instances, &mut Vec::new());
+        draft.splice_into(&mut instances, &mut Vec::new(), &mut Vec::new());
     }
     let name = view
         .owner_of(data)
@@ -169,8 +169,9 @@ fn placed(
         .iter()
         .filter(|o| !hidden.contains(&o.id))
         .filter_map(|occurrence| {
-            let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
-            let name = crate::documents::instance_name(view, instances, occurrence.id);
+            let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
+            let source = instances.iter().find(|i| i.id == id)?.source;
+            let name = crate::documents::occurrence_name(view, instances, occurrence);
             let product = source_product(view, name, source, &occurrence.source)?;
             let m = occurrence.placement.to_homogeneous();
             Some((
@@ -390,6 +391,6 @@ pub fn dialog<'a, M: Clone + 'a>(
     if let Some(extra) = extra {
         body = body.push(extra);
     }
-    let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", Some(save)));
+    let footer = icara::action_footer(("Cancel", Some(close)), ("Export", Some(save)));
     workspace::Dialog::unmeasured(icara::Dialog::new("Export", body).footer(footer)).modal()
 }

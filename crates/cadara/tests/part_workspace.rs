@@ -803,6 +803,54 @@ fn a_chamfer_switched_to_a_fillet_after_a_drag_is_an_arc_with_its_center() {
     assert_eq!(drafted(&part), rounded);
 }
 
+/// The volume the steps of `part` build.
+fn volume(part: &WorkspaceHarness) -> f64 {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built.shape.volume()
+}
+
+/// Presses the other one of Fillet and Chamfer after the sketch changed under the dialog, which leaves `points` points, then extrudes the rectangle 10 mm.
+fn switched_after_an_edit(from: &str, value: &str, to: &str, points: usize) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg(&format!("sfillet:{from}"));
+    for corner in 0..4 {
+        part.msg(&format!("sfcorner:{corner}"));
+    }
+    part.msg(&format!("sfvalue:{value}=5"));
+    part.msg("dimdrag:0:500:300");
+    part.msg(&format!("sfillet:{to}"));
+    part.msg("sfaccept");
+    let sketch = drafted(&part);
+    let held = |id| sketch.points.iter().any(|(point, _)| *point == id);
+    let mut used = sketch.entities.iter().flat_map(|(_, e)| e.points());
+    assert!(used.all(held), "a curve lacks a point");
+    assert_eq!(sketch.points.len(), points);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part
+}
+
+#[test]
+fn a_chamfer_turned_into_a_fillet_after_an_edit_rounds_its_corners() {
+    let part = switched_after_an_edit("chamfer", "distance", "fillet", 16);
+    let volume = volume(&part);
+    let rounded = 10.0 * (4.0 - std::f64::consts::PI).mul_add(-25.0, 1000.0);
+    assert!((volume - rounded).abs() < 1e-3, "{volume}, not {rounded}");
+}
+
+#[test]
+fn a_fillet_turned_into_a_chamfer_after_an_edit_cuts_its_corners() {
+    let part = switched_after_an_edit("fillet", "radius", "chamfer", 12);
+    let volume = volume(&part);
+    assert!((volume - 9500.0).abs() < 1e-3, "{volume}, not 9500");
+}
+
 /// A part with a 40 x 25 mm rectangle extruded 10 mm, the Extrude in row 1.
 fn extruded_rectangle(part: &mut WorkspaceHarness) {
     draw_rectangle(part);
@@ -2557,4 +2605,173 @@ fn an_extrude_keeps_its_typed_taper_while_another_extent_is_tried() {
     assert!((drafted_taper(&part) + 5.0).abs() < 1e-9);
     part.msg("accept");
     assert_eq!(step_lines(&part, "1", "error"), Vec::<String>::new());
+}
+
+/// `part` reopened after the front line of its box's rectangle was deleted and drawn again, so
+/// picks of the front face and its edges are repaired.
+fn with_front_line_redrawn(part: &WorkspaceHarness) -> WorkspaceHarness {
+    use modeling_module::operation::sketch::SketchChange;
+    use modeling_module::operation::ModelingChange;
+    use modeling_module::persistent_data::ModelingTransaction;
+    let folder = std::env::temp_dir().join(format!("cadara-redrawn-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).unwrap();
+    part.save(&folder);
+    let log = storage::layout::log_path(&folder);
+    let reg = modules::registry();
+    let mut project =
+        storage::files::deserialize_project(&std::fs::read(&log).unwrap(), &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let step = &data.persistent.steps()[0];
+    let drawn = sketch(&step.operation);
+    let in_front = |point: &uuid::Uuid| {
+        drawn
+            .points
+            .iter()
+            .any(|(id, p)| id == point && p.pos.y.abs() < 1e-6)
+    };
+    let (front, line) = drawn
+        .entities
+        .iter()
+        .find(|(_, e)| {
+            matches!(e, SketchEntity::Line { start, end } if in_front(start) && in_front(end))
+        })
+        .expect("the rectangle has a front line");
+    let mut cb = project::ChangeBuilder::from(&data);
+    for change in [
+        SketchChange::DeleteEntity { id: *front },
+        SketchChange::AddEntity {
+            id: uuid::Uuid::new_v4(),
+            entity: line.clone(),
+        },
+    ] {
+        data.apply_persistent(
+            ModelingTransaction::Edit {
+                step_id: step.id,
+                change: ModelingChange::Sketch(change),
+            },
+            &mut cb,
+        );
+    }
+    project.apply_changes(cb, &reg).unwrap();
+    storage::files::write_project(&log, &project, &reg).unwrap();
+    let mut part = WorkspaceHarness::load(&folder, part.data());
+    std::fs::remove_dir_all(&folder).unwrap();
+    part.msg("fit");
+    part
+}
+
+/// The warnings of the open dialog about repaired picks.
+fn repair_warnings(part: &mut WorkspaceHarness) -> Vec<String> {
+    // The dialog shows the warnings of a click's build a frame later.
+    part.msg("fit");
+    let step = draft(part).expect("a dialog is open").item.id;
+    part.view_state()
+        .outbox
+        .step_warnings
+        .iter()
+        .filter(|w| w.step == step && w.message.contains("repaired"))
+        .map(|w| w.message.clone())
+        .collect()
+}
+
+/// How many edges or faces the open dialog's field of several picks holds.
+fn held_picks(part: &WorkspaceHarness) -> usize {
+    use modeling_module::operation::chamfer::ChamferTarget;
+    match drafted_operation(part) {
+        ModelingOperation::Fillet(f) => match f.target {
+            FilletTarget::Edges(edges) => edges.len(),
+            other => panic!("the fillet takes edges, not {other:?}"),
+        },
+        ModelingOperation::Chamfer(c) => {
+            let ChamferTarget::Edges(edges) = c.target;
+            edges.len()
+        }
+        ModelingOperation::Shell(s) => s.faces.len(),
+        ModelingOperation::Extrude(e) => e.faces.len(),
+        ModelingOperation::Hole(h) => h.references.len(),
+        other => panic!("no field of several picks in {other:?}"),
+    }
+}
+
+/// The open dialog of an `add` step with `picks`, each made after its message, reopened on its
+/// repaired picks, and each warning answered with Looks right.
+fn confirmed_repair(
+    add: &str,
+    picks: &[(&str, [f64; 3])],
+    field: Option<&str>,
+) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("fit");
+    part.msg(add);
+    for (message, at) in picks {
+        if !message.is_empty() {
+            part.msg(message);
+        }
+        part.click_world(*at);
+    }
+    part.msg("accept");
+    let mut part = with_front_line_redrawn(&part);
+    part.msg("edit:2");
+    if let Some(field) = field {
+        part.msg(field);
+    }
+    let repaired = repair_warnings(&mut part).len();
+    assert!(repaired > 0, "{add}: the redrawn line repairs the pick");
+    for _ in 0..repaired {
+        part.msg("looksright");
+    }
+    assert_eq!(repair_warnings(&mut part), [""; 0], "{add}: Looks right");
+    assert_eq!(held_picks(&part), 1, "{add}");
+    part
+}
+
+const FRONT_TOP_EDGE: [f64; 3] = [20.0, 0.0, 10.0];
+const FRONT_FACE: [f64; 3] = [20.0, 0.0, 5.0];
+
+#[test]
+fn a_pick_after_looks_right_keeps_the_confirmed_one() {
+    let right_top_edge = [40.0, 12.5, 10.0];
+    let right_face = [40.0, 12.0, 5.0];
+    let front_right_edge = [40.0, 0.0, 5.0];
+    for (add, picks, field, next) in [
+        (
+            "add:fillet",
+            &[("", FRONT_TOP_EDGE)][..],
+            None,
+            right_top_edge,
+        ),
+        ("add:chamfer", &[("", FRONT_TOP_EDGE)], None, right_top_edge),
+        (
+            "add:shell",
+            &[("", FRONT_FACE)],
+            Some("field:faces"),
+            ON_THE_TOP_FACE,
+        ),
+        ("add:extrude", &[("", FRONT_FACE)], None, right_face),
+        (
+            "add:hole",
+            &[("", FRONT_FACE), ("field:references", FRONT_TOP_EDGE)],
+            Some("field:references"),
+            front_right_edge,
+        ),
+    ] {
+        let mut part = confirmed_repair(add, picks, field);
+        part.click_world(next);
+        assert_eq!(held_picks(&part), 2, "{add}: the click adds a pick");
+        assert_eq!(repair_warnings(&mut part), [""; 0], "{add}: another pick");
+    }
+}
+
+#[test]
+fn a_click_on_the_edge_looks_right_confirmed_unpicks_it() {
+    let mut part = confirmed_repair("add:fillet", &[("", FRONT_TOP_EDGE)], None);
+    let inset = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
+    let ModelingOperation::Fillet(fillet) = drafted_operation(&part) else {
+        panic!("a Fillet dialog");
+    };
+    let inset = fillet.radius * inset;
+    part.click_world([20.0, inset, 10.0 - inset]);
+    assert_eq!(held_picks(&part), 0);
 }

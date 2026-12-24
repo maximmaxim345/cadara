@@ -13,6 +13,7 @@ use crate::pick_list::PickListMessage;
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
+use crate::suggestions::{Preset, Suggest};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
@@ -901,6 +902,9 @@ impl PartWorkspace {
                 .and_then(|i| steps.get(i).map(|s| s.id))
         };
         Some(match head {
+            "add" if arg == "pipe" => {
+                Message::Suggest(Suggest::Step(StepKind::Sweep, Preset::Round))
+            }
             "add" => Message::Draft(DraftMessage::AddStep(match arg {
                 "sketch" => StepKind::Sketch,
                 "extrude" => StepKind::Extrude,
@@ -1162,7 +1166,7 @@ impl PartWorkspace {
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
             "openparams" => Message::Panel(PanelMessage::OpenParamsPanel),
-            "tabkey" => Message::Number(NumberMessage::TabKey),
+            "tabkey" => Message::Number(NumberMessage::TabKey(icara::focus::Direction::Forward)),
             "units" => {
                 let units = Self::units(cx);
                 let length = modeling_module::expression::LengthUnit::ALL
@@ -1353,6 +1357,12 @@ impl PartWorkspace {
                 "sketch" => CoilSection::Sketch,
                 _ => return None,
             })),
+            "sweepprofile" => Message::Draft(DraftMessage::SetSweepRound(match arg {
+                "sketch" => false,
+                "round" => true,
+                _ => return None,
+            })),
+            "hollow" => Message::Draft(DraftMessage::ToggleSweepHollow),
             "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {
                 "path" => false,
                 "guide" => true,

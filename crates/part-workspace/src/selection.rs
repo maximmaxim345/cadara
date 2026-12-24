@@ -530,7 +530,8 @@ impl PickField {
         match operation {
             ModelingOperation::Extrude(_)
             | ModelingOperation::Revolve(_)
-            | ModelingOperation::Sweep(_) => Some(Self::Profiles),
+            | ModelingOperation::Sweep(Sweep { round: None, .. }) => Some(Self::Profiles),
+            ModelingOperation::Sweep(_) => Some(Self::Path),
             ModelingOperation::Loft(_) => Some(Self::Sections),
             ModelingOperation::Pattern(p) => Some(match p.source() {
                 PatternSource::Features(_) => Self::Features,
@@ -558,6 +559,7 @@ impl PickField {
                 vec![Self::Axis, Self::Profiles]
             }
             ModelingOperation::Coil(_) => vec![Self::Axis],
+            ModelingOperation::Sweep(s) if s.round.is_some() => vec![Self::Path],
             ModelingOperation::Sweep(s) if s.guide.is_some() => {
                 vec![Self::Profiles, Self::Path, Self::GuideRail]
             }

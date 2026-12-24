@@ -263,7 +263,7 @@ impl AssemblyWorkspace {
             filter
         ]
         .align_y(iced::Alignment::Center);
-        let footer = icara::dialog_footer(
+        let footer = icara::action_footer(
             ("Cancel", Some(Message::Picker(PickerMessage::Close))),
             (
                 "Insert",
@@ -275,11 +275,13 @@ impl AssemblyWorkspace {
         // The list gives up height down to 48 px.
         let body = icara::share_column(vec![head.into(), list.into()], 1, 0.0, 48.0, 10.0);
         Some(
-            container(icara::shield(
+            container(icara::shield(icara::focus::area(
                 icara::footed_panel("Insert", body, footer)
                     .width(iced::Length::Fill)
                     .max_width(720),
-            ))
+                icara::focus::Area::Dialog,
+                1,
+            )))
             .center(iced::Length::Fill)
             .padding(16)
             .into(),

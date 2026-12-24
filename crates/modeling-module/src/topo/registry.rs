@@ -594,7 +594,7 @@ impl NameRegistry {
     /// The pieces of the edge `r` was picked on: the one it resolves to, every piece when an
     /// earlier step split the edge since, none when it is gone. `around` gives the sorted names of
     /// the faces around a subshape.
-    pub(crate) fn pieces(
+    pub(crate) fn edge_pieces(
         &self,
         r: &TopoRef,
         around: impl FnOnce(&Shape) -> Vec<TopoName>,
@@ -661,6 +661,22 @@ impl NameRegistry {
             }
         }
         twins
+    }
+
+    /// Every live piece of the subshape `name` stands for, each once with its own name: the ones
+    /// sharing the name and the ones a split left on other solids.
+    #[must_use]
+    pub(crate) fn pieces(&self, name: &TopoName) -> Vec<(&TopoName, &LiveSubshape)> {
+        let whole = name.uncut();
+        let mut pieces: Vec<(&TopoName, &LiveSubshape)> = Vec::new();
+        for (name, live) in self.entries.iter().filter(|(n, _)| n.uncut() == whole) {
+            for live in live {
+                if pieces.iter().all(|(_, p)| !p.shape.is_same(&live.shape)) {
+                    pieces.push((name, live));
+                }
+            }
+        }
+        pieces
     }
 
     fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {

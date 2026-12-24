@@ -9,7 +9,7 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::sweep::{PathCurve, Sweep};
+use modeling_module::operation::sweep::{PathCurve, RoundProfile, Sweep};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::step_error::{PathError, ProfileError, WalkError};
@@ -561,9 +561,8 @@ fn an_arc_edge_off_the_profile_plane_is_turned_to_it() {
     assert_close(volume, PI * 0.25 * across * ROUND * FRAC_PI_2);
 }
 
-/// Closed through three planes, the path brings the profile back a quarter turn on.
-#[test]
-fn a_closed_path_in_no_plane_is_refused() {
+/// Three sketches whose curves close through three planes, which brings a profile back a quarter turn on.
+fn path_through_three_planes() -> (PersistentData, Vec<PathCurve>) {
     let mut pd = PersistentData::default();
     // From (20, 0) along the first axis around to (0, 20) along the second.
     let points = |base: u128, swap: bool| -> Vec<(u128, (f64, f64))> {
@@ -601,6 +600,12 @@ fn a_closed_path_in_no_plane_is_refused() {
             curve: id(base + e),
         }));
     }
+    (pd, curves)
+}
+
+#[test]
+fn a_closed_path_in_no_plane_is_refused() {
+    let (pd, curves) = path_through_three_planes();
     for profile in [
         rect_sketch(
             SketchPlane::Offset {
@@ -754,5 +759,154 @@ fn a_sweep_depends_on_what_its_path_holds() {
     assert_eq!(
         step.pick_again(&edge),
         Some(ProfileError::MissingPath.into())
+    );
+}
+
+/// Adds a sweep of `round` along `curves` to `pd`, which needs no profile sketch.
+fn round_sweep(
+    pd: &mut PersistentData,
+    round: RoundProfile,
+    curves: Vec<PathCurve>,
+    mode: ExtrudeMode,
+) {
+    let mut sweep = Sweep {
+        round: Some(round),
+        mode,
+        ..Sweep::default()
+    };
+    sweep.set_path_curves(curves);
+    add(pd, SWEEP, ModelingOperation::Sweep(sweep));
+}
+
+#[test]
+fn a_rod_cuts_a_groove_into_a_rim() {
+    let mut pd = rounded_box(60.0);
+    let before = volumes(&pd.build())[0];
+    let edges = along(&rim(&pd.build()));
+    let rod = RoundProfile {
+        diameter: 2.0,
+        wall: None,
+    };
+    round_sweep(&mut pd, rod, edges, ExtrudeMode::Subtract);
+    let built = pd.build();
+    let cut = before - volumes(&built)[0];
+    // A quarter of the disc lies in the box, its centroid 4 r / 3 pi in from the rim.
+    assert_close(cut, PI / 4.0 * rim_length(60.0, -4.0 / (3.0 * PI)));
+}
+
+/// A circle that comes back turned still closes.
+#[test]
+fn a_tube_closes_along_a_path_in_no_plane() {
+    let (pd, curves) = path_through_three_planes();
+    // In each plane half a circle of radius 5, a line and a quarter of radius 10.
+    let length = 3.0 * (5.0 * PI + 10.0 + 10.0 * FRAC_PI_2);
+    for (wall, area) in [(None, PI), (Some(0.5), PI * 0.75)] {
+        let mut pd = pd.clone();
+        let round = RoundProfile {
+            diameter: 2.0,
+            wall,
+        };
+        round_sweep(&mut pd, round, curves.clone(), ExtrudeMode::Add);
+        let built = pd.build();
+        let volumes = volumes(&built);
+        assert_eq!(volumes.len(), 1);
+        assert_close(volumes[0], area * length);
+        assert!(built.shape.shells_are_closed());
+        assert!(
+            built.shape.faces().all(|face| {
+                let name = built.names.name_of(&Shape::from_face(&face));
+                name.is_some_and(|name| matches!(name.tag, NameTag::SweepSide { .. }))
+            }),
+            "only faces along the path are left"
+        );
+    }
+}
+
+/// [`path_through_three_planes`], but the path leaves two of the planes through necks 4 mm wide.
+fn path_through_necks() -> (PersistentData, Vec<PathCurve>, f64) {
+    const BULB: f64 = 6.0;
+    let far = 80.0f64.sqrt();
+    let narrow = [
+        (20.0, 0.0),
+        (20.0, -6.0),
+        (20.0 + far / 2.0, -2.0),
+        (20.0 + far, 2.0),
+        (20.0 + far / 2.0, 6.0),
+        (20.0, 10.0),
+        (20.0, 4.0),
+        (16.0, 4.0),
+        (16.0, 20.0),
+        (0.0, 20.0),
+    ];
+    let wide = [
+        (20.0, 0.0),
+        (20.0, 5.0),
+        (20.0, 10.0),
+        (10.0, 10.0),
+        (10.0, 20.0),
+        (0.0, 20.0),
+    ];
+    let mut pd = PersistentData::default();
+    let mut curves = Vec::new();
+    for (n, plane, swap, points) in [
+        (0, Plane::XY, false, &narrow[..]),
+        (1, Plane::YZ, false, &narrow[..]),
+        (2, Plane::XZ, true, &wide[..]),
+    ] {
+        let base = 100 * (n + 1);
+        // Swapping the coordinates mirrors the arcs, which then run the other way.
+        let turn = |center: u128, start: u128, end: u128| {
+            let (start, end) = if swap { (end, start) } else { (start, end) };
+            arc(base + center, base + start, base + end)
+        };
+        let shapes = if points.len() == wide.len() {
+            vec![turn(1, 0, 2), line(base + 2, base + 3), turn(4, 5, 3)]
+        } else {
+            vec![
+                turn(1, 2, 0),
+                turn(3, 2, 4),
+                turn(5, 6, 4),
+                line(base + 6, base + 7),
+                turn(8, 9, 7),
+            ]
+        };
+        let points: Vec<_> = (base..)
+            .zip(points)
+            .map(|(i, &(x, y))| (i, if swap { (y, x) } else { (x, y) }))
+            .collect();
+        let shapes: Vec<_> = (base + 50..).zip(shapes).collect();
+        curves.extend(shapes.iter().map(|(e, _)| PathCurve::Sketch {
+            sketch: id(2000 + n),
+            curve: id(*e),
+        }));
+        let drawn = sketch(SketchPlane::World(plane), &points, shapes);
+        add(&mut pd, 2000 + n, ModelingOperation::Sketch(drawn));
+    }
+    let bulb = TAU - 2.0 * 4.0f64.atan2(far / 2.0);
+    let neck = 2.0 * (far / 2.0).atan2(4.0);
+    let narrow = BULB * (bulb + neck) + 4.0 + 16.0 * FRAC_PI_2;
+    let wide = 5.0 * PI + 10.0 + 10.0 * FRAC_PI_2;
+    (pd, curves, 2.0 * narrow + wide)
+}
+
+#[test]
+fn a_rod_running_into_itself_along_a_path_in_no_plane_says_so() {
+    let (pd, mut curves, length) = path_through_necks();
+    // From the middle of one neck, which ends the first half in the middle of the other, so
+    // neither half runs into itself.
+    curves.rotate_left(1);
+    let along_necks = |diameter| {
+        let mut pd = pd.clone();
+        let rod = RoundProfile {
+            diameter,
+            wall: None,
+        };
+        round_sweep(&mut pd, rod, curves.clone(), ExtrudeMode::Add);
+        pd.build()
+    };
+    assert_close(volumes(&along_necks(3.0))[0], PI * 2.25 * length);
+    assert_eq!(
+        errors(&along_necks(4.5)),
+        [WalkError::Profile(ProfileError::SweepSelfIntersects)]
     );
 }

@@ -3,8 +3,8 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
-//! Assemblies: parts and other assemblies of a project placed as instances
-//! and held together by joints.
+//! Assemblies: parts and other assemblies of a project placed as instances,
+//! held together by joints and copied by patterns.
 
 pub mod assembly;
 pub mod build;
@@ -17,6 +17,7 @@ pub mod linkage;
 pub mod mechanism;
 pub mod number;
 mod own_document;
+pub mod pattern;
 pub mod references;
 mod saved_draft;
 pub mod session;
@@ -50,9 +51,9 @@ impl module::Module for AssemblyModule {
         uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
     }
 
-    // Versions 2 to 4 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        4
+        5
     }
 }
 

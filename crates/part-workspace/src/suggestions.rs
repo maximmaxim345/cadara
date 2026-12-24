@@ -27,6 +27,7 @@ use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::PolygonPart;
 use modeling_module::operation::sketch_solve;
+use modeling_module::operation::sweep::RoundProfile;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
@@ -56,6 +57,8 @@ pub enum Preset {
     Circular,
     /// A mirror pattern, so a plane becomes its mirror plane.
     Mirror,
+    /// A sweep of a round profile, which needs only a path.
+    Round,
     /// A revolve of `sketch` about its `line`.
     RevolveAbout { sketch: Uuid, line: Uuid },
     /// An extrude of `regions` of `sketch`.
@@ -78,6 +81,9 @@ impl Preset {
                     source: pattern.source().clone(),
                     plane: SketchPlane::World(Plane::YZ),
                 };
+            }
+            (Self::Round, ModelingOperation::Sweep(sweep)) => {
+                sweep.round = Some(RoundProfile::default());
             }
             (Self::RevolveAbout { sketch, line }, ModelingOperation::Revolve(revolve)) => {
                 revolve.sketch_id = *sketch;
@@ -149,6 +155,8 @@ pub struct SuggestionCache {
     model: Option<Weak<BuiltModel>>,
     key: Option<SuggestionKey>,
     bar: Option<SuggestionBar<Message>>,
+    /// The actions offered once nothing is selected, `None` until a lesson asks for them.
+    deselected: Option<Vec<String>>,
 }
 
 type SuggestionKey = (
@@ -163,15 +171,15 @@ type SuggestionKey = (
 );
 
 impl PartWorkspace {
-    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
-    pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
-        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        if !self.bar_shown(cx) {
-            return None;
-        }
+    /// What is kept for the document and selection on screen.
+    fn cached(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> std::cell::RefMut<'_, SuggestionCache> {
         let model = Self::shown_model(cx).map(|m| Arc::downgrade(&m));
         let key = (
-            pick_snapshot(&state),
+            pick_snapshot(state),
             state.tools.sketch_selection.clone(),
             self.body_selected.clone(),
             self.tree_selected,
@@ -193,10 +201,73 @@ impl PartWorkspace {
                 view: Arc::downgrade(cx.view),
                 model,
                 key: Some(key),
-                bar: Some(self.bar(cx, &state)),
+                bar: Some(self.bar(cx, state)),
+                deselected: None,
             };
         }
-        let mut bar = cache.bar.clone()?;
+        cache
+    }
+
+    /// The labels of the actions the bar offers once nothing is selected, empty while nothing is.
+    pub(crate) fn deselected_actions(&self, cx: &ViewCx<'_>) -> Vec<String> {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return Vec::new();
+        };
+        if !self.bar_shown(cx) || self.armed(cx, &state).is_some() {
+            return Vec::new();
+        }
+        let mut cache = self.cached(cx, &state);
+        cache
+            .deselected
+            .get_or_insert_with(|| self.unselected_labels(cx, &state))
+            .clone()
+    }
+
+    fn unselected_labels(&self, cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<String> {
+        let sketch = Self::active_sketch(cx);
+        let selected = if sketch.is_some() {
+            !state.tools.sketch_selection.is_empty()
+        } else {
+            pick_snapshot(state) != PickSnapshot::default()
+                || self.body_selected.is_some()
+                || self.tree_selected.is_some()
+                || self.selected_plane(cx, state).is_some()
+        };
+        if !selected {
+            return Vec::new();
+        }
+        let candidates = sketch.map_or_else(
+            || vec![Candidate::Start(StepKind::Sketch, "Sketch")],
+            |(id, sketch)| {
+                let closed = state.outbox.closed_sketch == Some(id) && !Self::sketch_used(cx, id);
+                let definition = || self.definition(&sketch);
+                sketch_candidates(&sketch, definition, &[], closed, state.tools.show_free).1
+            },
+        );
+        let fits = self.tool_fits(cx);
+        let preselection = Preselection::of(state, self.body_selected.clone());
+        candidates
+            .into_iter()
+            .filter_map(|candidate| Self::suggestion(cx, candidate, &preselection, &fits))
+            .map(|suggestion| suggestion.label)
+            .collect()
+    }
+
+    /// Whether a step builds from the sketch `id`, or the sketch is suppressed.
+    fn sketch_used(cx: &ViewCx<'_>, id: Uuid) -> bool {
+        Self::steps(cx).iter().any(|s| {
+            (s.id == id && s.suppressed)
+                || (!s.suppressed && s.operation.referenced_steps().contains(&id))
+        })
+    }
+
+    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
+    pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        if !self.bar_shown(cx) {
+            return None;
+        }
+        let mut bar = self.cached(cx, &state).bar.clone()?;
         if let Some((label, detail, done, picks)) = self.armed(cx, &state) {
             bar.label = label;
             bar.detail = detail;
@@ -401,10 +472,7 @@ impl PartWorkspace {
         state: &ModelingViewportState,
     ) -> Option<(String, Vec<Candidate>)> {
         if let Some((id, sketch)) = Self::active_sketch(cx) {
-            let used = Self::steps(cx).iter().any(|s| {
-                (s.id == id && s.suppressed)
-                    || (!s.suppressed && s.operation.referenced_steps().contains(&id))
-            });
+            let used = Self::sketch_used(cx, id);
             let (label, candidates) = sketch_candidates(
                 &sketch,
                 || self.definition(&sketch),

@@ -33,6 +33,8 @@ pub struct Facts {
     pub size_um: Option<u64>,
     /// The number that sketch shows for its longer side, `None` where no dimension sets it.
     pub size_number: Option<String>,
+    /// The actions the suggestion bar offers once nothing is selected, empty while nothing is.
+    pub deselected: Vec<String>,
     /// Where the camera looks, `None` while it looks onto a sketch or turns on its own.
     pub front: Option<[f32; 3]>,
 }

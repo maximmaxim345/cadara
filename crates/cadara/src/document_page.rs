@@ -352,8 +352,12 @@ impl App {
             );
             container(
                 iced::widget::sensor(shield(
-                    iced::widget::scrollable(container(side).width(crate::SIDE_PANEL_WIDTH))
-                        .spacing(0.0),
+                    iced::widget::scrollable(
+                        container(side)
+                            .id(icara::USER_NAMES)
+                            .width(crate::SIDE_PANEL_WIDTH),
+                    )
+                    .spacing(0.0),
                 ))
                 .key(data)
                 .on_show(Message::ColumnResized)
@@ -433,7 +437,7 @@ pub fn drawer<'a>(
     );
     let panels = shield(icara::swipe_left(
         container(iced::widget::scrollable(
-            container(side).padding(FLOAT_MARGIN),
+            container(side).id(icara::USER_NAMES).padding(FLOAT_MARGIN),
         ))
         .style(icara::floating::drawer_style)
         .width(page.drawer_width())
@@ -656,6 +660,7 @@ impl App {
             modal,
             sheet: bottom,
         };
+        let placed = dialog_area(placed, key, modal);
         let placed = measured_dialog(shield(placed), key, sized, shown, dialog.resized);
         let floating = column![]
             .push(notice.map(|notice| container(notice).center_x(Fill)))
@@ -723,7 +728,7 @@ impl App {
             sheet: false,
         };
         let chip = column![measured_dialog(shield(chip), key, true, shown, resized)]
-            .push(below.map(shield))
+            .push(below.map(|below| shield(dialog_area(below, key, false))))
             .spacing(CHIP_GAP);
         let chip = container(chip).padding(iced::Padding {
             top: at.y,
@@ -753,6 +758,16 @@ pub fn dialog_place(
     } else {
         page.layout().dialog
     }
+}
+
+/// `placed` as an area the keyboard's ring stays in, told from another dialog by its `key`.
+pub fn dialog_area<'a, M: 'a>(
+    placed: iced::Element<'a, M>,
+    key: u64,
+    modal: bool,
+) -> iced::Element<'a, M> {
+    use icara::focus::Area;
+    icara::focus::area(placed, if modal { Area::Modal } else { Area::Dialog }, key)
 }
 
 /// `placed` sending the workspace's `resized` of its size, once `sized`, and `shown` once it shows.

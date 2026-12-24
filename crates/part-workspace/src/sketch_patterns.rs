@@ -1208,23 +1208,20 @@ impl PartWorkspace {
         });
     }
 
-    /// Tab in the pattern dialog: keeps what was typed and moves typing to its next number, after its last to its first.
-    pub(crate) fn next_pattern_number(&mut self, cx: &ViewCx<'_>) -> Option<iced::Task<Message>> {
-        let values = PatternValue::of(&Self::pattern_draft(cx)?.pattern.kind);
-        let current = self
-            .pattern_edit
+    /// The numbers of the open pattern dialog, none without one.
+    pub(crate) fn pattern_values(cx: &ViewCx<'_>) -> Vec<PatternValue> {
+        Self::pattern_draft(cx)
+            .map_or_default(|draft| PatternValue::of(&draft.pattern.kind).to_vec())
+    }
+
+    /// The number of the open pattern dialog that is typed into, else the one typing goes to.
+    pub(crate) fn current_pattern_value(&self, cx: &ViewCx<'_>) -> Option<PatternValue> {
+        self.pattern_edit
             .as_ref()
-            .map(|e| e.value)
+            .map(|edit| edit.value)
             .or(self.focused_pattern)
-            .or_else(|| self.pattern_typing_target(cx))?;
-        let index = values.iter().position(|v| *v == current)?;
-        self.pattern_target = Some(values[(index + 1) % values.len()]);
-        self.pattern_edit = None;
-        Some(if self.focused_pattern.take().is_some() {
-            crate::value_box::unfocus()
-        } else {
-            iced::Task::none()
-        })
+            .or_else(|| self.pattern_typing_target(cx))
+            .filter(|_| Self::pattern_draft(cx).is_some())
     }
 
     /// A digit typed outside text fields: replaces the dialog's number that takes typing with `text` and opens it for more, in its box while it shows.
@@ -1337,7 +1334,7 @@ impl PatternEdit {
 }
 
 /// The id of the pattern dialog's field of `value`.
-fn pattern_field_id(value: PatternValue) -> iced::widget::Id {
+pub fn pattern_field_id(value: PatternValue) -> iced::widget::Id {
     iced::widget::Id::from(format!("pattern-number-{}", value.label()))
 }
 

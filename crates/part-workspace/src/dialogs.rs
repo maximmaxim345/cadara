@@ -25,7 +25,7 @@ use modeling_module::operation::{
     pattern::PatternSource,
     revolve::RevolveExtent,
     rib::{Rib, RibSide},
-    sweep::SweepOrientation,
+    sweep::{RoundProfile, Sweep, SweepOrientation},
     ModelingOperation,
 };
 use modeling_module::persistent_data::Step;
@@ -39,7 +39,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
     /// Keeps the picks of the selected step's `n`-th warning with Looks right, as one undo step.
-    pub(crate) fn accept_repair(&self, cx: &mut Cx<'_>, n: usize) {
+    pub(crate) fn accept_repair(&mut self, cx: &mut Cx<'_>, n: usize) {
         let Some(step_id) = self.selected_step else {
             return;
         };
@@ -64,6 +64,10 @@ impl PartWorkspace {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
                 data.apply_session(SessionChange::EditDraft(tx), cb);
             });
+            // The view still holds the old pick, which the next click would write back.
+            if let Some(field) = self.active_field {
+                self.activate_field(cx, field);
+            }
         } else if Self::draft(&cx.read()).is_none() {
             Self::commit_tx(cx, tx);
         }
@@ -511,53 +515,22 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(revolve.mode)));
             }
             ModelingOperation::Sweep(sweep) => {
-                let guided = sweep.guide.is_some();
-                let kind = |label, value| {
+                let profile = |label, round| {
                     icara::segment_button(
                         label,
-                        guided == value,
-                        Some(Message::Draft(DraftMessage::SetSweepGuided(value))),
+                        sweep.round.is_some() == round,
+                        Some(Message::Draft(DraftMessage::SetSweepRound(round))),
                     )
                 };
                 panel = panel.push(caption(
-                    "Type",
-                    row![kind("Path", false), kind("Path + guide rail", true)],
+                    "Profile",
+                    row![profile("Sketch", false), profile("Round", true)],
                 ));
-                panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
-                panel = panel.push(self.pick_field(cx, PickField::Path, &step.operation));
-                panel = panel.push(icara::checkbox("Chain selection", sweep.chain, |_| {
-                    Message::Draft(DraftMessage::ToggleSweepChain)
-                }));
-                if let Some(guide) = &sweep.guide {
-                    panel = panel.push(self.pick_field(cx, PickField::GuideRail, &step.operation));
-                    let scaling = |label, value| {
-                        icara::segment_button(
-                            label,
-                            guide.scale == value,
-                            Some(Message::Draft(DraftMessage::SetGuideScale(value))),
-                        )
-                    };
-                    panel = panel.push(caption(
-                        "Profile scaling",
-                        row![scaling("None", false), scaling("Scale", true)],
-                    ));
+                panel = panel.push(if let Some(round) = &sweep.round {
+                    self.round_sweep_fields(cx, &step.operation, sweep, round)
                 } else {
-                    let orientation = |label, value| {
-                        icara::segment_button(
-                            label,
-                            sweep.orientation == value,
-                            Some(Message::Draft(DraftMessage::SetSweepOrientation(value))),
-                        )
-                    };
-                    panel = panel.push(caption(
-                        "Orientation",
-                        row![
-                            orientation("Perpendicular", SweepOrientation::Perpendicular),
-                            orientation("Parallel", SweepOrientation::Parallel),
-                        ],
-                    ));
-                    panel = panel.push(self.number_fields(cx, &step.operation));
-                }
+                    self.sketch_sweep_fields(cx, &step.operation, sweep)
+                });
                 panel = panel.push(caption("Operation", mode_row(sweep.mode)));
             }
             ModelingOperation::Loft(loft) => {
@@ -998,6 +971,94 @@ impl PartWorkspace {
             .into()
     }
 
+    /// The rows of a sweep between its Profile and its Operation, for a profile from a sketch.
+    fn sketch_sweep_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        sweep: &Sweep,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row};
+        let mut fields = column![].spacing(3);
+        let path = self.pick_field(cx, PickField::Path, operation);
+        let chain = chain_checkbox(sweep);
+        let guided = sweep.guide.is_some();
+        let kind = |label, value| {
+            icara::segment_button(
+                label,
+                guided == value,
+                Some(Message::Draft(DraftMessage::SetSweepGuided(value))),
+            )
+        };
+        fields = fields.push(caption(
+            "Type",
+            row![kind("Path", false), kind("Path + guide rail", true)],
+        ));
+        fields = fields.push(self.pick_field(cx, PickField::Profiles, operation));
+        fields = fields.push(path);
+        fields = fields.push(chain);
+        if let Some(guide) = &sweep.guide {
+            fields = fields.push(self.pick_field(cx, PickField::GuideRail, operation));
+            let scaling = |label, value| {
+                icara::segment_button(
+                    label,
+                    guide.scale == value,
+                    Some(Message::Draft(DraftMessage::SetGuideScale(value))),
+                )
+            };
+            fields = fields.push(caption(
+                "Profile scaling",
+                row![scaling("None", false), scaling("Scale", true)],
+            ));
+        } else {
+            let orientation = |label, value| {
+                icara::segment_button(
+                    label,
+                    sweep.orientation == value,
+                    Some(Message::Draft(DraftMessage::SetSweepOrientation(value))),
+                )
+            };
+            fields = fields.push(caption(
+                "Orientation",
+                row![
+                    orientation("Perpendicular", SweepOrientation::Perpendicular),
+                    orientation("Parallel", SweepOrientation::Parallel),
+                ],
+            ));
+            fields = fields.push(self.number_fields(cx, operation));
+        }
+        fields.into()
+    }
+
+    /// The rows of a sweep between its Profile and its Operation, for a round profile.
+    fn round_sweep_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        sweep: &Sweep,
+        round: &RoundProfile,
+    ) -> iced::Element<'a, Message> {
+        let mut fields = iced::widget::column![
+            self.step_number_field(cx, operation, Number::Diameter),
+            icara::checkbox("Hollow", round.wall.is_some(), |_| {
+                Message::Draft(DraftMessage::ToggleSweepHollow)
+            }),
+        ]
+        .spacing(3);
+        if round.wall.is_some() {
+            fields = fields.push(self.step_number_field(cx, operation, Number::Thickness));
+        }
+        fields
+            // A short sheet shows the Path field the sweep needs.
+            .push(icara::short_end(self.pick_field(
+                cx,
+                PickField::Path,
+                operation,
+            )))
+            .push(chain_checkbox(sweep))
+            .into()
+    }
+
     /// The numbers, Size by and Section rows of a coil, the number Size by leaves untyped greyed with its value.
     fn coil_fields<'a>(
         &'a self,
@@ -1155,7 +1216,7 @@ impl PartWorkspace {
     }
 
     /// The first pick field the draft still needs filled before it can be accepted.
-    fn missing_field(&self, operation: &ModelingOperation) -> Option<PickField> {
+    pub(crate) fn missing_field(&self, operation: &ModelingOperation) -> Option<PickField> {
         let no_regions = |regions: &RegionSelection| matches!(regions, RegionSelection::Regions(list) if list.is_empty());
         match operation {
             ModelingOperation::Extrude(e) => {
@@ -1174,6 +1235,9 @@ impl PartWorkspace {
                     HoleInput::Centers => PickField::Centers,
                     HoleInput::EndFace => PickField::EndFace,
                 })
+            }
+            ModelingOperation::Sweep(sw) if sw.round.is_some() => {
+                (sw.path_len() == 0).then_some(PickField::Path)
             }
             ModelingOperation::Sweep(sw) => {
                 if no_regions(&sw.regions) {
@@ -1262,6 +1326,13 @@ fn revolve_extent_row<'a>(extent: RevolveExtent) -> iced::Element<'a, Message> {
             seg("Two sides", RevolveExtentKind::TwoSides),
         ],
     )
+}
+
+/// The Chain selection checkbox under the Path field of a sweep.
+fn chain_checkbox<'a>(sweep: &Sweep) -> iced::Element<'a, Message> {
+    icara::checkbox("Chain selection", sweep.chain, |_| {
+        Message::Draft(DraftMessage::ToggleSweepChain)
+    })
 }
 
 /// Fillet / Chamfer segment row of an edge step, Chamfer greyed for a fillet of faces.

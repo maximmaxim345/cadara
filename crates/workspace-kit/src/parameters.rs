@@ -269,11 +269,11 @@ pub fn delete_dialog<'a, M: Clone + 'a>(
         ("Delete", Some(wrap(ParamMessage::ConfirmDelete))),
     );
     iced::widget::opaque(
-        iced::widget::container(
+        iced::widget::container(icara::dialog::modal(
             icara::footed_panel("Delete", body, footer)
                 .style(icara::theme::panel_style)
                 .width(420),
-        )
+        ))
         .center(iced::Length::Fill),
     )
 }

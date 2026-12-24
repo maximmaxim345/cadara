@@ -23,6 +23,7 @@ mod overlay;
 mod overrides;
 mod panels;
 mod parameters;
+mod patterns;
 mod picker;
 mod suggestions;
 mod views;
@@ -63,6 +64,15 @@ pub struct AssemblyWorkspace {
     shown_picks: Vec<modeling_workspace::viewport::state::SnapPick>,
     /// What the Joint dialog keeps beside its draft.
     joint_dialog: assembly_module::tool::joint::JointDialog,
+    /// The field of the Pattern dialog clicks in the view pick into.
+    pattern_field: Option<assembly_module::tool::pattern::PatternField>,
+    /// The parts the Parts field last marked in the view, to tell a new click from them.
+    shown_parts: Vec<Uuid>,
+    /// What the Pattern dialog keeps beside its draft, `None` until it is read off a draft that
+    /// came back without it.
+    pattern_dialog: Option<assembly_module::tool::pattern::PatternDialog>,
+    /// The patterns whose copies have rows in the Parts panel.
+    open_patterns: std::collections::BTreeSet<Uuid>,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
     /// The number of the open dialog typing goes to, the one entered or Tabbed to last.
@@ -103,9 +113,7 @@ pub struct AssemblyWorkspace {
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
     /// The draft Cancel closed last, which Undo opens again.
-    cancelled: Option<
-        workspace_kit::history::Cancelled<boundary::KeptDraft, BTreeMap<dialogs::Number, String>>,
-    >,
+    cancelled: Option<workspace_kit::history::Cancelled<boundary::KeptDraft, document::KeptFields>>,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<assembly_module::session::AssemblyDraft>,
     /// The draft's dialog, the Section panel or the Interference panel shown on the last update.
@@ -143,6 +151,10 @@ impl AssemblyWorkspace {
             field: None,
             shown_picks: Vec::new(),
             joint_dialog: assembly_module::tool::joint::JointDialog::default(),
+            pattern_field: None,
+            shown_parts: Vec::new(),
+            pattern_dialog: None,
+            open_patterns: std::collections::BTreeSet::new(),
             numbers: BTreeMap::new(),
             typed_number: None,
             typed_from: None,
@@ -194,6 +206,6 @@ pub struct Shared {
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
-    /// Names of the parts and joints this session deleted, by id, for the Undo tip that brings them back.
+    /// Names of the parts, joints and patterns this session deleted, by id, for the Undo tip that brings them back.
     pub deleted_names: std::collections::HashMap<Uuid, String>,
 }
