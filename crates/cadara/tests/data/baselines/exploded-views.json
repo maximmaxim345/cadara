@@ -1,0 +1,116 @@
+{
+  "assemblies": [
+    {
+      "data": "9c656dbd-c2b9-42d9-9857-d4fc23f6a0f7",
+      "instances": [
+        {
+          "error": null,
+          "id": "730f9fd0-6855-4669-9e54-d5389af539a4",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "1d251b00-a516-49c4-a866-13bd9b803105",
+          "rotation": [
+            1.0,
+            -0.0,
+            0.0,
+            0.0,
+            -1.0,
+            1.2246467991473532e-16,
+            -0.0,
+            -1.2246467991473532e-16,
+            -1.0
+          ],
+          "translation": [
+            50.0,
+            19.999999999999986,
+            12.000000000000002
+          ]
+        },
+        {
+          "error": null,
+          "id": "c1661763-bfa1-46e2-a692-f6b73e86db2c",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            140.00000020000002,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "joints": [
+        {
+          "error": null,
+          "name": "Revolute 1",
+          "warnings": []
+        }
+      ],
+      "name": "Untitled 2 0"
+    }
+  ],
+  "parts": [
+    {
+      "data": "496fbf69-d8fb-4a98-91a1-4cc051da4526",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -40.0,
+            -25.0,
+            0.0,
+            40.0,
+            25.0,
+            8.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 31195.752280681005,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

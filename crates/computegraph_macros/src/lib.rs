@@ -479,9 +479,9 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         0 => quote!(),
         1 if background => {
             let output_type = output_args[0].cache_policy.into_ts();
-            quote!(::computegraph::NodeOutput::Background(res.into_job(
+            quote!(res.into_output(
                 |value| #output_type(::std::boxed::Box::new(value))
-            )))
+            ))
         }
         1 => {
             let output_type = output_args[0].cache_policy.into_ts();
