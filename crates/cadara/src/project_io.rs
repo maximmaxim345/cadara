@@ -1053,28 +1053,27 @@ impl App {
         }
     }
 
-    /// Bottom-centered notice of the last failed file operation, on the page it belongs to, below
-    /// `above` and `bottom` above the bottom of the page.
-    pub(crate) fn file_error_banner<'a>(
+    /// `notice` with the banner of the last failed file operation below it, on the page the
+    /// failure belongs to, both in the width right of a side sheet `sheet` wide.
+    pub(crate) fn notice_and_file_error<'a>(
         &'a self,
-        above: Option<iced::Element<'a, Message>>,
-        bottom: f32,
+        notice: Option<iced::Element<'a, Message>>,
+        sheet: f32,
     ) -> Option<iced::Element<'a, Message>> {
         let Some((error, false, tab)) = &self.file_error else {
-            return None;
+            return notice;
         };
-        let notice = *tab == ErrorOn::Notice;
         let shown = self
             .tab()
             .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
             .map(|shown| shown.data);
         if matches!(tab, ErrorOn::Tab(on) if Some(*on) != shown) {
-            return None;
+            return notice;
         }
         // The message wraps before the close button, which a narrow window would squeeze out.
-        let text_width = (self.window.width - BESIDE_MESSAGE).max(120.0);
+        let text_width = (self.window.width - sheet - BESIDE_MESSAGE).max(120.0);
         let banner = iced::widget::row![
-            if notice {
+            if *tab == ErrorOn::Notice {
                 icara::notice_banner(error.as_str())
             } else {
                 icara::error_banner(error.as_str())
@@ -1087,19 +1086,10 @@ impl App {
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
-        let banner = iced::widget::column![above, icara::shield(banner)]
-            .spacing(8)
-            .align_x(iced::Alignment::Center);
         Some(
-            iced::widget::container(banner)
-                .width(iced::Length::Fill)
-                .height(iced::Length::Fill)
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Bottom)
-                .padding(iced::Padding {
-                    bottom,
-                    ..iced::Padding::new(16.0)
-                })
+            iced::widget::column![notice, icara::shield(banner)]
+                .spacing(8)
+                .align_x(iced::Alignment::Center)
                 .into(),
         )
     }
