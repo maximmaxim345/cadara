@@ -1,7 +1,7 @@
 //! A solve ends after a count of multiplications known from the structure of its equations, so
 //! every device stops at the same place (`docs/specs/saved-format.md` section 11).
 
-use sketch_solver::{Constraint, PointHandle, SolveStatus, System, MAX_WORK};
+use sketch_solver::{Constraint, PointHandle, ScalarHandle, SolveStatus, System, MAX_WORK};
 
 /// A point computed through `levels` mirror images, each about a line starting at the one before.
 fn image(sys: &mut System, levels: u32, at: f64) -> PointHandle {
@@ -73,4 +73,38 @@ fn a_point_that_reads_too_many_others_holds_still() {
     assert_eq!(sys.solve().status, SolveStatus::Converged);
     assert_ne!(sys.point(chain[2]), near);
     assert_eq!(sys.point(far), before);
+}
+
+/// `length` scalars, each a little more than the one before.
+fn sums(sys: &mut System, length: usize) -> Vec<ScalarHandle> {
+    let mut sums = vec![sys.add_scalar(1.0)];
+    while sums.len() < length {
+        sums.push(sys.add_offset_scalar(sums[sums.len() - 1], 0.01));
+    }
+    sums
+}
+
+/// Far more than the stack of a thread holds, were each read through the one before.
+#[test]
+fn a_scalar_that_reads_too_many_others_holds_still() {
+    let mut sys = System::new();
+    let sums = sums(&mut sys, 100_000);
+    let last = sums[sums.len() - 1];
+    let (before, near) = (sys.scalar(last), sys.scalar(sums[999]));
+    assert!((before - 1000.99).abs() < 1e-6, "{before}");
+    sys.constrain(Constraint::ScalarValue(sums[0], 5.0));
+    assert_eq!(sys.solve().status, SolveStatus::Converged);
+    assert!((sys.scalar(sums[999]) - near - 4.0).abs() < 1e-6);
+    assert_eq!(sys.scalar(last).to_bits(), before.to_bits());
+}
+
+#[test]
+fn a_scalar_counts_as_often_as_it_reads() {
+    let work = |at: usize| {
+        let mut sys = System::new();
+        let sums = sums(&mut sys, 1_000);
+        sys.constrain(Constraint::ScalarValue(sums[at], 20.0));
+        sys.solve().work
+    };
+    assert!(work(999) > 100 * work(0));
 }

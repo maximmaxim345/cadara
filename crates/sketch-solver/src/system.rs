@@ -110,8 +110,9 @@ pub enum ScalarDef {
     Offset { base: ScalarHandle, delta: f64 },
 }
 
-/// The most points one computed point may read, counting one as often as it is read. Copies of
-/// copies multiply it, and one that would read more holds still where it is.
+/// The most points one computed point may read, counting one as often as it is read, and the most
+/// scalars one computed scalar may read. Copies of copies multiply it, and one that would read more
+/// holds still where it is.
 const MAX_READS: u32 = 1_000;
 
 /// A 2D constraint system: variables plus constraints between them.
@@ -125,6 +126,8 @@ pub struct System {
     /// How many points each point reads, itself included.
     reads: Vec<u32>,
     scalars: Vec<ScalarDef>,
+    /// How many scalars each scalar reads, itself included.
+    scalar_reads: Vec<u32>,
     pub(crate) constraints: Vec<Constraint>,
 }
 
@@ -225,7 +228,12 @@ impl System {
 
     /// Adds a scalar without a variable of its own: `base` plus `delta`.
     pub fn add_offset_scalar(&mut self, base: ScalarHandle, delta: f64) -> ScalarHandle {
+        let reads = 1 + self.scalar_reads[base.0];
+        if reads > MAX_READS {
+            return self.push_scalar(self.scalar(base) + delta, true);
+        }
         self.scalars.push(ScalarDef::Offset { base, delta });
+        self.scalar_reads.push(reads);
         ScalarHandle(self.scalars.len() - 1)
     }
 
@@ -241,6 +249,7 @@ impl System {
 
     fn push_scalar(&mut self, value: f64, fixed: bool) -> ScalarHandle {
         self.scalars.push(ScalarDef::Var(self.vars.len()));
+        self.scalar_reads.push(1);
         self.vars.push(value);
         self.frozen.push(fixed);
         ScalarHandle(self.scalars.len() - 1)
@@ -357,5 +366,10 @@ impl System {
     /// How many points evaluating `h` reads, itself included.
     pub(crate) fn reads_of(&self, h: PointHandle) -> u32 {
         self.reads[h.0]
+    }
+
+    /// How many scalars evaluating `h` reads, itself included.
+    pub(crate) fn scalar_reads_of(&self, h: ScalarHandle) -> u32 {
+        self.scalar_reads[h.0]
     }
 }

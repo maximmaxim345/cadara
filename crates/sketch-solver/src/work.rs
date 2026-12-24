@@ -8,7 +8,7 @@ use std::cell::Cell;
 /// What replaying a saved change does depends on it (`docs/specs/saved-format.md` section 11).
 pub const MAX_WORK: u64 = 10_000_000_000;
 
-/// How many multiplications evaluating one point counts as.
+/// How many multiplications evaluating one point or scalar counts as.
 const POINT_WORK: u64 = 8;
 
 /// What is left of the multiplications a solve may take.
@@ -45,8 +45,8 @@ pub const fn product(a: usize, b: usize) -> u64 {
     (a as u64).saturating_mul(b as u64)
 }
 
-/// The work of evaluating points that read `reads` points together.
-pub fn point_work(reads: u32) -> u64 {
+/// The work of evaluating points or scalars that read `reads` of them together.
+pub fn reading_work(reads: u32) -> u64 {
     POINT_WORK * u64::from(reads)
 }
 
@@ -57,8 +57,9 @@ impl System {
             .iter()
             .map(|c| {
                 let (points, scalars) = c.operands();
-                let points: u64 = points.iter().map(|p| point_work(self.reads_of(*p))).sum();
-                points + POINT_WORK * scalars.len() as u64
+                let points = points.iter().map(|p| self.reads_of(*p));
+                let scalars = scalars.iter().map(|s| self.scalar_reads_of(*s));
+                points.chain(scalars).map(reading_work).sum()
             })
             .collect()
     }

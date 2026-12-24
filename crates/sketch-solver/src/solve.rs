@@ -4,7 +4,7 @@ use crate::jacobian::{Metric, Normal, Structure};
 use crate::math;
 use crate::rank::Triangular;
 use crate::system::{PointDef, PointHandle, ScalarDef, ScalarHandle, System};
-use crate::work::{point_work, product, Work};
+use crate::work::{product, reading_work, Work};
 use nalgebra::DVector;
 
 /// Outcome of a [`System::solve`] run.
@@ -435,8 +435,8 @@ impl System {
         }
         for &k in kept {
             let evaluating = match k {
-                Kept::Offset(a, b) => point_work(self.reads_of(a) + self.reads_of(b)),
-                Kept::Scalar(_) => point_work(1),
+                Kept::Offset(a, b) => reading_work(self.reads_of(a) + self.reads_of(b)),
+                Kept::Scalar(s) => reading_work(self.scalar_reads_of(s)),
             };
             work.spend(evaluating)?;
             let mut slots = Vec::new();
