@@ -7,7 +7,7 @@ use std::sync::PoisonError;
 use iced::advanced::graphics::text::{font_system, Version};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Paragraph as _, Renderer as _};
-use iced::advanced::widget::{tree, Tree};
+use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, renderer, Widget};
 use iced::{Element, Length, Pixels, Rectangle, Size};
 
@@ -265,5 +265,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
             style.text_color,
             *viewport,
         );
+    }
+
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        operation.text(None, layout.bounds(), &self.content);
     }
 }

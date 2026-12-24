@@ -26,15 +26,17 @@ pub fn input<'a, Message: 'a>(field: impl Into<Element<'a, Message>>) -> Element
     container(field).id(INPUT).into()
 }
 
-/// Wraps a dialog body, sending `on_measure` of its height and of its height down to the
+/// Wraps the body of the dialog `key`, sending `on_measure` of its height and of its height down to the
 /// end of what [`short_end`] marks, else of its first number, else of its first input, plus `bottom`.
 pub fn measure<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
+    key: u64,
     bottom: f32,
     on_measure: impl Fn(f32, f32) -> Message + 'a,
 ) -> Element<'a, Message> {
     Element::new(SheetBody {
         content: content.into(),
+        key,
         bottom,
         on_measure: Box::new(on_measure),
     })
@@ -42,13 +44,14 @@ pub fn measure<'a, Message: 'a>(
 
 struct SheetBody<'a, Message> {
     content: Element<'a, Message>,
+    key: u64,
     bottom: f32,
     on_measure: Box<dyn Fn(f32, f32) -> Message + 'a>,
 }
 
-/// The heights last sent.
+/// The dialog and heights last sent.
 #[derive(Default)]
-struct Sent(Option<(f32, f32)>);
+struct Sent(Option<(u64, f32, f32)>);
 
 /// Bounds of the first marked number, input and short end.
 #[derive(Default)]
@@ -172,11 +175,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SheetBody<'_, Mes
                 });
             // Whole pixels rounded up, so a body never scrolls by a fraction and marks a rounding error off stay put.
             let short = short.ceil();
-            let heights = (bounds.height.ceil(), short);
+            let height = bounds.height.ceil();
             let sent = tree.state.downcast_mut::<Sent>();
-            if sent.0 != Some(heights) {
-                sent.0 = Some(heights);
-                shell.publish((self.on_measure)(heights.0, heights.1));
+            let measured = Some((self.key, height, short));
+            if sent.0 != measured {
+                sent.0 = measured;
+                shell.publish((self.on_measure)(height, short));
             }
         }
         self.content.as_widget_mut().update(

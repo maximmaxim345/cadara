@@ -1,0 +1,520 @@
+//! The guided lessons: what each step asks of the part, the step on screen and the offer.
+//!
+//! A lesson runs in an ordinary document. Its steps look at the part as it stands, so any way of
+//! reaching a step's goal counts, and only what passes is saved in the library state.
+
+mod card;
+mod text;
+
+use crate::{home, App, Message};
+use project::DataId;
+use workspace::Facts;
+use workspace_kit::ui::lessons::{LessonsState, OpenLesson};
+use workspace_kit::ui::library;
+
+/// The widget id of the card.
+pub const CARD_ID: &str = "lesson-card";
+/// The size the card is taken for before it was on screen.
+const USUAL_SIZE: iced::Size = iced::Size::new(260.0, 205.0);
+/// Degrees the camera turns before the user has looked around.
+const TURN: f32 = 20.0;
+/// Micrometers the sketch's longer side moves before it counts as another size.
+const RESIZED: u64 = 10;
+
+pub struct Lesson {
+    pub id: &'static str,
+    pub steps: &'static [Step],
+}
+
+pub struct Step {
+    pub id: &'static str,
+    goal: Goal,
+}
+
+/// What makes a step done.
+#[derive(Clone, Copy)]
+enum Goal {
+    /// The part meets it now, so Undo opens the step again.
+    Part(fn(&Facts) -> bool),
+    /// The camera turned since the last sketch closed, which stays done.
+    LookAround,
+    /// The sketch of the first solid got another size, which stays done.
+    Resize,
+}
+
+/// The first lesson: a plate with a hole and two round corners.
+const KEY_TAG: Lesson = Lesson {
+    id: "key-tag",
+    steps: &[
+        Step {
+            id: "start-sketch",
+            goal: Goal::Part(|facts| facts.sketches > 0),
+        },
+        Step {
+            id: "outline",
+            goal: Goal::Part(|facts| facts.closed_shapes > 0),
+        },
+        Step {
+            id: "hole",
+            goal: Goal::Part(|facts| facts.openings > 0),
+        },
+        Step {
+            id: "solid",
+            goal: Goal::Part(|facts| facts.solids > 0),
+        },
+        Step {
+            id: "look-around",
+            goal: Goal::LookAround,
+        },
+        Step {
+            id: "round",
+            goal: Goal::Part(|facts| facts.rounded > 0 && facts.solids > 0),
+        },
+        Step {
+            id: "resize",
+            goal: Goal::Resize,
+        },
+    ],
+};
+
+const LESSONS: &[Lesson] = &[KEY_TAG];
+
+fn lesson(id: &str) -> Option<&'static Lesson> {
+    LESSONS.iter().find(|lesson| lesson.id == id)
+}
+
+#[derive(Debug, Clone)]
+pub enum LessonMessage {
+    /// Starts the first lesson in the part on screen.
+    Start,
+    /// Closes the offer for good.
+    Decline,
+    /// Leaves the step on screen open and goes on.
+    Skip,
+    /// Closes the card until `Show lesson`.
+    Hide,
+    Show,
+    /// Opens the card on a phone, or folds it to its line.
+    Unfold(bool),
+    /// The card got this size, `None` where the view isn't framed beside it.
+    Measured(Option<iced::Size>),
+    /// Ends the finished lesson.
+    Done,
+    /// Offers the lesson as a first launch does.
+    #[cfg(debug_driver)]
+    Offer,
+}
+
+/// The message the debug driver's `msg lesson:NAME` sends.
+#[cfg(debug_driver)]
+pub fn debug_message(name: &str) -> Option<LessonMessage> {
+    Some(match name {
+        "offer" => LessonMessage::Offer,
+        "start" => LessonMessage::Start,
+        "decline" => LessonMessage::Decline,
+        "skip" => LessonMessage::Skip,
+        "hide" => LessonMessage::Hide,
+        "show" => LessonMessage::Show,
+        "unfold" => LessonMessage::Unfold(true),
+        "fold" => LessonMessage::Unfold(false),
+        "done" => LessonMessage::Done,
+        _ => return None,
+    })
+}
+
+/// The lesson of the tab on screen and what the shell keeps of all of them.
+#[derive(Default)]
+pub struct Lessons {
+    pub state: LessonsState,
+    /// The library state could not be written, so `state` is ahead of it until the app closes.
+    unsaved: bool,
+    /// What the card shows, `None` without a card.
+    pub shown: Option<Shown>,
+    /// The card is open on a phone, not folded to a line.
+    unfolded: bool,
+    /// The size the card last had where the view is framed beside it, `None` before the first.
+    measured: Option<iced::Size>,
+    /// The parts the offer was on screen in since the app started.
+    offered: std::collections::HashSet<DataId>,
+    /// Where the camera looked in this part once its last sketch closed.
+    looked: Option<(DataId, [f32; 3])>,
+}
+
+/// What the card shows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shown {
+    Offer,
+    Step {
+        lesson: &'static str,
+        at: usize,
+        /// Which steps are done.
+        done: Vec<bool>,
+        /// The step comes up a second time, at the end.
+        again: bool,
+        facts: Facts,
+    },
+    End {
+        lesson: &'static str,
+        done: Vec<bool>,
+    },
+}
+
+impl Lessons {
+    /// The lessons `state` keeps, with the offer when a first launch starts them.
+    pub fn new(state: LessonsState) -> Self {
+        Self {
+            state,
+            ..Self::default()
+        }
+    }
+
+    /// The size of the card the view is framed beside, its last one until the card on screen is
+    /// measured, `None` in a sketch, which the card never moves.
+    pub fn cover(&self) -> Option<iced::Size> {
+        let sketching = matches!(&self.shown, Some(Shown::Step { facts, .. }) if facts.sketching);
+        (self.shown.is_some() && !sketching).then(|| self.measured.unwrap_or(USUAL_SIZE))
+    }
+}
+
+/// The step a lesson is at and whether it comes up a second time, `None` at its end.
+///
+/// It is the first open one after the last the part meets, so nobody is sent back in the middle.
+/// Those left open before it come up once more at the end. A step the part can't show is never
+/// passed over by a later one.
+fn current(lesson: &Lesson, open: &OpenLesson, done: &[bool]) -> Option<(usize, bool)> {
+    let steps = || lesson.steps.iter().zip(done).enumerate();
+    let after = steps()
+        .filter(|(_, (step, done))| **done && matches!(step.goal, Goal::Part(_)))
+        .map(|(at, _)| at + 1)
+        .next_back()
+        .unwrap_or(0);
+    let left =
+        |(_, (step, done)): &(usize, (&Step, &bool))| !**done && !open.passed.contains(step.id);
+    let comes = |at: usize, step: &Step| at >= after || !matches!(step.goal, Goal::Part(_));
+    steps()
+        .filter(left)
+        .filter(|(at, (step, _))| comes(*at, step))
+        .find(|(_, (step, _))| !open.skipped.contains(step.id))
+        .map(|(at, _)| (at, false))
+        .or_else(|| steps().find(left).map(|(at, _)| (at, true)))
+}
+
+fn turned(from: [f32; 3], to: [f32; 3]) -> bool {
+    let angle = glam::Vec3::from_array(from).angle_between(glam::Vec3::from_array(to));
+    angle.to_degrees() >= TURN
+}
+
+impl App {
+    /// Offers the first lesson in the next empty part.
+    pub(crate) fn offer_lessons(&mut self) {
+        self.change_lessons(|state| state.offer = true);
+    }
+
+    /// Changes the saved lessons, in memory too when the library state can't be written.
+    fn change_lessons(&mut self, change: impl Fn(&mut LessonsState)) {
+        change(&mut self.lessons.state);
+        match library::change_lessons(&storage::layout::projects_root(), &change) {
+            Ok(saved) if !self.lessons.unsaved => self.lessons.state = saved,
+            Ok(_) => {}
+            Err(e) => {
+                if !std::mem::replace(&mut self.lessons.unsaved, true) {
+                    self.report_file_error(format!("Saving the lesson failed. {e}"));
+                }
+            }
+        }
+    }
+
+    /// Reads the saved lessons again after projects or documents moved or went.
+    pub(crate) fn reload_lessons(&mut self) {
+        if !self.lessons.unsaved {
+            self.lessons.state = library::load_state(&storage::layout::projects_root()).lessons;
+        }
+    }
+
+    /// How the library state names the document and data of the tab on screen, `None` while it
+    /// edits a part in place or shows an earlier state in History.
+    fn lesson_place(&self) -> Option<(String, project::DocumentId, DataId)> {
+        let tab = self.tab().filter(|tab| {
+            self.active_tab == home::ActiveTab::Document
+                && tab.host.is_none()
+                && tab.history.is_none()
+        })?;
+        let path = library::relative(&storage::layout::projects_root(), &tab.path);
+        Some((path, tab.document, tab.data))
+    }
+
+    /// The lesson under way in the tab on screen, also a hidden one.
+    fn open_lesson(&self) -> Option<(&'static Lesson, &OpenLesson)> {
+        let (path, document, data) = self.lesson_place()?;
+        self.lessons
+            .state
+            .open
+            .iter()
+            .filter(|open| open.runs_in(&path, document, data))
+            .find_map(|open| Some((lesson(&open.lesson)?, open)))
+    }
+
+    /// Changes the saved lesson of the tab on screen.
+    fn change_open_lesson(&mut self, change: impl Fn(&mut OpenLesson)) {
+        let Some((path, document, data)) = self.lesson_place() else {
+            return;
+        };
+        self.change_lessons(|state| {
+            state
+                .open
+                .iter_mut()
+                .filter(|open| open.runs_in(&path, document, data))
+                .for_each(&change);
+        });
+    }
+
+    /// Whether the title menu offers to show the lesson again.
+    pub(crate) fn lesson_hidden(&self) -> bool {
+        self.open_lesson().is_some_and(|(_, open)| open.hidden)
+    }
+
+    /// Looks at the part on screen for the lesson running in it, or for whether to offer one.
+    pub(crate) fn sync_lesson(&mut self) {
+        let before = self.lessons.shown.take();
+        let running = self
+            .open_lesson()
+            .filter(|(_, open)| !open.hidden)
+            .map(|(lesson, open)| (lesson, open.clone()));
+        if running.is_none() && !self.lessons.state.offer {
+            return;
+        }
+        let Some((_, _, data)) = self.lesson_place() else {
+            return;
+        };
+        let Some((workspace, show)) = self.shown_workspace() else {
+            return;
+        };
+        let part = workspace.kind() == crate::workspaces::PART;
+        let facts = workspace.facts(show);
+        let shown = match running {
+            Some((lesson, open)) => Some(self.lesson_step(lesson, &open, data, &facts)),
+            None if self.knows_sketching(&facts, data) => {
+                self.change_lessons(|state| state.offer = false);
+                None
+            }
+            None => (part && !facts.started).then_some(Shown::Offer),
+        };
+        if shown == Some(Shown::Offer) {
+            self.lessons.offered.insert(data);
+        }
+        if matches!(shown, Some(Shown::End { .. })) && !matches!(before, Some(Shown::End { .. })) {
+            self.lessons.unfolded = true;
+        }
+        self.lessons.shown = shown;
+    }
+
+    /// Whether this user has drawn a sketch, a document of the example counting only when the
+    /// offer showed in it.
+    fn knows_sketching(&self, facts: &Facts, data: DataId) -> bool {
+        let example = storage::layout::collection_dir(
+            &storage::layout::projects_root(),
+            storage::layout::PERSONAL,
+        )
+        .join(crate::example::PROJECT);
+        let own = self.tab().is_some_and(|tab| tab.path != example);
+        let finished = facts.sketches > 0 && !facts.sketching;
+        finished && (own || self.lessons.offered.contains(&data))
+            || self
+                .home_listing
+                .projects
+                .iter()
+                .filter(|project| project.path != example)
+                .any(|project| project.documents.iter().any(|d| d.sketched))
+    }
+
+    /// The step `lesson` is at in the part `data`, saving what won't show in the part later.
+    fn lesson_step(
+        &mut self,
+        lesson: &'static Lesson,
+        open: &OpenLesson,
+        data: DataId,
+        facts: &Facts,
+    ) -> Shown {
+        if facts.sketching || facts.sketches == 0 {
+            self.lessons.looked = None;
+        } else if self.lessons.looked.is_none_or(|(of, _)| of != data) {
+            self.lessons.looked = facts.front.map(|front| (data, front));
+        }
+        let looked = self.lessons.looked.map(|(_, front)| front);
+        let mut open = open.clone();
+        let before = open.clone();
+        if facts.solids == 0 {
+            open.size_um = None;
+        } else if open.size_um.is_none() {
+            open.size_um = facts.size_um;
+        }
+        let done: Vec<bool> = lesson
+            .steps
+            .iter()
+            .map(|step| {
+                let reached = match step.goal {
+                    Goal::Part(met) => return met(facts),
+                    Goal::LookAround => looked
+                        .zip(facts.front)
+                        .is_some_and(|(from, to)| turned(from, to)),
+                    Goal::Resize => open
+                        .size_um
+                        .zip(facts.size_um)
+                        .is_some_and(|(from, to)| from.abs_diff(to) > RESIZED),
+                };
+                if reached {
+                    open.seen.insert(step.id.to_owned());
+                }
+                open.seen.contains(step.id)
+            })
+            .collect();
+        if open != before {
+            let (seen, size_um) = (open.seen.clone(), open.size_um);
+            self.change_open_lesson(|open| {
+                open.seen.extend(seen.iter().cloned());
+                open.size_um = size_um;
+            });
+        }
+        let Some((at, again)) = current(lesson, &open, &done) else {
+            if !self.lessons.state.done.contains_key(lesson.id) {
+                let now = storage::layout::now_secs();
+                self.change_lessons(|state| {
+                    state.done.entry(lesson.id.to_owned()).or_insert(now);
+                });
+            }
+            return Shown::End {
+                lesson: lesson.id,
+                done,
+            };
+        };
+        Shown::Step {
+            lesson: lesson.id,
+            at,
+            done,
+            again,
+            facts: facts.clone(),
+        }
+    }
+
+    /// Folds the card on a phone, where a sheet leaves the part no room beside it.
+    pub(crate) const fn fold_lesson(&mut self) {
+        self.lessons.unfolded = false;
+    }
+
+    pub(crate) fn update_lesson(&mut self, message: &LessonMessage) {
+        match *message {
+            LessonMessage::Start => {
+                let Some((path, document, data)) = self.lesson_place() else {
+                    return;
+                };
+                let start = OpenLesson {
+                    lesson: KEY_TAG.id.to_owned(),
+                    path,
+                    document,
+                    data,
+                    seen: std::collections::BTreeSet::new(),
+                    skipped: std::collections::BTreeSet::new(),
+                    passed: std::collections::BTreeSet::new(),
+                    size_um: None,
+                    hidden: false,
+                };
+                self.change_lessons(|state| state.start(start.clone()));
+                self.lessons.unfolded = true;
+            }
+            #[cfg(debug_driver)]
+            LessonMessage::Offer => self.offer_lessons(),
+            LessonMessage::Decline => self.change_lessons(|state| state.offer = false),
+            LessonMessage::Skip => {
+                let Some(Shown::Step {
+                    lesson: id,
+                    at,
+                    again,
+                    ..
+                }) = self.lessons.shown
+                else {
+                    return;
+                };
+                let Some(step) = lesson(id).and_then(|lesson| lesson.steps.get(at)) else {
+                    return;
+                };
+                self.change_open_lesson(|open| {
+                    let skips = if again {
+                        &mut open.passed
+                    } else {
+                        &mut open.skipped
+                    };
+                    skips.insert(step.id.to_owned());
+                });
+            }
+            LessonMessage::Hide => self.change_open_lesson(|open| open.hidden = true),
+            LessonMessage::Show => {
+                self.change_open_lesson(|open| open.hidden = false);
+                self.lessons.unfolded = true;
+            }
+            LessonMessage::Unfold(unfolded) => self.lessons.unfolded = unfolded,
+            LessonMessage::Measured(size) => self.lessons.measured = size.or(self.lessons.measured),
+            LessonMessage::Done => {
+                let Some((path, document, data)) = self.lesson_place() else {
+                    return;
+                };
+                self.change_lessons(|state| {
+                    state
+                        .open
+                        .retain(|open| !open.runs_in(&path, document, data));
+                });
+            }
+        }
+    }
+
+    /// What the card shows, for the debug driver's `dump`: the step with the steps done so far.
+    #[cfg(debug_driver)]
+    pub(crate) fn debug_lesson(&self) -> String {
+        let ticked = |id: &str, done: &[bool]| {
+            let steps = lesson(id).map_or(&[][..], |lesson| lesson.steps);
+            let ids: Vec<&str> = steps
+                .iter()
+                .zip(done)
+                .filter(|(_, done)| **done)
+                .map(|(step, _)| step.id)
+                .collect();
+            format!("done {}", ids.join(" "))
+        };
+        match &self.lessons.shown {
+            None if self.lesson_hidden() => "hidden".to_owned(),
+            None => "none".to_owned(),
+            Some(Shown::Offer) => "offer".to_owned(),
+            Some(Shown::Step {
+                lesson: id,
+                at,
+                done,
+                again,
+                ..
+            }) => {
+                let step = lesson(id).map_or("", |lesson| lesson.steps[*at].id);
+                let again = if *again { " again" } else { "" };
+                format!("{id} at {step}{again}, {}", ticked(id, done))
+            }
+            Some(Shown::End { lesson: id, done }) => {
+                format!("{id} at its end, {}", ticked(id, done))
+            }
+        }
+    }
+
+    /// The text of the card on screen, for the tests that play it.
+    #[cfg(debug_driver)]
+    pub(crate) fn lesson_text(&self) -> Option<String> {
+        card::shown_text(self.lessons.shown.as_ref()?, self.page())
+    }
+
+    /// The entry of the title menu that shows a hidden lesson again.
+    pub(crate) fn lesson_menu_item(&self) -> Option<icara::MenuItem<Message>> {
+        self.lesson_hidden().then(|| {
+            icara::menu_item(
+                "Show lesson",
+                Some(Message::MenuPick(Box::new(Message::Lesson(
+                    LessonMessage::Show,
+                )))),
+            )
+        })
+    }
+}

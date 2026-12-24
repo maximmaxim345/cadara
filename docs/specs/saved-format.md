@@ -458,7 +458,8 @@ deterministic across native and wasm, which one math library gives
 - `.library/state.json` in the projects folder holds what belongs to the
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
-  controls, the Joint intro). It is JSON written whole on each change.
+  controls, the Joint intro), and the guided lessons (`lessons.md`
+  section 5). It is JSON written whole on each change.
 - Every field has a default, a missing field takes it, and a top-level
   field this build does not know is kept as it is and written back, so an
   older build never drops what a newer one stored there.

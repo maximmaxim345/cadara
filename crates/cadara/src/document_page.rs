@@ -94,6 +94,7 @@ impl App {
         } else {
             SUGGESTION_BAR_GAP
         } + layout.bottom;
+        let lesson = self.lesson_layer(page, place, notice_bottom);
         let candidates = self.gallery_candidates(panels.bar.as_ref());
         let menu = self.menu_layer(title_entries, &strip);
         let (suggestions, bar) =
@@ -206,6 +207,7 @@ impl App {
             .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
             .chain(
                 [
+                    lesson,
                     timeline,
                     self.history_tag(page, place),
                     panels.view_controls.map(map),
@@ -601,7 +603,7 @@ impl App {
         timeline: Option<iced::Element<'a, Message>>,
     ) -> iced::Element<'a, Message> {
         let place = dialog_place(page, &dialog);
-        let modal = dialog.modal;
+        let (key, modal) = (dialog.key, dialog.modal);
         let (sheet, sheet_message): (_, fn(SheetMessage) -> Message) = if modal {
             (&self.modal_sheet, Message::ModalSheet)
         } else {
@@ -611,6 +613,7 @@ impl App {
         let placed = match place {
             workspace::DialogPlace::Float { width, .. } => content.floating(width),
             workspace::DialogPlace::Bottom { collapsed, .. } => content.bottom_sheet(
+                key,
                 icara::SheetHeight {
                     inputs: sheet.inputs(page),
                     full: sheet.full,
@@ -618,7 +621,7 @@ impl App {
                     collapsed,
                     on_toggle: sheet_message(SheetMessage::Toggle),
                 },
-                move |full, short| sheet_message(SheetMessage::Measured { full, short }),
+                move |full, short| sheet_message(SheetMessage::Measured { key, full, short }),
                 move |dy| sheet_message(SheetMessage::Drag(dy)),
                 move |dy| sheet_message(SheetMessage::Release(dy)),
             ),
@@ -643,18 +646,17 @@ impl App {
                     0.0
                 };
                 let bar_top = page.window.height - FLOAT_MARGIN - floating_row - layout.bar.height;
-                return self.chip_layer(
-                    page,
-                    bar_top,
-                    at,
-                    content,
-                    chip,
-                    dialog.key,
-                    dialog.resized,
-                );
+                return self.chip_layer(page, bar_top, at, content, chip, key, dialog.resized);
             }
         };
-        let placed = measured_dialog(shield(placed), dialog.key, modal, dialog.resized);
+        let bottom = matches!(place, workspace::DialogPlace::Bottom { .. });
+        let sized = !bottom || sheet.sized_for(key);
+        let shown = Message::DialogShown {
+            key,
+            modal,
+            sheet: bottom,
+        };
+        let placed = measured_dialog(shield(placed), key, sized, shown, dialog.resized);
         let floating = column![]
             .push(notice.map(|notice| container(notice).center_x(Fill)))
             .push((!page.dims()).then(|| self.floating_column(page, history, middle, modal)))
@@ -715,7 +717,12 @@ impl App {
                 .min(crate::DIALOG_WIDTH),
             2.0f32.mul_add(-CHIP_GAP, bar_top - at.y - FLOATING_HEIGHT),
         );
-        let chip = column![measured_dialog(shield(chip), key, false, resized)]
+        let shown = Message::DialogShown {
+            key,
+            modal: false,
+            sheet: false,
+        };
+        let chip = column![measured_dialog(shield(chip), key, true, shown, resized)]
             .push(below.map(shield))
             .spacing(CHIP_GAP);
         let chip = container(chip).padding(iced::Padding {
@@ -748,27 +755,32 @@ pub fn dialog_place(
     }
 }
 
-/// `placed` sending the workspace's `resized` of its size and telling the shell once it shows.
+/// `placed` sending the workspace's `resized` of its size, once `sized`, and `shown` once it shows.
 fn measured_dialog<'a>(
     placed: iced::Element<'a, Message>,
     key: u64,
-    modal: bool,
+    sized: bool,
+    shown: Message,
     resized: Option<Box<dyn Fn(iced::Size) -> WorkspaceMessage + 'a>>,
 ) -> iced::Element<'a, Message> {
     let placed: iced::Element<'_, Message> = match resized {
         Some(resized) => {
             let resized = std::rc::Rc::new(resized);
-            let shown = std::rc::Rc::clone(&resized);
-            iced::widget::sensor(placed)
-                .key(key)
-                .on_show(move |size| Message::Workspace(shown(size)))
-                .on_resize(move |size| Message::Workspace(resized(size)))
-                .into()
+            let first = std::rc::Rc::clone(&resized);
+            let placed = iced::widget::sensor(placed).key((key, sized));
+            if sized {
+                placed
+                    .on_show(move |size| Message::Workspace(first(size)))
+                    .on_resize(move |size| Message::Workspace(resized(size)))
+                    .into()
+            } else {
+                placed.into()
+            }
         }
         None => placed,
     };
     iced::widget::sensor(placed)
         .key(key)
-        .on_show(move |_| Message::DialogShown { key, modal })
+        .on_show(move |_| shown.clone())
         .into()
 }

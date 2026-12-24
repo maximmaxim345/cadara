@@ -101,6 +101,7 @@ impl App {
             .filter_map(|p| p.last_edited().map(|d| d.id))
             .collect();
         self.load_thumbnails(latest);
+        self.reload_lessons();
     }
 
     /// Moves the project at `path` to the front of the recents.

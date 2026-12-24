@@ -24,6 +24,7 @@ mod home;
 mod in_place;
 mod keys;
 mod layout;
+mod lessons;
 #[cfg(target_os = "macos")]
 mod native_pinch;
 #[cfg(target_os = "macos")]
@@ -118,6 +119,7 @@ struct App {
     dialog_hidden: Option<u64>,
     gallery: Option<layout::Gallery>,
     tool_search: Option<tool_search::ToolSearch>,
+    lessons: lessons::Lessons,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(debug_driver)]
     debug: Option<debug_driver::DebugDriver>,
@@ -125,7 +127,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        Self::new()
+        Self::new(false)
     }
 }
 
@@ -209,12 +211,15 @@ enum Message {
     DialogShown {
         key: u64,
         modal: bool,
+        /// It shows as a bottom sheet.
+        sheet: bool,
     },
     /// The document page shows no dialog.
     NoDialog,
     /// A message of the sheet of the modal dialog.
     ModalSheet(layout::SheetMessage),
     Sheet(layout::SheetMessage),
+    Lesson(lessons::LessonMessage),
     WindowResized(iced::Size),
     /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
     #[cfg(debug_driver)]
@@ -255,7 +260,8 @@ fn registry() -> project::ModuleRegistry {
 }
 
 impl App {
-    fn new() -> Self {
+    /// The app on the projects folder, which offers a lesson on a first launch with `offer`.
+    fn new(offer: bool) -> Self {
         #[cfg(target_os = "macos")]
         native_pinch::install();
         #[cfg(target_os = "macos")]
@@ -308,6 +314,7 @@ impl App {
             dialog_hidden: None,
             gallery: None,
             tool_search: None,
+            lessons: lessons::Lessons::new(library_state.lessons),
             #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -317,6 +324,9 @@ impl App {
         app.poll_user();
         app.rescan();
         if let Some(path) = example {
+            if offer {
+                app.offer_lessons();
+            }
             if app.ensure_open(&path) {
                 app.refresh_missing_thumbnails_in(&path);
             }
@@ -328,7 +338,12 @@ impl App {
         let scale_factor = iced::window::oldest()
             .and_then(iced::window::scale_factor)
             .map(Message::ScaleFactor);
-        (Self::new(), scale_factor)
+        // A driven session gets the offer from `msg lesson:offer` alone.
+        #[cfg(debug_driver)]
+        let offer = std::env::var_os("CADARA_DEBUG_DRIVER").is_none();
+        #[cfg(not(debug_driver))]
+        let offer = true;
+        (Self::new(offer), scale_factor)
     }
 
     /// An empty project for the App fields while no tab shows one.
@@ -384,12 +399,18 @@ impl App {
                 return self.handle(*message);
             }
             Message::ToolSearch(message) => return self.update_tool_search(message),
-            Message::DialogShown { key, modal } => self.dialog_shown(key, modal),
+            Message::DialogShown { key, modal, sheet } => {
+                self.dialog_shown(key, modal);
+                if sheet && !modal {
+                    self.fold_lesson();
+                }
+            }
             Message::NoDialog => {
                 self.dialog_shown = None;
                 self.dialog_hidden = None;
             }
             Message::Sheet(message) => self.sheet.update(self.page(), message),
+            Message::Lesson(message) => self.update_lesson(&message),
             Message::ModalSheet(message) => self.modal_sheet.update(self.modal_page(), message),
             Message::WindowResized(size) => self.resize_window(size),
             #[cfg(debug_driver)]

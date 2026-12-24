@@ -1308,6 +1308,16 @@ through the parts (`overlay_layer/ghosts.rs`).
   the line on a canvas, `history_mode/local_time.rs` makes the local date
   labels. `Page::history` gives the timeline the suggestion bar's place in
   the layout, so framing counts it as covered.
+- **Lessons.** `lessons.rs` holds the guided lessons, their steps and the
+  one of the tab on screen, `lessons/card.rs` draws its card and
+  `lessons/text.rs` reads its texts. `App::sync_lesson` runs in every
+  refresh while the offer or a lesson shows. It asks the workspace for
+  `workspace::Facts` (`Workspace::facts`, for a Part in
+  `crates/part-workspace/src/facts.rs`, empty by default) and compares each
+  step's goal with them, so the shell knows no sketch or step and nothing
+  goes into the project. What lasts is `LessonsState` in the library
+  state. The card's size goes into `workspace::Layout::card`, one more
+  cover to `view_frame.rs`. Spec: `docs/specs/lessons.md`.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
   browser IndexedDB, memory) and `layout.rs` (the projects root and the

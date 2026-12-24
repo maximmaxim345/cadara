@@ -1,0 +1,38 @@
+//! What a guided lesson can ask about a document.
+
+/// The document as it stands, with the sketch being drawn, filled in by its workspace.
+///
+/// A step in an open dialog, a suppressed step and one that fails don't count.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one document"
+)]
+pub struct Facts {
+    /// The document has steps or an open draft.
+    pub started: bool,
+    /// Sketches lying on a plane, with the one being drawn.
+    pub sketches: usize,
+    /// A sketch is being drawn.
+    pub sketching: bool,
+    /// The dialog of a step other than a sketch is open.
+    pub drafting: bool,
+    /// Sketches hold curves, but no closed shape.
+    pub loose_curves: bool,
+    /// Closed shapes in the sketches.
+    pub closed_shapes: usize,
+    /// Closed shapes with a hole nothing fills, and holes and cuts in solids.
+    pub openings: usize,
+    /// Steps that make a solid.
+    pub solids: usize,
+    /// Fillets and chamfers, of edges and inside sketches.
+    pub rounded: usize,
+    /// Name of the sketch the first solid is made from, else of the first sketch.
+    pub sketch: Option<String>,
+    /// The longer side, in micrometers, of the finished sketch the first solid is made from.
+    pub size_um: Option<u64>,
+    /// The number that sketch shows for its longer side, `None` where no dimension sets it.
+    pub size_number: Option<String>,
+    /// Where the camera looks, `None` while it looks onto a sketch or turns on its own.
+    pub front: Option<[f32; 3]>,
+}

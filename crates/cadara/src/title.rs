@@ -278,6 +278,7 @@ impl App {
         )))
         .chain(inline_entries)
         .chain(entries)
+        .chain(self.lesson_menu_item())
         .chain(export.map(|(export, blocker)| {
             blocker.map_or_else(
                 || {

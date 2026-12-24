@@ -77,7 +77,7 @@ fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout)
 }
 
 /// Margins under the header, right of the side panels and above the floating buttons, beside
-/// the view cube and below it and its buttons.
+/// the view cube and the card under it, and below them.
 fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
     let open = iced::Padding {
         top: layout.top,
@@ -89,11 +89,15 @@ fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
     };
     [
         iced::Padding {
-            right: VIEW_CUBE_MARGIN + layout.cube + MARGIN,
+            right: VIEW_CUBE_MARGIN
+                + layout
+                    .card
+                    .map_or(layout.cube, |card| card.width.max(layout.cube))
+                + MARGIN,
             ..open
         },
         iced::Padding {
-            top: below_cube(layout) + MARGIN,
+            top: below_cube(layout) + MARGIN + layout.card.map_or(0.0, |card| card.height + MARGIN),
             ..open
         },
     ]
@@ -381,6 +385,14 @@ fn panel_covers(viewport: &viewport::Viewport, layout: &workspace::Layout) -> Ve
             layout.cube,
             layout.cube + view_controls(),
         )])
+        .chain(layout.card.map(|card| {
+            fraction(
+                bounds.width - VIEW_CUBE_MARGIN - card.width,
+                below_cube(layout) + MARGIN,
+                card.width,
+                card.height,
+            )
+        }))
         .chain(safe_strips(view, safe))
         .collect()
 }

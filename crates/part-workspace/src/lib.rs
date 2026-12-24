@@ -17,6 +17,7 @@ mod draft;
 mod draw_size;
 mod draw_tools;
 mod export;
+mod facts;
 mod glyph_rows;
 mod glyphs;
 mod history;
@@ -178,6 +179,8 @@ pub struct PartWorkspace {
     suggestion_cache: std::cell::RefCell<crate::suggestions::SuggestionCache>,
     /// Where the constraint glyphs of the active sketch lie.
     glyph_rows: std::cell::RefCell<crate::glyphs::GlyphRows>,
+    /// The closed shapes of each sketch as a lesson last counted them.
+    lesson_shapes: std::cell::RefCell<Vec<(Uuid, crate::facts::Shapes)>>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
@@ -278,6 +281,7 @@ impl PartWorkspace {
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),
             glyph_rows: std::cell::RefCell::default(),
+            lesson_shapes: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
             number_edit: None,
