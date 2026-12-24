@@ -77,9 +77,9 @@ impl PartWorkspace {
                 self.toggle_exported(cx, part.clone());
                 true
             }
-            Message::OpenMenu(..) | Message::Blur | Message::Step(StepMessage::StartRename(_)) => {
-                true
-            }
+            Message::OpenMenu(..)
+            | Message::Blur
+            | Message::Step(StepMessage::StartRename(_) | StepMessage::PressOutside(_)) => true,
             _ => false,
         }
     }
