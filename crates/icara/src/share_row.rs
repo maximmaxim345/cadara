@@ -10,24 +10,28 @@ pub struct Cell<'a, Message> {
     pub content: Element<'a, Message>,
     /// Laid out only to measure how narrow the cell may get, `None` for a cell that never narrows.
     pub minimum: Option<Element<'a, Message>>,
+    /// Narrows only once every other cell is down to its minimum.
+    pub last: bool,
 }
 
 /// Lays out `cells` at their natural widths when they fit, else narrows each by its share.
 ///
-/// No cell narrows below its minimum: when the minimums don't fit, the row
-/// grows wider than its room.
+/// Cells marked `last` narrow only once the others are down to their minimums. No cell
+/// narrows below its minimum: when the minimums don't fit, the row grows wider than its room.
 #[must_use]
 pub fn share_row<'a, Message: 'a>(
     cells: Vec<Cell<'a, Message>>,
     spacing: f32,
 ) -> Element<'a, Message> {
-    let (children, minimums) = cells
+    let (children, rest): (Vec<_>, Vec<_>) = cells
         .into_iter()
-        .map(|cell| (cell.content, cell.minimum))
+        .map(|cell| (cell.content, (cell.minimum, cell.last)))
         .unzip();
+    let (minimums, last) = rest.into_iter().unzip();
     Element::new(ShareRow {
         children,
         minimums,
+        last,
         spacing,
     })
 }
@@ -35,6 +39,7 @@ pub fn share_row<'a, Message: 'a>(
 struct ShareRow<'a, Message> {
     children: Vec<Element<'a, Message>>,
     minimums: Vec<Option<Element<'a, Message>>>,
+    last: Vec<bool>,
     spacing: f32,
 }
 
@@ -176,10 +181,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareRow<'_, Mess
         let gaps =
             self.spacing * f32::from(u16::try_from(cells.saturating_sub(1)).unwrap_or(u16::MAX));
         let room = max.width - gaps;
+        // The cells that narrow last keep their natural width while the others narrow.
+        let first: Vec<f32> = minimum
+            .iter()
+            .zip(&natural)
+            .zip(&self.last)
+            .map(|((minimum, natural), last)| if *last { *natural } else { *minimum })
+            .collect();
         let widths = if minimum.iter().sum::<f32>() > room {
             minimum
+        } else if first.iter().sum::<f32>() > room {
+            share(&first, &minimum, room)
         } else {
-            share(&natural, &minimum, room)
+            share(&natural, &first, room)
         };
         let mut x = 0.0;
         let nodes: Vec<layout::Node> = self

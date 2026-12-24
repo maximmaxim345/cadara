@@ -22,6 +22,11 @@ pub enum StepKind {
     Move,
     Image,
     Import,
+    Rib,
+    Draft,
+    DeleteFace,
+    OffsetFace,
+    Thicken,
     ContourFlange,
 }
 
@@ -44,6 +49,11 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Import(_) => StepKind::Import,
         ModelingOperation::Combine(_) => StepKind::Combine,
         ModelingOperation::Coil(_) => StepKind::Coil,
+        ModelingOperation::Rib(_) => StepKind::Rib,
+        ModelingOperation::Draft(_) => StepKind::Draft,
+        ModelingOperation::DeleteFace(_) => StepKind::DeleteFace,
+        ModelingOperation::OffsetFace(_) => StepKind::OffsetFace,
+        ModelingOperation::Thicken(_) => StepKind::Thicken,
         ModelingOperation::ContourFlange(_) => StepKind::ContourFlange,
     }
 }
@@ -67,6 +77,11 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Move => Icon::Move,
         StepKind::Image => Icon::Image,
         StepKind::Import => Icon::Import,
+        StepKind::Rib => Icon::Rib,
+        StepKind::Draft => Icon::DraftFaces,
+        StepKind::DeleteFace => Icon::DeleteFace,
+        StepKind::OffsetFace => Icon::OffsetFace,
+        StepKind::Thicken => Icon::Thicken,
         StepKind::ContourFlange => Icon::ContourFlange,
     }
 }

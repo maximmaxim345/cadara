@@ -1,0 +1,496 @@
+//! Receiving entries of another peer: the checks of the stored form, entries waiting aside for
+//! their history, refused entries, and the reports a load gives for a file that breaks a rule.
+
+use crate::fixed::{fixed_id, known_purpose};
+use crate::graph::Index;
+use crate::history::LogKey;
+use crate::hooks::TakenHistory;
+use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
+use crate::saved::entry_modules;
+use crate::user::SessionId;
+use crate::{ModuleRegistry, Project, FORKS_SCOPE};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// The highest clock an entry may carry.
+pub const MAX_CLOCK: u64 = 1 << 53;
+
+/// The highest clock of an entry of format version 1, whose clock follows from nothing else it
+/// holds. No log has that many entries, and above it as many clocks stay free as no log uses.
+pub const MAX_OLD_CLOCK: u64 = 1 << 32;
+
+/// The bytes of JSON the entries waiting aside may take together.
+pub const MAX_WAITING_BYTES: usize = 16 << 20;
+
+/// The number of refused keys kept, the newest.
+pub const MAX_REFUSED: usize = 10_000;
+
+/// An entry waiting for its history, with the bytes of its JSON.
+#[derive(Debug, Clone)]
+pub struct Aside {
+    pub entry: LogEntry,
+    bytes: usize,
+}
+
+impl Aside {
+    fn new(entry: LogEntry) -> Self {
+        let bytes = json(&entry).len();
+        Self { entry, bytes }
+    }
+}
+
+/// Entries waiting for their history and refused keys, beside the file and outside the format.
+#[derive(Debug, Default, Clone)]
+pub struct Received {
+    /// Moves with every change to what waits and what was refused.
+    pub mark: u64,
+    pub aside: BTreeMap<LogKey, Aside>,
+    /// The refused keys with a hash of the content refused.
+    pub refused: BTreeMap<LogKey, blake3::Hash>,
+    /// The refused keys in the order they were reported, each once.
+    pub reports: Vec<LogKey>,
+}
+
+/// What one delivery did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Delivery {
+    /// Entries now in the log.
+    pub exposed: usize,
+    /// Entries held already with the same content.
+    pub duplicates: usize,
+    /// Entries refused, also those with other content at a key held already.
+    pub refused: usize,
+}
+
+/// Why a file breaks a rule of the stored form, reported once when it is loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadReport {
+    /// A session of format version 1 entries that does not start with its `NewSession` at its
+    /// lowest clock and go on at consecutive clocks: the file opens, but other peers would hold
+    /// the entries after the gap aside.
+    GappedSession(SessionId),
+    /// An entry a receiver would refuse, which the load keeps and replays as written.
+    Invalid(LogKey, Invalid),
+    /// A purpose of fixed data this version does not know, which a later one may.
+    UnknownPurpose(LogKey, String),
+    /// A kind of review item this version does not know: the choice applies nothing.
+    UnknownKind(LogKey, String),
+    /// A second start of a session, which declares nothing.
+    SecondStart(LogKey),
+    /// The file held more than one entry of this key, of which the load keeps the last.
+    Repeated(LogKey),
+}
+
+/// What makes an entry invalid in the stored form (`saved-format.md` section 14.11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Invalid {
+    ClockTooHigh,
+    KeysOutOfOrder,
+    /// The clock is not one above the highest its `seen` names.
+    ClockNotNext,
+    MergeWithoutTaken,
+    NewFieldWithoutSeen,
+    ForksScopeAsData,
+    PurposeOfOtherModule,
+    NotTheFixedId,
+    ChoiceWithoutField,
+    CopyNamesDataTwice,
+    DocumentWithoutName,
+}
+
+fn sorted_once(keys: &[LogKey]) -> bool {
+    keys.windows(2).all(|pair| pair[0] < pair[1])
+}
+
+fn changes(entry: &LogEntry) -> &[Change] {
+    match &entry.payload {
+        LogPayload::Changes(changes) | LogPayload::UserState(changes) => changes,
+        _ => &[],
+    }
+}
+
+/// The histories `entry` reads: an import's `taken` with its source, a copy's, and those the
+/// module hooks of its transactions name.
+pub fn taken_histories(entry: &LogEntry, reg: &ModuleRegistry) -> Vec<TakenHistory> {
+    let mut out = Vec::new();
+    if let LogPayload::MergeBranch {
+        from,
+        taken: Some(taken),
+        ..
+    } = &entry.payload
+    {
+        out.push(TakenHistory {
+            branch: *from,
+            taken: taken.clone(),
+        });
+    }
+    for change in changes(entry) {
+        match change {
+            Change::DuplicateDocument { branch, taken, .. } => out.push(TakenHistory {
+                branch: *branch,
+                taken: taken.clone(),
+            }),
+            Change::Transaction { args, .. } => {
+                if let Some(taken) = reg.hooks(args.module).taken {
+                    out.extend(taken(args));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The rule of the stored form `entry` breaks, judged alone. Whether its fixed ids derive from
+/// the root of its history is judged with [`wrong_fixed_id`] once that history is known.
+pub fn invalid(entry: &LogEntry) -> Option<Invalid> {
+    let versioned = entry.seen.is_some();
+    if entry.lamport > if versioned { MAX_CLOCK } else { MAX_OLD_CLOCK } {
+        return Some(Invalid::ClockTooHigh);
+    }
+    if let Some(seen) = &entry.seen {
+        if !sorted_once(seen) {
+            return Some(Invalid::KeysOutOfOrder);
+        }
+        // The clock follows from `seen`, so no peer can use up the clocks others need.
+        if entry.lamport != seen.last().map_or(0, |k| k.lamport.saturating_add(1)) {
+            return Some(Invalid::ClockNotNext);
+        }
+    }
+    match &entry.payload {
+        LogPayload::MergeBranch { taken: None, .. } if versioned => {
+            return Some(Invalid::MergeWithoutTaken);
+        }
+        LogPayload::MergeBranch {
+            taken: Some(taken), ..
+        } => {
+            if !versioned {
+                return Some(Invalid::NewFieldWithoutSeen);
+            }
+            if !sorted_once(taken) {
+                return Some(Invalid::KeysOutOfOrder);
+            }
+        }
+        LogPayload::NewSession { root, name, .. }
+            if !versioned && (root.is_some() || name.is_some()) =>
+        {
+            return Some(Invalid::NewFieldWithoutSeen);
+        }
+        _ => {}
+    }
+    for change in changes(entry) {
+        if let Some(invalid) = invalid_change(change, versioned) {
+            return Some(invalid);
+        }
+    }
+    None
+}
+
+fn invalid_change(change: &Change, versioned: bool) -> Option<Invalid> {
+    let new_change = matches!(
+        change,
+        Change::EnsureData { .. } | Change::Resolve { .. } | Change::DuplicateDocument { .. }
+    );
+    if new_change && !versioned {
+        return Some(Invalid::NewFieldWithoutSeen);
+    }
+    match change {
+        Change::RenameDocument { new_name, .. } if new_name.is_empty() => {
+            Some(Invalid::DocumentWithoutName)
+        }
+        Change::CreateData { id, .. } if *id == FORKS_SCOPE => Some(Invalid::ForksScopeAsData),
+        Change::EnsureData {
+            id,
+            module,
+            owner,
+            purpose,
+        } => {
+            if *id == FORKS_SCOPE {
+                return Some(Invalid::ForksScopeAsData);
+            }
+            known_purpose(purpose)
+                .is_some_and(|(known, owned)| known != *module || owned != owner.is_some())
+                .then_some(Invalid::PurposeOfOtherModule)
+        }
+        Change::Resolve {
+            kind,
+            id,
+            target,
+            settles,
+            args,
+        } => {
+            if !sorted_once(settles) {
+                return Some(Invalid::KeysOutOfOrder);
+            }
+            (kind == FIELD && (id.is_none() || target.is_none() || args.is_none()))
+                .then_some(Invalid::ChoiceWithoutField)
+        }
+        Change::DuplicateDocument { taken, data, .. } => {
+            if !sorted_once(taken) {
+                return Some(Invalid::KeysOutOfOrder);
+            }
+            let sources: HashSet<_> = data.iter().map(|(source, _)| source).collect();
+            let copies: HashSet<_> = data.iter().map(|(_, copy)| copy).collect();
+            (sources.len() != data.len() || copies.len() != data.len())
+                .then_some(Invalid::CopyNamesDataTwice)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `entry` creates data at an id other than the one fixed for its purpose and owner
+/// under `root`, the root of the entry's history.
+pub fn wrong_fixed_id(entry: &LogEntry, root: uuid::Uuid) -> bool {
+    changes(entry).iter().any(|change| {
+        matches!(change, Change::EnsureData { id, owner, purpose, .. }
+            if *id != fixed_id(root, *owner, purpose))
+    })
+}
+
+fn creates_fixed_data(entry: &LogEntry) -> bool {
+    changes(entry)
+        .iter()
+        .any(|change| matches!(change, Change::EnsureData { .. }))
+}
+
+/// The reports a load gives for `log`: sessions of format version 1 with a gap, entries a
+/// receiver would refuse, unknown purposes and kinds, and second starts of a session.
+/// `unrecorded` is the root of a history that records none.
+pub fn load_reports(log: &[LogEntry], unrecorded: uuid::Uuid) -> Vec<LoadReport> {
+    let index = Index::new(log);
+    let mut reports = Vec::new();
+    for (session, clocks) in &index.by_session {
+        let entry = |lamport: u64| {
+            index.entries[&LogKey {
+                lamport,
+                session: *session,
+            }]
+        };
+        let first = *clocks.first().expect("a session has an entry");
+        let gapped = entry(first).seen.is_none()
+            && (!matches!(entry(first).payload, LogPayload::NewSession { .. })
+                || clocks
+                    .iter()
+                    .zip(clocks.iter().skip(1))
+                    .any(|(a, b)| entry(*b).seen.is_none() && *b != a + 1));
+        if gapped {
+            reports.push(LoadReport::GappedSession(*session));
+        }
+    }
+    reports.sort_by_key(|report| match report {
+        LoadReport::GappedSession(session) => *session,
+        _ => unreachable!("only gapped sessions so far"),
+    });
+    let mut starts: HashSet<SessionId> = HashSet::new();
+    for (key, entry) in &index.entries {
+        let invalid = invalid(entry).or_else(|| {
+            (creates_fixed_data(entry)
+                && wrong_fixed_id(entry, index.root_of(entry).unwrap_or(unrecorded)))
+            .then_some(Invalid::NotTheFixedId)
+        });
+        if let Some(invalid) = invalid {
+            reports.push(LoadReport::Invalid(*key, invalid));
+        }
+        if matches!(entry.payload, LogPayload::NewSession { .. }) && !starts.insert(key.session) {
+            reports.push(LoadReport::SecondStart(*key));
+        }
+        for change in changes(entry) {
+            match change {
+                Change::EnsureData { purpose, .. } if known_purpose(purpose).is_none() => {
+                    reports.push(LoadReport::UnknownPurpose(*key, purpose.clone()));
+                }
+                Change::Resolve { kind, .. } if kind != FIELD => {
+                    reports.push(LoadReport::UnknownKind(*key, kind.clone()));
+                }
+                _ => {}
+            }
+        }
+    }
+    reports
+}
+
+/// The hash of an entry's content, which tells two entries at one key apart.
+pub fn content_hash(entry: &LogEntry) -> blake3::Hash {
+    blake3::hash(&json(entry))
+}
+
+fn json(entry: &LogEntry) -> Vec<u8> {
+    serde_json::to_vec(entry).expect("a log entry serializes")
+}
+
+impl Project {
+    /// Receives entries of another peer of this project in the order given.
+    ///
+    /// An entry with other content at a key this project holds (in its log, aside or refused)
+    /// or one the stored form makes invalid, such as one whose clock is not one above the highest
+    /// its `seen` names, is refused alone, kept as a key and a hash and reported once. Other entries wait
+    /// aside until their history is in the log, and one whose history taken lies outside what
+    /// its `seen` reaches, that reads a branch at a history without its fork, or that creates
+    /// data at an id not fixed under the root of its history is refused then.
+    /// Receiving writes no entry.
+    pub fn receive(&mut self, entries: &[LogEntry], reg: &ModuleRegistry) -> Delivery {
+        let mut out = Delivery::default();
+        // Only an entry at a key that arrives again is hashed.
+        let in_log: HashMap<LogKey, usize> = self
+            .log
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.key(), i))
+            .collect();
+        for entry in entries {
+            let key = entry.key();
+            let held = self
+                .received
+                .refused
+                .get(&key)
+                .copied()
+                .or_else(|| in_log.get(&key).map(|&i| content_hash(&self.log[i])))
+                .or_else(|| {
+                    self.received
+                        .aside
+                        .get(&key)
+                        .map(|a| content_hash(&a.entry))
+                });
+            match held {
+                Some(have) if have == content_hash(entry) => out.duplicates += 1,
+                Some(_) => {
+                    out.refused += 1;
+                    self.report(key);
+                }
+                None if invalid(entry).is_some() => {
+                    out.refused += 1;
+                    self.refuse(key, content_hash(entry));
+                }
+                None => {
+                    self.received.aside.insert(key, Aside::new(entry.clone()));
+                    self.received.mark += 1;
+                }
+            }
+        }
+        let mut in_log: HashSet<LogKey> = self.log.iter().map(LogEntry::key).collect();
+        // Every entry names only lower keys, so one pass in key order exposes all it can.
+        for (key, aside) in std::mem::take(&mut self.received.aside) {
+            let entry = &aside.entry;
+            // A view of data of a module this build lacks would fail, so such an entry waits for
+            // a build that has it.
+            if !ready(entry, &in_log) || entry_modules(entry).any(|m| reg.version(m).is_none()) {
+                self.received.aside.insert(key, aside);
+                continue;
+            }
+            let entry = aside.entry;
+            self.received.mark += 1;
+            if self.takes_outside_its_history(&entry, reg) || self.not_its_fixed_ids(&entry) {
+                out.refused += 1;
+                self.refuse(key, content_hash(&entry));
+            } else {
+                in_log.insert(key);
+                self.expose(entry);
+                out.exposed += 1;
+            }
+        }
+        self.bound_received();
+        out
+    }
+
+    /// Drops the waiting entries with the highest keys and the oldest refused keys above their
+    /// bounds. Neither counts as held then, so a peer sends it again.
+    fn bound_received(&mut self) {
+        let received = &mut self.received;
+        let mut bytes: usize = received.aside.values().map(|a| a.bytes).sum();
+        while bytes > MAX_WAITING_BYTES {
+            let (_, dropped) = received.aside.pop_last().expect("the bytes are of entries");
+            bytes -= dropped.bytes;
+        }
+        let over = received.reports.len().saturating_sub(MAX_REFUSED);
+        for key in received.reports.drain(..over) {
+            received.refused.remove(&key);
+        }
+    }
+
+    /// Whether `entry`, whose history is in the log, takes a history naming an entry its `seen`
+    /// does not reach, or reads a branch other than Main at a history holding no fork of it.
+    fn takes_outside_its_history(&self, entry: &LogEntry, reg: &ModuleRegistry) -> bool {
+        let histories = taken_histories(entry, reg);
+        if histories.is_empty() {
+            return false;
+        }
+        let index = Index::new(&self.log);
+        let history = index.reached(entry.seen.as_deref().unwrap_or_default());
+        histories.iter().any(|taken| {
+            taken.taken.iter().any(|key| !history.contains(key))
+                || !index.created_among(taken.branch, &index.reached(&taken.taken))
+        })
+    }
+
+    /// Whether `entry`, whose history is in the log, creates data at an id other than the one
+    /// fixed under the root of that history.
+    fn not_its_fixed_ids(&self, entry: &LogEntry) -> bool {
+        creates_fixed_data(entry) && {
+            let root = Index::new(&self.log)
+                .root_of(entry)
+                .unwrap_or_else(|| self.unrecorded_root());
+            wrong_fixed_id(entry, root)
+        }
+    }
+
+    pub(crate) fn refuse(&mut self, key: LogKey, hash: blake3::Hash) {
+        self.received.refused.insert(key, hash);
+        self.received.mark += 1;
+        self.report(key);
+    }
+
+    fn report(&mut self, key: LogKey) {
+        if !self.received.reports.contains(&key) {
+            self.received.reports.push(key);
+        }
+    }
+
+    /// The keys refused on receipt, each reported once, in the order they were refused.
+    #[must_use]
+    pub fn refused(&self) -> &[LogKey] {
+        &self.received.reports
+    }
+
+    /// The entries waiting aside for their history, which a peer reports once an exchange left
+    /// nothing missing on either side.
+    pub fn waiting(&self) -> impl Iterator<Item = &LogEntry> {
+        self.received.aside.values().map(|aside| &aside.entry)
+    }
+
+    /// The entries of this project's log that `other` holds in neither its log nor aside and
+    /// has not refused: what a summary of `other`'s holdings asks for.
+    #[must_use]
+    pub fn missing_in(&self, other: &Self) -> Vec<LogEntry> {
+        let held: HashSet<LogKey> = other
+            .log
+            .iter()
+            .map(LogEntry::key)
+            .chain(other.received.aside.keys().copied())
+            .chain(other.received.refused.keys().copied())
+            .collect();
+        let mut out: Vec<LogEntry> = self
+            .log
+            .iter()
+            .filter(|e| !held.contains(&e.key()))
+            .cloned()
+            .collect();
+        out.sort_by_key(LogEntry::key);
+        out
+    }
+}
+
+/// Whether `entry` can be exposed: every entry its `seen` names is in the log, or for an entry
+/// of format version 1 the entry one clock below it in its session, unless it starts its session.
+fn ready(entry: &LogEntry, in_log: &HashSet<LogKey>) -> bool {
+    entry.seen.as_ref().map_or_else(
+        || {
+            matches!(entry.payload, LogPayload::NewSession { .. })
+                || entry.lamport.checked_sub(1).is_some_and(|lamport| {
+                    in_log.contains(&LogKey {
+                        lamport,
+                        session: entry.session,
+                    })
+                })
+        },
+        |seen| seen.iter().all(|k| in_log.contains(k)),
+    )
+}
