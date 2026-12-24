@@ -217,7 +217,7 @@ pub fn near_pairs(boxes: &[Option<Bounds>], reach: f64) -> Vec<(usize, usize)> {
 /// How many compared pairs [`Kept`] holds at most, the latest first, unless the last check had more.
 const KEPT_PAIRS: usize = 1000;
 
-/// How many models' boxes [`Kept`] holds at most.
+/// How many bodies' boxes [`Kept`] holds at most.
 const KEPT_BOXES: usize = 1000;
 
 /// A shape in its own frame, known again while the model it is of lives.
@@ -329,10 +329,11 @@ impl Comparing {
 /// The pairs threads compare now, shared by every check of a tab.
 type Comparisons = Arc<Mutex<Vec<Arc<Comparing>>>>;
 
-/// The overlaps and boxes earlier checks found, which a later check reuses while the parts stay the same.
+/// The overlaps earlier checks found, which a later check reuses while the parts stay the same.
 #[derive(Debug, Clone, Default)]
 pub struct Kept {
     compared: Vec<Compared>,
+    /// Those of bodies, since a model keeps its own.
     boxes: Vec<(Origin, Option<Bounds>)>,
     comparing: Comparisons,
 }
@@ -351,6 +352,9 @@ impl Kept {
 
     /// The box of `part` in its own frame, found once per shape.
     fn local_box(&mut self, part: &Piece) -> Option<Bounds> {
+        if let PieceId::Instance(_) = part.id {
+            return part.source.enclosing_box();
+        }
         let own = Origin::of(part);
         if let Some((_, local)) = self.boxes.iter().find(|(origin, _)| origin.same(&own)) {
             return *local;

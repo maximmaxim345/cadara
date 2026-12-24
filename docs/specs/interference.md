@@ -136,6 +136,8 @@ Assembly its instances, in a Part the rows of its Parts panel.
   the free area, zooming out when they don't fit it. A press on the
   selected row, or Esc, unselects it. On touch, where nothing hovers, the
   tap that selects is what outlines the pair.
+- With the keyboard's ring on a row (`steps.md`, Keyboard) Space and Enter do
+  what a press does.
 - The footer holds Close.
 
 ## In the view
@@ -201,6 +203,9 @@ Assembly its instances, in a Part the rows of its Parts panel.
 - While a part or a joint handle is being dragged, the overlaps, the rings
   and the rows hide and the panel says "Checks again when the part is let go.",
   and the check runs once the drag ends.
+- Opened while the parts show apart, the panel says "Checks once the parts
+  stand together again." until the view draws them together
+  (`assembly.md` section 12).
 - Dragging a selected part's handle opens its Move dialog, which shows in
   place of the panel while the panel stays open behind it. The overlaps
   hide and the check waits until Move is accepted or cancelled, then the

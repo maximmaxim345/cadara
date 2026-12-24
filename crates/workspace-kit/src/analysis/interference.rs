@@ -48,6 +48,17 @@ pub enum InterferenceMessage {
     Again,
 }
 
+/// What holds a check back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// A dialog is open in place of the panel.
+    Drafting,
+    /// A part or a joint handle is being dragged.
+    Dragging,
+    /// The view still draws the parts of an exploded view apart.
+    Apart,
+}
+
 /// The size under which a gap is listed.
 #[derive(Debug, Clone)]
 pub struct Limit {
@@ -82,8 +93,7 @@ pub struct InterferenceTool {
     checked: Option<SharedModel>,
     /// The size `check` finds gaps below.
     reach: f64,
-    /// A drag holds the check back until it ends.
-    held: bool,
+    held: Option<Hold>,
     hovered: Option<[PieceId; 2]>,
     selected: Option<[PieceId; 2]>,
     /// How many pairs of `check` were compared when its overlaps were last drawn.
@@ -313,7 +323,7 @@ impl Analysis {
         Some((
             lines,
             tool.folds_touching(),
-            done && !tool.held,
+            done && tool.held.is_none(),
             self.interference_limit.error().is_some(),
             self.interference_limit.millimeters > 0.0,
         ))
@@ -381,16 +391,14 @@ impl Analysis {
         }
     }
 
-    /// Checks again once the model `viewport` shows or the size typed changed, unless `dragging` or
-    /// `drafting`, and draws the overlaps found. The parts in `hidden` are left out.
+    /// Checks again once the model `viewport` shows or the size typed changed, unless `held`, and
+    /// draws the overlaps found. The parts in `hidden` are left out.
     pub fn sync_interference(
         &mut self,
         viewport: &viewport::Viewport,
         hidden: &BTreeSet<PartId>,
-        dragging: bool,
-        drafting: bool,
+        held: Option<Hold>,
     ) {
-        let held = dragging || drafting;
         let Some(tool) = &mut self.interference else {
             return;
         };
@@ -408,7 +416,7 @@ impl Analysis {
             .as_ref()
             .is_some_and(|c| !c.done() && !c.stopped());
         let resized = limit > tool.reach || (running && limit < tool.reach);
-        if !held && (model != tool.checked || resized) {
+        if held.is_none() && (model != tool.checked || resized) {
             tool.start(model, hidden, limit, &mut self.interference_kept);
         }
         #[cfg(target_arch = "wasm32")]
@@ -416,20 +424,20 @@ impl Analysis {
             away.go_on(check);
         }
         let landed = tool.check.as_ref().is_some_and(|c| c.done() || c.stopped());
-        tool.framed = !drafting && (tool.framed || (!held && landed));
+        tool.framed = held != Some(Hold::Drafting) && (tool.framed || (held.is_none() && landed));
         let Some(check) = &tool.check else {
             return;
         };
-        let drawn = (!held).then(|| check.compared());
+        let drawn = held.is_none().then(|| check.compared());
         if drawn != tool.drawn || limit.to_bits() != tool.rows_below.to_bits() {
             tool.rows_below = limit;
-            tool.rows = if held {
+            tool.rows = if held.is_some() {
                 Arc::default()
             } else {
                 rows::of(check, limit).into()
             };
         }
-        if check.done() && !held {
+        if check.done() && held.is_none() {
             let rows = &tool.rows;
             tool.selected
                 .take_if(|pair| !rows.iter().any(|row| same_pair(&row.parts, pair)));
@@ -438,7 +446,7 @@ impl Analysis {
             return;
         }
         tool.drawn = drawn;
-        let solids: Vec<occara::shape::Shape> = if held {
+        let solids: Vec<occara::shape::Shape> = if held.is_some() {
             Vec::new()
         } else {
             check

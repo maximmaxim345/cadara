@@ -3,7 +3,7 @@
 #[cfg(debug_driver)]
 use super::rows::Found;
 use super::rows::{length, Row};
-use super::{same_pair, InterferenceMessage, LISTED};
+use super::{same_pair, Hold, InterferenceMessage, LISTED};
 use crate::analysis::{Analysis, AnalysisMessage};
 use assembly_module::interference::{Check, PieceId};
 use iced::widget::{column, container, mouse_area, row, scrollable, text};
@@ -37,6 +37,10 @@ impl Analysis {
         part_name: impl Fn(&PieceId) -> String,
     ) -> Option<icara::Dialog<'_, AnalysisMessage>> {
         let tool = self.interference.as_ref()?;
+        if tool.held == Some(Hold::Apart) {
+            let line = "Checks once the parts stand together again.";
+            return Some(dialog(column![note(line)].into(), None));
+        }
         let check = tool.check.as_deref();
         let scope = check.and_then(|c| scope_line(c, &tool.chosen, &part_name));
         let mut body = column![].spacing(6);
@@ -52,7 +56,7 @@ impl Analysis {
         );
         let (done, total) = check.progress();
         let running = !check.done() && !check.stopped();
-        if tool.held {
+        if tool.held.is_some() {
             body = body.push(note("Checks again when the part is let go."));
         } else if running {
             body = body.push(note(format!("Checking pair {} of {total}.", done + 1)));
@@ -60,7 +64,7 @@ impl Analysis {
             body = body.push(note(format!("Stopped after {done} of {total} pairs.")));
         }
         let mut rest = column![];
-        if !tool.held {
+        if tool.held.is_none() {
             let size = (limit.millimeters > 0.0).then(|| length(limit.millimeters, units));
             // The parts of an Assembly are mostly printed one by one.
             let fuses = !tool.checks_instances();
@@ -109,7 +113,7 @@ impl Analysis {
         }
         let action = if running {
             Some(("Stop", InterferenceMessage::Stop))
-        } else if (!check.done() || check.broke_down()) && !tool.held {
+        } else if (!check.done() || check.broke_down()) && tool.held.is_none() {
             Some(("Check again", InterferenceMessage::Again))
         } else {
             None
@@ -174,7 +178,7 @@ impl Analysis {
             check.map_or(0, Check::compared),
             check.is_some_and(|c| !c.done() && !c.stopped()),
             check.is_some_and(Check::stopped),
-            tool.held,
+            tool.held.is_some(),
             tool.folds_touching(),
             tool.hovered.is_some(),
             tool.selected.is_some(),
@@ -255,7 +259,7 @@ fn pair_row<'a>(
     icara::tree_row(
         icara::RowIcon::Icon(icara::Icon::Interference),
         icara::NameCell::Editor(icara::ellipsized(
-            name,
+            name.clone(),
             icara::theme::TEXT_ROW,
             f32::INFINITY,
         )),
@@ -267,6 +271,8 @@ fn pair_row<'a>(
             .into(),
     ))
     .selected(selected)
+    .control(name)
+    .picks(true)
     .on_press(AnalysisMessage::Interference(InterferenceMessage::Select(
         Box::new(row.parts.clone()),
     )))

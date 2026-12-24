@@ -12,9 +12,11 @@ use modeling_module::session_data::DraftOrigin;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
-use workspace_kit::analysis::{AnalysisMessage, InterferenceMessage};
+use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage};
 
-/// Which dialog shows: the step's, the sketch's or its pattern's, or the Section panel's.
+/// Which dialog shows: the step's, the sketch's or its pattern's, the Section panel's or the Material dialog.
+// The dialogs are independent of each other.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct DialogKey {
     step: Option<uuid::Uuid>,
@@ -24,6 +26,7 @@ pub struct DialogKey {
     section: Option<uuid::Uuid>,
     /// Whether the open Interference panel shows the first result of its opening.
     interference: Option<bool>,
+    material: bool,
 }
 
 impl PartWorkspace {
@@ -31,7 +34,7 @@ impl PartWorkspace {
     /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
-        if self.selected_step.is_none() && !self.analysis.section_shown() && !self.interfering(cx) {
+        if self.selected_step.is_none() && !self.side_dialog_open() && !self.interfering(cx) {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
                 iced::Padding {
@@ -72,7 +75,8 @@ impl PartWorkspace {
         let sketch = Self::draft(cx)
             .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Sketch(_)))
             && Self::pattern_draft(cx).is_none()
-            && Self::fillet_draft(cx).is_none();
+            && Self::fillet_draft(cx).is_none()
+            && Self::transform_draft(cx).is_none();
         if sketch {
             cx.layout.chipped().with_strip()
         } else {
@@ -130,14 +134,28 @@ impl PartWorkspace {
             &cx.layout,
             self.viewport_insets(cx),
         );
-        let covers = if Self::session(cx).active_sketch.is_some() {
+        let sketching = Self::session(cx).active_sketch.is_some();
+        let covers = if sketching {
             Self::sketch_covers(cx)
         } else {
             vec![]
         };
+        let (layout, dialog_height) = (Self::dialog_layout(cx), cx.shared.dialog_height);
+        let floor = (sketching && self.bar_shown(cx)).then(|| {
+            workspace_kit::view_frame::suggestion_bar_cover(
+                cx.viewport,
+                &layout,
+                Some(dialog_height),
+            )
+        });
+        let ceiling = workspace_kit::view_frame::header_cover(cx.viewport, &layout, dialog_height);
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.panel_covers = covers);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.panel_covers = covers;
+                s.inbox.value_floor = floor;
+                s.inbox.value_ceiling = ceiling;
+            });
     }
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.
@@ -202,9 +220,12 @@ impl PartWorkspace {
         DialogKey {
             step: self.selected_step,
             sketching: Self::session(cx).active_sketch.is_some(),
-            pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
+            pattern: Self::pattern_draft(cx).is_some()
+                || Self::fillet_draft(cx).is_some()
+                || Self::transform_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some(),
             section: self.analysis.section_edited(),
+            material: self.material.is_some(),
             interference: self
                 .analysis
                 .interference_framed()
@@ -229,8 +250,7 @@ impl PartWorkspace {
         self.analysis.sync_interference(
             cx.viewport,
             &Self::session(cx).hidden_parts,
-            false,
-            covered,
+            covered.then_some(Hold::Drafting),
         );
     }
 
@@ -288,7 +308,10 @@ impl PartWorkspace {
     /// Syncs the free view frame and frames the scene beside a newly shown dialog once it has its size.
     pub(crate) fn sync_dialog_frame(&mut self, cx: &mut Cx<'_>) {
         let key = self.dialog_key(&cx.read());
-        let frames = key.step.is_some() || key.section.is_some() || key.interference == Some(true);
+        let frames = key.step.is_some()
+            || key.section.is_some()
+            || key.material
+            || key.interference == Some(true);
         let layout = Self::dialog_layout(&cx.read());
         self.dialog_frame
             .show(key, &layout, frames, &mut cx.shared.dialog_height);
@@ -417,14 +440,26 @@ impl PartWorkspace {
         workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis)
     }
 
+    /// The open menu of a section row, a view row or the `View` button.
+    pub(crate) fn open_view_menu<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        self.analysis
+            .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
+            .map(|menu| menu.map(Message::Analysis))
+            .or_else(|| self.views_menu(cx))
+            .or_else(|| self.view_menu(cx))
+    }
+
     /// The open `View` menu.
     pub(crate) fn view_menu<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        self.analysis
-            .view_menu(
-                cx.viewport,
-                &cx.layout,
-                Self::session(cx).active_sketch.is_some(),
-            )
-            .map(|menu| menu.map(Message::Analysis))
+        self.analysis.view_menu(
+            cx.viewport,
+            &cx.layout,
+            Self::session(cx).active_sketch.is_some(),
+            Self::views_menu_items(cx),
+            Message::Analysis,
+        )
     }
 }

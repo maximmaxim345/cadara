@@ -17,7 +17,10 @@ impl Analysis {
         viewport: &viewport::Viewport,
         units: Units,
     ) -> Option<iced::Element<'a, AnalysisMessage>> {
-        let tool = self.interference.as_ref().filter(|tool| !tool.held)?;
+        let tool = self
+            .interference
+            .as_ref()
+            .filter(|tool| tool.held.is_none())?;
         let state = viewport.state.plugin_state::<ModelingViewportState>()?;
         let bounds = viewport.bounds();
         let on_screen = |at: [f64; 3]| state.view.camera.world_to_screen(at, bounds);

@@ -7,13 +7,13 @@ mod section;
 
 #[cfg(debug_driver)]
 pub use interference::checking as interference_checking;
-pub use interference::InterferenceMessage;
 #[cfg(target_arch = "wasm32")]
 pub use interference::{Answer, Away, AWAY};
+pub use interference::{Hold, InterferenceMessage};
 #[cfg(debug_driver)]
 pub use measure::computing as measure_computing;
-pub use measure::MeasuredPart;
-pub use section::{SectionEscape, SectionMessage};
+pub use measure::{Densities, MeasuredPart};
+pub use section::{SectionEscape, SectionMessage, UserSections};
 
 use modeling_module::expression::Units;
 use modeling_module::section_view::{SectionChange, SectionView};
@@ -49,6 +49,8 @@ pub enum AnalysisMessage {
     Section(SectionMessage),
     /// Opens or closes the Measure panel.
     ToggleMeasure,
+    /// Shows the parts of an exploded view together, handled by the Assembly workspace.
+    PutTogether,
     /// Opens or closes the Interference panel.
     ToggleInterference,
     Interference(InterferenceMessage),
@@ -97,6 +99,7 @@ impl Analysis {
         match message {
             AnalysisMessage::ToggleViewMenu
             | AnalysisMessage::HoverViewMenu
+            | AnalysisMessage::PutTogether
             | AnalysisMessage::ForceTouchDensity(_) => {}
             AnalysisMessage::RayTraced(enable) => {
                 viewport
@@ -257,14 +260,17 @@ impl Analysis {
     }
 
     /// The open `View` menu under its button, offering Look at sketch in place of Home view
-    /// while `sketching`, and keeping the projection then.
+    /// while `sketching`, and keeping the projection then. The workspace's `entries` follow the
+    /// standard views, and `wrap` turns the menu's own messages into the workspace's.
     #[must_use]
-    pub fn view_menu<'a>(
+    pub fn view_menu<'a, M: Clone + 'a>(
         &self,
         viewport: &viewport::Viewport,
         layout: &workspace::Layout,
         sketching: bool,
-    ) -> Option<iced::Element<'a, AnalysisMessage>> {
+        entries: Vec<icara::MenuItem<M>>,
+        wrap: impl Fn(AnalysisMessage) -> M + 'a,
+    ) -> Option<iced::Element<'a, M>> {
         use icara::{menu_item, menu_separator, Icon};
         if !self.view_menu {
             return None;
@@ -316,6 +322,11 @@ impl Analysis {
             view("Front", StandardView::Front),
             view("Right", StandardView::Right),
             view("Iso", StandardView::Iso),
+        ]);
+        let mut items: Vec<icara::MenuItem<M>> =
+            items.into_iter().map(|item| item.map(&wrap)).collect();
+        items.extend(entries);
+        let rest = vec![
             menu_separator(),
             menu_item("Scroll input", None),
             scroll("Automatic", ScrollInput::Automatic),
@@ -327,7 +338,8 @@ impl Analysis {
                 Some(AnalysisMessage::ForceTouchDensity(!touch_forced)),
             )
             .checked(touch_forced),
-        ]);
+        ];
+        items.extend(rest.into_iter().map(|item| item.map(&wrap)));
         let window = viewport.bounds();
         let safe = layout.safe_area;
         let position = iced::Point::new(
@@ -338,13 +350,14 @@ impl Analysis {
                 + 8.0
                 + 4.0,
         );
+        let dismiss = wrap(AnalysisMessage::ToggleViewMenu);
         Some(icara::bounded_context_menu(
             position,
             window.height - position.y - 4.0,
             &items,
             None,
-            |_| AnalysisMessage::HoverViewMenu,
-            AnalysisMessage::ToggleViewMenu,
+            move |_| wrap(AnalysisMessage::HoverViewMenu),
+            dismiss,
         ))
     }
 }
