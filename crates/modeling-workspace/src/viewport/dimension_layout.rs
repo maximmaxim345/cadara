@@ -71,7 +71,7 @@ pub fn pill_width(text: &str) -> f64 {
 }
 
 /// Width of a pill whose text the application has not measured yet.
-const DEFAULT_PILL_PX: f64 = 84.0;
+pub const DEFAULT_PILL_PX: f64 = 84.0;
 
 /// Pixels beyond a pill's half height tried across a length's span for its value, nearest first.
 const CLEAR_PX: [f64; 5] = [4.0, 13.0, 22.0, 40.0, 58.0];
@@ -308,14 +308,21 @@ pub fn value_boxes(
             let at = placed
                 .at
                 .unwrap_or_else(|| placed.ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
-            let width = widths
-                .iter()
-                .find(|(id, _)| *id == placed.id)
-                .map_or(DEFAULT_PILL_PX, |(_, w)| *w);
+            let width = value_width(widths, placed.id);
             let pill = Rect::pill_sized(at, world_per_px, width, pill_height_px / 2.0);
             (pill.min, pill.max)
         })
         .collect()
+}
+
+/// How wide the value pill of the dimension `id` is in pixels, by the `widths` the
+/// application measured.
+#[must_use]
+pub fn value_width(widths: &[(Uuid, f64)], id: Uuid) -> f64 {
+    widths
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map_or(DEFAULT_PILL_PX, |(_, width)| *width)
 }
 
 /// How high value pills are in pixels, under touch density when `touch`.

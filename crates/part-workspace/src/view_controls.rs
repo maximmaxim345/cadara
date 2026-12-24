@@ -126,14 +126,28 @@ impl PartWorkspace {
             &cx.layout,
             self.viewport_insets(cx),
         );
-        let covers = if Self::session(cx).active_sketch.is_some() {
+        let sketching = Self::session(cx).active_sketch.is_some();
+        let covers = if sketching {
             Self::sketch_covers(cx)
         } else {
             vec![]
         };
+        let (layout, dialog_height) = (Self::dialog_layout(cx), cx.shared.dialog_height);
+        let floor = (sketching && self.bar_shown(cx)).then(|| {
+            workspace_kit::view_frame::suggestion_bar_cover(
+                cx.viewport,
+                &layout,
+                Some(dialog_height),
+            )
+        });
+        let ceiling = workspace_kit::view_frame::header_cover(cx.viewport, &layout, dialog_height);
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.panel_covers = covers);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.panel_covers = covers;
+                s.inbox.value_floor = floor;
+                s.inbox.value_ceiling = ceiling;
+            });
     }
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.

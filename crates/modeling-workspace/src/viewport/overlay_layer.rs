@@ -34,6 +34,7 @@ mod planes;
 mod reference_images;
 mod sketch_buffers;
 mod sketch_overlay;
+pub use sketch_overlay::dimension_lines;
 mod snap_markers;
 mod soft_shapes;
 mod stroke_font;

@@ -14,6 +14,7 @@ use crate::viewport::{
     ruler,
     sketch_mode::{tessellate_entity, PreviewLine},
     state::ModelingViewportState,
+    value_floor,
 };
 
 /// Dash and gap length of construction curves in logical pixels.
@@ -206,7 +207,7 @@ fn overlay_line_list(
     active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
     state: &ModelingViewportState,
     world_per_px: f32,
-    covered: &[(Point2D, Point2D)],
+    dimensions: &[DimensionLine],
 ) -> (Vec<Vertex>, Vec<(Stroke, Vec<Segment>)>) {
     use crate::viewport::sketch_mode::SketchPick;
     let mut lines: Vec<Vertex> = Vec::new();
@@ -281,7 +282,11 @@ fn overlay_line_list(
             Segment::polyline(&ends, Stroke::Ruler.width()).collect(),
         ));
     }
-    strokes.extend(dimension_strokes(active, state, world_per_px, covered));
+    strokes.extend(
+        dimensions.iter().map(|(ruler, at, stroke)| {
+            dimension_segments(active, ruler, *at, *stroke, world_per_px)
+        }),
+    );
     let tether_px = crate::viewport::point_drag::TETHER_PX;
     let at = |point| {
         crate::viewport::sketch_mode::point_pos(&active.sketch, point, &state.tools.drag_preview)
@@ -431,15 +436,26 @@ fn with_values(
     covered.iter().copied().chain(boxes).collect()
 }
 
+/// A dimension's ruler, where its value shows, which its lines run to, and their color.
+pub type DimensionLine = (ruler::Ruler, Option<Point2D>, Stroke);
+
 /// Existing dimensions, plus the one being typed, placed, or offered as the selection's ruler, and live sizes.
-fn dimension_strokes(
-    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+#[must_use]
+pub fn dimension_lines(
+    sketch: &Sketch,
     state: &ModelingViewportState,
-    world_per_px: f32,
-    covered: &[(Point2D, Point2D)],
-) -> Vec<(Stroke, Vec<Segment>)> {
-    let sketch = &active.sketch;
+    view: value_floor::View<'_>,
+) -> Vec<DimensionLine> {
+    let (camera, frame, bounds) = view;
+    let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
+    let covered =
+        &dimension_layout::covered_on_plane(camera, frame, &state.inbox.panel_covers, bounds);
+    let room = value_floor::ValueRoom::of(state, bounds);
     let pill_height = dimension_layout::pill_height_px(state.inbox.touch_density);
+    let field = |id: Option<uuid::Uuid>| {
+        let typed = state.inbox.dimension_field.filter(|(of, _)| *of == id);
+        typed.map(|(_, field)| field)
+    };
     let values = dimension_layout::layout(
         sketch,
         &state.tools.drag_preview,
@@ -452,22 +468,24 @@ fn dimension_strokes(
         &state.tools.dimension_spots,
     );
     let covered = &with_values(covered, &values, f64::from(world_per_px), state);
-    let mut out: Vec<(Stroke, Vec<Segment>)> = values
+    let mut out: Vec<DimensionLine> = values
         .into_iter()
         .map(|placed| {
-            dimension_segments(
-                active,
-                &placed.ruler,
-                placed.at,
-                if state.tools.show_free {
-                    Stroke::Faded
-                } else if sketch.is_driven(placed.id) {
-                    Stroke::Ruler
-                } else {
-                    Stroke::Dimension
-                },
-                world_per_px,
-            )
+            let pill = field(Some(placed.id)).unwrap_or_else(|| {
+                let width = dimension_layout::value_width(&state.inbox.dimension_widths, placed.id);
+                value_floor::centered(width, pill_height)
+            });
+            let at = placed
+                .at
+                .map(|at| value_floor::shown_at(&placed.ruler, at, (pill, 0.0), &room, view));
+            let stroke = if state.tools.show_free {
+                Stroke::Faded
+            } else if sketch.is_driven(placed.id) {
+                Stroke::Ruler
+            } else {
+                Stroke::Dimension
+            };
+            (placed.ruler, at, stroke)
         })
         .collect();
     let armed = matches!(
@@ -500,36 +518,23 @@ fn dimension_strokes(
                 covered,
             )
         });
-        out.push(dimension_segments(
-            active,
-            &ruler,
-            placed,
-            stroke,
-            world_per_px,
-        ));
+        let placed = field(None).map_or(placed, |field| {
+            let offset = ruler::OFFSET_PX * f64::from(world_per_px);
+            let at = placed.unwrap_or_else(|| ruler.layout(None, offset).1);
+            let shown = value_floor::shown_at(&ruler, at, (field, 0.0), &room, view);
+            (shown != at).then_some(shown).or(placed)
+        });
+        out.push((ruler, placed, stroke));
     }
     let sizes = &state.tools.tool_state.sizes;
-    let joined = dimension_layout::joined(sizes, f64::from(world_per_px));
-    let rulers: Vec<_> = sizes
-        .iter()
-        .filter(|_| !joined)
-        .filter_map(|s| s.ruler.as_ref())
-        .collect();
-    let spots = dimension_layout::ruler_spots(
-        &rulers,
-        f64::from(world_per_px),
-        pill_height,
-        covered,
-        state.tools.tool_state.size_side,
-    );
-    for (ruler, placed) in rulers.into_iter().zip(spots) {
-        out.push(dimension_segments(
-            active,
-            ruler,
-            Some(placed),
-            Stroke::Ruler,
-            world_per_px,
-        ));
+    if !dimension_layout::joined(sizes, f64::from(world_per_px)) {
+        let spots = value_floor::live_spots(sizes, covered, state, view);
+        let rulers = sizes.iter().filter_map(|s| s.ruler.clone());
+        out.extend(
+            rulers
+                .zip(spots)
+                .map(|(ruler, at)| (ruler, Some(at), Stroke::Ruler)),
+        );
     }
     out
 }
@@ -572,13 +577,8 @@ pub(super) fn build_overlay_buffers(
     }
 
     let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
-    let covered = dimension_layout::covered_on_plane(
-        camera,
-        &active.frame,
-        &state.inbox.panel_covers,
-        bounds,
-    );
-    let (mut lines, mut strokes) = overlay_line_list(active, state, world_per_px, &covered);
+    let dimensions = dimension_lines(&active.sketch, state, (camera, &active.frame, bounds));
+    let (mut lines, mut strokes) = overlay_line_list(active, state, world_per_px, &dimensions);
 
     // Points as square dots over the curves. Anchored points add two
     // fixed-pixel-size crosses.

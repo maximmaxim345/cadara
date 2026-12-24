@@ -196,6 +196,9 @@ pub(super) fn drag_to(
         ) {
             state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);
             tool_hover(active_tool, &mut state.tools.tool_state, cursor, sketch);
+            if let Some(lift) = state.tools.touch_lift {
+                super::sketch_mode::hold_side_up(active_tool, &mut state.tools.tool_state, lift);
+            }
         }
     } else if modifiers.shift() {
         // Shift-drag orbits, the touchpad-friendly rotate.

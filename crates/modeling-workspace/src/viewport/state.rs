@@ -351,6 +351,9 @@ pub struct Inbox {
     pub single_pick: bool,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
+    /// The box of the field typing a dimension, around the spot of its value in pixels, with
+    /// the dimension it changes, `None` for a new one.
+    pub dimension_field: Option<(Option<Uuid>, iced::Rectangle)>,
     /// The armed Dimension started from a complete selection and ends once placed, set by the application.
     pub dimension_from_selection: bool,
     /// Pixel widths of the dimension pills of the active sketch, set by the application.
@@ -408,6 +411,11 @@ pub struct Inbox {
     pub fit_if_covered: Option<FitIfCovered>,
     /// Floating panels over the sketch, in fractions of the view's size, which dimension values keep clear of.
     pub panel_covers: Vec<iced::Rectangle>,
+    /// The suggestion bar while it shows over the sketch, in fractions of the view's size, which
+    /// lifts the values that would lie under it on top of it.
+    pub value_floor: Option<iced::Rectangle>,
+    /// How far down the header covers the sketch, in fractions of the view's height.
+    pub value_ceiling: f32,
     /// Height of the application's floating header, 0 until it is measured.
     pub header_height: f32,
     /// Height of the application's left column below the header, 0 until it is measured.

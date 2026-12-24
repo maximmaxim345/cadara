@@ -6,14 +6,13 @@ use crate::{Message, PartWorkspace, ViewCx};
 use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::outbox::ViewRequest;
-use modeling_workspace::viewport::ruler::{Measure, Ruler};
+use modeling_workspace::viewport::ruler::Measure;
 use modeling_workspace::viewport::sketch_mode::{self, size_names, LiveSize};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_floor::{self, ValueRoom, STACK_GAP_PX};
 
 /// The text field of the size being typed into.
 const DRAW_SIZE_FIELD: &str = "draw-size";
-/// Space between the stacked values of a shape without area, which sit one row each below its first point.
-const ROW_GAP_PX: f32 = 2.0;
 /// Width of the field typing into a value of the joined pill.
 const JOINED_FIELD_WIDTH: f32 = 56.0;
 
@@ -334,22 +333,19 @@ impl PartWorkspace {
         (icara::tooltip(pill, size.name), offset, width)
     }
 
-    /// Where the values of the live sizes measured by `rulers` sit, as the view draws them.
-    fn live_size_spots(cx: &ViewCx<'_>, rulers: &[&Ruler]) -> Vec<Point2D> {
+    /// Where the values of the live `sizes` with a ruler show, as the view draws their lines.
+    fn live_size_spots(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> Vec<Point2D> {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
-        if state.view.last_sketch_frame.is_none() {
+        let Some(frame) = &state.view.last_sketch_frame else {
             return vec![];
-        }
-        let bounds = cx.viewport.bounds();
-        let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
-        dimension_layout::ruler_spots(
-            rulers,
-            world_per_px,
-            dimension_layout::pill_height_px(state.inbox.touch_density),
+        };
+        value_floor::live_spots(
+            sizes,
             &Self::covered_with_values(cx),
-            state.tools.tool_state.size_side,
+            &state,
+            (&state.view.camera, frame, cx.viewport.bounds()),
         )
     }
 
@@ -383,27 +379,84 @@ impl PartWorkspace {
         )
     }
 
+    /// Where the pill of each of `sizes` is anchored in the window: beside its ruler, else in a
+    /// column under the shape's origin, or on top of the size before it while a finger draws.
+    /// Then also whether the pills have no room on top of each other and go side by side.
+    fn size_anchors(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> (Vec<Option<iced::Point>>, bool) {
+        let mut spots = Self::live_size_spots(cx, sizes).into_iter();
+        let height = icara::density::height(icara::VALUE_BOX_HEIGHT);
+        let row = height + STACK_GAP_PX;
+        let room = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .filter(|state| state.tools.touch_lift.is_some())
+            .map(|state| ValueRoom::of(&state, cx.viewport.bounds()));
+        #[allow(clippy::cast_precision_loss, reason = "a shape has at most two sizes")]
+        let stacked = Self::stacked_sizes(sizes) as f32 * row;
+        let stack = |room: &ValueRoom, p: iced::Point| {
+            let pill = value_floor::centered(dimension_layout::DEFAULT_PILL_PX, f64::from(height));
+            room.stack(pill + iced::Vector::new(p.x, p.y), stacked)
+        };
+        let mut beside = false;
+        let mut below: Option<iced::Point> = None;
+        let anchors = sizes
+            .iter()
+            .enumerate()
+            .map(|(i, size)| {
+                let origin = || Self::sketch_to_screen(cx, size.origin);
+                #[allow(clippy::cast_precision_loss, reason = "a shape has at most two sizes")]
+                let at = match (&size.ruler, &room, below) {
+                    (Some(ruler), room, _) => {
+                        let at = Self::dimension_anchor(cx, ruler, spots.next());
+                        if let (Some(room), Some(at)) = (room, at) {
+                            beside = !stack(room, at).fits;
+                        }
+                        at
+                    }
+                    (None, Some(_), Some(below)) if beside => Some(below),
+                    (None, Some(_), Some(below)) => Some(below - iced::Vector::new(0.0, row)),
+                    (None, Some(room), None) => origin().map(|p| {
+                        let placed = stack(room, p - iced::Vector::new(0.0, row));
+                        beside = !placed.fits;
+                        iced::Point::new(p.x, placed.top + height / 2.0)
+                    }),
+                    (None, None, _) => {
+                        origin().map(|p| iced::Point::new(p.x, row.mul_add(i as f32 + 1.0, p.y)))
+                    }
+                };
+                below = at;
+                at
+            })
+            .collect();
+        (anchors, beside)
+    }
+
+    /// How many of `sizes` have no ruler of their own and stack on the first one.
+    fn stacked_sizes(sizes: &[LiveSize]) -> usize {
+        sizes.iter().skip(1).filter(|s| s.ruler.is_none()).count()
+    }
+
     /// One pill per size, each beside its ruler.
     fn size_layers<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         sizes: &[LiveSize],
     ) -> Vec<iced::Element<'a, Message>> {
-        let rulers: Vec<&Ruler> = sizes.iter().filter_map(|s| s.ruler.as_ref()).collect();
-        let mut spots = Self::live_size_spots(cx, &rulers).into_iter();
         let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
-        let row = pill_height + ROW_GAP_PX;
-        let bar_shown = self.bar_shown(cx);
+        let row = pill_height + STACK_GAP_PX;
+        let view_width = cx.viewport.bounds().width;
+        let finger = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|state| state.tools.touch_lift.is_some());
+        // A stack already lies clear of the bar, lifting its values one by one would tear it apart.
+        let bar_shown = self.bar_shown(cx) && !(finger && Self::stacked_sizes(sizes) > 0);
+        let (anchors, beside) = Self::size_anchors(cx, sizes);
+        let mut last: Option<(f32, f32)> = None;
         let mut layers = vec![];
-        for (i, size) in sizes.iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let at = size.ruler.as_ref().map_or_else(
-                || {
-                    Self::sketch_to_screen(cx, size.origin)
-                        .map(|p| iced::Point::new(p.x, row.mul_add(i as f32 + 1.0, p.y)))
-                },
-                |ruler| Self::dimension_anchor(cx, ruler, spots.next()),
-            );
+        for (i, (size, at)) in sizes.iter().zip(anchors).enumerate() {
             let Some(at) = at else { continue };
             let target = i == self.draw_size.target;
             let typing = self.draw_size.text.as_deref().filter(|_| target);
@@ -411,8 +464,19 @@ impl PartWorkspace {
                 || self.size_pill(cx, i, size, target),
                 |text| Self::size_editor(cx, size, text),
             );
+            let mut top_left = at + offset;
+            if let (true, Some((left, right))) = (beside, last) {
+                let before = left - STACK_GAP_PX - width;
+                top_left.x = if before < 0.0 {
+                    right + STACK_GAP_PX
+                } else {
+                    before
+                };
+            }
+            let left = top_left.x.min(view_width - width).max(0.0);
+            last = Some((left, left + width));
             #[allow(clippy::cast_precision_loss)]
-            let below = if size.ruler.is_none() {
+            let below = if size.ruler.is_none() && !finger {
                 (sizes.len() - 1 - i) as f32 * row
             } else {
                 0.0
@@ -420,7 +484,7 @@ impl PartWorkspace {
             layers.push(crate::dimension::inside_view(
                 cx,
                 icara::shield(content),
-                at + offset,
+                top_left,
                 width,
                 pill_height + below,
                 bar_shown,
