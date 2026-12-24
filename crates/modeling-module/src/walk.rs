@@ -633,6 +633,7 @@ impl<'a> WalkState<'a> {
     /// Fuses `tool` with its `names` into the body, or makes it the body when there is none.
     /// Returns the fused body, which the previewed draft keeps apart from the body.
     /// Given a [`Check`] of the tool, the fuse goes through [`checked_boolean`].
+    #[allow(clippy::too_many_lines)]
     fn fuse_into_body(
         &mut self,
         step: Uuid,
@@ -1630,11 +1631,15 @@ struct Balance<'a> {
 impl Balance<'_> {
     /// Whether the boolean could leave `volume` whatever the tools share with the body.
     fn allows(&self, volume: f64) -> bool {
-        let tools = self.shared.tool_volume;
+        self.allows_from(self.body, self.shared.tool_volume, volume)
+    }
+
+    /// [`Self::allows`] for a boolean of a `body` and `tools` of these volumes.
+    fn allows_from(&self, body: f64, tools: f64, volume: f64) -> bool {
         let (least, most) = if self.adds {
-            (self.body.max(tools), self.body + tools)
+            (body.max(tools), body + tools)
         } else {
-            (self.body - tools, self.body)
+            (body - tools, body)
         };
         let slack = VOLUME_SLACK * most;
         (least - slack..=most + slack).contains(&volume)
@@ -1698,13 +1703,29 @@ impl<'a> Sound<'a> {
         let balance = self.balance.as_ref();
         let agrees = || balance.is_none_or(|balance| balance.agrees(volume, fuzzy));
         let sound = solids.iter().all(|solid| self.volumes.volume(solid) > 0.0)
-            && balance.is_none_or(|balance| balance.allows(volume))
+            && balance.is_none_or(|balance| {
+                balance.allows(volume) || self.allows_measured(balance, &solids)
+            })
             && if self.draws(made) {
                 fuzzy.is_none() || agrees()
             } else {
                 fuzzy.is_none() && solids.iter().all(Shape::is_valid) && agrees()
             };
         (sound || !self.inputs_draw()).then_some(volume)
+    }
+
+    /// [`Balance::allows`] for the `solids` made, by volumes that hold on a side along a spline, where
+    /// [`FaceVolumes`] can be off by more than a small tool. They take longer, so only a refusal asks for them.
+    fn allows_measured(&self, balance: &Balance, solids: &[Shape]) -> bool {
+        let volume = |shapes: &[Shape]| touching::volumes(shapes).map(|v| v.iter().sum::<f64>());
+        let Some((target, tools)) = self.inputs.split_first() else {
+            return false;
+        };
+        let target = volume(std::slice::from_ref(target));
+        target
+            .zip(volume(tools))
+            .zip(volume(solids))
+            .is_some_and(|((body, tools), made)| balance.allows_from(body, tools, made))
     }
 
     /// Whether every face of `made` that no input has draws whole.
