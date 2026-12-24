@@ -451,7 +451,7 @@ impl ModelCache {
         }
         let mut ended = Vec::new();
         for (key, run) in self.running().iter_mut() {
-            let gone = |id| crate::others_draft(view, key.0, id).is_none();
+            let gone = |id| crate::OthersDraft::of(view, key.0, id).is_none();
             if run.request.is_none() && matches!(key.1, Build::Others(id) if gone(id)) {
                 run.next = None;
                 run.ended = true;
@@ -605,9 +605,9 @@ impl ModelCache {
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
-    /// The part `data` up to the draft `id` somebody else has open in it, making its reads through
-    /// `view` like [`Self::shown_tracked`]. Never waits for a build: the one built last stands
-    /// in, `None` before the first lands and while the part lacks what the draft goes to.
+    /// The part `data` up to the draft `id` somebody else has open in it, or what that draft changes
+    /// of the assembly `data`, making its reads through `view` like [`Self::shown_tracked`]. Never waits for a build: the one built last stands
+    /// in, `None` before the first lands and while `data` lacks what the draft goes to.
     #[must_use]
     pub fn others_tracked(
         self: &Arc<Self>,
@@ -618,7 +618,7 @@ impl ModelCache {
         Read::Data(data).repeat(view, &self.kinds);
         let key = (data, Build::Others(id));
         let now = view.untracked();
-        crate::others_draft(now, data, id)?;
+        crate::OthersDraft::of(now, data, id)?;
         // A page whose replica never ran builds its own models itself, but no picture of others.
         if self
             .remote
@@ -769,7 +769,8 @@ impl ModelCache {
                 run.next = Some(Arc::clone(view));
             }
             let changed = |id| {
-                crate::others_draft(&run.view, key.0, id) != crate::others_draft(view, key.0, id)
+                crate::OthersDraft::of(&run.view, key.0, id)
+                    != crate::OthersDraft::of(view, key.0, id)
             };
             if matches!(key.1, Build::Others(id) if run.is_long() && changed(id)) {
                 run.ended = true;

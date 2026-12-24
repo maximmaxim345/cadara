@@ -2,7 +2,7 @@
 //! an open draft, and with the parameter overrides of an instance.
 
 use crate::kind::{Kind, KindBuild};
-use crate::{Build, Shown};
+use crate::{Build, OthersDraft, Shown};
 use assembly_module::build::SourceError;
 use assembly_module::AssemblyModule;
 use modeling_module::persistent_data::{PersistentData, WALKED};
@@ -57,8 +57,11 @@ impl Kind for PartKind {
         let walk = cache.walk_of(data);
         let others = match cx.build {
             Build::Others(id) => {
-                let draft = crate::others_draft(cx.view.untracked(), data, id);
-                Some(draft.ok_or(SourceError::Missing)?)
+                let draft = OthersDraft::of(cx.view.untracked(), data, id);
+                let Some(OthersDraft::Part(draft)) = draft else {
+                    return Err(SourceError::Missing);
+                };
+                Some(draft)
             }
             _ => None,
         };

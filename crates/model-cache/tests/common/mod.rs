@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::session::{AssemblySession, DraftItem};
 use assembly_module::AssemblyModule;
 use modeling_module::expression::{Expression, ParameterOverrides, Units};
 use modeling_module::number::{Input, Number};
@@ -16,6 +17,7 @@ use modeling_module::placement::Placement;
 use modeling_module::session_data;
 use modeling_module::shared_data::{OthersDraft, SharedChange};
 use modeling_module::ModelingModule;
+use module::DataSection;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -335,6 +337,20 @@ impl Fixture {
         let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
         let mut cb = ChangeBuilder::from(&part);
         part.apply_shared(SharedChange::ShowDrafts(drafts), &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// Shows `item` as the draft `id` somebody else has open of an item of `assembly`.
+    pub fn show_moved(&mut self, assembly: DataId, id: Uuid, item: DraftItem) {
+        let mut session = AssemblySession::default();
+        session.apply(assembly_module::session::SessionChange::Drag(vec![item]));
+        let draft = assembly_module::shared_data::OthersDraft::of(&session).unwrap();
+        let view = self.view();
+        let assembly = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+        let mut cb = ChangeBuilder::from(&assembly);
+        let drafts = [(id, draft)].into();
+        let change = assembly_module::shared_data::SharedChange::ShowDrafts(drafts);
+        assembly.apply_shared(change, &mut cb);
         self.project.apply_changes(cb, &self.reg).unwrap();
     }
 

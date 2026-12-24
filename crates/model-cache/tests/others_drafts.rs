@@ -1,5 +1,6 @@
 //! The part up to a draft somebody else in a live session has open.
 
+use assembly_module::session::DraftItem;
 use model_cache::{Background, ModelCache, Notes, PartStep};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use modeling_module::operation::extrude::ExtrudeExtent;
@@ -134,6 +135,60 @@ fn a_draft_that_does_not_build_leaves_the_model() {
         cache.shown(&f.view(), part).unwrap().model().bodies.len(),
         1
     );
+}
+
+#[test]
+fn a_draft_in_an_assembly_places_the_parts_built_already() {
+    let mut f = Fixture::new();
+    let (part, assembly) = (f.part(0.0).1, f.assembly());
+    f.place(assembly, 1, part, 0.0);
+    f.place(assembly, 2, part, 5.0);
+    let queue = Arc::new(Queue::default());
+    let cache = Arc::new(ModelCache::in_background(modules::kinds(), queue.clone()));
+    let shown = cache.shown_ready(&f.view(), assembly).unwrap();
+    let source = Arc::clone(&shown.model().occurrences[0].source);
+    let moved = DraftItem::Instance(common::instance(2, part, 7.0));
+    f.show_moved(assembly, DRAFT, moved);
+    assert!(others(&f, &cache, assembly).is_none());
+    queue.run();
+    let drafted = others(&f, &cache, assembly).unwrap();
+    let placed: Vec<_> = drafted.occurrences.iter().filter(|o| o.shown).collect();
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed[0].id, Uuid::from_u128(2));
+    assert!((placed[0].placement.translation.x - 7.0).abs() < 1e-9);
+    assert!(Arc::ptr_eq(&placed[0].source, &source));
+    let still = cache.shown_ready(&f.view(), assembly).unwrap();
+    assert!(Arc::ptr_eq(shown.model(), still.model()));
+
+    // One of a part that is not there yet waits for it.
+    f.show_moved(
+        assembly,
+        DRAFT,
+        DraftItem::Instance(common::instance(3, part, 7.0)),
+    );
+    assert!(others(&f, &cache, assembly).is_none());
+    f.place(assembly, 3, part, 9.0);
+    queue.run();
+    let _ = others(&f, &cache, assembly);
+    queue.run();
+    assert!(others(&f, &cache, assembly).is_some());
+}
+
+#[test]
+fn a_draft_placing_the_assembly_in_itself_ends_and_draws_nothing() {
+    let mut f = Fixture::new();
+    let (part, assembly, outer) = (f.part(0.0).1, f.assembly(), f.assembly());
+    f.place(assembly, 1, part, 0.0);
+    f.place(outer, 2, assembly, 0.0);
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    for source in [assembly, outer] {
+        let looped = common::instance(1, source, 7.0);
+        f.show_moved(assembly, DRAFT, DraftItem::Instance(looped));
+        let drafted = others(&f, &cache, assembly).unwrap();
+        assert!(drafted.occurrences.iter().all(|o| !o.shown));
+        let shown = cache.shown(&f.view(), assembly).unwrap();
+        assert!(shown.model().occurrences[0].shown);
+    }
 }
 
 /// Builds on threads of their own and holds the first that walks step `at`, once.

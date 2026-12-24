@@ -165,7 +165,7 @@ impl ModelCache {
             return;
         };
         let waits = running.len() > 1;
-        let gone = !view.is_read_only_copy() && crate::others_draft(view, key.0, id).is_none();
+        let gone = !view.is_read_only_copy() && crate::OthersDraft::of(view, key.0, id).is_none();
         if !served.is_long() || !(waits || gone) {
             return;
         }

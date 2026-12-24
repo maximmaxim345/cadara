@@ -39,7 +39,6 @@ use inputs::{Chain, Inputs, OuterRead};
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::persistent_data::{BuiltModel, WalkCache};
 use modeling_module::session_data::BeforeDraft;
-use modeling_module::shared_data::OthersDraft;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
@@ -654,7 +653,7 @@ impl ModelCache {
             Build::Built => plain_session(&self.kinds, view, key.0).is_some(),
             Build::Shown => plain_session(&self.kinds, view, key.0) == Some(false),
             Build::BeforeDraft => before_draft(view, key.0).is_some(),
-            Build::Others(id) => others_draft(view, key.0, id).is_some(),
+            Build::Others(id) => OthersDraft::of(view, key.0, id).is_some(),
             Build::Overridden(_) => {
                 plain_session(&self.kinds, view, key.0).is_some() && placed.contains(key)
             }
@@ -700,7 +699,7 @@ impl ModelCache {
         self.walks()
             .retain(|data, _| view.open_data_by_id::<ModelingModule>(*data).is_some());
         self.failed().retain(|(data, build), _| match build {
-            Build::Others(id) => others_draft(view, *data, *id).is_some(),
+            Build::Others(id) => OthersDraft::of(view, *data, *id).is_some(),
             _ => plain_session(&self.kinds, view, *data).is_some(),
         });
         self.closed()
@@ -1210,7 +1209,9 @@ fn holds_alone(
             | Build::InPlace {
                 before_draft: true, ..
             } => before_draft(built, key.0) == before_draft(view, key.0),
-            Build::Others(id) => others_draft(built, key.0, id) == others_draft(view, key.0, id),
+            Build::Others(id) => {
+                OthersDraft::of(built, key.0, id) == OthersDraft::of(view, key.0, id)
+            }
             Build::Shown
             | Build::Hosting { .. }
             | Build::Drafted
@@ -1237,11 +1238,28 @@ fn before_draft(view: &ProjectView, data: DataId) -> Option<BeforeDraft<'_>> {
         .before_draft()
 }
 
-/// The draft `id` of somebody else in the part `data`, `None` while the part lacks what it goes to.
-fn others_draft(view: &ProjectView, data: DataId, id: Uuid) -> Option<&OthersDraft> {
-    let part = view.open_data_by_id::<ModelingModule>(data)?;
-    let draft = part.shared_data.drafts.get(&id)?;
-    draft.fits(part.persistent.steps()).then_some(draft)
+/// A draft of somebody else in a data.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum OthersDraft<'a> {
+    Part(&'a modeling_module::shared_data::OthersDraft),
+    Assembly(&'a assembly_module::shared_data::OthersDraft),
+}
+
+impl<'a> OthersDraft<'a> {
+    /// The draft `id` in `data`, `None` while that lacks what it goes to.
+    pub(crate) fn of(view: &'a ProjectView, data: DataId, id: Uuid) -> Option<Self> {
+        if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
+            let draft = part.shared_data.drafts.get(&id)?;
+            return draft
+                .fits(part.persistent.steps())
+                .then_some(Self::Part(draft));
+        }
+        let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(data)?;
+        let draft = assembly.shared_data.drafts.get(&id)?;
+        draft
+            .fits(assembly.persistent)
+            .then_some(Self::Assembly(draft))
+    }
 }
 
 fn shown_build(kinds: &Kinds, view: &ProjectView, data: DataId) -> Option<Build> {
