@@ -79,6 +79,7 @@ fn part_edit(rng: &mut Rng, made: u128, part: &ModelingData) -> ModelingTransact
         8 => ModelingTransaction::Reorder(Reorder {
             id: *rng.pick(&steps),
             before: *rng.pick(&[None, Some(SKETCH), Some(FILLET)]),
+            folder: None,
         }),
         _ if rng.below(3) == 0 => ModelingTransaction::Delete(Delete {
             id: *rng.pick(&steps),

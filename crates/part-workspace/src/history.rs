@@ -4,7 +4,8 @@ use crate::{Cx, PartWorkspace, ViewCx};
 use workspace::{ChangeName, ItemChange, Read};
 
 use crate::selection::PickField;
-use modeling_module::persistent_data::Step;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::tool::StepTool;
 use modeling_module::ModelingModule;
@@ -15,6 +16,21 @@ use uuid::Uuid;
 /// Why Undo does nothing in a sketch without edits of its own.
 pub const SKETCH_UNDO_TIP: &str =
     "Nothing to undo in this sketch. Finish it to undo earlier changes.";
+
+const fn suppressed_step(transaction: &ModelingTransaction) -> Option<uuid::Uuid> {
+    match transaction {
+        ModelingTransaction::Suppress { step_id, .. } => Some(*step_id),
+        _ => None,
+    }
+}
+
+/// The name of the folder holding exactly `steps`.
+fn whole_folder<'a>(data: &'a PersistentData, steps: &[uuid::Uuid]) -> Option<&'a str> {
+    data.folders()
+        .iter()
+        .find(|f| f.steps.len() == steps.len() && f.steps.iter().all(|s| steps.contains(s)))
+        .map(|f| f.name.as_str())
+}
 
 impl PartWorkspace {
     /// Steps the change log one entry back or forward, naming what changed.
@@ -99,9 +115,28 @@ impl PartWorkspace {
         let before = Self::steps(&cx.read());
         let data_before = Self::persistent(&cx.read()).clone();
         let view_before = std::sync::Arc::clone(cx.view);
-        let reached = Self::history_name(&cx.read(), !undo);
+        let reached = self.history_name(&cx.read(), !undo);
+        let of_material =
+            Self::material_change_name(&cx.read(), cx.project.history_changes_in(cx.data, !undo))
+                .is_some();
+        let setup_before = Self::views_setup(&cx.read()).cloned();
         cx.step_history(!undo);
         let after = Self::steps(&cx.read());
+        // Only a step that makes a body counts, so the flag never waits for one the user makes next.
+        let brings_body = after.iter().any(|s| {
+            !s.suppressed
+                && !matches!(
+                    s.operation,
+                    ModelingOperation::Sketch(_)
+                        | ModelingOperation::Datum(_)
+                        | ModelingOperation::ReferenceImage(_)
+                )
+        });
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.body_from_history = brings_body;
+            });
         let named = |steps: &[modeling_module::persistent_data::Step]| -> Vec<_> {
             steps
                 .iter()
@@ -114,17 +149,29 @@ impl PartWorkspace {
                 .iter()
                 .any(|a| a.id == b.id && a.suppressed != b.suppressed)
         });
+        let several = before.len().abs_diff(after.len()) > 1;
         let notice = reached
             .clone()
-            .filter(|_| suppressed)
+            .filter(|_| suppressed || of_material || several)
             .map(|name| workspace_kit::history::reached_notice(undo, &name))
             .or_else(|| workspace_kit::history::change_notice(undo, &was, &now))
             .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
+            .or_else(|| {
+                workspace_kit::views::Views::undo_notice(
+                    undo,
+                    reached.as_deref(),
+                    setup_before.as_ref(),
+                    Self::views_setup(&cx.read()),
+                )
+            })
             .or_else(|| workspace_kit::history::moved_notice(undo, &was, &now, reached.clone()))
             .or_else(|| {
                 reached
                     .filter(|_| {
-                        Self::persistent(&cx.read()).parameters() != data_before.parameters()
+                        let read = cx.read();
+                        let data = Self::persistent(&read);
+                        data.parameters() != data_before.parameters()
+                            || data.folders() != data_before.folders()
                     })
                     .map(|name| workspace_kit::history::reached_notice(undo, &name))
             })
@@ -151,22 +198,27 @@ impl PartWorkspace {
     }
 
     /// The step or change Undo, or Redo for `redo`, would reach, as its tip names it.
-    pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
-        Self::changes_name(cx, &[], cx.project.history_changes_in(cx.data, redo))
+    pub(crate) fn history_name(&self, cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        self.changes_name(cx, &[], cx.project.history_changes_in(cx.data, redo))
             .map(|change| change.name)
     }
 
-    /// What `changes` did to the part, as the tip of Undo names it, with each step by its name in
+    /// What `changes` did to the part or its views, as the tip of Undo names it, with each step by its name in
     /// the view of `cx`, else in the first of `others` holding it.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn changes_name(
+        &self,
         cx: &ViewCx<'_>,
         others: &[&ProjectView],
         changes: &[project::Change],
     ) -> Option<ChangeName> {
         use modeling_module::persistent_data::{
-            Delete, ModelingTransaction as T, PersistentData, Rename, RenameBody, Reorder,
+            Delete, ModelingTransaction as T, Rename, RenameBody, Reorder,
         };
         use module::DataSection;
+        if let Some(name) = Self::material_change_name(cx, changes) {
+            return Some(name.into());
+        }
         let step = |id: Uuid| {
             std::iter::once(&**cx.view)
                 .chain(others.iter().copied())
@@ -174,11 +226,26 @@ impl PartWorkspace {
                 .find_map(|part| part.persistent.steps().iter().find(|step| step.id == id))
                 .map(|step| step.name.clone())
         };
-        changes
-            .iter()
-            .filter_map(|c| c.transaction::<ModelingModule>())
-            .find(|(data, _)| *data == cx.data)
-            .map(|(_, transaction)| {
+        let own = || {
+            changes
+                .iter()
+                .filter_map(|c| c.transaction::<ModelingModule>())
+                .filter(|(data, _)| *data == cx.data)
+                .map(|(_, transaction)| transaction)
+        };
+        // Several rows changed at once count their steps in place of one name.
+        let several = |same: fn(&T) -> bool| {
+            let count = own().filter(|t| same(t)).count();
+            (count > 1).then(|| format!("{count} steps"))
+        };
+        let folder_name = |id: &uuid::Uuid, stored: &str| {
+            Self::persistent(cx)
+                .folder(*id)
+                .map_or_else(|| stored.to_owned(), |f| f.name.clone())
+        };
+        own()
+            .next()
+            .map(|transaction| {
                 let named = match transaction {
                     T::Create(create) => Some(ChangeName {
                         name: create.name.clone(),
@@ -186,10 +253,16 @@ impl PartWorkspace {
                     }),
                     T::Rename(Rename { new_name, .. })
                     | T::RenameBody(RenameBody { new_name, .. })
+                    | T::RenameFolder { new_name, .. }
                     | T::RenameParameter { to: new_name, .. } => {
                         Some(workspace_kit::history::renaming(new_name).into())
                     }
-                    T::Delete(Delete { name, .. }) | T::DeleteParameter { name, .. } => {
+                    T::Delete(Delete { name, .. }) => {
+                        let several = several(|t| matches!(t, T::Delete(_)));
+                        let deleted = several.as_deref().unwrap_or(name);
+                        Some(workspace_kit::history::deleting(deleted).into())
+                    }
+                    T::DeleteParameter { name, .. } => {
                         Some(workspace_kit::history::deleting(name).into())
                     }
                     T::SetParameter(parameter) => Some(
@@ -199,23 +272,44 @@ impl PartWorkspace {
                         )
                         .into(),
                     ),
+                    T::Group { id, name, .. } => {
+                        Some(workspace_kit::history::grouping(&folder_name(id, name)).into())
+                    }
+                    T::Ungroup { name, .. } => {
+                        Some(workspace_kit::history::ungrouping(name).into())
+                    }
+                    T::MoveFolder { id, .. } => {
+                        Some(workspace_kit::history::moving(&folder_name(id, "a folder")).into())
+                    }
+                    // Several at once join one folder.
+                    T::Reorder(Reorder {
+                        folder: Some(folder),
+                        ..
+                    }) if several(|t| matches!(t, T::Reorder(_))).is_some() => {
+                        Some(workspace_kit::history::grouping(&folder_name(folder, "steps")).into())
+                    }
                     T::Reorder(Reorder { id, .. }) => {
                         step(*id).map(|name| workspace_kit::history::moving(&name).into())
                     }
                     T::Suppress {
                         step_id,
                         suppressed,
-                    } => step(*step_id)
+                    } => several(|t| matches!(t, T::Suppress { .. }))
+                        .map(|several| {
+                            let ids: Vec<Uuid> = own().filter_map(suppressed_step).collect();
+                            whole_folder(Self::persistent(cx), &ids)
+                                .map_or(several, ToOwned::to_owned)
+                        })
+                        .or_else(|| step(*step_id))
                         .map(|name| workspace_kit::history::suppressing(&name, *suppressed).into()),
                     T::Edit { step_id, .. }
                     | T::SetExpression { step_id, .. }
-                    | T::ReplaceReferences { step_id, .. } => {
-                        step(*step_id).map(|name| ChangeName {
-                            name,
-                            item: Some(ItemChange::Edited),
-                        })
-                    }
-                    T::SetUnits(_) => None,
+                    | T::ReplaceReferences { step_id, .. }
+                    | T::MarkPieces { step_id, .. } => step(*step_id).map(|name| ChangeName {
+                        name,
+                        item: Some(ItemChange::Edited),
+                    }),
+                    T::SetBodyMaterial(_) | T::SetUnits(_) => None,
                 };
                 named.unwrap_or_else(|| {
                     let name = PersistentData::undo_history_name(transaction);
@@ -223,6 +317,11 @@ impl PartWorkspace {
                 })
             })
             .or_else(|| workspace_kit::history::rename_name(changes, cx.data).map(ChangeName::from))
+            .or_else(|| {
+                self.views
+                    .history_name(changes, Self::views_setup(cx))
+                    .map(ChangeName::from)
+            })
     }
 
     /// Whether the sketch being edited has no edits of its own to undo.

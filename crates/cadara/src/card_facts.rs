@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
-use workspace_kit::ui::library::CardDraft;
+use workspace_kit::ui::library::{self, CardDraft};
 
 /// The facts of each open project by its folder.
 #[derive(Default)]
@@ -98,11 +98,15 @@ impl App {
             .autosaves()
             .find(|autosave| autosave.path() == path)
             .map_or(&[][..], storage::files::Autosave::kept);
-        drafts.extend(
-            workspace_kit::ui::library::card_drafts(kept, project, &self.reg)
-                .into_iter()
-                .filter(|draft| draft.branch.is_some()),
-        );
+        let open = project.current_branch();
+        let parked: Vec<_> = kept.iter().filter(|draft| draft.branch != open).collect();
+        if !parked.is_empty() {
+            let branches = library::branch_names(project, &self.reg);
+            drafts.extend(parked.into_iter().filter_map(|kept| {
+                let place = (kept.branch, kept.document, kept.data);
+                library::card_draft(place, open, &branches)
+            }));
+        }
         drafts
     }
 }

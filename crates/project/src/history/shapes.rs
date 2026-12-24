@@ -11,8 +11,8 @@ use crate::branch::BranchId;
 use crate::module_data::ModuleRegistry;
 use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::references::ReferenceFns;
-use crate::replay::{by_rules, created_wide, names_ahead, Replay, Upto};
-use crate::rules::target;
+use crate::replay::{by_rules, names_ahead, Replay, Upto};
+use crate::rules::{target, wide_created};
 use crate::snapshots::Line;
 use crate::user::{SessionId, UserId};
 use crate::{DataId, ProjectViewError};
@@ -60,7 +60,7 @@ struct Lane {
 /// What an entry does to the shapes.
 enum Effect {
     Nothing,
-    /// The branch shows it on top of what it showed.
+    /// The branch goes on with it, also with an Undo or a Redo of one of its changes.
     Adds(BranchId),
     AddsToAll,
     /// The branch can show other entries than before.
@@ -88,18 +88,21 @@ struct Pass<'a> {
     /// Whether only its own entries, the merges into it and project wide data change what a
     /// branch shows. Not so with a merge of version 1 or entries no writer leaves.
     apart: bool,
-    /// Whether an entry names a later one, which can then change what the earlier one did on every
-    /// branch.
-    ahead: bool,
+    /// Whether a branch goes on from what it showed before an entry. If not, every branch replays
+    /// at every entry, as it has to when an entry names a later one, which can then change what the
+    /// earlier one did.
+    go_on: bool,
 }
 
 /// The shapes of each of `branches` after the entries of `log`, sorted, replayed for `viewer`.
+/// Without `go_on` every branch replays from a snapshot at each of them.
 pub(super) fn branch_shapes(
     log: &[LogEntry],
     reg: &ModuleRegistry,
     reached: &HashMap<usize, usize>,
     viewer: UserId,
     branches: impl Iterator<Item = BranchId>,
+    go_on: bool,
 ) -> Result<HashMap<BranchId, Shapes>, ProjectViewError> {
     let fns = reg.reference_fns();
     let mut light = reg.clone();
@@ -111,7 +114,7 @@ pub(super) fn branch_shapes(
         }
         entry.apply_user_data_transaction = |_, _| Ok(());
     }
-    let pass = Pass::new(log, &light, &fns, reached, viewer);
+    let pass = Pass::new(log, &light, &fns, reached, viewer, go_on);
     // What every branch shows before the first entry that names it.
     let mut unnamed = Lane::default();
     unnamed.shapes.push(0, Arc::default());
@@ -132,10 +135,12 @@ pub(super) fn branch_shapes(
             Effect::Turns(branch) => {
                 let base = bases.remove(&position);
                 let lane = lanes.get_mut(&branch).expect("its entry names it");
-                let base = base.filter(|_| !lane.started);
-                match base.filter(|(replay, _)| pass.starts(replay, position, branch)) {
-                    Some(base) => lane.start(base, &pass, position)?,
-                    None => lane.turn(&pass, position, branch)?,
+                let started = match base.filter(|_| !lane.started) {
+                    Some(base) => lane.start(base, &pass, position, branch)?,
+                    None => false,
+                };
+                if !started {
+                    lane.turn(&pass, position, branch)?;
                 }
                 lane.started = true;
             }
@@ -176,11 +181,11 @@ impl<'a> Pass<'a> {
         fns: &'a ReferenceFns,
         reached: &'a HashMap<usize, usize>,
         viewer: UserId,
+        mut go_on: bool,
     ) -> Self {
         let mut branch_of = HashMap::new();
         let mut wide = HashSet::new();
         let mut apart = true;
-        let mut ahead = false;
         let mut taken_at: HashMap<usize, Vec<_>> = HashMap::new();
         let mut merged = HashSet::new();
         for (position, entry) in log.iter().enumerate() {
@@ -197,11 +202,11 @@ impl<'a> Pass<'a> {
                     }
                     apart &= taken.is_some() && entry.seen.is_some();
                 }
-                LogPayload::Changes(changes) => wide.extend(created_wide(changes, light)),
+                LogPayload::Changes(changes) => wide.extend(wide_created(changes, light)),
                 _ => {}
             }
             apart &= branch_of.contains_key(&entry.session);
-            ahead |= names_ahead(entry);
+            go_on &= !names_ahead(entry);
         }
         let rules_from = log.iter().position(|e| by_rules(std::slice::from_ref(e)));
         Self {
@@ -215,7 +220,7 @@ impl<'a> Pass<'a> {
             wide,
             taken_at: if apart { taken_at } else { HashMap::new() },
             apart,
-            ahead,
+            go_on,
         }
     }
 
@@ -230,19 +235,8 @@ impl<'a> Pass<'a> {
         named.into_iter().chain(own)
     }
 
-    /// Whether `branch`, which the merge at `position` starts, goes on from `replay`, what its
-    /// source showed at the newest entry the merge took.
-    fn starts(&self, replay: &Replay, position: usize, branch: BranchId) -> bool {
-        let taken = match &self.log[position].payload {
-            LogPayload::MergeBranch { taken, .. } => taken.as_ref(),
-            _ => None,
-        };
-        taken.is_some_and(|taken| replay.is_all_of(taken))
-            && replay.continues(&self.log[..position], branch, self.light)
-    }
-
     fn effect(&self, position: usize) -> Effect {
-        if position == self.rules_from || self.ahead {
+        if position == self.rules_from || !self.go_on {
             return Effect::TurnsAll;
         }
         let entry = &self.log[position];
@@ -266,8 +260,9 @@ impl<'a> Pass<'a> {
                 match (&stepped.payload, own) {
                     (LogPayload::Changes(_), _) if !reshapes(stepped, self.fns) => Effect::Nothing,
                     (LogPayload::Changes(changes), Some(own)) if !to_wide(changes) => {
-                        Effect::Turns(*own)
+                        Effect::Adds(*own)
                     }
+                    (LogPayload::Changes(_), _) => Effect::AddsToAll,
                     // The session's own branch can have taken a merge it wrote into another one.
                     (LogPayload::MergeBranch { into, .. }, Some(own)) if into == own => {
                         Effect::Turns(*into)
@@ -296,13 +291,14 @@ impl Lane {
     fn catch_up(&mut self, pass: &Pass, position: usize) -> Result<(), ProjectViewError> {
         if let Some(replay) = self.replay.as_mut().filter(|r| r.len() < position) {
             let before = &pass.log[..position];
+            replay.pass(before, pass.light);
             replay.extend(before, pass.light, pass.viewer, &mut self.line)?;
         }
         Ok(())
     }
 
     /// Goes on with the entry at `position`, by a replay from a snapshot when it can change what
-    /// the entries before it did.
+    /// more than one entry before it did.
     fn add(
         &mut self,
         pass: &Pass,
@@ -311,16 +307,16 @@ impl Lane {
     ) -> Result<(), ProjectViewError> {
         self.catch_up(pass, position)?;
         let upto = &pass.log[..=position];
-        match &mut self.replay {
-            Some(replay) if replay.continues(upto, branch, pass.light) => {
-                replay.extend(upto, pass.light, pass.viewer, &mut self.line)?;
-                if reshapes(&pass.log[position], pass.fns) {
-                    self.shapes.push(position, shape(replay, pass.fns));
-                }
-                Ok(())
-            }
-            _ => self.turn(pass, position, branch),
+        let replay = self.replay.as_mut();
+        let followed = replay.and_then(|r| r.follow(upto, branch, pass.light).then_some(r));
+        let Some(replay) = followed else {
+            return self.turn(pass, position, branch);
+        };
+        replay.extend(upto, pass.light, pass.viewer, &mut self.line)?;
+        if !matches!(pass.log[position].payload, LogPayload::NewSession { .. }) {
+            self.shapes.push(position, shape(replay, pass.fns));
         }
+        Ok(())
     }
 
     /// Replays the entries up to `position` from the newest snapshot that still holds.
@@ -338,19 +334,32 @@ impl Lane {
         Ok(())
     }
 
-    /// Starts with what the merge at `position` took, in `base`.
+    /// Starts `branch` with the merge at `position` from what its source showed at the newest
+    /// entry the merge took. `false` when the merge did not take all of that or `branch` shows
+    /// more.
     fn start(
         &mut self,
-        (replay, line): (Replay, Line),
+        (mut replay, mut line): (Replay, Line),
         pass: &Pass,
         position: usize,
-    ) -> Result<(), ProjectViewError> {
-        let replay = self.replay.insert(replay);
-        self.line = line;
+        branch: BranchId,
+    ) -> Result<bool, ProjectViewError> {
+        let taken = match &pass.log[position].payload {
+            LogPayload::MergeBranch { taken, .. } => taken.as_ref(),
+            _ => None,
+        };
         let upto = &pass.log[..=position];
-        replay.extend(upto, pass.light, pass.viewer, &mut self.line)?;
-        self.shapes.push(position, shape(replay, pass.fns));
-        Ok(())
+        if !(taken.is_some_and(|taken| replay.is_all_of(taken))
+            && replay.follow(&pass.log[..position], branch, pass.light))
+        {
+            return Ok(false);
+        }
+        replay.pass(upto, pass.light);
+        replay.extend(upto, pass.light, pass.viewer, &mut line)?;
+        self.shapes.push(position, shape(&replay, pass.fns));
+        self.replay = Some(replay);
+        self.line = line;
+        Ok(true)
     }
 }
 

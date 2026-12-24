@@ -57,11 +57,12 @@ impl<'de> serde::Deserialize<'de> for LogKey {
 /// A history is built whole and does not grow with the log. Its cost is one replay of the
 /// log that applies the changes of documents and data and only the transactions of modules
 /// with references, each on the branches it changes, plus such a replay of one branch from a
-/// snapshot at each merge into it other than its start, and at each Undo or Redo of a merge, of
-/// a change of documents or data, or of any transaction of a module with references (every
-/// Assembly edit, whether or not it changed a reference). Such an Undo or Redo of a merge written
-/// on another branch than its target, or of a change to project wide data, replays every branch,
-/// and so does each merge, Undo and Redo of a log with a merge of version 1.
+/// snapshot at each merge into it other than its start, and at each Undo or Redo of a merge. An
+/// Undo or Redo of a change of documents or data or of a transaction of a module with references
+/// (every Assembly edit) replays its branch from a snapshot below the entry it reaches. Such an
+/// Undo or Redo of a merge written on another branch than its target, or of a change to project
+/// wide data, replays every branch, and so does each merge, Undo and Redo of a log with a merge
+/// of version 1.
 #[derive(Debug, Clone)]
 pub struct History {
     entries: Vec<EntryDescription>,
@@ -186,6 +187,17 @@ impl Project {
     /// # Errors
     /// Returns an error if a module the log uses is not registered.
     pub fn history(&self, reg: &ModuleRegistry) -> Result<History, HistoryError> {
+        self.history_from(reg, true)
+    }
+
+    /// [`Project::history`] replaying the whole log up to each position, for tests of the one
+    /// that goes on from the position before.
+    #[doc(hidden)]
+    pub fn history_by_whole_replays(&self, reg: &ModuleRegistry) -> Result<History, HistoryError> {
+        self.history_from(reg, false)
+    }
+
+    fn history_from(&self, reg: &ModuleRegistry, go_on: bool) -> Result<History, HistoryError> {
         let mut log: Vec<LogEntry> = self.log.clone();
         log.sort_by_key(|entry| (entry.lamport, entry.session));
         let sessions: HashMap<SessionId, (UserId, BranchId)> = log
@@ -206,6 +218,7 @@ impl Project {
             &reached,
             self.user,
             branches.chain([self.branch]),
+            go_on,
         )?;
         let empty = Arc::new(Shape::default());
         let mut entries: Vec<EntryDescription> = Vec::with_capacity(log.len());
