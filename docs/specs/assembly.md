@@ -1174,7 +1174,8 @@ bolt in every hole.
 - Joints on a copy are placed after its pattern, so they can't move a part
   the pattern was computed from: a copied part, or the one holding its
   axis or holes. Such a joint fails with "This joint would move Plate,
-  which Pattern 1 follows." unless it holds already.
+  which Pattern 1 follows." when only moving that part would let it hold.
+  Otherwise it names the joints or limits in its way, as without a pattern.
 - A later pattern can copy a part joined to a copy.
 - When a copy goes, by a lower count, a lost hole or `Leave out`, the
   joints on it stay and fail with "A part this joint uses is gone or could

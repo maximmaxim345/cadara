@@ -5,7 +5,7 @@ use crate::explosion::{Exploded, Explosion, Extent, Places, Trails};
 use crate::freedom::Freedom;
 use crate::held::HeldNumber;
 use crate::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
-use crate::joint_solver::{self, JointConstraint};
+use crate::joint_solver::{self, JointConstraint, JOINT_TOLERANCE};
 use crate::linkage::{standing, Before, JointValue, Jointed};
 use crate::number::{axis_index, Expressions, Number, Numbered};
 use crate::pattern::{
@@ -997,8 +997,6 @@ struct BuildState {
     conflicts: Vec<(Uuid, Uuid, Isometry3<f64>)>,
     instance_errors: Vec<(Uuid, SourceError)>,
     failures: Vec<Failure>,
-    /// What each instance places.
-    placed: HashMap<Uuid, DataId>,
     override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     /// The joints that closed no loop, as places in `joint_errors`, whose cause isn't found yet.
@@ -1021,6 +1019,8 @@ struct LoopParts {
     placements: HashMap<Uuid, Isometry3<f64>>,
     edited: Option<Uuid>,
     unedited: Option<JointValue>,
+    /// The parts that count as grounded only since a pattern read them, see [`BuildState::followed`].
+    followed: Vec<(Uuid, String)>,
 }
 
 /// The loops that did not close lately, with why, since each frame of a drag elsewhere in the
@@ -1063,6 +1063,7 @@ impl LoopParts {
             && self.edited == other.edited
             && self.unedited == other.unedited
             && self.stand == other.stand
+            && self.followed == other.followed
     }
 
     /// Why its last joint doesn't close its loop, if that was found lately.
@@ -1072,18 +1073,64 @@ impl LoopParts {
             .map(|(_, why)| why.clone())
     }
 
+    /// The error naming a followed part that moves where the loop closes once those parts can.
+    fn would_move(&self) -> Option<JointError> {
+        if self.followed.is_empty() {
+            return None;
+        }
+        let mut freed = self.clone();
+        for occurrence in &mut freed.occurrences {
+            let id = occurrence.id;
+            occurrence.grounded &= self.followed.iter().all(|(part, _)| *part != id);
+        }
+        let last = freed.applied.len() - 1;
+        if let Some(group) = (freed.jointed()).group_free_to_go(freed.applied[last].parts()) {
+            let goes = |part| freed.jointed().group_of(part) == group;
+            return first_moved(&self.followed, goes);
+        }
+        // All joints but the last hang the parts on those that still hold still.
+        for ((_, placed), joint) in freed.moves.iter_mut().zip(&freed.applied[..last]) {
+            *placed = Some(joint.parts()[0]);
+        }
+        freed.moves = freed.jointed().hung_on_grounded();
+        let places = together::close(freed.jointed(), freed.before())?;
+        first_moved(&self.followed, |part| {
+            let from = freed.jointed().occurrence(part);
+            (from.zip(places.get(&part))).is_some_and(|(from, to)| !stays(&from.placement, to))
+        })
+    }
+
     /// Finds why its last joint doesn't close its loop, naming `holding` where that takes too long.
     fn why_open(mut self, holding: String) -> JointError {
-        let why = match together::why_open(self.jointed(), &self.names, self.before()) {
-            together::Failure::Limits(limits) => JointError::Limits(limits),
-            together::Failure::Conflict(joints) => JointError::Conflict(joints.unwrap_or(holding)),
-        };
+        let why = self.would_move().unwrap_or_else(|| {
+            match together::why_open(self.jointed(), &self.names, self.before()) {
+                together::Failure::Limits(limits) => JointError::Limits(limits),
+                together::Failure::Conflict(joints) => {
+                    JointError::Conflict(joints.unwrap_or(holding))
+                }
+            }
+        });
         self.occurrences.clear();
         let mut open = open();
         open.truncate(MOST_OPEN - 1);
         open.push_front((self, why.clone()));
         why
     }
+}
+
+/// The error naming the first of the `followed` parts a joint `moves`.
+fn first_moved(followed: &[(Uuid, String)], moves: impl Fn(Uuid) -> bool) -> Option<JointError> {
+    let (part, pattern) = followed.iter().find(|(part, _)| moves(*part))?;
+    Some(JointError::Followed {
+        part: *part,
+        pattern: pattern.clone(),
+    })
+}
+
+/// Whether a part that goes from `a` to `b` stays there but for what a joint may be off.
+fn stays(a: &Isometry3<f64>, b: &Isometry3<f64>) -> bool {
+    let step = a.inv_mul(b);
+    step.translation.vector.norm() < JOINT_TOLERANCE && step.rotation.angle() < JOINT_TOLERANCE
 }
 
 impl BuildState {
@@ -1096,7 +1143,6 @@ impl BuildState {
         {
             self.override_failures.push((instance.id, step));
         }
-        self.placed.insert(instance.id, instance.source);
         let step = built.as_ref().ok().and_then(|b| b.errors.first().cloned());
         let inside = sources.failures(instance.source);
         let failing = step.is_some() || inside.iter().any(|f| f.missing);
@@ -1196,21 +1242,32 @@ impl BuildState {
         snaps.all(|snap| self.occurrence(snap.instance).is_some())
     }
 
-    /// The error of a joint that could hold only by moving a part of `groups` a pattern follows.
-    fn moves_followed(&self, groups: [Uuid; 2]) -> Option<JointError> {
-        let mut followed = self.followed.iter();
-        let (part, pattern) = followed.find(|(part, _)| {
+    /// The parts of `groups` that only a pattern following them keeps still.
+    fn followed_in(&self, groups: [Uuid; 2]) -> Vec<(Uuid, String)> {
+        let followed = self.followed.iter().filter(|(part, _)| {
             groups.contains(&self.group_of(*part)) && !self.part_grounded(*part)
-        })?;
-        Some(JointError::Followed {
-            part: *part,
-            pattern: pattern.clone(),
-        })
+        });
+        followed.cloned().collect()
     }
 
-    /// The error of a joint that doesn't hold between two `parts` nothing moves, of `groups`.
-    fn held_error(&self, parts: [Uuid; 2], groups: [Uuid; 2]) -> JointError {
-        if let Some(error) = self.moves_followed(groups) {
+    /// The error naming a followed part that moves where `added` between `groups` holds once those
+    /// parts can.
+    fn would_move(&self, added: &JointConstraint, groups: [Uuid; 2]) -> Option<JointError> {
+        let followed = self.followed_in(groups);
+        if followed.is_empty() {
+            return None;
+        }
+        if let Some(group) = self.jointed().group_free_to_go(added.parts) {
+            return first_moved(&followed, |part| self.group_of(part) == group);
+        }
+        let places = self.solved(added, groups, |part| self.part_grounded(part))?;
+        first_moved(&followed, |part| !stays(&self.pose(part), &places[&part]))
+    }
+
+    /// The error of a joint that doesn't hold between two `parts` nothing moves.
+    fn held_error(&self, parts: [Uuid; 2]) -> JointError {
+        let follows = |part| parts.contains(&part) && !self.part_grounded(part);
+        if let Some(error) = first_moved(&self.followed, follows) {
             return error;
         }
         let [first, second] = parts;
@@ -1304,13 +1361,12 @@ impl BuildState {
         } else if !constraint.holds(&self.poses()) {
             let groups = [moving_group, fixed_group];
             if parts.iter().all(|p| self.part_held(*p)) {
-                self.joint_errors
-                    .push((joint.id, self.held_error(parts, groups)));
+                self.joint_errors.push((joint.id, self.held_error(parts)));
                 return;
             }
             if !self.solve_joints(constraint, groups) {
                 let why = self
-                    .moves_followed(groups)
+                    .would_move(constraint, groups)
                     .unwrap_or_else(|| JointError::Conflict(self.holding(parts)));
                 self.conflict(joint.id, parts, applied.first(), why);
                 return;
@@ -1514,12 +1570,15 @@ impl BuildState {
         let groups = parts.map(|part| self.group_of(part));
         let held = parts.iter().all(|part| self.part_held(*part));
         if held && !applied.constraint.holds(&self.poses()) {
-            self.joint_errors
-                .push((joint.id, self.held_error(parts, groups)));
+            self.joint_errors.push((joint.id, self.held_error(parts)));
             return;
         }
         let place = applied.first();
-        let closing = self.with(applied, joint.name.clone());
+        let mut closing = self.with(applied, joint.name.clone());
+        if held {
+            // Its own limits alone keep it from holding.
+            closing.followed.clear();
+        }
         let known = closing.known();
         let places = if known.is_none() {
             together::close(closing.jointed(), closing.before())
@@ -1527,18 +1586,19 @@ impl BuildState {
             None
         };
         let Some(places) = places else {
-            if held {
-                // Its own limits alone keep it from holding.
+            let why = known.unwrap_or_else(|| {
                 self.open.push((self.joint_errors.len(), closing));
-                self.joint_errors
-                    .push((joint.id, JointError::Conflict(String::new())));
-                return;
-            }
-            let why = self.moves_followed(groups).or(known).unwrap_or_else(|| {
-                self.open.push((self.joint_errors.len(), closing));
-                JointError::Conflict(self.holding(parts))
+                JointError::Conflict(if held {
+                    String::new()
+                } else {
+                    self.holding(parts)
+                })
             });
-            self.conflict(joint.id, parts, place, why);
+            if held {
+                self.joint_errors.push((joint.id, why));
+            } else {
+                self.conflict(joint.id, parts, place, why);
+            }
             return;
         };
         for occurrence in &mut self.occurrences {
@@ -1583,6 +1643,7 @@ impl BuildState {
                 .collect(),
             edited: self.edited,
             unedited: self.unedited,
+            followed: self.followed_in(groups),
         };
         for ((applied, name), moves) in
             (self.applied.iter().zip(&self.names)).zip(&self.joint_moves)
@@ -1620,9 +1681,26 @@ impl BuildState {
     }
 
     /// Solves `added` with every joint already holding the instances of
-    /// `groups`, moving those that are not grounded. Leaves the placements
+    /// `groups`, moving those nothing holds. Leaves the placements
     /// as they were when the joints can't all hold.
     fn solve_joints(&mut self, added: &JointConstraint, groups: [Uuid; 2]) -> bool {
+        let Some(poses) = self.solved(added, groups, |part| self.part_held(part)) else {
+            return false;
+        };
+        for occurrence in &mut self.occurrences {
+            occurrence.placement = poses[&occurrence.id];
+        }
+        true
+    }
+
+    /// Where all parts are once `added` holds with every joint of `groups`, those `held` staying
+    /// where they are, `None` when the joints can't all hold.
+    fn solved(
+        &self,
+        added: &JointConstraint,
+        groups: [Uuid; 2],
+        held: impl Fn(Uuid) -> bool,
+    ) -> Option<Places> {
         let joints: Vec<&JointConstraint> = self
             .applied
             .iter()
@@ -1634,16 +1712,10 @@ impl BuildState {
             .occurrences
             .iter()
             .map(|o| o.id)
-            .filter(|p| groups.contains(&self.group_of(*p)) && !self.part_held(*p))
+            .filter(|p| groups.contains(&self.group_of(*p)) && !held(*p))
             .collect();
         let mut poses = self.poses();
-        if !joint_solver::solve(&joints, &mut poses, &free) {
-            return false;
-        }
-        for occurrence in &mut self.occurrences {
-            occurrence.placement = poses[&occurrence.id];
-        }
-        true
+        joint_solver::solve(&joints, &mut poses, &free).then_some(poses)
     }
 
     /// Moves the parts of `explosion` apart, over what the joints hold. Returns where they stood
@@ -1726,7 +1798,7 @@ impl BuildState {
                 self.instance_errors.push((occurrence.id, error));
                 self.failures.push(Failure {
                     instance: occurrence.id,
-                    source: self.placed[&occurrence.id],
+                    source: occurrence.data,
                     inside: None,
                     missing: true,
                     reason: FailureReason::Source(error),
