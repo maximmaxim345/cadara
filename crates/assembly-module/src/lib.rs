@@ -8,11 +8,14 @@
 
 pub mod assembly;
 pub mod build;
+mod describe;
 pub mod freedom;
+mod history_hooks;
 mod inline_part;
 pub mod interference;
 pub mod joint;
 mod joint_solver;
+pub mod names;
 pub mod number;
 mod own_document;
 pub mod references;
@@ -49,6 +52,22 @@ impl module::Module for AssemblyModule {
     // Version 2 only added fields with defaults and variants, so version 1 args and drafts read unchanged.
     fn version() -> u32 {
         2
+    }
+
+    fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {
+        describe::object_name(data, object)
+    }
+
+    fn field_name(data: &Self::PersistentData, target: &serde_json::Value) -> Option<String> {
+        describe::field_name(data, target)
+    }
+
+    fn value_text(
+        data: &Self::PersistentData,
+        target: &serde_json::Value,
+        value: &serde_json::Value,
+    ) -> Option<String> {
+        describe::value_text(data, target, value)
     }
 }
 

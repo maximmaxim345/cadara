@@ -611,6 +611,8 @@ pub struct LostEdit {
     /// The entry that removed it without having seen the edit, `None` when it was missing as
     /// the edit applied.
     pub removed_by: Option<LogKey>,
+    /// The undone entry that had made it, when it was missing for that as the edit applied.
+    pub undone: Option<LogKey>,
 }
 
 /// Whether `part` is `whole` or a part of it: its name holds every field of the other's.
@@ -693,7 +695,7 @@ impl Losses<'_> {
                 lost
             });
             if lost {
-                self.lose(state, data, at.0, object, None);
+                self.lose(state, data, at, object, None);
             }
         }
     }
@@ -710,17 +712,23 @@ impl Losses<'_> {
     }
 
     /// Whether the entry at `maker` was undone in the session of the edit at `key`, or by the
-    /// same user after seeing the edit.
+    /// same user after seeing the edit on the branch they undid it on.
     fn taken_back(&self, maker: &LogKey, key: &LogKey) -> bool {
         if maker.session == key.session {
             return true;
         }
-        self.by.rules.user_of(maker.session) == self.by.rules.user_of(key.session)
-            && self.by.rules.index.entries.iter().any(|(undo, entry)| {
+        let rules = self.by.rules;
+        let one_branch = rules.branch_of(maker.session) == rules.branch_of(key.session);
+        // Who holds an edit of another branch and has not merged it does not see it.
+        let seen = |undo: &LogKey| {
+            (one_branch && rules.history_of(undo).contains(key)) || rules.used(key, undo)
+        };
+        rules.user_of(maker.session) == rules.user_of(key.session)
+            && rules.index.entries.iter().any(|(undo, entry)| {
                 undo.session == maker.session
                     && undo > key
                     && matches!(entry.payload, LogPayload::Undo)
-                    && self.by.rules.history_of(undo).contains(key)
+                    && seen(undo)
             })
     }
 
@@ -921,7 +929,7 @@ impl Losses<'_> {
             .partition(|(_, object)| self.exists(state, data, object));
         self.alive.insert(data, there);
         for (edit, object) in gone.into_iter().filter(|_| lost) {
-            self.lose(state, data, edit, object, None);
+            self.lose(state, data, (edit, usize::MAX), object, None);
         }
     }
 
@@ -944,7 +952,7 @@ impl Losses<'_> {
             if state.has_back(data) {
                 self.waiting.push((data, *edit, object.clone(), key));
             } else if apart(self.by.rules, edit, &key) {
-                self.lose(state, data, *edit, object.clone(), Some(key));
+                self.lose(state, data, (*edit, usize::MAX), object.clone(), Some(key));
             }
             false
         });
@@ -955,7 +963,7 @@ impl Losses<'_> {
     fn stop_waiting(&mut self, state: &State) {
         for (data, edit, object, by) in std::mem::take(&mut self.waiting) {
             if apart(self.by.rules, &edit, &by) {
-                self.lose(state, data, edit, object, Some(by));
+                self.lose(state, data, (edit, usize::MAX), object, Some(by));
             }
         }
     }
@@ -1024,10 +1032,13 @@ impl Losses<'_> {
         &mut self,
         state: &State,
         data: DataId,
-        entry: LogKey,
+        at: ChangeKey,
         object: Value,
         removed_by: Option<LogKey>,
     ) {
+        let entry = at.0;
+        let undone = || self.by.undone_maker(state, at, data, &object);
+        let undone = removed_by.map_or_else(undone, |_| None);
         if last_taken(state, data, &object).is_some_and(|taken| taken.back.is_some()) {
             self.alone.insert((data, entry, object.to_string()));
         }
@@ -1037,6 +1048,7 @@ impl Losses<'_> {
             entry,
             object,
             removed_by,
+            undone,
         });
     }
 }
@@ -1088,10 +1100,16 @@ impl Project {
         losses.stop_waiting(&state);
         let mut lost = std::mem::take(&mut losses.lost);
         lost.retain(|lost| !losses.removed_after(lost));
+        let undone = |edit: &NamedEdit| {
+            let mut makers = edit.objects.iter().map(|object| object.0);
+            let undone = makers.find(|maker| !effective.contains(maker));
+            undone.filter(|_| edit.removed_by.is_none())
+        };
         lost.extend(losses.lost_named.into_iter().map(|edit| LostEdit {
             branch,
             data: edit.data,
             entry: edit.entry,
+            undone: undone(&edit),
             object: edit.named,
             removed_by: edit.removed_by,
         }));

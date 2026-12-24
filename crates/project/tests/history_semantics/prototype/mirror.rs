@@ -149,7 +149,7 @@ macro_rules! fields_module {
                 }
             }
 
-            fn write_field(target: &Json, value: &Json) -> Option<FieldArgs> {
+            fn write_field(_data: &Fields, target: &Json, value: &Json) -> Option<FieldArgs> {
                 Some(FieldArgs::Set {
                     field: target.as_str()?.to_string(),
                     value: serde_json::from_value(value.clone()).ok()?,

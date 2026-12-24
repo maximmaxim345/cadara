@@ -92,6 +92,12 @@ impl LogEntry {
     pub const fn scope(&self) -> Option<DataId> {
         self.scope
     }
+
+    /// When it was written, by its writer's own clock.
+    #[must_use]
+    pub fn time(&self) -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_millis(self.wall_clock)
+    }
 }
 
 /// What a [`LogEntry`] carries.

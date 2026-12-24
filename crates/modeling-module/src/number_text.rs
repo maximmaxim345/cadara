@@ -1,7 +1,7 @@
 //! How numbers read in fields and labels, in the units of the data they belong to.
 
-use modeling_module::expression::{AngleUnit, LengthUnit, Units};
-use modeling_module::number::Unit;
+use crate::expression::{AngleUnit, LengthUnit, Parameter, Units};
+use crate::number::Unit;
 
 /// A value with 2 decimals, trailing zeros trimmed.
 #[must_use]
@@ -68,6 +68,43 @@ pub fn shown_text(units: Units, unit: Unit, shown: f64) -> String {
 #[must_use]
 pub fn value_text(units: Units, unit: Unit, value: f64) -> String {
     shown_text(units, unit, value / units.factor(unit))
+}
+
+/// A stored value in mm or degrees with its unit, as `720 mm`.
+#[must_use]
+pub fn with_unit(units: Units, unit: Unit, value: f64) -> String {
+    format!("{} {}", value_text(units, unit, value), units.suffix(unit))
+}
+
+/// The unit `parameter`'s value shows in: its own, or for a plain number the one the numbers
+/// in `uses` read it in, a length while nothing reads it.
+#[must_use]
+pub fn shown_unit(parameter: &Parameter, scope: &[Parameter], uses: &[Unit]) -> Option<Unit> {
+    if parameter.expression.evaluate(Unit::Count, scope).is_ok() {
+        return match uses {
+            [] => Some(Unit::Millimeter),
+            [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),
+            _ => None,
+        };
+    }
+    [Unit::Millimeter, Unit::Degree]
+        .into_iter()
+        .find(|unit| parameter.expression.evaluate(*unit, scope).is_ok())
+}
+
+/// `parameter`'s value in `scope` with the suffix of `unit`, a plain number without one.
+#[must_use]
+pub fn value_in(
+    parameter: &Parameter,
+    scope: &[Parameter],
+    unit: Option<Unit>,
+    units: Units,
+) -> Option<String> {
+    let value = parameter
+        .expression
+        .evaluate(unit.unwrap_or(Unit::Count), scope)
+        .ok()?;
+    Some(unit.map_or_else(|| format_value(value), |unit| with_unit(units, unit, value)))
 }
 
 /// Whether a key typing `text` starts typing a number: a digit, `.` or `-`.

@@ -5,6 +5,7 @@ use crate::history::LogKey;
 use crate::oplog::{LogEntry, LogPayload};
 use crate::private::Private;
 use crate::replay::{Replay, Upto};
+use crate::rules::History;
 use crate::snapshots::Key;
 use crate::{BranchId, ModuleRegistry, Project, ProjectView, ProjectViewError};
 use std::collections::HashMap;
@@ -118,6 +119,21 @@ impl Project {
             snapshots: Mutex::default(),
             ..Self::default()
         };
+        copy.rebuild_heads();
+        Ok(copy)
+    }
+
+    /// A copy of this project showing `branch` at `history`, like [`Project::read_only_at`].
+    pub(crate) fn copy_at_history(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        history: &History,
+    ) -> Result<Self, ProjectViewError> {
+        let mut copy = self.read_only_at(reg, None, UserStateAt::Present)?;
+        copy.branch = branch;
+        copy.log.retain(|entry| history.contains(&entry.key()));
+        copy.replay = Mutex::default();
         copy.rebuild_heads();
         Ok(copy)
     }

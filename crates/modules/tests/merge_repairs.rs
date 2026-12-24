@@ -27,7 +27,7 @@ use peers::{
     sync, take_control, Draws, Peer, CORNER, EXTRUDE, FILLET, POLYGON, SKETCH,
 };
 use project::{
-    ChangeBuilder, DataId, DocumentId, LogKey, ModuleRegistry, Path, ProjectView, StaleChoice,
+    ChangeBuilder, ChooseError, DataId, DocumentId, LogKey, ModuleRegistry, Path, ProjectView,
     ViewReport,
 };
 use serde_json::{json, Value};
@@ -710,7 +710,10 @@ fn a_choice_is_stale_once_the_depth_changed_since_the_review_showed_it() {
     assert!(item.alternatives.iter().any(|(_, value)| *value == current));
     alex.commit(&reg, depth(20.0));
 
-    assert_eq!(alex.project.choose(&reg, &item, &current), Err(StaleChoice));
+    assert_eq!(
+        alex.project.choose(&reg, &item, &current),
+        Err(ChooseError::Stale)
+    );
     let item = alex.items(&reg).remove(0);
     let keep = item.current.clone().unwrap();
     alex.project.choose(&reg, &item, &keep).unwrap();

@@ -1,0 +1,637 @@
+//! The fields the transactions of a part set, which two writers who had not seen each other's
+//! edits can set to different values (`docs/specs/history-semantics.md` section 6).
+//!
+//! A number is one field however it was typed: `{"step": .., "input": ..}` holds a plain number,
+//! the expression it was typed as, or null where a writer dropped its expression and kept the
+//! stored number. What a change sets beside its numbers, such as the kind of an extent, is
+//! another field, `{"step": .., "field": "Extrude.SetExtent"}`. The sides of a polygon and the
+//! radius of a circle in a sketch are `{"step": .., "sketch": .., "field": "sides"}`.
+
+use crate::expression::{Expression, Parameter, Units};
+use crate::history_hooks::{in_sketch, read, uuid_at};
+use crate::number::{Input, Number};
+use crate::operation::{
+    chamfer::ChamferChange,
+    coil::{CoilChange, CoilSize},
+    datum::{DatumChange, DatumKind},
+    extrude::{ExtrudeChange, ExtrudeExtent},
+    fillet::FilletChange,
+    hole::{HoleChange, HoleKind, HoleTip},
+    move_body::MoveBodyChange,
+    pattern::{Pattern, PatternChange},
+    reference_image::ReferenceImageChange,
+    revolve::{RevolveChange, RevolveExtent},
+    shell::ShellChange,
+    sketch::{SketchChange, SketchConstraint, SketchEntity, SketchPlane},
+    sketch_pattern::PatternValue,
+    sketch_polygon::SketchPolygon,
+    sweep::SweepChange,
+    ModelingChange, ModelingOperation, Operation,
+};
+use crate::persistent_data::{ModelingTransaction, PersistentData, Rename, Step};
+use crate::ModelingModule;
+use project::{FieldWrite, FieldWrites};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+/// How far apart two solves leave one radius at most, in millimeters.
+const SAME_RADIUS: f64 = 1e-6;
+
+/// The name of the field `change` sets, `None` for a change that sets no single field.
+fn field_name(change: &ModelingChange) -> Option<String> {
+    let Value::Object(kind) = serde_json::to_value(change).ok()? else {
+        return None;
+    };
+    let (kind, inner) = kind.into_iter().next()?;
+    let field = match inner {
+        Value::Object(inner) => inner.into_iter().next()?.0,
+        Value::String(field) => field,
+        _ => return None,
+    };
+    Some(format!("{kind}.{field}"))
+}
+
+/// The change that sets `field` of `operation` to what it holds, told from `written`, a change
+/// that sets it to any value.
+fn setting(operation: &ModelingOperation, field: &str, written: &Value) -> Option<Value> {
+    let kind = serde_json::to_value(operation).ok()?;
+    let change: ModelingChange = read(written)?;
+    if kind.as_object()?.keys().next()? != field.split('.').next()? {
+        return None;
+    }
+    let mut changed = operation.clone();
+    changed.apply_change(change);
+    let back = changed
+        .changes_to(operation)
+        .into_iter()
+        .find(|change| field_name(change).as_deref() == Some(field));
+    back.map_or_else(
+        || Some(written.clone()),
+        |change| serde_json::to_value(change).ok(),
+    )
+}
+
+/// Reads or changes one number of a change, as its field shows it.
+type Visit<'f> = &'f mut dyn FnMut(Number, &mut f64);
+
+/// Calls `f` with an angle in degrees.
+fn degrees(number: Number, radians: &mut f64, f: Visit) {
+    let was = radians.to_degrees();
+    let mut shown = was;
+    f(number, &mut shown);
+    if shown.to_bits() != was.to_bits() {
+        *radians = shown.to_radians();
+    }
+}
+
+/// Calls `f` with each number `change` sets as its field shows it, writing back what `f` makes
+/// of it.
+fn each_number(change: &mut ModelingChange, f: Visit) {
+    fn count(count: &mut u32, f: Visit) {
+        let mut shown = f64::from(*count);
+        f(Number::Count, &mut shown);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            *count = shown as u32;
+        }
+    }
+    match change {
+        ModelingChange::Extrude(ExtrudeChange::SetExtent(
+            ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth },
+        )) => f(Number::Depth, depth),
+        ModelingChange::Fillet(FilletChange::SetRadius(radius)) => f(Number::Radius, radius),
+        ModelingChange::Chamfer(ChamferChange::SetDistance(distance)) => {
+            f(Number::Distance, distance);
+        }
+        ModelingChange::Datum(DatumChange::SetOffset(offset)) => f(Number::Offset, offset),
+        ModelingChange::Datum(DatumChange::SetKind(kind)) => {
+            if let DatumKind::Angle { angle, .. } = &mut **kind {
+                degrees(Number::DatumAngle, angle, f);
+            }
+        }
+        ModelingChange::Hole(change) => hole_numbers(change, f),
+        ModelingChange::Shell(ShellChange::SetThickness(thickness)) => {
+            let mut shown = thickness.abs();
+            f(Number::Thickness, &mut shown);
+            *thickness = shown.copysign(*thickness);
+        }
+        ModelingChange::Revolve(RevolveChange::SetAngle(angle)) => degrees(Number::Angle, angle, f),
+        ModelingChange::Revolve(RevolveChange::SetExtent(RevolveExtent::TwoSides {
+            second_angle,
+        })) => degrees(Number::SecondAngle, second_angle, f),
+        ModelingChange::Sweep(SweepChange::SetTwist(twist)) => degrees(Number::Twist, twist, f),
+        ModelingChange::Sweep(SweepChange::SetTaper(taper)) => degrees(Number::Taper, taper, f),
+        ModelingChange::Pattern(PatternChange::Set(pattern)) => match pattern {
+            Pattern::Linear {
+                count: n, spacing, ..
+            } => {
+                count(n, f);
+                f(Number::Spacing, spacing);
+            }
+            Pattern::Circular {
+                count: n, angle, ..
+            } => {
+                count(n, f);
+                degrees(Number::Angle, angle, f);
+            }
+            Pattern::Mirror { .. } => {}
+        },
+        ModelingChange::Move(MoveBodyChange::SetPlacement(placement)) => {
+            let [x, y, z] = &mut placement.translation;
+            let [rx, ry, rz] = &mut placement.rotation_deg;
+            for (number, value) in [
+                (Number::X, x),
+                (Number::Y, y),
+                (Number::Z, z),
+                (Number::RotateX, rx),
+                (Number::RotateY, ry),
+                (Number::RotateZ, rz),
+            ] {
+                f(number, value);
+            }
+        }
+        ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement {
+            center: [x, y],
+            rotation_deg,
+        }) => {
+            f(Number::X, x);
+            f(Number::Y, y);
+            f(Number::Rotation, rotation_deg);
+        }
+        ModelingChange::ReferenceImage(ReferenceImageChange::SetWidth(width)) => {
+            f(Number::Width, width);
+        }
+        ModelingChange::ReferenceImage(ReferenceImageChange::SetOpacity(opacity)) => {
+            f(Number::Opacity, opacity);
+        }
+        ModelingChange::Coil(change) => match change {
+            CoilChange::SetDiameter(diameter) => f(Number::Diameter, diameter),
+            CoilChange::SetRevolutions(revolutions) => f(Number::Revolutions, revolutions),
+            CoilChange::SetSectionSize(size) => f(Number::SectionSize, size),
+            CoilChange::SetSize(CoilSize::Pitch { pitch }) => f(Number::Pitch, pitch),
+            CoilChange::SetSize(CoilSize::Height { height }) => f(Number::Height, height),
+            _ => {}
+        },
+        _ => {}
+    }
+}
+
+fn hole_numbers(change: &mut HoleChange, f: Visit) {
+    match change {
+        HoleChange::SetExtent(ExtrudeExtent::Blind { depth }) => f(Number::HoleDepth, depth),
+        HoleChange::SetKind(HoleKind::Simple { diameter }) => f(Number::Diameter, diameter),
+        HoleChange::SetKind(HoleKind::Counterbore {
+            diameter,
+            bore_diameter,
+            bore_depth,
+        }) => {
+            f(Number::Diameter, diameter);
+            f(Number::CounterboreDiameter, bore_diameter);
+            f(Number::CounterboreDepth, bore_depth);
+        }
+        HoleChange::SetKind(HoleKind::Countersink {
+            diameter,
+            sink_diameter,
+            angle,
+        }) => {
+            f(Number::Diameter, diameter);
+            f(Number::CountersinkDiameter, sink_diameter);
+            degrees(Number::CountersinkAngle, angle, f);
+        }
+        HoleChange::SetDrill(Some(drill)) => {
+            if let HoleTip::Angle { angle } = &mut drill.tip {
+                degrees(Number::TipAngle, angle, f);
+            }
+        }
+        HoleChange::SetReferences(edges) => {
+            for (edge, number) in edges.iter_mut().zip([Number::FromEdge1, Number::FromEdge2]) {
+                f(number, &mut edge.distance);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether `change` sets numbers and nothing beside them.
+const fn is_only_numbers(change: &ModelingChange) -> bool {
+    matches!(
+        change,
+        ModelingChange::Fillet(FilletChange::SetRadius(_))
+            | ModelingChange::Chamfer(ChamferChange::SetDistance(_))
+            | ModelingChange::Datum(DatumChange::SetOffset(_))
+            | ModelingChange::Revolve(RevolveChange::SetAngle(_))
+            | ModelingChange::Sweep(SweepChange::SetTwist(_) | SweepChange::SetTaper(_))
+            | ModelingChange::Move(MoveBodyChange::SetPlacement(_))
+            | ModelingChange::ReferenceImage(
+                ReferenceImageChange::SetPlacement { .. }
+                    | ReferenceImageChange::SetWidth(_)
+                    | ReferenceImageChange::SetOpacity(_)
+            )
+            | ModelingChange::Coil(
+                CoilChange::SetDiameter(_)
+                    | CoilChange::SetRevolutions(_)
+                    | CoilChange::SetSectionSize(_)
+            )
+    )
+}
+
+/// `change` with every number at 1, which keeps the side a wall thickness has as its sign.
+fn without_numbers(change: &Value) -> Option<ModelingChange> {
+    let mut change = read(change)?;
+    each_number(&mut change, &mut |_, value| *value = 1.0);
+    Some(change)
+}
+
+/// The input a field names, one name for the depth of every hole.
+const fn named(input: Input) -> Input {
+    match input {
+        Input::Number(Number::HoleDepth) => Input::Number(Number::Depth),
+        input => input,
+    }
+}
+
+/// The input of `operation` that a field of [`named`] stands for, as a hole holds its depth
+/// under another one since it is drilled.
+pub fn held_as(operation: &ModelingOperation, input: Input) -> Input {
+    let drilled = Input::Number(Number::HoleDepth);
+    if input == named(drilled) && !input.is_in(operation) && drilled.is_in(operation) {
+        drilled
+    } else {
+        input
+    }
+}
+
+/// The number `expression` stands for in `input` without reading a parameter. A dimension
+/// tells no unit, so its expression stays.
+fn plain_number(input: Input, expression: &Expression) -> Option<f64> {
+    let unit = match input {
+        Input::Number(number) => number.unit(),
+        Input::SketchPattern { value, .. } => value.number().unit(),
+        Input::SketchOffset => crate::number::Unit::Millimeter,
+        Input::Dimension(_) => return None,
+    };
+    expression
+        .is_plain()
+        .then(|| expression.evaluate(unit, &[]).ok())?
+}
+
+/// The value the field of a dimension shows for the stored `value` of dimension `id`: a
+/// diameter where the sketch shows one, degrees without their sign for an angle.
+pub fn shown_dimension(operation: &ModelingOperation, id: Uuid, value: f64) -> f64 {
+    let ModelingOperation::Sketch(sketch) = operation else {
+        return value;
+    };
+    let constraint = sketch.constraints.iter().find(|(i, _)| *i == id);
+    match constraint {
+        Some((_, SketchConstraint::Angle { .. })) => value.abs().to_degrees(),
+        Some(_) if sketch.shows_diameter(id) => value * 2.0,
+        _ => value,
+    }
+}
+
+/// The number `input` of `operation` stores, a dimension as its constraint has it.
+fn stored(operation: &ModelingOperation, input: Input) -> Option<f64> {
+    match (input, operation) {
+        (Input::Number(number), _) => number.get(operation),
+        (Input::Dimension(id), ModelingOperation::Sketch(sketch)) => {
+            sketch.constraints.iter().find_map(|(i, c)| match c {
+                SketchConstraint::Distance { value, .. }
+                | SketchConstraint::PointLineDistance { value, .. }
+                | SketchConstraint::Radius { value, .. }
+                | SketchConstraint::Angle { radians: value, .. }
+                    if *i == id =>
+                {
+                    Some(*value)
+                }
+                _ => None,
+            })
+        }
+        (Input::SketchOffset, ModelingOperation::Sketch(sketch)) => Some(sketch.plane.offset()),
+        (Input::SketchPattern { pattern, value }, ModelingOperation::Sketch(sketch)) => {
+            value.get(&sketch.pattern(pattern)?.kind)
+        }
+        _ => None,
+    }
+}
+
+/// The number the field `input` of `operation` shows for `value`, one a write of it stores,
+/// `None` for an expression that reads a parameter.
+fn shown_number(operation: &ModelingOperation, input: Input, value: &Value) -> Option<f64> {
+    let Some(number) = value.as_f64() else {
+        let expression: Expression = read(value)?;
+        return expression
+            .is_plain()
+            .then(|| expression.evaluate(input.unit(operation), &[]).ok())?;
+    };
+    Some(match input {
+        Input::Dimension(id) => shown_dimension(operation, id, number),
+        _ => number,
+    })
+}
+
+fn input_of(step: &Uuid, input: Input) -> Value {
+    json!({ "step": step, "input": named(input) })
+}
+
+/// `object` with the name of its field.
+fn field(mut object: Value, name: &str) -> Value {
+    object["field"] = json!(name);
+    object
+}
+
+/// The settings `change` sets in the sketch `step`. Where its points are is no field.
+fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
+    let write = |target, value| FieldWrite { target, value };
+    match change {
+        SketchChange::SetConstraintValue { id, value } => {
+            vec![write(input_of(step, Input::Dimension(*id)), json!(value))]
+        }
+        SketchChange::SetPlane(plane) => vec![
+            write(
+                json!({ "step": step, "field": SKETCH_PLANE }),
+                plane_value(plane),
+            ),
+            write(input_of(step, Input::SketchOffset), json!(plane.offset())),
+        ],
+        SketchChange::SetPattern { id, pattern } => {
+            let values = PatternValue::of(&pattern.kind).iter();
+            let writes = values.map(|value| {
+                let input = Input::SketchPattern {
+                    pattern: *id,
+                    value: *value,
+                };
+                write(input_of(step, input), json!(value.get(&pattern.kind)))
+            });
+            writes.collect()
+        }
+        SketchChange::SetPolygon { id, polygon } => {
+            vec![write(
+                field(in_sketch(step, *id), "sides"),
+                json!(polygon.sides),
+            )]
+        }
+        SketchChange::SetCircleRadius { id, radius } => {
+            vec![write(field(in_sketch(step, *id), "radius"), json!(radius))]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The field of the plane a sketch is on, whose offset is a number of its own.
+const SKETCH_PLANE: &str = "Sketch.SetPlane";
+
+fn plane_value(plane: &SketchPlane) -> Value {
+    let plane = SketchChange::SetPlane(plane.base().clone());
+    json!(ModelingChange::Sketch(plane))
+}
+
+/// The value of the field `name` of the polygon or circle `id` in a sketch.
+fn in_sketch_value(operation: &ModelingOperation, id: Uuid, name: &str) -> Option<Value> {
+    let ModelingOperation::Sketch(sketch) = operation else {
+        return None;
+    };
+    match (name, sketch.entity(id)) {
+        ("sides", _) => Some(json!(sketch.polygon(id)?.sides)),
+        ("radius", Some(SketchEntity::Circle { radius, .. })) => Some(json!(radius)),
+        _ => None,
+    }
+}
+
+/// The change that sets the field `name` of the polygon or circle `id` in a sketch.
+fn in_sketch_change(
+    operation: &ModelingOperation,
+    id: Uuid,
+    name: &str,
+    value: &Value,
+) -> Option<ModelingChange> {
+    let ModelingOperation::Sketch(sketch) = operation else {
+        return None;
+    };
+    let change = match name {
+        "sides" => SketchChange::SetPolygon {
+            id,
+            polygon: SketchPolygon {
+                sides: read(value)?,
+                ..*sketch.polygon(id)?
+            },
+        },
+        "radius" => SketchChange::SetCircleRadius {
+            id,
+            radius: value.as_f64()?,
+        },
+        _ => return None,
+    };
+    Some(ModelingChange::Sketch(change))
+}
+
+fn step_of<'d>(data: &'d PersistentData, target: &Value) -> Option<&'d Step> {
+    let id = uuid_at(target, "step")?;
+    data.steps().iter().find(|s| s.id == id)
+}
+
+impl FieldWrites for ModelingModule {
+    fn field_writes(args: &ModelingTransaction) -> Vec<FieldWrite> {
+        let (target, value) = match args {
+            ModelingTransaction::Edit {
+                step_id,
+                change: ModelingChange::Sketch(change),
+            } => return sketch_writes(step_id, change),
+            ModelingTransaction::Edit { step_id, change } => {
+                let mut writes = Vec::new();
+                each_number(&mut change.clone(), &mut |number, value| {
+                    writes.push(FieldWrite {
+                        target: input_of(step_id, Input::Number(number)),
+                        value: json!(value),
+                    });
+                });
+                if is_only_numbers(change) {
+                    return writes;
+                }
+                if let (Some(field), Ok(value)) = (field_name(change), serde_json::to_value(change))
+                {
+                    writes.push(FieldWrite {
+                        target: json!({ "step": step_id, "field": field }),
+                        value,
+                    });
+                }
+                return writes;
+            }
+            ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression,
+                ..
+            } => {
+                let number = expression.as_ref().and_then(|e| plain_number(*input, e));
+                let value = number.map_or_else(|| json!(expression), |number| json!(number));
+                (input_of(step_id, *input), value)
+            }
+            ModelingTransaction::Rename(Rename { id, new_name }) => {
+                (json!({ "step": id, "field": "name" }), json!(new_name))
+            }
+            ModelingTransaction::Suppress {
+                step_id,
+                suppressed,
+            } => (
+                json!({ "step": step_id, "field": "suppressed" }),
+                json!(suppressed),
+            ),
+            ModelingTransaction::SetParameter(Parameter {
+                name, expression, ..
+            }) => (json!({ "parameter": name }), json!(expression)),
+            ModelingTransaction::SetUnits(units) => (json!({ "field": "units" }), json!(units)),
+            _ => return Vec::new(),
+        };
+        vec![FieldWrite { target, value }]
+    }
+
+    fn writes_whole(args: &ModelingTransaction) -> bool {
+        let ModelingTransaction::Edit { change, .. } = args else {
+            return false;
+        };
+        matches!(
+            change,
+            ModelingChange::Move(MoveBodyChange::SetPlacement(_))
+                | ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement { .. })
+                | ModelingChange::Sketch(
+                    SketchChange::SetPlane(_)
+                        | SketchChange::SetPattern { .. }
+                        | SketchChange::SetPolygon { .. }
+                )
+        )
+    }
+
+    fn write_field(
+        data: &PersistentData,
+        target: &Value,
+        value: &Value,
+    ) -> Option<ModelingTransaction> {
+        if let Some(name) = target.get("parameter") {
+            return Some(ModelingTransaction::SetParameter(Parameter {
+                id: Uuid::new_v4(),
+                name: name.as_str()?.to_string(),
+                expression: read(value)?,
+            }));
+        }
+        let Some(step_id) = uuid_at(target, "step") else {
+            return (target.get("field")? == "units")
+                .then(|| read(value).map(ModelingTransaction::SetUnits))
+                .flatten();
+        };
+        let step = step_of(data, target)?;
+        if let Some(input) = target.get("input") {
+            let input = held_as(&step.operation, read(input)?);
+            // A plain expression stores its number and drops the expression the field held.
+            let expression = match (value.as_f64(), input) {
+                (Some(number), Input::Dimension(id)) => {
+                    Some(shown_dimension(&step.operation, id, number))
+                }
+                (number, _) => number,
+            }
+            .map(|number| Expression::new(number.to_string(), Units::default()));
+            let set = ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression: expression.map_or_else(|| read(value), |e| Some(Some(e)))?,
+                settled: None,
+            };
+            return data.settled(vec![set]).pop();
+        }
+        let field = target.get("field")?.as_str()?;
+        if let Some(id) = uuid_at(target, "sketch") {
+            let change = in_sketch_change(&step.operation, id, field, value)?;
+            return Some(ModelingTransaction::Edit { step_id, change });
+        }
+        match field {
+            "name" => Some(ModelingTransaction::Rename(Rename {
+                id: step_id,
+                new_name: value.as_str()?.to_string(),
+            })),
+            "suppressed" => Some(ModelingTransaction::Suppress {
+                step_id,
+                suppressed: value.as_bool()?,
+            }),
+            field => {
+                let mut change: ModelingChange = read(value)?;
+                // The numbers are fields of their own, so those the step holds stay.
+                each_number(&mut change, &mut |number, value| {
+                    let Input::Number(number) =
+                        held_as(&step.operation, named(Input::Number(number)))
+                    else {
+                        return;
+                    };
+                    if let Some(held) = number.get(&step.operation) {
+                        *value = held;
+                    }
+                });
+                if let (
+                    ModelingChange::Sketch(SketchChange::SetPlane(plane)),
+                    ModelingOperation::Sketch(sketch),
+                ) = (&mut change, &step.operation)
+                {
+                    *plane = sketch.plane.with_base(plane);
+                }
+                (field_name(&change)? == field)
+                    .then_some(ModelingTransaction::Edit { step_id, change })
+            }
+        }
+    }
+
+    fn field_value(data: &PersistentData, target: &Value, written: &Value) -> Option<Value> {
+        if let Some(name) = target.get("parameter") {
+            return data
+                .parameters()
+                .iter()
+                .find(|p| json!(p.name) == *name)
+                .map(|p| json!(p.expression));
+        }
+        if uuid_at(target, "step").is_none() {
+            return (target.get("field")? == "units").then(|| json!(data.units()));
+        }
+        let step = step_of(data, target)?;
+        if let Some(input) = target.get("input") {
+            let input = held_as(&step.operation, read(input)?);
+            let typed = step.live_expressions().find(|(i, _)| **i == input);
+            return typed.map_or_else(
+                || stored(&step.operation, input).map(|number| json!(number)),
+                |(_, expression)| Some(json!(expression)),
+            );
+        }
+        let field = target.get("field")?.as_str()?;
+        if let Some(id) = uuid_at(target, "sketch") {
+            return in_sketch_value(&step.operation, id, field);
+        }
+        match (field, &step.operation) {
+            ("name", _) => Some(json!(step.name)),
+            ("suppressed", _) => Some(json!(step.suppressed)),
+            (SKETCH_PLANE, ModelingOperation::Sketch(sketch)) => Some(plane_value(&sketch.plane)),
+            (field, _) => setting(&step.operation, field, written),
+        }
+    }
+
+    fn same_value(data: &PersistentData, target: &Value, a: &Value, b: &Value) -> bool {
+        if a == b {
+            return true;
+        }
+        if let Some(input) = target.get("input") {
+            let shown = |value| {
+                let operation = &step_of(data, target)?.operation;
+                shown_number(operation, held_as(operation, read(input)?), value)
+            };
+            // An angle or a diameter comes back from its field with a rounding error.
+            return shown(a)
+                .zip(shown(b))
+                .is_some_and(|(a, b)| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()));
+        }
+        if target.get("sketch").is_some() {
+            // Each branch solved the sketch for itself.
+            let radii = a.as_f64().zip(b.as_f64());
+            return radii.is_some_and(|(a, b)| (a - b).abs() <= SAME_RADIUS);
+        }
+        let has_numbers = target.get("step").is_some() && a.is_object() && b.is_object();
+        has_numbers
+            && without_numbers(a)
+                .zip(without_numbers(b))
+                .is_some_and(|(a, b)| a == b)
+    }
+}

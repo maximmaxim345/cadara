@@ -21,16 +21,31 @@ pub struct FieldWrite {
 
 /// Modules whose transactions set fields that competing writers can disagree on.
 pub trait FieldWrites: Module {
-    /// The fields `args` sets, each with the value it stores, in the order it sets them.
+    /// The fields `args` sets, each with the value it stores, in the order it sets them. Null
+    /// is a write that names no value, which another one of the same entry stands in for.
     fn field_writes(args: &<Self::PersistentData as DataSection>::Args) -> Vec<FieldWrite>;
-    /// The args that set `target` to `value`, `None` when the module can not write it.
+    /// Whether `args` writes its fields as a whole, those its writer left alone among them, such
+    /// as the numbers of a placement moved along one axis. A number written so has no effect on
+    /// a field that holds an expression.
+    #[must_use]
+    fn writes_whole(_args: &<Self::PersistentData as DataSection>::Args) -> bool {
+        false
+    }
+    /// The args that set `target` of `data` to `value`, `None` when the module can not write it.
     fn write_field(
+        data: &Self::PersistentData,
         target: &Value,
         value: &Value,
     ) -> Option<<Self::PersistentData as DataSection>::Args>;
     /// The value `target` holds in `data`, `None` when `data` has no such field. `written` is a
     /// value some write of the field stores.
     fn field_value(data: &Self::PersistentData, target: &Value, written: &Value) -> Option<Value>;
+    /// Whether two values of the field `target` of `data` are the same input, such as two that
+    /// differ only in what another field holds.
+    #[must_use]
+    fn same_value(_data: &Self::PersistentData, _target: &Value, a: &Value, b: &Value) -> bool {
+        a == b
+    }
 }
 
 /// How an object a transaction takes went.
@@ -292,9 +307,16 @@ pub trait RemapReferences: Module {
     fn remap(data: &mut Self::PersistentData, map: &HashMap<DataId, DataId>);
 }
 
-pub type FieldWritesFn = fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>;
-pub type WriteFieldFn = fn(&Value, &Value) -> Option<ErasedDataTransactionArgs>;
-pub type FieldValueFn = fn(&ErasedData, &Value, &Value) -> Option<Value>;
+/// The hooks of [`FieldWrites`].
+#[derive(Clone, Copy, Debug)]
+pub struct FieldHooks {
+    pub writes: fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>,
+    pub whole: fn(&ErasedDataTransactionArgs) -> bool,
+    pub write: fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>,
+    pub value: fn(&ErasedData, &Value, &Value) -> Option<Value>,
+    pub same: fn(&ErasedData, &Value, &Value, &Value) -> bool,
+}
+
 pub type ObjectsFn = fn(&ErasedDataTransactionArgs) -> Vec<Value>;
 pub type TakenFn = fn(&ErasedDataTransactionArgs) -> Vec<TakenHistory>;
 pub type PutBackFn = fn(
@@ -352,7 +374,7 @@ pub struct SolveHooks {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hooks {
     pub project_wide: bool,
-    pub field_writes: Option<(FieldWritesFn, WriteFieldFn, FieldValueFn)>,
+    pub fields: Option<FieldHooks>,
     pub objects: Option<ObjectHooks>,
     pub solves: Option<SolveHooks>,
     pub taken: Option<TakenFn>,
@@ -402,19 +424,27 @@ impl ModuleRegistry {
     where
         M::PersistentData: for<'de> serde::Deserialize<'de>,
     {
-        self.hooks_mut::<M>().field_writes = Some((
-            |args| {
+        self.hooks_mut::<M>().fields = Some(FieldHooks {
+            writes: |args| {
                 args.downcast_ref::<M>()
                     .map_or_else(Vec::new, |args| M::field_writes(&args.0))
             },
-            |target, value| {
-                M::write_field(target, value)
+            whole: |args| {
+                args.downcast_ref::<M>()
+                    .is_some_and(|args| M::writes_whole(&args.0))
+            },
+            write: |data, target, value| {
+                M::write_field(&data.downcast_ref::<M>()?.persistent, target, value)
                     .map(|args| ErasedDataTransactionArgs::from(DataTransactionArgs::<M>(args)))
             },
-            |data, target, written| {
+            value: |data, target, written| {
                 M::field_value(&data.downcast_ref::<M>()?.persistent, target, written)
             },
-        ));
+            same: |data, target, a, b| {
+                data.downcast_ref::<M>()
+                    .is_some_and(|data| M::same_value(&data.persistent, target, a, b))
+            },
+        });
     }
 
     /// Registers `M` with the objects its transactions edit, which the repairs read.

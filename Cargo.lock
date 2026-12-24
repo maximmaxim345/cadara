@@ -502,6 +502,7 @@ dependencies = [
  "js-sys",
  "libc",
  "log",
+ "merge-review",
  "model-cache",
  "model-io",
  "model-mesh",
@@ -2342,6 +2343,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "merge-review"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "model-cache",
+ "modeling-module",
+ "modules",
+ "occara",
+ "project",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

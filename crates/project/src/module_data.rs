@@ -428,6 +428,14 @@ pub enum ModuleRegistryError {
     ArgsDowncastError,
 }
 
+/// How the objects, fields and values of a module's data read to the user.
+#[derive(Clone, Copy, Debug)]
+pub struct Describe {
+    pub object_name: fn(&ErasedData, &serde_json::Value) -> Option<String>,
+    pub field_name: fn(&ErasedData, &serde_json::Value) -> Option<String>,
+    pub value_text: fn(&ErasedData, &serde_json::Value, &serde_json::Value) -> Option<String>,
+}
+
 /// Registry entry containing type-erased functions for module specific operations.
 ///
 /// This is effectively a v-table for runtime polymorphism.
@@ -476,6 +484,8 @@ pub struct ModuleRegistryEntry {
         &mut ErasedSharedData,
         &ErasedSharedDataTransactionArgs,
     ) -> Result<(), ModuleRegistryError>,
+    /// How its objects, fields and values read, see [`Module::object_name`].
+    pub(crate) describe: Describe,
     /// The data the persistent data reads, `None` for modules registered without references.
     pub(crate) references: Option<crate::references::ReferencesFn>,
     /// The optional hooks the history rules read.
@@ -720,6 +730,17 @@ impl ModuleRegistry {
                         .ok_or(ModuleRegistryError::ArgsDowncastError)?;
                     DataSection::apply(&mut data.0, args.0.clone());
                     Ok(())
+                },
+                describe: Describe {
+                    object_name: |data, object| {
+                        M::object_name(&data.downcast_ref::<M>()?.persistent, object)
+                    },
+                    field_name: |data, target| {
+                        M::field_name(&data.downcast_ref::<M>()?.persistent, target)
+                    },
+                    value_text: |data, target, value| {
+                        M::value_text(&data.downcast_ref::<M>()?.persistent, target, value)
+                    },
                 },
                 references,
                 hooks,

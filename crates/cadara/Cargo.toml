@@ -120,6 +120,9 @@ web-sys = { workspace = true, features = [
   "WorkerType",
 ] }
 
+[dev-dependencies]
+merge-review.workspace = true
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 name = "cadara_lib"

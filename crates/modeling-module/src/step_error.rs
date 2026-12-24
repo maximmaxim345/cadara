@@ -83,7 +83,92 @@ pub enum WalkError {
     },
 }
 
+impl AxisError {
+    const fn lost_reference(self) -> bool {
+        matches!(
+            self,
+            Self::MissingDatum
+                | Self::MissingSketch
+                | Self::MissingLine
+                | Self::MissingEdge
+                | Self::MissingFace
+        )
+    }
+}
+
+impl ExtentError {
+    const fn lost_reference(self) -> bool {
+        matches!(self, Self::MissingEndFace | Self::MissingEndDatum)
+    }
+}
+
+impl ProfileError {
+    const fn lost_reference(self) -> bool {
+        match self {
+            Self::MissingSketch(_)
+            | Self::MissingRegion(_)
+            | Self::MissingFace
+            | Self::MissingPathSketch
+            | Self::MissingPath
+            | Self::MissingGuide
+            | Self::MissingCenterline => true,
+            Self::Extent(extent) => extent.lost_reference(),
+            Self::Axis(axis) => axis.lost_reference(),
+            _ => false,
+        }
+    }
+}
+
 impl WalkError {
+    /// Whether the step fails because something it was picked on is gone from the model.
+    #[must_use]
+    pub const fn lost_reference(&self) -> bool {
+        match self {
+            Self::Sketch(SketchError::MissingProjection { .. } | SketchError::Plane(_))
+            | Self::Plane(_)
+            | Self::Datum(DatumError::SecondPlane(_))
+            | Self::Fillet(FilletError::MissingTarget)
+            | Self::Chamfer(ChamferError::MissingTarget)
+            | Self::Shell(ShellError::MissingFace)
+            | Self::Hole(
+                HoleError::Plane(_)
+                | HoleError::MissingSketch
+                | HoleError::MissingPoint
+                | HoleError::MissingEdge
+                | HoleError::MissingEndFace
+                | HoleError::MissingEndDatum,
+            )
+            | Self::Pattern(
+                PatternError::Plane(_)
+                | PatternError::MissingSource
+                | PatternError::DeletedSource
+                | PatternError::MissingBody,
+            )
+            | Self::Move(MoveError::MissingBody)
+            | Self::Combine(CombineError::MissingTarget | CombineError::MissingTool) => true,
+            Self::Hole(HoleError::Extent(extent)) => extent.lost_reference(),
+            Self::Pattern(PatternError::Axis(axis))
+            | Self::Datum(DatumError::Axis(axis))
+            | Self::Coil(CoilError::Axis(axis)) => axis.lost_reference(),
+            Self::Profile(profile) => profile.lost_reference(),
+            _ => false,
+        }
+    }
+
+    /// Whether a sketch fails because its constraints do not solve.
+    #[must_use]
+    pub const fn is_unsolved(&self) -> bool {
+        matches!(
+            self,
+            Self::Sketch(
+                SketchError::ProjectionsUnsolved
+                    | SketchError::Unsolved
+                    | SketchError::MergeContradicts
+                    | SketchError::MergeUnsolved
+            )
+        )
+    }
+
     /// The place among the step's picked edges of the edge the error names.
     #[must_use]
     pub const fn named_edge(&self) -> Option<usize> {

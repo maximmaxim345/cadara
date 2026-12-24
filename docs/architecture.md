@@ -49,6 +49,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
+| `merge-review` | What the review of a merge or a branch lists, grouped by document and worded, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
@@ -145,6 +146,10 @@ flowchart TD
     modules --> assembly-module
     modules --> modeling-module
     modules --> project
+    merge-review --> assembly-module
+    merge-review --> model-cache
+    merge-review --> modeling-module
+    merge-review --> project
     model-cache --> assembly-module
     model-cache --> modeling-module
     model-cache --> project
@@ -514,6 +519,16 @@ the file format.
   forks (`create_branch_at`) and lists the branches with their authors
   (`branches`), `duplicate.rs` writes the copy of a document, and
   `hooks.rs` holds the optional module hooks a review and a copy use.
+- `review.rs` derives the open items of a branch, the fields with competing
+  writes, and writes choices. `proposal.rs` works a merge out on read only
+  copies (`Project::propose_merge`): the open branch before it, the source
+  as taken and the result, on which the choices of the review apply at once.
+  Only `MergeProposal::accept` writes to the project, the merge as one entry
+  and one entry per choice. `merge_behind` finds the merge that brought an
+  item. The crate `merge-review` words these items, the lost edits and the
+  view reports, and builds the three states in caches of its own
+  (`Builds`) to list what fails in the result alone. All of it replays the
+  project and belongs off the drawing thread. No UI shows it yet.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and

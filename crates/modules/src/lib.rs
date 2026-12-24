@@ -15,6 +15,8 @@ pub fn registry() -> project::ModuleRegistry {
     reg.register_edits_objects::<modeling_module::ModelingModule>();
     reg.register_solves_parts::<modeling_module::ModelingModule>();
     reg.register_references::<assembly_module::AssemblyModule>();
+    reg.register_field_writes::<assembly_module::AssemblyModule>();
+    reg.register_edits_objects::<assembly_module::AssemblyModule>();
     reg
 }
 
