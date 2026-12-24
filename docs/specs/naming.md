@@ -312,8 +312,9 @@ whether a cylinder face is a boss or the wall of a hole. An arc and a part
 of a cylinder also store the way from their axis to their centroid, any
 other curved face its normal at its middle (`Place::bulge`). The Part
 workspace adds this place to every pick a step did not hold before
-(`ModelingOperation::place_new_picks`). A pick saved without one, and every
-snap of a joint, has `RefSelector::Single`.
+(`ModelingOperation::place_new_picks`), and Looks right to every face, edge
+or corner it stores (`Neighbors::placed_reference`). A pick saved without
+one, and every snap of a joint, has `RefSelector::Single`.
 
 When the name resolves to nothing, `resolve_all` repairs the pick, but only
 while the step that made the name is part of the walk: a name of a
