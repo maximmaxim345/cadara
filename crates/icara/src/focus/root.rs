@@ -1,6 +1,6 @@
 //! What wraps a whole page: a press takes the ring away, arrow keys move it, Esc drops it.
 
-use super::walk::Walk;
+use super::walk::{Follow, Walk};
 use super::{note_shown, shown, types_number, Area, DropRing, Memory, Role};
 use crate::pointer::{Phase, Pointer};
 use iced::advanced::layout::{self, Layout};
@@ -27,6 +27,8 @@ struct State {
     memory: Memory,
     /// The Space or Enter pressed with a ring and not released yet.
     held: Option<Named>,
+    /// A frame since the last key found no ring, so the next ones needn't look.
+    settled: bool,
 }
 
 impl State {
@@ -89,14 +91,19 @@ impl<Message> Root<'_, Message> {
             renderer,
             &mut black_box(&mut DropRing::default()),
         );
-        tree.state.downcast_mut::<State>().memory.0 = None;
+        tree.state.downcast_mut::<State>().memory.last = None;
         note_shown(None);
     }
 
-    /// Notes which stop has the ring now, takes it from a stop it doesn't belong to and forgets
-    /// its place once the dialog it was in is gone.
+    /// Notes which stop has the ring now, after taking it into a menu that opened, back from one
+    /// that closed, or from a stop it doesn't belong to, and forgets its place once the dialog it
+    /// was in is gone.
     fn note(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer) -> Walk {
-        let walk = self.walk(tree, layout, renderer);
+        let mut walk = self.walk(tree, layout, renderer);
+        if let Some(follow) = walk.follow() {
+            self.go(tree, layout, renderer, follow);
+            walk = self.walk(tree, layout, renderer);
+        }
         let ring = walk.ring();
         if ring.is_none() && walk.has_ring() {
             self.visit(
@@ -108,15 +115,55 @@ impl<Message> Root<'_, Message> {
         }
         note_shown(ring.and_then(|ring| walk.shown(ring)));
         if walk.left_area() {
-            tree.state.downcast_mut::<State>().memory.0 = None;
+            tree.state.downcast_mut::<State>().memory.last = None;
         }
         walk
     }
+
+    /// Puts the ring where `follow` says and remembers the way back.
+    fn go(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        follow: Follow,
+    ) {
+        tree.state.downcast_mut::<State>().memory.back = follow.back;
+        match follow.place {
+            Some(mut place) => self.visit(tree, layout, renderer, &mut black_box(&mut place)),
+            None => self.visit(
+                tree,
+                layout,
+                renderer,
+                &mut black_box(&mut DropRing::default()),
+            ),
+        }
+    }
 }
 
-/// Whether the ring shows, or the page remembers where it was.
-fn remembers(tree: &Tree) -> bool {
-    shown().is_some() || tree.state.downcast_ref::<State>().memory.0.is_some()
+impl<Message> Root<'_, Message> {
+    /// Puts the ring into an open menu without one.
+    fn enter(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        key: Named,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let Some(follow) = self.walk(tree, layout, renderer).enter(key) else {
+            return;
+        };
+        self.go(tree, layout, renderer, follow);
+        self.note(tree, layout, renderer);
+        shell.capture_event();
+        shell.request_redraw();
+    }
+}
+
+/// Whether the ring shows, waits to go back to a control or left a place to go on from.
+fn remembers(memory: &Memory) -> bool {
+    shown().is_some() || memory.last.is_some() || !memory.back.is_empty()
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message> {
@@ -183,7 +230,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        if remembers(tree) {
+        if remembers(&tree.state.downcast_ref::<State>().memory) {
             self.note(tree, layout, renderer);
         }
         let before = shown().is_some();
@@ -191,7 +238,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
         self.note(tree, layout, renderer);
         // Something took the ring away, so the next step doesn't go on from it.
         if before && shown().is_none() {
-            tree.state.downcast_mut::<State>().memory.0 = None;
+            tree.state.downcast_mut::<State>().memory.last = None;
         }
     }
 
@@ -212,7 +259,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
                 self.drop_ring(tree, layout, renderer);
                 shell.request_redraw();
             }
-            tree.state.downcast_mut::<State>().memory.0 = None;
+            tree.state.downcast_mut::<State>().memory = Memory::default();
         }
         let key = match event {
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
@@ -221,8 +268,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
             _ => None,
         };
         let redraw = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
-        if remembers(tree) && (key.is_some() || redraw) {
-            self.note(tree, layout, renderer);
+        if key.is_some() || redraw {
+            let state = tree.state.downcast_mut::<State>();
+            let settled =
+                redraw && state.settled && shown().is_none() && state.memory.back.is_empty();
+            state.settled = redraw;
+            if !settled && remembers(&state.memory) {
+                self.note(tree, layout, renderer);
+            }
         }
         if tree.state.downcast_mut::<State>().repeats(event) {
             shell.capture_event();
@@ -259,12 +312,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
             return;
         }
         let Some(ring) = ring else {
+            if let Key::Named(
+                key @ (Named::ArrowUp | Named::ArrowDown | Named::Home | Named::End),
+            ) = key
+            {
+                if modifiers.is_empty() && !shell.is_event_captured() {
+                    self.enter(tree, layout, renderer, *key, shell);
+                }
+            }
             return;
         };
         let walk = self.note(tree, layout, renderer);
         if shown().is_none() {
             // The key went into a field, where the next step starts.
-            tree.state.downcast_mut::<State>().memory.0 = None;
+            tree.state.downcast_mut::<State>().memory.last = None;
             return;
         }
         let Key::Named(key) = key else {

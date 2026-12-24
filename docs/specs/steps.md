@@ -92,15 +92,40 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   never moves onto a neighbor by itself.
 - Tab stays in the open dialog. Where a dialog covers the page (a Delete
   question), it stays in that one. While a menu, the pick list or a question
-  is open, neither Tab, Enter nor a digit reaches the dialog under it. The
-  toolbar, the panels, menus and the rows of the Insert picker are not
-  reached yet.
+  is open, neither Enter nor a digit reaches the dialog under it, and Tab
+  closes a menu first (Menus below). The toolbar, the panels and the rows of
+  the Insert picker are not reached yet.
 - While a shape is being drawn in a sketch, Tab, Shift+Tab and digits belong
   to its sizes (`sketch.md`), not to the dialog.
 - The ring is 2 px in `icara::theme::FOCUS`, a dark blue at least 3 to 1
   against every background it lies on, with a 1 px white line inside for
   buttons filled in ink or blue. The number that takes typing keeps its thin
   light blue outline, so both can show.
+
+### Menus
+
+- An open menu takes the arrow keys, Home, End, Tab and Esc before the page and
+  before an open dialog, and with a ring Space and Enter too (`icara::menu`).
+  Left and Right do nothing where no submenu opens or closes, so History stays
+  where it is. Other keys go on to the page, like F2, H and Delete, which act on the
+  selected row. This holds for every menu: the row menus of the panels, the
+  title menu, the pick list, the view cube's menu and those of the Projects
+  page.
+- Opened with the keyboard, a menu starts with the ring on its first entry and
+  ignores the pointer under it until that moves or presses. Opened by a click
+  or a finger it shows none, and the first Down or Home puts it on the first
+  entry, the first Up or End on the last.
+- Up and Down move the ring from entry to entry and around the ends, Home and
+  End to the first and last. Separators and greyed entries are passed over, and
+  a long menu scrolls. Space and Enter choose the entry.
+- Right, Space or Enter on an entry with a submenu opens it with the ring on
+  its first entry, Left closes it and the ring is back on the entry.
+- Esc closes the menu. Tab closes it too and goes on in the page.
+- When a menu opened with the ring closes, the ring returns to the button that
+  opened it, if that button is still there. A dialog that covers the page, like
+  Delete, does the same.
+- The entry with the ring does what hovering it does: in the pick list the view
+  shows what it picks (`picking.md`).
 
 ## The status block
 

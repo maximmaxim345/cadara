@@ -343,7 +343,7 @@ fn a_closed_dialog_forgets_the_place_of_its_ring() {
 }
 
 #[test]
-fn a_menu_over_a_dialog_keeps_the_ring_out_of_it() {
+fn a_menu_over_a_dialog_keeps_enter_and_digits_from_the_page() {
     let mut page = Page::new(|| {
         stack![
             dialog(pill("Under")),
@@ -357,7 +357,6 @@ fn a_menu_over_a_dialog_keeps_the_ring_out_of_it() {
         ]
         .into()
     });
-    assert_eq!(page.step(Direction::Forward), None);
     for key in [press(Named::Enter, false), typed("5")] {
         let (messages, status) = page.send(key, None);
         assert!(messages.is_empty());
@@ -426,4 +425,339 @@ fn a_row_of_choices_is_one_stop_entered_at_the_chosen_one() {
     assert_eq!(page.ring().as_deref(), Some("Add"));
     assert_eq!(page.key(Named::Space), ["Add"]);
     assert_eq!(page.step(Direction::Forward).as_deref(), Some("After"));
+}
+
+/// A dialog whose button opens a menu, driven by the messages the menu sends.
+struct WithMenu {
+    page: Page<Box<dyn Fn() -> Element<'static, &'static str>>>,
+    state: std::rc::Rc<std::cell::Cell<Menu>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Menu {
+    Closed,
+    Open,
+    /// With the submenu of `Length` beside it.
+    Submenu,
+    /// Closed by an entry that asks before it deletes.
+    Question,
+}
+
+impl WithMenu {
+    fn new() -> Self {
+        let state = std::rc::Rc::new(std::cell::Cell::new(Menu::Closed));
+        let shown = std::rc::Rc::clone(&state);
+        let view = move || {
+            let under = dialog(column![pill("One"), pill("open"), pill("Three")]);
+            let over: Option<Element<'static, &'static str>> = match shown.get() {
+                Menu::Closed => None,
+                Menu::Question => Some(icara::dialog::modal(column![pill("cancel")])),
+                menu => Some(icara::context_menu(
+                    Point::new(100.0, 0.0),
+                    &[
+                        icara::menu_item("Greyed", None),
+                        icara::menu_item("Edit", Some("edit")),
+                        icara::menu_separator(),
+                        icara::menu_item("Length", None).submenu(vec![
+                            icara::menu_item("Inches", Some("inches")),
+                            icara::menu_item("Millimeters", Some("millimeters")),
+                        ]),
+                        icara::menu_item("Delete", Some("delete")),
+                    ],
+                    (menu == Menu::Submenu).then_some(3),
+                    |index| {
+                        if index.is_some() {
+                            "submenu"
+                        } else {
+                            "no submenu"
+                        }
+                    },
+                    "close",
+                )),
+            };
+            // A stack is as large as its first layer, and leaves a menu no more room than that.
+            let window = space().width(iced::Fill).height(iced::Fill);
+            stack![window, under].push(over).into()
+        };
+        Self {
+            page: Page::new(Box::new(view)),
+            state,
+        }
+    }
+
+    /// Presses `key` and does what its message says.
+    fn key(&mut self, key: Named) -> Vec<&'static str> {
+        self.send(press(key, false), None)
+    }
+
+    /// Hands the page `event` with the pointer `at` a place and does what its message says.
+    fn send(&mut self, event: Event, at: Option<Point>) -> Vec<&'static str> {
+        let (messages, _) = self.page.send(event, at);
+        for message in &messages {
+            self.state.set(match *message {
+                "open" | "no submenu" => Menu::Open,
+                "submenu" => Menu::Submenu,
+                "delete" => Menu::Question,
+                _ => Menu::Closed,
+            });
+        }
+        messages
+    }
+
+    /// Opens the menu with the ring on its button.
+    fn opened_by_key() -> Self {
+        let mut page = Self::new();
+        page.page.step(Direction::Forward);
+        page.page.step(Direction::Forward);
+        assert_eq!(page.key(Named::Enter), ["open"]);
+        page
+    }
+}
+
+#[test]
+fn a_menu_opened_by_a_key_takes_the_ring_and_gives_it_back() {
+    let mut page = WithMenu::opened_by_key();
+    assert_eq!(page.page.ring().as_deref(), Some("Edit"));
+    let mut names = Vec::new();
+    for key in [Named::ArrowDown, Named::ArrowDown, Named::ArrowDown] {
+        page.key(key);
+        names.push(page.page.ring().expect("a ring"));
+    }
+    assert_eq!(names, ["Length", "Delete", "Edit"]);
+    page.key(Named::ArrowUp);
+    assert_eq!(page.page.ring().as_deref(), Some("Delete"));
+    page.key(Named::Home);
+    assert_eq!(page.key(Named::Space), ["edit"]);
+    assert_eq!(page.page.ring().as_deref(), Some("open"));
+}
+
+#[test]
+fn a_key_right_after_the_one_opening_a_menu_goes_to_its_first_entry() {
+    let mut page = WithMenu::opened_by_key();
+    assert_eq!(page.key(Named::Enter), ["edit"]);
+}
+
+#[test]
+fn a_menu_opened_without_a_ring_gets_one_with_up_or_down() {
+    for (key, entry) in [(Named::ArrowDown, "Edit"), (Named::ArrowUp, "Delete")] {
+        let mut page = WithMenu::new();
+        page.state.set(Menu::Open);
+        assert_eq!(page.page.ring(), None);
+        page.key(Named::ArrowRight);
+        assert_eq!(page.page.ring(), None);
+        page.key(key);
+        assert_eq!(page.page.ring().as_deref(), Some(entry));
+        page.state.set(Menu::Closed);
+        assert_eq!(page.page.ring(), None, "it has no control to go back to");
+    }
+}
+
+#[test]
+fn right_opens_a_submenu_and_left_closes_it() {
+    let mut page = WithMenu::opened_by_key();
+    assert!(page.key(Named::ArrowRight).is_empty(), "Edit has none");
+    page.key(Named::ArrowDown);
+    assert_eq!(page.key(Named::ArrowRight), ["submenu"]);
+    assert_eq!(page.page.ring().as_deref(), Some("Inches"));
+    page.key(Named::ArrowDown);
+    assert_eq!(page.page.ring().as_deref(), Some("Millimeters"));
+    assert_eq!(page.key(Named::ArrowLeft), ["no submenu"]);
+    assert_eq!(page.page.ring().as_deref(), Some("Length"));
+    assert_eq!(page.key(Named::Enter), ["submenu"]);
+    page.key(Named::ArrowDown);
+    assert_eq!(page.key(Named::Enter), ["millimeters"]);
+    assert_eq!(page.page.ring().as_deref(), Some("open"));
+}
+
+#[test]
+fn left_leaves_a_submenu_the_pointer_opened_for_its_entry() {
+    let mut page = WithMenu::new();
+    page.state.set(Menu::Submenu);
+    page.key(Named::ArrowDown);
+    assert_eq!(page.page.ring().as_deref(), Some("Inches"));
+    page.key(Named::ArrowLeft);
+    assert_eq!(page.page.ring().as_deref(), Some("Length"));
+}
+
+#[test]
+fn an_open_menu_keeps_left_and_right_from_the_page_and_takes_home_and_end() {
+    for ring in [false, true] {
+        let mut page = WithMenu::new();
+        page.state.set(Menu::Open);
+        if ring {
+            page.key(Named::ArrowDown);
+        }
+        for key in [Named::ArrowLeft, Named::ArrowRight] {
+            let (messages, status) = page.page.send(press(key, false), None);
+            assert!(messages.is_empty());
+            assert_eq!(status, event::Status::Captured, "{key:?}, ring {ring}");
+        }
+        for (key, entry) in [(Named::End, "Delete"), (Named::Home, "Edit")] {
+            let mut page = WithMenu::new();
+            page.state.set(Menu::Open);
+            let (_, status) = page.page.send(press(key, false), None);
+            assert_eq!(status, event::Status::Captured);
+            assert_eq!(page.page.ring().as_deref(), Some(entry));
+        }
+    }
+}
+
+/// The place of the entry `name` of the open menu.
+fn entry(page: &mut WithMenu, name: &str) -> Point {
+    let mut walk = Walk::default();
+    page.page.operate(&mut walk);
+    let entries = walk.controls();
+    let entry = entries.iter().find(|entry| entry.0 == name);
+    entry.expect("the entry is open").2.center()
+}
+
+#[test]
+fn a_menu_opened_by_a_key_ignores_the_pointer_until_it_moves() {
+    let moved = |at| Event::Mouse(iced::mouse::Event::CursorMoved { position: at });
+    let redraw = || {
+        let now = iced::time::Instant::now();
+        Event::Window(iced::window::Event::RedrawRequested(now))
+    };
+    let mut page = WithMenu::opened_by_key();
+    let at = entry(&mut page, "Length");
+    for event in [redraw(), press(Named::Shift, false), redraw()] {
+        assert!(page.send(event, Some(at)).is_empty(), "the pointer rests");
+    }
+    assert_eq!(page.page.ring().as_deref(), Some("Edit"));
+    let at = at + iced::Vector::new(1.0, 0.0);
+    assert_eq!(page.send(moved(at), Some(at)), ["submenu"]);
+
+    let mut page = WithMenu::opened_by_key();
+    let at = entry(&mut page, "Delete");
+    page.send(redraw(), Some(at));
+    let press = Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    page.send(press, Some(at));
+    let lift = Event::Mouse(iced::mouse::Event::ButtonReleased(
+        iced::mouse::Button::Left,
+    ));
+    assert!(
+        page.send(lift, Some(at)).contains(&"delete"),
+        "a press counts"
+    );
+
+    let mut page = WithMenu::new();
+    page.state.set(Menu::Open);
+    let at = entry(&mut page, "Length");
+    assert_eq!(
+        page.send(redraw(), Some(at)),
+        ["submenu"],
+        "opened by a press"
+    );
+}
+
+#[test]
+fn tab_closes_a_menu_and_goes_on_from_its_button() {
+    let mut page = WithMenu::opened_by_key();
+    assert_eq!(page.key(Named::Tab), ["close"]);
+    assert_eq!(page.page.step(Direction::Forward).as_deref(), Some("Three"));
+}
+
+#[test]
+fn a_question_a_menu_asks_starts_without_a_ring_and_gives_it_back_to_the_button() {
+    let mut page = WithMenu::opened_by_key();
+    page.key(Named::ArrowUp);
+    assert_eq!(page.key(Named::Enter), ["delete"]);
+    assert_eq!(page.page.ring(), None);
+    assert_eq!(
+        page.page.step(Direction::Forward).as_deref(),
+        Some("cancel")
+    );
+    page.key(Named::Enter);
+    assert_eq!(page.page.ring().as_deref(), Some("open"));
+}
+
+#[test]
+fn a_press_forgets_the_button_a_menu_was_opened_from() {
+    let mut page = WithMenu::opened_by_key();
+    assert!(page.page.ring().is_some());
+    let press = Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    page.page.send(press, Some(Point::new(5.0, 290.0)));
+    page.state.set(Menu::Closed);
+    assert_eq!(page.page.ring(), None);
+}
+
+/// Counts how often the page is walked.
+struct Counted(std::rc::Rc<std::cell::Cell<usize>>);
+
+impl iced::advanced::Widget<&'static str, iced::Theme, iced::Renderer> for Counted {
+    fn size(&self) -> Size<iced::Length> {
+        Size::new(iced::Length::Shrink, iced::Length::Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut iced::advanced::widget::Tree,
+        _renderer: &iced::Renderer,
+        _limits: &iced::advanced::layout::Limits,
+    ) -> iced::advanced::layout::Node {
+        iced::advanced::layout::Node::new(Size::ZERO)
+    }
+
+    fn draw(
+        &self,
+        _tree: &iced::advanced::widget::Tree,
+        _renderer: &mut iced::Renderer,
+        _theme: &iced::Theme,
+        _style: &iced::advanced::renderer::Style,
+        _layout: iced::advanced::Layout<'_>,
+        _cursor: iced::mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+    }
+
+    fn operate(
+        &mut self,
+        _tree: &mut iced::advanced::widget::Tree,
+        _layout: iced::advanced::Layout<'_>,
+        _renderer: &iced::Renderer,
+        _operation: &mut dyn Operation,
+    ) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+#[test]
+fn a_frame_without_a_ring_walks_the_page_only_once_after_its_control_went_away() {
+    use std::{cell::Cell, rc::Rc};
+    let (gone, walks) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)));
+    let view = {
+        let (gone, walks) = (Rc::clone(&gone), Rc::clone(&walks));
+        move || {
+            let two = (!gone.get()).then(|| pill("Two"));
+            let counted = Element::new(Counted(Rc::clone(&walks)));
+            dialog(
+                column![pill("One")]
+                    .push(two)
+                    .push(pill("Three"))
+                    .push(counted),
+            )
+        }
+    };
+    let mut page = Page::new(view);
+    page.step(Direction::Forward);
+    page.step(Direction::Forward);
+    assert_eq!(page.ring().as_deref(), Some("Two"));
+    gone.set(true);
+    let mut frame = || {
+        let before = walks.get();
+        let now = iced::time::Instant::now();
+        page.send(
+            Event::Window(iced::window::Event::RedrawRequested(now)),
+            None,
+        );
+        walks.get() - before
+    };
+    assert!(frame() > 0, "the control may only have moved");
+    assert_eq!(focus::shown(), None);
+    assert_eq!((frame(), frame()), (0, 0));
+    assert_eq!(
+        page.step(Direction::Forward).as_deref(),
+        Some("Three"),
+        "Tab still goes on from its place"
+    );
 }

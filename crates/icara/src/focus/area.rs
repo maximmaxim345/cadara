@@ -4,6 +4,7 @@ use super::Area;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::{Element, Event, Length, Rectangle, Size, Vector};
 
 /// Marks `content` as an area, whose stops Tab walks while nothing above it is one.
@@ -21,6 +22,7 @@ pub fn area<'a, Message: 'a>(
             key,
             enter_accepts: false,
         }),
+        on_key: None,
     })
 }
 
@@ -39,7 +41,48 @@ pub fn accepting<'a, Message: 'a>(
             key,
             enter_accepts: true,
         }),
+        on_key: None,
     })
+}
+
+/// Marks `content` as a menu, whose keys `on_key` answers when none of its entries takes them.
+///
+/// Tab sends `on_dismiss` and goes on in the page. Left and Right never reach it.
+pub fn menu<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    key: u64,
+    on_dismiss: Message,
+    on_key: impl Fn(&Key, Modifiers) -> Option<Message> + 'a,
+) -> Element<'a, Message> {
+    let answer = move |key: &Key, modifiers: Modifiers| {
+        if let Some(message) = on_key(key, modifiers) {
+            return Some(Answer::Take(Some(message)));
+        }
+        match key {
+            Key::Named(Named::Tab) if modifiers.is_empty() || modifiers == Modifiers::SHIFT => {
+                Some(Answer::Pass(on_dismiss.clone()))
+            }
+            Key::Named(Named::ArrowLeft | Named::ArrowRight) => Some(Answer::Take(None)),
+            _ => None,
+        }
+    };
+    Element::new(Marked {
+        content: content.into(),
+        bounds: Bounds::Area(AreaMark {
+            area: Area::Menu,
+            key,
+            enter_accepts: false,
+        }),
+        on_key: Some(Box::new(answer)),
+    })
+}
+
+/// What a menu does on a key.
+enum Answer<Message> {
+    /// Takes the key and sends the message, if any.
+    Take(Option<Message>),
+    /// Sends the message and leaves the key to the page.
+    Pass(Message),
 }
 
 /// `content` with none of its stops in reach of the keyboard.
@@ -49,6 +92,7 @@ pub fn unreachable<'a, Message: 'a>(
     Element::new(Marked {
         content: content.into(),
         bounds: Bounds::Unreachable,
+        on_key: None,
     })
 }
 
@@ -74,9 +118,12 @@ enum Bounds {
     Unreachable,
 }
 
+type OnKey<'a, Message> = Box<dyn Fn(&Key, Modifiers) -> Option<Answer<Message>> + 'a>;
+
 struct Marked<'a, Message> {
     content: Element<'a, Message>,
     bounds: Bounds,
+    on_key: Option<OnKey<'a, Message>>,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Marked<'_, Message> {
@@ -163,6 +210,24 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Marked<'_, Messag
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
+        let (Some(on_key), Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })) =
+            (&self.on_key, event)
+        else {
+            return;
+        };
+        if shell.is_event_captured() {
+            return;
+        }
+        match on_key(key, *modifiers) {
+            Some(Answer::Take(message)) => {
+                if let Some(message) = message {
+                    shell.publish(message);
+                }
+                shell.capture_event();
+            }
+            Some(Answer::Pass(message)) => shell.publish(message),
+            None => {}
+        }
     }
 
     fn mouse_interaction(
