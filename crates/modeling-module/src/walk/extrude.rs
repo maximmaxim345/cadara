@@ -24,7 +24,7 @@ use crate::step_error::{
 use crate::topo::name::{
     sort_by_fingerprint, untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef,
 };
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{NameRegistry, ShapeMap};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Transformation, Vector};
 use occara::shape::{
@@ -88,26 +88,24 @@ impl WalkState<'_> {
             if let Some(center) = selected[0].face.centroid() {
                 state.preview_depth(step, &e.extent, &center, &normal);
             }
-            let span = match reach {
-                Reach::Span(span) => span,
-                Reach::Target(target) => {
-                    return up_to_target(selected, &target, |region, length| {
-                        extrude_region_to(region, step, &normal, length, &target)
-                    });
-                }
+            let parts = match reach {
+                Reach::Span(span) => selected
+                    .iter()
+                    .map(|region| match span {
+                        ExtentSpan::OneSided(depth) => {
+                            extrude_region(region, step, &scaled_vector(&normal, depth))
+                        }
+                        ExtentSpan::TwoSided { start, end } => {
+                            extrude_region_two_sided(region, step, &normal, start, end)
+                        }
+                    })
+                    .collect::<Result<_, _>>()
+                    .map_err(kernel_error)?,
+                Reach::Target(target) => up_to_target(selected, &target, |region, length| {
+                    extrude_region_to(region, step, &normal, length, &target)
+                })?,
             };
-            selected
-                .iter()
-                .map(|region| match span {
-                    ExtentSpan::OneSided(depth) => {
-                        extrude_region(region, step, &scaled_vector(&normal, depth))
-                    }
-                    ExtentSpan::TwoSided { start, end } => {
-                        extrude_region_two_sided(region, step, &normal, start, end)
-                    }
-                })
-                .collect::<Result<_, _>>()
-                .map_err(|_| ProfileError::Kernel(ProfileFeature::Extrude))
+            state.owned_parts(step, parts).map_err(kernel_error)
         };
         self.apply_region_feature(
             step,
@@ -159,7 +157,15 @@ impl WalkState<'_> {
                     })
                 }
             };
-            match built {
+            let owned = |mut built: Vec<(Shape, NameRegistry)>| {
+                if self.own_body_steps.contains(&step) {
+                    for (solid, names) in &mut built {
+                        name_shared_start(names, step, profile, solid);
+                    }
+                }
+                self.owned_parts(step, built).map_err(kernel_error)
+            };
+            match built.and_then(owned) {
                 Ok(built) => parts.extend(built),
                 Err(error) => {
                     self.fail(step, error);
@@ -175,6 +181,32 @@ impl WalkState<'_> {
             Turn::of(e),
             None,
         );
+    }
+
+    /// The `parts` of `step`, with a copy of each one that shares a face, edge or vertex with the body
+    /// when `step` makes a body of its own.
+    pub(super) fn owned_parts(
+        &self,
+        step: Uuid,
+        parts: Vec<(Shape, NameRegistry)>,
+    ) -> Result<Vec<(Shape, NameRegistry)>, OperationError> {
+        if !self.own_body_steps.contains(&step) {
+            return Ok(parts);
+        }
+        let in_body = ShapeMap::of([((), self.body.clone())]);
+        parts
+            .into_iter()
+            .map(|(solid, mut names)| {
+                if !in_body.shares_with(&solid) {
+                    return Ok((solid, names));
+                }
+                let copy = solid.copy_op();
+                let own = copy.shape()?;
+                names.retain_in(&solid);
+                names.apply_history(&copy, &own);
+                Ok((own, names))
+            })
+            .collect()
     }
 
     /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
@@ -1010,6 +1042,39 @@ fn extrude_face_profile(
     }
     name_face_sides_and_spines(&mut names, &op, step, profile);
     Ok((solid, names))
+}
+
+/// Names the start cap of `solid` where it is still the face `profile` was picked on.
+fn name_shared_start(names: &mut NameRegistry, step: Uuid, profile: &FaceProfile, solid: &Shape) {
+    let face = Shape::from_face(&profile.face);
+    if !solid.faces().any(|f| Shape::from_face(&f).is_same(&face)) {
+        return;
+    }
+    let name = |kind, tag, parents| TopoName {
+        step,
+        kind,
+        tag,
+        parents,
+    };
+    let side = CapSide::Start;
+    names.insert(
+        name(
+            SubshapeKind::Face,
+            NameTag::FaceExtrudeCap { side },
+            vec![profile.source.clone()],
+        ),
+        face,
+    );
+    for (parents, index, edge) in &profile.edges {
+        let tag = NameTag::FaceExtrudeCapEdge {
+            side,
+            index: *index,
+        };
+        names.insert(
+            name(SubshapeKind::Edge, tag, parents.clone()),
+            Shape::from_edge(edge),
+        );
+    }
 }
 
 fn name_face_cap(

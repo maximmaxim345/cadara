@@ -28,6 +28,7 @@ fn extrude(extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOperation {
         sketch_id: Uuid::from_u128(SKETCH),
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
@@ -510,6 +511,7 @@ fn a_ring_around_a_through_hole_goes_up_to_next_onto_the_block() {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::UpToNext,
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![RegionRef {
                 boundary: region.key.boundary.clone(),
                 key: region.key,

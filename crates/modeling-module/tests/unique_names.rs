@@ -129,6 +129,7 @@ fn extrude(sketch: u128, regions: RegionSelection) -> ModelingOperation {
         sketch_id: id(sketch),
         extent: ExtrudeExtent::Blind { depth: 3.0 },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions,
         faces: Vec::new(),
         faces_oriented: true,
@@ -276,6 +277,7 @@ fn revolves_name_rings_and_lenses_apart() {
             axis: Some(Axis::world(WorldAxis::Y)),
             angle,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions,
             extent: RevolveExtent::OneSide,
         })

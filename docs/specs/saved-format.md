@@ -118,7 +118,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, 1 and 2 the same for both modules, later ones
+  naming theirs:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -130,6 +131,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3 of the Part module: `owns_faces` of `Extrude`, `Revolve` and `Loft`
+    (section 11).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -532,6 +535,18 @@ promise covers more than the bytes:
   flag. A build from before the flag ends a step carrying it flat, without
   a sign, and refuses a log holding `SetEndsOnPlane` as not a valid
   project.
+- Bodies sharing a face: an Extrude with New body from a flat face or up to
+  a side with its own outline, and an Extrude, a Revolve short of a full
+  turn or a Loft with New body from a sketch region another body was made
+  from, make a body that holds the same face, or the same edges around it,
+  as the older one. Saved without `owns_faces` the two keep sharing them,
+  so a later step that changes the new body (for a Loft, one that changes
+  both) gives it a new id and the next free part number, which names and
+  joints of a saved project may point at. Picking New body sets the flag
+  (`SetOwnsFaces` of `ExtrudeChange`, `RevolveChange` and `LoftChange`) and
+  gives the new body its own copy (`naming.md` section 15). A step accepted
+  with New body keeps what it was saved with. A Sweep and a Coil share
+  nothing and have no flag.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -614,6 +629,13 @@ message:
   built at 1c67acd4b (solids, faces, edges, vertices, volume and bounds,
   each number within 1e-6 of its size, and the flat end's corners), until
   another End face is picked.
+- `crates/modeling-module/tests/new_body_identity.rs`: a New body saved
+  before `owns_faces` still becomes another body when a later step changes
+  it, and one with it stays the same body, with the names and ids of the
+  older bodies unchanged. An Add joining both leaves the faces, volume and
+  valid solid it leaves without the flag.
+- `crates/assembly-module/tests/joints.rs`: a joint on such a body placed in
+  an Assembly holds after that later step, and fails without the flag.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
   at its target as a 60 degree lens did and saves back alike, a face view
   reopens orthographic as it showed, one

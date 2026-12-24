@@ -348,6 +348,7 @@ fn changes_to_reproduce_every_changed_field() {
                 sketch_id: Uuid::from_u128(7),
                 extent: ExtrudeExtent::ThroughAll,
                 picked_mode: Some(ExtrudeMode::Subtract),
+                owns_faces: false,
                 regions: RegionSelection::Regions(vec![]),
                 faces: vec![TopoRef {
                     name: TopoName {
@@ -389,6 +390,7 @@ fn changes_to_reproduce_every_changed_field() {
                 )),
                 angle: 1.0,
                 mode: ExtrudeMode::NewBody,
+                owns_faces: false,
                 regions: RegionSelection::Regions(vec![]),
                 extent: RevolveExtent::OneSide,
             }),
@@ -420,6 +422,7 @@ fn changes_to_reproduce_every_changed_field() {
             ModelingOperation::Loft(Loft {
                 sections: vec![Uuid::from_u128(7), Uuid::from_u128(8)],
                 mode: ExtrudeMode::NewBody,
+                owns_faces: false,
                 centerline: CurveChain {
                     sketch: Uuid::from_u128(9),
                     curves: vec![Uuid::from_u128(10)],

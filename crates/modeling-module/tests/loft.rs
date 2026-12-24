@@ -81,6 +81,7 @@ fn lofted_frustum() -> PersistentData {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(BOTTOM), Uuid::from_u128(TOP)],
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             centerline: CurveChain::default(),
         }),
     );
@@ -195,6 +196,7 @@ fn loft_with_missing_sketch_reports_error() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(BOTTOM), Uuid::from_u128(999)],
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             centerline: CurveChain::default(),
         }),
     );
@@ -220,6 +222,7 @@ fn loft_with_single_section_builds_nothing_quietly() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(BOTTOM)],
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             centerline: CurveChain::default(),
         }),
     );

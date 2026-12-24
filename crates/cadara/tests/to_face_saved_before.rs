@@ -325,7 +325,7 @@ fn an_older_build_refuses_a_log_setting_ends_on_plane_as_not_valid() {
         message,
         "The file is not a valid CADara project: unknown variant `SetEndsOnLaterPlane`, expected \
          one of `SetSketchId`, `SetExtent`, `SetMode`, `SetRegions`, `SetFaces`, \
-         `SetFacesOriented`, `SetEndsOnPlane`"
+         `SetFacesOriented`, `SetEndsOnPlane`, `SetOwnsFaces`"
     );
     let column = position
         .strip_suffix('.')

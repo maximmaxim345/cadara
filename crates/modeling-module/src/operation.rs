@@ -133,6 +133,20 @@ impl ModelingChange {
     }
 }
 
+impl ModelingOperation {
+    /// Whether the New body it makes holds no face, edge or corner of another one, `None` when it
+    /// makes no New body that could.
+    pub(crate) fn new_body_owns_faces(&self) -> Option<bool> {
+        let (mode, owns_faces) = match self {
+            Self::Extrude(e) => (e.mode(), e.owns_faces),
+            Self::Revolve(r) => (r.mode, r.owns_faces),
+            Self::Loft(l) => (l.mode, l.owns_faces),
+            _ => return None,
+        };
+        (mode == extrude::ExtrudeMode::NewBody).then_some(owns_faces)
+    }
+}
+
 impl Operation for ModelingOperation {
     type Change = ModelingChange;
 

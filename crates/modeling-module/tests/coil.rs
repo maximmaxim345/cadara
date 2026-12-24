@@ -314,6 +314,7 @@ fn extrude(
             sketch_id: Uuid::from_u128(id - 100),
             extent,
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,

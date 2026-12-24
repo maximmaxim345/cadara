@@ -289,6 +289,7 @@ fn a_move_of_a_mirror_copy_fails_once_a_step_joins_it_to_another_copy() {
             sketch_id: Uuid::from_u128(40),
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,

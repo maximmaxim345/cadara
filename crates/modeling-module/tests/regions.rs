@@ -221,6 +221,7 @@ fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData 
             sketch_id: Uuid::from_u128(SKETCH_STEP),
             extent: ExtrudeExtent::Blind { depth: DEPTH },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![reference]),
             faces: Vec::new(),
             faces_oriented: true,
@@ -728,6 +729,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
             sketch_id: Uuid::from_u128(sketch),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: if faces.is_empty() {
                 RegionSelection::All
             } else {

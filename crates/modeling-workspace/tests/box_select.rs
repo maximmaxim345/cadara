@@ -190,6 +190,7 @@ fn slab() -> PersistentData {
                 sketch_id: Uuid::from_u128(100),
                 extent: ExtrudeExtent::Blind { depth: 0.3 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,

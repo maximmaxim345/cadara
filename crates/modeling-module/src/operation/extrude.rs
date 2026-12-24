@@ -84,6 +84,11 @@ pub struct Extrude {
     pub extent: ExtrudeExtent,
     /// The mode the user picked, `None` while the depth's sign decides it.
     pub picked_mode: Option<ExtrudeMode>,
+    /// Gives a New body its own copy of a face, edge or corner it shares with another body, extruded
+    /// from it, up to it or from the same region. Extrudes saved before it keep sharing it, and a
+    /// later step may then make another body of theirs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owns_faces: bool,
     pub regions: RegionSelection,
     /// Planar body faces extruded along their outward normals instead of sketch regions.
     pub faces: Vec<TopoRef>,
@@ -103,6 +108,7 @@ impl Default for Extrude {
             sketch_id: Uuid::nil(),
             extent: ExtrudeExtent::default(),
             picked_mode: None,
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
@@ -189,6 +195,7 @@ pub enum ExtrudeChange {
     SetFaces(Vec<TopoRef>),
     SetFacesOriented(bool),
     SetEndsOnPlane(bool),
+    SetOwnsFaces(bool),
 }
 
 impl crate::operation::Operation for Extrude {
@@ -203,6 +210,7 @@ impl crate::operation::Operation for Extrude {
             ExtrudeChange::SetFaces(faces) => self.faces = faces,
             ExtrudeChange::SetFacesOriented(oriented) => self.faces_oriented = oriented,
             ExtrudeChange::SetEndsOnPlane(on_plane) => self.ends_on_plane = on_plane,
+            ExtrudeChange::SetOwnsFaces(owns) => self.owns_faces = owns,
         }
     }
 
@@ -229,6 +237,9 @@ impl crate::operation::Operation for Extrude {
         if self.ends_on_plane != target.ends_on_plane {
             changes.push(ExtrudeChange::SetEndsOnPlane(target.ends_on_plane));
         }
+        if self.owns_faces != target.owns_faces {
+            changes.push(ExtrudeChange::SetOwnsFaces(target.owns_faces));
+        }
         changes
     }
 }
@@ -239,7 +250,7 @@ impl ExtrudeChange {
         match self {
             Self::SetSketchId(_) => "Set sketch",
             Self::SetExtent(_) | Self::SetEndsOnPlane(_) => "Set extent",
-            Self::SetMode(_) => "Set mode",
+            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
             Self::SetRegions(_) => "Set regions",
             Self::SetFaces(_) | Self::SetFacesOriented(_) => "Set faces",
         }

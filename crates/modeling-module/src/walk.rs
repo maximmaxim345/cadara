@@ -9,16 +9,16 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::step_error::{InputError, ProfileError, StepError, StepNote, StepWarning, WalkError};
 use crate::topo::name::TopoRef;
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{NameRegistry, ShapeMap};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, DirectionError, Point, Vector};
 use occara::shape::{
-    Compound, Edge, OperationError, PointState, SameDomainUnion, Shape, ShapeHistory,
+    Compound, Edge, Face, OperationError, PointState, SameDomainUnion, Shape, ShapeHistory,
     ShapeOperation,
 };
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 mod cache;
@@ -369,6 +369,8 @@ struct WalkState<'a> {
     suppressed: HashMap<Uuid, String>,
     /// Names of all steps, for the errors and warnings of steps reading them.
     step_names: HashMap<Uuid, String>,
+    /// The steps making a New body that holds no face, edge or corner of another one.
+    own_body_steps: HashSet<Uuid>,
     bodies: crate::body::BodyTracker,
     /// The body whose identity the solids of the step being applied take first, see [`crate::body::BodyTracker::update`].
     heir: Option<crate::body::Heir>,
@@ -406,6 +408,11 @@ impl<'a> WalkState<'a> {
                 .map(|s| (s.id, s.name.clone()))
                 .collect(),
             step_names: steps.iter().map(|s| (s.id, s.name.clone())).collect(),
+            own_body_steps: steps
+                .iter()
+                .filter(|s| s.operation.new_body_owns_faces() == Some(true))
+                .map(|s| s.id)
+                .collect(),
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
@@ -431,6 +438,19 @@ impl<'a> WalkState<'a> {
         let volume = shape.volume();
         self.measured_volume = Some((shape.clone(), volume));
         volume
+    }
+
+    /// Which of `solids` hold a face of one of [`Self::own_body_steps`].
+    fn own_bodies(&self, solids: &[Shape]) -> Vec<bool> {
+        let made_by_one = |face: Face| {
+            self.names
+                .name_of(&Shape::from_face(&face))
+                .is_some_and(|name| self.own_body_steps.contains(&name.step))
+        };
+        solids
+            .iter()
+            .map(|solid| !self.own_body_steps.is_empty() && solid.faces().any(made_by_one))
+            .collect()
     }
 
     /// The reached solids fused into one from their boolean `arguments` when two of them overlap, and the volume
@@ -559,6 +579,7 @@ impl<'a> WalkState<'a> {
         } else {
             compound_of(&reached)
         };
+        let own = self.own_bodies(&reached);
         let arguments = self.overlaps.arguments(&reached);
         let fuse = |fuzzy: Option<f64>| {
             let op = match (&arguments, fuzzy) {
@@ -578,6 +599,7 @@ impl<'a> WalkState<'a> {
             if fused.solids().is_empty() {
                 return Err(OperationError::Invalid);
             }
+            let (op, fused) = without_seams(op, fused, (&reached, &own), &tool, fuzzy)?;
             Ok((op, with_untouched(fused, &untouched)))
         };
         if let Some(check) = check {
@@ -699,7 +721,7 @@ impl<'a> WalkState<'a> {
                 let cut = op.shape()?;
                 (vec![op], cut)
             };
-            let op = SolidCuts(ops);
+            let op = Booleans(ops);
             let result = with_untouched(cut, &untouched);
             if result.solids().is_empty() {
                 return Err(if can_remove_all {
@@ -1182,10 +1204,78 @@ enum CutError {
     RemovesAll,
 }
 
-/// The cuts of solids by the same tools, each made on its own, read as one history.
-struct SolidCuts(Vec<ShapeOperation>);
+/// `fused`, which `op` made of `tool` and `solids`, without the faces an `own` body met another one by.
+/// `op` leaves those inside the solid it joins both into, so that solid is made again from each apart.
+/// Solids that touch without an `own` body among them keep the faces, as saved projects build them.
+fn without_seams(
+    op: ShapeOperation,
+    fused: Shape,
+    (solids, own): (&[Shape], &[bool]),
+    tool: &Shape,
+    fuzzy: Option<f64>,
+) -> Result<(Booleans, Shape), OperationError> {
+    if solids.len() < 2 || !own.contains(&true) {
+        return Ok((Booleans(vec![op]), fused));
+    }
+    let sources: Vec<Shape> = solids.iter().cloned().chain(tool.solids()).collect();
+    let joined: Vec<Vec<usize>> = fused
+        .solids()
+        .iter()
+        .map(|solid| {
+            let inside = ShapeMap::of([((), solid.clone())]);
+            let went_in = |source: &Shape| {
+                source.faces().any(|face| {
+                    let face = Shape::from_face(&face);
+                    let modified = op.modified(&face);
+                    if modified.is_empty() {
+                        inside.get(&face).is_some()
+                    } else {
+                        modified.iter().any(|face| inside.get(face).is_some())
+                    }
+                })
+            };
+            (0..sources.len())
+                .filter(|&i| went_in(&sources[i]))
+                .collect()
+        })
+        .collect();
+    let has_seam = |joined: &Vec<usize>| {
+        let of_body: Vec<usize> = joined.iter().copied().filter(|&i| i < own.len()).collect();
+        of_body.iter().any(|&i| {
+            own[i]
+                && of_body
+                    .iter()
+                    .any(|&j| i != j && touches(&solids[i], &solids[j]))
+        })
+    };
+    if !joined.iter().any(has_seam) {
+        return Ok((Booleans(vec![op]), fused));
+    }
+    // One fuse of them all would also join the bodies that touch only each other.
+    let mut ops = Vec::new();
+    let mut made = Vec::new();
+    for joined in joined {
+        let sources: Vec<Shape> = joined.iter().map(|&i| sources[i].clone()).collect();
+        match sources.as_slice() {
+            [] => return Err(OperationError::Invalid),
+            [alone] => made.push(alone.clone()),
+            [first, rest @ ..] => {
+                let op = fuzzy.map_or_else(
+                    || first.fuse_all_op(rest),
+                    |fuzzy| first.fuse_all_fuzzy_op(rest, fuzzy),
+                );
+                made.extend(op.shape()?.solids());
+                ops.push(op);
+            }
+        }
+    }
+    Ok((Booleans(ops), compound_of(&made)))
+}
 
-impl ShapeHistory for SolidCuts {
+/// The booleans of one step, each on solids of its own, read as one history.
+struct Booleans(Vec<ShapeOperation>);
+
+impl ShapeHistory for Booleans {
     fn modified(&self, sub: &Shape) -> Vec<Shape> {
         self.0.iter().flat_map(|op| op.modified(sub)).collect()
     }

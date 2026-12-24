@@ -127,6 +127,7 @@ fn projected_slab_model() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH_A),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
@@ -186,6 +187,7 @@ fn projected_slab_model() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH_B),
             extent: ExtrudeExtent::Blind { depth: -0.5 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
@@ -625,6 +627,7 @@ fn an_extrude_of_a_region_bounded_by_a_trimmed_circle_survives() {
             sketch_id: id(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
                 key: region.key.clone(),
                 probe: region.probe,

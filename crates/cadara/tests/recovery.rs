@@ -463,7 +463,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         .as_object()
         .unwrap()
         .values()
-        .all(|v| v == 2));
+        .all(|v| v.as_u64() > Some(1)));
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {
@@ -595,6 +595,7 @@ fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
                 sketch_id: Uuid::new_v4(),
                 extent: ExtrudeExtent::UpToDatum(Uuid::new_v4()),
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,

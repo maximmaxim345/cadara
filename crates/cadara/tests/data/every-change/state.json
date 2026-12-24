@@ -1004,6 +1004,7 @@
                     "angle": 8.5,
                     "axis": null,
                     "mode": "Add",
+                    "owns_faces": true,
                     "regions": "All",
                     "sketch_id": "ed884ed1-1cf6-50e8-76b0-5b1845d48649"
                   }

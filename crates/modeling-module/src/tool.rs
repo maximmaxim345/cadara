@@ -335,15 +335,33 @@ impl<'a> StepTool<'a> {
         Some(operation)
     }
 
+    /// Whether the draft owns its faces once it combines as `mode`. An accepted New body step keeps
+    /// what it stored, since picks elsewhere may know its body by a shared face.
+    fn owns_faces_as(&self, mode: ExtrudeMode) -> bool {
+        self.draft()
+            .and_then(|draft| self.steps().iter().find(|step| step.id == draft.item.id))
+            .and_then(|step| step.operation.new_body_owns_faces())
+            .unwrap_or(mode == ExtrudeMode::NewBody)
+    }
+
     /// The draft's operation combining with the part as `mode`.
     #[must_use]
     pub fn with_mode(&self, mode: ExtrudeMode) -> Option<ModelingOperation> {
         let mut operation = self.draft()?.item.operation.clone();
         match &mut operation {
-            ModelingOperation::Extrude(e) => e.pick_mode(mode),
-            ModelingOperation::Revolve(r) => r.mode = mode,
+            ModelingOperation::Extrude(e) => {
+                e.pick_mode(mode);
+                e.owns_faces = self.owns_faces_as(mode);
+            }
+            ModelingOperation::Revolve(r) => {
+                r.mode = mode;
+                r.owns_faces = self.owns_faces_as(mode);
+            }
             ModelingOperation::Sweep(s) => s.mode = mode,
-            ModelingOperation::Loft(l) => l.mode = mode,
+            ModelingOperation::Loft(l) => {
+                l.mode = mode;
+                l.owns_faces = self.owns_faces_as(mode);
+            }
             ModelingOperation::Coil(c) => c.mode = mode,
             _ => {}
         }
