@@ -576,7 +576,9 @@ constraints) have their own checks.
   outline add every ring to the plate, an inward one leaves only its
   wall, holes stay holes wherever they lie, an offset of a hole changes
   nothing, and copies that close no loop add and remove nothing. A sketch whose drawn curves close
-  nothing picks every filled region.
+  nothing picks every filled region. When the last region went just before
+  the press, the sketch stays open and the notice "The sketch encloses no
+  region to extrude" says why.
 - A constraint or dimension shows only when it takes freedom, as today.
 - No candidate is specific to one drawn shape. A rectangle gets what its
   four lines get.

@@ -2135,6 +2135,44 @@ pub fn merge_regions(
     regions.unwrap_or_else(|_: ComputeRegionsError| unmerged(selected))
 }
 
+/// The B-Rep face of one region of `profile` with the outer wire and the edges it is made of.
+struct RegionFace {
+    face: Face,
+    outer: Wire,
+    /// The edges of every loop, the outer one first, by the fragment each starts with.
+    edges: Vec<(CurveFragmentKey, Edge)>,
+}
+
+fn build_region_face(
+    profile: &Profile,
+    region: &crate::profile::ProfileRegion,
+    frame: &ResolvedFrame,
+) -> Result<RegionFace, ComputeRegionsError> {
+    let mut edges = loop_edges(profile, &region.outer, frame);
+    let outer = wire_from_edges(&edges).ok_or(ComputeRegionsError::Wire)?;
+    let mut holes: Vec<Wire> = Vec::with_capacity(region.holes.len());
+    for hole in &region.holes {
+        let hole = loop_edges(profile, hole, frame);
+        holes.push(wire_from_edges(&hole).ok_or(ComputeRegionsError::Wire)?);
+        edges.extend(hole);
+    }
+    let hole_refs: Vec<&Wire> = holes.iter().collect();
+    let face = Face::from_wires(&outer, &hole_refs).map_err(|_| ComputeRegionsError::Face)?;
+    Ok(RegionFace { face, outer, edges })
+}
+
+/// The face [`compute_regions`] builds for `region` of `profile`, without what an extrude names its sides by.
+///
+/// # Errors
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures.
+pub fn region_face(
+    profile: &Profile,
+    region: &crate::profile::ProfileRegion,
+    frame: &ResolvedFrame,
+) -> Result<Face, ComputeRegionsError> {
+    build_region_face(profile, region, frame).map(|built| built.face)
+}
+
 /// Builds the B-Rep face of one profile region with its boundary edges
 /// attributed to their source fragments.
 fn build_sketch_region(
@@ -2143,25 +2181,11 @@ fn build_sketch_region(
     region: &crate::profile::ProfileRegion,
     frame: &ResolvedFrame,
 ) -> Result<SketchRegion, ComputeRegionsError> {
-    let outer_edges = loop_edges(profile, &region.outer, frame);
-    let outer = wire_from_edges(&outer_edges).ok_or(ComputeRegionsError::Wire)?;
-    let hole_edges: Vec<Vec<(CurveFragmentKey, Edge)>> = region
-        .holes
-        .iter()
-        .map(|h| loop_edges(profile, h, frame))
-        .collect();
-    let holes: Vec<Wire> = hole_edges
-        .iter()
-        .map(|edges| wire_from_edges(edges))
-        .collect::<Option<_>>()
-        .ok_or(ComputeRegionsError::Wire)?;
-    let hole_refs: Vec<&Wire> = holes.iter().collect();
-    let face = Face::from_wires(&outer, &hole_refs).map_err(|_| ComputeRegionsError::Face)?;
+    let RegionFace { face, outer, edges } = build_region_face(profile, region, frame)?;
     // Attribute the built face's own edges (the subshapes extrude history
     // will report on) to their source fragments by centroid and length.
-    let built: Vec<(CurveFragmentKey, [f64; 3], f64)> = outer_edges
+    let built: Vec<(CurveFragmentKey, [f64; 3], f64)> = edges
         .iter()
-        .chain(hole_edges.iter().flatten())
         .filter_map(|(key, edge)| {
             let (centroid, length) = edge.centroid_and_length()?;
             Some((*key, centroid, length))

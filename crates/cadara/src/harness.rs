@@ -1189,6 +1189,14 @@ impl WorkspaceHarness {
         self.reopen();
     }
 
+    /// Lets no mesh and no sketch region the view asks for from now on ever land.
+    pub fn stall_meshes(&mut self) {
+        self.held = None;
+        self.viewport
+            .state
+            .set_spawner(Arc::new(HeldWork::default()) as Arc<dyn computegraph::Spawn>);
+    }
+
     /// Lets `ms` milliseconds pass before the next event.
     pub fn wait(&mut self, ms: u64) {
         self.now += std::time::Duration::from_millis(ms);

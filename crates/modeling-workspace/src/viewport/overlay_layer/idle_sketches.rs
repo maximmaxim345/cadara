@@ -178,8 +178,8 @@ pub(super) fn idle_region_fills(
             (false, false, false) => continue,
         };
         let start = vertices.len() as u32;
-        vertices.extend(mesh.indices.iter().map(|i| Vertex {
-            pos: mesh.vertices[*i as usize],
+        vertices.extend(mesh.fill.indices.iter().map(|i| Vertex {
+            pos: mesh.fill.vertices[*i as usize],
         }));
         ranges.push(FillRange {
             range: start..vertices.len() as u32,

@@ -29,9 +29,21 @@ last model stands in.
   2 s on ("Drawing the new model, 4 s"). It offers no Stop, since the
   build is done. A build that starts meanwhile takes the notice over. On
   the web the mesh is part of the build.
+- The regions of sketches are found on another thread as well. Until those
+  of a changed sketch are found, the fills it had follow their curves: a
+  corner where two curves cross moves with the crossing, and a piece of a
+  curve that only got longer stays where it is. A fill whose curves no
+  longer enclose it the way they did, like a plate whose hole grew past its
+  edge, is left out until the new regions are found. Hover highlights no
+  region meanwhile, and a resting pointer highlights the one under it once
+  it is found. A click finds the regions at once, so it picks from the
+  sketch as it is, and a tool takes its regions from the sketch as it is
+  too, never from an older one.
 - A dialog or typed value that frames the scene waits until the drawn mesh
   belongs to the model of the session on screen, then frames against it.
-- A value with nothing to stand in for it computes where it is asked.
+- A value with nothing to stand in for it computes where it is asked. The
+  regions of the sketches of a document just opened need no stand-in, they
+  can be hovered once they are found.
 
 Like Fusion 360, the old geometry stays on screen and stays navigable while
 the new one computes.
@@ -65,7 +77,9 @@ clones, mostly `Arc`s) into a closure that is `Send + 'static`.
   spawner, the closure runs right there and the node behaves like any other.
   So does a node computed as the output a compute returns, since the
   compute hands its value back instead of keeping it. The web build and the
-  tests run without a spawner.
+  tests run without a spawner. A node that names a stand-in with
+  `Background::or` outputs that on its first run with a cache and a
+  spawner, so opening a document never waits for its sketch regions.
 - Landing: the closure's result goes into a slot the cache holds for the
   node, and the spawner wakes the host once the closure returns. The next
   compute takes the result as the node's output, compares it with the last
@@ -120,6 +134,8 @@ What the user sees on the web:
 - Each open project has its own worker, holding its own copy of the
   kernel and the project, started with the first build it sends. A
   worker ends when its project closes.
+- The regions of sketches are found on the page, only for sketches whose
+  curves changed.
 - A worker that fails to start leaves the builds of its project to the
   page from then on. The page triangulates each model before the view
   takes it and meshes it when the view asks. A worker that dies, or whose

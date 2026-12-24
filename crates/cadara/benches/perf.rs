@@ -122,6 +122,17 @@ fn main() {
             }
         }
     }
+    for curves in [50, 200, 500] {
+        for (kind, label) in [
+            (SketchKind::Rectangles, "rectangles"),
+            (SketchKind::Circles, "circles"),
+        ] {
+            let name = format!("four shown sketches {label} {curves}");
+            if wanted(&filter, &name) {
+                shown_sketches(&mut table, &name, kind, curves);
+            }
+        }
+    }
     let tester_b = load(&baselines.join("tester-b.cadara"));
     if wanted(&filter, "assembly hinge") {
         assembly_drags(&mut table, "assembly hinge", &tester_b);
@@ -600,6 +611,7 @@ struct Scene {
     reg: ModuleRegistry,
     project: Project,
     viewport: viewport::Viewport,
+    models: Arc<ModelCache>,
 }
 
 impl Scene {
@@ -626,6 +638,7 @@ impl Scene {
             reg,
             project,
             viewport,
+            models: cache,
         };
         scene.redraw();
         scene
@@ -1141,6 +1154,132 @@ fn generate(kind: SketchKind, curves: u32) -> Generated {
             }
         }
     }
+}
+
+/// Work the drawing thread handed over, run once the case asks.
+#[derive(Default)]
+struct HeldWork(std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>);
+
+impl std::fmt::Debug for HeldWork {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HeldWork")
+    }
+}
+
+impl computegraph::Spawn for HeldWork {
+    fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
+        self.0.lock().expect("no work panics").push(work);
+    }
+}
+
+impl HeldWork {
+    fn run(&self) -> Duration {
+        let held = std::mem::take(&mut *self.0.lock().expect("no work panics"));
+        time(|| held.into_iter().for_each(|work| work())).1
+    }
+}
+
+/// Edits one of four sketches on the same plane, all shown, with its model built and meshed
+/// ahead as a build thread does. Times the drawing thread's frame, the work it hands over and
+/// the frame that takes the results in.
+fn shown_sketches(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
+    let generated = generate(kind, curves);
+    let (project, data) = sketch_project(&name.replace(' ', "-"), &generated.sketch);
+    let mut scene = Scene::new(project, data);
+    let held = Arc::new(HeldWork::default());
+    scene
+        .viewport
+        .state
+        .set_spawner(Arc::clone(&held) as Arc<dyn computegraph::Spawn>);
+    let part = |view: &ProjectView, cb: &mut ChangeBuilder, change: SessionChange| {
+        view.open_data_by_id::<ModelingModule>(data)
+            .expect("a part")
+            .apply_session(change, cb);
+    };
+    let settled = |scene: &Scene| {
+        let shown = scene
+            .models
+            .shown(&scene.viewport.project_view, data)
+            .expect("a part builds");
+        let model = SharedModel(Arc::clone(shown.model()), true);
+        let _ = scene.models.attached::<MeshCache>().mesh(&model);
+        let drawn = scene.redraw();
+        let away = held.run();
+        [drawn, away, scene.redraw()]
+    };
+    let mut add = |case: &str, frames: Vec<[Duration; 3]>| {
+        for (i, part) in ["", " (other thread)", " (landing)"].iter().enumerate() {
+            let samples = frames.iter().map(|frame| frame[i]).collect();
+            table.add(format!("{name}: {case}{part}"), samples);
+        }
+    };
+    scene.commit(|view, cb| {
+        let part = view
+            .open_data_by_id::<ModelingModule>(data)
+            .expect("a part");
+        for id in 2..=4 {
+            part.apply_persistent(
+                create(
+                    id,
+                    &format!("Sketch {id}"),
+                    ModelingOperation::Sketch(generated.sketch.clone()),
+                ),
+                cb,
+            );
+        }
+    });
+    add("first shown", vec![settled(&scene)]);
+    let last = Uuid::from_u128(4);
+    let hides = (0..4)
+        .map(|round| {
+            scene.commit(|view, cb| {
+                part(
+                    view,
+                    cb,
+                    SessionChange::SetStepVisibility(last, Some(round % 2 == 1)),
+                );
+            });
+            settled(&scene)
+        })
+        .collect();
+    add("hide or show another", hides);
+    scene.commit(|view, cb| part(view, cb, SessionChange::EnterSketch(last)));
+    add("enter", vec![settled(&scene)]);
+    let tools = [
+        SketchTool::Line,
+        SketchTool::Circle,
+        SketchTool::Line,
+        SketchTool::Select,
+    ]
+    .map(|tool| {
+        scene.commit(|view, cb| part(view, cb, SessionChange::SetTool(tool)));
+        settled(&scene)
+    });
+    add("switch tool", tools.into());
+    let (moved, at) = generated.sketch.points[0];
+    let at = at.pos;
+    let edits = (1..=5)
+        .map(|round| {
+            scene.commit(|view, cb| {
+                view.open_data_by_id::<ModelingModule>(data)
+                    .expect("a part")
+                    .apply_persistent(
+                        ModelingTransaction::Edit {
+                            step_id: last,
+                            change: ModelingChange::Sketch(SketchChange::MovePoint {
+                                id: moved,
+                                pos: Point2D::new(0.1f64.mul_add(f64::from(round), at.x), at.y),
+                            }),
+                        },
+                        cb,
+                    );
+            });
+            settled(&scene)
+        })
+        .collect();
+    add("edit one", edits);
+    scene.commit(|view, cb| part(view, cb, SessionChange::LeaveSketch));
+    add("finish", vec![settled(&scene)]);
 }
 
 fn sketch_project(name: &str, sketch: &Sketch) -> (Project, DataId) {

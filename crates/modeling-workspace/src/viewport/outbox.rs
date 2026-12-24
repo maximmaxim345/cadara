@@ -81,6 +81,8 @@ pub struct Outbox {
     pub parts: Vec<(modeling_module::body::PartId, u32)>,
     /// Sketches whose curves cross too often to show their regions.
     pub regions_hidden: Vec<Uuid>,
+    /// The edited sketch once the regions found last for it are any.
+    pub closed_sketch: Option<Uuid>,
     /// A Scroll input the user chose here, for the application to apply to every tab.
     pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
 }

@@ -405,15 +405,12 @@ The complete list found, since it is the part most likely to matter:
 - The scene graph on every input event and every frame, including
   `ModelNode`'s cache lookup and the sketch nodes below
   (`ViewportPipeline::update`, `ShaderPrimitive::primitive`).
-- Sketch region building with kernel faces and their meshing at a
-  deflection of 0.05 for every shown sketch, whenever its inputs change,
-  which includes every sketch edit (`SketchOverlayNode`, `region_meshes`,
-  `crates/modeling-workspace/src/viewport/sketch_overlay.rs`, using
-  `compute_regions` in `crates/modeling-module/src/operation/sketch.rs`).
-  A sketch whose curves cross at more than `REGION_CROSSING_LIMIT` points
-  (`too_busy_for_regions` in `crates/modeling-module/src/profile.rs`)
-  builds none here, nor in the profiles of region picks and the suggestion
-  bar.
+- The regions of a shown sketch in two cases only: on the web, which has
+  no spawner, and for a press or lift that comes before they are found
+  (`sketch_picks::visible_sketches`), which finds their outlines but no
+  kernel faces. Otherwise `SketchRegionsNode`
+  (`crates/modeling-workspace/src/viewport/sketch_regions.rs`) finds and
+  meshes them on a background thread (section 3.7).
 - The conflict search of the active sketch (`SketchDefinitionNode`, bounded
   by `WORK_BUDGET` in `crates/sketch-solver/src/conflicts.rs`).
 - A drag solve on every pointer move of a point or curve drag
@@ -1152,8 +1149,21 @@ Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
 nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
 `BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`,
 `SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
-nodes (`sketch_overlay.rs`) and reference images.
+nodes (`sketch_overlay.rs`), the nodes that find sketch regions
+(`sketch_regions.rs`) and reference images.
 
+- **Sketch regions.** `RegionSourcesNode` lists the sketches whose regions
+  show, only the edited one while a sketch is edited, each reduced to its
+  points, curves and construction marks. A change that moves no curve
+  therefore starts no work. `SketchRegionsNode` finds them as a
+  `Background` output and keeps what it found per project next to the model
+  cache (`RegionCache`), so another tab, a sketch shown again and a region
+  an edit left alone reuse their fills. Until a run lands the fills follow
+  the curves they were found from, and one that can't is left out
+  (`RegionMesh::along`). A sketch whose curves cross at more than
+  `REGION_CROSSING_LIMIT` points (`too_busy_for_regions` in
+  `crates/modeling-module/src/profile.rs`) gets none. The suggestion bar
+  reads from the outbox whether the edited sketch closes a region.
 - **State.** `ModelingViewportState` (`src/viewport/state.rs`) has four
   parts of public fields. `view` (`ViewState`) is the camera, the drawn
   model, the selection, the hover and the pointer. `tools` (`Tools`) is
@@ -2179,11 +2189,10 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    list in section 2. The worst items: opening a project and importing a
    branch walk the whole log, an Undo or Redo outside a draft applies the
    changes after a replay snapshot below the entry it reaches again, sketch
-   solves inside `apply` included, every commit
-   clones all data (`Project::create_view_at`), and every sketch edit
-   rebuilds and meshes the regions of every shown sketch
-   (`SketchOverlayNode`). Drag solves run per pointer move, the first save
-   of an open project serializes the whole log, and on the web each
+   solves inside `apply` included, and every commit
+   clones all data (`Project::create_view_at`). Drag solves run per pointer
+   move, the first save of an open project serializes the whole log, and on
+   the web each
    build request serializes every changed data whole. How each scales on
    large real projects is unverified, but the cost of opening grows with
    history and the rest with size. The fixed mesh deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`) adds to it on
