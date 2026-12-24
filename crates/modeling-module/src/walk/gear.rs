@@ -163,6 +163,7 @@ fn gear_solid(
                 let arc = TrimmedCurve::arc_of_circle(&at(*from), &at(*through), &at(*to));
                 Edge::try_from(arc.ok()?).ok()
             }
+            OutlineCurve::Line([from, to]) => Edge::line(&at(*from), &at(*to)).ok(),
         })
         .collect::<Option<Vec<Edge>>>()?;
     let wire: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as &dyn AddableToWire).collect();

@@ -141,6 +141,7 @@ fn outline_area(tooth: &GearTooth) -> f64 {
                     ]
                 }));
             }
+            OutlineCurve::Line(_) => panic!("a gear with teeth outside has no straight edges"),
         }
     }
     let next = points.iter().cycle().skip(1);

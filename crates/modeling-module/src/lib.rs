@@ -7,6 +7,8 @@ pub mod body;
 mod built_model;
 mod dependencies;
 pub mod expression;
+pub mod gear_rack;
+pub mod gear_ring;
 pub mod gear_tooth;
 pub mod inputs;
 pub mod number;
