@@ -130,7 +130,7 @@ pub enum Refused {
         /// `None` when nothing flat lies behind it.
         here: Option<f64>,
     },
-    #[error("This edge has no bend. {}", rounding(Some(*inside), *outside))]
+    #[error("This edge has no bend. {}{}", rounding(Some(*inside), *outside), outside.map_or("", |_| CONVERT))]
     Sharp {
         inside: f64,
         /// `None` when the outside has the radius already.
@@ -177,6 +177,9 @@ fn found(here: Option<f64>) -> String {
         |here| format!("but {} here", mm(here)),
     )
 }
+
+/// Added where an edge is sharp on both sides, as on a shelled box.
+const CONVERT: &str = " Convert to sheet bends the edges of a hollow part at once.";
 
 fn rounding(inside: Option<f64>, outside: Option<f64>) -> String {
     let sides = [(inside, "inside"), (outside, "outside")];

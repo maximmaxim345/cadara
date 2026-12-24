@@ -595,7 +595,8 @@ fn a_corner_without_its_radii_says_which_to_make() {
     let error = refused(&sharp);
     assert_eq!(
         error.to_string(),
-        "This edge has no bend. Round it inside by 2 mm and outside by 4 mm with Fillet."
+        "This edge has no bend. Round it inside by 2 mm and outside by 4 mm with Fillet. \
+         Convert to sheet bends the edges of a hollow part at once."
     );
     assert_eq!(error.at.len(), 1);
 
