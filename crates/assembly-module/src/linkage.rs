@@ -101,7 +101,7 @@ impl JointValue {
         }
     }
 
-    const fn number(&mut self, number: Number) -> &mut f64 {
+    pub(crate) const fn number(&mut self, number: Number) -> &mut f64 {
         match number {
             Number::Angle => &mut self.angle_deg,
             Number::Across(i) => &mut self.across[i],
@@ -185,6 +185,67 @@ fn moves(joint: &AppliedJoint) -> Vec<([Isometry3<f64>; 2], Vec<usize>)> {
         ([turned(second), turned(second.inverse())], vec![3]),
         ([turned(axis), after], vec![1]),
     ]
+}
+
+/// How far the first part of `joint` is moved along and about its axis from where it is at 0,
+/// with its parts at `poses`.
+fn motion(joint: &AppliedJoint, [first, second]: [Isometry3<f64>; 2]) -> Isometry3<f64> {
+    let [before, after] = sides(joint);
+    (second * before).inverse() * first * after.inverse()
+}
+
+/// Where the Ball `joint` stands with its parts at `poses`, as stored where only rounding tells
+/// them apart.
+fn turned(joint: &AppliedJoint, poses: [Isometry3<f64>; 2]) -> BallTurn {
+    let stored = joint.ball_turn();
+    let turned = motion(joint, poses).rotation;
+    if off(&turned, &stored.rotation()) <= SETTLED {
+        stored
+    } else {
+        BallTurn::near(&turned, &stored)
+    }
+}
+
+/// Where the numbers of [`Number::JOINT`] stand at `joint` with its parts at `poses`, in
+/// millimeters and radians, whole turns as stored, but for a Ball joint, see [`turned`].
+fn measured(joint: &AppliedJoint, poses: [Isometry3<f64>; 2]) -> [f64; 6] {
+    let motion = motion(joint, poses);
+    let turn = 2.0 * math::atan2(motion.rotation.k, motion.rotation.w);
+    let stored = joint.angle_deg.to_radians();
+    let turns = ((turn - stored) / TAU).round();
+    let shift = joint.constraint.axis * motion.translation.vector;
+    let [first, second] = joint.along.across().map(|axis| shift[axis_index(axis)]);
+    [
+        motion.translation.z,
+        turn - turns * TAU,
+        first,
+        second,
+        0.0,
+        0.0,
+    ]
+}
+
+/// Where the numbers of [`Number::JOINT`] stand at `joint` with its parts at `poses`, in degrees
+/// and millimeters, those it does not leave free as stored.
+fn values(joint: &AppliedJoint, poses: [Isometry3<f64>; 2]) -> [f64; 6] {
+    if joint.kind().swings() {
+        return with_turn(joint.stored(), turned(joint, poses));
+    }
+    let measured = measured(joint, poses);
+    let mut values = joint.stored();
+    for (index, number) in free_numbers(joint) {
+        values[index] = if number == Number::Angle {
+            measured[index].to_degrees()
+        } else {
+            measured[index]
+        };
+    }
+    values
+}
+
+/// Where `joint` stands with its parts at `poses`.
+pub(crate) fn standing(joint: &AppliedJoint, poses: [Isometry3<f64>; 2]) -> JointValue {
+    JointValue::of(joint, values(joint, poses))
 }
 
 impl<'a> Bodies<'a> {
@@ -299,73 +360,27 @@ impl<'a> Bodies<'a> {
         self.poses[&part]
     }
 
-    /// How far the first part of `joint` is moved along and about its axis from where it is at 0.
-    fn motion(&self, joint: &AppliedJoint) -> Isometry3<f64> {
-        let [first, second] = joint.parts().map(|part| self.pose(part));
-        let [before, after] = sides(joint);
-        (second * before).inverse() * first * after.inverse()
-    }
-
-    /// Where the Ball `joint` stands, as stored where only rounding tells them apart.
-    fn turn(&self, joint: &AppliedJoint) -> BallTurn {
-        let stored = joint.ball_turn();
-        let turned = self.motion(joint).rotation;
-        if off(&turned, &stored.rotation()) <= SETTLED {
-            stored
-        } else {
-            BallTurn::near(&turned, &stored)
-        }
-    }
-
-    /// Where the numbers of [`Number::JOINT`] stand at `joint`, in millimeters and radians, whole
-    /// turns as stored, but for a Ball joint, see [`Self::turn`].
-    fn measured(&self, joint: &AppliedJoint) -> [f64; 6] {
-        let motion = self.motion(joint);
-        let turn = 2.0 * math::atan2(motion.rotation.k, motion.rotation.w);
-        let stored = joint.angle_deg.to_radians();
-        let turns = ((turn - stored) / TAU).round();
-        let shift = joint.constraint.axis * motion.translation.vector;
-        let [first, second] = joint.along.across().map(|axis| shift[axis_index(axis)]);
-        [
-            motion.translation.z,
-            turn - turns * TAU,
-            first,
-            second,
-            0.0,
-            0.0,
-        ]
+    fn poses(&self, joint: &AppliedJoint) -> [Isometry3<f64>; 2] {
+        joint.parts().map(|part| self.pose(part))
     }
 
     /// Whether the built parts leave `joint` at its stored angle and offset.
     pub fn stands_as_stored(&self, joint: &AppliedJoint) -> bool {
         if joint.kind().swings() {
-            let turned = self.motion(joint).rotation;
+            let turned = motion(joint, self.poses(joint)).rotation;
             return off(&turned, &joint.ball_turn().rotation()) < STORED.to_radians();
         }
         let mut values = self.values(joint).into_iter().zip(joint.stored());
         values.all(|(at, stored)| (at - stored).abs() < STORED)
     }
 
-    /// Where the numbers of [`Number::JOINT`] stand at `joint`, in degrees and millimeters, those
-    /// it does not leave free as stored.
+    /// See [`values`].
     fn values(&self, joint: &AppliedJoint) -> [f64; 6] {
-        if joint.kind().swings() {
-            return with_turn(joint.stored(), self.turn(joint));
-        }
-        let measured = self.measured(joint);
-        let mut values = joint.stored();
-        for (index, number) in free_numbers(joint) {
-            values[index] = if number == Number::Angle {
-                measured[index].to_degrees()
-            } else {
-                measured[index]
-            };
-        }
-        values
+        values(joint, self.poses(joint))
     }
 
     fn value(&self, joint: &AppliedJoint) -> JointValue {
-        JointValue::of(joint, self.values(joint))
+        standing(joint, self.poses(joint))
     }
 
     /// The joints a drag of the body the applied joint `own` places moves, `None` when that joint
@@ -520,7 +535,7 @@ impl<'a> Bodies<'a> {
     /// The turn the Ball joint `applied` has already, which its unknowns go on from.
     fn stood(&self, applied: &AppliedJoint) -> Isometry3<f64> {
         let turned = if applied.kind().swings() {
-            self.turn(applied).rotation()
+            turned(applied, self.poses(applied)).rotation()
         } else {
             UnitQuaternion::identity()
         };
@@ -535,7 +550,7 @@ impl<'a> Bodies<'a> {
             if !applied.kind().swings() || Number::JOINT[*number] != Number::Angle {
                 continue;
             }
-            let start = self.turn(applied);
+            let start = turned(applied, self.poses(applied));
             let [_, second] = applied.parts();
             let moved = self.built.joint_moves[*joint].1;
             let [_, angle, .., tilt, _] = applied.limits();
@@ -598,7 +613,7 @@ impl<'a> Bodies<'a> {
                 kept: bound && !places,
                 ..Moving::new(joint, applied, number)
             };
-            let at = value.settled(self.measured(applied)[number]);
+            let at = value.settled(measured(applied, self.poses(applied))[number]);
             let [low, high] = value.range();
             // Alone, a Planar joint turns by its handle only.
             let slid = value.turns()

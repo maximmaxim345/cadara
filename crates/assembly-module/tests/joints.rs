@@ -3,6 +3,7 @@ use assembly_module::build::{BuiltAssembly, JointError, SourceError};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::number::Number;
+use assembly_module::swing::Swing;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::occurrence::{placement, Occurrence};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
@@ -1990,6 +1991,17 @@ fn latched_chain(links: &[Link], outside_in: bool) -> Fixture {
                 let offset = [0.0, 0.0, offset * step];
                 edit_joint(f, link(i), JointChange::SetOffset(offset));
             }
+            if l.kind.slides_across() {
+                let offset = [offset * step, offset / step, 0.0];
+                edit_joint(f, link(i), JointChange::SetOffset(offset));
+            }
+            if l.kind.swings() {
+                let swing = Swing {
+                    tilt_deg: angle * step,
+                    direction_deg: 40.0 + angle,
+                };
+                edit_joint(f, link(i), JointChange::SetSwing(swing));
+            }
         }
     };
 
@@ -2057,6 +2069,49 @@ fn deleting_a_joint_of_a_latched_chain_of_hinges_and_slides_keeps_every_part() {
         of(JointKind::Slider, false),
         HINGE,
     ]);
+}
+
+#[test]
+fn deleting_a_joint_of_a_latched_chain_with_planar_and_ball_joints_keeps_every_part() {
+    let of = |kind, reversed| Link { kind, reversed };
+    for reversed in [false, true] {
+        let planar = of(JointKind::Planar, reversed);
+        let ball = of(JointKind::Ball, reversed);
+        assert_chain_kept(&[planar, HINGE]);
+        assert_chain_kept(&[ball, HINGE]);
+        assert_chain_kept(&[HINGE, planar, ball]);
+    }
+}
+
+#[test]
+fn deleting_a_joint_leaves_a_tilt_and_a_shift_across_past_their_limits_at_the_limit() {
+    for kind in [JointKind::Planar, JointKind::Ball] {
+        let link_of = Link {
+            kind,
+            reversed: false,
+        };
+        let mut f = latched_chain(&[link_of], false);
+        let limits = JointLimits {
+            across: [Limits {
+                min: None,
+                max: Some(0.2),
+            }; 2],
+            tilt: Some(15.0),
+            ..JointLimits::default()
+        };
+        let built = f.build();
+        edit_joint(&mut f, link(0), JointChange::SetLimits(limits));
+
+        delete_keeping(&mut f, LATCH, &built);
+
+        let stored = joint(&f, link(0));
+        if kind == JointKind::Ball {
+            assert_eq!(stored.swing.tilt_deg.to_string(), "15");
+            assert!((stored.swing.direction_deg - 65.0).abs() < 1e-6);
+        } else {
+            assert_eq!(stored.across().map(|a| a.to_string()), ["0.2", "0.2"]);
+        }
+    }
 }
 
 /// A four bar linkage on the grounded A, its bars 2 and 3 mm long, one bar held by a latch at
