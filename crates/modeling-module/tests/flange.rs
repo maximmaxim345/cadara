@@ -504,7 +504,7 @@ impl ProjectInputs for Files {
 fn a_flange_bends_up_an_imported_sheet() {
     let bytes = occara::step::write(&Product {
         name: "Sheet".into(),
-        content: Content::Part(plate().build().shape),
+        content: Content::Part(plate().build().shape, None),
     })
     .expect("the plate can be written");
     let reg = project::ModuleRegistry::new();
@@ -550,6 +550,8 @@ fn rounded_plate() -> PersistentData {
     let fillet = Fillet {
         radius: 8.0,
         target: FilletTarget::Edges(vec![corner]),
+        more_sets: Vec::new(),
+        end: None,
     };
     add(&mut pd, 30, ModelingOperation::Fillet(fillet));
     pd
@@ -732,6 +734,8 @@ fn edges_that_are_no_rim_say_what_to_pick() {
     let fillet = Fillet {
         radius: 0.5,
         target: FilletTarget::Edges(vec![edge]),
+        more_sets: Vec::new(),
+        end: None,
     };
     add(&mut softened, 30, ModelingOperation::Fillet(fillet));
     assert_eq!(refused(softened.clone(), TOP[0]), EdgeRefusal::BrokenRim);
@@ -1587,11 +1591,14 @@ fn cut_corner(size: f64, round: bool) -> (PersistentData, [[f64; 3]; 2]) {
         ModelingOperation::Fillet(Fillet {
             radius: size,
             target: FilletTarget::Edges(edges),
+            more_sets: Vec::new(),
+            end: None,
         })
     } else {
         ModelingOperation::Chamfer(Chamfer {
             target: ChamferTarget::Edges(edges),
             distance: size,
+            uneven: None,
         })
     };
     add(&mut pd, 30, operation);

@@ -90,11 +90,12 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - Projects with folders, Part and Assembly documents, autosave and undo and redo of every change
 - [History](docs/specs/history.md): a timeline of a document's changes to open any earlier state read only, measure, section and export it
 - Sketches with lines, rectangles, circles, arcs, slots and polygons, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
-- Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Contour flange (bent sheet), Flange (walls bent up from its edges), Convert to sheet (a hollow body bent and ripped open), Fillet, Chamfer, Hole, Shell, Combine (join, cut, intersect), Pattern (mirror, linear, circular), Move, datum planes and reference images, all editable afterwards, with stable references to the faces and edges they use
+- Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Rib, Contour flange (bent sheet), Flange (walls bent up from its edges), Convert to sheet (a hollow body bent and ripped open), Fillet, Chamfer, Hole (with ISO metric screw sizes and threads), Shell, Draft (faces tilted for a mold), Combine (join, cut, intersect), Delete face, Offset face and Thicken (also on imported bodies), Pattern (mirror, linear, circular), Move, datum planes, axes and points and reference images, all editable afterwards, with stable references to the faces and edges they use
 - Parameters and expressions in step values and sketch dimensions
-- Assemblies that place parts and other assemblies, join them with rigid, revolute, slider and cylindrical joints, ground them and model parts inline
+- Assemblies that place parts and other assemblies, join them with rigid, revolute, slider, cylindrical, planar and ball joints, ground them and model parts inline
 - [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
 - Section views and Measure
+- A material for each body, built in or your own, which colors it in the view and in STEP and 3MF files and gives its mass in Measure
 - A [ray traced view](docs/specs/ray-traced-view.md) in Parts and Assemblies, with studio lighting, shadows and preview finishes on desktop and WebGPU
 - [Flat patterns](docs/specs/flat-pattern.md) of parts bent from sheet, with their size and bend lines, as DXF for a laser cutter
 - STEP import, export as STEP, STL, 3MF and OBJ, flat faces and sketches as DXF, and project export and import as `.cadara` files
@@ -104,7 +105,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 
 - Collaboration: the project log is built for it, but projects are single user and nothing syncs between devices
 - Branching and merging in the app
-- Assembly features beyond joints, such as planar and ball joints or flexible sub-assemblies
+- Assembly features beyond joints, such as flexible sub-assemblies
 - Drawings, bills of materials and scripting
 
 ## 🔨 Building and Running

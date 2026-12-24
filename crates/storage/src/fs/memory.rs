@@ -240,6 +240,28 @@ impl super::Store for MemoryStore {
         self.state().fs.write(path, bytes, now).map(drop)
     }
 
+    fn create_file(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        unusable: Option<(&[u8], &Path)>,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let now = crate::layout::now_secs();
+        let mut state = self.state();
+        if let Ok(stored) = state.fs.read(path) {
+            match unusable {
+                Some((bad, kept)) if stored == bad => drop(state.fs.write(kept, &stored, now)?),
+                _ => return Ok(Some(stored)),
+            }
+        }
+        if let Some(dir) = path.parent() {
+            state.fs.create_dir_all(dir)?;
+        }
+        state.fs.write(path, bytes, now)?;
+        drop(state);
+        Ok(Some(bytes.to_vec()))
+    }
+
     fn write_guarded(
         &self,
         path: &Path,
