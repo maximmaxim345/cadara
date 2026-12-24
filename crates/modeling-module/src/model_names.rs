@@ -62,6 +62,25 @@ impl ModelNames {
         }
     }
 
+    /// How many names it holds at most, counted without making those of placed instances.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        let placed = || {
+            self.placed
+                .iter()
+                .map(|p| p.occurrence.source.names.count())
+        };
+        self.all
+            .get()
+            .map_or_else(|| placed().sum(), NameRegistry::count)
+    }
+
+    /// Whether something read the names of the whole model, which makes them.
+    #[must_use]
+    pub fn are_made(&self) -> bool {
+        self.all.get().is_some()
+    }
+
     /// Names holding all those of the instance `name` lies on, made without the names of the others.
     #[must_use]
     pub fn beside(&self, name: &TopoName) -> &NameRegistry {

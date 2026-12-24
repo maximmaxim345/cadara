@@ -39,6 +39,7 @@ model-io.workspace = true
 model-mesh.workspace = true
 scene.workspace = true
 modules.workspace = true
+render-setup.workspace = true
 assembly-module.workspace = true
 materials.workspace = true
 occara.workspace = true
@@ -47,6 +48,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 log.workspace = true
 project.workspace = true
+project-info.workspace = true
 uuid.workspace = true
 image.workspace = true
 glam.workspace = true
@@ -56,6 +58,10 @@ storage.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+accesskit.workspace = true
+accesskit_unix.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tracing-subscriber.workspace = true

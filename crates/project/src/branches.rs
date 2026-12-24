@@ -123,6 +123,34 @@ impl DataSection for OpenBranch {
     }
 }
 
+/// A branch as [`crate::Project::branches`] lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Branch {
+    pub id: BranchId,
+    pub name: String,
+    /// The branch it started from, `None` for Main.
+    pub parent: Option<BranchId>,
+    /// The user who made it, `None` for Main and for a line without its fork.
+    pub author: Option<crate::UserId>,
+    /// The display name that user's session recorded.
+    pub author_name: Option<String>,
+}
+
+/// Error of [`crate::Project::create_branch_at`].
+#[derive(Debug, thiserror::Error)]
+pub enum CreateBranchError {
+    #[error("Enter a name no other branch of this project has.")]
+    Name,
+    #[error("A branch with this id exists already.")]
+    Exists,
+    #[error(transparent)]
+    Taken(#[from] crate::TakenError),
+    #[error(transparent)]
+    Refused(#[from] crate::WriteRefusal),
+    #[error(transparent)]
+    View(#[from] crate::ProjectViewError),
+}
+
 /// The session and shared data of the branch list, which hold nothing.
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoBranchState;
@@ -135,16 +163,6 @@ impl DataSection for NoBranchState {
     fn undo_history_name((): &Self::Args) -> String {
         String::new()
     }
-}
-
-/// Error of [`Project::create_branch`](crate::Project::create_branch).
-#[derive(thiserror::Error, Debug)]
-pub enum CreateBranchError {
-    /// A module the log uses is not registered.
-    #[error(transparent)]
-    View(#[from] crate::ProjectViewError),
-    #[error(transparent)]
-    Refused(#[from] crate::WriteRefusal),
 }
 
 impl crate::Project {
@@ -163,30 +181,60 @@ impl crate::Project {
             .map(|list| list.persistent.clone()))
     }
 
-    /// Creates `branch` named `name` from the open branch and opens it
-    /// (`docs/specs/branches.md` section 4): the first entry of the branch's session after its
-    /// start is the fork, an import of the open branch at this project's history, in the forks
-    /// scope no tab undoes. Then the branch's line in the branch list, in the list's scope, and
-    /// the open branch in user state.
+    /// Creates `branch` named `name` from the open branch at its newest point and opens it
+    /// (`docs/specs/branches.md` section 4), as [`crate::Project::create_branch_at`] does.
     ///
     /// # Errors
-    /// Returns an error if a module the log uses is not registered or the project takes no change
-    /// now.
+    /// Returns [`CreateBranchError`] as [`crate::Project::create_branch_at`] does.
     pub fn create_branch(
         &mut self,
         branch: BranchId,
         name: &str,
         reg: &crate::ModuleRegistry,
     ) -> Result<(), CreateBranchError> {
+        let taken = self.heads();
+        self.create_branch_at(branch, name, self.current_branch(), taken, reg)
+    }
+
+    /// Creates `branch` named `name` from `from` at the history `taken` and opens it
+    /// (`docs/specs/branches.md` section 4): the first entry of the branch's session after its
+    /// start is the fork, an import of `from` at `taken`, in the forks scope no tab undoes.
+    /// Then the branch's line in the branch list, in the list's scope, and the open branch in
+    /// user state. The open drafts stay on the branch they were made on.
+    ///
+    /// # Errors
+    /// Returns [`CreateBranchError`] when the name is empty or another branch has it ignoring
+    /// case, the branch exists, `taken` names an entry this project does not hold or `from`
+    /// does not exist at `taken`, the project takes no change now, or a module the log uses is
+    /// not registered.
+    pub fn create_branch_at(
+        &mut self,
+        branch: BranchId,
+        name: &str,
+        from: BranchId,
+        taken: Vec<crate::LogKey>,
+        reg: &crate::ModuleRegistry,
+    ) -> Result<(), CreateBranchError> {
         if let Some(refusal) = self.write_refusal() {
             return Err(refusal.into());
         }
-        let parent = self.current_branch();
+        let name = name.trim();
+        let branches = self.branches(reg)?;
+        if branches.iter().any(|b| b.id == branch) {
+            return Err(CreateBranchError::Exists);
+        }
+        if name.is_empty()
+            || branches
+                .iter()
+                .any(|b| b.name.to_lowercase() == name.to_lowercase())
+        {
+            return Err(CreateBranchError::Name);
+        }
+        let taken = self.check_taken(from, taken)?;
         let list = self.fixed_id(None, crate::fixed::BRANCH_LIST);
         let exists = self.create_view(reg)?.module_of(list).is_some();
-        let taken = self.heads();
-        self.resume_branch(branch);
-        self.merge_branch_in(parent, branch, taken, Some(crate::FORKS_SCOPE));
+        self.switch_branch(branch);
+        self.merge_branch_in(from, branch, taken, Some(crate::FORKS_SCOPE));
         let mut changes = Vec::new();
         if !exists {
             changes.push(crate::Change::EnsureData {
@@ -201,7 +249,7 @@ impl crate::Project {
             BranchListArgs::AddBranch {
                 id: branch,
                 name: name.to_string(),
-                parent,
+                parent: from,
             },
         ));
         self.write_entry(Some(list), crate::LogPayload::Changes(changes));
@@ -209,11 +257,92 @@ impl crate::Project {
         Ok(())
     }
 
-    /// Opens `branch`, resuming the session this project wrote on it since it opened, and
-    /// records it as the branch this user has open, beside the log while the project takes no
-    /// change or user state is held.
+    /// Every branch of the project, Main first, then a line without a fork, then in the order
+    /// their forks were written (clock, then session), each with the user who made it: the
+    /// writer of its fork.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub fn branches(
+        &self,
+        reg: &crate::ModuleRegistry,
+    ) -> Result<Vec<Branch>, crate::ProjectViewError> {
+        let list = self.branch_list(reg)?.unwrap_or_default();
+        let mut starts = std::collections::HashMap::new();
+        let mut forks = std::collections::HashMap::new();
+        for entry in &self.log {
+            match entry.payload() {
+                crate::LogPayload::NewSession { user, name, .. } => {
+                    starts
+                        .entry(entry.key().session)
+                        .or_insert_with(|| (*user, name.clone()));
+                }
+                crate::LogPayload::MergeBranch {
+                    into,
+                    taken: Some(_),
+                    ..
+                } if entry.scope() == Some(crate::FORKS_SCOPE) => {
+                    forks.entry(*into).or_insert_with(|| entry.key());
+                }
+                _ => {}
+            }
+        }
+        let main = Branch {
+            id: BranchId::main(),
+            name: list.name(BranchId::main()).unwrap_or("Main").to_string(),
+            parent: None,
+            author: None,
+            author_name: None,
+        };
+        let mut others: Vec<(Option<crate::LogKey>, Branch)> = list
+            .lines
+            .iter()
+            .filter(|(id, _)| **id != BranchId::main())
+            .map(|(id, line)| {
+                let fork = forks.get(id).copied();
+                let (author, author_name) = fork
+                    .and_then(|key| starts.get(&key.session).cloned())
+                    .map_or((None, None), |(user, name)| (Some(user), name));
+                let branch = Branch {
+                    id: *id,
+                    name: line.name.clone(),
+                    parent: line.parent,
+                    author,
+                    author_name,
+                };
+                (fork, branch)
+            })
+            .collect();
+        others.sort_by_key(|(fork, branch)| (*fork, branch.id));
+        Ok(std::iter::once(main)
+            .chain(others.into_iter().map(|(_, b)| b))
+            .collect())
+    }
+
+    /// The branch the user of this project last opened, Main when none or when the list holds
+    /// no such branch.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub fn open_branch_of_user(
+        &self,
+        reg: &crate::ModuleRegistry,
+    ) -> Result<BranchId, crate::ProjectViewError> {
+        let id = self.fixed_id(None, crate::fixed::BRANCH_LIST);
+        let view = self.create_view(reg)?;
+        Ok(view
+            .open_data_by_id::<BranchesModule>(id)
+            .and_then(|list| {
+                let open = list.persistent_user.branch?;
+                list.persistent.lines.contains_key(&open).then_some(open)
+            })
+            .unwrap_or(BranchId::main()))
+    }
+
+    /// Opens `branch` as [`crate::Project::switch_branch`] does and records it as the branch this
+    /// user has open, beside the log while the project takes no change or user state is held.
     pub fn open_branch(&mut self, branch: BranchId) {
-        self.resume_branch(branch);
+        self.switch_branch(branch);
         let list = self.fixed_id(None, crate::fixed::BRANCH_LIST);
         let open = crate::Change::new_user_transaction::<BranchesModule>(
             list,

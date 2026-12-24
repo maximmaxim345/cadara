@@ -222,10 +222,7 @@ fn a_build_before_the_assignment_refuses_a_project_holding_one() {
     older.register::<Before<ModelingModule>>();
     older.register_references::<assembly_module::AssemblyModule>();
     let error = Project::from_bytes(&bytes, &older).expect_err("an older build refuses it");
-    assert_eq!(
-        error.to_string(),
-        "This project was saved by a newer CADara. Update CADara to open it."
-    );
+    assert_eq!(error.to_string(), project::format::NEWER_CADARA);
     materials::register(&mut older);
     assert!(Project::from_bytes(&bytes, &older).is_err());
     assert!(Project::from_bytes(&bytes, &reg).is_ok());

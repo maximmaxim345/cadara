@@ -59,6 +59,7 @@ fn plate() -> BuiltModel {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     for (id, operation) in [
@@ -69,10 +70,12 @@ fn plate() -> BuiltModel {
                 sketch_id: Uuid::from_u128(100),
                 extent: ExtrudeExtent::Blind { depth: DEPTH },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -82,6 +85,7 @@ fn plate() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -205,7 +209,7 @@ fn the_highlighted_step_tints_the_faces_it_made_except_selected_ones() {
     let mesh = common::drawn(plate());
     let face = top_face(&mesh);
     let mut state = ModelingViewportState::default();
-    state.inbox.step_highlight = Some(Uuid::from_u128(200));
+    state.inbox.step_highlight = [Uuid::from_u128(200)].into();
     state.view.selected = std::iter::once(selected(face)).collect();
     let highlights = crate::highlights(&content(&mesh, state.clone()), &[]);
     let others: Vec<_> = (mesh.faces.iter())
@@ -217,7 +221,7 @@ fn the_highlighted_step_tints_the_faces_it_made_except_selected_ones() {
     assert_eq!(highlights.selected_faces, vec![span(face)]);
     assert!(highlights.edges.is_empty(), "edges draw as usual");
 
-    state.inbox.step_highlight = Some(Uuid::from_u128(100));
+    state.inbox.step_highlight = [Uuid::from_u128(100)].into();
     let highlights = crate::highlights(&content(&mesh, state), &[]);
     assert!(
         highlights.hovered_faces.is_empty(),
@@ -264,10 +268,12 @@ fn halved_plate() -> BuiltModel {
             sketch_id: Uuid::from_u128(sketch),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         })
     };
     let mut pd = PersistentData::default();
@@ -289,6 +295,7 @@ fn halved_plate() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -353,6 +360,16 @@ fn of_two_bodies_sharing_face_names_a_part_tints_its_own_faces_only() {
         let highlights = crate::highlights(&content(&mesh, state), &[]);
         assert_eq!(highlights.hovered_faces, own);
     }
+}
+
+#[test]
+fn a_body_a_combine_field_holds_tints_whole_and_leaves_the_other_body() {
+    let mesh = common::drawn(halved_plate());
+    let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
+    let mut state = ModelingViewportState::default();
+    state.inbox.held_bodies = vec![model.shape_bodies()[1].id.clone()];
+    let highlights = highlights(&content(&mesh, state), &[]);
+    assert_eq!(highlights.selected_faces, body_spans(&mesh, 1));
 }
 
 /// A selected and a hovered face of a body nearly that color take a paler tint, on any other body

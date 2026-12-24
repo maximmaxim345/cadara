@@ -22,6 +22,24 @@ pub(in crate::viewport) const NO_SECTION: SectionUniform = {
     uniform
 };
 
+/// [`NO_SECTION`] for a view covering `viewport`, in physical pixels of the target.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "viewports are far below 2^24 pixels"
+)]
+pub(in crate::viewport) const fn no_section_uniform(
+    viewport: iced::Rectangle<u32>,
+) -> SectionUniform {
+    let mut uniform = NO_SECTION;
+    uniform[2 * MAX_CLIP_PLANES + 2] = [
+        viewport.x as f32,
+        viewport.y as f32,
+        viewport.width as f32,
+        viewport.height as f32,
+    ];
+    uniform
+}
+
 /// `direction` of the light's frame in the coordinates of a scene whose light frame `light` turns into.
 fn in_scene(light: glam::DQuat, direction: glam::Vec3) -> [f32; 4] {
     (light.inverse() * direction.as_dvec3())
@@ -30,10 +48,6 @@ fn in_scene(light: glam::DQuat, direction: glam::Vec3) -> [f32; 4] {
         .to_array()
 }
 
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "viewports are far below 2^24 pixels"
-)]
 pub(in crate::viewport) fn section_uniform(
     clip: &Clip,
     view: &View,
@@ -41,7 +55,7 @@ pub(in crate::viewport) fn section_uniform(
     aspect: f32,
     viewport: iced::Rectangle<u32>,
 ) -> SectionUniform {
-    let mut uniform = NO_SECTION;
+    let mut uniform = no_section_uniform(viewport);
     for (slot, plane) in uniform.iter_mut().zip(clip.planes()) {
         *slot = [
             plane.normal.x,
@@ -68,12 +82,6 @@ pub(in crate::viewport) fn section_uniform(
         let world = plane.normal.extend(-plane.distance).as_dvec4();
         *slot = (to_clip * world).as_vec4().to_array();
     }
-    uniform[2 * MAX_CLIP_PLANES + 2] = [
-        viewport.x as f32,
-        viewport.y as f32,
-        viewport.width as f32,
-        viewport.height as f32,
-    ];
     uniform[2 * MAX_CLIP_PLANES + 3] = in_scene(light, LIGHT);
     uniform[2 * MAX_CLIP_PLANES + 4] = in_scene(light, glam::Vec3::Z);
     uniform
@@ -95,7 +103,7 @@ pub(in crate::viewport) fn create_camera_layout(device: &wgpu::Device) -> wgpu::
         label: Some("camera_bind_group_layout"),
         entries: &[
             entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            entry(1, wgpu::ShaderStages::FRAGMENT),
+            entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
         ],
     })
 }

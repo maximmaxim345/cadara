@@ -20,6 +20,12 @@ pub enum Number {
     Offset,
     /// Turn about the joint axis, or the whole sweep of a circular pattern.
     Angle,
+    /// Shift of a Planar joint along one of the two axes across the joint axis, see [`JointAxis::across`].
+    Across(usize),
+    /// How far a Ball joint tilts its part off the joint axis.
+    Tilt,
+    /// Which way about the joint axis a Ball joint tilts its part.
+    Direction,
     /// Places of a pattern, with the one its parts lie at.
     Count,
     /// Distance from one place of a linear pattern to the next.
@@ -36,10 +42,18 @@ impl Number {
         Self::Rotation(2),
     ];
 
-    pub const JOINT: [Self; 2] = [Self::Offset, Self::Angle];
+    pub const JOINT: [Self; 6] = [
+        Self::Offset,
+        Self::Angle,
+        Self::Across(0),
+        Self::Across(1),
+        Self::Tilt,
+        Self::Direction,
+    ];
 
+    /// What the number is called on a joint about `axis`, which names the shifts across it.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, axis: JointAxis) -> &'static str {
         match self {
             Self::Position(0) => "X",
             Self::Position(1) => "Y",
@@ -49,6 +63,13 @@ impl Number {
             Self::Rotation(_) => "Rotate Z",
             Self::Offset => "Offset",
             Self::Angle => "Angle",
+            Self::Tilt => "Tilt",
+            Self::Direction => "Direction",
+            Self::Across(i) => match axis.across()[if i == 0 { 0 } else { 1 }] {
+                JointAxis::X => "X offset",
+                JointAxis::Y => "Y offset",
+                JointAxis::Z => "Z offset",
+            },
             Self::Count => "Count",
             Self::Spacing => "Spacing",
         }
@@ -57,8 +78,8 @@ impl Number {
     #[must_use]
     pub const fn unit(self) -> Unit {
         match self {
-            Self::Position(_) | Self::Offset | Self::Spacing => Unit::Millimeter,
-            Self::Rotation(_) | Self::Angle => Unit::Degree,
+            Self::Position(_) | Self::Offset | Self::Across(_) | Self::Spacing => Unit::Millimeter,
+            Self::Rotation(_) | Self::Angle | Self::Tilt | Self::Direction => Unit::Degree,
             Self::Count => Unit::Count,
         }
     }
@@ -119,6 +140,11 @@ pub trait Numbered: Clone {
 
     fn set_value(&mut self, number: Number, value: f64);
 
+    /// What `number` is called in the item's dialog.
+    fn label(&self, number: Number) -> &'static str {
+        number.label(JointAxis::Z)
+    }
+
     fn expressions(&self) -> &Expressions;
 
     fn expressions_mut(&mut self) -> &mut Expressions;
@@ -130,12 +156,12 @@ pub trait Numbered: Clone {
     }
 
     /// Types `number` as `expression`, storing the value of a plain one, `None` keeping the value.
-    /// Does nothing for a number the item has not.
+    /// A number the item has not takes none, but loses the one it had, as after a change of the kind.
     fn set_expression(&mut self, number: Number, expression: Option<Expression>) {
+        self.expressions_mut().remove(number);
         if self.value(number).is_none() {
             return;
         }
-        self.expressions_mut().remove(number);
         let Some(expression) = expression else {
             return;
         };
@@ -176,7 +202,7 @@ pub trait Numbered: Clone {
         let mut resolved = self.clone();
         let mut error = None;
         for (number, expression) in &self.expressions().0 {
-            let label = number.label();
+            let label = self.label(*number);
             let refused = match expression.evaluate(number.unit(), parameters) {
                 Ok(value) => {
                     let Some(hint) = self.refusal(*number, value) else {
@@ -198,7 +224,7 @@ impl Numbered for Instance {
         match number {
             Number::Position(i) => Some(self.placement.translation[i]),
             Number::Rotation(i) => Some(self.placement.rotation_deg[i]),
-            Number::Offset | Number::Angle | Number::Count | Number::Spacing => None,
+            _ => None,
         }
     }
 
@@ -206,7 +232,7 @@ impl Numbered for Instance {
         match number {
             Number::Position(i) => self.placement.translation[i] = value,
             Number::Rotation(i) => self.placement.rotation_deg[i] = value,
-            Number::Offset | Number::Angle | Number::Count | Number::Spacing => {}
+            _ => {}
         }
     }
 
@@ -224,6 +250,13 @@ impl Numbered for Joint {
         match number {
             Number::Offset => Some(self.offset[axis_index(self.axis)]),
             Number::Angle => Some(self.angle_deg),
+            Number::Across(i) => self
+                .across()
+                .get(i)
+                .copied()
+                .filter(|_| self.kind.slides_across()),
+            Number::Tilt => self.kind.swings().then_some(self.swing.tilt_deg),
+            Number::Direction => self.kind.swings().then_some(self.swing.direction_deg),
             Number::Position(_) | Number::Rotation(_) | Number::Count | Number::Spacing => None,
         }
     }
@@ -232,9 +265,20 @@ impl Numbered for Joint {
         match number {
             Number::Offset => self.offset[axis_index(self.axis)] = value,
             Number::Angle => self.angle_deg = value,
-            Number::Position(_) | Number::Rotation(_) | Number::Count | Number::Spacing => {}
+            Number::Across(i) if self.kind.slides_across() => {
+                if let Some(axis) = self.axis.across().get(i) {
+                    self.offset[axis_index(*axis)] = value;
+                }
+            }
+            Number::Tilt if self.kind.swings() => self.swing.tilt_deg = value,
+            Number::Direction if self.kind.swings() => self.swing.direction_deg = value,
+            _ => {}
         }
         self.hold_limits();
+    }
+
+    fn label(&self, number: Number) -> &'static str {
+        number.label(self.axis)
     }
 
     fn expressions(&self) -> &Expressions {
@@ -298,7 +342,12 @@ impl Number {
             Self::Count => modeling_module::number::Number::Count,
             Self::Spacing => modeling_module::number::Number::Spacing,
             Self::Angle => modeling_module::number::Number::Angle,
-            Self::Position(_) | Self::Rotation(_) | Self::Offset => return None,
+            Self::Position(_)
+            | Self::Rotation(_)
+            | Self::Offset
+            | Self::Across(_)
+            | Self::Tilt
+            | Self::Direction => return None,
         };
         (!as_in_a_part.accepts(value)).then(|| as_in_a_part.hint())
     }
