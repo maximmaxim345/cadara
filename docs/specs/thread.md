@@ -91,7 +91,7 @@ The errors:
 | Under 2 turns, or both ends run into each other | The thread is too short for its pitch. Make it longer or enter a smaller pitch. |
 | Over 100 turns | The thread has more than 100 turns. Make it shorter or enter a larger pitch. |
 | A rib, a key or another solid part stands on the wall where the thread runs | Something stands on the face where the thread runs, like a rib or a key. Set a Distance that ends before it, or put this step before the one that adds it. |
-| The groove opens into a bore, a socket or a side of the part behind the wall | The groove cuts through the material behind the face. Pick a smaller size, or leave more material there. |
+| The groove opens into a bore, a socket or a side of the part behind the wall | The groove cuts through the material behind the face. Pick a smaller size, leave more material there, or chamfer the end after the thread. |
 | The kernel's result fails a check | The thread could not be built. Try another length or play. |
 
 ## What stays
@@ -181,9 +181,10 @@ A change of size, play or length keeps every name of the turns that stay. A
 wall that had several names, like a rod two steps made, hands all of them on.
 
 An axis or a joint on the wall runs through all of its strips and sits in the
-middle between the outer two. The lead in makes the wall shorter there, so on
-a screw with a head a joint moves by half of the lead in, like it does for a
-chamfer.
+middle between the outer two. A lead in makes the wall shorter there, so with
+one at a single end a joint moves by half of it, like it does for a chamfer,
+and Flip moves it to the other side. Where a later step cut the wall apart, a
+thread on one piece leaves what sits on the other alone.
 
 ## Tests
 
