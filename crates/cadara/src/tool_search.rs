@@ -4,7 +4,7 @@
 use crate::goals::{self, Goal, GoalMessage};
 use crate::layout::Page;
 use crate::{home, App, Message};
-use iced::advanced::widget::operation::{Focusable, Operation, Outcome};
+use icara::focus::Direction;
 use iced::keyboard::{key::Named, Key, Modifiers};
 use std::path::PathBuf;
 use workspace_kit::view_frame::FLOAT_MARGIN;
@@ -61,28 +61,6 @@ impl Found {
     }
 }
 
-/// Finds whether any text field has the focus.
-struct AnyFocused(bool);
-
-impl Operation<bool> for AnyFocused {
-    fn focusable(
-        &mut self,
-        _id: Option<&iced::widget::Id>,
-        _bounds: iced::Rectangle,
-        state: &mut dyn Focusable,
-    ) {
-        self.0 |= state.is_focused();
-    }
-
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<bool>)) {
-        operate(self);
-    }
-
-    fn finish(&self) -> Outcome<bool> {
-        Outcome::Some(self.0)
-    }
-}
-
 impl App {
     /// The rows the search lists for its text, the tools before the goals.
     pub(crate) fn found(&self, text: &str) -> Vec<Found> {
@@ -98,10 +76,12 @@ impl App {
     pub(crate) fn update_tool_search(&mut self, message: ToolSearchMessage) -> iced::Task<Message> {
         match message {
             ToolSearchMessage::Open => {
-                let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
+                let busy = self
+                    .tab()
+                    .is_some_and(|tab| tab.doc_rename.is_some() || tab.workspace.asks());
                 let Some(on) = self
                     .searched_tab()
-                    .filter(|_| !renaming && !self.history_only())
+                    .filter(|_| !busy && !self.history_only())
                 else {
                     return iced::Task::none();
                 };
@@ -123,7 +103,7 @@ impl App {
                     in_gallery: false,
                 });
                 // The number a digit typed just before starts editing takes the focus only now.
-                return iced::advanced::widget::operate(AnyFocused(false)).then(|typing| {
+                return icara::focus::drop_ring().then(|typing| {
                     if typing {
                         iced::Task::done(Message::ToolSearch(ToolSearchMessage::Close))
                     } else {
@@ -214,7 +194,23 @@ impl App {
         modifiers: Modifiers,
     ) -> iced::Task<Message> {
         let primary = workspace_kit::modifiers::primary_held(modifiers);
+        // An empty field in the gallery leaves Down and Tab to the tiles under it.
+        let tiles = self
+            .tool_search
+            .as_ref()
+            .is_some_and(|search| search.in_gallery && search.text.trim().is_empty());
         let typed = match key.as_ref() {
+            Key::Named(Named::ArrowDown) if tiles => {
+                let from = Some(FIELD_ID.into());
+                return icara::focus::step(Direction::Forward, from, false).discard();
+            }
+            Key::Named(Named::Tab) if tiles => {
+                let from = Some(FIELD_ID.into());
+                return workspace_kit::modifiers::tab_direction(modifiers)
+                    .map_or_else(iced::Task::none, |direction| {
+                        icara::focus::step(direction, from, false).discard()
+                    });
+            }
             Key::Named(Named::ArrowUp) => {
                 return self.update_tool_search(ToolSearchMessage::Move(-1))
             }
@@ -265,7 +261,13 @@ impl App {
             } else {
                 String::new()
             };
-            log::error!("debug dump tool search row: {mark} {}{greyed}", tool.label);
+            let key = tool
+                .key
+                .map_or_else(String::new, |key| format!(" key: {key}"));
+            log::error!(
+                "debug dump tool search row: {mark} {}{greyed}{key}",
+                tool.label
+            );
         }
     }
 
@@ -302,6 +304,7 @@ impl App {
                     name: tool.label,
                     kept: false,
                     location: tool.reason.unwrap_or(tool.group),
+                    key: tool.key,
                     highlighted,
                     on_press: tool.on_press.map(|_| run),
                 }),
@@ -310,6 +313,7 @@ impl App {
                     name: goal.title.clone(),
                     kept: false,
                     location: goal.tools(),
+                    key: None,
                     highlighted,
                     on_press: Some(run),
                 }),

@@ -124,7 +124,7 @@ impl App {
             .on_show(measured)
             .on_resize(measured);
         let card: Element<'_, Message> = if phone && !folded {
-            icara::press_outside(card, unfold(false))
+            icara::press_outside(card, move |_| unfold(false))
         } else {
             card.into()
         };

@@ -446,7 +446,7 @@ impl App {
                 }
             }
             GoalMessage::Pressed => self.goals.end_ring(),
-            GoalMessage::Missing => return self.reveal(),
+            GoalMessage::Missing => return self.reveal_control(),
             GoalMessage::Unfold(unfolded) => self.goals.unfolded = unfolded,
             GoalMessage::Measured(size) => self.goals.measured = size.or(self.goals.measured),
         }
@@ -455,7 +455,7 @@ impl App {
 
     /// Opens what the control of the ring lies in, a tool gallery or the side panels, else says
     /// that it isn't there now.
-    fn reveal(&mut self) -> iced::Task<Message> {
+    fn reveal_control(&mut self) -> iced::Task<Message> {
         let Some(name) = self.goals.ring else {
             return iced::Task::none();
         };

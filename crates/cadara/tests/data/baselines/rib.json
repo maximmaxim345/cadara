@@ -1,0 +1,250 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "9f76c0da-feb7-4173-8792-74fb969f9efa",
+      "name": "Bracket 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -20.0,
+            0.0,
+            80.0,
+            20.0,
+            60.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 42240.000000000015,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -20.0,
+            0.0,
+            80.0,
+            20.0,
+            60.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 42240.000000000015,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -20.0,
+            0.0,
+            80.0,
+            20.0,
+            60.0
+          ],
+          "edges": 27,
+          "error": null,
+          "faces": 11,
+          "name": "Rib 1",
+          "solids": 1,
+          "vertices": 18,
+          "volume": 48332.45244565219,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -20.0,
+            0.0,
+            80.0,
+            20.0,
+            60.0
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 12,
+          "name": "Fillet 1",
+          "solids": 1,
+          "vertices": 20,
+          "volume": 48317.08186079105,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "a6b2cdbf-6819-4289-9a14-6d956692737b",
+      "name": "Housing 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -50.0,
+            -35.0,
+            0.0,
+            50.0,
+            35.0,
+            30.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 210000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -50.0,
+            -35.0,
+            0.0,
+            50.0,
+            35.0,
+            30.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 11,
+          "name": "Shell 1",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 61695.999999999956,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -50.0,
+            -35.0,
+            0.0,
+            50.0,
+            35.0,
+            30.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 11,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 61695.999999999956,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -50.0,
+            -35.0,
+            0.0,
+            50.0,
+            35.0,
+            30.0
+          ],
+          "edges": 27,
+          "error": null,
+          "faces": 13,
+          "name": "Extrude 2",
+          "solids": 1,
+          "vertices": 18,
+          "volume": 65918.30052642465,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -50.0,
+            -35.0,
+            0.0,
+            50.0,
+            35.0,
+            30.0
+          ],
+          "edges": 27,
+          "error": null,
+          "faces": 13,
+          "name": "Sketch 3",
+          "solids": 1,
+          "vertices": 18,
+          "volume": 65918.30052642465,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -50.0,
+            -35.0,
+            0.0,
+            50.0,
+            35.0,
+            30.0
+          ],
+          "edges": 42,
+          "error": null,
+          "faces": 17,
+          "name": "Rib 1",
+          "solids": 1,
+          "vertices": 28,
+          "volume": 67014.17456345468,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -50.0,
+            -35.0,
+            0.0,
+            50.0,
+            35.0,
+            30.0
+          ],
+          "edges": 54,
+          "error": null,
+          "faces": 21,
+          "name": "Rib 2",
+          "solids": 1,
+          "vertices": 36,
+          "volume": 69073.58462309412,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}
