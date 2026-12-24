@@ -463,6 +463,11 @@ fn door_held_by_two_hinges_builds_as_recorded() {
 }
 
 #[test]
+fn arms_on_ball_joints_lean_as_recorded() {
+    check("ball-arms");
+}
+
+#[test]
 fn joint_a_shorter_shelf_breaks_fails_as_recorded() {
     check("joint-conflict");
 }

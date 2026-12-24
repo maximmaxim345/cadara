@@ -156,6 +156,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
     body_materials: "body-materials",
     coil: "coil",
     draft: "draft",

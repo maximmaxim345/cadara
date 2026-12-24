@@ -41,8 +41,8 @@ Minimal professional set:
 | Revolute | rotate about the snap's Z axis | 1 |
 | Slider | translate along the snap's Z axis | 1 |
 | Cylindrical | rotate and translate along Z | 2 |
-| Planar | translate in XY, rotate about Z | 2 |
-| Ball | rotate about the snap point | 2 |
+| Planar | translate across the joint axis, rotate about it | 2 |
+| Ball | rotate every way about the snap point | 2 |
 
 Grounding is a part state, not a joint. The prototype's `Fixed` becomes
 Ground, `Fastened` becomes Rigid, and `Distance on an axis` becomes a Slider
@@ -137,7 +137,7 @@ Handles on a selected part:
 - A selected part shows its handles without a dialog, while no dialog, field, menu, Measure or Section is open.
 - A free part shows the manipulator of the Move draft, at the same place, the middle of the part's box. Its rings and typed Rotate values turn the part about that point, also in the Move and Insert drafts. The first travel of a handle opens the Move draft with the drag's value as its opening state, and the dialog stays open after the release.
 - Manipulator drags snap their travel (1 mm, 15 degrees), so a drag released back at the stored placement drops the draft and keeps the selection, like the Part's selection handles. Esc during the drag closes the draft it opened and selects the part again, else puts the part back where the drag found it.
-- A part placed by a joint, or fixed by Rigid joints to such a part, shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
+- A part placed by a joint, or fixed by Rigid joints to such a part, shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute and a Planar, the same about the part's own axis for a Ball, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
 - `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet), which M on such a part shows as a notice.
@@ -171,8 +171,11 @@ Flow (tool first):
    the assembly shows another part. The first
    part animates (250 ms) so both snaps coincide with Z axes opposed. This is
    the live preview (draft).
-5. Pick the motion type (segmented `Rigid | Revolute | Slider`). Adjust
+5. Pick the motion type (`Rigid | Revolute | Slider` and, below it,
+   `Cylindrical | Planar | Ball`). Adjust
    `Offset` (mm, along Z), `Angle` (°, about Z), `Flip` (reverses Z).
+   Planar adds an offset along each of the two other axes, Ball `Tilt` and
+   `Direction`.
 6. The preview wiggles once on motion type change to show the freedom (Fusion
    plays the motion). Accept: one undo entry, a joint row in the timeline.
 
@@ -208,8 +211,8 @@ Rules:
   filled, rolled back to that row.
 - A joint between parts other joints already hold closes a loop: the motion
   it leaves free follows those joints, so `Angle` of a turning joint and
-  `Offset` of a sliding one are greyed, their tooltip saying the other joints
-  set them (`AssemblyWorkspace::idle_reason`), and typing and Tab skip them.
+  `Offset` of a sliding one, or the two offsets across the axis of a Planar
+  one, or the `Tilt` and `Direction` of a Ball, are greyed, their tooltip saying the other joints set them (`AssemblyWorkspace::idle_reason`), and typing and Tab skip them.
 - The rows under the snaps keep their place while the dialog shows the
   joint: a snap cleared or picked again with a shorter chip text, or an
   edge snap's "On" line that leaves, leaves its space empty until the
@@ -222,6 +225,37 @@ Rules:
 - A new second snap sets the axis to Y for edge and vertex snaps, Z
   otherwise, unless the axis was chosen. Switching the axis carries the
   offset over to the new axis.
+- A Planar joint slides a part in a plane, like Fusion's and Onshape's. The
+  joint axis is the plane's normal. `Offset` is the gap along it, which
+  every drag keeps, and two more fields hold the offsets along the other two
+  axes of Snap 2, named after them: `X offset` and `Y offset` for the axis
+  Z. `Angle` turns the part about the normal. Switching the axis carries
+  all three offsets over, the two in the plane in their order. Another
+  motion shows no fields for those two, so switching to one sets them to 0
+  in the same step.
+- A Ball joint holds a part at a point, where it turns every way. Three
+  fields place it: `Tilt`, how far the part's axis leaves the joint axis,
+  from 0° to 180°, `Direction`, which way about the joint axis it leans, and
+  `Angle`, the part's turn about its own axis. Direction 0° leans toward the
+  next axis of Snap 2 in the order X, Y, Z, X, and 90° toward the one after it
+  (`JointAxis::ball_frame`), which the field's tooltip says for the axis:
+
+  | Axis | Direction 0° | Direction 90° |
+  | --- | --- | --- |
+  | X | +Y | +Z |
+  | Y | +Z | +X |
+  | Z | +X | +Y |
+
+  `Offset` moves the point along the joint axis, where its arrow
+  stays however the part tilts, and no drag of the part changes it. One angle off the axis is how Onshape limits a Ball, where
+  Fusion takes pitch, yaw and roll. A Tilt outside 0° to 180° is refused
+  ("Enter an angle from 0° to 180°."), as the Direction says the way.
+  Another motion shows no fields for Tilt and Direction, so switching to
+  one sets them to 0 in the same step.
+- The numbers of a Ball place the part the same in every build: the turn by
+  the Angle about the joint axis first, then the tilt (`BallTurn::rotation`). Upright is no
+  special place, the Angle goes on through it. Upside down the Angle and the
+  Direction may jump, the part doesn't.
 - The axis line goes through Snap 2 moved by the joint's offset, in the
   dialog and on a Joints row hover. The chip of the part the build moves
   says "moves", and that part is outlined in `ACCENT`.
@@ -281,6 +315,7 @@ Rules:
 │ Snap 1 [ Shaft: circle, moves ✕]  │
 │ Snap 2 [ Housing: hole ✕]         │
 │ Motion   [ Rigid | Revolute | Slider ]
+│          [ Cylindrical | Planar | Ball ]
 │ Offset   [ 0 mm ]   Angle [ 0 ° ] │
 │ [ Flip ]                          │
 ├─────────────────┬─────────────────┤
@@ -376,46 +411,91 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | Revolute | turns about the joint axis |
 | Slider | slides along the joint axis |
 | Cylindrical | turns about and slides along the joint axis |
+| Planar | slides across the joint axis, its turn knob turns it about the axis |
+| Ball | rolls about its center, its turn knob turns it about its own axis |
 | Rigid on a part of a row above, also through other Rigid joints | as that part, so a handle opens its door |
+| On a loop that leaves motion, like a linkage or a door on two hinges | moves with every other part of the loop |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
-| Grounded, Rigid on a grounded part, in a group with a loop | nothing, the drag pans |
+| Grounded, Rigid on a grounded part, held by a loop | nothing, the drag pans |
 
 A joint's motion wins over the group: a Revolute part in a loose group
 turns, the group's other parts drag the group.
 
 - The grabbed point follows the cursor as closely as the motion allows:
-  on its circle about the axis, its line along the axis, its cylinder, or
-  the view plane through it. When the grabbed point sits on the axis, the
+  on its circle about the axis, its line along the axis, its cylinder, the
+  plane of a Planar joint, the sphere about the center of a Ball, or the
+  view plane through it. Seen along its
+  plane (within about 6 degrees) a Planar part slides across the view only. A Ball part
+  rolls the shortest way from where it was grabbed. The grab stays on the
+  side of the sphere it started on, near or far (one that starts at the
+  outline comes toward the viewer), and at the sphere's outline
+  while the cursor is off it. When the grabbed point sits on the axis, the
   cursor's angle about the axis on screen turns it.
 - Chains: parts fixed to each other by Rigid joints drag as one, and only
   the joint next to them on the way to ground (in a group with no
   grounded part, to its root) changes. Parts jointed onto them follow,
-  the joints between that joint and ground stay. In a group without a loop
-  the order the joints were made in and which part was Snap 1 make no
-  difference (`joint_moves` names the part each joint moves). A group with
-  a loop doesn't move, unless the joint closing it joins parts that the
-  Rigid joints before it fix to each other or both to ground. Dragging a
-  chain through several joints at once is after 0.1.
+  the joints between that joint and ground stay. The order the joints
+  were made in and which part was Snap 1 make no difference
+  (`joint_moves` names the part each joint moves). A joint between parts
+  that Rigid joints fix to each other or both to ground closes no loop. A
+  part hanging on a loop by a joint of its own turns or slides on that
+  joint alone, from where it stands, also when closing the loop turned it.
+  Dragging a chain through several joints at once is after
+  0.1.
+- Loops (`crates/assembly-module/src/linkage.rs`, `mechanism.rs`): the
+  grabbed point follows the cursor as closely as the joints of the loop let
+  it, and all of them move to keep the loop closed. It takes small steps
+  (at most 10 degrees or a tenth of the loop's size), so the parts never
+  jump over to the mirrored way of closing the loop. Where the bars line up
+  and the part would have to turn back, it stops, and dragging the bar that
+  can pass that point goes on through it. Several loops that share a joint
+  move as one. How a part can move is found by trying, not by counting
+  joints, so joints that say the same twice, like two hinges on one line,
+  don't hold it, also when they are out of line by as little as the build
+  accepts (`JOINT_TOLERANCE`). A loop of about 100 joints takes a tenth of
+  a second per move, there is no time limit.
+- A loop drag stores the Angle and Offset of every joint it moved, also of
+  the joint that closes the loop, so the next build has nothing to solve.
+  In a loop the build had to close itself, the first move also stores where
+  the other joints of the group stood.
+- Closing a loop ignores limits, so it can leave a joint beyond one. Since a
+  joint can't store such a value, the parts then stay as built until the
+  drag has brought the joint back within its limits, and it stays within
+  them from there on. Meanwhile the label beside the cursor says why:
+  "Revolute 1 is past its maximum, 50°".
+- A joint whose number is an expression holds still in a loop. Dragging the
+  part it places replaces the expression, as for a single joint. The joint
+  that closes the loop keeps its expression, which places nothing.
 - A free part or group moves its root instance's placement
   (`EditInstance { SetPlacement }`), translation only. A jointed part
-  changes its joint's stored Angle and Offset (`Joint::dragged`, `SetAngle`
-  and `SetOffset`), the same numbers its dialog shows.
-- Snapping: the angle snaps to 15, 5 or 1 degree and the offset to the
+  changes its joint's stored Angle and offsets (`Joint::dragged`,
+  `Joint::slid_across`, `Joint::rolled`, `SetAngle`, `SetOffset` and
+  `SetSwing`), the same numbers its
+  dialog shows.
+- Snapping: the angle and a Ball's tilt snap to 15, 5 or 1 degree and each offset to the
   round step a draft's value handle takes (at most a fifth of the distance
   dragged and a tenth of the value, never finer than 4 px on screen, 8 px
-  for a finger). Shift held during the drag drags
-  freely. A free drag never snaps (Move gives exact numbers).
+  for a finger). An offset of a Planar joint and every number in a loop
+  keep their stored value, and with it their expression, until the drag
+  moved them by half a step. Shift held during the drag drags
+  freely. A free drag never snaps (Move gives exact numbers). In a loop the
+  joint that places the dragged part snaps, the others follow, and where the
+  loop can't reach the step the part stays unsnapped.
 - Without limits a Slider slides without end and a Revolute turns past
   full turns (the angle keeps its value, 400 degrees stays 400). A joint
-  with limits stops the drag at them, see section 9.
+  with limits stops the drag at them, see section 9, also when it is
+  another joint of the loop.
 - While dragging, the session previews the part and what follows it
   (`AssemblySession::drag`), and nothing reaches the log. Release commits
   one undo step, named like the joint or instance edit. A drag that ends on the values it started from
   stores nothing.
 - The view shows the joint axis as in the Joint dialog (dashed `ACCENT`
   line, turn arc, slide arrows) and a label beside the cursor with the
-  stored value: "Angle 35°", "Offset 12 mm", both for a Cylindrical. A
-  free drag shows "Moved 24.5 mm". Hovering a part that can be dragged
+  stored value: "Angle 35°", "Offset 12 mm", both for a Cylindrical,
+  "X offset 12 mm  Y offset 5 mm" for a Planar, whose plane shows two
+  double arrows, "Tilt 30°  Direction 45°  Angle 0°" for a Ball. A
+  free drag shows "Moved 24.5 mm". In a loop both are those of the joint
+  that places the dragged part. Hovering a part that can be dragged
   outlines it as today.
 - Esc during the drag, or a second finger, puts the part back and stores
   nothing. The second finger then pans and orbits as usual. Undo, or a
@@ -425,10 +505,10 @@ turns, the group's other parts drag the group.
   space or a held part it pans. A long press without travel still opens
   the pick list.
 - `dump` logs the part drag (instance, the angle and offset it sets, or
-  shift).
+  shift, and for a loop the joint that places the part with its values).
 
-After 0.1: dragging through chains and loops with a solver pull (like
-sketch point drags), Planar and Ball, turning a free part by
+After 0.1: dragging through chains with a solver pull (like sketch point
+drags), turn knobs for a part in a loop, snapping a Ball in a loop, turning a free part by
 drag, snapping a free drag onto faces.
 
 ## 8. Dragging documents from Projects onto an assembly
@@ -522,6 +602,8 @@ Which limits a joint has:
 | Revolute | Minimum angle, Maximum angle |
 | Slider | Minimum offset, Maximum offset |
 | Cylindrical | all four |
+| Planar | Minimum angle, Maximum angle, and a Minimum and Maximum for each of the two offsets across the axis (`Minimum X offset`) |
+| Ball | Maximum tilt, Minimum angle, Maximum angle |
 
 Each limit is off by default and works on its own, so a joint can have only
 a Maximum.
@@ -552,7 +634,7 @@ greyed field holds that place, so checking a limit moves no row.
   Maximum below the Minimum "Maximum angle: Enter at least the minimum,
   0°.", the joint keeps its limit and Accept greys out, like an invalid
   number.
-- The joint's Angle and its offset along the axis always lie within the
+- The joint's Angle and the offsets its motion slides by always lie within the
   limits of its motion: Fusion holds a joint inside its limits, so a value
   past a limit clamps to it. A typed Angle of 180 with a Maximum of 110
   sets 110, and the field keeps the typed text until the typing is kept
@@ -591,22 +673,37 @@ them (`Joint::motion_frame`), so they stay still while the part moves:
   angle, which during a drag stops at the tick it is held at. With one limit, its tick and a short arc
   toward the side the joint is free to turn.
 - Sliding: a bar across the axis line at each limit.
+- Sliding across the axis: a line in the plane at each limit of the snap the
+  joint moves, so four limits draw the rectangle it stays in.
+- Tilting: the axis of the part the joint holds still, that of the part it
+  moves, and the circle at the Maximum tilt its tip stays in, a cone.
 
 The arc, the ticks and the bars draw in ink, the tick or bar the joint
 sits at and the line at the current angle in `ACCENT`.
 
 What is stored: `Joint::limits` (`JointLimits`, a Minimum and a Maximum
-for the angle and for the offset, `None` while off, all off for a joint
-saved without them), changed by
+for the angle, for the offset and for each offset across the axis, and the
+most a Ball tilts, `None`
+while off, all off for a joint saved without them), changed by
 `JointChange::SetLimits` as a draft edit like the other joint fields.
-`Joint::apply_change` clamps the angle and offset after every change.
+`Joint::apply_change` clamps the angle, the offsets and the tilt after every change.
 Accept makes the whole joint edit one undo step.
 
-Left out: Fusion's Rest position, limits on Rigid, Planar and Ball joints,
+A drag of a Ball stops at the cone where its tilt reaches the Maximum. From
+there the part leans along the cone toward where the drag pulls it and keeps
+its Angle, which the first 5 degrees beyond the cone fade out, so a drag
+around the cone never jumps (`BallTurn::rolled`). An Angle beyond its limits
+waits at the nearer one while the part leans on, also past upside down. Where
+a drag leaves the part depends only on where it started and where the cursor
+is. In a loop a Ball stops at its cone and does not slide along it, and a
+limit on its Angle also stops it upside down, where the Angle would jump.
+
+Left out: Fusion's Rest position, limits on Rigid joints,
 contact and collision, a choice of
-the direction a positive Angle turns, and limits on a joint that closes a
-loop (the loop solve places its parts without them, so its dialog shows no
-Limits and typing and Tab skip them).
+the direction a positive Angle turns, and new limits on a joint that closes
+a loop (the loop solve places its parts without them). Limits it had before
+stop a drag through the loop, so its dialog shows those and lets the user
+remove them.
 
 ## 10. Animating joints
 
@@ -621,7 +718,7 @@ Starting:
   model` after Edit. `Animate joint` plays that joint, `Animate model` plays
   every joint that can move at once (Fusion's Animate Model).
 - A joint can play when a drag can move along it: it is Revolute, Slider
-  or Cylindrical and nothing else holds the part it moves
+  or Cylindrical, or Planar or Ball, which only turn by their Angle, and nothing else holds the part it moves
   (`BuiltAssembly::freedom` of the part it moves names it). Otherwise the
   entry is greyed with the reason: "Rigid joints don't move", "Both parts
   are grounded" or "Held by other joints". A joint whose limits leave it no
@@ -845,7 +942,7 @@ inside one project), flexible sub-assemblies, patterns of inserts.
 ## Acceptance criteria
 
 New debug messages needed: `msg insert:<doc index>` (opens the dialog with
-that row selected), `msg joint`, `msg jtype:<rigid|revolute|slider>`,
+that row selected), `msg joint`, `msg jtype:<rigid|revolute|slider|cylindrical|planar|ball>`,
 `msg ground`, `msg move`. Snap picks use `move`/`press`/`release` in the
 viewport, `dump` must log snap under cursor, joint fields, and grounded parts.
 

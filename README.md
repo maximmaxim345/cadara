@@ -92,7 +92,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - Sketches with lines, rectangles, circles, arcs, slots and polygons, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
 - Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Rib, Fillet, Chamfer, Hole (with ISO metric screw sizes and threads), Shell, Draft (faces tilted for a mold), Combine (join, cut, intersect), Pattern (mirror, linear, circular), Move, datum planes and reference images, all editable afterwards, with stable references to the faces and edges they use
 - Parameters and expressions in step values and sketch dimensions
-- Assemblies that place parts and other assemblies, join them with rigid, revolute, slider and cylindrical joints, ground them and model parts inline
+- Assemblies that place parts and other assemblies, join them with rigid, revolute, slider, cylindrical, planar and ball joints, ground them and model parts inline
 - [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
 - Section views and Measure
 - A material for each body, built in or your own, which colors it in the view and in STEP and 3MF files and gives its mass in Measure
@@ -104,7 +104,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 
 - Collaboration: the project log is built for it, but projects are single user and nothing syncs between devices
 - Branching and merging in the app
-- Assembly features beyond joints, such as planar and ball joints or flexible sub-assemblies
+- Assembly features beyond joints, such as flexible sub-assemblies
 - Drawings, bills of materials and scripting
 
 ## 🔨 Building and Running

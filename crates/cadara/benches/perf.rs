@@ -15,6 +15,7 @@ use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointKind, JointLimits, Snap};
 use assembly_module::session::{DraftItem, SessionChange as AssemblySessionChange};
+use assembly_module::swing::Swing;
 use assembly_module::AssemblyModule;
 use iced::widget::shader::Program;
 use iced::{keyboard, mouse, Point, Rectangle};
@@ -1500,6 +1501,7 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
+            swing: Swing::default(),
             expressions: Default::default(),
         }));
     }
@@ -1660,6 +1662,7 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
+            swing: Swing::default(),
             expressions: Default::default(),
         }));
     }
@@ -1709,7 +1712,7 @@ fn drag_frame(
         Motion::Free => {
             let instance = free()?;
             Some(Box::new(move |step| {
-                AssemblySessionChange::Drag(Some(DraftItem::Instance(shifted(&instance, step))))
+                AssemblySessionChange::Drag(vec![DraftItem::Instance(shifted(&instance, step))])
             }))
         }
         Motion::Turn => {
@@ -1717,7 +1720,7 @@ fn drag_frame(
             Some(Box::new(move |step| {
                 let mut turned = joint.clone();
                 turned.angle_deg += f64::from(step) * 2.0;
-                AssemblySessionChange::Drag(Some(DraftItem::Joint(turned)))
+                AssemblySessionChange::Drag(vec![DraftItem::Joint(turned)])
             }))
         }
         Motion::Slide => {
@@ -1730,7 +1733,7 @@ fn drag_frame(
                     JointAxis::Z => 2,
                 };
                 slid.offset[along] += f64::from(step) * 2.0;
-                AssemblySessionChange::Drag(Some(DraftItem::Joint(slid)))
+                AssemblySessionChange::Drag(vec![DraftItem::Joint(slid)])
             }))
         }
         Motion::Move => {
