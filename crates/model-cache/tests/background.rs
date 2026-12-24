@@ -700,10 +700,12 @@ fn extrude_of_sketch_3() -> ModelingOperation {
         sketch_id: uuid::Uuid::from_u128(3),
         extent: ExtrudeExtent::Blind { depth: 2.0 },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -724,6 +726,7 @@ fn a_closed_draft_stands_in_without_its_preview() {
             part_number: None,
             expressions: Vec::new(),
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -774,6 +777,8 @@ struct Stuck {
     prepared: AtomicUsize,
     /// The threads builds started for the sources of an assembly.
     started: AtomicUsize,
+    /// Builds the first model of a data on a thread too while set.
+    first_away: AtomicBool,
 }
 
 impl Background for Stuck {
@@ -795,6 +800,10 @@ impl Background for Stuck {
 
     fn started(&self) {
         self.started.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn first_away(&self) -> bool {
+        self.first_away.load(Ordering::SeqCst)
     }
 }
 
@@ -1003,6 +1012,39 @@ fn a_stop_drops_the_build_before_a_draft_and_builds_it_again() {
         })
         .expect("the build before the draft builds again");
     assert_eq!(before.bodies.len(), 1);
+}
+
+#[test]
+fn a_stop_builds_a_part_again_that_waits_for_the_walk_of_a_closed_draft() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    for i in 1..20_u32 {
+        f.cube(part, 3.0 * f64::from(i), u128::from(1 + 2 * i));
+    }
+    let plain = f.view();
+    f.open_depth_draft(part, uuid::Uuid::from_u128(40), 2.0);
+    let drafted = f.view();
+    let stuck = Arc::new(Stuck::default());
+    stuck.first_away.store(true, Ordering::SeqCst);
+    let cache = Arc::new(ModelCache::in_background(modules::kinds(), stuck.clone()));
+    let named = |view| {
+        let progress = cache.progress(view, part);
+        progress.is_some_and(|progress| progress.step.is_some())
+    };
+    let _ = cache.shown_ready(&drafted, part);
+    while !named(&drafted) {
+        std::thread::yield_now();
+    }
+    let _ = cache.built_ready(&plain, part);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+
+    cache.drop_shown(part);
+    assert!(cache.building(part));
+    assert!(named(&plain));
+    cache.stop(part);
+    assert!(cache.building(part));
+    assert!(!cache.take_failure(&plain, part));
+    stuck.join();
 }
 
 #[test]

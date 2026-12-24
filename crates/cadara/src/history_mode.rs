@@ -1320,7 +1320,8 @@ impl App {
                 icara::icon_pill_button(
                     glyph,
                     enabled.then_some(Message::History(HistoryMessage::Step(next))),
-                ),
+                )
+                .name(tip),
                 tip,
             )
         };
@@ -1522,6 +1523,13 @@ impl App {
     pub(crate) fn history_marks_pending(&self) -> usize {
         self.shown_history().map_or(0, |history| {
             history.points.iter().filter(|point| point.pending).count()
+        })
+    }
+
+    /// The tip of each mark of the timeline on screen.
+    pub(crate) fn debug_history_tips(&self) -> Vec<String> {
+        self.shown_history().map_or_else(Vec::new, |history| {
+            history.dots.iter().map(timeline::Dot::tip).collect()
         })
     }
 

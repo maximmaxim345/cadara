@@ -73,7 +73,7 @@ pub struct Dot {
 
 impl Dot {
     /// The tip a pointer resting on it shows.
-    fn tip(&self) -> String {
+    pub fn tip(&self) -> String {
         self.at.map_or_else(
             || format!("Present · {}", self.name),
             |at| format!("{} · {}", self.name, at.label()),
@@ -705,10 +705,7 @@ fn label(content: &str, at: Point, color: iced::Color) -> canvas::Text {
         position: at,
         color,
         size: TEXT_SMALL.into(),
-        font: iced::Font {
-            family: icara::theme::SANS,
-            ..iced::Font::DEFAULT
-        },
+        font: icara::fonts::SANS,
         ..canvas::Text::default()
     }
 }
@@ -728,8 +725,10 @@ impl Tip {
     /// `text` across from `at` in a timeline `width` wide.
     fn of(text: &str, at: Point, width: f32) -> Self {
         let text = icara::cut_to_width(text, TEXT_SMALL, width - 12.0);
-        let wide = icara::text_width(&text, TEXT_SMALL) + 12.0;
-        let left = (at.x - wide / 2.0).clamp(0.0, (width - wide).max(0.0));
+        let wide = (icara::text_width(&text, TEXT_SMALL) + 12.0).ceil();
+        let left = (at.x - wide / 2.0)
+            .clamp(0.0, (width - wide).max(0.0))
+            .floor();
         Self {
             text,
             at: Point::new(left, at.y),
@@ -744,8 +743,9 @@ impl Tip {
 
     fn draw(&self, frame: &mut Frame) {
         let rect = Path::rounded_rectangle(
-            self.at + Vector::new(0.0, 0.5),
-            Size::new(self.wide, 18.0),
+            // Half a pixel in, so the outline isn't cut at the edges of the timeline.
+            self.at + Vector::new(0.5, 0.5),
+            Size::new(self.wide - 1.0, 18.0),
             icara::theme::RADIUS_XS.into(),
         );
         frame.fill(&rect, PANEL);
