@@ -3,7 +3,8 @@
 mod sheet;
 
 use crate::dxf::{self, Layer, LayerColor};
-use crate::path2::{angle, apart, chained, Curve2, Path2, JOIN, LEVEL};
+use crate::path2::{angle, apart, chained, Curve2, Path2, CURVE_TOLERANCE, JOIN, LEVEL};
+use modeling_module::free_curve::{flattened, Chain};
 use modeling_module::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::snap::FaceNormal;
 use nalgebra::Point3;
@@ -217,6 +218,11 @@ fn sketch_curve(sketch: &Sketch, entity: &SketchEntity) -> Option<Curve2> {
                 start,
                 sweep,
             })
+        }
+        SketchEntity::Spline { .. } => {
+            let points = flattened(Chain::of(sketch, entity)?.pieces(), CURVE_TOLERANCE);
+            (points.len() > 1)
+                .then(|| Curve2::Polyline(points.into_iter().map(|p| [p.x, p.y]).collect()))
         }
         // A projected point. Projected edges are plain curves in the sketch of a built model.
         SketchEntity::Projected { .. } => None,

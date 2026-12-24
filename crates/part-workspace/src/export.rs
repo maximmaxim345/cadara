@@ -6,12 +6,18 @@ use workspace_kit::export::{
     DialogMessage, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output, Picked,
 };
 
+use crate::design_panel::StepMessage;
+use crate::parts_panel::PanelMessage;
+
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::SketchEntity;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::session_data::{DraftOrigin, Rollback};
 use modeling_module::topo::name::SubshapeKind;
+use modeling_workspace::viewport::part_picks::PartPicks;
 use modeling_workspace::viewport::state::{ModelingViewportState, PointPick};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// The open Export dialog over the document's parts.
@@ -79,6 +85,8 @@ impl PartWorkspace {
 
     fn open_export(&mut self, cx: &mut Cx<'_>, dialog: ExportDialog) {
         self.menu = None;
+        self.analysis.close_view_menu();
+        Self::close_pick_list(cx.viewport);
         self.export = Some(dialog);
         cx.request(workspace::Request::ShowView);
     }
@@ -93,11 +101,10 @@ impl PartWorkspace {
         if Self::draft(cx).is_some() || self.analysis.measuring() {
             return nothing();
         }
-        if let Some(row) = self.tree_selected.and_then(|id| Self::step(cx, id)) {
-            return match row.operation {
-                ModelingOperation::Sketch(_) => Ok(Picked::Sketch(row.id)),
-                _ => nothing(),
-            };
+        if !self.rows.ids(&Self::steps(cx)).is_empty() {
+            let row = self.selected_row(cx).and_then(|id| Self::step(cx, id));
+            let sketch = row.filter(|row| matches!(row.operation, ModelingOperation::Sketch(_)));
+            return sketch.map_or_else(nothing, |row| Ok(Picked::Sketch(row.id)));
         }
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return nothing();
@@ -107,7 +114,7 @@ impl PartWorkspace {
             .chain(view.picked_curves.iter().map(|(sketch, _)| *sketch))
             .chain(view.picked_points.iter().filter_map(|point| match point {
                 PointPick::Sketch { sketch, .. } => Some(*sketch),
-                PointPick::Face { .. } => None,
+                PointPick::Face { .. } | PointPick::Model { .. } => None,
             }))
             .collect();
         sketches.sort_unstable();
@@ -173,6 +180,58 @@ impl PartWorkspace {
         })
     }
 
+    /// Whether the open dialog takes `message`: presses in the Parts panel pick, and nothing opens
+    /// a menu, renames a part or changes the selection behind it.
+    pub(crate) fn export_takes(&mut self, cx: &ViewCx<'_>, message: &Message) -> bool {
+        if self.export.is_none() {
+            return false;
+        }
+        match message {
+            Message::Panel(PanelMessage::SelectPart(part)) => {
+                self.toggle_exported(cx, part.clone());
+                true
+            }
+            Message::OpenMenu(..)
+            | Message::Blur
+            | Message::Step(StepMessage::StartRename(_) | StepMessage::PressOutside(_)) => true,
+            _ => false,
+        }
+    }
+
+    fn toggle_exported(&mut self, cx: &ViewCx<'_>, part: PartId) {
+        let listed = self.listed(cx);
+        if let Some(dialog) = &mut self.export {
+            dialog.toggle(part, &listed);
+        }
+    }
+
+    /// Takes the parts clicked in the view into the open dialog and tells the view which it holds.
+    pub(crate) fn sync_export(&mut self, cx: &ViewCx<'_>) {
+        let clicked = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.outbox.take_clicked_parts())
+            .unwrap_or_default();
+        for face in clicked {
+            if let Some(body) = Self::body_of(cx, &face) {
+                self.toggle_exported(cx, PartId::Body(body));
+            }
+        }
+        let picks = self.export.as_ref().map(|dialog| {
+            let listed = self.listed(cx);
+            PartPicks {
+                bodies: dialog
+                    .picked_parts(&listed)
+                    .into_iter()
+                    .map(|PartId::Body(body)| body)
+                    .collect(),
+                instances: Vec::new(),
+                open: dialog.picks_parts(&listed) && !dialog.running(),
+            }
+        });
+        PartPicks::show(cx.viewport, picks);
+    }
+
     /// The parts whose rows show selected, none while a step or Measure takes the picks or the
     /// document has one part.
     fn selected_parts(&self, cx: &ViewCx<'_>) -> Vec<PartId> {
@@ -211,13 +270,55 @@ impl PartWorkspace {
         self.export.as_ref().is_some_and(ExportDialog::running)
     }
 
+    /// Whether the rollback marker leaves steps out of the model.
+    fn rolled_back(cx: &ViewCx<'_>) -> bool {
+        let steps = Self::persistent(cx).steps();
+        match Self::session(cx).rollback {
+            Rollback::End => false,
+            Rollback::Start => !steps.is_empty(),
+            Rollback::After(id) => {
+                steps.iter().any(|step| step.id == id)
+                    && steps.last().is_some_and(|step| step.id != id)
+            }
+        }
+    }
+
+    /// The model an export writes, up to the rollback marker and without an open step.
+    fn exported_soon(&self, cx: &ViewCx<'_>) -> model_cache::Soon {
+        if Self::rolled_back(cx) {
+            self.cache.rolled_back_soon(cx.view, cx.data)
+        } else {
+            self.cache.built_soon(cx.view, cx.data)
+        }
+    }
+
+    /// Like [`Self::exported_soon`], but never waiting, for the dialog, which draws again once a
+    /// build lands.
+    fn exported_now(&self, cx: &ViewCx<'_>) -> model_cache::Soon {
+        if Self::rolled_back(cx) {
+            self.cache.rolled_back_now(cx.view, cx.data)
+        } else {
+            self.cache.built_now(cx.view, cx.data)
+        }
+    }
+
+    /// Like [`Self::exported_soon`], while a build runs the model built last.
+    fn exported_ready(&self, cx: &ViewCx<'_>) -> Option<Arc<BuiltModel>> {
+        if Self::rolled_back(cx) {
+            self.cache.rolled_back_ready(cx.view, cx.data)
+        } else {
+            self.cache.built_ready(cx.view, cx.data)
+        }
+    }
+
     /// The checked parts, named as the Parts panel names them.
     fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
         if dialog.choices.format == Format::Dxf {
-            let built = self.cache.built_soon(cx.view, cx.data);
-            return self.outline(cx, dialog, built).map(Output::Outline);
+            return self
+                .outline(cx, dialog, self.exported_soon(cx))
+                .map(Output::Outline);
         }
-        let built = workspace_kit::export::landed(Some(self.cache.built_soon(cx.view, cx.data)))?;
+        let built = workspace_kit::export::landed(Some(self.exported_soon(cx)))?;
         let listed = Self::listed_in(cx, &built);
         let bodies = built
             .bodies
@@ -243,8 +344,7 @@ impl PartWorkspace {
 
     /// The parts an export can write, none while the model has not been built yet.
     pub(crate) fn listed(&self, cx: &ViewCx<'_>) -> Vec<Listed<PartId>> {
-        self.cache
-            .built_ready(cx.view, cx.data)
+        self.exported_ready(cx)
             .map_or_default(|built| Self::listed_in(cx, &built))
     }
 
@@ -272,22 +372,50 @@ impl PartWorkspace {
 
     /// Whether the part has no body, hidden ones counted.
     fn no_bodies(&self, cx: &ViewCx<'_>) -> bool {
-        self.cache
-            .built_ready(cx.view, cx.data)
+        self.exported_ready(cx)
             .is_some_and(|built| built.bodies.is_empty())
     }
 
-    /// Why the part has nothing to export.
-    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
-        let built = self.cache.built_ready(cx.view, cx.data);
+    /// Why the part has no body yet.
+    pub(crate) fn body_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        self.blocker(cx, self.cache.built_ready(cx.view, cx.data).as_deref())
+    }
+
+    fn blocker(&self, cx: &ViewCx<'_>, built: Option<&BuiltModel>) -> Option<&'static str> {
         if built.is_some_and(|built| !built.bodies.is_empty()) {
             return None;
         }
         if self.cache.first_building(cx.data) {
             return Some("The model is building");
         }
+        Some("Make a body first")
+    }
+
+    /// Why the part has nothing to export.
+    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let sketch = matches!(self.picked_outline(cx), Ok(Picked::Sketch(_)));
-        (!sketch).then_some("Make a body first")
+        self.blocker(cx, self.exported_ready(cx).as_deref())
+            .filter(|_| !sketch || self.cache.first_building(cx.data))
+    }
+
+    /// What to do first when the open step makes the view and the export differ: the export has
+    /// every step as accepted, the view the open one as it stands and none after an edited one.
+    fn open_step_note(cx: &ViewCx<'_>) -> Option<String> {
+        let draft = Self::draft(cx)?;
+        let name = &draft.item.name;
+        if matches!(draft.origin, DraftOrigin::New(_)) {
+            return Some(format!("Accept {name} first to export it too."));
+        }
+        let last = match Self::session(cx).rollback {
+            Rollback::After(id) if Self::rolled_back(cx) => Some(id),
+            _ => Self::steps(cx).last().map(|step| step.id),
+        };
+        if last != Some(draft.item.id) {
+            return Some(format!(
+                "Accept {name} first to see the whole model and export its changes."
+            ));
+        }
+        (!draft.history.is_empty()).then(|| format!("Accept {name} first to export its changes."))
     }
 
     pub(crate) fn export_dialog<'a>(
@@ -299,22 +427,21 @@ impl PartWorkspace {
         let exportable = Exportable {
             document: &Self::document_name(cx),
             parts: &self.listed(cx),
-            // Drawing never waits for a build, it draws again once that lands.
-            outline: dxf.then(|| {
-                let built = self.cache.built_now(cx.view, cx.data);
-                self.outline(cx, dialog, built)
-            }),
+            rolled_back: Self::rolled_back(cx),
+            lacking: &[],
+            note: Self::open_step_note(cx),
+            outline: dxf.then(|| self.outline(cx, dialog, self.exported_now(cx))),
         };
-        Some(dialog.view(
+        let content = dialog.view(
             &exportable,
-            &cx.layout,
-            cx.viewport.bounds().size(),
             |message| Message::Export(ExportMessage::Dialog(message)),
             (
                 Message::Export(ExportMessage::Save),
                 Message::Export(ExportMessage::Close),
             ),
-        ))
+        );
+        let key = self.dialog_key(cx);
+        Some(workspace::Dialog::measured(content, &key, Message::DialogResized).picking())
     }
 }
 
