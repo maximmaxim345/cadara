@@ -6,8 +6,8 @@ use crate::numbers::{Field, Number, NumberMessage, Unit};
 use crate::selection::PickField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::focus::Direction;
-use modeling_module::operation::sketch_pattern::PatternValue;
 #[cfg(debug_driver)]
+use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_module::operation::sketch_transform::TransformValue;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::ValueHandle;
