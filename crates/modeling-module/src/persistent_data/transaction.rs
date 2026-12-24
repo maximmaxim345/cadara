@@ -7,6 +7,7 @@ use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ModelingTransaction {
     Create(Create),

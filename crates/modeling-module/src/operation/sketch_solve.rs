@@ -82,6 +82,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
 }
 
 /// [`translate`], each Fix holding its geometry where `stored` has it.
+#[allow(clippy::too_many_lines, reason = "one arm per entity kind")]
 fn translate_from(sketch: &Sketch, fixed_radii: &HashSet<Uuid>, stored: &Sketch) -> Translated {
     let mut sys = System::new();
     let mut points: HashMap<Uuid, PointHandle> = HashMap::new();

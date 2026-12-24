@@ -945,6 +945,7 @@ fn closed_orders(
 }
 
 /// Where each curve splits, plus the split positions no sketch point holds.
+#[allow(clippy::too_many_lines)]
 fn split_parameters(
     sketch: &Sketch,
     geoms: &[(Uuid, EntityGeom)],

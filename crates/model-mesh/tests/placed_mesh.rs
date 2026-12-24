@@ -710,7 +710,6 @@ fn a_nested_assembly_that_did_not_move_is_copied_whole() {
                 grounded: id == 1,
                 expressions: Default::default(),
                 overrides: Default::default(),
-                kept: None,
             }));
         }
         Arc::clone(&table.build(None, &sources).model)

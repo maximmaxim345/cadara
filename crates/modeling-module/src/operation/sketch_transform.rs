@@ -1281,6 +1281,7 @@ fn follow(
 ///
 /// A [`TransformError`] when the copy would lie too far away, or a curve or loop of it would
 /// collapse, which the error names by the original.
+#[allow(clippy::too_many_lines)]
 pub fn copy_changes(
     sketch: &Sketch,
     picks: &[Uuid],

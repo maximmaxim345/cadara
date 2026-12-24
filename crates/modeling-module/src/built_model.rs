@@ -17,7 +17,7 @@ use crate::persistent_data::Step;
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{GeometryKey, TopoName, TopoRef};
-use crate::topo::registry::{NameRegistry, Neighbors, Surroundings};
+use crate::topo::registry::{Neighbors, Surroundings};
 use crate::walk::{
     axis_line, face_frame, face_normal_line, point_at, project_edge, project_vertex, ChainEdges,
 };

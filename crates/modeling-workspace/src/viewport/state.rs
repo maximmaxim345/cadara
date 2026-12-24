@@ -1480,8 +1480,6 @@ pub enum PickMode {
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
     Calibrate,
-    /// Whole instances, each click taking one or dropping it again.
-    Parts,
 }
 
 /// A face or edge picked for its snap point.
