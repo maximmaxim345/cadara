@@ -238,7 +238,7 @@ through the image. An image is selected from its row.
 - Selecting or dragging an image by clicking it in the view.
 - Images of inserted documents in an assembly (they stay in their own
   document).
-- Images in STEP, STL and 3MF exports, in document thumbnails and in
+- Images in STEP, STL, 3MF and OBJ exports, in document thumbnails and in
   drawings. Exports and thumbnails leave them out.
 - Cropping, brightness and contrast, and a "display on top of the model"
   option.

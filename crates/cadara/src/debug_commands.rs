@@ -23,6 +23,10 @@ const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// What a line waits for before it runs.
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a line waits for each of them or not"
+)]
 struct LineWait {
     /// How long it waits at most.
     limit: std::time::Duration,
@@ -32,6 +36,8 @@ struct LineWait {
     refined: bool,
     /// Whether it also waits for the view to know the plane of the sketch being edited.
     sketch: bool,
+    /// Whether it also waits for exports, which a line looking at the app shows running.
+    export: bool,
 }
 
 /// What `line` waits for, `None` for lines that run at once.
@@ -42,6 +48,7 @@ fn line_wait(line: &str) -> Option<LineWait> {
         camera,
         refined: false,
         sketch,
+        export: false,
     };
     match words.next()? {
         "shot" | "dump" | "meshdump" | "timing" => Some(builds(false, false)),
@@ -54,6 +61,7 @@ fn line_wait(line: &str) -> Option<LineWait> {
             camera: true,
             refined: true,
             sketch: false,
+            export: true,
         }),
         "move" | "press" | "release" | "rpress" | "rrelease" | "click" => match words.next() {
             Some("sketch") => Some(builds(true, true)),
@@ -135,20 +143,21 @@ impl App {
         iced::Task::batch(tasks)
     }
 
-    /// What still runs that the debug driver's `wait` waits for.
+    /// What still runs that the debug driver's `wait` waits for, besides exports.
     pub(crate) fn debug_busy(&self) -> Vec<String> {
         self.still_running(LineWait {
             limit: std::time::Duration::from_secs(5),
             camera: true,
             refined: false,
             sketch: false,
+            export: false,
         })
     }
 
     /// What still runs that a waiting line waits for: background builds, measured bodies,
     /// thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
-    /// a ray traced view refining and the plane of the sketch being edited.
+    /// a ray traced view refining, the plane of the sketch being edited and exports.
     fn still_running(&self, wait: LineWait) -> Vec<String> {
         let mut running = Vec::new();
         if !self.model_cache.idle() {
@@ -169,6 +178,12 @@ impl App {
         }
         if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
+        }
+        if workspace_kit::export::laying() {
+            running.push("laying parts flat for Print".into());
+        }
+        if wait.export && workspace_kit::export::running() {
+            running.push("an export".into());
         }
         let on_projects = self.active_tab != crate::home::ActiveTab::Document;
         if on_projects && self.page_thumbnails_rendering() {
@@ -1000,7 +1015,7 @@ impl App {
     /// Maps a debug command name to a message of the shell.
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
-        let found = self.debug_layout_message(head, arg);
+        let found = running_message(head, arg).or_else(|| self.debug_layout_message(head, arg));
         if let Some(message) = found.or_else(|| self.debug_history_message(head, arg)) {
             return Some(message);
         }
@@ -1037,7 +1052,6 @@ impl App {
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "save" => Message::File(FileMessage::FlushProject),
-            "build" if arg == "stop" => Message::StopBuild,
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.replace('_', " "))),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
@@ -1183,4 +1197,15 @@ fn debug_folder(name: &str) -> Option<project::FolderPath> {
             project::Path::try_from(format!("/{}", name.replace('_', " "))).ok()?,
         ))
     }
+}
+
+/// The messages for a build or an export that runs.
+fn running_message(head: &str, arg: &str) -> Option<Message> {
+    Some(match (head, arg) {
+        ("build", "stop") => Message::StopBuild,
+        ("export", "stop") => Message::StopExport,
+        ("closing", "keep") => Message::AnswerClosing(false),
+        ("closing", "close") => Message::AnswerClosing(true),
+        _ => return None,
+    })
 }

@@ -47,7 +47,7 @@ the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces and sketches, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
@@ -418,13 +418,18 @@ The complete list found, since it is the part most likely to matter:
   the overlaps found into the red ghost, again each time a pair lands
   (`crates/workspace-kit/src/analysis/interference.rs`). The web offers no
   Interference.
-- Export, whole: waiting for the model (`ModelCache::built_soon`,
-  `SOON_WAIT`), meshing
-  a deep copy of each solid for STL and 3MF
-  (`crates/model-io/src/mesh_export.rs`, `Triangles::of`) and
-  writing STEP (`occara::step::write`), all inside the workspace's `update`
-  (`crates/workspace-kit/src/export.rs`, `crates/part-workspace/src/export.rs`,
-  `crates/assembly-workspace/src/export.rs`).
+- Export's wait for the model (`ModelCache::built_soon`, `SOON_WAIT`).
+  The files are made elsewhere, see "Where background work may run" in
+  section 4. With DXF chosen the dialog
+  also reads the outline of the picked face (`Flat::of_face`), once per model,
+  while it is drawn (`OutlineCache`), but never waits there for the model
+  (`ModelCache::built_now`, `ModelCache::shown_now`).
+- The picture of the Print dialog, drawn again when it is turned, zoomed or
+  changed, and the turning of one body when a face is put down. On the web
+  also reading the bodies once per change of the model.
+- On the web: writing the solids of an export into the request of its worker
+  (`crates/workspace-kit/src/export/remote.rs`), without their triangles, and
+  the text of a DXF file, whose curves the dialog already read.
 - On the web: for each build request, `ProjectView::changes_since` compares
   every data and serializes every changed one whole as JSON
   (`crates/model-cache/src/remote.rs`, `crates/project/src/replica.rs`),
@@ -1092,8 +1097,8 @@ group, panels and the dialog (`panels.rs`, `Panels`, a modal dialog
 letting only Undo and Redo take presses and keys outside it), `update`, `refresh`
 after every message, shortcuts, subscription, undo, one level of the Esc
 ladder, enter and leave, a word when the side panels went off screen
-(`side_panels_hidden`), the draft for the recovery file
-(`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
+(`side_panels_hidden`), what ended with it when its tab stays (`end`), the
+draft for the recovery file (`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout
 of the floating panels, and a request list for the shell (`Request`:
@@ -1304,11 +1309,30 @@ through the parts (`overlay_layer/ghosts.rs`).
   app (`draft.opening`). Spec:
   `docs/specs/saved-format.md` section 7.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
-  `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
-  `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
-  with the STL and 3MF writers in
-  `crates/model-io/src/mesh_export.rs` and the document a STEP file
-  imports as in `crates/model-io/src/step_import.rs` (`add_document`).
+  `step_import.rs` (the file picker), and export (STEP, STL, 3MF, OBJ, DXF) in the
+  `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
+  The dialog both workspaces open is `export/dialog.rs` of `workspace-kit`
+  (`ExportDialog`), generic over how a workspace names its parts: a
+  workspace lists them and builds the checked ones, the dialog keeps the
+  choices and saves. Print is the same dialog with a `Print`
+  (`export/print.rs`): it holds the bodies with the side each lies on, read
+  from the triangles the view made (`Printable`, `crates/model-io/src/print.rs`,
+  which also picks sides and arranges the plate), lays the ones as one that
+  no straight pull takes apart (`crates/model-io/src/interlock.rs`), draws them in software on a
+  canvas whose pixels know their face (`export/picture.rs`) and hands the
+  file to a program (`export/slicer.rs`). `export/files.rs` names the files of an export per part
+  and writes them into a folder, or into one zip on the web. The STL, 3MF and
+  OBJ writers are in
+  `crates/model-io/src/mesh_export.rs`. `export/objects.rs` groups the bodies
+  of a part into the objects of a 3MF, by the boxes
+  `crates/model-io/src/together.rs` finds overlapping. The document a STEP file
+  imports as is in `crates/model-io/src/step_import.rs` (`add_document`).
+  A DXF holds no parts but the face or sketch picked when the dialog opened:
+  `export/outline.rs` finds it in the model, `crates/model-io/src/flat.rs`
+  reads its outline and which openings go through, `flat/sheet/check.rs`
+  compares the finished paths with the solid and says where they differ, and
+  `crates/model-io/src/dxf.rs` writes layers of plane curves (`path2.rs`)
+  and knows no faces, so a drawing can use it too.
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the
@@ -1710,7 +1734,22 @@ background or remote builds. Natively the asking thread may wait up to
 16 ms for a new build, or 100 ms for a first one. Model meshing runs as a background output natively.
 Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
-`build_with`). Everything else in section 2's list runs on the UI thread.
+`build_with`). Natively an export meshes and writes on a thread of
+`background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`),
+and an opened Print dialog reads its bodies on another (`export/print.rs`).
+The click takes the model, whose shapes nothing changes once they are
+published, and the thread only reads them: meshing and STEP both work on
+copies. The dialog holds the running export (`Job`) for its first half second
+and polls how it ended in the workspace's `catch_up`. Then the shell takes it
+over (`KindWorkspace::take_export`, `crates/cadara/src/export_notice.rs`), as
+it does at once from a workspace that goes, so an export never ends with its
+tab. Dropping the `Job` stops it, only one is alive at a time, and
+`background::exit` waits until a stopped one
+removed its unfinished files. On the web each export has a worker of its
+own (`crates/cadara/src/worker.rs`), which takes the solids as bytes, gives
+the file back, which goes to the browser without passing through the page's
+wasm memory, and ends with its `Job`. Everything else in
+section 2's list runs on the UI thread.
 
 **Requests from the view.** What the view asks of the app is a
 `ViewRequest` in the view state's outbox
@@ -1957,7 +1996,7 @@ that moves what a recipe names updates the recipe in the same PR.
 
 **Extension point.** None: the fix goes where the rule lives. Rules about
 a part, a sketch or a build belong in `modeling-module`, `assembly-module`
-or `model-cache`, those of Measure, of STL and 3MF files and of STEP
+or `model-cache`, those of Measure, of STL, 3MF, OBJ and DXF files and of STEP
 import in `model-io`,
 and the app only shows their result, as it does for the
 sketch commit rules (`sketch_commit.rs`, section 3.3).
@@ -1979,7 +2018,7 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - The mesh, its names, the bytes the worker sends and the mesh cache:
   `crates/model-mesh/tests/`, with every baseline mesh in
   `crates/cadara/tests/baseline_meshes.rs`.
-- STL and 3MF files, Measure's quantities and STEP import:
+- STL, 3MF, OBJ and DXF files, Measure's quantities and STEP import:
   `crates/model-io/tests/`,
   with every baseline body in `crates/cadara/tests/baseline_exports.rs`.
 - Kernel calls: `crates/occara/tests/`.
@@ -2375,8 +2414,9 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   `model_mesh::mesh_cache::MeshCache`, attached to the model cache like
   the view does. `occara::shape::Shape::mesh_mapped` is the kernel call
   below them.
-- Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
-  `three_mf`), `occara::step::write` and `model_io::measure`.
+- Export and Measure: `model_io::mesh_export` (`Triangles`, `ShadedTriangles`,
+  `stl`, `three_mf`, `obj`), `model_io::flat` and `model_io::dxf` for a flat
+  face or a sketch, `occara::step::write` and `model_io::measure`.
 - Import: `model_io::step_import::add_document` records a STEP file as a
   new Part document whose Import step holds it as an attachment.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh

@@ -233,6 +233,21 @@ pub enum HomeMessage {
     Escape,
 }
 
+impl HomeMessage {
+    /// Whether [`event_message`] sends it for a key besides Esc or a press, wherever that lands.
+    pub(crate) const fn is_input(&self) -> bool {
+        use crate::search::SearchMessage as Search;
+        matches!(
+            self,
+            Self::Back
+                | Self::Forward
+                | Self::Press
+                | Self::Key(_)
+                | Self::Search(Search::Move(_) | Search::Focus)
+        )
+    }
+}
+
 /// Keys the Projects tab reacts to when no field takes them.
 #[derive(Debug, Clone, Copy)]
 pub enum Key {
@@ -1041,7 +1056,10 @@ impl App {
         {
             layers = layers.push(dialog);
         }
-        if let Some(banner) = self.file_error_banner(None, 16.0) {
+        if let Some(banner) = self
+            .file_error_banner(self.export_notice(true, true), 16.0)
+            .or_else(|| self.home_notice(page))
+        {
             layers = layers.push(self.in_safe_area(banner));
         }
         if let Some(list) = self.switcher_list(
@@ -1051,6 +1069,23 @@ impl App {
             layers = layers.push(self.in_safe_area(list));
         }
         layers.into()
+    }
+
+    /// The notice of an export at the bottom, above the floating buttons of a small window.
+    fn home_notice(&self, page: Page) -> Option<iced::Element<'_, Message>> {
+        let bottom = if page.small() {
+            workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0
+        } else {
+            16.0
+        };
+        let notice = iced::widget::container(self.export_notice(true, true)?)
+            .center_x(iced::Length::Fill)
+            .align_bottom(iced::Length::Fill)
+            .padding(iced::Padding {
+                bottom,
+                ..iced::Padding::new(16.0)
+            });
+        Some(notice.into())
     }
 
     /// The navigation header, but on Phone, over the scrolling `body`.

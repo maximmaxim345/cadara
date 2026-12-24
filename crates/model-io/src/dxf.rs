@@ -1,0 +1,350 @@
+//! Text DXF files of plane curves in millimeters at full size.
+//!
+//! They are written as version R2000, the oldest whose header says the unit of the drawing.
+
+use crate::path2::{bounds, Curve2, Path2};
+use std::fmt::Write;
+
+/// The color a program draws a layer in unless told otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerColor {
+    /// Black on white, white on black.
+    Plain,
+    Blue,
+}
+
+impl LayerColor {
+    /// Its number in the `AutoCAD` color index.
+    const fn index(self) -> u8 {
+        match self {
+            Self::Plain => 7,
+            Self::Blue => 5,
+        }
+    }
+}
+
+/// Paths under one layer name, which must be plain letters, digits, `-` or `_`.
+#[derive(Debug, Clone, Copy)]
+pub struct Layer<'a> {
+    pub name: &'a str,
+    pub color: LayerColor,
+    pub paths: &'a [Path2],
+}
+
+/// The DXF file of `layers`, the curves of each path after one another in order.
+#[must_use]
+pub fn write(layers: &[Layer<'_>]) -> String {
+    let [low, high] = bounds(layers.iter().flat_map(|layer| layer.paths)).unwrap_or_default();
+    let mut body = Writer::default();
+    tables(&mut body, layers, low, high);
+    blocks(&mut body);
+    entities(&mut body, layers);
+    objects(&mut body);
+
+    let mut file = Writer::default();
+    file.pair(0, "SECTION");
+    file.pair(2, "HEADER");
+    file.pair(9, "$ACADVER");
+    file.pair(1, "AC1015");
+    file.pair(9, "$DWGCODEPAGE");
+    file.pair(3, "ANSI_1252");
+    for (name, corner) in [("$EXTMIN", low), ("$EXTMAX", high)] {
+        file.pair(9, name);
+        file.point(10, corner);
+    }
+    // 4 stands for millimeters, 1 for metric line types and hatches.
+    file.pair(9, "$INSUNITS");
+    file.pair(70, 4);
+    file.pair(9, "$MEASUREMENT");
+    file.pair(70, 1);
+    file.pair(9, "$HANDSEED");
+    file.pair(5, format_args!("{:X}", body.handles + 1));
+    file.pair(0, "ENDSEC");
+    file.text.push_str(&body.text);
+    file.text
+}
+
+/// Group codes with their values, counting the handles given out.
+#[derive(Default)]
+struct Writer {
+    text: String,
+    handles: u32,
+}
+
+/// Handles the records point back to.
+mod owner {
+    pub const MODEL: u32 = 0x1;
+    pub const PAPER: u32 = 0x2;
+    /// The first handle [`super::Writer::handle`] gives out comes after.
+    pub const LAST: u32 = PAPER;
+    pub const BLOCKS: [(&str, u32); 2] = [("*Model_Space", MODEL), ("*Paper_Space", PAPER)];
+}
+
+impl Writer {
+    fn pair(&mut self, code: u16, value: impl std::fmt::Display) {
+        writeln!(self.text, "{code:>3}\n{value}").expect("a string takes every write");
+    }
+
+    fn number(&mut self, code: u16, value: f64) {
+        self.pair(code, number(value));
+    }
+
+    /// `at` under `code` and the codes 10 and 20 above it, at height 0.
+    fn point(&mut self, code: u16, at: [f64; 2]) {
+        self.number(code, at[0]);
+        self.number(code + 10, at[1]);
+        self.number(code + 20, 0.0);
+    }
+
+    fn handle(&mut self) -> u32 {
+        self.handles = self.handles.max(owner::LAST) + 1;
+        self.handles
+    }
+
+    /// Opens the table `name` of `count` records, giving the handle its records name as owner.
+    fn table(&mut self, name: &str, count: usize) -> u32 {
+        let handle = self.handle();
+        self.pair(0, "TABLE");
+        self.pair(2, name);
+        self.pair(5, format_args!("{handle:X}"));
+        self.pair(330, 0);
+        self.pair(100, "AcDbSymbolTable");
+        self.pair(70, count);
+        handle
+    }
+
+    /// Opens the record `name` of the table `kind`, a type of `class`.
+    fn record(&mut self, kind: &str, table: u32, class: &str, name: &str) {
+        let handle = self.handle();
+        // A dimension style has its handle under a code of its own.
+        let code = if kind == "DIMSTYLE" { 105 } else { 5 };
+        self.record_as((kind, class), (code, handle), table, name);
+    }
+
+    fn record_as(
+        &mut self,
+        (kind, class): (&str, &str),
+        (code, handle): (u16, u32),
+        table: u32,
+        name: &str,
+    ) {
+        self.pair(0, kind);
+        self.pair(code, format_args!("{handle:X}"));
+        self.pair(330, format_args!("{table:X}"));
+        self.pair(100, "AcDbSymbolTableRecord");
+        self.pair(100, class);
+        self.pair(2, name);
+        if kind != "BLOCK_RECORD" {
+            self.pair(70, 0);
+        }
+    }
+
+    fn entity(&mut self, kind: &str, layer: &str, class: &str) {
+        let handle = self.handle();
+        self.pair(0, kind);
+        self.pair(5, format_args!("{handle:X}"));
+        self.pair(330, format_args!("{:X}", owner::MODEL));
+        self.pair(100, "AcDbEntity");
+        self.pair(8, layer);
+        self.pair(100, class);
+    }
+}
+
+/// `value` in steps of a billionth, with a decimal point and no exponent.
+fn number(value: f64) -> String {
+    let text = format!("{value:.9}");
+    let short = text.trim_end_matches('0');
+    let short = if short.ends_with('.') {
+        &text[..=short.len()]
+    } else {
+        short
+    };
+    if short == "-0.0" { "0.0" } else { short }.to_owned()
+}
+
+/// The tables every reader of the version expects, the layers and a view of the whole drawing.
+fn tables(file: &mut Writer, layers: &[Layer<'_>], low: [f64; 2], high: [f64; 2]) {
+    file.pair(0, "SECTION");
+    file.pair(2, "TABLES");
+
+    let table = file.table("VPORT", 1);
+    file.record("VPORT", table, "AcDbViewportTableRecord", "*Active");
+    let size = [high[0] - low[0], high[1] - low[1]];
+    let pairs = [
+        (10, [0.0, 0.0]),
+        (11, [1.0, 1.0]),
+        (
+            12,
+            [
+                f64::midpoint(low[0], high[0]),
+                f64::midpoint(low[1], high[1]),
+            ],
+        ),
+        (13, [0.0, 0.0]),
+        (14, [10.0, 10.0]),
+        (15, [10.0, 10.0]),
+    ];
+    for (code, [x, y]) in pairs {
+        file.number(code, x);
+        file.number(code + 10, y);
+    }
+    for (code, [x, y, z]) in [(16, [0.0, 0.0, 1.0]), (17, [0.0, 0.0, 0.0])] {
+        file.number(code, x);
+        file.number(code + 10, y);
+        file.number(code + 20, z);
+    }
+    // The height of the view on a screen half again as wide as high.
+    file.number(40, 1.1 * size[1].max(size[0] / 1.5).max(1.0));
+    file.number(41, 1.5);
+    file.pair(0, "ENDTAB");
+
+    let table = file.table("LTYPE", 3);
+    for name in ["ByBlock", "ByLayer", "Continuous"] {
+        file.record("LTYPE", table, "AcDbLinetypeTableRecord", name);
+        file.pair(3, "");
+        file.pair(72, 65);
+        file.pair(73, 0);
+        file.number(40, 0.0);
+    }
+    file.pair(0, "ENDTAB");
+
+    let table = file.table("LAYER", layers.len() + 1);
+    let names = std::iter::once(("0", LayerColor::Plain))
+        .chain(layers.iter().map(|layer| (layer.name, layer.color)));
+    for (name, color) in names {
+        file.record("LAYER", table, "AcDbLayerTableRecord", name);
+        file.pair(62, color.index());
+        file.pair(6, "Continuous");
+    }
+    file.pair(0, "ENDTAB");
+
+    let table = file.table("STYLE", 1);
+    file.record("STYLE", table, "AcDbTextStyleTableRecord", "Standard");
+    file.number(40, 0.0);
+    file.number(41, 1.0);
+    file.number(50, 0.0);
+    file.pair(71, 0);
+    file.number(42, 2.5);
+    file.pair(3, "txt");
+    file.pair(4, "");
+    file.pair(0, "ENDTAB");
+
+    for name in ["VIEW", "UCS"] {
+        file.table(name, 0);
+        file.pair(0, "ENDTAB");
+    }
+    let table = file.table("APPID", 1);
+    file.record("APPID", table, "AcDbRegAppTableRecord", "ACAD");
+    file.pair(0, "ENDTAB");
+    let table = file.table("DIMSTYLE", 1);
+    file.pair(100, "AcDbDimStyleTable");
+    file.record("DIMSTYLE", table, "AcDbDimStyleTableRecord", "Standard");
+    file.pair(0, "ENDTAB");
+
+    let table = file.table("BLOCK_RECORD", owner::BLOCKS.len());
+    for (name, handle) in owner::BLOCKS {
+        let record = ("BLOCK_RECORD", "AcDbBlockTableRecord");
+        file.record_as(record, (5, handle), table, name);
+    }
+    file.pair(0, "ENDTAB");
+    file.pair(0, "ENDSEC");
+}
+
+/// The blocks that stand for the drawing and for its paper.
+fn blocks(file: &mut Writer) {
+    file.pair(0, "SECTION");
+    file.pair(2, "BLOCKS");
+    for (name, record) in owner::BLOCKS {
+        for (kind, class) in [("BLOCK", "AcDbBlockBegin"), ("ENDBLK", "AcDbBlockEnd")] {
+            let handle = file.handle();
+            file.pair(0, kind);
+            file.pair(5, format_args!("{handle:X}"));
+            file.pair(330, format_args!("{record:X}"));
+            file.pair(100, "AcDbEntity");
+            if record == owner::PAPER {
+                file.pair(67, 1);
+            }
+            file.pair(8, "0");
+            file.pair(100, class);
+            if kind == "BLOCK" {
+                file.pair(2, name);
+                file.pair(70, 0);
+                file.point(10, [0.0, 0.0]);
+                file.pair(3, name);
+                file.pair(1, "");
+            }
+        }
+    }
+    file.pair(0, "ENDSEC");
+}
+
+fn entities(file: &mut Writer, layers: &[Layer<'_>]) {
+    file.pair(0, "SECTION");
+    file.pair(2, "ENTITIES");
+    for layer in layers {
+        for curve in layer.paths.iter().flat_map(|path| &path.curves) {
+            match curve {
+                Curve2::Line([a, b]) => {
+                    file.entity("LINE", layer.name, "AcDbLine");
+                    file.point(10, *a);
+                    file.point(11, *b);
+                }
+                Curve2::Arc {
+                    center,
+                    radius,
+                    start,
+                    sweep,
+                } => {
+                    let circle = curve.closed();
+                    file.entity(
+                        if circle { "CIRCLE" } else { "ARC" },
+                        layer.name,
+                        "AcDbCircle",
+                    );
+                    file.point(10, *center);
+                    file.number(40, *radius);
+                    if !circle {
+                        // An arc always runs counterclockwise in the file.
+                        let from = start.min(start + sweep).to_degrees().rem_euclid(360.0);
+                        file.pair(100, "AcDbArc");
+                        file.number(50, from);
+                        let to = from + sweep.abs().to_degrees();
+                        file.number(51, if to > 360.0 { to - 360.0 } else { to });
+                    }
+                }
+                Curve2::Polyline(points) => {
+                    let closed = curve.closed();
+                    let points = &points[..points.len() - usize::from(closed)];
+                    file.entity("LWPOLYLINE", layer.name, "AcDbPolyline");
+                    file.pair(90, points.len());
+                    file.pair(70, u8::from(closed));
+                    for [x, y] in points {
+                        file.number(10, *x);
+                        file.number(20, *y);
+                    }
+                }
+            }
+        }
+    }
+    file.pair(0, "ENDSEC");
+}
+
+/// The dictionaries the version asks for.
+fn objects(file: &mut Writer) {
+    file.pair(0, "SECTION");
+    file.pair(2, "OBJECTS");
+    let (root, groups) = (file.handle(), file.handle());
+    for (handle, owner) in [(root, 0), (groups, root)] {
+        file.pair(0, "DICTIONARY");
+        file.pair(5, format_args!("{handle:X}"));
+        file.pair(330, format_args!("{owner:X}"));
+        file.pair(100, "AcDbDictionary");
+        file.pair(281, 1);
+        if handle == root {
+            file.pair(3, "ACAD_GROUP");
+            file.pair(350, format_args!("{groups:X}"));
+        }
+    }
+    file.pair(0, "ENDSEC");
+    file.pair(0, "EOF");
+}

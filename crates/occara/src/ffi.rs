@@ -547,7 +547,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_deep_copy(shape: &Shape) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
-        fn Shape_write_binary(shape: &Shape) -> Result<Vec<u8>>;
+        fn Shape_write_binary(shape: &Shape, triangles: bool) -> Result<Vec<u8>>;
         #[namespace = "occara::shape"]
         fn Shape_read_binary(bytes: &[u8]) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
@@ -677,6 +677,8 @@ pub mod ffi {
         fn Edge_curve_type(edge: &Edge, out: &mut [f64]) -> Result<i32>;
         #[namespace = "occara::shape"]
         fn Edge_sample(edge: &Edge, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Edge_ends(edge: &Edge, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;
         #[namespace = "occara::shape"]

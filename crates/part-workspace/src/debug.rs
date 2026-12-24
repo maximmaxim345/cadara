@@ -747,6 +747,9 @@ impl PartWorkspace {
             "dump" => {
                 self.dump_state(cx, &mut lines);
                 lines.extend(self.analysis.measure_dump());
+                if let Some(dialog) = &self.export {
+                    lines.extend(dialog.print_dump(&self.listed(cx)));
+                }
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
@@ -846,6 +849,15 @@ impl PartWorkspace {
                     path.into(),
                 ),
             }),
+            "print" => Message::Export(crate::export::ExportMessage::Print),
+            "exportreplace" | "printopen" => Message::Export(crate::export::ExportMessage::Save),
+            _ if head.starts_with("export") || head.starts_with("print") => {
+                let message = self
+                    .export
+                    .as_ref()?
+                    .debug_message(head, arg, &self.listed(cx))?;
+                Message::Export(crate::export::ExportMessage::Dialog(message))
+            }
             "axis" => Message::Draft(DraftMessage::SetAxis(match arg {
                 "x" => WorldAxis::X,
                 "y" => WorldAxis::Y,

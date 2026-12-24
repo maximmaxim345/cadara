@@ -114,6 +114,8 @@ those lines drawn):
   it took (`debug wait: settled after 0.29 s`) or what still runs
   (`debug: wait waited 2.00 s, still running: model builds of Untitled 1`).
   Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
+  It also waits for a running export, which `shot` and `dump` do not, so
+  they show the dialog or the notice while it runs.
 - `tick [N]`: run the lines after it N ticks later (1 without N, at once
   with 0), so the
   lines of one file spread over frames like a gesture of a hand
@@ -1035,11 +1037,42 @@ Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/workspace-kit/src/analysis.rs`).
 
 `msg export` opens the Export dialog and `msg cancel` closes it like its
-Cancel, `msg export:<step|stl|3mf>:<path>`
-writes that file right away with the open dialog's refinement and part,
-then a notice names the file ("Exported Untitled 1.stl").
-They work the same in an Assembly tab, which exports its shown instances in
-place.
+Cancel, `msg export:<step|stl|3mf|obj|dxf>:<path>`
+starts to write that file right away with the open dialog's other choices,
+without a dialog the shown parts in one file, and a `wait` after it waits
+for the file. Then a notice names it ("Exported Untitled 1.stl"). `dxf`
+writes the selected flat face or sketch. `msg cancel` stops an export in its
+first half second. One that takes longer leaves the dialog and goes on in a
+notice, on every page, and `msg export:stop` presses its Stop. While it runs
+no other export starts, and `msg quit` asks before it closes the window:
+`msg closing:keep` presses `Keep open` and `msg closing:close` `Close now`.
+In the open dialog `msg exportformat:<step|stl|3mf|obj|dxf>` picks the
+format, `msg exportpart:<n>` clicks the checkbox of the n-th part of its
+list, counted from 0, `msg exportparts:<all|none>` presses `All` or `None`
+and `msg exportfiles:<one|each>` picks `One file` or `One file per part`.
+With one file per part `msg export:<format>:<path>` takes the folder to
+write into. When that has files of these names the dialog asks, and
+`msg exportreplace` presses its `Replace`.
+They work the same in an Assembly tab, which exports its instances in place.
+
+`msg print` opens the Print dialog and `msg cancel` closes it. In it
+`msg printface:<body>:<face>` puts a face down like a click in the picture,
+`msg printflat` presses `Lay flat`, `msg printapart:<bodies>` and
+`msg printtogether:<bodies>` lay bodies that hold each other side by side or
+as one again (`printapart:0,1`), `msg printsize:<width|depth|height>:<text>`
+types a size and `msg printtyped` leaves the field, `msg printsizes` and
+`msg printsizes:hide` show and hide the common sizes, `msg exportpart:<n>`
+and `msg exportparts:<all|none>` check parts, and `msg printopen` presses
+`Open in slicer`. `msg printbreak:<body>` has the kernel make no triangles
+of a body, like a broken one. `msg printslicer:<path>` chooses a slicer
+without the file picker, without a path like `Forget`. Under the driver the
+system's program is never started: there is none until
+`msg printsystem:<path>` names a program that stands in for it. `dump` logs the printer, how each body lies
+(`debug dump print body: "Part 1" down=Some(4) chosen=false size=60 x 40 x 8
+at=72.5, 87.5 ...`, `flat` its flat faces, and `in` the piece of a body that
+others hold, whose size and place the line then gives), what holds each other
+(`debug dump print held: Kept together: Pin, Leaf bodies=[0, 1]`) and every
+warning.
 
 ## History
 

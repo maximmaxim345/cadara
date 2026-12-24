@@ -1,4 +1,4 @@
-//! Every body of the baseline projects exports as STL and 3MF enclosing its
+//! Every body of the baseline projects exports as STL, 3MF and OBJ enclosing its
 //! volume, and Measure reads it, its first faces and its first edges as
 //! recorded in `data/baselines/<name>-measure.json`, which
 //! `CADARA_RECORD=1` writes. The triangles themselves vary by platform, so
@@ -8,7 +8,7 @@ mod common;
 
 use model_cache::ModelCache;
 use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
-use model_io::mesh_export::{stl, three_mf, Refinement, Triangles};
+use model_io::mesh_export::{obj, stl, three_mf, Object, Refinement, ShadedTriangles, Triangles};
 use modeling_module::body::Body;
 use modeling_module::ModelingModule;
 use serde_json::{json, Value};
@@ -97,6 +97,55 @@ fn three_mf_objects(bytes: Vec<u8>) -> Vec<(String, usize)> {
         .collect()
 }
 
+/// The signed volume the triangles of an OBJ file enclose. Panics unless it holds `count` of them
+/// and their normals have a length of 1 and nearly all point to their front.
+fn obj_volume(bytes: &[u8], count: usize, name: &str) -> f64 {
+    let text = std::str::from_utf8(bytes).expect("UTF-8");
+    let read = |start: &str| -> Vec<nalgebra::Vector3<f64>> {
+        text.lines()
+            .filter_map(|line| line.strip_prefix(start))
+            .map(|line| {
+                let numbers = line.split(' ').map(|n| n.parse().expect("a number"));
+                nalgebra::Vector3::from_iterator(numbers)
+            })
+            .collect()
+    };
+    let (vertices, normals) = (read("v "), read("vn "));
+    for normal in &normals {
+        assert!((normal.norm() - 1.0).abs() < 1e-3, "{name}: {normal:?}");
+    }
+    let mut triangles = 0;
+    let mut volume = 0.0;
+    let mut backwards = 0;
+    for line in text.lines().filter_map(|line| line.strip_prefix("f ")) {
+        triangles += 1;
+        let corners: Vec<(usize, usize)> = line
+            .split(' ')
+            .map(|corner| {
+                let (vertex, normal) = corner.split_once("//").expect("a normal");
+                let number = |n: &str| n.parse::<usize>().expect("a number") - 1;
+                (number(vertex), number(normal))
+            })
+            .collect();
+        let [a, b, c] = [0, 1, 2].map(|i| vertices[corners[i].0]);
+        volume += a.dot(&b.cross(&c)) / 6.0;
+        let front = (b - a).cross(&(c - a));
+        backwards += corners
+            .iter()
+            .filter(|(_, n)| normals[*n].dot(&front) < 0.0)
+            .count();
+    }
+    assert_eq!(triangles, count, "{name}");
+    // Low refinement cuts a curve tighter than its deflection into triangles a normal can turn
+    // away from.
+    assert!(
+        backwards * 100 <= 3 * count,
+        "{name}: {backwards} of {} normals point to the back",
+        3 * count
+    );
+    volume
+}
+
 /// The two targets lying first by centroid and size, since the kernel may list faces and edges in another order on each build.
 fn first_two(targets: impl Iterator<Item = (Option<([f64; 3], f64)>, Target)>) -> Vec<Target> {
     let mut keyed: Vec<([i64; 4], Target)> = targets
@@ -113,7 +162,7 @@ fn first_two(targets: impl Iterator<Item = (Option<([f64; 3], f64)>, Target)>) -
         .collect()
 }
 
-/// Exports `body` as STL and 3MF, checks both hold its triangles and enclose its volume, and measures it.
+/// Exports `body` as STL, 3MF and OBJ, checks all hold its triangles and enclose its volume, and measures it.
 fn body_record(body: &Body) -> Value {
     let refinement = Refinement::Low;
     let triangles = Triangles::of(&body.shape, refinement).expect("the body meshes");
@@ -123,13 +172,23 @@ fn body_record(body: &Body) -> Value {
     assert_eq!(count, triangles.triangles.len(), "{name}");
     assert_eq!(stl.len(), 84 + 50 * count, "{name}");
     assert_eq!(
-        three_mf_objects(three_mf(&[(name.clone(), triangles)])),
+        three_mf_objects(three_mf(&[Object {
+            name: name.clone(),
+            bodies: vec![(name.clone(), triangles)],
+        }])),
         [(name.clone(), count)]
+    );
+
+    let shaded = ShadedTriangles::of(&body.shape, refinement).expect("the body meshes");
+    let enclosed = stl_volume(&stl);
+    let as_obj = obj_volume(&obj(&[(name.clone(), shaded)]), count, &name);
+    assert!(
+        (as_obj - enclosed).abs() <= 1e-6 * enclosed.abs(),
+        "{name} encloses {as_obj} as OBJ, {enclosed} as STL"
     );
 
     let properties = BodyProperties::of(&body.shape).expect("the body measures");
     if let Some((volume, _)) = properties.solid {
-        let enclosed = stl_volume(&stl);
         let off = properties.area * refinement.deflection();
         assert!(
             (enclosed - volume).abs() <= off,

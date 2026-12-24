@@ -398,6 +398,10 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
     ) -> PartSession {
         PartSession::new(library, guards.clone())
     }
+
+    fn take_export(&mut self, now: bool) -> Option<workspace_kit::export::Job> {
+        crate::export::ExportDialog::take_export(&mut self.export, now)
+    }
 }
 
 impl Workspace for PartWorkspace {

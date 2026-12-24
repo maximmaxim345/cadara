@@ -1,6 +1,6 @@
 [package]
 name = "model-io"
-description = "STL and 3MF files of built solids, the quantities Measure shows and STEP files imported as documents, made without a UI crate."
+description = "STL, 3MF and OBJ files of built solids, DXF files of flat faces and sketches, the quantities Measure shows and STEP files imported as documents, made without a UI crate."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -20,6 +20,7 @@ glam.workspace = true
 nalgebra.workspace = true
 flate2.workspace = true
 thiserror.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 model-cache.workspace = true

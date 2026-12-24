@@ -69,12 +69,13 @@ impl App {
     }
 
     /// The shell's notice until its time runs out, else the workspace's
-    /// `notice`, above the notice of a long build. A `shielded` notice keeps
+    /// `notice`, above the notices of an export and a long build. A `shielded` notice keeps
     /// presses from what lies under it.
     pub(crate) fn notice(
         &self,
         notice: Option<String>,
         shielded: bool,
+        stops: bool,
     ) -> Option<iced::Element<'_, Message>> {
         let text = self
             .shell_notice
@@ -96,15 +97,34 @@ impl App {
                     text.into()
                 }
             });
-        match (text, self.build_notice(shielded)) {
-            (Some(text), Some(building)) => Some(
-                iced::widget::column![text, building]
-                    .spacing(8)
-                    .align_x(iced::Alignment::Center)
-                    .into(),
-            ),
-            (text, building) => text.or(building),
-        }
+        above_each_other(text, self.running_notice(shielded, stops))
+    }
+
+    /// The notices of the export and the build that run, for [`Self::export_notice`].
+    pub(crate) fn running_notice(
+        &self,
+        shielded: bool,
+        stops: bool,
+    ) -> Option<iced::Element<'_, Message>> {
+        above_each_other(
+            self.export_notice(shielded, stops),
+            self.build_notice(shielded),
+        )
+    }
+}
+
+fn above_each_other<'a>(
+    above: Option<iced::Element<'a, Message>>,
+    below: Option<iced::Element<'a, Message>>,
+) -> Option<iced::Element<'a, Message>> {
+    match (above, below) {
+        (Some(above), Some(below)) => Some(
+            iced::widget::column![above, below]
+                .spacing(8)
+                .align_x(iced::Alignment::Center)
+                .into(),
+        ),
+        (above, below) => above.or(below),
     }
 }
 

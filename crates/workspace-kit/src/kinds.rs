@@ -28,6 +28,12 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
 
     /// What the tabs of the kind share, made once when the app starts with the app's `kinds`.
     fn shared(kinds: &Kinds, library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
+
+    /// Gives the shell the export the workspace runs once that goes on without its dialog, which
+    /// closes: when it runs for long, or at once when the workspace leaves the screen `now`.
+    fn take_export(&mut self, _now: bool) -> Option<crate::export::Job> {
+        None
+    }
 }
 
 /// What a document is, set by the module of its primary data, with everything the shell needs of it.
@@ -414,6 +420,7 @@ trait Dispatch {
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
     fn leave(&mut self, lend: Lend<'_>);
+    fn take_export(&mut self, now: bool) -> Option<crate::export::Job>;
     #[cfg(debug_driver)]
     fn debug_message(
         &mut self,
@@ -517,6 +524,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn leave(&mut self, mut lend: Lend<'_>) {
         Workspace::leave(self, &mut lend.context());
+    }
+
+    fn take_export(&mut self, now: bool) -> Option<crate::export::Job> {
+        KindWorkspace::take_export(self, now)
     }
 
     #[cfg(debug_driver)]
@@ -746,6 +757,12 @@ impl WorkspaceState {
 
     pub fn leave(&mut self, lend: Lend<'_>) {
         self.workspace.leave(lend);
+    }
+
+    /// Takes over the export the workspace runs once that goes on without its dialog, at once when
+    /// the workspace leaves the screen `now`.
+    pub fn take_export(&mut self, now: bool) -> Option<crate::export::Job> {
+        self.workspace.take_export(now)
     }
 
     #[cfg(debug_driver)]

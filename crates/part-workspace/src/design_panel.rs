@@ -5,6 +5,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
+use crate::export::ExportMessage;
 use crate::parts_panel::PanelMessage;
 use crate::step_kind::StepKind;
 use crate::step_kind::{step_icon, step_kind};
@@ -643,6 +644,12 @@ impl PartWorkspace {
                 )
                 .shortcut("H"),
             );
+        }
+        if step_kind(&step.operation) == StepKind::Sketch {
+            items.push(menu_item(
+                "Export DXF…",
+                (!step.suppressed).then_some(Message::Export(ExportMessage::OpenDxf(Some(id)))),
+            ));
         }
         items.push(menu_item(
             "Roll back to here",

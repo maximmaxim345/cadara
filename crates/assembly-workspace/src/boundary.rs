@@ -515,7 +515,7 @@ impl AssemblyWorkspace {
         {
             return true;
         }
-        if self.export.take().is_some()
+        if crate::export::ExportDialog::escape(&mut self.export)
             || self.menu.take().is_some()
             || self.params.menu.take().is_some()
             || self.params.edit.take().is_some()
@@ -969,7 +969,7 @@ impl AssemblyWorkspace {
             workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
                 .or_else(|| Self::part_drag_label(cx)),
         ];
-        let dialog = self.export_dialog().or_else(|| {
+        let dialog = self.export_dialog(cx).or_else(|| {
             self.draft_dialog(cx)
                 .map(|dialog| (dialog, Self::draft(cx).map(|d| d.draft.item.id())))
                 .or_else(|| {
@@ -1069,9 +1069,7 @@ impl AssemblyWorkspace {
 
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
         self.cancelled.take_if(|c| !c.holds(cx.project));
-        if self.export.is_some() && self.nothing_to_export(&cx.read()) {
-            self.export = None;
-        }
+        self.land_export(cx);
         self.sync_animation(cx);
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
@@ -1269,6 +1267,10 @@ impl workspace_kit::kinds::KindWorkspace for AssemblyWorkspace {
             ..Shared::default()
         }
     }
+
+    fn take_export(&mut self, now: bool) -> Option<workspace_kit::export::Job> {
+        crate::export::ExportDialog::take_export(&mut self.export, now)
+    }
 }
 
 impl Workspace for AssemblyWorkspace {
@@ -1323,6 +1325,11 @@ impl Workspace for AssemblyWorkspace {
                 .is_none()
                 .then_some(Message::Export(ExportMessage::Open)),
             export_tip: self.export_blocker(cx),
+            print: draft
+                .is_none()
+                .then_some(Message::Export(ExportMessage::Print)),
+            // Both need a body.
+            print_tip: self.export_blocker(cx),
             finish: None,
             can_finish: false,
         }

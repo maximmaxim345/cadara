@@ -13,8 +13,7 @@
 use crate::error::logged;
 use crate::{ffi, geom, KernelError};
 use std::fmt;
-use std::io::Write;
-use std::{fs::File, path::Path, pin::Pin};
+use std::pin::Pin;
 
 pub struct Vertex(pub(crate) cxx::UniquePtr<ffi::Vertex>);
 
@@ -217,7 +216,15 @@ impl Shape {
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shape.
     pub fn write_binary(&self) -> Result<Vec<u8>, OperationError> {
-        Ok(ffi::Shape_write_binary(&self.0).map_err(KernelError::from)?)
+        Ok(ffi::Shape_write_binary(&self.0, true).map_err(KernelError::from)?)
+    }
+
+    /// [`Self::write_binary`] without the triangulation, for a reader that meshes anew.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't write the shape.
+    pub fn write_binary_untriangulated(&self) -> Result<Vec<u8>, OperationError> {
+        Ok(ffi::Shape_write_binary(&self.0, false).map_err(KernelError::from)?)
     }
 
     /// Reads what [`Self::write_binary`] of the same build wrote.
@@ -721,40 +728,6 @@ impl Mesh {
             vertices.push(geom::Point(ffi::Mesh_vertices_at(mesh, i)));
         }
         vertices
-    }
-
-    /// Export the mesh to an OBJ file
-    ///
-    /// This function will write the mesh to a file in the Wavefront OBJ format.
-    ///
-    /// # Arguments
-    /// * `path` - The path to the file to write to
-    ///
-    /// # Errors
-    /// This function will return an error if the file cannot be created or written to.
-    pub fn export_obj(&self, path: impl AsRef<Path>) -> Result<(), std::io::Error> {
-        let indices = self.indices();
-        let vertices = self.vertices();
-
-        let path = path.as_ref();
-        let mut file = File::create(path)?;
-
-        // Write vertices
-        for vertex in vertices {
-            writeln!(file, "v {} {} {}", vertex.x(), vertex.y(), vertex.z())?;
-        }
-
-        // Write faces (indices)
-        for i in (0..indices.len()).step_by(3) {
-            writeln!(
-                file,
-                "f {} {} {}",
-                indices[i] + 1,
-                indices[i + 1] + 1,
-                indices[i + 2] + 1
-            )?;
-        }
-        Ok(())
     }
 }
 
@@ -1557,6 +1530,15 @@ impl Edge {
             Vertex(logged(ffi::Edge_first_vertex(&self.0))?),
             Vertex(logged(ffi::Edge_last_vertex(&self.0))?),
         ))
+    }
+
+    /// Start and end the way this edge is oriented, `None` when it has no vertex at an end. An
+    /// edge out of [`Face::edges`] runs as [`Face::edge_ends`] says, without searching the face.
+    #[must_use]
+    pub fn ends(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        logged(ffi::Edge_ends(&self.0, &mut out))?
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
     }
 }
 

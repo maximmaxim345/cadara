@@ -69,8 +69,11 @@ pub fn spawn_kernel_work(work: impl FnOnce() + Send + 'static) {
 
 /// Ends the process, without the teardown of the kernel's statics while a
 /// build thread, such as a stopped one, still runs in the kernel.
+///
+/// An export that stopped with its dialog first removes its unfinished files.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn exit() {
+    crate::export::finish_files();
     #[cfg(unix)]
     if native::LIVE.load(std::sync::atomic::Ordering::SeqCst) > 0 {
         use std::io::Write;

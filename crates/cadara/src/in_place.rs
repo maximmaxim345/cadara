@@ -53,6 +53,7 @@ impl App {
         let names = instance_names(&view, host, instance);
         let drafted = crate::workspaces::kinds().has_draft(&view, source);
         self.with_workspace(WorkspaceState::leave);
+        self.keep_export(index, true);
         let tab = &mut self.tabs[index];
         let in_place = workspace::InPlace { host, instance };
         let mut viewport = viewport::Viewport::new(std::sync::Arc::clone(&view));
@@ -110,6 +111,7 @@ impl App {
         if shown && part_left {
             self.with_workspace(WorkspaceState::leave);
         }
+        self.keep_export(index, true);
         let tab = &mut self.tabs[index];
         let host = *tab.host.take().expect("checked above");
         let part = tab.data;

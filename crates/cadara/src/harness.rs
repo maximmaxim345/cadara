@@ -37,6 +37,8 @@ pub struct Kinds {
     pub registry: ModuleRegistry,
     pub builds: model_cache::Kinds,
     pub workspaces: workspace_kit::kinds::Kinds,
+    /// Runs the builds away from the page, which else waits for each.
+    pub background: Option<Arc<dyn model_cache::Background>>,
 }
 
 impl Default for Kinds {
@@ -46,6 +48,7 @@ impl Default for Kinds {
             registry: modules::registry(),
             builds: modules::kinds(),
             workspaces: crate::workspaces::kinds(),
+            background: None,
         }
     }
 }
@@ -293,6 +296,7 @@ impl WorkspaceHarness {
         kinds: Kinds,
         load: impl FnOnce(&ModuleRegistry, &CurrentUser) -> (Project, DocumentId, DataId),
     ) -> Self {
+        workspace_kit::export::slicer::stand_in(None);
         let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
         let path = root.join("Project");
         std::fs::create_dir_all(&path).expect("the temporary folder is writable");
@@ -301,13 +305,17 @@ impl WorkspaceHarness {
             registry: reg,
             builds,
             workspaces,
+            background,
         } = kinds;
         let mut user = CurrentUser::default();
         user.store(&root, iced::time::Instant::now())
             .expect("the temporary folder is writable");
         let (project, document, data) = load(&reg, &user);
         let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
-        let cache = Arc::new(model_cache::ModelCache::new(builds));
+        let cache = Arc::new(match background {
+            Some(background) => model_cache::ModelCache::in_background(builds, background),
+            None => model_cache::ModelCache::new(builds),
+        });
         let workspace = workspaces
             .workspace(&view, &cache, data)
             .expect("the document's kind has a workspace");
@@ -483,6 +491,15 @@ impl WorkspaceHarness {
                     .is_some();
                 assert!(ran, "the workspace has no message `{name}`");
             }
+        }
+        self.refresh();
+        self.settle();
+    }
+
+    /// Waits until the export that runs ended, then lets the dialog take its end.
+    pub fn finish_export(&mut self) {
+        while workspace_kit::export::running() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         self.refresh();
         self.settle();
@@ -685,6 +702,17 @@ impl WorkspaceHarness {
         ] {
             self.ui_event(&iced::Event::Touch(event));
         }
+        self.settle();
+    }
+
+    /// Turns the wheel by `pixels` with the pointer at the window point `at`, down when negative,
+    /// like `uimove X Y` then `uiscroll`.
+    pub fn ui_wheel(&mut self, at: iced::Point, pixels: f32) {
+        use iced::mouse::{Event, ScrollDelta};
+        self.ui_event(&iced::Event::Mouse(Event::CursorMoved { position: at }));
+        self.ui_event(&iced::Event::Mouse(Event::WheelScrolled {
+            delta: ScrollDelta::Pixels { x: 0.0, y: pixels },
+        }));
         self.settle();
     }
 
@@ -1127,6 +1155,18 @@ impl WorkspaceHarness {
         self.workspace.panels(self.show()).dialog.is_some()
     }
 
+    /// Why Export is greyed, `None` while it takes a press.
+    #[must_use]
+    pub fn export_tip(&self) -> Option<&'static str> {
+        self.workspace.history(self.show()).export_tip
+    }
+
+    /// Why Print is greyed out in the toolbar, `None` while it runs.
+    #[must_use]
+    pub fn print_tip(&self) -> Option<&'static str> {
+        self.workspace.history(self.show()).print_tip
+    }
+
     /// What the tips of Undo and Redo name.
     #[must_use]
     pub fn history_names(&self) -> (Option<String>, Option<String>) {
@@ -1185,6 +1225,10 @@ impl WorkspaceHarness {
     /// Draws a frame like the window after every message, then more until the camera stands
     /// still, each late enough to end any camera move.
     fn settle(&mut self) {
+        while workspace_kit::export::laying() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.refresh();
+        }
         if let Some(held) = self.held.clone() {
             // The window lays the page out again after the frame drawn while the mesh lags.
             self.measure_dialog();
@@ -1305,6 +1349,8 @@ pub struct ShellHarness {
     app: crate::App,
     /// The model builds held back, once [`Self::hold_builds`] made them wait.
     held: Option<Arc<HeldWork>>,
+    /// A message closed the window.
+    closes: bool,
 }
 
 impl ShellHarness {
@@ -1317,10 +1363,12 @@ impl ShellHarness {
         let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).expect("the temporary folder is writable");
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        workspace_kit::export::slicer::stand_in(None);
         Self {
             root,
             app: crate::App::new(),
             held: None,
+            closes: false,
         }
     }
 
@@ -1334,10 +1382,12 @@ impl ShellHarness {
         let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
         copy_folder(projects, &root);
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        workspace_kit::export::slicer::stand_in(None);
         Self {
             root,
             app: crate::App::new(),
             held: None,
+            closes: false,
         }
     }
 
@@ -1561,6 +1611,7 @@ impl ShellHarness {
             root: self.root.clone(),
             app: crate::App::new(),
             held: None,
+            closes: false,
         }
     }
 
@@ -1807,6 +1858,65 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Waits until the export that runs ended, then lets the dialog take its end.
+    pub fn finish_export(&mut self) {
+        while workspace_kit::export::running() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        self.run(crate::Message::ModelLanded);
+        self.frame();
+    }
+
+    /// Lets time pass for the shell, as its timer does.
+    pub fn poll(&mut self) {
+        self.run(crate::Message::Poll);
+    }
+
+    /// Presses the close button of the window, giving whether the window closes.
+    pub fn closes_window(&mut self) -> bool {
+        let task = self.app.close_window(iced::window::Id::unique());
+        self.run_task(task);
+        std::mem::take(&mut self.closes)
+    }
+
+    /// Presses the key `name` with `held` down as in the window: the widgets get it first, then
+    /// everything in the shell that listens to keys. Gives whether the window closes.
+    pub fn window_key(&mut self, name: &str, held: Option<&'static str>) -> bool {
+        for event in crate::debug_driver::key_press(name, held.into_iter()) {
+            let mut messages = Vec::new();
+            let mut renderer = headless_renderer();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            let (_, statuses) = ui.update(
+                std::slice::from_ref(&event),
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            drop(ui);
+            let listeners = [
+                crate::keys::app_event,
+                crate::home::event_message,
+                crate::tabs::event_message,
+            ];
+            messages.extend(
+                listeners
+                    .iter()
+                    .filter_map(|listen| listen(&event, statuses[0])),
+            );
+            for message in messages {
+                self.run(message);
+            }
+        }
+        self.frame();
+        std::mem::take(&mut self.closes)
+    }
+
     /// The name of the kind of the tab on screen, like `Part`, `None` on the Projects page.
     #[must_use]
     pub fn tab_kind(&self) -> Option<&'static str> {
@@ -2025,8 +2135,12 @@ impl ShellHarness {
             return;
         };
         while let Some(Some(action)) = stream.next().now_or_never() {
-            if let iced_runtime::Action::Output(message) = action {
-                self.run(message);
+            match action {
+                iced_runtime::Action::Output(message) => self.run(message),
+                iced_runtime::Action::Window(iced_runtime::window::Action::Close(_)) => {
+                    self.closes = true;
+                }
+                _ => {}
             }
         }
     }

@@ -590,6 +590,7 @@ impl App {
             ..timeline::Scale::default()
         }
         .reveal(selected, points.len());
+        self.keep_export(index, true);
         let tab = &mut self.tabs[index];
         tab.menu = None;
         tab.workspace.side_panels_hidden();
@@ -627,6 +628,13 @@ impl App {
     /// Returns the tab at `index` to the present, its own workspace and viewport as History
     /// found them.
     pub(crate) fn close_history(&mut self, index: usize) {
+        if self
+            .tabs
+            .get(index)
+            .is_some_and(|tab| tab.history.is_some())
+        {
+            self.keep_export(index, true);
+        }
         let Some(mut history) = self.tabs.get_mut(index).and_then(|tab| tab.history.take()) else {
             return;
         };

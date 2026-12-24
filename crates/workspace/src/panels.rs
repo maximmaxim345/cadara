@@ -164,6 +164,10 @@ pub struct History<M> {
     pub export: Option<M>,
     /// Why Export is greyed out, shown on hover.
     pub export_tip: Option<&'static str>,
+    /// What the group's Print button sends, no button while `None`.
+    pub print: Option<M>,
+    /// Why Print is greyed out, shown on hover.
+    pub print_tip: Option<&'static str>,
     /// Ends the open sketch, shown as `Finish` before Undo where Undo and Redo float, none while `None`.
     pub finish: Option<M>,
     /// Whether `finish` takes presses, greyed out while not.
@@ -171,7 +175,7 @@ pub struct History<M> {
 }
 
 impl<M> History<M> {
-    /// The same group sending `f` of the Export message.
+    /// The same group sending `f` of its messages.
     pub fn map<B>(self, f: impl Fn(M) -> B) -> History<B> {
         History {
             label: self.label,
@@ -183,6 +187,8 @@ impl<M> History<M> {
             redo_name: self.redo_name,
             export: self.export.map(&f),
             export_tip: self.export_tip,
+            print: self.print.map(&f),
+            print_tip: self.print_tip,
             finish: self.finish.map(f),
             can_finish: self.can_finish,
         }

@@ -251,6 +251,8 @@ impl Workspace for PostWorkspace {
             redo_name: None,
             export: None,
             export_tip: None,
+            print: None,
+            print_tip: None,
             finish: None,
             can_finish: false,
         }
@@ -401,6 +403,7 @@ fn kinds() -> Kinds {
         registry,
         builds: modules::kinds().with(PostKind),
         workspaces: cadara_lib::workspaces::kinds().with(POST),
+        background: None,
     }
 }
 

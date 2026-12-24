@@ -6,7 +6,7 @@
 //! replica returns every entry it built with the record of what it read,
 //! which the page then checks against its own views like a build of its own.
 
-use crate::background::{Failed, Running};
+use crate::background::{Failed, Running, SOON_WAIT};
 use crate::inputs::{Chain, OuterRead};
 use crate::reads::Read;
 use crate::PartStep;
@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 /// Carries build requests to a [`Replica`], whose replies the host hands to [`ModelCache::land`].
 pub trait Remote: Send + Sync + std::fmt::Debug {
@@ -83,6 +84,14 @@ pub enum Soon<T = Arc<BuiltModel>> {
     Building,
     /// The replica failed on it, until the data changes.
     Failed,
+}
+
+fn model_of(soon: Soon<Shown>) -> Soon {
+    match soon {
+        Soon::Built(built) => Soon::Built(built.map(|shown| Arc::clone(shown.model()))),
+        Soon::Building => Soon::Building,
+        Soon::Failed => Soon::Failed,
+    }
 }
 
 /// Error of [`Replica::serve`].
@@ -241,11 +250,13 @@ impl ModelCache {
     /// background build for it when none holds, and waiting up to a second
     /// for a background build. It builds here only while builds never run away.
     pub fn built_soon(self: &Arc<Self>, view: &Arc<ProjectView>, data: DataId) -> Soon {
-        match self.soon(view, (data, Build::Built)) {
-            Soon::Built(built) => Soon::Built(built.map(|shown| Arc::clone(shown.model()))),
-            Soon::Building => Soon::Building,
-            Soon::Failed => Soon::Failed,
-        }
+        model_of(self.soon(view, (data, Build::Built), SOON_WAIT))
+    }
+
+    /// Like [`Self::built_soon`], without waiting for a background build, for a page that draws
+    /// again once it lands.
+    pub fn built_now(self: &Arc<Self>, view: &Arc<ProjectView>, data: DataId) -> Soon {
+        model_of(self.soon(view, (data, Build::Built), Duration::ZERO))
     }
 
     /// Like [`Self::built_soon`], as the session of `view` shows `data`.
@@ -255,10 +266,27 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         data: DataId,
     ) -> Option<Soon<Shown>> {
-        Some(self.soon(view, (data, crate::shown_build(&self.kinds, view, data)?)))
+        let build = crate::shown_build(&self.kinds, view, data)?;
+        Some(self.soon(view, (data, build), SOON_WAIT))
     }
 
-    fn soon(self: &Arc<Self>, view: &Arc<ProjectView>, key: (DataId, Build)) -> Soon<Shown> {
+    /// Like [`Self::shown_soon`], without waiting for a background build, for a page that draws
+    /// again once it lands.
+    pub fn shown_now(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Soon<Shown>> {
+        let build = crate::shown_build(&self.kinds, view, data)?;
+        Some(self.soon(view, (data, build), Duration::ZERO))
+    }
+
+    fn soon(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        key: (DataId, Build),
+        wait: Duration,
+    ) -> Soon<Shown> {
         if let Some(found) = self.cached(view, key) {
             return Soon::Built(found.value);
         }
@@ -284,7 +312,7 @@ impl ModelCache {
         match self.background.clone() {
             Some(background) => {
                 self.request(view, key, background);
-                if let Some(found) = self.wait(view, key, crate::background::SOON_WAIT) {
+                if let Some(found) = self.wait(view, key, wait) {
                     return Soon::Built(found.value);
                 }
             }

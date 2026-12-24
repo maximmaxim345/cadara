@@ -12,6 +12,8 @@
 pub mod button;
 pub mod card;
 pub mod card_row;
+pub mod check_row;
+mod covered;
 pub mod density;
 pub mod dialog;
 pub mod dimension_line;
@@ -68,10 +70,12 @@ pub use button::{
 };
 pub use card::{card, card_title, display_heading};
 pub use card_row::card_row;
+pub use check_row::{check_row, CHECK_ROW_HEIGHT};
+pub use covered::covered;
 pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
-pub use ellipsized::{ellipsized, ellipsized_middle, text_width};
+pub use ellipsized::{ellipsized, ellipsized_middle, ellipsized_name, text_width};
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, checkbox_maybe, prompt_line, value_field};
 pub use finger_tap::finger_tap;

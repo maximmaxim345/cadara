@@ -38,6 +38,8 @@ pub enum Icon {
     Undo,
     Redo,
     Export,
+    /// A 3D printer, its nozzle over a part on the plate.
+    Print,
     Import,
     /// A cube, for parts and bodies.
     Part,
@@ -171,6 +173,7 @@ impl Icon {
             Self::Undo => outlines::UNDO,
             Self::Redo => outlines::REDO,
             Self::Export => outlines::EXPORT,
+            Self::Print => outlines::PRINT,
             Self::Import => outlines::IMPORT,
             Self::Part => outlines::PART,
             Self::Assembly => outlines::ASSEMBLY,

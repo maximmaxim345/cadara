@@ -2,6 +2,7 @@
 
 use crate::constraint_tool::constraint_icon;
 use crate::design_panel::{has_eye, StepMessage};
+use crate::export::ExportMessage;
 use crate::glyphs::element_name;
 use crate::params::{DatumType, DraftMessage};
 use crate::parts_panel::PanelMessage;
@@ -433,6 +434,7 @@ impl PartWorkspace {
                     Some(Candidate::Tool(StepKind::Shell, "Shell, face open"))
                 },
                 Some(Candidate::Measure),
+                Some(export_dxf()),
             ],
             (n, 0) if faces.iter().all(|f| f.planar) => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
@@ -919,6 +921,7 @@ fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Cand
             ));
         }
         candidates.push(Candidate::Edit(sketch, "Edit sketch", Icon::Sketch));
+        candidates.push(export_dxf());
     }
     candidates
 }
@@ -938,8 +941,18 @@ fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
     let mut candidates = vec![Candidate::Tool(StepKind::Hole, "Hole")];
     if let Some(sketch) = first.filter(|first| sketches.all(|s| s == Some(*first))) {
         candidates.push(Candidate::Edit(sketch, "Edit sketch", Icon::Sketch));
+        candidates.push(export_dxf());
     }
     candidates
+}
+
+/// Export of the selected face or sketch as an outline.
+fn export_dxf() -> Candidate {
+    Candidate::Action(
+        "Export DXF".into(),
+        Icon::Export,
+        Message::Export(ExportMessage::OpenDxf(None)),
+    )
 }
 
 /// The first construction line of `sketch`, else its first line with the whole sketch on one side.

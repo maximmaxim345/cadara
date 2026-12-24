@@ -131,8 +131,23 @@ impl App {
                         .is_none()
                         .then_some(Message::Workspace(export)),
                 )
-                .search_names(&["step", "stl", "3mf", "save as", "download"])
+                .search_names(&["step", "stl", "3mf", "obj", "save as", "download"])
                 .tip(history.export_tip),
+            );
+        }
+        if let Some(print) = history.print.filter(|_| gallery || !self.page().small()) {
+            tools.push(
+                Tool::new(
+                    icara::Icon::Print,
+                    "Print",
+                    false,
+                    history
+                        .print_tip
+                        .is_none()
+                        .then_some(Message::Workspace(print)),
+                )
+                .search_names(&["3d print", "printer", "slicer", "3mf", "plate"])
+                .tip(history.print_tip),
             );
         }
         std::iter::once(ToolGroup::new(history.label, tools).pinned())

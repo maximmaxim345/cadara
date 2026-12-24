@@ -499,16 +499,16 @@ constraints) have their own checks.
 | Nothing, empty part | Sketch (opens the plane picker) |
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Measure |
-| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Measure |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Measure, Export DXF |
+| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Measure, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Measure (two faces) |
 | A curved face | Fillet its edges, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
 | Several edges | Fillet, Chamfer |
 | A body (Parts row) | Move, Pattern, Hide |
-| Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch |
-| Sketch curves or points (outside sketch mode) | Hole, Edit sketch (when all are in one sketch) |
+| Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
+| Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |
 | A step row | Edit, Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
 | Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses, regions shown), Finish |
@@ -655,7 +655,7 @@ What changes per class:
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
-| History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
+| History group | Undo, Redo, Export, Print | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
 | Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Right above the floating buttons | Between the floating buttons |
 | View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
@@ -663,9 +663,10 @@ What changes per class:
 
 Export is in the document menu (5.4) on every size and in the tool
 gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
-While the document has nothing shown to export (no body, no placed part or
-none with a body, or every one hidden) Export is greyed with what to do as
-its tip.
+While the document has nothing to export (no body and no selected sketch, no
+placed part or none with a body) Export is greyed with what to do as its tip. Hidden parts
+count, since its dialog lists them (`export.md`). Print (`print.md`) stands
+beside Export in all these places and is greyed while there is no body.
 
 A window moving between Wide or Medium and Compact or Phone shows the
 panels by its default. The shell places the workspace's dialog
@@ -813,7 +814,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   the selection or the width.
 - `All tools` in the toolbar and the suggestion bar's `More` open the
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
-  (Undo, Redo, Export), so a desktop user finds Export where the toolbar
+  (Undo, Redo, Export, Print), so a desktop user finds Export where the toolbar
   has it. Every tile has one size.
   `Invalid` tools are greyed with one clipped line of their reason under
   them and the whole reason on a press, the armed tool's tile draws armed
@@ -857,7 +858,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   close the gallery with its field, a right or middle press leaves it
   open.
 - It searches what the tool gallery lists, in the same order: the
-  history group (Undo, Redo and, outside a sketch, Export) and every
+  history group (Undo, Redo and, outside a sketch, Export and Print) and every
   toolbar group of the workspace on screen, so the Part's tools in a
   Part, the sketch tools in a sketch and the Assembly's tools in an
   Assembly. A tool with variants
@@ -889,7 +890,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     connect. Move by transform, translate, rotate. Ground by fix, anchor,
     lock.
   - Part and Assembly: Section by cross section, clipping. Measure by
-    distance, ruler. Export by step, stl, 3mf, save as, download.
+    distance, ruler. Export by step, stl, 3mf, obj, save as,
+    download. Print by 3d print, printer, slicer, 3mf, plate.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
   way, found by their own name and the tool's search names, each right
   after the tool: `Offset datum`, `Angle datum` and `Midway datum` open
@@ -925,7 +927,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 ### 5.4 Document menu and switcher
 
 - The title box keeps its document menu on every size (Rename, the
-  workspace's entries, Show in project) and gets Export and History
+  workspace's entries, Show in project) and gets Export, Print and History
   (`history.md`). In History the timeline takes the suggestion bar's place,
   which hides, floating at the bottom on Wide and Medium and as a bottom
   sheet carrying the floating buttons on Compact and Phone, collapsed to

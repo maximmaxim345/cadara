@@ -320,6 +320,7 @@ impl App {
             .retain(|open| open.autosave.path() != path);
         for index in (0..self.tabs.len()).rev() {
             if self.tabs[index].path == path {
+                self.keep_export(index, true);
                 let closing = self.tabs.remove(index);
                 self.drop_messages_of(closing.data);
                 if let Some(active) = &mut self.active_doc {
@@ -359,6 +360,7 @@ impl App {
         }
         // The tab's own workspace saves its camera from before History.
         self.close_history(index);
+        self.keep_export(index, true);
         let closing = &self.tabs[index];
         let (closing_path, closing_data) = (closing.path.clone(), closing.data);
         self.refresh_with_users(&closing_path, closing_data);
@@ -555,7 +557,7 @@ impl App {
     }
 
     /// Esc during a tab drag puts the tabs back in their old order.
-    fn cancel_tab_drag(&mut self) {
+    pub(crate) fn cancel_tab_drag(&mut self) {
         let Some((_, order)) = self.tab_strip.drag.take() else {
             return;
         };

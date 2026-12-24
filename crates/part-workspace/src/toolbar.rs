@@ -116,6 +116,8 @@ impl PartWorkspace {
                 .flatten(),
             export: (!sketching).then_some(Message::Export(export::ExportMessage::Open(None))),
             export_tip: self.export_blocker(cx),
+            print: (!sketching).then_some(Message::Export(export::ExportMessage::Print)),
+            print_tip: self.print_blocker(cx),
             finish: (sketching && self.bar_shown(cx))
                 .then_some(Message::Step(StepMessage::AcceptStep)),
             can_finish: !self.dimension_unreadable(cx),

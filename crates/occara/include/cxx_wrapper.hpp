@@ -336,9 +336,9 @@ inline std::unique_ptr<Shape> Shape_deep_copy(const Shape& s) {
     return std::make_unique<Shape>(s.deep_copy());
 }
 
-inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s) {
+inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s, bool triangles) {
     std::ostringstream out(std::ios::binary);
-    BinTools::Write(s.shape, out, true, false, BinTools_FormatVersion_CURRENT);
+    BinTools::Write(s.shape, out, triangles, false, BinTools_FormatVersion_CURRENT);
     const std::string bytes = out.str();
     rust::Vec<std::uint8_t> result;
     result.reserve(bytes.size());
@@ -997,6 +997,10 @@ inline bool Edge_sample(const Edge& e, rust::Slice<double> out) {
         throw std::invalid_argument("Edge_sample takes whole points");
     }
     return e.sample(out.data(), out.size() / 3);
+}
+
+inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
+    return out.size() == 6 && e.ends(out.data());
 }
 
 inline bool Edge_circle_radius(const Edge& e, double& radius) {
