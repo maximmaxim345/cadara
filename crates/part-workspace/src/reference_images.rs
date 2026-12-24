@@ -265,7 +265,7 @@ impl PartWorkspace {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Image", &["png", "jpg", "jpeg"])
+                .add_filter("Image", &["png", "jpg", "jpeg", "PNG", "JPG", "JPEG"])
                 .pick_file()
             {
                 self.add_reference_image_file(cx, &path);
