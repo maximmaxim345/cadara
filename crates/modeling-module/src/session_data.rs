@@ -1,3 +1,4 @@
+use crate::operation::extrude::RegionSelection;
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
 use module::draft::Drafted;
 use module::DataSection;
@@ -35,6 +36,8 @@ pub enum SketchTool {
     Polygon,
     /// A regular polygon from its center and the middle of a side.
     CircumscribedPolygon,
+    /// A smooth curve through every clicked point.
+    Spline,
     /// A lone point at each click.
     Point,
     Trim,
@@ -54,11 +57,14 @@ pub enum ConstraintKind {
     Horizontal,
     Vertical,
     Parallel,
+    Collinear,
     Perpendicular,
     Tangent,
     Equal,
     Midpoint,
     Symmetric,
+    /// Holds geometry where it lies, or lets go of it when all of it is fixed.
+    Fix,
 }
 
 /// Where this session's design walk stops: the rollback bar of the tree.
@@ -89,6 +95,7 @@ pub struct StepSnapshot {
     pub operation: crate::operation::ModelingOperation,
     pub name: String,
     pub expressions: Vec<(crate::number::Input, crate::expression::Expression)>,
+    pub piece_marks: Vec<crate::body::PieceMark>,
 }
 
 impl Drafted for Step {
@@ -116,6 +123,7 @@ impl Drafted for Step {
             operation: self.operation.clone(),
             name: self.name.clone(),
             expressions: self.expressions.clone(),
+            piece_marks: self.piece_marks.clone(),
         }
     }
 
@@ -123,12 +131,14 @@ impl Drafted for Step {
         self.operation = snapshot.operation;
         self.name = snapshot.name;
         self.expressions = snapshot.expressions;
+        self.piece_marks = snapshot.piece_marks;
     }
 
     fn rebase(snapshot: &mut StepSnapshot, replayed: Self) {
         snapshot.name = replayed.name;
         snapshot.operation = replayed.operation;
         snapshot.expressions = replayed.expressions;
+        snapshot.piece_marks = replayed.piece_marks;
     }
 }
 
@@ -267,15 +277,21 @@ fn create(step: &Step, before: Option<Uuid>) -> Vec<ModelingTransaction> {
                 expression: Some(expression.clone()),
                 settled: None,
             });
+    let marks = (!step.piece_marks.is_empty()).then(|| ModelingTransaction::MarkPieces {
+        step_id: step.id,
+        marks: step.piece_marks.clone(),
+    });
     std::iter::once(ModelingTransaction::Create(Create {
         id: step.id,
         before,
         name: step.name.clone(),
         operation: step.operation.clone(),
         part_number: step.part_number,
+        folder: None,
     }))
     .chain(suppress)
     .chain(expressions)
+    .chain(marks)
     .collect()
 }
 
@@ -384,6 +400,7 @@ impl StepDraft for Draft {
                 let changes = |step: &Step| {
                     let unchanged = step.operation == self.item.operation
                         && step.expressions == self.item.expressions
+                        && step.piece_marks == self.item.piece_marks
                         && (step.name == self.item.name || !self.renamed());
                     if unchanged {
                         &[][..]
@@ -449,6 +466,23 @@ fn replace_parameter(draft: &mut Draft, from: &str, to: &str) {
     }
 }
 
+/// Puts `to` in place of the picked region `from` in the draft and its undo steps.
+fn settle_region(
+    draft: &mut Draft,
+    from: &crate::profile::RegionRef,
+    to: &crate::profile::RegionRef,
+) {
+    let checkpoints = draft.history.iter_mut().chain(&mut draft.redo);
+    let operations = checkpoints.map(|checkpoint| &mut checkpoint.snapshot.operation);
+    for operation in operations.chain([&mut draft.item.operation]) {
+        if let Some(RegionSelection::Regions(regions)) = operation.regions_mut() {
+            for region in regions.iter_mut().filter(|region| *region == from) {
+                region.clone_from(to);
+            }
+        }
+    }
+}
+
 /// The polygon dialog open over the draft's sketch.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PolygonDraft {
@@ -511,6 +545,31 @@ pub struct FilletDraft {
     pub preview_from: Option<usize>,
 }
 
+/// What the sketch move dialog does.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TransformDialog {
+    /// Picked curves and points, in pick order, a polygon by its circle.
+    pub picks: Vec<Uuid>,
+    pub center: crate::operation::sketch_transform::TransformCenter,
+    pub values: crate::operation::sketch_transform::TransformValues,
+    /// Leaves the original and adds a copy at the new place.
+    pub copy: bool,
+}
+
+/// The sketch move dialog open over the draft's sketch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TransformDraft {
+    /// What the ids of the geometry it adds come from.
+    pub id: Uuid,
+    pub dialog: TransformDialog,
+    /// The dialog as it opened.
+    pub opened: TransformDialog,
+    /// Text typed into the number fields.
+    pub texts: BTreeMap<crate::operation::sketch_transform::TransformValue, String>,
+    /// Draft undo steps when the dialog opened, which its preview starts from and Cancel undoes back to.
+    pub history: usize,
+}
+
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionData {
@@ -541,6 +600,9 @@ pub struct SessionData {
     pub sketch_polygon: Option<PolygonDraft>,
     /// The sketch fillet dialog open over the draft's sketch, which ends with the draft.
     pub sketch_fillet: Option<FilletDraft>,
+    /// The sketch move dialog open over the draft's sketch, which ends with the draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sketch_transform: Option<TransformDraft>,
 }
 
 impl SessionData {
@@ -598,7 +660,7 @@ impl SessionData {
     }
 
     /// How many of `steps` the rollback bar leaves built.
-    fn built_count(&self, steps: &[Step]) -> usize {
+    pub(crate) fn built_count(&self, steps: &[Step]) -> usize {
         match self.rollback {
             Rollback::End => steps.len(),
             Rollback::Start => 0,
@@ -634,10 +696,9 @@ impl SessionData {
             .collect()
     }
 
-    /// The change that opens the step's eye when closed and closes it otherwise.
+    /// The change that closes the step's eye, or opens it for `!hide`.
     #[must_use]
-    pub fn toggle_step_visibility(&self, steps: &[Step], id: Uuid) -> SessionChange {
-        let hide = !self.step_hidden(steps, id);
+    pub fn set_step_hidden(&self, steps: &[Step], id: Uuid, hide: bool) -> SessionChange {
         let default = consumed(&steps[..self.built_count(steps)], id);
         SessionChange::SetStepVisibility(id, (hide != default).then_some(!hide))
     }
@@ -702,6 +763,11 @@ pub enum SessionChange {
         from: String,
         to: String,
     },
+    /// Puts `to` in place of the picked region `from` in the draft and its undo steps.
+    SettleRegion {
+        from: crate::profile::RegionRef,
+        to: crate::profile::RegionRef,
+    },
     SetDraftPreview(bool),
     SetHandleDrag(bool),
     /// Shows a notice in the open draft's dialog until the draft closes, `None` removes it.
@@ -711,7 +777,21 @@ pub enum SessionChange {
     SetSketchPolygon(Option<PolygonDraft>),
     /// Opens, changes or closes (`None`) the sketch fillet dialog of the open draft.
     SetSketchFillet(Option<FilletDraft>),
+    /// Opens, changes or closes (`None`) the sketch move dialog of the open draft.
+    SetSketchTransform(Option<TransformDraft>),
     CloseDraft,
+}
+
+impl SessionData {
+    fn close_draft(&mut self) {
+        self.draft = None;
+        self.draft_notice = None;
+        self.draft_deleted = None;
+        self.sketch_pattern = None;
+        self.sketch_polygon = None;
+        self.sketch_fillet = None;
+        self.sketch_transform = None;
+    }
 }
 
 impl DataSection for SessionData {
@@ -741,12 +821,8 @@ impl DataSection for SessionData {
             SessionChange::SetRollback(rollback) => self.rollback = rollback,
             SessionChange::SetRemovedRolledBack(ids) => self.removed_rolled_back = ids,
             SessionChange::OpenDraft(draft) => {
+                self.close_draft();
                 self.draft = Some(draft);
-                self.draft_notice = None;
-                self.draft_deleted = None;
-                self.sketch_pattern = None;
-                self.sketch_polygon = None;
-                self.sketch_fillet = None;
             }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
@@ -795,6 +871,11 @@ impl DataSection for SessionData {
             }
             SessionChange::SetDraftDeleted(deleted) => self.draft_deleted = deleted,
             SessionChange::ReplaceParameter { from, to } => self.replace_parameter(&from, &to),
+            SessionChange::SettleRegion { from, to } => {
+                if let Some(draft) = &mut self.draft {
+                    settle_region(draft, &from, &to);
+                }
+            }
             SessionChange::SetDraftPreview(preview) => {
                 if let Some(draft) = &mut self.draft {
                     draft.preview = preview;
@@ -805,14 +886,8 @@ impl DataSection for SessionData {
             SessionChange::SetSketchPattern(pattern) => self.sketch_pattern = pattern,
             SessionChange::SetSketchPolygon(polygon) => self.sketch_polygon = polygon,
             SessionChange::SetSketchFillet(fillet) => self.sketch_fillet = fillet,
-            SessionChange::CloseDraft => {
-                self.draft = None;
-                self.draft_notice = None;
-                self.draft_deleted = None;
-                self.sketch_pattern = None;
-                self.sketch_polygon = None;
-                self.sketch_fillet = None;
-            }
+            SessionChange::SetSketchTransform(transform) => self.sketch_transform = transform,
+            SessionChange::CloseDraft => self.close_draft(),
         }
     }
 
@@ -835,12 +910,14 @@ impl DataSection for SessionData {
             SessionChange::TakeName(_) => "Take the step's name",
             SessionChange::SetDraftDeleted(_) => "Note the deleted step",
             SessionChange::ReplaceParameter { .. } => "Rename parameter in step dialog",
+            SessionChange::SettleRegion { .. } => "Settle region in step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
             SessionChange::SetHandleDrag(_) => "Drag handle",
             SessionChange::NoteDraft(_) => "Note in step dialog",
             SessionChange::SetSketchPattern(_) => "Change sketch pattern dialog",
             SessionChange::SetSketchPolygon(_) => "Change polygon dialog",
             SessionChange::SetSketchFillet(_) => "Change sketch fillet dialog",
+            SessionChange::SetSketchTransform(_) => "Change sketch move dialog",
             SessionChange::CloseDraft => "Close step dialog",
         }
         .into()

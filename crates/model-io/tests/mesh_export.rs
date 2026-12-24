@@ -2,7 +2,7 @@
 
 mod common;
 
-use model_io::mesh_export::{stl, three_mf, Refinement, Triangles};
+use model_io::mesh_export::{stl, three_mf, Base, Object, Refinement, Triangles};
 
 #[test]
 fn cube_stl_encloses_its_volume() {
@@ -85,7 +85,7 @@ fn triangles_too_small_for_f32_are_dropped() {
 }
 
 /// Two parts whose names need escaping in XML, the second placed by a turn and a shift, with one degenerate triangle.
-fn two_parts() -> Vec<(String, Triangles)> {
+fn two_parts() -> Vec<Object> {
     let wedge = Triangles {
         vertices: vec![
             [0.0, 0.0, 0.0],
@@ -104,10 +104,15 @@ fn two_parts() -> Vec<(String, Triangles)> {
         [1.0, 0.0, 0.0, -0.5],
         [0.0, 0.0, 1.0, 1.0 / 3.0],
     ];
+    let object = |name: &str, triangles| Object {
+        name: name.into(),
+        base: None,
+        triangles,
+    };
     vec![
-        ("Wedge <A> & \"B\"".into(), wedge.clone()),
-        ("Sliver".into(), sliver),
-        ("Wedge turned".into(), wedge.placed(&turned)),
+        object("Wedge <A> & \"B\"", wedge.clone()),
+        object("Sliver", sliver),
+        object("Wedge turned", wedge.placed(&turned)),
     ]
 }
 
@@ -125,7 +130,7 @@ fn recorded(file: &str, now: &[u8]) -> Vec<u8> {
 
 #[test]
 fn stl_bytes_stay_as_recorded() {
-    let parts: Vec<Triangles> = two_parts().into_iter().map(|(_, t)| t).collect();
+    let parts: Vec<Triangles> = two_parts().into_iter().map(|o| o.triangles).collect();
     let bytes = stl(&parts);
     assert!(bytes == recorded("two-parts.stl", &bytes));
 }
@@ -134,4 +139,53 @@ fn stl_bytes_stay_as_recorded() {
 fn three_mf_bytes_stay_as_recorded() {
     let bytes = three_mf(&two_parts());
     assert!(bytes == recorded("two-parts.3mf", &bytes));
+}
+
+/// The model of a 3MF package.
+fn model(package: Vec<u8>) -> String {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
+    std::io::read_to_string(archive.by_name("3D/3dmodel.model").unwrap()).unwrap()
+}
+
+#[test]
+fn three_mf_objects_name_the_material_they_share() {
+    let base = |name: &str, color| {
+        Some(Base {
+            name: name.into(),
+            color,
+        })
+    };
+    let mut objects = two_parts();
+    objects.push(objects[0].clone());
+    objects[0].base = base("Red & \"hot\"", [255, 10, 0]);
+    objects[2].base = base("St\u{1}ee\u{ffff}l\n", [0x8a, 0x8d, 0x91]);
+    objects[3].base = objects[0].base.clone();
+    let model = model(three_mf(&objects));
+
+    let (resources, _) = model.split_once("<object ").unwrap();
+    let group = concat!(
+        "<resources>\n",
+        r#"<basematerials id="5">"#,
+        "\n",
+        r##"<base name="Red &amp; &quot;hot&quot;" displaycolor="#FF0A00"/>"##,
+        "\n",
+        r##"<base name="Steel" displaycolor="#8A8D91"/>"##,
+        "\n</basematerials>\n",
+    );
+    assert!(resources.ends_with(group), "{resources}");
+    let opened: Vec<&str> = model
+        .split("<object ")
+        .skip(1)
+        .map(|object| object.split_once('>').unwrap().0)
+        .map(|tag| tag.split_once("type=\"model\"").unwrap().1)
+        .collect();
+    assert_eq!(
+        opened,
+        [
+            r#" pid="5" pindex="0""#,
+            "",
+            r#" pid="5" pindex="1""#,
+            r#" pid="5" pindex="0""#
+        ]
+    );
 }
