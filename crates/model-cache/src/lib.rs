@@ -39,6 +39,7 @@ use inputs::{Chain, Inputs, OuterRead};
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::persistent_data::{BuiltModel, WalkCache};
 use modeling_module::session_data::BeforeDraft;
+use modeling_module::shared_data::OthersDraft;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
@@ -156,6 +157,8 @@ enum Build {
     /// that instance left out, and `edited` placed with its open draft as [`Build::Drafted`]
     /// and [`Build::DraftedOverridden`] build it.
     Hosting { instance: Uuid, edited: DataId },
+    /// A part up to the draft somebody else has open in it, by its id in the shared data.
+    Others(Uuid),
     /// A part edited in place at `instance` of `host`, with the overrides of that instance read
     /// from `host`: as its session shows it, or up to its open draft for `before_draft`.
     InPlace {
@@ -201,6 +204,16 @@ impl Build {
                     ..
                 }
         )
+    }
+
+    /// Whether it draws what somebody else in a live session has open.
+    const fn is_others(self) -> bool {
+        matches!(self, Self::Others(_))
+    }
+
+    /// Whether it builds beside what its data shows, so no Stop, build notice or first model is about it.
+    const fn beside(self) -> bool {
+        matches!(self, Self::BeforeDraft | Self::Others(_))
     }
 
     /// Whether the build is of a part with its open draft spliced in.
@@ -627,6 +640,7 @@ impl ModelCache {
     ///
     /// Drops nothing for a read only copy, which may lack data the project holds.
     pub fn retain(&self, view: &ProjectView) {
+        self.end_others(view);
         if view.is_read_only_copy() {
             return;
         }
@@ -640,6 +654,7 @@ impl ModelCache {
             Build::Built => plain_session(&self.kinds, view, key.0).is_some(),
             Build::Shown => plain_session(&self.kinds, view, key.0) == Some(false),
             Build::BeforeDraft => before_draft(view, key.0).is_some(),
+            Build::Others(id) => others_draft(view, key.0, id).is_some(),
             Build::Overridden(_) => {
                 plain_session(&self.kinds, view, key.0).is_some() && placed.contains(key)
             }
@@ -684,8 +699,10 @@ impl ModelCache {
         drop(entries);
         self.walks()
             .retain(|data, _| view.open_data_by_id::<ModelingModule>(*data).is_some());
-        self.failed()
-            .retain(|(data, _), _| plain_session(&self.kinds, view, *data).is_some());
+        self.failed().retain(|(data, build), _| match build {
+            Build::Others(id) => others_draft(view, *data, *id).is_some(),
+            _ => plain_session(&self.kinds, view, *data).is_some(),
+        });
         self.closed()
             .retain(|data, _| plain_session(&self.kinds, view, *data).is_some());
         if dropped {
@@ -737,13 +754,14 @@ impl ModelCache {
             return found;
         }
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
-        let named = !build.before_draft();
+        let named = !build.before_draft() && !build.is_others();
         let edited = match build {
             Build::Hosting { edited, .. } => Some(edited),
             _ => None,
         };
-        let inputs =
-            Inputs::new(self, data, claim.number(), named, view, &tracked, chain).showing(edited);
+        let inputs = Inputs::new(self, data, claim.number(), named, view, &tracked, chain)
+            .showing(edited)
+            .ending_early(build.is_others());
         let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.build_data(&tracked, data, build, overrides, &inputs)
         }));
@@ -1081,9 +1099,16 @@ fn older_since(entries: &Entries) -> u64 {
 /// Takes out every build that is neither [`in_use`], nor among the [`OLDER`] the project used last
 /// besides those, nor used by a read only copy.
 fn drop_oldest(entries: &mut Entries) -> Vec<Entry> {
-    let since = older_since(entries);
     let mut dropped = Vec::new();
-    entries.retain(|_, kept| {
+    // Nobody goes back to an earlier state of what somebody else has open.
+    for (_, kept) in entries.iter_mut().filter(|(key, _)| key.1.is_others()) {
+        dropped.extend(kept.drain(1.min(kept.len())..));
+    }
+    let since = older_since(entries);
+    entries.retain(|key, kept| {
+        if key.1.is_others() {
+            return !kept.is_empty();
+        }
         let last = own_last(kept);
         let mut indices = 0..;
         dropped.extend(kept.extract_if(.., |entry| {
@@ -1185,6 +1210,7 @@ fn holds_alone(
             | Build::InPlace {
                 before_draft: true, ..
             } => before_draft(built, key.0) == before_draft(view, key.0),
+            Build::Others(id) => others_draft(built, key.0, id) == others_draft(view, key.0, id),
             Build::Shown
             | Build::Hosting { .. }
             | Build::Drafted
@@ -1209,6 +1235,13 @@ fn before_draft(view: &ProjectView, data: DataId) -> Option<BeforeDraft<'_>> {
         .session_data
         .shown()
         .before_draft()
+}
+
+/// The draft `id` of somebody else in the part `data`, `None` while the part lacks what it goes to.
+fn others_draft(view: &ProjectView, data: DataId, id: Uuid) -> Option<&OthersDraft> {
+    let part = view.open_data_by_id::<ModelingModule>(data)?;
+    let draft = part.shared_data.drafts.get(&id)?;
+    draft.fits(part.persistent.steps()).then_some(draft)
 }
 
 fn shown_build(kinds: &Kinds, view: &ProjectView, data: DataId) -> Option<Build> {

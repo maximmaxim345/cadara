@@ -25,7 +25,7 @@ pub mod profile;
 pub mod saved_draft;
 pub mod section_view;
 pub mod session_data;
-mod shared_data;
+pub mod shared_data;
 pub mod snap;
 pub mod step_error;
 pub mod tool;
