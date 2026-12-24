@@ -87,6 +87,113 @@
                   "step": "c2953e1d-1a38-bba7-055d-42cd3f76c310"
                 },
                 "e9922a67423eda6f93ab750949d6eac9f98791cd21e20c617c1c0e12261ea2e5"
+              ],
+              [
+                {
+                  "index": 3,
+                  "seed": {
+                    "kind": "Vertex",
+                    "parents": [
+                      {
+                        "kind": "Face",
+                        "parents": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "34df733a-a183-2442-7584-f6463595728a",
+                            "tag": {
+                              "CoilProfileSide": {
+                                "boundary": {
+                                  "entity": "8f8c0390-854a-25ae-d1de-8be786b61a65",
+                                  "start": {
+                                    "Cut": {
+                                      "by": "7bac4ba3-d48e-0dcf-f19d-636b75358214",
+                                      "nth": 3
+                                    }
+                                  }
+                                },
+                                "turn": 1
+                              }
+                            }
+                          }
+                        ],
+                        "step": "cfca4e9e-bdc3-6e5e-d33c-9145e3acbf02",
+                        "tag": {
+                          "SplitPiece": {
+                            "index": 3
+                          }
+                        }
+                      }
+                    ],
+                    "step": "2054a3c3-1b25-4f1d-8709-6260382562c3",
+                    "tag": {
+                      "Lid": {
+                        "part": {
+                          "Ridge": {
+                            "part": "End",
+                            "place": {
+                              "nth": 1,
+                              "of": 1
+                            },
+                            "side": {
+                              "nth": 3,
+                              "of": 2
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "step": "b825f32d-55e6-743b-b409-a98d1471d613"
+                },
+                "97b90a477a0e3db9e2e576e1e72878a126f25a424d93fe47ec2fd18669235ef7"
+              ],
+              [
+                {
+                  "index": 1,
+                  "seed": {
+                    "kind": "Vertex",
+                    "parents": [
+                      {
+                        "kind": "Edge",
+                        "parents": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "dc81fd07-97d2-e8a3-7923-2f443a3705b2",
+                            "tag": {
+                              "EdgeBetween": {
+                                "index": 1
+                              }
+                            }
+                          }
+                        ],
+                        "step": "7448917b-3640-57b7-1613-8dc3ef7fdad8",
+                        "tag": {
+                          "Lid": {
+                            "part": {
+                              "Groove": {
+                                "part": "Start",
+                                "place": {
+                                  "nth": 2,
+                                  "of": 1
+                                },
+                                "side": {
+                                  "nth": 2,
+                                  "of": 3
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "step": "aecbafdd-47f1-bc65-14dc-0a16fa27e65d",
+                    "tag": "FilletFace"
+                  },
+                  "step": "4ae9844e-907c-e9ee-574f-885ad821abbd"
+                },
+                "777957995f1c6e6817e48e2f566086f233828f595666b457b2c90bb01fd0b5ac"
               ]
             ],
             "parameters": [
@@ -4585,6 +4692,8 @@
                         }
                       }
                     },
+                    "snap": false,
+                    "snap_size": 6.5,
                     "thickness": 5.75
                   }
                 },
