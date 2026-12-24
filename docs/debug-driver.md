@@ -1036,9 +1036,12 @@ Cancel, `msg export:<step|stl|3mf>:<path>`
 writes that file right away with the open dialog's other choices, without a
 dialog the shown parts in one file, then a notice names the file ("Exported
 Untitled 1.stl"). In the open dialog `msg exportformat:<step|stl|3mf>` picks the
-format, `msg exportpart:<n>` clicks the checkbox of the n-th part of its
-list, counted from 0, `msg exportparts:<all|none>` presses `All` or `None`
-and `msg exportfiles:<one|each>` picks `One file` or `One file per part`.
+format, `msg exportformats` opens or closes its list of formats, `msg
+exportpart:<n>` adds or removes the n-th part, counted from 0 as the Parts
+panel lists them, `msg exportparts:<all|none>` picks every part, hidden
+ones too, or none, and `msg exportfiles:<one|each>` picks `One file` or
+`One per part`. A click in the view or `msg part:<n>` adds or removes a
+part as well.
 With one file per part `msg export:<format>:<path>` takes the folder to
 write into. When that has files of these names the dialog asks, and
 `msg exportreplace` presses its `Replace`.

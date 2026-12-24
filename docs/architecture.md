@@ -947,7 +947,8 @@ nodes (`sketch_overlay.rs`) and reference images.
   model, the selection, the hover and the pointer. `tools` (`Tools`) is
   what the active tool, its handles and its previews need. `inbox`
   (`Inbox`) is what the app tells the view (header and column heights,
-  touch density, pick mode, section planes). `outbox` (`Outbox`,
+  touch density, pick mode, section planes, the parts the Export dialog
+  holds, `part_picks.rs`). `outbox` (`Outbox`,
   `src/viewport/outbox.rs`) holds the `ViewRequest`s the app takes in
   `refresh` (sketch changes, a finished tool, a picked plane, a
   manipulator move or a two-finger undo) and what the last build
@@ -1081,7 +1082,8 @@ other or the shell.
 **The trait** (`crates/workspace/src/lib.rs`, `Workspace`) is what a tab's
 workspace gives the shell: viewport plugins, toolbar groups, the history
 group, panels and the dialog (`panels.rs`, `Panels`, a modal dialog
-letting only Undo and Redo take presses and keys outside it), `update`, `refresh`
+letting only Undo and Redo take presses and keys outside it, one that
+`picks` also the view and the panels the workspace leaves open), `update`, `refresh`
 after every message, shortcuts, subscription, undo, one level of the Esc
 ladder, enter and leave, a word when the side panels went off screen
 (`side_panels_hidden`), the draft for the recovery file
@@ -1200,7 +1202,7 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Pages and layout.** `home.rs` and `explorer.rs` are the Projects page,
   `document_page.rs` stacks the viewport under the header, panels and
   dialogs (a modal one above a blocker, with only Undo and Redo above
-  it), `layout.rs` has the size classes (`SizeClass`, Wide, Medium,
+  it, without the blocker when it picks from the view), `layout.rs` has the size classes (`SizeClass`, Wide, Medium,
   Compact, Phone), the drawer and the sheet, and `view_frame.rs` decides
   where the free view lies and when to frame (`crates/workspace-kit/src/view_frame.rs`).
   `crates/workspace-kit/src/value_box.rs` places a value box beside the tip
@@ -1289,8 +1291,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
   The dialog both workspaces open is `export/dialog.rs` of `workspace-kit`
   (`ExportDialog`), generic over how a workspace names its parts: a
-  workspace lists them and builds the checked ones, the dialog keeps the
-  choices and saves. `export/files.rs` names the files of an export per part
+  workspace lists them, hands it the parts clicked in the view and the Parts
+  panel and builds the picked ones, the dialog keeps the choices and saves. `export/files.rs` names the files of an export per part
   and writes them into a folder, or into one zip on the web. The STL and 3MF
   writers are in
   `crates/model-io/src/mesh_export.rs` and the document a STEP file

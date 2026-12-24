@@ -699,7 +699,7 @@ Export is in the document menu (5.4) on every size and in the tool
 gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
 While the document has nothing to export (no body, no placed part or none
 with a body) Export is greyed with what to do as its tip. Hidden parts
-count, since its dialog lists them (`export.md`).
+count, since its dialog offers them (`export.md`).
 
 A window moving between Wide or Medium and Compact or Phone shows the
 panels by its default. The shell places the workspace's dialog
