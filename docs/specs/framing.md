@@ -22,6 +22,9 @@ the saved view in `saved-format.md` section 6.
 - A bottom sheet counts the floating buttons on its edge as covered.
 - In History the timeline counts as covered in the suggestion bar's place,
   and opening, stepping and leaving History never frame (`history.md`).
+  The dialog of a merge review counts as covered as well. Another document it
+  shows for the first time moves clear of the panels, zooming out only where
+  it is too large (`branches.md` section 6).
 
 ## A dialog opening
 

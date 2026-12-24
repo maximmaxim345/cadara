@@ -197,6 +197,7 @@ enum Message {
     Escape,
     Title(title::TitleMessage),
     History(history_mode::HistoryMessage),
+    Review(history_mode::ReviewMessage),
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
     File(project_io::FileMessage),
@@ -478,6 +479,7 @@ impl App {
             }
             Message::Title(message) => return self.update_title(message),
             Message::History(message) => self.update_history(message),
+            Message::Review(message) => self.update_review(message),
             Message::Home(message) => return self.update_home(message),
             Message::Tab(
                 tabs::TabMessage::CloseActive

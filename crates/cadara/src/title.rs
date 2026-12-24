@@ -2,7 +2,7 @@
 
 use crate::explorer::{Item, DOC_TITLE_ID};
 use crate::history_mode::HistoryMessage;
-use crate::tabs::ShellMenu;
+use crate::tabs::{inline_in, ShellMenu, Tab};
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
 
@@ -151,11 +151,12 @@ impl App {
         let below = self.title_menu_at();
         let assembly = self
             .tab()
-            .and_then(|tab| self.project_view.module_of(tab.data))
+            .and_then(|tab| self.title_view(tab).module_of(tab.data))
             .and_then(crate::workspaces::kind_of)
             == Some(crate::workspaces::ASSEMBLY);
         let host = self.in_place_names();
-        let under = match (&host, self.tab().and_then(|tab| self.inline_of(tab))) {
+        let inline = |tab| inline_in(self.title_view(tab), tab.data);
+        let under = match (&host, self.tab().and_then(inline)) {
             (Some((instance, assembly)), _) => Some(format!("{instance} in {assembly}")),
             (None, Some((_, _, host))) => Some(format!("in {host}")),
             (None, None) => assembly.then(|| crate::workspaces::ASSEMBLY.label().to_string()),
@@ -223,12 +224,24 @@ impl App {
 
     /// The name in the title box: the document's, or the inline part's.
     pub(crate) fn document_name(&self) -> String {
-        if let Some((_, name, _)) = self.tab().and_then(|tab| self.inline_of(tab)) {
-            return name;
-        }
+        let named = |tab: &Tab| {
+            let view = self.title_view(tab);
+            let inline = inline_in(view, tab.data).map(|(_, name, _)| name);
+            inline.or_else(|| Some(view.open_document(tab.document)?.name().into_owned()))
+        };
         self.tab()
-            .and_then(|tab| self.project_view.open_document(tab.document))
-            .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
+            .and_then(named)
+            .unwrap_or_else(|| "Untitled".into())
+    }
+
+    /// The view that names what the tab on screen shows: the present's, or in a review of a merge
+    /// that of the shown state for what only another branch has.
+    fn title_view(&self, tab: &Tab) -> &project::ProjectView {
+        if self.project_view.module_of(tab.data).is_some() {
+            &self.project_view
+        } else {
+            self.shown_view()
+        }
     }
 
     /// Entries of the document menu under the title box, around the workspace's `entries`.
@@ -255,7 +268,11 @@ impl App {
             let pick = Message::MenuPick(Box::new(Message::History(message)));
             menu_item(label, Some(pick))
         };
+        let reviewing = shown.is_some_and(|shown| shown.review().is_some());
         let history = match (shown, self.history_blocked()) {
+            (Some(shown), _) if reviewing => {
+                menu_item(shown.leave_label(), None).detail("Close the review first")
+            }
             (Some(shown), _) => history_item(shown.leave_label(), HistoryMessage::Close),
             (None, None) => history_item("History", HistoryMessage::Open),
             (None, Some(reason)) => menu_item("History", None).detail(reason),

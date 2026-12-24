@@ -72,6 +72,7 @@ flowchart TD
     cadara --> workspace-kit
     cadara --> modeling-workspace
     cadara --> workspace
+    cadara --> merge-review
     cadara --> model-cache
     cadara --> model-io
     cadara --> model-mesh
@@ -513,8 +514,8 @@ the file format.
   branch it opens, so each branch keeps its Undo and open drafts.
   `create_branch_at` and `merge_branch_at` check the history they take
   (`check_taken`) before writing. The shell calls them from
-  `crates/cadara/src/branch_switch.rs`, the merge only for the debug driver
-  until its review exists.
+  `crates/cadara/src/branch_switch.rs`, a merge without its review only for
+  the debug driver.
 - `branches.rs` is the module of the project wide branch list, writes
   forks (`create_branch_at`) and lists the branches with their authors
   (`branches`), `duplicate.rs` writes the copy of a document, and
@@ -532,10 +533,11 @@ the file format.
   branch changed) replay the project and belong off the drawing thread.
   `Session::check` stays on it: it asks the project's own `ModelCache` for one
   model after the other (`built_or_asked`, `shown_or_asked`), without waiting
-  where the cache builds in the background, the result first and the two branches only where the
-  result shows a problem, and lists what fails or was repaired in the result
-  alone once the last one is checked. The models stay in the cache until
-  `release_copies`, also when the session is dropped. No UI shows it yet.
+  where the cache builds in the background, the result first and the two
+  branches only where the result shows a problem, and lists what fails or was
+  repaired in the result alone once the last one is checked. The models stay
+  in the cache until `release_copies`, also when the session is dropped. The
+  shell shows it in History (section 3.9, `history_mode/review.rs`).
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -1377,7 +1379,20 @@ through the parts (`overlay_layer/ghosts.rs`).
   buttons, the names beside the rows and the empty view of a point at
   which the document doesn't exist, where the page draws no panels of the
   workspace (`App::view_absent`). `Page::branches` carries the rows to the
-  layout, which the timeline's height depends on. `Page::history` gives the timeline the suggestion bar's place in
+  layout, which the timeline's height depends on.
+  `history_mode/review.rs` holds the open review of a merge
+  (`docs/specs/branches.md` section 6), which shows one of the three states
+  of its `merge_review::Session` as the copy in the place of the selected
+  point, while `Page::review` hides the timeline and `Page::review_height`
+  tells the layout how much of the view its dialog covers.
+  `history_mode/review/work.rs` runs what replays the project one step after
+  the other, on a thread, and in the browser on the page with a frame drawn
+  before each, `history_mode/review/dialog.rs` draws the dialog from what was
+  listed last, and `history_mode/review/debug.rs` answers the debug driver.
+  `history_mode/review/show.rs` switches the state and the document on
+  screen. A review may show documents the tab isn't about: `Tab::home` says
+  which one it came from. `history_mode/follow.rs` tells which copy the drawn model belongs
+  to, for the timeline and the review alike. `Page::history` gives the timeline the suggestion bar's place in
   the layout, so framing counts it as covered.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,

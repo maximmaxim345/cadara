@@ -2,7 +2,9 @@
 //! switches to one, the names beside the rows of all of them, and what shows where a branch
 //! lacks the document (`docs/specs/branches.md` sections 2 and 3).
 
-use super::{span, timeline, HistoryMessage, HistoryMode, Row, LEGEND_NAME, PAD, TOP_GAP};
+use super::{
+    span, timeline, HistoryMessage, HistoryMode, ReviewMessage, Row, LEGEND_NAME, PAD, TOP_GAP,
+};
 use crate::branch_dialog::DialogMessage;
 use crate::layout::{Page, SizeClass};
 use crate::tabs::ShellMenu;
@@ -32,6 +34,7 @@ const LEAST_NAME: f32 = 40.0;
 const ROWS_LABELS: [&str; 2] = ["All branches", "One line"];
 const START: &str = "Branch from here";
 const SWITCH: &str = "Switch project";
+const REVIEW: &str = "Review merge…";
 
 /// What of the timeline depends on the branches it shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -191,9 +194,9 @@ fn button_width(label: &str) -> f32 {
     icara::text_width(label, TEXT_BODY) + BUTTON_SIDES + BETWEEN
 }
 
-/// The buttons that pick, switch to and start a branch and show all of them, in this order at
-/// every size, scrolling sideways where they lack `room`, and the width they take whole. The
-/// name of the branch is cut so that all but the last fit.
+/// The buttons that pick, switch to and start a branch, show all of them and merge one, in this
+/// order at every size, scrolling sideways where they lack `room`, and the width they take whole.
+/// The name of the branch is cut so that the first three fit.
 pub fn branch_buttons<'a>(
     history: &'a HistoryMode,
     room: f32,
@@ -228,6 +231,14 @@ pub fn branch_buttons<'a>(
             Some(Message::History(HistoryMessage::AllBranches)),
         );
         push(rows.into(), ROWS_LABELS[0], 0.0);
+    }
+    if let Some(row) = history.preview() {
+        let review = Message::Review(ReviewMessage::Open(row.branch));
+        let review = history.merge_blocked().map_or_else(
+            || icara::pill_button(REVIEW, Some(review)).into(),
+            |why| icara::tooltip(icara::pill_button(REVIEW, None), why),
+        );
+        push(review, REVIEW, 0.0);
     }
     let buttons = iced::widget::Row::with_children(buttons)
         .spacing(BETWEEN)
@@ -384,7 +395,24 @@ impl App {
                 pick(Message::BranchDialog(DialogMessage::Delete(picked.branch))),
             )
         };
-        Some([listed, vec![icara::menu_separator(), rename, delete]])
+        let merge = history.preview().map(|row| {
+            let label = format!(
+                "Merge {} into {}…",
+                row.name,
+                history.branch_name(history.open)
+            );
+            match history.merge_blocked() {
+                None => {
+                    let open = ReviewMessage::Open(row.branch);
+                    icara::menu_item(label, pick(Message::Review(open)))
+                }
+                Some(why) => icara::menu_item(label, None).detail(why),
+            }
+        });
+        let picked = std::iter::once(icara::menu_separator())
+            .chain(merge)
+            .chain([rename, delete]);
+        Some([listed, picked.collect()])
     }
 
     /// Scrolls the rows of the branches to that of the selected point once it is on another.
@@ -419,6 +447,9 @@ impl App {
     /// Why the view of the tab on screen is empty, `None` where it shows its document.
     pub(crate) fn absent_text(&self) -> Option<String> {
         let history = self.shown_history().filter(|history| history.absent())?;
+        if let Some(review) = history.shown_review() {
+            return Some(review.absent_text());
+        }
         Some(format!(
             "{} doesn't exist at this point of {}.",
             self.document_name(),
@@ -434,7 +465,12 @@ impl App {
             .color(DIMMED_INK)
             .center();
         let free = container(line).center(Fill).padding(PAD);
-        let cover = column![free, space().height(super::height(page))];
+        let below = if page.timeline() {
+            super::height(page)
+        } else {
+            0.0
+        };
+        let cover = column![free, space().height(below)];
         Some(icara::shield(
             container(cover)
                 .width(Fill)

@@ -1,0 +1,73 @@
+//! What the debug driver does with a review and says about it (`docs/debug-driver.md`).
+
+use super::{dialog, MergeReview, ReviewMessage, State};
+
+impl MergeReview {
+    /// The items with the places of their groups, as the dump numbers them.
+    fn numbered(&self) -> impl Iterator<Item = (&merge_review::Group, &merge_review::Item)> {
+        let groups = self.listed.iter().flat_map(|listed| &listed.review.groups);
+        groups.flat_map(|group| group.items.iter().map(move |item| (group, item)))
+    }
+
+    /// The message of the debug driver's `msg HEAD:ARG` for the open review.
+    pub(in super::super) fn debug_message(&self, head: &str, arg: &str) -> Option<ReviewMessage> {
+        let nth = |place: &str| {
+            let place = place.parse::<usize>().ok()?.checked_sub(1)?;
+            self.numbered().nth(place)
+        };
+        Some(match head {
+            "reviewstate" => ReviewMessage::Show(match arg {
+                "dest" => State::Before,
+                "source" => State::Source,
+                "result" => State::Result,
+                _ => return None,
+            }),
+            "reviewitem" => {
+                let (group, item) = nth(arg)?;
+                ReviewMessage::Select(dialog::place(group, item)?)
+            }
+            "mergeaccept" => ReviewMessage::Merge,
+            "mergecancel" => ReviewMessage::Cancel,
+            _ => return None,
+        })
+    }
+
+    /// The `dump` lines of the open review, whose view shows `tag` or says why it is empty.
+    pub(in super::super) fn debug_dump(&self, tag: &str, absent: Option<String>) -> Vec<String> {
+        let [into, from] = &self.names;
+        let mut lines = vec![format!(
+            "debug dump review: merge {from} into {into}, action \"Merge\"{}, tag \"{tag}\"",
+            if self.can_merge() { "" } else { " grey" },
+        )];
+        let brings = self.listed.iter().map(|listed| listed.brings.clone());
+        let failed = self
+            .failed
+            .then(|| "working out the merge failed".to_owned());
+        let checking = self
+            .progress
+            .map(|progress| format!("checked {} of {} models", progress.checked, progress.total));
+        let unbuilt = self
+            .unbuilt
+            .iter()
+            .map(|name| format!("{name} did not build"));
+        let more = brings
+            .chain(failed)
+            .chain(checking)
+            .chain(self.notes.iter().cloned())
+            .chain(unbuilt)
+            .chain(absent);
+        lines.extend(more.map(|line| format!("debug dump review: {line}")));
+        for (index, (group, item)) in self.numbered().enumerate() {
+            let selected = self.selected.is_some() && dialog::place(group, item) == self.selected;
+            lines.push(format!(
+                "debug dump review item {}: {} · {} {:?}{}",
+                index + 1,
+                dialog::heading(group),
+                item.name.as_deref().unwrap_or("-"),
+                item.text,
+                if selected { " selected" } else { "" },
+            ));
+        }
+        lines
+    }
+}

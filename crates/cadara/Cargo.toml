@@ -40,6 +40,7 @@ model-cache.workspace = true
 model-io.workspace = true
 model-mesh.workspace = true
 scene.workspace = true
+merge-review.workspace = true
 modules.workspace = true
 assembly-module.workspace = true
 occara.workspace = true
@@ -121,7 +122,6 @@ web-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-merge-review.workspace = true
 
 [lib]
 crate-type = ["cdylib", "rlib"]

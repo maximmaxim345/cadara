@@ -8,6 +8,7 @@
 mod branch_rows;
 mod follow;
 mod local_time;
+mod review;
 mod timeline;
 
 #[cfg(debug_driver)]
@@ -24,9 +25,10 @@ use iced::Length::Fill;
 pub use local_time::Local;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{
-    BranchId, Change, DataId, EntryDescription, EntryKind, History, LinePoint, LogKey,
+    BranchId, Change, DataId, DocumentId, EntryDescription, EntryKind, History, LinePoint, LogKey,
     ModuleRegistry, PointKind, Project, ProjectView, Relation, UserStateAt,
 };
+pub use review::{MergeReview, ReviewMessage, KEY as REVIEW_KEY};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -41,6 +43,9 @@ const USER_STATE: UserStateAt = UserStateAt::Present;
 const SKETCH_OPEN: &str = "Finish the sketch first";
 /// Why History stays closed while the tab edits a part in place: the tab is the assembly's.
 const IN_PLACE: &str = "Go back to the assembly first";
+/// What a tab says whose review closed as the project left the branch it showed.
+const REVIEW_CLOSED: &str =
+    "The review closed, since the project switched to another branch. Nothing was merged.";
 /// Inner padding of the timeline.
 const PAD: f32 = 12.0;
 /// Height of the timeline's top row.
@@ -178,6 +183,14 @@ impl LastView {
     }
 }
 
+/// What the tab showed before History.
+struct Present {
+    document: DocumentId,
+    data: DataId,
+    workspace: WorkspaceState,
+    viewport: viewport::Viewport,
+}
+
 /// The earlier state a tab shows in History.
 pub struct HistoryMode {
     /// The copy of the project at the selected point the tab's workspace reads and writes.
@@ -188,7 +201,7 @@ pub struct HistoryMode {
     /// Length of the copy's log before it took over what the last copy kept for the user.
     since: usize,
     /// The tab's own workspace and viewport while the copy's show.
-    present: Option<(WorkspaceState, viewport::Viewport)>,
+    present: Option<Present>,
     /// Length of the project's log the points were made from.
     log_len: usize,
     entries: Arc<History>,
@@ -213,6 +226,13 @@ pub struct HistoryMode {
     passing: Option<(iced::time::Instant, Copied)>,
     /// The camera and view settings still to take over from the tab's own viewport.
     carry: bool,
+    /// The view the shown document had when a review left it, whose camera its new view has yet to
+    /// take over.
+    back: Option<viewport::Viewport>,
+    /// The picked branch has changes the open one lacks, for a merge to bring.
+    unmerged: bool,
+    /// The open review of a merge, whose states show in place of the selected point.
+    review: Option<Box<MergeReview>>,
     /// The side panels show, on Compact and Phone as the open drawer.
     pub panels: bool,
     scale: timeline::Scale,
@@ -286,9 +306,34 @@ impl HistoryMode {
         Some(self.row()).filter(|row| row.branch != self.open)
     }
 
-    /// The document doesn't exist at the selected point, so the view is empty.
+    /// The document doesn't exist at the selected point, or in the shown state of a merge, so
+    /// the view is empty.
     pub fn absent(&self) -> bool {
-        !self.points[self.selected].exists
+        self.shown_review()
+            .map_or(!self.points[self.selected].exists, MergeReview::absent)
+    }
+
+    /// The review whose states show in place of the selected point.
+    fn shown_review(&self) -> Option<&MergeReview> {
+        self.review().filter(|review| review.shows())
+    }
+
+    /// The open review of a merge.
+    pub fn review(&self) -> Option<&MergeReview> {
+        self.review.as_deref()
+    }
+
+    /// The document and data of the tab, whichever the review shows.
+    pub fn home(&self) -> Option<(DocumentId, DataId)> {
+        let present = self.present.as_ref()?;
+        Some((present.document, present.data))
+    }
+
+    /// Follows the data of the tab into another document.
+    pub const fn set_home(&mut self, document: DocumentId) {
+        if let Some(present) = &mut self.present {
+            present.document = document;
+        }
     }
 
     /// Shows `copy`, taken at `point` with its view and its log's length, once its model lands.
@@ -351,7 +396,8 @@ impl HistoryMode {
 
     /// Whether the view shows or waits for another state than the project's present.
     fn in_past(&self) -> bool {
-        self.follow.on_screen != self.present()
+        self.review.is_some()
+            || self.follow.on_screen != self.present()
             || self.selected != self.present()
             || self.preview().is_some()
     }
@@ -363,6 +409,9 @@ impl HistoryMode {
 
     /// The tag naming the point on screen, then the selected one while its model is not.
     fn tag(&self) -> String {
+        if let Some(review) = self.shown_review() {
+            return review.tag();
+        }
         let when = |point: usize| {
             let row = &self.rows[self.points[point].row];
             if row.branch == self.open {
@@ -389,6 +438,9 @@ impl HistoryMode {
     /// The date and time the file name of an export carries, that of the point the exported copy
     /// was taken at, none at `Present` (open point 13).
     fn stamp(&self) -> Option<String> {
+        if let Some(review) = self.shown_review() {
+            return review.stamp();
+        }
         (self.taken != self.present())
             .then(|| self.points[self.taken].time)
             .flatten()
@@ -906,9 +958,19 @@ fn copy_at(
     point: &Point,
     from: Option<(&Project, usize)>,
 ) -> Option<Copied> {
-    let mut copy = project
+    let copy = project
         .read_only_on(reg, point.branch, Some(point.key), USER_STATE)
         .ok()?;
+    taken_over(copy, reg, from)
+}
+
+/// `copy` taking over what `from` kept for the user past its first entries, with its view and its
+/// log's length before that.
+fn taken_over(
+    mut copy: Project,
+    reg: &ModuleRegistry,
+    from: Option<(&Project, usize)>,
+) -> Option<Copied> {
     let since = copy.log_len();
     if let Some((from, since)) = from {
         copy.carry_view_state(from, since);
@@ -947,6 +1009,7 @@ fn carry_view(from: &viewport::Viewport, to: &viewport::Viewport) -> bool {
             s.view.framed_zoom = present.view.framed_zoom;
             s.view.restored = None;
             s.view.had_body = true;
+            s.inbox.fit_if_covered = None;
             s.inbox.view_size = present.inbox.view_size;
             s.inbox.header_height = present.inbox.header_height;
             s.inbox.column_height = present.inbox.column_height;
@@ -1091,17 +1154,18 @@ impl App {
         let Some(index) = self.active_doc else {
             return;
         };
-        if message_needs_history(&message) && self.tabs[index].history.is_none() {
+        let history = self.tabs[index].history.as_deref();
+        if message_needs_history(&message) && history.is_none() {
+            return;
+        }
+        // The timeline is gone while a review shows, and closing goes through the review.
+        let reviewing = history.is_some_and(|history| history.review.is_some());
+        if reviewing && !matches!(message, HistoryMessage::Tools) {
             return;
         }
         match message {
             HistoryMessage::Open => self.open_history(index),
-            HistoryMessage::Close => {
-                self.close_history(index);
-                self.with_workspace(WorkspaceState::enter);
-                let view = self.project_view.clone();
-                self.tabs[index].viewport.update(view);
-            }
+            HistoryMessage::Close => self.leave_history(index),
             HistoryMessage::Step(next) => {
                 if let Some(history) = &self.tabs[index].history {
                     let point = history.beside(next);
@@ -1156,6 +1220,19 @@ impl App {
         }
     }
 
+    /// Returns the tab on screen at `index` to the present.
+    fn leave_history(&mut self, index: usize) {
+        self.close_history(index);
+        self.enter_present(index);
+    }
+
+    /// Shows the present of the project in the tab at `index` again, which left History.
+    fn enter_present(&mut self, index: usize) {
+        self.with_workspace(WorkspaceState::enter);
+        let view = self.project_view.clone();
+        self.tabs[index].viewport.update(view);
+    }
+
     /// Looks up the words the timeline of the tab at `index` wants for a moment.
     fn look_up_words(&mut self, index: usize) {
         let wants = |history: &mut Box<HistoryMode>| history.wanted().is_some();
@@ -1183,7 +1260,7 @@ impl App {
     /// Whether the timeline of the tab on screen wants words that are not looked up yet.
     pub(crate) fn lacks_words(&self) -> bool {
         self.shown_history()
-            .is_some_and(|history| history.wanted().is_some())
+            .is_some_and(|history| history.review.is_none() && history.wanted().is_some())
     }
 
     /// Puts the tab at `index` into History at `Present`.
@@ -1231,10 +1308,12 @@ impl App {
         tab.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::release_pointer);
-        let present = (
-            std::mem::replace(&mut tab.workspace, workspace),
-            std::mem::replace(&mut tab.viewport, viewport),
-        );
+        let present = Present {
+            document: tab.document,
+            data: tab.data,
+            workspace: std::mem::replace(&mut tab.workspace, workspace),
+            viewport: std::mem::replace(&mut tab.viewport, viewport),
+        };
         tab.history = Some(Box::new(HistoryMode {
             project,
             view,
@@ -1256,6 +1335,9 @@ impl App {
             follow: Follow::new(selected),
             passing: None,
             carry: true,
+            back: None,
+            unmerged: false,
+            review: None,
             panels: false,
             scale,
         }));
@@ -1278,9 +1360,14 @@ impl App {
         tab.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::release_pointer);
-        if let Some((workspace, viewport)) = history.present.take() {
-            tab.workspace = workspace;
-            tab.viewport = viewport;
+        if history.review.is_some() {
+            tab.notice = Some(REVIEW_CLOSED.into());
+        }
+        if let Some(present) = history.present.take() {
+            tab.document = present.document;
+            tab.data = present.data;
+            tab.workspace = present.workspace;
+            tab.viewport = present.viewport;
         }
         tab.menu = None;
         let path = tab.path.clone();
@@ -1308,9 +1395,11 @@ impl App {
         };
         let index = index.expect("a tab in History was found by its index");
         let swap = |tab: &mut crate::tabs::Tab, history: &mut HistoryMode| {
-            if let Some((workspace, viewport)) = history.present.as_mut() {
-                std::mem::swap(&mut tab.workspace, workspace);
-                std::mem::swap(&mut tab.viewport, viewport);
+            if let Some(present) = history.present.as_mut() {
+                std::mem::swap(&mut tab.document, &mut present.document);
+                std::mem::swap(&mut tab.data, &mut present.data);
+                std::mem::swap(&mut tab.workspace, &mut present.workspace);
+                std::mem::swap(&mut tab.viewport, &mut present.viewport);
             }
         };
         swap(&mut self.tabs[index], &mut history);
@@ -1402,14 +1491,18 @@ impl App {
         if self.tabs[index].history.is_none() {
             return;
         }
-        if self.tabs[index]
-            .history
-            .as_ref()
-            .is_some_and(|history| history.log_len != self.project.log_len())
-        {
+        let reviewing = self.go_on_reviewing(index);
+        // Its merge can close the tab.
+        if self.active_doc != Some(index) {
+            return;
+        }
+        let changed = |history: &HistoryMode| history.log_len != self.project.log_len();
+        if !reviewing && self.tabs[index].history.as_deref().is_some_and(changed) {
             self.add_new_points(index);
         }
-        self.look_up_words(index);
+        if !reviewing {
+            self.look_up_words(index);
+        }
         let width = line_width(self.page());
         if let Some(history) = self.tabs[index].history.as_deref_mut() {
             if (history.scale.width - width).abs() >= 1.0 {
@@ -1429,16 +1522,24 @@ impl App {
             return;
         };
         if history.carry {
-            if let Some((_, present)) = &history.present {
-                history.carry = !carry_view(present, &tab.viewport);
+            if let Some(present) = &history.present {
+                history.carry = !carry_view(&present.viewport, &tab.viewport);
             }
         }
-        // Opening and stepping through History never frame the view.
-        let may_frame = tab
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| !s.view.had_body && !s.inbox.body_from_history);
+        if let Some(back) = &history.back {
+            if carry_view(back, &tab.viewport) {
+                history.back = None;
+            }
+        }
+        // Opening and stepping through History never frame the view, another document a review
+        // shows may.
+        let own = history.present.as_ref().map(|present| present.data) == Some(tab.data);
+        let may_frame = own
+            && tab
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| !s.view.had_body && !s.inbox.body_from_history);
         if may_frame {
             tab.viewport
                 .state
@@ -1447,7 +1548,9 @@ impl App {
                 });
         }
         let cache = &self.model_cache;
-        if history.passing.is_some() {
+        if let Some(review) = history.review.as_mut().filter(|review| review.shows()) {
+            review.follow(&history.view, &tab.viewport, cache, tab.data);
+        } else if history.passing.is_some() {
             history.follow.note_drawn(&tab.viewport, cache, tab.data);
         } else {
             let (selected, view) = (history.selected, &history.view);
@@ -1481,6 +1584,9 @@ impl App {
         });
         let fresh = Names::new(self, index).and_then(|names| names.marks(&branches, lines, known));
         let width = line_width(self.page());
+        let brought = |from| self.project.unmerged_changes(&self.reg, from);
+        let unmerged =
+            lines.picked != open && brought(lines.picked).is_ok_and(|keys| !keys.is_empty());
         let Some(history) = self.tabs[index].history.as_deref_mut() else {
             return;
         };
@@ -1548,6 +1654,7 @@ impl App {
         history.rows = rows;
         history.lines = lines;
         history.open = open;
+        history.unmerged = unmerged;
         history.branches = branches;
         history.entries = entries;
         history.last_view = LastView::default();
@@ -1812,7 +1919,8 @@ impl App {
     /// The arrow keys, Home and End step through the tab on screen in History.
     pub(crate) fn history_key(&self, key: &iced::keyboard::Key) -> Option<Message> {
         use iced::keyboard::key::Named;
-        self.shown_history()?;
+        self.shown_history()
+            .filter(|history| history.review.is_none())?;
         let message = match key.as_ref() {
             iced::keyboard::Key::Named(Named::ArrowLeft) => HistoryMessage::Step(false),
             iced::keyboard::Key::Named(Named::ArrowRight) => HistoryMessage::Step(true),
@@ -1883,6 +1991,14 @@ impl App {
             }
             "branchaccept" => return Some(Message::BranchDialog(DialogMessage::Accept)),
             "branchcancel" => return Some(Message::BranchDialog(DialogMessage::Cancel)),
+            "reviewmerge" => {
+                let branch = self.shown_history()?.preview()?.branch;
+                return Some(Message::Review(ReviewMessage::Open(branch)));
+            }
+            "reviewstate" | "reviewitem" | "mergeaccept" | "mergecancel" => {
+                let review = self.shown_history()?.review()?;
+                return review.debug_message(head, arg).map(Message::Review);
+            }
             "historyrest" => HistoryMessage::Timeline(timeline::Event::Rest),
             "historyzoom" => {
                 let history = self.shown_history()?;
@@ -1941,6 +2057,9 @@ impl App {
             words.unwrap_or_else(|| point.words.clone()).label
         };
         let selected = &history.points[history.selected];
+        if let Some(review) = history.review() {
+            return review.debug_dump(&history.tag(), self.absent_text());
+        }
         let mut lines = vec![format!(
             "debug dump history: selected {} \"{}\" {} position {} tag \"{}\"",
             name(history.selected),

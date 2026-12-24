@@ -323,6 +323,8 @@ impl WorkspaceHarness {
             sheet_full: false,
             safe_area: iced::Padding::ZERO,
             history: false,
+            review: false,
+            review_height: 0.0,
             branches: crate::history_mode::Shape::default(),
         }
         .layout();
@@ -1484,6 +1486,12 @@ impl ShellHarness {
         self.app.tab().map(|tab| tab.data)
     }
 
+    /// How many document tabs are open.
+    #[must_use]
+    pub const fn tab_count(&self) -> usize {
+        self.app.tabs.len()
+    }
+
     /// The camera of the view of the tab on screen.
     #[must_use]
     pub fn camera(&self) -> Option<Camera> {
@@ -2313,6 +2321,30 @@ impl ShellHarness {
     #[must_use]
     pub fn history_dump(&self) -> Vec<String> {
         self.app.debug_history_dump()
+    }
+
+    /// Draws frames until the review of a merge on screen worked out and checked everything.
+    ///
+    /// # Panics
+    /// Panics when that takes longer than 60 s.
+    pub fn settle_review(&mut self) {
+        let start = std::time::Instant::now();
+        while self.catches_up_with_review() {
+            assert!(start.elapsed().as_secs() < 60, "the review still works");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// Draws a frame of the review of a merge on screen, `false` once nothing of it goes on.
+    pub fn catches_up_with_review(&mut self) -> bool {
+        let _ = self.app.update(crate::Message::Poll);
+        self.frame();
+        let _ = self.app.update(crate::Message::Poll);
+        let review = self
+            .app
+            .shown_history()
+            .and_then(|history| history.review());
+        review.is_some_and(crate::history_mode::MergeReview::unsettled)
     }
 
     /// Lets the shell catch up after the frame drawn last, as after the next message, then draws

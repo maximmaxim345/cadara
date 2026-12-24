@@ -149,6 +149,7 @@ impl App {
             || !self.loading_attachments.is_empty()
             || self.passes_point()
             || self.lacks_words()
+            || self.reviews_on_time()
             || storage::fs::store().busy()
             || self
                 .home

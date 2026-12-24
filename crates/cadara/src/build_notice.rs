@@ -31,7 +31,10 @@ impl App {
                 format!("{name} in {part}")
             })
         });
-        let stops = if self.shown_history().is_some() {
+        let shown = self.shown_history();
+        let stops = if shown.is_some_and(|history| history.review().is_some()) {
+            "Stop keeps the model on screen."
+        } else if shown.is_some() {
             "Stop keeps the point on screen."
         } else if step.is_some() {
             "Stop leaves this step out until it or a step before it changes."

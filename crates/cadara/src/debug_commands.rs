@@ -174,6 +174,10 @@ impl App {
         if on_projects && self.page_thumbnails_rendering() {
             running.push("thumbnails of the Projects page".into());
         }
+        let review = self.shown_history().and_then(|history| history.review());
+        if review.is_some_and(crate::history_mode::MergeReview::unsettled) {
+            running.push("the merge review".into());
+        }
         let Some(tab) = self.tab() else {
             return running;
         };

@@ -46,10 +46,11 @@ impl App {
         } else {
             workspace.panels(show)
         };
-        // A new branch's name is asked in place of what the workspace shows.
+        // A new branch's name is asked in place of what the workspace shows, whose tools show in
+        // place of a review.
         let asked = self.branch_name_dialog();
         let shown = panels.dialog.map(|dialog| dialog.map(Message::Workspace));
-        let panel_dialog = asked.or(shown);
+        let panel_dialog = asked.or(shown).or_else(|| self.review_dialog());
         let modal = panel_dialog.as_ref().is_some_and(|dialog| dialog.modal);
         let page = if modal {
             self.modal_page()
@@ -98,7 +99,7 @@ impl App {
         } else {
             page.layout().with_strip()
         };
-        let notice_bottom = if panels.bar.is_some() || page.history {
+        let notice_bottom = if panels.bar.is_some() || page.timeline() {
             workspace_kit::view_frame::bar_above_buttons(&layout, sheet > 0.0)
         } else {
             SUGGESTION_BAR_GAP
@@ -165,17 +166,17 @@ impl App {
         ));
         let floating_shown = page.small() && !page.panels && !sheet_shown;
         // In History the floating buttons ride on the timeline's top edge.
-        let timeline = if !page.history || (page.small() && sheet_shown) {
+        let timeline = if !page.timeline() || (page.small() && sheet_shown) {
             None
         } else {
             let buttons = (page.small() && !page.panels)
                 .then(|| self.floating_column(page, &history, None, false).into());
             self.timeline(page, buttons)
         };
-        let collapsed_timeline = (page.history && sheet_shown)
+        let collapsed_timeline = (page.timeline() && sheet_shown)
             .then(|| self.collapsed_timeline(page, sheet))
             .flatten();
-        let floating = (floating_shown && !floating_lifted && !page.history)
+        let floating = (floating_shown && !floating_lifted && !page.timeline())
             .then(|| self.floating_buttons(page, &history, middle.take(), false));
         let lifted_floating = (floating_shown && floating_lifted)
             .then(|| self.floating_buttons(page, &history, middle.take(), true));
@@ -479,7 +480,7 @@ fn drawer_buttons(
         .padding(iced::Padding {
             top,
             left: page.drawer_width() - FLOAT_MARGIN / 2.0,
-            bottom: if page.history {
+            bottom: if page.timeline() {
                 crate::history_mode::height(page)
             } else {
                 0.0
@@ -648,6 +649,11 @@ impl App {
             (&self.sheet, Message::Sheet)
         };
         let mut content = dialog.content;
+        let toggle = if content.is_list() && !sheet.collapsed {
+            SheetMessage::Collapse
+        } else {
+            SheetMessage::Toggle
+        };
         let placed = match place {
             workspace::DialogPlace::Float { width, .. } => content.floating(width),
             workspace::DialogPlace::Bottom { collapsed, .. } => content.bottom_sheet(
@@ -656,7 +662,7 @@ impl App {
                     full: sheet.full,
                     more: sheet.more(page),
                     collapsed,
-                    on_toggle: sheet_message(SheetMessage::Toggle),
+                    on_toggle: sheet_message(toggle),
                 },
                 move |full, short| sheet_message(SheetMessage::Measured { full, short }),
                 move |dy| sheet_message(SheetMessage::Drag(dy)),

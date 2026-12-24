@@ -58,7 +58,9 @@ impl Asks {
 
 impl App {
     pub(crate) fn update_branch_dialog(&mut self, message: DialogMessage) -> iced::Task<Message> {
-        let Some(history) = self.shown_history() else {
+        // A review hides the branch buttons and closes before the project leaves its branch.
+        let shown = self.shown_history();
+        let Some(history) = shown.filter(|history| history.review().is_none()) else {
             return iced::Task::none();
         };
         let (asks, name) = match message {

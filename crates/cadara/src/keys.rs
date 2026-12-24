@@ -41,10 +41,10 @@ impl App {
         } else if tab.menu.is_some() {
             tab.menu = None;
         } else {
-            // Esc leaves History once the workspace has nothing left to back out of.
+            // Esc leaves a review, then History once the workspace has nothing left to back out of.
             let taken =
                 !self.view_absent() && self.with_workspace(WorkspaceState::escape) == Some(true);
-            if !taken && self.shown_history().is_some() {
+            if !taken && !self.escape_review() && self.shown_history().is_some() {
                 self.update_history(crate::history_mode::HistoryMessage::Close);
             }
         }

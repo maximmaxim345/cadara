@@ -1,6 +1,6 @@
 //! Creating, switching and merging the branches of an open project
-//! (`docs/specs/branches.md`). The branch row of History asks for each of them
-//! but the merge, which only the debug driver reaches until its review exists.
+//! (`docs/specs/branches.md`). The branch row of History asks for each of them,
+//! a merge through its review (`crate::history_mode`), which writes it.
 //!
 //! A switch moves every tab of the project to the branch: each tab leaves, so
 //! its camera stays saved on the branch it showed, the drafts of the branch
@@ -24,7 +24,8 @@ pub enum BranchMessage {
     New(String),
     /// Switches to the branch with this name.
     Switch(String),
-    /// Merges the branch with this name into the open branch.
+    /// Merges the branch with this name into the open branch without a review, for the debug
+    /// driver.
     Merge(String),
     /// Gives the branch with the first name the second one.
     Rename(String, String),
@@ -618,6 +619,7 @@ impl App {
                 .and_then(|_| Tab::new(&kinds, path, view, cache, document, data));
             if let Some(mut made) = made {
                 made.kept_view = kept;
+                made.notice = self.tabs[index].notice.take();
                 self.tabs[index] = made;
                 index += 1;
             } else {

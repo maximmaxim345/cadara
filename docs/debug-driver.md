@@ -1076,6 +1076,13 @@ previewed branch) and `msg branchdelete:<name>` open their dialogs, `msg
 branchname:<name>` types into the open one's name field, `_` for a space,
 and `msg branchaccept` and `msg branchcancel` press its buttons.
 
+`msg reviewmerge` opens the review of the merge of the previewed branch into
+the open one, like `Review merge…`. `msg reviewstate:<dest|source|result>`
+presses one of its three buttons, `msg reviewitem:<n>` presses item n of the
+list (1 is the first), and `msg mergeaccept` and `msg mergecancel` press
+`Merge` and `Cancel`. `shot` and
+`dump` wait until the merge is worked out and its models are checked.
+
 `dump` logs the selected point with its description, time, log position
 and the view's tag (`debug dump history: selected change 3 of 11 "Sketch
 1" 20 Dec, 01:15 position 3 tag "Read only · 20 Dec, 01:15"`), the point
@@ -1089,7 +1096,12 @@ one line`), and one says when the document doesn't exist at the point. The
 last line counts the
 models kept for the points visited in all projects (`debug dump history:
 keeps 3 models of points visited, about 120 kB`). In the present it logs no
-History lines.
+History lines. While a review is open its lines take their place: the merge
+with the label of `Merge` (`grey` while it takes no press) and the view's
+tag (`debug dump review: merge Tall into Main, action "Merge", tag "Result
+preview"`), what the dialog says below, and each item with its document,
+object and text (`debug dump review item 1: Leg · Extrude 1 "Both branches
+changed this. The result uses 30 mm." selected`).
 
 ## Parameters
 

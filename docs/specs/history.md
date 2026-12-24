@@ -321,8 +321,8 @@ proposal: where the text below depends on one, it names the open point.
   where that button floats at the bottom left, at the top left itself.
   Where the panels and a floating dialog leave no room for it beside the
   view cube, it sits below the cube and its buttons.
-  The merge review's tag takes its place while the review is open
-  (`branches.md`).
+  The merge review's tag takes its place while the review is open, and the
+  timeline is hidden (`branches.md` section 6).
 
 ## 6. What works in History
 
@@ -420,7 +420,7 @@ proposal: where the text below depends on one, it names the open point.
   in the top row, which has the width, since the low line right under it
   would put `›` against that button. While a side sheet shows, the top row
   stays beside it.
-- While a dialog (Section, Measure, Export, the merge review) shows as a
+- While a dialog (Section, Measure, Export) shows as a
   bottom sheet, the timeline collapses to its top row above the sheet,
   and comes back whole when the dialog closes. On a Phone held upright the
   collapsed row holds `‹` and `›` before `Back to present`, so stepping

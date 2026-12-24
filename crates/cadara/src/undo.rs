@@ -83,13 +83,7 @@ impl App {
             .map(|(text, _, _)| text.clone())
             .or(notice)
             .map(|text| {
-                let text = iced::widget::container(
-                    iced::widget::text(text)
-                        .size(icara::theme::TEXT_BODY)
-                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                )
-                .style(icara::theme::panel_style)
-                .padding([6, 12]);
+                let text = notice_panel(text);
                 if shielded {
                     icara::shield(text)
                 } else {
@@ -106,6 +100,28 @@ impl App {
             (text, building) => text.or(building),
         }
     }
+
+    /// The notice of what closed the last tab, at the bottom of the Projects page.
+    pub(crate) fn notice_without_tab(&self) -> Option<iced::Element<'_, Message>> {
+        let (text, _, tab) = self.shell_notice.as_ref()?;
+        (tab.is_none() && self.active_doc.is_none()).then(|| {
+            iced::widget::container(notice_panel(text.clone()))
+                .center_x(iced::Fill)
+                .align_bottom(iced::Fill)
+                .padding(16.0)
+                .into()
+        })
+    }
+}
+
+fn notice_panel(text: String) -> iced::widget::Container<'static, Message> {
+    iced::widget::container(
+        iced::widget::text(text)
+            .size(icara::theme::TEXT_BODY)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+    )
+    .style(icara::theme::panel_style)
+    .padding([6, 12])
 }
 
 /// How long a notice shows.

@@ -1046,6 +1046,8 @@ impl App {
         }
         if let Some(banner) = self.file_error_banner(None, 16.0) {
             layers = layers.push(self.in_safe_area(banner));
+        } else if let Some(notice) = self.notice_without_tab() {
+            layers = layers.push(self.in_safe_area(notice));
         }
         if let Some(list) = self.switcher_list(
             workspace_kit::view_frame::FLOAT_MARGIN,
