@@ -160,10 +160,12 @@ fn grooved_box(x: f64) -> (PersistentData, TopoRef) {
             sketch_id: Uuid::from_u128(sketch),
             extent,
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         })
     };
     add(
@@ -242,7 +244,9 @@ fn a_pick_numbered_like_its_sibling_warns_until_it_looks_right() {
         warning.pick_again,
         Some(WalkError::Fillet(FilletError::MissingTarget))
     );
-    pd.apply(warning.accept.clone().expect("Looks right keeps the pick"));
+    let accept = warning.accept.clone();
+    assert!(!accept.is_empty(), "Looks right keeps the pick");
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let built = pd.build();
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     assert!((built.shape.volume() - volume).abs() < 1e-9);
@@ -263,10 +267,12 @@ fn a_repaired_pick_of_a_shell_or_an_end_face_picks_its_field_again() {
         sketch_id: Uuid::from_u128(HOLE),
         extent: ExtrudeExtent::UpToFace(Box::new(pick.clone())),
         picked_mode: None,
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     });
     assert_eq!(
         extrude.pick_again(&pick),

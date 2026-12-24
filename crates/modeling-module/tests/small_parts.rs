@@ -64,6 +64,7 @@ fn rect_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4]) -> S
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -72,10 +73,12 @@ fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOp
         sketch_id: Uuid::from_u128(sketch),
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -167,6 +170,7 @@ fn mounting_plate() -> PersistentData {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     add(
@@ -298,6 +302,7 @@ fn l_bracket() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     cut.construction.clear();
     add(&mut pd, 500, ModelingOperation::Sketch(cut));
@@ -418,15 +423,13 @@ fn revolved_shaft() -> PersistentData {
         200,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(100),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(100),
-                    entity: Uuid::from_u128(35),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(100),
+                entity: Uuid::from_u128(35),
+            })),
             angle: TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -437,15 +440,13 @@ fn revolved_shaft() -> PersistentData {
         400,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(300),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(300),
-                    entity: Uuid::from_u128(65),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(300),
+                entity: Uuid::from_u128(65),
+            })),
             angle: TAU,
             mode: ExtrudeMode::Subtract,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -645,6 +646,7 @@ fn lens_cut_plate() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let lens_region = region_ref_at(300, &lens, Point2D::new(1.15, 1.0));
     add(&mut pd, 300, ModelingOperation::Sketch(lens));
@@ -655,10 +657,12 @@ fn lens_cut_plate() -> PersistentData {
             sketch_id: Uuid::from_u128(300),
             extent: ExtrudeExtent::ThroughAll,
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![lens_region]),
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd

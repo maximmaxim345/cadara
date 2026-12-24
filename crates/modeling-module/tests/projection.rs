@@ -20,6 +20,7 @@ use modeling_module::topo::name::{
 };
 use module::DataSection;
 use std::f64::consts::PI;
+use std::sync::Arc;
 use uuid::Uuid;
 
 const BASE_SKETCH: u128 = 100;
@@ -38,6 +39,7 @@ fn add_step(pd: &mut PersistentData, step: u128, operation: ModelingOperation) {
         name: "x".into(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -46,10 +48,12 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
         sketch_id: id(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -77,6 +81,7 @@ fn sketch(points: Vec<(u128, f64, f64)>, entities: Vec<(u128, SketchEntity)>) ->
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -106,7 +111,7 @@ fn projected(pd: &PersistentData, n: u128, entity: u128) -> (Uuid, SketchEntity)
     (
         id(n),
         SketchEntity::Projected {
-            reference: Box::new(TopoRef {
+            reference: Arc::new(TopoRef {
                 name,
                 selector: RefSelector::Single,
                 fingerprint,
@@ -188,7 +193,7 @@ fn a_projected_fillet_arc_solves() {
     follower.entities.push((
         id(50),
         SketchEntity::Projected {
-            reference: Box::new(TopoRef {
+            reference: Arc::new(TopoRef {
                 name: built
                     .names
                     .name_of(&sub)
@@ -410,15 +415,13 @@ fn a_step_built_from_a_sketch_with_errors_says_so() {
         600,
         ModelingOperation::Revolve(Revolve {
             sketch_id: id(500),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: id(SKETCH),
-                    entity: id(72),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: id(SKETCH),
+                entity: id(72),
+            })),
             angle: PI,
             mode: ExtrudeMode::NewBody,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -474,7 +477,7 @@ fn deleting_a_projected_edge_drops_constraints_on_its_points() {
 }
 
 #[test]
-fn a_region_pick_on_a_shown_face_sketch_takes_no_projected_edges() {
+fn a_region_pick_on_a_shown_face_sketch_takes_its_projected_edges() {
     let mut pd = prism(unit_square());
     let mut face = sketch(
         vec![(60, 0.5, 0.5)],
@@ -504,15 +507,10 @@ fn a_region_pick_on_a_shown_face_sketch_takes_no_projected_edges() {
         .key
         .boundary
         .clone();
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    };
+    let mut pattern = SketchPattern::new(Vec::new(), PatternKind::Mirror { axis: Y_AXIS });
     assert!(pattern.toggle_region(&shown, &profile, &around));
-    assert_eq!(pattern.sources, [id(61)]);
-    let mut left = pattern.region_left_out(&shown, &profile, &around);
-    left.sort();
-    assert_eq!(left, [id(50), id(51), id(52), id(53)]);
+    pattern.sources.sort();
+    assert_eq!(pattern.sources, [id(50), id(51), id(52), id(53), id(61)]);
 }
 
 #[test]
@@ -554,16 +552,10 @@ fn a_region_pick_takes_a_drawn_line_lying_on_a_projected_edge() {
         around.iter().any(|key| key.entity == id(50)),
         "the projected edge bounds the rib's region"
     );
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    };
+    let mut pattern = SketchPattern::new(Vec::new(), PatternKind::Mirror { axis: Y_AXIS });
     assert!(pattern.toggle_region(&shown, &profile, &around));
     pattern.sources.sort();
     assert_eq!(pattern.sources, [id(70), id(71), id(72)]);
-    assert!(pattern
-        .region_left_out(&shown, &profile, &around)
-        .is_empty());
 }
 
 /// A face sketch on the unit cube's bottom with its four edges projected and `drawn` added.
@@ -584,7 +576,7 @@ fn shown_face_sketch(points: Vec<(u128, f64, f64)>, drawn: Vec<(u128, SketchEnti
 }
 
 #[test]
-fn a_click_in_the_other_half_a_line_splits_a_projected_face_into_drops_the_line() {
+fn clicks_in_both_halves_a_line_splits_a_projected_face_into_pick_each_edge_once() {
     let shown = shown_face_sketch(
         vec![(60, 0.0, 0.5), (61, 1.0, 0.5)],
         vec![(
@@ -604,14 +596,18 @@ fn a_click_in_the_other_half_a_line_splits_a_projected_face_into_drops_the_line(
             .boundary
             .clone()
     };
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    };
+    let mut pattern = SketchPattern::new(Vec::new(), PatternKind::Mirror { axis: Y_AXIS });
     assert!(pattern.toggle_region(&shown, &profile, &half(0.25)));
-    assert_eq!(pattern.sources, [id(70)]);
+    let sorted = |pattern: &SketchPattern| {
+        let mut sources = pattern.sources.clone();
+        sources.sort();
+        sources
+    };
+    assert_eq!(sorted(&pattern), [id(50), id(51), id(53), id(70)]);
     assert!(pattern.toggle_region(&shown, &profile, &half(0.75)));
-    assert!(pattern.sources.is_empty());
+    assert_eq!(sorted(&pattern), [id(50), id(51), id(52), id(53), id(70)]);
+    assert!(pattern.toggle_region(&shown, &profile, &half(0.25)));
+    assert_eq!(sorted(&pattern), [id(51), id(52), id(53), id(70)]);
 }
 
 /// The projected face sketch with closed polygons of lines through the corners drawn, points numbered from 60 and lines from 80.
@@ -903,7 +899,7 @@ fn projections_meeting_at_a_model_vertex_share_its_point() {
 }
 
 #[test]
-fn a_projected_edge_between_shared_corners_is_no_pattern_source() {
+fn a_projected_edge_between_shared_corners_is_a_pattern_source() {
     let (ids, walked) = cube_with_projections(
         &[
             &[(0.0, 0.0), (1.0, 0.0)],
@@ -913,12 +909,28 @@ fn a_projected_edge_between_shared_corners_is_no_pattern_source() {
         ],
         |_| vec![],
     );
-    let pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    };
+    let pattern = SketchPattern::new(Vec::new(), PatternKind::Mirror { axis: Y_AXIS });
     assert_eq!(walked.points.len(), 4);
-    assert!(!pattern.can_copy(&walked, ids[3]));
+    assert!(pattern.can_copy(&walked, ids[3]));
+}
+
+#[test]
+fn a_copy_of_a_sketch_shares_the_names_of_its_projected_edges() {
+    let pd = prism(unit_square());
+    let mut drawn = Sketch::default();
+    drawn.entities.push(projected(&pd, 1, 11));
+    let copy = drawn.clone();
+    let reference = |sketch: &Sketch| match &sketch.entities[0].1 {
+        SketchEntity::Projected { reference } => Arc::clone(reference),
+        other => panic!("expected a projected edge, got {other:?}"),
+    };
+    assert!(Arc::ptr_eq(&reference(&drawn), &reference(&copy)));
+
+    let SketchEntity::Projected { reference: renamed } = &mut drawn.entities[0].1 else {
+        panic!("still a projected edge");
+    };
+    Arc::make_mut(renamed).name.step = id(9);
+    assert_eq!(reference(&copy).name.step, id(BASE_EXTRUDE));
 }
 
 /// The point projection `p` puts at `at`.
@@ -979,15 +991,15 @@ fn an_edge_end_a_pattern_turns_about_keeps_its_point_at_a_projected_vertex() {
                 },
                 SketchChange::SetPattern {
                     id: id(70),
-                    pattern: SketchPattern {
-                        sources: vec![id(61)],
-                        kind: PatternKind::Circular {
+                    pattern: SketchPattern::new(
+                        vec![id(61)],
+                        PatternKind::Circular {
                             center: own,
                             count: 3,
                             angle: 2.0 * PI,
                             spread: AngleSpread::Total,
                         },
-                    },
+                    ),
                 },
             ]
         });
@@ -1031,17 +1043,17 @@ fn a_center_pick_on_a_source_center_takes_the_projected_corner_under_it() {
         .find(|(p, at)| *p != id(60) && at.pos.distance(Point2D::new(1.0, 0.0)) < 1e-9)
         .expect("the edges put a point on the corner")
         .0;
-    let pattern = SketchPattern {
-        sources: vec![id(61)],
-        kind: PatternKind::Circular {
+    let pattern = SketchPattern::new(
+        vec![id(61)],
+        PatternKind::Circular {
             center: ORIGIN,
             count: 3,
             angle: 2.0 * PI,
             spread: AngleSpread::Total,
         },
-    };
-    assert_eq!(pattern.center_pick(&walked, id(60)), Some(corner));
-    assert_eq!(pattern.center_pick(&walked, corner), Some(corner));
+    );
+    assert_eq!(pattern.center_pick(&walked, id(70), id(60)), Some(corner));
+    assert_eq!(pattern.center_pick(&walked, id(70), corner), Some(corner));
 }
 
 /// A reference to `edge` of `built`, as a click on it stores.
@@ -1232,15 +1244,13 @@ fn an_edge_projecting_to_an_ellipse_is_refused() {
         BASE_EXTRUDE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: id(BASE_SKETCH),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: id(BASE_SKETCH),
-                    entity: id(14),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: id(BASE_SKETCH),
+                entity: id(14),
+            })),
             angle: PI / 2.0,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -1296,10 +1306,12 @@ fn a_hole_through_a_cylinder_wall_projects_where_its_rim_is_a_circle() {
             sketch_id: id(500),
             extent: ExtrudeExtent::ThroughAll,
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     add_step(&mut pd, SKETCH, empty_sketch_on(Plane::YZ));

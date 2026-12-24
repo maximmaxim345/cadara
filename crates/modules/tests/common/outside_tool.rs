@@ -51,7 +51,7 @@ pub fn bracket() -> (Project, DataId) {
 
     let step = occara::step::write(&occara::step::Product {
         name: "Box".into(),
-        content: occara::step::Content::Part(cuboid([0.0, 0.0], [40.0, 25.0], 10.0)),
+        content: occara::step::Content::Part(cuboid([0.0, 0.0], [40.0, 25.0], 10.0), None),
     })
     .unwrap();
     commit(&mut project, part, |cb| {
@@ -231,6 +231,7 @@ fn create(
         name: name.into(),
         operation,
         part_number,
+        folder: None,
     })
 }
 
@@ -309,9 +310,11 @@ fn extruded(sketch_id: Uuid, depth: f64) -> ModelingOperation {
         sketch_id,
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::NewBody),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }

@@ -98,6 +98,7 @@ fn filleted(
             sketch_id: id(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 10.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![RegionRef {
                 boundary: region.key.boundary.clone(),
                 key: region.key,
@@ -108,6 +109,7 @@ fn filleted(
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();

@@ -8,7 +8,7 @@ use crate::operation::chamfer::SecondSize;
 use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::revolve::{Revolve, RevolveExtent};
 use crate::topo::registry::NameRegistry;
-use nalgebra::Vector3;
+use nalgebra::{Point3, Vector3};
 use occara::geom::{self, Direction, Point};
 use occara::shape::{Edge, Face, Shape, ShapeHistory, Vertex};
 use uuid::Uuid;
@@ -18,7 +18,7 @@ fn coordinates(point: &Point) -> [f64; 3] {
 }
 
 /// The point of `face` nearest `point`.
-fn nearest_on(face: &Face, point: [f64; 3]) -> Option<[f64; 3]> {
+pub(super) fn nearest_on(face: &Face, point: [f64; 3]) -> Option<[f64; 3]> {
     let vertex = Vertex::from_point(&Point::new(point[0], point[1], point[2]));
     Some(
         Shape::from_face(face)
@@ -83,6 +83,30 @@ impl WalkState<'_> {
         }
     }
 
+    /// Keeps what `result` adds to the body apart from it when `step` is the previewed draft and takes nothing away.
+    /// Drawn over the finished body the material would share its faces. Returns whether it did.
+    pub(super) fn preview_growth(
+        &mut self,
+        step: Uuid,
+        result: &Shape,
+        history: &[(&dyn ShapeHistory, &Shape)],
+    ) -> bool {
+        if self.preview_step != Some(step) || self.handle_drag {
+            return false;
+        }
+        let Some((removed, added)) = self.body.differences(result) else {
+            return false;
+        };
+        let new = added.volume();
+        let mismatch = (self.body.volume() + new - result.volume()).abs();
+        if new <= 1e-9 || removed.volume() > 1e-9 || mismatch > 1e-3f64.mul_add(new, 1e-9) {
+            return false;
+        }
+        self.preview.added.push(added);
+        self.keep_preview_model(result, NameRegistry::default(), history);
+        true
+    }
+
     /// Records what the previewed `step` added to and removed from `before`
     /// when it recorded neither itself. Records nothing when the volumes don't
     /// add up, so the view tints the step's faces instead.
@@ -100,7 +124,7 @@ impl WalkState<'_> {
             return;
         };
         let (gone, new) = (removed.volume(), added.volume());
-        let mismatch = (before.volume() - gone + new - self.body.volume()).abs();
+        let mismatch = (self.volume_of(before) - gone + new - self.volume_of(&self.body)).abs();
         if mismatch > 1e-3f64.mul_add(gone + new, 1e-9) {
             return;
         }
@@ -311,5 +335,49 @@ impl WalkState<'_> {
         if let Some(zero) = nearest_on(kept, at) {
             self.preview.handle = Some(arrow_to(zero, at, thickness));
         }
+    }
+
+    /// Records the handle of the previewed draft of faces: the slope of `face` through its
+    /// middle, which turns about the line where it meets the plane across `pull` through `neutral`.
+    pub(super) fn preview_tilt(
+        &mut self,
+        step: Uuid,
+        face: &Face,
+        pull: &Vector3<f64>,
+        neutral: &Point3<f64>,
+    ) {
+        if self.preview_step != Some(step) || self.preview.handle.is_some() {
+            return;
+        }
+        let height = |point: &[f64; 3]| (Point3::from(*point) - neutral).dot(pull);
+        let Some(middle) = face
+            .centroid()
+            .and_then(|c| nearest_on(face, coordinates(&c)))
+        else {
+            return;
+        };
+        let Some(normal) = face.normal_at(&Point::new(middle[0], middle[1], middle[2])) else {
+            return;
+        };
+        let normal = Vector3::from(<[f64; 3]>::from(normal.get_components()));
+        let slope = pull - normal * pull.dot(&normal);
+        let Some(outward) = (normal - pull * pull.dot(&normal)).try_normalize(1e-9) else {
+            return;
+        };
+        let foot = Point3::from(middle) - slope * (height(&middle) / slope.dot(pull));
+        let reach = Shape::from_face(face)
+            .vertices()
+            .map(|v| height(&[v.x(), v.y(), v.z()]))
+            .max_by(|a, b| a.abs().total_cmp(&b.abs()));
+        let Some(reach) = reach.filter(|reach| reach.abs() > 1e-9) else {
+            return;
+        };
+        self.preview.handle = Some(HandleAnchor::Arc {
+            origin: foot.into(),
+            axis: outward.cross(pull).into(),
+            from: (foot + pull * reach).into(),
+            both_ways: false,
+            range: [-89.0, 89.0],
+        });
     }
 }

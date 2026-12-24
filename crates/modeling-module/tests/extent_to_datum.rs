@@ -62,10 +62,12 @@ fn plate_under_datum(base: Plane, offset: f64) -> PersistentData {
             sketch_id: Uuid::from_u128(PLATE_SKETCH),
             extent: ExtrudeExtent::Blind { depth: 5.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -91,10 +93,12 @@ fn post_to_datum(base: Plane, offset: f64) -> PersistentData {
             sketch_id: Uuid::from_u128(POST_SKETCH),
             extent: ExtrudeExtent::UpToDatum(Uuid::from_u128(DATUM)),
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -303,10 +307,12 @@ fn extrude_to(
             sketch_id: Uuid::from_u128(sketch),
             extent: ExtrudeExtent::UpToDatum(Uuid::from_u128(end)),
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -501,10 +507,12 @@ fn a_face_of_the_plate_extrudes_up_to_the_datum() {
             sketch_id: Uuid::nil(),
             extent: ExtrudeExtent::UpToDatum(Uuid::from_u128(DATUM)),
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: vec![top],
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();

@@ -254,7 +254,7 @@ impl BuiltModel {
     /// # Errors
     /// Returns why the radius of these edges can't change along them.
     pub fn radius_ends(&self, picked: &[TopoRef]) -> Result<[ChainEnd; 2], FilletError> {
-        let (edges, chain) = self.open_chain(picked)?;
+        let (edges, chain) = self.picked_chain(picked)?;
         let edge = Shape::from_edge(&edges[0]);
         let end = |at| chain.end(&self.names, &self.shape, &edge, at);
         end(0)
@@ -266,12 +266,12 @@ impl BuiltModel {
     /// Which of [`Self::radius_ends`] of `picked` a changing radius starts at that starts at `end`, `None` when nothing tells.
     #[must_use]
     pub fn radius_end_at(&self, picked: &[TopoRef], end: &ChainEnd) -> Option<usize> {
-        let (_, chain) = self.open_chain(picked).ok()?;
+        let (_, chain) = self.picked_chain(picked).ok()?;
         Some(chain.find(&self.names, &self.shape, end)?.at)
     }
 
     /// The edges `picked` with the chain they lie on.
-    fn open_chain(&self, picked: &[TopoRef]) -> Result<(Vec<Edge>, OpenChain), FilletError> {
+    fn picked_chain(&self, picked: &[TopoRef]) -> Result<(Vec<Edge>, OpenChain), FilletError> {
         let (edges, _) = self.names.resolve_each(picked, Shape::as_edge);
         let chain = OpenChain::of(&self.shape, &edges.iter().collect::<Vec<_>>())?
             .ok_or(FilletError::MissingTarget)?;

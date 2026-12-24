@@ -209,8 +209,9 @@ impl WalkState<'_> {
             .warnings
             .iter_mut()
             .filter(|warning| warning.step == step)
-            .find_map(|warning| match &mut warning.accept {
-                Some(ModelingTransaction::ReplaceReferences { replacements, .. })
+            .flat_map(|warning| &mut warning.accept)
+            .find_map(|accept| match accept {
+                ModelingTransaction::ReplaceReferences { replacements, .. }
                     if replacements.iter().any(|(from, _)| *from == start.edge) =>
                 {
                     Some(replacements)
@@ -245,13 +246,16 @@ impl WalkState<'_> {
                 || message.into(),
                 |set| format!("In set {}, {}", set + 1, lowercased(message)),
             ),
-            accept: kept.map(|start| ModelingTransaction::Edit {
-                step_id: step,
-                change: ModelingChange::Fillet(FilletChange::SetEnd {
-                    set: at.id,
-                    end: Some(Box::new(EndRadius { radius, start })),
-                }),
-            }),
+            accept: kept
+                .map(|start| ModelingTransaction::Edit {
+                    step_id: step,
+                    change: ModelingChange::Fillet(FilletChange::SetEnd {
+                        set: at.id,
+                        end: Some(Box::new(EndRadius { radius, start })),
+                    }),
+                })
+                .into_iter()
+                .collect(),
             pick_again: Some(in_set(at.place, FilletError::UnclearStart.into())),
         });
     }
@@ -288,7 +292,7 @@ impl WalkState<'_> {
                 self.warnings.push(StepWarning {
                     step,
                     message: set.message(message),
-                    accept: None,
+                    accept: vec![],
                     pick_again: Some(in_set(set.place, FilletError::MissingTarget.into())),
                 });
             }
@@ -376,8 +380,11 @@ fn error_alone(
     if !time_left() {
         return None;
     }
+    let untouched = body.state();
     let mut alone = builder(body, std::slice::from_ref(&parts[index]))?;
-    if alone.build(body).is_some() {
+    let builds = alone.build(body).is_some();
+    untouched.restore();
+    if builds {
         return None;
     }
     let contours = alone.contours();

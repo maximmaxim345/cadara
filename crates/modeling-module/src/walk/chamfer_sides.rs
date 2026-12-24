@@ -362,10 +362,13 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message,
-                accept: (sides != stored.sides).then_some(ModelingTransaction::Edit {
-                    step_id: step,
-                    change: ModelingChange::Chamfer(ChamferChange::SetSides(sides)),
-                }),
+                accept: (sides != stored.sides)
+                    .then_some(ModelingTransaction::Edit {
+                        step_id: step,
+                        change: ModelingChange::Chamfer(ChamferChange::SetSides(sides)),
+                    })
+                    .into_iter()
+                    .collect(),
                 pick_again: Some(
                     ChamferError::MissingSide {
                         edge: PickedEdge(Some(*first)),

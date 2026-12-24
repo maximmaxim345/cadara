@@ -255,6 +255,7 @@ fn created(steps: Vec<ModelingOperation>) -> impl Iterator<Item = ModelingTransa
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            folder: None,
         })
     })
 }

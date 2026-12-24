@@ -431,6 +431,8 @@ fn accepted(pd: &mut PersistentData) {
         warning
             .accept
             .clone()
+            .into_iter()
+            .next()
             .expect("Looks right stores the sides"),
     );
 }

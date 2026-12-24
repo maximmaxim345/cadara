@@ -62,7 +62,8 @@ its Radius adds a second set, like the edge sets of Fusion's Fillet.
   one go.
 - Each Radius takes parameters and expressions. The Parameters panel and
   errors call them "Set 2 radius".
-- Chamfer has one distance, so its button is greyed while a Fillet has sets.
+- A chamfer cuts all its edges alike, so its button is greyed while a Fillet
+  has sets.
 
 ## A radius that changes along its edge
 
@@ -161,7 +162,8 @@ stored as before, as references to the body before the step.
 
 - `PickField::hides_preview` (was `picks_model`) leaves out `Edges`, so
   activating the field, typing, undo and redo keep the preview on. It
-  leaves out a Hole's Centers and References fields the same way.
+  leaves out a Hole's Centers and References fields and a Sweep's Path the
+  same way.
 - The model cache keeps the body before an open draft
   (`ModelCache::before_draft_tracked`, `PersistentData::build_before_draft`),
   kept while the draft's place, the steps and the hidden parts stay, so a
@@ -182,8 +184,8 @@ stored as before, as references to the body before the step.
 - Picks checked against the model (adding or editing a parameter, undo,
   a rollback) are checked against this body while the Edges field picks
   with the preview on, kept until it lands and then checked against it.
-- The viewport meshes that body in the background while a Fillet or
-  Chamfer draft previews (`BeforeDraftNode`, `BeforeDraftMeshingNode`),
+- The viewport meshes that body in the background while a Fillet,
+  Chamfer, Hole or Sweep draft previews (`BeforeDraftNode`, `BeforeDraftMeshingNode`),
   and hover, clicks, box selection and the pick list of the edge field use
   its mesh once it was made from the current body. The edge highlights
   draw from it too.
@@ -203,7 +205,7 @@ stored as before, as references to the body before the step.
 
 ## Left out
 
-- Shell's faces, Hole's centers, Move's body, Combine's Target and Tools,
+- Shell's, Draft's, Delete face's, Offset face's and Thicken's faces, Hole's centers, Move's body, Combine's Target and Tools,
   Datum, Image, the End face of an extrude and an axis pick still turn the
   preview off while they pick.
   Their picks would land on faces the preview moved or removed, which needs

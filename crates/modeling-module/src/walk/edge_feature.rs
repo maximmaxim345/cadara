@@ -12,7 +12,7 @@ use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::shape::{ChamferBuilder, Compound, Edge, Face, FilletBuilder, Shape, ShapeHistory};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 use web_time::Duration;
 
@@ -217,6 +217,13 @@ impl EdgeFeature<'_> {
         }
     }
 
+    const fn touched_error(self, corner: Corner) -> WalkError {
+        match self {
+            Self::Fillet { .. } => WalkError::Fillet(FilletError::Touched(corner)),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::Touched(corner)),
+        }
+    }
+
     /// How far the feature reaches into each face beside an edge whose outward face normals are `angle` apart, per unit of size.
     pub(super) fn reach(self, angle: f64) -> f64 {
         match self {
@@ -264,6 +271,19 @@ impl EdgeFeature<'_> {
         }
     }
 
+    /// The warning of a feature whose solid fails the kernel's checks.
+    const fn broken_warning(self) -> &'static str {
+        match self {
+            Self::Fillet { .. } => {
+                "The fillet left faces that don't fit together, so later steps and exports can go wrong. Try a smaller radius, or fewer edges at once."
+            }
+            Self::Chamfer { .. } => {
+                "The chamfer left faces that don't fit together, so later steps and exports can go wrong. Try a smaller distance, or fewer edges at once."
+            }
+        }
+    }
+
+    /// Whether the feature builds on `edges`, leaving `body` as it was.
     fn builds(self, body: &Shape, edges: &[&Edge]) -> bool {
         builds(body, &[(self, edges.to_vec())])
     }
@@ -289,8 +309,16 @@ pub(super) fn builder(body: &Shape, parts: &[Part<'_>]) -> Option<EdgeBuilder> {
     Some(builder)
 }
 
+/// Whether `parts` build together, leaving `body` as it was.
 pub(super) fn builds(body: &Shape, parts: &[Part<'_>]) -> bool {
-    builder(body, parts).is_some_and(|mut builder| builder.build(body).is_some())
+    let untouched = body.state();
+    let builds = builder(body, parts).is_some_and(|mut builder| {
+        let edges: Vec<&Edge> = parts.iter().flat_map(|(_, e)| e.iter().copied()).collect();
+        let touched = touched_edge(body, &edges, &[], &builder.contours());
+        (touched.is_none() || !body.is_valid()) && builder.build(body).is_some()
+    });
+    untouched.restore();
+    builds
 }
 
 /// Whether every face of `result` that is not a face of `body` meshes as the view meshes it.
@@ -366,13 +394,43 @@ fn made_faces_cross(chosen: &[Edge], history: &dyn ShapeHistory, result: &Shape)
     })
 }
 
+/// The first of `changed` with a face of `faces`, those of their solid, that it meets without sharing a corner.
+/// Unlike [`made_faces_cross`] it also finds two changed faces crossing each other.
+pub(super) fn crossing_pair(changed: &[Shape], faces: &[Shape]) -> Option<(Shape, Shape)> {
+    let around: Vec<(&Shape, HashSet<u64>, BoundingBox)> = faces
+        .iter()
+        .filter_map(|face| Some((face, corners(face), face.enclosing_box()?)))
+        .collect();
+    changed.iter().find_map(|face| {
+        let (_, own, own_box) = around.iter().find(|(other, ..)| other.is_same(face))?;
+        around
+            .iter()
+            .find(|(other, corners, other_box)| {
+                corners.is_disjoint(own) && boxes_touch(own_box, other_box) && face.meets(other)
+            })
+            .map(|(other, ..)| (face.clone(), (*other).clone()))
+    })
+}
+
+fn corners(face: &Shape) -> HashSet<u64> {
+    face.vertices()
+        .map(|v| Shape::from_vertex(&v).identity_hash())
+        .collect()
+}
+
 /// Minimum and maximum corner of a box around a shape.
-type BoundingBox = ([f64; 3], [f64; 3]);
+pub(super) type BoundingBox = ([f64; 3], [f64; 3]);
 
 /// Whether two boxes overlap or touch, with room for the kernel's tolerance.
-fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
+pub(super) fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
     const ROOM: f64 = 1e-6;
     (0..3).all(|i| a.0[i] <= b.1[i] + ROOM && b.0[i] <= a.1[i] + ROOM)
+}
+
+pub(super) struct Built {
+    pub(super) shape: Shape,
+    /// Whether the kernel's checks pass the shape.
+    valid: bool,
 }
 
 pub(super) enum EdgeBuilder {
@@ -420,23 +478,26 @@ impl EdgeBuilder {
 
     /// The shape built on `body`, `None` also when its shells don't close, since every later boolean takes such a solid as empty,
     /// and when a face it made doesn't mesh, since the view and exports would leave that face out.
-    pub(super) fn build(&mut self, body: &Shape) -> Option<Shape> {
+    pub(super) fn build(&mut self, body: &Shape) -> Option<Built> {
         let shape = match self {
             Self::Fillet { builder, .. } => builder.build().ok(),
             Self::Chamfer(builder) => builder.build().ok(),
         }?;
         // The kernel's checks can crash on a solid without volume, so they run only on one with volume.
         let sized = shape.solids().iter().all(|s| s.volume() > 0.0);
+        if !sized || !shape.shells_are_closed() {
+            return None;
+        }
         // The check of the whole result is cheap and nearly always passes. The faces the step made decide otherwise.
-        let draws = || shape.is_valid() || made_faces_mesh(body, &shape);
-        // A changing radius now and then gives a shape that draws but crosses itself, so it has to pass the kernel's checks.
-        let sound =
-            || shape.is_valid() || (!body.is_valid() && made_faces(body, &shape).is_valid());
-        let draws = || match self {
-            Self::Fillet { changing: true, .. } => sound(),
-            _ => draws(),
+        let valid = shape.is_valid();
+        let draws = match self {
+            // A changing radius now and then gives a shape that draws but crosses itself, so it has to pass the kernel's checks.
+            Self::Fillet { changing: true, .. } => {
+                valid || (!body.is_valid() && made_faces(body, &shape).is_valid())
+            }
+            _ => valid || made_faces_mesh(body, &shape),
         };
-        (sized && shape.shells_are_closed() && draws()).then_some(shape)
+        draws.then_some(Built { shape, valid })
     }
 
     pub(super) fn contours(&self) -> Vec<Vec<Shape>> {
@@ -604,19 +665,19 @@ impl WalkState<'_> {
                 || message.clone(),
                 |set| format!("In set {}, {message}", set + 1),
             ),
-            accept: None,
+            accept: vec![],
             pick_again: Some(error),
         });
     }
 
-    /// Warns of picked edges the feature left as they are and of a result crossing itself.
+    /// Warns of picked edges the feature left as they are, and of a result that crosses itself or fails the kernel's checks.
     fn warn_of_result(
         &mut self,
         step: Uuid,
         sets: &[EdgeSet<'_>],
         chosen: &[Edge],
         history: &dyn ShapeHistory,
-        result: &Shape,
+        result: &Built,
     ) {
         for set in sets {
             let smooth = set
@@ -635,63 +696,85 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message: set.message(message),
-                accept: None,
+                accept: vec![],
                 pick_again: Some(in_set(set.place, set.feature.smooth_edge_error())),
             });
         }
-        // A handle drag rebuilds every frame, so the check waits for its release.
-        if !self.handle_drag && made_faces_cross(chosen, history, result) {
-            self.warnings.push(StepWarning {
-                step,
-                message: sets[0].feature.crossing_warning().into(),
-                accept: None,
-                pick_again: None,
-            });
+        // A handle drag rebuilds every frame, so the checks wait for its release.
+        if self.handle_drag {
+            return;
         }
+        let message = if made_faces_cross(chosen, history, &result.shape) {
+            sets[0].feature.crossing_warning()
+        } else if !result.valid && self.body.is_valid() {
+            sets[0].feature.broken_warning()
+        } else {
+            return;
+        };
+        self.warnings.push(StepWarning {
+            step,
+            message: message.into(),
+            accept: vec![],
+            pick_again: None,
+        });
     }
 
     /// Builds the feature on the edges of `sets`, at least one, and names the faces and boundary edges it creates.
+    #[allow(clippy::too_many_lines)]
     pub(super) fn apply_edge_feature(&mut self, step: Uuid, sets: &[EdgeSet<'_>]) {
         let feature = sets[0].feature;
         let chosen: Vec<Edge> = sets.iter().flat_map(|s| s.edges.clone()).collect();
         let edges: Vec<&Edge> = chosen.iter().collect();
+        // The kernel writes tolerances and curves into the body also when it fails.
+        let untouched = self.body.state();
         let parts: Vec<Part<'_>> = sets.iter().map(EdgeSet::part).collect();
         let kernel_error = plain_error(sets);
         let Some(mut builder) = builder(&self.body, &parts) else {
+            untouched.restore();
             self.fail(step, kernel_error);
             return;
         };
+        // The kernel never builds such an edge and crashes on some of them. A body its checks refuse
+        // already can have such edges from its merged faces, and those build.
+        let touched = touched_set(&self.body, sets, &builder.contours());
+        if let Some(corner) = touched.filter(|_| self.body.is_valid()) {
+            self.fail(step, corner);
+            return;
+        }
         let mut built = builder.build(&self.body);
         if built.is_none() {
-            if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
-                self.fail(step, feature.smooth_edge_error());
-                return;
-            }
-            // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
-            if self.handle_drag {
-                self.fail(step, kernel_error);
-                return;
-            }
             let started = self.sources.now();
+            let smooth = chosen.iter().all(|e| self.body.is_smooth_edge(e));
+            // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
+            let explained = !smooth && !self.handle_drag;
             let contours = builder.contours();
-            (builder, built) = retried(&self.body, &parts, &contours, builder);
+            if explained {
+                (builder, built) = retried(&self.body, &parts, &contours, builder);
+            }
             if built.is_none() {
-                let error = self.explain(started, |body, time_left| match sets {
-                    [set] => in_set(
-                        set.place,
-                        edge_feature_error(
-                            body,
-                            &edges,
-                            &[],
-                            &set.picks,
-                            &contours,
-                            &builder,
-                            feature,
-                            time_left,
+                untouched.restore();
+                let error = if smooth {
+                    feature.smooth_edge_error()
+                } else if explained {
+                    self.explain(started, |body, time_left| match sets {
+                        [set] => in_set(
+                            set.place,
+                            edge_feature_error(
+                                body,
+                                &edges,
+                                &[],
+                                &set.picks,
+                                &contours,
+                                &builder,
+                                feature,
+                                time_left,
+                            ),
                         ),
-                    ),
-                    _ => sets_error(body, sets, &contours, &builder, time_left),
-                });
+                        _ => sets_error(body, sets, &contours, &builder, time_left),
+                    })
+                } else {
+                    kernel_error
+                };
                 self.fail(step, error);
                 return;
             }
@@ -699,6 +782,7 @@ impl WalkState<'_> {
         let result = built.expect("a failed build returned above");
         let history = builder.into_history();
         self.warn_of_result(step, sets, &chosen, &*history, &result);
+        let result = result.shape;
         // Capture target names and body vertices before the remap.
         let targets: Vec<(Edge, Option<TopoName>)> = chosen
             .iter()
@@ -790,7 +874,7 @@ fn retried(
     parts: &[Part<'_>],
     contours: &[Vec<Shape>],
     failed: EdgeBuilder,
-) -> (EdgeBuilder, Option<Shape>) {
+) -> (EdgeBuilder, Option<Built>) {
     let mut builder = failed;
     if let Some(retry) = from_other_starts(body, parts, contours) {
         builder = retry;
@@ -837,7 +921,7 @@ fn from_other_starts(
 
 /// The builder of `parts` with the smallest size added first and what it builds, `None` when they come in that order already.
 /// The kernel can fail on a large radius beside a smaller one added after it, though their fillets lie apart.
-fn smallest_first(body: &Shape, parts: &[Part<'_>]) -> Option<(EdgeBuilder, Shape)> {
+fn smallest_first(body: &Shape, parts: &[Part<'_>]) -> Option<(EdgeBuilder, Built)> {
     if parts.is_sorted_by(|(a, _), (b, _)| a.size() <= b.size()) {
         return None;
     }
@@ -882,6 +966,130 @@ fn other_starts(picked: &[&Edge], contours: &[Vec<Shape>]) -> Option<Vec<Edge>> 
     changed.then_some(starts)
 }
 
+/// The pick whose chain of tangent edges holds `contour_edge`.
+fn pick_of(
+    contour_edge: &Shape,
+    edges: &[&Edge],
+    picks: &[Option<usize>],
+    contours: &[Vec<Shape>],
+) -> PickedEdge {
+    let contour = contours
+        .iter()
+        .find(|c| c.iter().any(|e| e.is_same(contour_edge)));
+    let picked = edges.iter().zip(picks).find(|(edge, _)| {
+        let sub = Shape::from_edge(edge);
+        sub.is_same(contour_edge) || contour.is_some_and(|c| c.iter().any(|e| e.is_same(&sub)))
+    });
+    PickedEdge(picked.and_then(|(_, pick)| *pick))
+}
+
+/// The first of the picked `edges`, or of the `contours` they run on into, that another edge of
+/// a face beside it touches in a point where only three faces meet, like the rim of a plate a
+/// round boss touches. Where more faces meet, some of these edges build.
+fn touched_edge(
+    body: &Shape,
+    edges: &[&Edge],
+    picks: &[Option<usize>],
+    contours: &[Vec<Shape>],
+) -> Option<Corner> {
+    let picked: Vec<Shape> = edges.iter().map(|e| Shape::from_edge(e)).collect();
+    let ends: HashSet<u64> = picked
+        .iter()
+        .chain(contours.iter().flatten())
+        .flat_map(corner_hashes)
+        .collect();
+    // Most faces of a large body lie apart from the edges, so their edges are not read.
+    let boundaries: Vec<Boundary> = body
+        .faces()
+        .filter(|face| !ends.is_disjoint(&corner_hashes(&Shape::from_face(face))))
+        .map(|face| Boundary::of(&face))
+        .collect();
+    let mut faces_at: HashMap<u64, Vec<&Boundary>> = HashMap::new();
+    for boundary in &boundaries {
+        for corner in boundary.passes.keys() {
+            faces_at.entry(*corner).or_default().push(boundary);
+        }
+    }
+    let touched = |edge: &Shape| {
+        let hash = edge.identity_hash();
+        corner_hashes(edge).iter().any(|corner| {
+            let faces = faces_at.get(corner).map_or(&[][..], Vec::as_slice);
+            faces.len() == 3
+                && faces
+                    .iter()
+                    .any(|face| face.edges.contains(&hash) && face.passes[corner] > 2)
+        })
+    };
+    let smooth = |edge: &Shape| edge.as_edge().is_some_and(|e| body.is_smooth_edge(&e));
+    let refused = |edge: &&Shape| touched(edge) && !smooth(edge);
+    let (edge, on_chain) = picked
+        .iter()
+        .find(refused)
+        .map(|edge| (edge, false))
+        .or_else(|| Some((contours.iter().flatten().find(refused)?, true)))?;
+    Some(Corner {
+        edge: pick_of(edge, edges, picks, contours),
+        on_chain,
+        radius: None,
+    })
+}
+
+/// The failure of the first of `sets` holding an edge [`touched_edge`] refuses.
+fn touched_set(body: &Shape, sets: &[EdgeSet], contours: &[Vec<Shape>]) -> Option<WalkError> {
+    sets.iter().find_map(|set| {
+        let edges: Vec<&Edge> = set.edges.iter().collect();
+        let holds = |chain: &&Vec<Shape>| {
+            chain.iter().any(|on| {
+                set.edges
+                    .iter()
+                    .any(|edge| Shape::from_edge(edge).is_same(on))
+            })
+        };
+        let chains: Vec<Vec<Shape>> = contours.iter().filter(holds).cloned().collect();
+        let corner = touched_edge(body, &edges, &set.picks, &chains)?;
+        Some(in_set(set.place, set.feature.touched_error(corner)))
+    })
+}
+
+/// The identity hashes of the vertices of `shape`.
+fn corner_hashes(shape: &Shape) -> HashSet<u64> {
+    shape
+        .vertices()
+        .map(|v| Shape::from_vertex(&v).identity_hash())
+        .collect()
+}
+
+/// The identity hashes of the edges and vertices around a face.
+struct Boundary {
+    /// The edges the face ends at, without its seams.
+    edges: HashSet<u64>,
+    /// How many of these edges start or end at each vertex, two where the boundary passes once.
+    passes: HashMap<u64, usize>,
+}
+
+impl Boundary {
+    fn of(face: &Face) -> Self {
+        let mut boundary = Self {
+            edges: HashSet::new(),
+            passes: HashMap::new(),
+        };
+        for edge in face.edges() {
+            let sub = Shape::from_edge(&edge);
+            let corners = corner_hashes(&sub);
+            let seam = face.is_seam(&edge);
+            if !seam && !boundary.edges.insert(sub.identity_hash()) {
+                continue;
+            }
+            // A closed edge starts and ends at its only vertex.
+            let ends = if corners.len() == 1 { 2 } else { 1 };
+            for corner in corners {
+                *boundary.passes.entry(corner).or_default() += if seam { 0 } else { ends };
+            }
+        }
+        boundary
+    }
+}
+
 /// Why the feature does not build on `edges`, naming only what building its advice confirms, with the parts `beside` it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn edge_feature_error(
@@ -898,16 +1106,7 @@ pub(super) fn edge_feature_error(
     if contours.len() > DIAGNOSED_CHAINS {
         return kernel_error;
     }
-    let pick_of = |contour_edge: &Shape| -> PickedEdge {
-        let contour = contours
-            .iter()
-            .find(|c| c.iter().any(|e| e.is_same(contour_edge)));
-        let picked = edges.iter().zip(picks).find(|(edge, _)| {
-            let sub = Shape::from_edge(edge);
-            sub.is_same(contour_edge) || contour.is_some_and(|c| c.iter().any(|e| e.is_same(&sub)))
-        });
-        PickedEdge(picked.and_then(|(_, pick)| *pick))
-    };
+    let pick_of = |contour_edge: &Shape| pick_of(contour_edge, edges, picks, contours);
     let parts = [(feature, edges.to_vec())];
     if let Some(corner) = failed_corner(body, &parts, contours, failed, time_left) {
         return feature.corner_error(Corner {
@@ -1150,7 +1349,10 @@ pub(super) fn failed_corner(
                     probe.add(feature.size(), edge).ok()?;
                 }
             }
-            if probe.build().is_ok() {
+            let untouched = body.state();
+            let builds = probe.build().is_ok();
+            untouched.restore();
+            if builds {
                 return None;
             }
             probe.faulty_vertices()

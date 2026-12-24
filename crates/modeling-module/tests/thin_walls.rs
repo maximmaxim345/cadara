@@ -30,10 +30,12 @@ fn open_box(wall: f64) -> PersistentData {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 40.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();

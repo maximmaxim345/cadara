@@ -57,6 +57,7 @@ fn cube() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
@@ -67,10 +68,12 @@ fn cube() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 2.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -111,10 +114,12 @@ fn pull(pd: &mut PersistentData, face: TopoRef, depth: f64, mode: ExtrudeMode) {
             sketch_id: Uuid::nil(),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![]),
             faces: vec![face],
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -194,10 +199,12 @@ fn bottle_bottom_pulled(faces_oriented: bool) -> modeling_module::persistent_dat
             sketch_id: Uuid::nil(),
             extent: ExtrudeExtent::Blind { depth: 5.0 },
             picked_mode: None,
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![]),
             faces: vec![bottom],
             faces_oriented,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd.build()
@@ -231,10 +238,12 @@ fn a_saved_extrude_given_new_faces_pulls_a_revolved_bottom_away_from_the_body() 
         sketch_id: Uuid::nil(),
         extent: ExtrudeExtent::Blind { depth: 5.0 },
         picked_mode: None,
+        owns_faces: false,
         regions: RegionSelection::Regions(vec![]),
         faces: Vec::new(),
         faces_oriented: false,
         ends_on_plane: false,
+        taper: 0.0,
     };
     add(&mut pd, PULL, ModelingOperation::Extrude(saved.clone()));
     let picked = Extrude {

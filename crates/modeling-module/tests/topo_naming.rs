@@ -214,6 +214,7 @@ fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128)
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -230,6 +231,7 @@ fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: "x".into(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -249,10 +251,12 @@ fn box_model() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH_ID),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -466,10 +470,12 @@ fn stored_fingerprints_match_fresh_ones_after_a_fillet_and_a_pattern() {
                 sketch_id: Uuid::from_u128(base),
                 extent: ExtrudeExtent::Blind { depth },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }

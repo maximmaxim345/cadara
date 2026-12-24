@@ -295,8 +295,9 @@ fn looks_right_keeps_the_ends_and_stops_the_warning() {
     let turned = std::f64::consts::PI;
     let fillet = on_flat(&cut_flat(0.0, HEIGHT, false));
     let mut pd = with(&cut_flat(turned, HEIGHT, false), fillet);
-    let accept = pd.build().warnings.pop().and_then(|w| w.accept);
-    pd.apply(accept.expect("Looks right keeps the ends"));
+    let accept = pd.build().warnings.pop().expect("the ends warn").accept;
+    assert!(!accept.is_empty(), "Looks right keeps the ends");
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let built = pd.build();
     assert_eq!(built.warnings, []);
     assert_radii(&built, turned, [1.0, 3.0]);
@@ -377,7 +378,13 @@ fn looks_right_on_a_repaired_edge_keeps_its_ends_told_apart() {
     let mut warnings = pd.build().warnings;
     let warning = warnings.pop().expect("the repair warns");
     assert_eq!(warnings, []);
-    pd.apply(warning.accept.expect("Looks right keeps the repair"));
+    pd.apply(
+        warning
+            .accept
+            .into_iter()
+            .next()
+            .expect("Looks right keeps the repair"),
+    );
     let built = pd.build();
     assert_eq!(built.warnings, []);
     let radii = moved.map(|corner| radius_below(&built, corner));

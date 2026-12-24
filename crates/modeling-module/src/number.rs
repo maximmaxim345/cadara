@@ -12,7 +12,7 @@ use crate::operation::{
     move_body::MoveBody,
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
-    sweep::SweepOrientation,
+    sweep::{RoundProfile, Sweep, SweepOrientation},
     ModelingOperation, Operation,
 };
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,7 @@ pub enum Number {
     FromEdge2,
     /// A two sided revolve's turn against its Angle.
     SecondAngle,
-    /// A sweep's taper angle.
+    /// The taper angle of an extrude or a sweep.
     Taper,
     /// A sweep's twist angle.
     Twist,
@@ -68,6 +68,8 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// The slope of a Draft's faces from the pull direction.
+    DraftAngle,
     /// The radius of a fillet's further set of edges with this id.
     RadiusOf(Uuid),
     /// The radius at the far end of the edge of a fillet's first set.
@@ -90,6 +92,8 @@ pub enum Unit {
     Percent,
     /// Turns about an axis, fractions allowed.
     Turns,
+    /// How many times as large.
+    Factor,
 }
 
 impl Number {
@@ -103,7 +107,7 @@ impl Number {
             Self::SecondDistance => "Distance 2",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
-            Self::Angle | Self::DatumAngle | Self::ChamferAngle => "Angle",
+            Self::Angle | Self::DatumAngle | Self::DraftAngle | Self::ChamferAngle => "Angle",
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
@@ -228,6 +232,7 @@ impl Number {
             | Self::Taper
             | Self::Twist
             | Self::DatumAngle
+            | Self::DraftAngle
             | Self::ChamferAngle => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
@@ -275,7 +280,8 @@ impl Number {
     fn fixed(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {
-                ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. } => &[Self::Depth],
+                ExtrudeExtent::Blind { .. } => &[Self::Depth, Self::Taper],
+                ExtrudeExtent::Symmetric { .. } => &[Self::Depth],
                 _ => &[],
             },
             ModelingOperation::Chamfer(c) => match c.uneven.as_ref().map(|u| u.size) {
@@ -283,13 +289,22 @@ impl Number {
                 Some(SecondSize::Distance(_)) => &[Self::Distance, Self::SecondDistance],
                 Some(SecondSize::Angle(_)) => &[Self::Distance, Self::ChamferAngle],
             },
-            ModelingOperation::Shell(_) => &[Self::Thickness],
+            ModelingOperation::Shell(_)
+            | ModelingOperation::Rib(_)
+            | ModelingOperation::Thicken(_) => &[Self::Thickness],
             ModelingOperation::Hole(h) => Self::of_hole(h),
             ModelingOperation::Revolve(Revolve {
                 extent: RevolveExtent::TwoSides { .. },
                 ..
             }) => &[Self::Angle, Self::SecondAngle],
             ModelingOperation::Revolve(_) => &[Self::Angle],
+            ModelingOperation::Sweep(Sweep {
+                round: Some(RoundProfile { wall, .. }),
+                ..
+            }) => match wall {
+                Some(_) => &[Self::Diameter, Self::Thickness],
+                None => &[Self::Diameter],
+            },
             ModelingOperation::Sweep(s) => match (&s.guide, s.orientation) {
                 (Some(_), _) => &[],
                 (None, SweepOrientation::Perpendicular) => &[Self::Taper, Self::Twist],
@@ -297,9 +312,14 @@ impl Number {
             },
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => &[Self::Offset],
-                DatumKind::Angle { .. } => &[Self::DatumAngle],
-                DatumKind::Midway { .. } => &[],
+                DatumKind::Angle { .. } | DatumKind::Tangent { .. } => &[Self::DatumAngle],
+                DatumKind::Midway { .. }
+                | DatumKind::Points { .. }
+                | DatumKind::LineAndPoint { .. }
+                | DatumKind::Axis(_)
+                | DatumKind::Point(_) => &[],
             },
+            ModelingOperation::OffsetFace(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
             ModelingOperation::Move(_) => &[
@@ -337,6 +357,7 @@ impl Number {
                 Self::Height,
                 Self::SectionSize,
             ],
+            ModelingOperation::Draft(_) => &[Self::DraftAngle],
             _ => &[],
         }
     }
@@ -359,6 +380,8 @@ impl Number {
             (Self::SecondDistance, ModelingOperation::Chamfer(c)) => c.second_distance(),
             (Self::ChamferAngle, ModelingOperation::Chamfer(c)) => c.angle().map(f64::to_degrees),
             (Self::Thickness, ModelingOperation::Shell(s)) => Some(s.thickness.abs()),
+            (Self::Thickness, ModelingOperation::Rib(r)) => Some(r.thickness),
+            (Self::Thickness, ModelingOperation::Thicken(t)) => Some(t.thickness.abs()),
             (_, ModelingOperation::Hole(h)) => self.get_hole(h),
             (Self::Angle, ModelingOperation::Revolve(r)) => Some(r.angle.to_degrees()),
             (
@@ -368,14 +391,30 @@ impl Number {
                     ..
                 }),
             ) => Some(second_angle.to_degrees()),
+            (Self::Taper, ModelingOperation::Extrude(e)) => Some(e.taper.to_degrees()),
             (Self::Taper, ModelingOperation::Sweep(s)) => Some(s.taper.to_degrees()),
             (Self::Twist, ModelingOperation::Sweep(s)) => Some(s.twist.to_degrees()),
+            (
+                Self::Diameter,
+                ModelingOperation::Sweep(Sweep {
+                    round: Some(round), ..
+                }),
+            ) => Some(round.diameter),
+            (
+                Self::Thickness,
+                ModelingOperation::Sweep(Sweep {
+                    round: Some(round), ..
+                }),
+            ) => round.wall,
             (Self::Offset, ModelingOperation::Datum(d)) => match d.kind {
                 DatumKind::Offset => Some(d.offset),
                 _ => None,
             },
+            (Self::Offset, ModelingOperation::OffsetFace(o)) => Some(o.offset),
             (Self::DatumAngle, ModelingOperation::Datum(d)) => match d.kind {
-                DatumKind::Angle { angle, .. } => Some(angle.to_degrees()),
+                DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } => {
+                    Some(angle.to_degrees())
+                }
                 _ => None,
             },
             (
@@ -402,6 +441,7 @@ impl Number {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
             },
+            (Self::DraftAngle, ModelingOperation::Draft(d)) => Some(d.angle.to_degrees()),
             (Self::Height, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Height { height } => Some(height),
                 CoilSize::Pitch { .. } => None,
@@ -418,6 +458,7 @@ impl Number {
     }
 
     /// Writes a parsed value into the operation.
+    #[allow(clippy::too_many_lines)]
     pub fn set(self, operation: &mut ModelingOperation, value: f64) {
         match (self, operation) {
             (Self::Depth, ModelingOperation::Extrude(e)) => match &mut e.extent {
@@ -450,8 +491,12 @@ impl Number {
                 )));
             }
             // The field shows the wall size, the sign keeps the direction.
+            (Self::Thickness, ModelingOperation::Rib(r)) => r.thickness = value,
             (Self::Thickness, ModelingOperation::Shell(s)) => {
                 s.thickness = value.copysign(s.thickness);
+            }
+            (Self::Thickness, ModelingOperation::Thicken(t)) => {
+                t.thickness = value.copysign(t.thickness);
             }
             (_, ModelingOperation::Hole(h)) => self.set_hole(h, value),
             (Self::Angle, ModelingOperation::Revolve(r)) => r.angle = value.to_radians(),
@@ -462,11 +507,31 @@ impl Number {
                     ..
                 }),
             ) => *second_angle = value.to_radians(),
+            (Self::Taper, ModelingOperation::Extrude(e)) => e.taper = value.to_radians(),
             (Self::Taper, ModelingOperation::Sweep(s)) => s.taper = value.to_radians(),
             (Self::Twist, ModelingOperation::Sweep(s)) => s.twist = value.to_radians(),
+            (
+                Self::Diameter,
+                ModelingOperation::Sweep(Sweep {
+                    round: Some(round), ..
+                }),
+            ) => round.diameter = value,
+            (
+                Self::Thickness,
+                ModelingOperation::Sweep(Sweep {
+                    round:
+                        Some(RoundProfile {
+                            wall: Some(wall), ..
+                        }),
+                    ..
+                }),
+            ) => *wall = value,
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
+            (Self::Offset, ModelingOperation::OffsetFace(o)) => o.offset = value,
             (Self::DatumAngle, ModelingOperation::Datum(d)) => {
-                if let DatumKind::Angle { angle, .. } = &mut d.kind {
+                if let DatumKind::Angle { angle, .. } | DatumKind::Tangent { angle, .. } =
+                    &mut d.kind
+                {
                     *angle = value.to_radians();
                 }
             }
@@ -497,6 +562,7 @@ impl Number {
                     *pitch = value;
                 }
             }
+            (Self::DraftAngle, ModelingOperation::Draft(d)) => d.angle = value.to_radians(),
             (Self::Height, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Height { height } = &mut c.size {
                     *height = value;
@@ -633,7 +699,7 @@ impl Number {
         }
     }
 
-    const fn set_hole(self, hole: &mut Hole, value: f64) {
+    fn set_hole(self, hole: &mut Hole, value: f64) {
         if self.get_hole(hole).is_none() {
             return;
         }
@@ -737,6 +803,8 @@ impl Number {
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
             Self::SecondAngle | Self::DatumAngle => value.abs() <= 360.0,
             Self::Taper => value.abs() < 89.0 + 1e-9,
+            // The kernel leaves a face alone below about 0.006 degrees.
+            Self::DraftAngle => value.abs() >= 0.01 && value.abs() < 89.0 + 1e-9,
             Self::Twist => value.abs() <= 36000.0,
             Self::Offset
             | Self::X
@@ -800,6 +868,7 @@ impl Number {
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
             Self::DatumAngle => "Enter an angle from -360 to 360, like 45 or -30 deg.",
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
+            Self::DraftAngle => "Enter an angle from -89 to 89 other than 0, like 3 or -5 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."

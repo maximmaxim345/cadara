@@ -4,7 +4,8 @@ use modeling_module::operation::pattern::{Pattern, PatternSource};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
-    BuiltModel, ModelingTransaction, PersistentData, RenameBody, Reorder,
+    BodyMaterial, BuiltModel, ModelingTransaction, PersistentData, RenameBody, Reorder,
+    SetBodyMaterial,
 };
 use modeling_module::session_data::SessionData;
 use module::DataSection;
@@ -77,6 +78,7 @@ fn move_chamfer_above_mirror(pd: &mut PersistentData) {
     pd.apply(ModelingTransaction::Reorder(Reorder {
         id: Uuid::from_u128(CHAMFER),
         before: Some(Uuid::from_u128(MIRROR)),
+        folder: None,
     }));
 }
 
@@ -109,6 +111,54 @@ fn a_named_mirror_copy_keeps_its_name_when_a_chamfer_of_its_source_moves_up() {
     assert_eq!(
         pd.body_name_in(&built, &body_at(&built, -4.0)),
         Some("Copy")
+    );
+}
+
+#[test]
+fn a_mirror_copy_keeps_its_material_when_a_chamfer_of_its_source_moves_up() {
+    let (mut pd, copy) = chamfer_after_mirror();
+    let steel = Uuid::from_u128(0x57ee1);
+    pd.apply(ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+        id: copy.clone(),
+        material: Some(steel),
+    }));
+    move_chamfer_above_mirror(&mut pd);
+    let built = pd.build();
+    let now = body_at(&built, -4.0);
+    assert_ne!(now, copy, "the reorder changed the copy's id");
+    assert_eq!(
+        pd.body_material(&built, &now),
+        BodyMaterial::Own(Some(steel))
+    );
+    assert_eq!(
+        pd.material_entry(&built, &now).map(|(set, _)| set),
+        Some(&copy),
+        "a dialog writes under the stored id"
+    );
+}
+
+#[test]
+fn a_mirror_copy_without_its_own_follows_its_source_through_the_reorder() {
+    let (mut pd, _) = chamfer_after_mirror();
+    let pla = Uuid::from_u128(0x91a);
+    let source = body_at(&pd.build(), 3.0);
+    pd.apply(ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+        id: source.clone(),
+        material: Some(pla),
+    }));
+    move_chamfer_above_mirror(&mut pd);
+    let built = pd.build();
+    let now = body_at(&built, -4.0);
+    assert_eq!(
+        pd.body_material(&built, &now),
+        BodyMaterial::Inherited {
+            from: source,
+            material: Some(pla)
+        }
+    );
+    assert_eq!(
+        pd.body_material(&built, &body_at(&built, 0.0)),
+        BodyMaterial::None
     );
 }
 

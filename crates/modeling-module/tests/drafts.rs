@@ -47,6 +47,7 @@ impl Fixture {
                     name: "Sketch 1".into(),
                     operation: ModelingOperation::Sketch(Sketch::default()),
                     part_number: None,
+                    folder: None,
                 }),
                 cb,
             );
@@ -112,6 +113,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -213,6 +215,7 @@ fn unit_square() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -238,6 +241,7 @@ fn session_build_walks_up_to_the_draft() {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let mut edit = SessionData {
@@ -249,6 +253,7 @@ fn session_build_walks_up_to_the_draft() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
@@ -295,6 +300,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let session = SessionData {
@@ -311,6 +317,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -341,7 +348,9 @@ fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::loft::Loft;
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::{Revolve, RevolveExtent};
-    use modeling_module::operation::sweep::{CurveChain, Sweep, SweepGuide, SweepOrientation};
+    use modeling_module::operation::sweep::{
+        CurveChain, PathCurve, RoundProfile, Sweep, SweepGuide, SweepOrientation,
+    };
     use modeling_module::placement::Placement;
     let pairs = [
         (
@@ -350,6 +359,7 @@ fn changes_to_reproduce_every_changed_field() {
                 sketch_id: Uuid::from_u128(7),
                 extent: ExtrudeExtent::ThroughAll,
                 picked_mode: Some(ExtrudeMode::Subtract),
+                owns_faces: false,
                 regions: RegionSelection::Regions(vec![]),
                 faces: vec![TopoRef {
                     name: TopoName {
@@ -368,6 +378,7 @@ fn changes_to_reproduce_every_changed_field() {
                 }],
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
         (
@@ -380,6 +391,7 @@ fn changes_to_reproduce_every_changed_field() {
                 points: None,
                 references: Vec::new(),
                 drill: None,
+                ..Hole::default()
             }),
         ),
         (
@@ -391,6 +403,7 @@ fn changes_to_reproduce_every_changed_field() {
                 )),
                 angle: 1.0,
                 mode: ExtrudeMode::NewBody,
+                owns_faces: false,
                 regions: RegionSelection::Regions(vec![]),
                 extent: RevolveExtent::OneSide,
             }),
@@ -415,6 +428,14 @@ fn changes_to_reproduce_every_changed_field() {
                     },
                     scale: true,
                 }),
+                along: vec![PathCurve::Sketch {
+                    sketch: Uuid::from_u128(8),
+                    curve: Uuid::from_u128(11),
+                }],
+                round: Some(RoundProfile {
+                    diameter: 6.0,
+                    wall: Some(1.5),
+                }),
             }),
         ),
         (
@@ -422,6 +443,7 @@ fn changes_to_reproduce_every_changed_field() {
             ModelingOperation::Loft(Loft {
                 sections: vec![Uuid::from_u128(7), Uuid::from_u128(8)],
                 mode: ExtrudeMode::NewBody,
+                owns_faces: false,
                 centerline: CurveChain {
                     sketch: Uuid::from_u128(9),
                     curves: vec![Uuid::from_u128(10)],
@@ -941,6 +963,7 @@ fn a_draft_reads_only_the_steps_before_where_it_goes() {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        piece_marks: vec![],
     };
     let steps = [step(1), step(2), step(3)];
     let ids = |ns: &[u128]| ns.iter().map(|n| Uuid::from_u128(*n)).collect();
@@ -1003,6 +1026,7 @@ fn assert_accepts_as_shown(
                 name: "Step 2".into(),
                 operation,
                 part_number: None,
+                folder: None,
             }),
             ModelingTransaction::SetExpression {
                 step_id,

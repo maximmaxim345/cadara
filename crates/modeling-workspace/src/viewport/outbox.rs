@@ -22,10 +22,14 @@ pub enum ViewRequest {
     Constraints(Vec<SketchConstraint>),
     /// The armed constraint rejected a pick.
     PickRejected,
+    /// Why the armed tool can't take the curve a click hit.
+    Refused(&'static str),
     /// A model edge or face clicked with the Project tool.
     Projection(SelectedPick),
     /// A click in the sketch, so the application can drop a glyph selection.
     SketchClick,
+    /// Where a click landed in the sketch while its move dialog is open.
+    SketchPlace(Point2D),
     /// The boundary of the region a click in the sketch picked.
     RegionClicked(Vec<CurveFragmentKey>),
     /// The polygon, fillet or pattern a double tap in sketch mode asks to open.
@@ -57,7 +61,7 @@ pub enum ViewRequest {
     /// A lost or second finger dropped the handle drag, until the application puts its value back.
     ValueDragDropped,
     /// The part drag the last release ended.
-    PartDropped(PartDrag),
+    PartDropped(Box<PartDrag>),
     /// A two-finger tap asks to undo.
     Undo,
     /// A click or tap stopped the animation.
@@ -69,13 +73,13 @@ pub enum ViewRequest {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Outbox {
     requests: Vec<ViewRequest>,
-    /// Walk errors of the last build, mirrored for the application.
+    /// Walk errors of the newest model, drawn or not yet, mirrored for the application.
     pub step_errors: Vec<StepError>,
     /// The constraints that over define the edited sketch, mirrored for the application.
     pub sketch_conflicts: Vec<Uuid>,
-    /// Walk warnings of the last build, mirrored for the application.
+    /// Walk warnings of the newest model, mirrored for the application.
     pub step_warnings: Vec<StepWarning>,
-    /// Walk notes of the last build, mirrored for the application.
+    /// Walk notes of the newest model, mirrored for the application.
     pub step_notes: Vec<StepNote>,
     /// One face of each step in the last build, for picking steps from the timeline.
     pub step_faces: super::shared::Shared<Vec<SelectedPick>>,
@@ -83,6 +87,8 @@ pub struct Outbox {
     pub parts: Vec<(modeling_module::body::PartId, u32)>,
     /// Sketches whose curves cross too often to show their regions.
     pub regions_hidden: Vec<Uuid>,
+    /// The edited sketch once the regions found last for it are any.
+    pub closed_sketch: Option<Uuid>,
     /// A Scroll input the user chose here, for the application to apply to every tab.
     pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
 }

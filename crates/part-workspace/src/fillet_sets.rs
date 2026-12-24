@@ -142,7 +142,11 @@ pub fn follow_ends(
 
 /// Scrolls the inputs of the dialog to its last set.
 pub fn show_last_set() -> iced::Task<Message> {
-    iced::widget::operation::snap_to_end(icara::DIALOG_INPUTS)
+    // Only the one of them that shows scrolls.
+    iced::Task::batch([
+        iced::widget::operation::snap_to_end(icara::DIALOG_INPUTS),
+        iced::widget::operation::snap_to_end(icara::SHEET_INPUTS),
+    ])
 }
 
 impl PartWorkspace {
@@ -166,12 +170,12 @@ impl PartWorkspace {
         };
         let several = !fillet.more_sets.is_empty();
         let no_chamfer = if several {
-            Some("A chamfer has one distance, so it takes no sets.")
+            Some("A chamfer cuts all its edges alike, so it takes no sets.")
         } else {
             fillet
                 .end
                 .is_some()
-                .then_some("A chamfer has one distance, so it can't change along the edge.")
+                .then_some("A chamfer can't change along the edge.")
         };
         let mut rows = column![].spacing(3);
         rows = rows.push(no_chamfer.map(|reason| {
