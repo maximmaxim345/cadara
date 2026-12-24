@@ -87,6 +87,54 @@
                   "step": "c2953e1d-1a38-bba7-055d-42cd3f76c310"
                 },
                 "e9922a67423eda6f93ab750949d6eac9f98791cd21e20c617c1c0e12261ea2e5"
+              ],
+              [
+                {
+                  "index": 1,
+                  "seed": {
+                    "kind": "Face",
+                    "parents": [
+                      {
+                        "kind": "Edge",
+                        "parents": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "e4fac596-a5dc-99c5-bf2e-581c8fe5f1b6",
+                            "tag": {
+                              "FaceExtrudeCap": {
+                                "side": "End"
+                              }
+                            }
+                          }
+                        ],
+                        "step": "8d7284f2-2900-e6ec-ecf4-3b3c29f4dc21",
+                        "tag": {
+                          "CoilProfileSide": {
+                            "boundary": {
+                              "entity": "b6a5c5b9-4421-212d-9fc0-fd6e0a9a882f",
+                              "start": {
+                                "Cut": {
+                                  "by": "075f6eaf-13a1-a592-d8da-bb7915efc259",
+                                  "nth": 3
+                                }
+                              }
+                            },
+                            "turn": 2
+                          }
+                        }
+                      }
+                    ],
+                    "step": "4d80c294-44f8-02fb-8847-4ac30a522c3e",
+                    "tag": {
+                      "GearBack": {
+                        "side": "Back"
+                      }
+                    }
+                  },
+                  "step": "120e79f7-a998-c136-0730-9c67c2b57d34"
+                },
+                "e8f8b27f826e79abc3c21311869b3dee8d877c926cb379fa53949f16c84e4433"
               ]
             ],
             "parameters": [
@@ -481,6 +529,18 @@
                       "units": {
                         "angle": "Radian",
                         "length": "Inch"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "Back"
+                    },
+                    {
+                      "text": "5197d2b1cf4786fab2201146bcf958ab5379c63c7edbf352b52ea99bcd9c32b8",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Centimeter"
                       }
                     }
                   ]
@@ -4524,6 +4584,7 @@
                 "name": "7b2b5b24635e2aa4ea90739125733d606c083823878185472b0ba957a5b99a9a",
                 "operation": {
                   "Gear": {
+                    "back": 8.75,
                     "center": {
                       "Point": {
                         "point": "60738e75-ec82-e555-829a-bf1250f615df",
@@ -4689,6 +4750,229 @@
                   }
                 },
                 "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "e9f2833a-6591-1070-70c8-4a370bb02e50",
+                "name": "8101d46096e1f1533df133ac22fcfeee0723fe48caa36dc9e27ad7e163b02e2e",
+                "operation": {
+                  "Extrude": {
+                    "ends_on_plane": true,
+                    "extent": {
+                      "TwoSides": {
+                        "end": 1.5,
+                        "start": 3.25
+                      }
+                    },
+                    "faces": [
+                      {
+                        "adjacency": [
+                          {
+                            "kind": "Edge",
+                            "parents": [],
+                            "step": "4dbe113b-59e9-f43d-1f62-9fb37a8a8895",
+                            "tag": "ChamferFace"
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            8.5,
+                            9.0,
+                            2.25
+                          ],
+                          "geometry": {
+                            "Sphere": {
+                              "radius": 2.75
+                            }
+                          },
+                          "size": 9.75
+                        },
+                        "name": {
+                          "kind": "Edge",
+                          "parents": [
+                            {
+                              "kind": "Face",
+                              "parents": [],
+                              "step": "66c5b7e2-f0dd-66c1-e5cc-c75036254c4c",
+                              "tag": {
+                                "GearBack": {
+                                  "side": "Last"
+                                }
+                              }
+                            }
+                          ],
+                          "step": "578f1fff-c2f0-011e-b9c5-04c24c6e669c",
+                          "tag": {
+                            "EdgeBetween": {
+                              "index": 3
+                            }
+                          }
+                        },
+                        "selector": {
+                          "Fragment": {
+                            "index": 3
+                          }
+                        }
+                      }
+                    ],
+                    "picked_mode": "Subtract",
+                    "regions": "All",
+                    "sketch_id": "136a0f94-ee91-9bc6-14f9-03c742b08971"
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "971363d6-812d-f0fe-3bb6-d20c7072549f",
+                "name": "ba148d5e9cfe690f8c6f49ca739aee70f06f0047e27ba4bef5191c35054116d7",
+                "operation": {
+                  "Gear": {
+                    "back": 3.0,
+                    "center": {
+                      "Edge": {
+                        "adjacency": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "0ae110ff-c423-5c00-03f9-a4536d8c1ab8",
+                            "tag": {
+                              "HoleFloor": {
+                                "center": 1,
+                                "section": 3
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            5.25,
+                            4.0,
+                            8.0
+                          ],
+                          "geometry": "Unknown",
+                          "size": 0.5
+                        },
+                        "name": {
+                          "kind": "Edge",
+                          "parents": [
+                            {
+                              "kind": "Face",
+                              "parents": [],
+                              "step": "2491d729-e248-1da0-1b24-42c9eb09e59b",
+                              "tag": {
+                                "Twin": {
+                                  "index": 2
+                                }
+                              }
+                            }
+                          ],
+                          "step": "8c18c2b2-87be-b11c-8ba5-b91dcdc20b7e",
+                          "tag": {
+                            "GearBack": {
+                              "side": "Last"
+                            }
+                          }
+                        },
+                        "selector": {
+                          "Fragment": {
+                            "index": 3
+                          }
+                        }
+                      }
+                    },
+                    "kind": "Ring",
+                    "module": 6.5,
+                    "new_body": true,
+                    "play": 10.25,
+                    "teeth": 3,
+                    "turn": 3.25,
+                    "width": 9.75
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "02c4b98f-30da-72d8-fe88-19d3b606703d",
+                "name": "b219c6d87bbd47e922367402e2e304da9b937c8115b6940659e1efdb4853da69",
+                "operation": {
+                  "Gear": {
+                    "back": 6.75,
+                    "center": {
+                      "Edge": {
+                        "adjacency": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "43f6904d-dbda-d308-3a1d-0c11a5e4a4ae",
+                            "tag": {
+                              "GearTooth": {
+                                "face": "Left",
+                                "tooth": 2
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            7.0,
+                            2.75,
+                            3.0
+                          ],
+                          "geometry": {
+                            "Sphere": {
+                              "radius": 5.25
+                            }
+                          },
+                          "size": 4.25
+                        },
+                        "name": {
+                          "kind": "Vertex",
+                          "parents": [
+                            {
+                              "kind": "Vertex",
+                              "parents": [],
+                              "step": "27661a63-7554-649c-a5a2-f448bc9e6b55",
+                              "tag": {
+                                "CoilProfileSide": {
+                                  "boundary": {
+                                    "entity": "9fe33c9a-4476-1066-d079-ca10e4fa25c6",
+                                    "start": {
+                                      "Cut": {
+                                        "by": "30e3731b-1ee5-f38d-7ff1-4f4cd9817b2a",
+                                        "nth": 1
+                                      }
+                                    }
+                                  },
+                                  "turn": 3
+                                }
+                              }
+                            }
+                          ],
+                          "step": "d8127617-155a-e53b-fcd7-5749cd0c7e31",
+                          "tag": "FilletFace"
+                        },
+                        "selector": {
+                          "Fragment": {
+                            "index": 3
+                          }
+                        }
+                      }
+                    },
+                    "kind": "Rack",
+                    "module": 5.0,
+                    "new_body": false,
+                    "play": 3.5,
+                    "teeth": 2,
+                    "turn": 7.25,
+                    "width": 4.75
+                  }
+                },
+                "part_number": 3,
                 "suppressed": false
               }
             ],
