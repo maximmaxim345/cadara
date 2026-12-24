@@ -70,6 +70,18 @@ pub trait Store: Send + Sync {
     /// Returns [`io::ErrorKind::NotFound`] when `path` is no file, or the error of the read.
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
 
+    /// Reads what the store really holds at `path`, also where [`Store::read`] gives what this
+    /// window knows of it, as in the browser, where another tab may have changed it.
+    ///
+    /// Asked while no write is on its way ([`Store::busy`]). The answer changes nothing for
+    /// [`Store::read`].
+    fn read_stored(
+        &self,
+        path: PathBuf,
+    ) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + '_>> {
+        Box::pin(std::future::ready(self.read(&path)))
+    }
+
     /// Replaces the file at `path` whole, so a crash or a failed write never leaves it torn.
     ///
     /// # Errors
