@@ -10,9 +10,6 @@ use serde_json::Value;
 use std::io::Read;
 use std::marker::PhantomData;
 
-const MODELING: u32 = 11;
-const ASSEMBLY: u32 = 2;
-
 /// `M` as a build at its version `V` registered it.
 #[derive(Clone, Default, Debug)]
 struct AtVersion<M, const V: u32>(PhantomData<M>);
@@ -84,8 +81,14 @@ fn baseline(name: &str) -> Vec<u8> {
 #[test]
 fn a_new_project_holds_today_s_module_versions() {
     let modules = modules_of(&saved_project());
-    assert_eq!(modules[ModelingModule::uuid().to_string()], MODELING);
-    assert_eq!(modules[AssemblyModule::uuid().to_string()], ASSEMBLY);
+    assert_eq!(
+        modules[ModelingModule::uuid().to_string()],
+        ModelingModule::version()
+    );
+    assert_eq!(
+        modules[AssemblyModule::uuid().to_string()],
+        AssemblyModule::version()
+    );
 }
 
 #[test]
@@ -93,10 +96,7 @@ fn a_build_before_a_bump_refuses_a_new_project() {
     for older in [registry_at::<1>(), registry_at::<2>()] {
         let error = Project::from_bytes(&saved_project(), &older)
             .expect_err("older builds refuse files of this one");
-        assert_eq!(
-            error.to_string(),
-            "This project was saved by a newer CADara. Update CADara to open it."
-        );
+        assert_eq!(error.to_string(), project::format::NEWER_CADARA);
     }
 }
 
@@ -111,6 +111,6 @@ fn a_project_saved_at_version_1_opens_and_saves_at_today_s_versions() {
     let project = Project::from_bytes(&old, &reg).expect("a version 1 project opens");
     project.create_view(&reg).expect("it replays");
     let resaved = project.to_bytes(&reg).expect("it saves");
-    assert_eq!(modules_of(&resaved)[&modeling], MODELING);
-    assert_eq!(modules_of(&resaved)[&assembly], ASSEMBLY);
+    assert_eq!(modules_of(&resaved)[&modeling], ModelingModule::version());
+    assert_eq!(modules_of(&resaved)[&assembly], AssemblyModule::version());
 }

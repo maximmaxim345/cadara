@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::{sketch_overlay::CONSTRUCTION_DASH_PX, Vertex};
 use crate::viewport::{
+    axis_pick::AxisCandidate,
     overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
     sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
@@ -26,7 +27,33 @@ pub(super) fn idle_strokes(
         .flat_map(|i| curve_segments(sketch, i, Stroke::Idle.width(), world_per_px))
         .chain(points)
         .collect();
-    StrokeBuffer::build(device, [(Stroke::Idle, segments)])
+    let datums = sketch
+        .datum_axes
+        .iter()
+        .flat_map(|(_, ends)| axis_segments(ends, Stroke::Datum, world_per_px))
+        .chain(
+            sketch
+                .datum_points
+                .iter()
+                .map(|(_, at)| dot(*at, Stroke::Datum)),
+        )
+        .collect();
+    StrokeBuffer::build(device, [(Stroke::Idle, segments), (Stroke::Datum, datums)])
+}
+
+const fn dot(at: glam::Vec3, stroke: Stroke) -> Segment {
+    Segment {
+        a: at,
+        b: at,
+        width: stroke.dot_width(),
+    }
+}
+
+/// Dash and gap length of a datum axis in logical pixels, longer than a construction curve's.
+const DATUM_DASH_PX: f32 = 14.0;
+
+fn axis_segments(ends: &[glam::Vec3; 2], stroke: Stroke, world_per_px: f32) -> Vec<Segment> {
+    Segment::dashed(ends, stroke.width(), DATUM_DASH_PX * world_per_px)
 }
 
 /// Segments of idle curve `i`, dashed like in sketch mode for a construction curve.
@@ -113,7 +140,10 @@ fn point_stroke(state: &ModelingViewportState, sketch_id: Uuid, point_id: Uuid) 
         Some(Stroke::Selected)
     } else if boxed {
         Some(Stroke::Hovered)
-    } else if matches!(state.inbox.pick_mode, PickMode::Points | PickMode::Center) {
+    } else if matches!(
+        state.inbox.pick_mode,
+        PickMode::Points | PickMode::ExactPoints | PickMode::Center
+    ) {
         // A field picking sketch points shows every point it can take.
         Some(Stroke::Sketch)
     } else {
@@ -160,7 +190,7 @@ pub(super) fn idle_region_fills(
             .picked_regions
             .iter()
             .any(|(s, r)| s == step && r.boundary == mesh.boundary);
-        let hovered = state.inbox.step_highlight == Some(*step)
+        let hovered = state.inbox.step_highlight.contains(step)
             || state
                 .view
                 .hovered_region
@@ -175,8 +205,8 @@ pub(super) fn idle_region_fills(
             (false, false, false) => continue,
         };
         let start = vertices.len() as u32;
-        vertices.extend(mesh.indices.iter().map(|i| Vertex {
-            pos: mesh.vertices[*i as usize],
+        vertices.extend(mesh.fill.indices.iter().map(|i| Vertex {
+            pos: mesh.fill.vertices[*i as usize],
         }));
         ranges.push(FillRange {
             range: start..vertices.len() as u32,
@@ -196,7 +226,7 @@ pub(super) fn idle_region_fills(
     })
 }
 
-/// Highlight strokes of the hovered and picked idle curves and points.
+/// Highlight strokes of the hovered and picked idle curves and points and of the hovered datum axis and point.
 pub(super) fn idle_pick_strokes(
     device: &wgpu::Device,
     sketch: &SketchDrawData,
@@ -208,7 +238,7 @@ pub(super) fn idle_pick_strokes(
         let stroke = if state.view.picked_curves.contains(id) {
             Stroke::Selected
         } else if state.view.hovered_curve.as_ref() == Some(id)
-            || state.inbox.step_highlight == Some(id.0)
+            || state.inbox.step_highlight.contains(&id.0)
             || state
                 .tools
                 .box_drag
@@ -223,6 +253,19 @@ pub(super) fn idle_pick_strokes(
             stroke,
             curve_segments(sketch, i, stroke.width(), world_per_px),
         ));
+    }
+    for (id, ends) in &sketch.datum_axes {
+        if state.inbox.step_highlight.contains(id)
+            || state.view.axis_hover == Some(AxisCandidate::DatumAxis(*id))
+        {
+            let stroke = Stroke::Hovered;
+            strokes.push((stroke, axis_segments(ends, stroke, world_per_px)));
+        }
+    }
+    for (id, at) in &sketch.datum_points {
+        if state.inbox.step_highlight.contains(id) {
+            strokes.push((Stroke::Hovered, vec![dot(*at, Stroke::Hovered)]));
+        }
     }
     for (sketch_id, point_id, at) in &sketch.idle_points {
         let Some(stroke) = point_stroke(state, *sketch_id, *point_id) else {

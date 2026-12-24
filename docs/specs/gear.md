@@ -170,8 +170,8 @@ most 0.00002 mm off at Module 2, the root of a gear one of 9 and at most
 ## What is stored
 
 A new step kind, so nothing saved before changes. It raises the modeling
-module to version 3 (`saved-format.md` section 2), the Type and Back to
-version 11. A file without them holds an Outside gear.
+module to version 31 (`saved-format.md` section 2), the Type and Back to
+version 32. A file without them holds an Outside gear.
 
 ```rust
 ModelingOperation::Gear(Gear)

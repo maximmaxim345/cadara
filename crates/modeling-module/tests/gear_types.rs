@@ -259,10 +259,12 @@ fn a_ring_and_a_rack_join_the_plate_they_stand_in() {
         sketch_id: Uuid::from_u128(1),
         extent: ExtrudeExtent::Blind { depth: 5.0 },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     add(&mut pd, 2, ModelingOperation::Extrude(plate));
     for kind in [GearType::Ring, GearType::Rack] {
