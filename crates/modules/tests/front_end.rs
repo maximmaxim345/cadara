@@ -14,6 +14,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{self, extrude, StepDialog, StepTool, Writes};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::ModelingModule;
@@ -160,9 +161,9 @@ impl FrontEnd {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.built_steps());
+            extrude::start(&mut extrude, tool.built_steps(), Rounding::Millimeters);
             extrude::take_faces(&mut extrude, faces);
-            extrude::size_to_profiles(&mut extrude, None);
+            extrude::size_to_profiles(&mut extrude, None, Rounding::Millimeters);
             let operation = ModelingOperation::Extrude(extrude);
             let part = tool.part_number(&operation, None, []);
             StepTool::open(StepTool::new_draft(

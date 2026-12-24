@@ -401,7 +401,7 @@ impl PartWorkspace {
                 if let ModelingOperation::Coil(c) = &mut operation {
                     c.section = *section;
                     if resize {
-                        c.set_pitch(Coil::default().pitch());
+                        c.set_pitch(Self::rounding(&cx.read()).size(Coil::default().pitch(), 0.25));
                         Self::size_to_first_pick(&cx.read(), &mut operation);
                     }
                 }
@@ -1148,10 +1148,12 @@ impl PartWorkspace {
             .iter()
             .rev()
             .find_map(|s| match &s.operation {
-                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(sketch)),
+                ModelingOperation::Sketch(sketch) => {
+                    Some(crate::draft::default_depth(sketch, Self::rounding(cx)))
+                }
                 _ => None,
             })
-            .map_or(1.0, |half| half * 4.0);
+            .map_or_else(|| Self::rounding(cx).radius(), |half| half * 4.0);
         Pattern::Linear {
             source,
             direction: Axis::world(WorldAxis::X),

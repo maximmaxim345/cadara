@@ -438,6 +438,8 @@ pub struct Inbox {
     pub fit_if_covered: Option<FitIfCovered>,
     /// Floating panels over the sketch, in fractions of the view's size, which dimension values keep clear of.
     pub panel_covers: Vec<iced::Rectangle>,
+    /// The unit whose round numbers drags and the ground grid use, set by the application.
+    pub rounding: modeling_module::tool::sizes::Rounding,
     /// The suggestion bar while it shows over the sketch, in fractions of the view's size, which
     /// lifts the values that would lie under it on top of it.
     pub value_floor: Option<iced::Rectangle>,

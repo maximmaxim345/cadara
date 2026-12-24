@@ -13,6 +13,7 @@ use modeling_module::operation::sketch_pattern::{
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::profile::build_profile;
 use modeling_module::session_data::{PatternDraft, SessionChange, SketchTool};
+use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -97,17 +98,14 @@ const fn slot(kind: PatternType) -> Option<usize> {
     }
 }
 
-/// The distance a new offset starts with, in millimeters.
-const OFFSET_DISTANCE: f64 = 5.0;
-
-const fn default_layouts() -> [PatternKind; 3] {
+const fn default_layouts(rounding: Rounding) -> [PatternKind; 3] {
     [
         PatternKind::Mirror { axis: Uuid::nil() },
         PatternKind::Linear {
             first: PatternRow {
                 direction: X_AXIS,
                 count: 3,
-                spacing: 10.0,
+                spacing: rounding.size(10.0, 0.5),
             },
             second: None,
         },
@@ -299,17 +297,20 @@ impl PartWorkspace {
                     Self::set_pattern_value(cx, edit.id, value, -number);
                 }
             }
-            PatternMessage::SecondDirection(on) => Self::change_pattern(cx, |edit| {
-                if let PatternKind::Linear { second, .. } = &mut edit.pattern.kind {
-                    *second = on.then_some(PatternRow {
-                        direction: Y_AXIS,
-                        count: 2,
-                        spacing: 10.0,
-                    });
-                }
-                edit.texts.remove(&PatternValue::SecondCount);
-                edit.texts.remove(&PatternValue::SecondSpacing);
-            }),
+            PatternMessage::SecondDirection(on) => {
+                let spacing = Self::rounding(&cx.read()).size(10.0, 0.5);
+                Self::change_pattern(cx, |edit| {
+                    if let PatternKind::Linear { second, .. } = &mut edit.pattern.kind {
+                        *second = on.then_some(PatternRow {
+                            direction: Y_AXIS,
+                            count: 2,
+                            spacing,
+                        });
+                    }
+                    edit.texts.remove(&PatternValue::SecondCount);
+                    edit.texts.remove(&PatternValue::SecondSpacing);
+                });
+            }
             PatternMessage::Spread(spread) => Self::change_pattern(cx, |edit| {
                 if let PatternKind::Circular { spread: s, .. } = &mut edit.pattern.kind {
                     *s = spread;
@@ -335,7 +336,7 @@ impl PartWorkspace {
         else {
             return;
         };
-        let layouts = default_layouts();
+        let layouts = default_layouts(Self::rounding(&cx.read()));
         let Some(at) = slot(kind) else {
             return;
         };
@@ -402,7 +403,7 @@ impl PartWorkspace {
         let Some(pattern) = sketch.pattern(id).cloned() else {
             return;
         };
-        let mut layouts = default_layouts();
+        let mut layouts = default_layouts(Self::rounding(&cx.read()));
         if let Some(at) = slot(type_of(&pattern.kind)) {
             layouts[at] = pattern.kind.clone();
         }
@@ -818,7 +819,7 @@ impl PartWorkspace {
         let mut pattern = SketchPattern::new(
             Vec::new(),
             PatternKind::Offset {
-                distance: OFFSET_DISTANCE,
+                distance: Self::rounding(&cx.read()).size(5.0, 0.25),
                 right: Vec::new(),
             },
         );
@@ -835,7 +836,8 @@ impl PartWorkspace {
         });
         add_curves(&sketch, &mut pattern, entities(selected));
         let field = pattern.sources.is_empty().then_some(PatternField::Curves);
-        self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, default_layouts(), field);
+        let layouts = default_layouts(Self::rounding(&cx.read()));
+        self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, layouts, field);
         if let Some(reason) = refused {
             self.notify(reason);
         }

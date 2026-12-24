@@ -9,6 +9,7 @@ use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
 use glam::Vec3;
 use modeling_module::placement::Placement;
+use modeling_module::tool::sizes::Rounding;
 use nalgebra::{UnitQuaternion, Vector3};
 use uuid::Uuid;
 
@@ -25,7 +26,6 @@ pub(super) const TOUCH_GRAB_PX: f32 = 22.0;
 const RING_START: f32 = std::f32::consts::PI / 12.0;
 const RING_SPAN: f32 = std::f32::consts::PI / 3.0;
 const ROTATION_STEP_DEG: f64 = 15.0;
-const TRANSLATION_STEP_MM: f64 = 1.0;
 
 /// The instance, moved body or reference image the manipulator sits on.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -94,6 +94,8 @@ pub struct Drag {
     turned: f64,
     /// Rotation of the previous update.
     rotation: [f64; 3],
+    /// The unit whose round numbers the shift snaps to.
+    pub rounding: Rounding,
 }
 
 /// A placement produced by a drag, drained by the application.
@@ -235,6 +237,7 @@ impl Drag {
             moved: false,
             turned: 0.0,
             rotation: manipulator.placement.rotation_deg,
+            rounding: Rounding::default(),
         }
     }
 
@@ -256,7 +259,8 @@ impl Drag {
                 let axis = self.axes[i];
                 let delta =
                     f64::from(along_axis(&ray, at, axis)? - along_axis(&self.press, at, axis)?);
-                placement.translation[i] = self.start.translation[i] + snapped(delta, fine);
+                placement.translation[i] =
+                    self.start.translation[i] + snapped(delta, fine, self.rounding);
                 self.value = placement.translation[i] - self.start.translation[i];
             }
             Handle::Center => {
@@ -269,8 +273,8 @@ impl Drag {
                 for (i, axis) in self.axes.iter().enumerate() {
                     // An axis along the normal stays out of the plane.
                     if axis.cross(normal).length() > 1e-4 {
-                        placement.translation[i] =
-                            self.start.translation[i] + snapped(f64::from(delta.dot(*axis)), fine);
+                        placement.translation[i] = self.start.translation[i]
+                            + snapped(f64::from(delta.dot(*axis)), fine, self.rounding);
                     }
                 }
                 let moved = (0..3).map(|i| placement.translation[i] - self.start.translation[i]);
@@ -303,11 +307,12 @@ impl Drag {
     }
 }
 
-fn snapped(mm: f64, fine: bool) -> f64 {
+fn snapped(mm: f64, fine: bool, rounding: Rounding) -> f64 {
+    let step = rounding.size(1.0, 0.05);
     if fine {
         mm
     } else {
-        (mm / TRANSLATION_STEP_MM).round() * TRANSLATION_STEP_MM
+        (mm / step).round() * step
     }
 }
 
@@ -387,13 +392,10 @@ pub(super) fn grab_manipulator(
     ) else {
         return false;
     };
-    state.tools.manipulator_drag = Some(Drag::new(
-        handle,
-        &manipulator,
-        &state.view.camera,
-        bounds,
-        cursor,
-    ));
+    state.tools.manipulator_drag = Some(Drag {
+        rounding: state.inbox.rounding,
+        ..Drag::new(handle, &manipulator, &state.view.camera, bounds, cursor)
+    });
     // The press belongs to the manipulator, so its release neither picks nor pans.
     state.view.press_position = None;
     state.view.dragging = false;

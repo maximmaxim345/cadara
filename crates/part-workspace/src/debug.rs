@@ -153,7 +153,11 @@ impl PartWorkspace {
                     .world_to_screen(p.to_array().map(f64::from), bounds)
             });
         let local = crate::value_box::local(bounds);
-        let step = handle.step_at(handle.value, handle.floor(&s.view.camera, local, false));
+        let step = handle.step_at(
+            handle.value,
+            handle.floor(&s.view.camera, local, false, s.inbox.rounding),
+            s.inbox.rounding,
+        );
         let (number, value) = handle.shown(handle.value);
         lines.push(format!(
             "debug dump value handle: {:?} {}={value} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
@@ -444,8 +448,9 @@ impl PartWorkspace {
                     .map_or_else(|| "draft".to_string(), |i| i.to_string());
                 if let Some(error) = s.outbox.step_errors.iter().find(|e| e.step == step.id) {
                     lines.push(format!(
-                        "debug dump step: {row} {} error: {error}",
-                        step.name
+                        "debug dump step: {row} {} error: {}",
+                        step.name,
+                        error.text(Self::units(cx))
                     ));
                 }
                 if let Some(warning) = s
@@ -744,7 +749,7 @@ impl PartWorkspace {
                 .map(|e| {
                     let step =
                         Self::step(cx, e.step).map_or_else(|| e.step.to_string(), |s| s.name);
-                    format!("{step}: {e}")
+                    format!("{step}: {}", e.text(Self::units(cx)))
                 })
                 .collect()
         };

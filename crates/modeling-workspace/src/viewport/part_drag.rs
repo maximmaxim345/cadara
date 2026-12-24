@@ -1,6 +1,7 @@
 //! Dragging an assembly part along the motion its joints leave it.
 
 use glam::Vec3;
+use modeling_module::tool::sizes::Rounding;
 use nalgebra::{Isometry3, UnitQuaternion};
 use uuid::Uuid;
 
@@ -112,6 +113,8 @@ pub struct PartDrag {
     pub shift: [f64; 3],
     /// The joint handle the drag grabbed, which leaves the part only that handle's motion.
     pub handle: Option<JointHandle>,
+    /// The unit whose round numbers the slide snaps to.
+    pub rounding: Rounding,
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
@@ -221,6 +224,7 @@ impl PartDrag {
             roll: UnitQuaternion::identity(),
             shift: [0.0; 3],
             handle: None,
+            rounding: Rounding::default(),
         }
     }
 
@@ -269,8 +273,12 @@ impl PartDrag {
                         let mut total = offset + f64::from(raw_slide);
                         if !fine {
                             let px_per_mm = f64::from(1.0 / per_px);
-                            let floor = length_floor(px_per_mm, self.touch);
-                            total = snapped(offset, total, length_step(offset, total, floor));
+                            let floor = length_floor(px_per_mm, self.touch, self.rounding);
+                            total = snapped(
+                                offset,
+                                total,
+                                length_step(offset, total, floor, self.rounding),
+                            );
                         }
                         let [low, high] = offset_range;
                         self.offset = settled(total.min(high).max(low), offset);
@@ -384,11 +392,15 @@ impl PartDrag {
         let Some(shift) = shift else {
             return;
         };
-        let floor = length_floor(f64::from(1.0 / per_px), self.touch);
+        let floor = length_floor(f64::from(1.0 / per_px), self.touch, self.rounding);
         for (index, start) in across.offsets.into_iter().enumerate() {
             let mut total = start + f64::from(shift.dot(vec3(across.directions[index])));
             if !fine {
-                total = snapped(start, total, length_step(start, total, floor));
+                total = snapped(
+                    start,
+                    total,
+                    length_step(start, total, floor, self.rounding),
+                );
             }
             let [low, high] = across.ranges[index];
             self.across[index] = settled(total.min(high).max(low), start);
@@ -422,8 +434,8 @@ impl PartDrag {
     /// `offset`, dragged from `start`, snapped, `None` while the drag snaps nothing.
     #[must_use]
     pub fn snapped_offset(&self, start: f64, offset: f64) -> Option<f64> {
-        let floor = length_floor(f64::from(1.0 / self.per_px), self.touch);
-        let step = length_step(start, offset, floor);
+        let floor = length_floor(f64::from(1.0 / self.per_px), self.touch, self.rounding);
+        let step = length_step(start, offset, floor, self.rounding);
         (!self.fine).then(|| snapped(start, offset, step))
     }
 
@@ -497,15 +509,18 @@ pub(super) fn grab_part(
         return false;
     };
     let grab = ray.origin + ray.dir * hit.t;
-    state.tools.part_drag = Some(PartDrag::new(
-        path,
-        motion,
-        grab,
-        &state.view.camera,
-        bounds,
-        cursor,
-        touch,
-    ));
+    state.tools.part_drag = Some(PartDrag {
+        rounding: state.inbox.rounding,
+        ..PartDrag::new(
+            path,
+            motion,
+            grab,
+            &state.view.camera,
+            bounds,
+            cursor,
+            touch,
+        )
+    });
     // The press belongs to the part, so its release neither picks nor pans.
     state.view.press_position = None;
     state.view.dragging = false;
