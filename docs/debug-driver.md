@@ -1021,6 +1021,8 @@ joint `value:tilt=<deg>`, `value:direction=<deg>` and `jlimit:maximum_tilt`.
 row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
 press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 `msg jointmenu:<n>` and `msg jointrename:<n>` open its menu or rename it.
+`msg solvetogether` picks `Solve joints together` in that menu, and `dump`
+says for each joint whether it has it (`together=true`).
 
 `msg pattern` opens the Pattern dialog on the selected parts, `msg
 ptype:<linear|circular>` sets its type, `msg paxis:<x|y|z>` an origin axis,

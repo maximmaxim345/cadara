@@ -25,25 +25,44 @@ const FAR: f64 = 3.0;
 const MAX_MOVES: usize = 60;
 const MAX_CLOSINGS: usize = 30;
 const MAX_HALVINGS: usize = 12;
+/// The part of the gap a step has to close for loops to come nearer to closed.
+const STALLED: f64 = 1e-4;
 /// The square of the singular value of the closing joints below which a motion counts as free,
 /// lengths being relative to the size of the loops.
 const FREE: f64 = 1e-10;
+/// The most steps on the way to closed loops.
+const MAX_STEPS: usize = 400;
+/// The part of a longest step that shows how the way goes on past a limit.
+const SHORT: f64 = 1.0 / 64.0;
+/// The part of a longest step below which the way counts as ended.
+const LEAST: f64 = 1.0 / 4096.0;
+/// How far off where it was headed a step may end, relative to its length. Where the loops line up
+/// two ways meet, and a step over to the other one ends at least half its length off.
+const BEND: f64 = 0.4;
+/// How exactly values close loops that nearly line up.
+const BLUR: f64 = 1e-5;
+/// The part of a way that tells how fast the values go.
+const GLANCE: f64 = 1e-6;
 /// Movement of the grabbed point per movement of the joints below which it counts as stopped.
 const DEAD: f64 = 1e-4;
 /// The squared distance from the cursor, relative to the size of the loops, that counts as reached.
 const REACHED: f64 = 1e-24;
+/// How much nearer to the cursor a move along limits of balls has to get for a next one, relative
+/// to the size of the loops. Along several of them the moves only get shorter and shorter.
+const SETTLING: f64 = 1e-7;
 const LEAST_DAMPING: f64 = 1e-9;
 /// How far the values move to try whether a motion exists.
 const TRY_STEP: f64 = 1e-3;
-/// How far rounding takes an angle held at a limit past it, in radians.
-const ROUNDING: f64 = 1e-12;
-/// How far closing the loops takes a tilt held at its limit past it, in radians.
+/// How far past a limit a value counts as on it, in radians and in the size of the loops.
+const ROUNDING: f64 = 1e-9;
+/// How far a start beside another sets a turn off at most, in radians.
+const BESIDE: f64 = std::f64::consts::FRAC_PI_4;
+/// The part of the golden ratio past 1.
+const GOLDEN: f64 = 0.618_033_988_749_894_9;
+/// How far closing the loops takes a ball held at a limit past it, in radians.
 const CONE: f64 = 4.0 * CLOSED;
-
-/// `angle` without its full turns.
-fn wrapped(angle: f64) -> f64 {
-    angle - (angle / TAU).round() * TAU
-}
+/// The most tilt, in radians, that counts as none, where a ball leans in no direction.
+const UPRIGHT: f64 = 1e-6;
 
 /// The body after it hangs on `parent` as `parent * before * motion about Z * after`.
 #[derive(Debug, Clone)]
@@ -90,11 +109,11 @@ pub struct Ball {
     pub start: UnitQuaternion<f64>,
     /// Whether the unknowns turn the part `start` tilts the other way round.
     pub reversed: bool,
-    /// The most the part tilts, in radians.
-    pub most_tilt: f64,
+    /// The lowest and highest tilt, in radians.
+    pub tilts: [f64; 2],
     /// The lowest and highest turn about the part's own axis, in radians, infinite where unlimited.
     pub angles: [f64; 2],
-    /// The turn about the part's own axis where the last pull left it, which counts the full turns
+    /// The turn about the part's own axis where the last move left it, which counts the full turns
     /// [`Self::start`] and the unknowns don't tell apart.
     pub angle: f64,
 }
@@ -114,38 +133,156 @@ impl Ball {
         self.start * rotation(&by)
     }
 
-    /// The turn about the part's own axis at `values`, by full turns nearest to `last`.
-    fn angle(&self, values: &[f64], last: f64) -> f64 {
-        let turned = self.turn(values);
-        let q = turned.quaternion();
-        last + wrapped(2.0 * math::atan2(q.k, q.w) - last)
+    /// Sets the unknowns in `values` to where the joint stands at `turn`, the shorter way round.
+    pub fn set(&self, values: &mut [f64], turn: &UnitQuaternion<f64>) {
+        let (axis, angle) = axis_angle(&(self.start.inverse() * turn));
+        let mut by = axis * angle;
+        if self.reversed {
+            by.x = -by.x;
+        }
+        for (unknown, part) in self.unknowns.into_iter().zip(by.iter()) {
+            values[unknown] = *part;
+        }
     }
 
-    /// Whether the limits let the joint go from `from` to `to`, one step on, where its angle was
-    /// `last` before it.
-    fn allows(&self, from: &[f64], to: &[f64], last: f64) -> bool {
-        let start = self.angle(from, last);
-        let end = self.angle(to, start);
-        let [from, to] = [from, to].map(|values| *self.turn(values).quaternion());
-        let tilt =
-            |q: &Quaternion<f64>| 2.0 * math::atan2(math::hypot(q.i, q.j), math::hypot(q.w, q.k));
-        if tilt(&to) > (self.most_tilt + CONE).max(tilt(&from)) {
+    /// Its tilt and the turn about the part's own axis standing at `turned`, that by full turns
+    /// nearest to `last`.
+    fn at(turned: &UnitQuaternion<f64>, last: f64) -> [f64; 2] {
+        let q = turned.quaternion();
+        [
+            2.0 * math::atan2(math::hypot(q.i, q.j), math::hypot(q.w, q.k)),
+            nearest_turn(2.0 * math::atan2(q.k, q.w), last),
+        ]
+    }
+
+    /// The turn about the part's own axis at `values`, by full turns nearest to `last`.
+    fn angle(&self, values: &[f64], last: f64) -> f64 {
+        Self::at(&self.turn(values), last)[1]
+    }
+
+    /// Whether it goes over the point where the part is upside down from `from` to `to`, one step
+    /// on, with a limit on its angle. That has no value there and another one past it.
+    fn flips(&self, from: &[f64], to: &[f64]) -> bool {
+        if self.angles == [f64::NEG_INFINITY, f64::INFINITY] {
             return false;
         }
-        let [low, high] = self.angles;
-        if low == f64::NEG_INFINITY && high == f64::INFINITY {
-            return true;
+        let [from, to] = [from, to].map(|values| self.turn(values));
+        let [_, start] = Self::at(&from, 0.0);
+        let [tilt, end] = Self::at(&to, start);
+        let direction = |turned: &UnitQuaternion<f64>| {
+            let q = turned.quaternion();
+            math::atan2(q.j * q.k - q.w * q.i, q.i * q.k + q.w * q.j)
+        };
+        let leaned = nearest_turn(direction(&to) - direction(&from), 0.0);
+        tilt > FRAC_PI_2 && (end - start).abs().max(leaned.abs()) > FRAC_PI_2
+    }
+
+    /// The range `stop` is an end of.
+    const fn range(&self, stop: Stop) -> [f64; 2] {
+        if stop.tilts {
+            self.tilts
+        } else {
+            self.angles
         }
-        // Upside down the angle and the direction have no value, and past it another one.
-        let direction =
-            |q: &Quaternion<f64>| math::atan2(q.j * q.k - q.w * q.i, q.i * q.k + q.w * q.j);
-        let leaned = wrapped(direction(&to) - direction(&from));
-        if tilt(&to) > FRAC_PI_2 && (end - start).abs().max(leaned.abs()) > FRAC_PI_2 {
-            return false;
+    }
+
+    /// How far standing at `turned` is past `stop`, below zero within it.
+    fn past(&self, stop: Stop, turned: &UnitQuaternion<f64>) -> f64 {
+        let [tilt, angle] = Self::at(turned, self.angle);
+        let at = if stop.tilts { tilt } else { angle };
+        let [low, high] = self.range(stop);
+        if stop.above {
+            at - high
+        } else {
+            low - at
         }
-        // How far an angle is beyond the limits.
-        let off = |angle: f64| (low - angle).max(angle - high).max(0.0);
-        off(end) <= off(start).max(ROUNDING)
+    }
+
+    /// What vanishes where the ball stands at `stop`, each with how it grows with the unknowns.
+    fn stopped(&self, stop: Stop, values: &[f64]) -> Vec<(f64, [f64; 3])> {
+        let turned = self.turn(values);
+        let mut by = self.vector(values);
+        if self.reversed {
+            by.x = -by.x;
+        }
+        let mut axes = roll_axes(&by).map(|axis| self.start * axis);
+        if self.reversed {
+            axes[0] = -axes[0];
+        }
+        let q = turned.quaternion();
+        let up = turned * Vector3::z();
+        if stop.tilts && self.range(stop)[usize::from(stop.above)] < UPRIGHT {
+            return vec![
+                (up.x, axes.map(|axis| axis.y * up.z - axis.z * up.y)),
+                (up.y, axes.map(|axis| axis.z * up.x - axis.x * up.z)),
+            ];
+        }
+        let grows = if stop.tilts {
+            let sin = math::hypot(up.x, up.y);
+            // Upright it leans to any side.
+            let lean = if sin > UPRIGHT * UPRIGHT {
+                Vector3::new(-up.y, up.x, 0.0) / sin
+            } else {
+                Vector3::y()
+            };
+            axes.map(|axis| axis.dot(&lean))
+        } else {
+            let upright = (q.w * q.w + q.k * q.k).max(f64::MIN_POSITIVE);
+            let aside = Vector3::new(q.w * q.j + q.k * q.i, q.k * q.j - q.w * q.i, 0.0) / upright;
+            axes.map(|axis| axis.z + axis.dot(&aside))
+        };
+        let past = self.past(stop, &turned);
+        vec![if stop.above {
+            (past, grows)
+        } else {
+            (-past, grows)
+        }]
+    }
+}
+
+/// One of the limits of a ball.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stop {
+    ball: usize,
+    /// Whether it limits the tilt, else the angle.
+    tilts: bool,
+    /// Whether it is the highest value, else the lowest.
+    above: bool,
+}
+
+/// A limit that stops a move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Limit {
+    /// One of the unknown.
+    Of(usize),
+    Ball(Stop),
+}
+
+/// What moves to close the loops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Free {
+    /// The unknowns that change.
+    columns: Vec<usize>,
+    /// The limits balls stay at.
+    stops: Vec<Stop>,
+}
+
+impl Free {
+    /// Whether nothing holds it at `limit` yet.
+    fn passes(&self, limit: Limit) -> bool {
+        match limit {
+            Limit::Of(unknown) => self.columns.contains(&unknown),
+            Limit::Ball(stop) => !self.stops.contains(&stop),
+        }
+    }
+
+    /// Without what `limit` holds.
+    fn at(mut self, limit: Limit) -> Self {
+        match limit {
+            Limit::Of(unknown) => self.columns.retain(|column| *column != unknown),
+            Limit::Ball(stop) => self.stops.push(stop),
+        }
+        self
     }
 }
 
@@ -188,6 +325,8 @@ struct Placed {
     closings: Vec<[Isometry3<f64>; 2]>,
     /// Per ball, the axis each of its unknowns turns about there, in the frame of its joint.
     rolls: Vec<[Vector3<f64>; 3]>,
+    /// The values that place them so.
+    values: Vec<f64>,
 }
 
 /// A move of the values, one per column, lengths relative to the size of the loops.
@@ -195,8 +334,195 @@ struct Step {
     by: Vec<f64>,
     /// The largest component of `by`.
     longest: f64,
-    /// How many ways the loops leave open where it starts.
+    /// How many ways the loops leave open where it starts, those a limit holds too.
     ways: usize,
+}
+
+/// How far the loops followed on the way to being closed.
+struct Way {
+    /// The last values they did.
+    values: Vec<f64>,
+    /// The angles of the balls there.
+    angles: Vec<f64>,
+    /// Where the step after them was headed.
+    ahead: Vec<f64>,
+    /// Whether it was the whole way.
+    done: bool,
+}
+
+/// The way from values where the loops stand open to them closed, with the held values at others.
+/// What is apart shrinks along it, as does what a value is past its limits.
+struct Path<'a> {
+    whole: &'a Mechanism,
+    start: &'a [f64],
+    to: &'a [f64],
+    apart: Vec<Apart>,
+    /// The tilt and the angle of each ball at the start.
+    balls: Vec<[f64; 2]>,
+    /// The angles of the balls so far on the way.
+    angles: Vec<f64>,
+    loose: bool,
+}
+
+/// How far the two sides of a closing joint are from each other.
+struct Apart {
+    shift: Vector3<f64>,
+    /// The direction and the angle of the turn between them.
+    axis: Vector3<f64>,
+    turn: f64,
+}
+
+/// The direction and the angle of `turned`, the shorter way round.
+fn axis_angle(turned: &UnitQuaternion<f64>) -> (Vector3<f64>, f64) {
+    let q = turned.quaternion();
+    let way = if q.w < 0.0 { -1.0 } else { 1.0 };
+    let turned = Vector3::new(q.i, q.j, q.k) * way;
+    let sin = turned.dot(&turned).sqrt();
+    let axis = if sin > 0.0 {
+        turned / sin
+    } else {
+        Vector3::z()
+    };
+    (axis, 2.0 * math::atan2(sin, q.w * way))
+}
+
+impl Apart {
+    fn of(error: &Isometry3<f64>) -> Self {
+        let (axis, turn) = axis_angle(&error.rotation);
+        Self {
+            shift: error.translation.vector,
+            axis,
+            turn,
+        }
+    }
+
+    /// The part `by` of the way between them.
+    fn part(&self, by: f64) -> Isometry3<f64> {
+        let (sin, cos) = math::sin_cos(self.turn * by / 2.0);
+        let turned = self.axis * sin;
+        Isometry3::from_parts(
+            Translation3::from(self.shift * by),
+            UnitQuaternion::new_unchecked(Quaternion::new(cos, turned.x, turned.y, turned.z)),
+        )
+    }
+}
+
+impl<'a> Path<'a> {
+    fn new(whole: &'a Mechanism, start: &'a [f64], to: &'a [f64]) -> Self {
+        let placed = whole.place(start);
+        let apart = (placed.closings.iter())
+            .map(|[first, second]| Apart::of(&(second.inverse() * first)))
+            .collect();
+        let balls: Vec<[f64; 2]> = (whole.balls.iter())
+            .map(|ball| {
+                let [tilt, angle] = Ball::at(&ball.turn(start), ball.angle);
+                [tilt, within(angle, ball.angles)]
+            })
+            .collect();
+        Self {
+            whole,
+            start,
+            to,
+            apart,
+            angles: balls.iter().map(|[_, angle]| *angle).collect(),
+            balls,
+            loose: whole.loose,
+        }
+    }
+
+    /// How many small steps long it is.
+    fn steps(&self) -> f64 {
+        let apart = self.apart.iter().map(|apart| {
+            let shift = apart.shift.dot(&apart.shift).sqrt() / self.whole.size;
+            (shift / SLIDE_STEP).max(apart.turn / TURN_STEP)
+        });
+        let values = self.whole.unknowns.iter().enumerate().map(|(index, of)| {
+            let by = if of.held {
+                self.to[index] - self.start[index]
+            } else {
+                past(self.start[index], of.range).max(0.0)
+            };
+            by / self.whole.scale(index) / self.whole.longest_step(index)
+        });
+        let balls = (self.whole.balls.iter().zip(&self.balls)).map(|(ball, [tilt, angle])| {
+            let by = past(*tilt, ball.tilts).max(past(*angle, ball.angles));
+            by.max(0.0) / TURN_STEP
+        });
+        largest(apart.chain(values).chain(balls))
+    }
+
+    /// The mechanism closed at the part `at` of the way.
+    fn at(&self, at: f64) -> Mechanism {
+        let mut there = self.whole.clone();
+        there.loose = self.loose;
+        for (ball, angle) in there.balls.iter_mut().zip(&self.angles) {
+            ball.angle = *angle;
+        }
+        if at >= 1.0 {
+            return there;
+        }
+        for (ball, [tilt, angle]) in there.balls.iter_mut().zip(&self.balls) {
+            ball.tilts = widened(ball.tilts, *tilt, at);
+            ball.angles = widened(ball.angles, *angle, at);
+        }
+        for (closing, apart) in there.closings.iter_mut().zip(&self.apart) {
+            closing.frames[0] *= apart.part(1.0 - at).inverse();
+        }
+        for (index, unknown) in there.unknowns.iter_mut().enumerate() {
+            unknown.range = self.range(index, at);
+        }
+        there
+    }
+
+    /// Whether the loops close at the part `at` of the way near `values` only as the build
+    /// accepts them, see [`Mechanism::accepting`].
+    fn stalls(&self, at: f64, values: &[f64], free: &Free) -> bool {
+        let mut there = self.at(at);
+        there.loose = true;
+        there.close_within(values.to_vec(), free).is_some()
+    }
+
+    /// The limits of the value `index` at the part `at` of the way.
+    fn range(&self, index: usize, at: f64) -> [f64; 2] {
+        let range = self.whole.unknowns[index].range;
+        if at >= 1.0 {
+            range
+        } else {
+            widened(range, self.start[index], at)
+        }
+    }
+
+    /// `values` with those not `free` where they are at the part `at` of the way.
+    fn led(&self, values: &[f64], at: f64, free: &Free) -> Vec<f64> {
+        let mut values = values.to_vec();
+        for (index, value) in values.iter_mut().enumerate() {
+            let [start, to] = [self.start[index], self.to[index]];
+            if self.whole.unknowns[index].held {
+                *value = if at < 1.0 {
+                    start + (to - start) * at
+                } else {
+                    to
+                };
+            } else if !free.columns.contains(&index) {
+                let [low, high] = self.range(index, at);
+                *value = value.max(low).min(high);
+            }
+        }
+        values
+    }
+
+    /// How fast the `free` values go on from `values` at the part `at` of the way.
+    fn speed(&self, values: &[f64], at: f64, free: &Free) -> Vec<f64> {
+        let mut speed = vec![0.0; values.len()];
+        if at < 1.0 {
+            let there = self.at(at + GLANCE);
+            let placed = there.place(&self.led(values, at + GLANCE, free));
+            for (unknown, by) in free.columns.iter().zip(there.closing_step(&placed, free)) {
+                speed[*unknown] = by * there.scale(*unknown) / GLANCE;
+            }
+        }
+        speed
+    }
 }
 
 enum Advance {
@@ -204,11 +530,40 @@ enum Advance {
     Moved {
         values: Vec<f64>,
         whole: bool,
-        limit: Option<usize>,
+        limit: Option<Limit>,
     },
-    /// The unknown stands at its limit already.
-    Held(usize),
+    /// It stands at the limit already.
+    Held(Limit),
     Stuck,
+}
+
+/// How far `value` is beyond the `range`, below zero within it.
+fn past(value: f64, [low, high]: [f64; 2]) -> f64 {
+    (low - value).max(value - high)
+}
+
+/// The `range` at the part `at` of a way that starts at `start`, which it holds at first.
+fn widened([low, high]: [f64; 2], start: f64, at: f64) -> [f64; 2] {
+    if start < low {
+        [start + (low - start) * at, high]
+    } else if start > high {
+        [low, start + (high - start) * at]
+    } else {
+        [low, high]
+    }
+}
+
+/// `turn` with as many whole turns as put it into the `range`, itself where none do. Beyond a
+/// single limit it stays, as whole turns the other way always end within that.
+#[must_use]
+pub fn within(turn: f64, range: [f64; 2]) -> f64 {
+    if !range.iter().all(|limit| limit.is_finite()) {
+        return turn;
+    }
+    let [low, high] = range;
+    ([0.0, TAU, -TAU].into_iter().map(|whole| turn + whole))
+        .find(|turn| low <= *turn && *turn <= high)
+        .unwrap_or(turn)
 }
 
 fn motion(turn: f64, slide: f64) -> Isometry3<f64> {
@@ -217,6 +572,12 @@ fn motion(turn: f64, slide: f64) -> Isometry3<f64> {
         Translation3::new(0.0, 0.0, slide),
         UnitQuaternion::new_unchecked(Quaternion::new(cos, 0.0, 0.0, sin)),
     )
+}
+
+/// `turn` with as many whole turns as put it nearest to `to`.
+#[must_use]
+pub fn nearest_turn(turn: f64, to: f64) -> f64 {
+    turn - ((turn - to) / TAU).round() * TAU
 }
 
 /// `(1 - cos a) / a²` and `(a - sin a) / a³`.
@@ -280,15 +641,7 @@ struct Square {
 impl Square {
     /// The products of the columns of `rows` with each other.
     fn of_columns(rows: &[Vec<f64>], n: usize) -> Self {
-        let mut at = vec![0.0; n * n];
-        for row in rows {
-            for (i, a) in row.iter().enumerate().filter(|(_, a)| **a != 0.0) {
-                for (j, b) in row.iter().enumerate() {
-                    at[i * n + j] += a * b;
-                }
-            }
-        }
-        Self { n, at }
+        Self::of_products(rows, rows, n)
     }
 
     /// `x` with `(self + damping) x = b`, by Cholesky's method.
@@ -325,6 +678,60 @@ impl Square {
             x[i] /= l[i * n + i];
         }
         x
+    }
+
+    /// The products of the columns of `a` with those of `b`.
+    fn of_products(a: &[Vec<f64>], b: &[Vec<f64>], n: usize) -> Self {
+        let mut at = vec![0.0; n * n];
+        for (a, b) in a.iter().zip(b) {
+            for (i, a) in a.iter().enumerate().filter(|(_, a)| **a != 0.0) {
+                for (j, b) in b.iter().enumerate() {
+                    at[i * n + j] += a * b;
+                }
+            }
+        }
+        Self { n, at }
+    }
+
+    /// Whether the determinant of `self + damping` is above zero, by elimination.
+    fn positive(mut self, damping: f64) -> bool {
+        let n = self.n;
+        for i in 0..n {
+            self.at[i * n + i] += damping;
+        }
+        let mut positive = true;
+        for column in 0..n {
+            let size = |row: usize| self.at[row * n + column].abs();
+            let pivot = (column..n).fold(
+                column,
+                |most, row| {
+                    if size(row) > size(most) {
+                        row
+                    } else {
+                        most
+                    }
+                },
+            );
+            if pivot != column {
+                for k in 0..n {
+                    self.at.swap(pivot * n + k, column * n + k);
+                }
+                positive = !positive;
+            }
+            let diagonal = self.at[column * n + column];
+            if diagonal < 0.0 {
+                positive = !positive;
+            } else if diagonal == 0.0 {
+                return false;
+            }
+            for row in column + 1..n {
+                let part = self.at[row * n + column] / diagonal;
+                for k in column..n {
+                    self.at[row * n + k] -= part * self.at[column * n + k];
+                }
+            }
+        }
+        positive
     }
 
     /// The eigenvalues, each with its vector of length 1, by Jacobi's method.
@@ -457,12 +864,18 @@ impl Mechanism {
     /// those of a door whose second hinge is a hair off the line of the first.
     #[must_use]
     pub fn accepting(mut self, values: &[f64]) -> Self {
-        self.loose = self.close(values.to_vec(), &self.columns(&[])).is_none();
+        self.loose = self.close(values.to_vec(), &self.free()).is_none();
         self
     }
 
     pub fn set_range(&mut self, unknown: usize, range: [f64; 2]) {
         self.unknowns[unknown].range = range;
+    }
+
+    /// Sets the lowest and highest tilt and angle of a ball.
+    pub fn set_ball_ranges(&mut self, ball: usize, [tilts, angles]: [[f64; 2]; 2]) {
+        self.balls[ball].tilts = tilts;
+        self.balls[ball].angles = angles;
     }
 
     #[must_use]
@@ -534,6 +947,7 @@ impl Mechanism {
             bodies,
             closings,
             rolls,
+            values: values.to_vec(),
         }
     }
 
@@ -561,6 +975,14 @@ impl Mechanism {
             .collect()
     }
 
+    /// Everything that isn't held, at no limit.
+    fn free(&self) -> Free {
+        Free {
+            columns: self.columns(&[]),
+            stops: Vec::new(),
+        }
+    }
+
     /// A point on the axis of `unknown` and the axis' direction.
     fn axis(&self, unknown: usize, placed: &Placed) -> (Point3<f64>, Vector3<f64>) {
         let frame = match self.unknowns[unknown].on {
@@ -580,11 +1002,49 @@ impl Mechanism {
         )
     }
 
-    /// Whether the limits of the balls let the joints go from `from` to `to`.
-    /// `angles` are those of the balls there.
-    fn rolls_on(&self, from: &[f64], to: &[f64], angles: &[f64]) -> bool {
-        let mut balls = self.balls.iter().zip(angles);
-        balls.all(|(ball, last)| ball.allows(from, to, *last))
+    /// Whether a ball goes over where its part is upside down, see [`Ball::flips`].
+    fn flips(&self, from: &[f64], to: &[f64]) -> bool {
+        self.balls.iter().any(|ball| ball.flips(from, to))
+    }
+
+    /// The balls that move, those of `free`.
+    fn stops<'a>(&'a self, free: &'a Free) -> impl Iterator<Item = Stop> + 'a {
+        let moves = |ball: &Ball| free.columns.contains(&ball.unknowns[0]);
+        (self.balls.iter().enumerate())
+            .filter(move |(_, ball)| moves(ball))
+            .flat_map(|(ball, _)| {
+                [(true, true), (true, false), (false, true), (false, false)]
+                    .map(|(tilts, above)| Stop { ball, tilts, above })
+            })
+    }
+
+    /// The limits `values` are past that don't hold `free` yet, each with how far.
+    fn passed<'a>(
+        &'a self,
+        values: &'a [f64],
+        free: &'a Free,
+    ) -> impl Iterator<Item = (Limit, f64)> + 'a {
+        let unknowns = (free.columns.iter()).map(|unknown| {
+            let by = past(values[*unknown], self.unknowns[*unknown].range);
+            (Limit::Of(*unknown), by / self.scale(*unknown))
+        });
+        let stops = (self.stops(free)).map(|stop| {
+            let ball = &self.balls[stop.ball];
+            let by = ball.past(stop, &ball.turn(values));
+            (Limit::Ball(stop), if by > CONE { by } else { 0.0 })
+        });
+        unknowns
+            .chain(stops)
+            .filter(|(limit, by)| *by > 0.0 && free.passes(*limit))
+    }
+
+    /// `values` with the unknown `limit` holds at it.
+    fn put_at(&self, limit: Limit, mut values: Vec<f64>) -> Vec<f64> {
+        if let Limit::Of(unknown) = limit {
+            let [low, high] = self.unknowns[unknown].range;
+            values[unknown] = values[unknown].max(low).min(high);
+        }
+        values
     }
 
     /// The angles of the balls at `values`, by full turns nearest to `last`.
@@ -649,9 +1109,44 @@ impl Mechanism {
         largest(self.residuals(placed)) * self.size.max(1.0)
     }
 
-    /// Whether the build takes the closing joints as holding, where no nearer way exists.
-    fn accepts(&self, placed: &Placed) -> bool {
+    /// What vanishes where the balls stand at the `stops`, each with its derivatives by the
+    /// `columns`.
+    fn stopped(&self, placed: &Placed, free: &Free) -> Vec<(f64, Vec<f64>)> {
+        let mut rows = Vec::new();
+        for stop in &free.stops {
+            let ball = &self.balls[stop.ball];
+            for (past, grows) in ball.stopped(*stop, &placed.values) {
+                let mut row = vec![0.0; free.columns.len()];
+                for (unknown, grows) in ball.unknowns.iter().zip(grows) {
+                    if let Some(column) = free.columns.iter().position(|u| u == unknown) {
+                        row[column] = grows;
+                    }
+                }
+                rows.push((past, row));
+            }
+        }
+        rows
+    }
+
+    /// The [`Self::residuals`] and those of the limits `free` stays at.
+    fn errors(&self, placed: &Placed, free: &Free) -> Vec<f64> {
+        let mut errors = self.residuals(placed);
+        errors.extend(self.stopped(placed, free).into_iter().map(|(past, _)| past));
+        errors
+    }
+
+    /// The derivatives of the [`Self::errors`] by the columns of `free`.
+    fn growth(&self, placed: &Placed, free: &Free) -> Vec<Vec<f64>> {
+        let mut rows = self.derivatives(placed, &free.columns);
+        rows.extend(self.stopped(placed, free).into_iter().map(|(_, row)| row));
+        rows
+    }
+
+    /// Whether the build takes the closing joints as holding, where no nearer way exists. The balls
+    /// still have to stand at the limits `free` holds them at.
+    fn accepts(&self, placed: &Placed, free: &Free) -> bool {
         self.loose
+            && largest(self.stopped(placed, free).into_iter().map(|(past, _)| past)) < CONE
             && placed.closings.iter().all(|[first, second]| {
                 let error = second.inverse() * first;
                 let q = error.rotation.quaternion();
@@ -700,43 +1195,496 @@ impl Mechanism {
         moved
     }
 
-    /// Closes the loops near `values` with the smallest changes of the `columns`, `None` when
+    /// The smallest move of what is `free` that would close the loops if it all went straight.
+    fn closing_step(&self, placed: &Placed, free: &Free) -> Vec<f64> {
+        let rows = self.growth(placed, free);
+        let mut downhill = vec![0.0; free.columns.len()];
+        for (row, residual) in rows.iter().zip(self.errors(placed, free)) {
+            for (sum, derivative) in downhill.iter_mut().zip(row) {
+                *sum -= derivative * residual;
+            }
+        }
+        Square::of_columns(&rows, free.columns.len()).solve_damped(FREE, &downhill)
+    }
+
+    /// Closes the loops near `values` with the smallest changes of what is `free`, `None` when
     /// they don't close there.
-    fn close(&self, mut values: Vec<f64>, columns: &[usize]) -> Option<Vec<f64>> {
+    fn close(&self, mut values: Vec<f64>, free: &Free) -> Option<Vec<f64>> {
+        let off = |placed: &Placed| largest(self.errors(placed, free)) * self.size.max(1.0);
         let mut placed = self.place(&values);
-        let mut gap = self.gap(&placed);
+        let mut gap = off(&placed);
         for _ in 0..MAX_CLOSINGS {
             if gap < CLOSED {
                 return Some(values);
             }
-            let rows = self.derivatives(&placed, columns);
-            let mut downhill = vec![0.0; columns.len()];
-            for (row, residual) in rows.iter().zip(self.residuals(&placed)) {
-                for (sum, derivative) in downhill.iter_mut().zip(row) {
-                    *sum -= derivative * residual;
-                }
-            }
-            let step = Square::of_columns(&rows, columns.len()).solve_damped(FREE, &downhill);
+            let step = self.closing_step(&placed, free);
             let mut by = 1.0;
             loop {
-                let trial = self.moved(&values, columns, &step, by);
+                let trial = self.moved(&values, &free.columns, &step, by);
                 let there = self.place(&trial);
-                let left = self.gap(&there);
+                let left = off(&there);
                 if left < gap {
                     let slowly = left > gap / 2.0;
                     (values, placed, gap) = (trial, there, left);
-                    if slowly && gap >= CLOSED && self.accepts(&placed) {
+                    if slowly && gap >= CLOSED && self.accepts(&placed, free) {
                         return Some(values);
                     }
                     break;
                 }
                 by /= 2.0;
                 if by < 0.01 {
-                    return self.accepts(&placed).then_some(values);
+                    return self.accepts(&placed, free).then_some(values);
                 }
             }
         }
-        self.accepts(&placed).then_some(values)
+        self.accepts(&placed, free).then_some(values)
+    }
+
+    /// Closes the loops from `start`, where they may stand open, with every value within its
+    /// limits and each held one at its value in `to`. Goes there in small steps, so the loops never
+    /// fold over to another way of closing them, and as if there were no limits when that ends
+    /// within them, so a limit that stops nothing changes nothing. `None` when that finds no way.
+    #[must_use]
+    pub fn settle(&self, start: &[f64], to: &[f64]) -> Option<Vec<f64>> {
+        let free = self.unlimited().follow(start, to);
+        if free.done && self.within(&free) {
+            return Some(free.values);
+        }
+        let way = self.follow(start, to);
+        way.done.then_some(way.values)
+    }
+
+    /// Closes the loops from `start`, where they may stand open, with nothing held. Then moves the
+    /// values the first of the mechanisms `held` holds to one of `ways`, else those the next one
+    /// does, else those of the last one as near as they get. A way after the first doesn't count
+    /// where it leads a turn around its only limit. `None` when the loops don't close.
+    ///
+    /// Bars in one line fold either way, and loops that don't close from `start` close from as
+    /// many starts `beside` it, on the side of a line-up they are on. All others go on as they
+    /// stand, so they never close mirrored.
+    #[must_use]
+    pub fn closed(
+        &self,
+        start: &[f64],
+        held: &[Self],
+        ways: &[Vec<f64>],
+        beside: usize,
+    ) -> Option<Vec<f64>> {
+        let stands_open = !self.holds(start);
+        let drawn = || stands_open.then(|| self.draw_together(start)).flatten();
+        let home = self.settle(start, start).or_else(drawn);
+        let from = home.as_deref().unwrap_or(start);
+        let open = home.is_none() && stands_open;
+        let moved = self.first_way(from, held, ways, |held, to| {
+            let stays = held.rests(start, to).then(|| held.settle(start, to));
+            stays
+                .flatten()
+                .or_else(|| held.settle(home.as_deref()?, to))
+        });
+        if moved.is_some() {
+            return moved;
+        }
+        let folds = |mechanism: &Self| open || mechanism.lines_up(from);
+        let folded = self.first_way(from, held, ways, |held, to| {
+            let folded = folds(held).then(|| held.unfold(from, to, beside));
+            folded.flatten()
+        });
+        if folded.is_some() {
+            return folded;
+        }
+        let aside = folds(self).then(|| self.unfold(from, from, beside));
+        let aside = aside.flatten();
+        let Some(last) = held.last() else {
+            return home.or(aside);
+        };
+        let mut nearest = None;
+        let mut nearest_left = f64::INFINITY;
+        for values in home.iter().chain(&aside) {
+            for (index, to) in ways.iter().enumerate() {
+                let reached = last.reach(values, to);
+                let left = last.left(&reached, to);
+                if left < nearest_left && (index == 0 || !self.leads_around(from, &reached)) {
+                    (nearest, nearest_left) = (Some(reached), left);
+                }
+            }
+        }
+        nearest
+    }
+
+    /// Closes loops that stand open at `start`, as a joint that is new leaves them. The straight way
+    /// between the parts it joins may be one they can't go, as the end of a bar only goes round. So
+    /// every small step goes the way that closes the loops most, without limits and never past a
+    /// line-up. `None` when they don't close within their limits from there.
+    fn draw_together(&self, start: &[f64]) -> Option<Vec<f64>> {
+        let free = self.free();
+        let open_by = |placed: &Placed| -> f64 {
+            let parts = self.errors(placed, &free);
+            parts.iter().map(|part| part * part).sum()
+        };
+        let mut values = start.to_vec();
+        let mut placed = self.place(&values);
+        let mut folds = self.lines_up(start);
+        let mut stopped = false;
+        for _ in 0..MAX_STEPS {
+            let step = self.closing_step(&placed, &free);
+            let over = (step.iter().zip(&free.columns)).map(|(by, u)| by / self.longest_step(*u));
+            let mut by = 1.0 / largest(over).max(1.0);
+            let nearer = (0..MAX_HALVINGS).find_map(|_| {
+                let next = self.unwound(self.moved(&values, &free.columns, &step, by));
+                let there = self.place(&next);
+                by /= 2.0;
+                let goes = open_by(&there) < open_by(&placed) * (1.0 - STALLED)
+                    && (folds || self.turns_on(&values, &next, &free));
+                goes.then_some((next, there))
+            });
+            folds = false;
+            if let Some(nearer) = nearer {
+                (values, placed) = nearer;
+            } else if stopped || self.holds(&values) {
+                break;
+            } else {
+                // A bar that points straight away from where it goes may turn either way.
+                stopped = true;
+                values = self.beside(&values, 1);
+                placed = self.place(&values);
+            }
+        }
+        // The limits of a turn may leave only the longer way round.
+        for (value, unknown) in values.iter_mut().zip(&self.unknowns) {
+            let [low, high] = unknown.range;
+            if unknown.turns && low.is_finite() && high.is_finite() {
+                let round = [*value, *value + TAU, *value - TAU];
+                let inside = round.into_iter().find(|turn| low <= *turn && *turn <= high);
+                *value = inside.unwrap_or(*value);
+            }
+        }
+        self.settle(&values, start)
+    }
+
+    /// Where the first of the mechanisms `held` that can `go` one of `ways` ends, see
+    /// [`Self::closed`].
+    fn first_way(
+        &self,
+        from: &[f64],
+        held: &[Self],
+        ways: &[Vec<f64>],
+        go: impl Fn(&Self, &[f64]) -> Option<Vec<f64>>,
+    ) -> Option<Vec<f64>> {
+        held.iter().find_map(|held| {
+            (ways.iter().enumerate()).find_map(|(index, to)| {
+                go(held, to).filter(|values| index == 0 || !self.leads_around(from, values))
+            })
+        })
+    }
+
+    /// Whether a turn with a single limit went so far from `from` the other way that it stands
+    /// beyond that limit again.
+    fn leads_around(&self, from: &[f64], values: &[f64]) -> bool {
+        let single = |[low, high]: [f64; 2]| low.is_finite() != high.is_finite();
+        let balls = self.balls.iter().any(|ball| {
+            let angle = ball.angle(values, ball.angle(from, ball.angle));
+            single(ball.angles) && past(angle, ball.angles) > CONE
+        });
+        balls
+            || (0..values.len()).any(|unknown| {
+                self.unknowns[unknown].turns
+                    && single(self.unknowns[unknown].range)
+                    && !self.in_range(unknown, nearest_turn(values[unknown], from[unknown]))
+            })
+    }
+
+    /// As [`Self::settle`] from as many starts `beside` `start`, each closed before the held values
+    /// go to `to`. The loops stay on the side of a line-up `start` has them on. Bars it lines up
+    /// fold either way.
+    fn unfold(&self, start: &[f64], to: &[f64], beside: usize) -> Option<Vec<f64>> {
+        let lined_up = self.lined_up(start);
+        (1..=beside).find_map(|index| {
+            let closed = self.settle(&self.beside(start, index), start)?;
+            let stays =
+                |closing| lined_up.contains(&closing) || self.same_side(start, &closed, closing);
+            if !(0..self.closings.len()).all(stays) {
+                return None;
+            }
+            if self.rests(start, to) {
+                Some(closed)
+            } else {
+                self.settle(&closed, to)
+            }
+        })
+    }
+
+    /// The closing joints whose loops have bars in one line at `values`, which can fold two ways.
+    fn lined_up(&self, values: &[f64]) -> Vec<usize> {
+        let off = self.beside(values, 1);
+        (0..self.closings.len())
+            .filter(|closing| self.free_ways(values, *closing) > self.free_ways(&off, *closing))
+            .collect()
+    }
+
+    fn lines_up(&self, values: &[f64]) -> bool {
+        !self.lined_up(values).is_empty()
+    }
+
+    /// How far the balls are past their limits at `values`, 0 within them.
+    fn balls_past(&self, values: &[f64]) -> f64 {
+        let free = self.free();
+        largest(self.passed(values, &free).map(|(limit, by)| match limit {
+            Limit::Of(_) => 0.0,
+            Limit::Ball(_) => by,
+        }))
+    }
+
+    /// Whether the held values have nowhere to go from `start` to `to` and the balls are within
+    /// their limits.
+    fn rests(&self, start: &[f64], to: &[f64]) -> bool {
+        self.balls_past(start) <= 0.0
+            && (0..start.len()).all(|unknown| {
+                let by = (to[unknown] - start[unknown]).abs();
+                !self.unknowns[unknown].held || by < ROUNDING * self.scale(unknown)
+            })
+    }
+
+    /// Whether the closing joints hold at `values` as exactly as the build asks.
+    #[must_use]
+    pub fn holds(&self, values: &[f64]) -> bool {
+        self.apart(values) < JOINT_TOLERANCE
+    }
+
+    /// How far the held `values` are from `to`, whole turns apart being the same, or the balls
+    /// past their limits.
+    fn left(&self, values: &[f64], to: &[f64]) -> f64 {
+        let turned = self.balls.iter().map(|ball| {
+            if self.unknowns[ball.unknowns[0]].held {
+                axis_angle(&(ball.turn(values).inverse() * ball.turn(to))).1
+            } else {
+                0.0
+            }
+        });
+        let numbers = (0..values.len()).filter(|unknown| self.roll(*unknown).is_none());
+        let numbers = numbers.map(|unknown| {
+            let Unknown { held, turns, .. } = self.unknowns[unknown];
+            match (held, turns) {
+                (false, _) => 0.0,
+                (true, true) => nearest_turn(values[unknown], to[unknown]) - to[unknown],
+                (true, false) => (values[unknown] - to[unknown]) / self.size,
+            }
+        });
+        largest(numbers.chain(turned)).max(self.balls_past(values))
+    }
+
+    /// Where the held values get as near to `to` as the loops and limits let them from `start`,
+    /// where the loops are closed.
+    #[must_use]
+    pub fn reach(&self, start: &[f64], to: &[f64]) -> Vec<f64> {
+        let way = self.follow(start, to);
+        if way.done {
+            return way.values;
+        }
+        // The limit that stopped them gives the held values where it is met.
+        let mut free = Self {
+            loose: true,
+            ..self.clone()
+        };
+        for unknown in &mut free.unknowns {
+            unknown.held = false;
+        }
+        for (ball, angle) in free.balls.iter_mut().zip(&way.angles) {
+            ball.angle = *angle;
+        }
+        let everything = free.free();
+        let at_limits = |values: &[f64]| {
+            let balls = free
+                .stops(&everything)
+                .filter(|stop| free.at_limit(Limit::Ball(*stop), values));
+            let unknowns = (0..values.len()).filter(|u| self.at_limit(Limit::Of(*u), values));
+            unknowns.count() + balls.count()
+        };
+        free.close_within(way.ahead, &everything)
+            .map(|(values, _)| values)
+            .filter(|values| {
+                at_limits(values) > at_limits(&way.values)
+                    && self.near(&way.values, values, FAR * SHORT * TURN_STEP)
+            })
+            .unwrap_or(way.values)
+    }
+
+    fn unlimited(&self) -> Self {
+        let mut free = self.clone();
+        for unknown in &mut free.unknowns {
+            unknown.range = [f64::NEG_INFINITY, f64::INFINITY];
+        }
+        for ball in &mut free.balls {
+            ball.tilts = [f64::NEG_INFINITY, f64::INFINITY];
+            ball.angles = [f64::NEG_INFINITY, f64::INFINITY];
+        }
+        free
+    }
+
+    /// Whether `way` ended with all values within their limits but for rounding.
+    fn within(&self, way: &Way) -> bool {
+        let balls = (self.balls.iter().zip(&way.angles)).all(|(ball, angle)| {
+            let [tilt, angle] = Ball::at(&ball.turn(&way.values), *angle);
+            past(tilt, ball.tilts).max(past(angle, ball.angles)) <= CONE
+        });
+        balls
+            && (0..way.values.len()).all(|unknown| {
+                past(way.values[unknown], self.unknowns[unknown].range)
+                    < ROUNDING * self.scale(unknown)
+            })
+    }
+
+    /// The `index`-th start beside `start`: its free turns set off by different amounts.
+    fn beside(&self, start: &[f64], index: usize) -> Vec<f64> {
+        // Steps of the golden ratio leave no two turns nearly alike.
+        let step = (0..index).fold(0.0, |step, _| (step + GOLDEN) % 1.0);
+        let mut values = start.to_vec();
+        let mut part = 0.0;
+        for (value, unknown) in values.iter_mut().zip(&self.unknowns) {
+            part = (part + step) % 1.0;
+            if unknown.turns && !unknown.held {
+                let [low, high] = unknown.range;
+                *value = (*value + (part * 2.0 - 1.0) * BESIDE).max(low).min(high);
+            }
+        }
+        values
+    }
+
+    /// The derivatives at `values` of how far apart the `closing` joint is.
+    fn slopes(&self, values: &[f64], closing: usize) -> Vec<Vec<f64>> {
+        let mut rows = self.derivatives(&self.place(values), &self.columns(&[]));
+        rows.drain(..closing * 6);
+        rows.truncate(6);
+        rows
+    }
+
+    /// How many ways the `closing` joint leaves the values open at `values`.
+    fn free_ways(&self, values: &[f64], closing: usize) -> usize {
+        let slopes = self.slopes(values, closing);
+        let ways = Square::of_columns(&slopes, self.columns(&[]).len()).eigen();
+        ways.iter().filter(|(value, _)| *value <= FREE).count()
+    }
+
+    /// Whether bars turn from `a` to `b` without folding the loop of `closing` over, neither
+    /// lining it up. This is the sign of the sum, over all choices of as many joints as the loop
+    /// takes, of the products of the volumes their motions span at `a` and at `b`.
+    fn same_side(&self, a: &[f64], b: &[f64], closing: usize) -> bool {
+        let [a, b] = [a, b].map(|values| self.slopes(values, closing));
+        Square::of_products(&a, &b, self.columns(&[]).len()).positive(FREE)
+    }
+
+    /// Whether the loops keep their side of every line-up from `a` to `b`, as [`Self::same_side`]
+    /// with only what is `free` moving.
+    fn turns_on(&self, a: &[f64], b: &[f64], free: &Free) -> bool {
+        let [a, b] = [a, b].map(|values| self.growth(&self.place(values), free));
+        Square::of_products(&a, &b, free.columns.len()).positive(FREE)
+    }
+
+    /// Goes from `start` to the loops closed with the held values at `to`, as far as they follow
+    /// without a jump.
+    fn follow(&self, start: &[f64], to: &[f64]) -> Way {
+        let mut path = Path::new(self, start, to);
+        let longest = (1.0 / path.steps()).min(1.0);
+        let mut way = Way {
+            values: start.to_vec(),
+            angles: path.angles.clone(),
+            ahead: start.to_vec(),
+            done: false,
+        };
+        let (mut at, mut step) = (0.0, longest);
+        // What no limit held and how fast it went.
+        let all = self.free();
+        let mut free = all.clone();
+        // Where on the way they all were let go last.
+        let mut released = 0.0;
+        let mut speed = path.speed(&way.values, at, &free);
+        for _ in 0..MAX_STEPS {
+            let next = if at + step > 1.0 - 1e-9 {
+                1.0
+            } else {
+                at + step
+            };
+            way.ahead = path.led(&way.values, next, &free);
+            for unknown in &free.columns {
+                way.ahead[*unknown] += speed[*unknown] * (next - at);
+            }
+            let there = path.at(next);
+            let found =
+                there
+                    .close_within(way.ahead.clone(), &free)
+                    .filter(|(values, now_free)| {
+                        // A limit bends the way, so only a short step shows where it goes on.
+                        let bent = *now_free != free;
+                        let part = if bent { SHORT } else { 1.0 };
+                        let moved = self.farthest(&way.values, values);
+                        step <= longest * part
+                            && moved <= FAR * TURN_STEP * part
+                            && !self.flips(&way.values, values)
+                            && (bent || self.farthest(&way.ahead, values) <= BEND * moved + BLUR)
+                            && (step <= longest * LEAST * 4.0
+                                || self.turns_on(&way.values, values, now_free))
+                    });
+            let Some((values, now_free)) = found else {
+                step /= 4.0;
+                if step >= longest * LEAST {
+                    // Where the way bends sharply, the last step's speed isn't the one here.
+                    speed = path.speed(&way.values, at, &free);
+                    continue;
+                }
+                if at > released && free != all {
+                    // A value at its limit may have to leave it again.
+                    released = at;
+                    free.clone_from(&all);
+                    speed = path.speed(&way.values, at, &free);
+                } else {
+                    path.loose = !path.loose && path.stalls(next, &way.ahead, &free);
+                    if !path.loose {
+                        break;
+                    }
+                }
+                step = longest;
+                continue;
+            };
+            speed = if now_free == free {
+                let moved = values.iter().zip(&way.values);
+                moved.map(|(to, from)| (to - from) / (next - at)).collect()
+            } else {
+                path.speed(&values, next, &now_free)
+            };
+            (free, at) = (now_free, next);
+            way.values = self.unwound(values.clone());
+            if way.values != values {
+                speed = path.speed(&way.values, at, &free);
+            }
+            path.angles = self.angles(&way.values, &path.angles);
+            way.angles.clone_from(&path.angles);
+            if at >= 1.0 {
+                way.done = true;
+                break;
+            }
+            step = (step * 2.0).min(longest);
+        }
+        way
+    }
+
+    /// Closes the loops near `values` with changes of what is `free`, holding at its limit each
+    /// that passes one. Gives also what it didn't hold.
+    fn close_within(&self, mut values: Vec<f64>, free: &Free) -> Option<(Vec<f64>, Free)> {
+        let mut free = free.clone();
+        loop {
+            values = self.close(values, &free)?;
+            let mut past = None;
+            let mut most = 0.0;
+            for (limit, by) in self.passed(&values, &free) {
+                if by > most {
+                    (past, most) = (Some(limit), by);
+                }
+            }
+            let Some(past) = past else {
+                return Some((values, free));
+            };
+            values = self.put_at(past, values);
+            free = free.at(past);
+        }
     }
 
     /// How far the grabbed point is off the line of sight, relative to the size of the loops.
@@ -766,20 +1714,28 @@ impl Mechanism {
     /// point is as near the line of sight as it gets, holding every limit.
     #[must_use]
     pub fn pull(&self, start: &[f64], pull: &Pull, memory: &mut Memory) -> Vec<f64> {
+        let mut there = self.clone();
         let mut values = start.to_vec();
-        let mut limited: Vec<usize> = Vec::new();
+        let mut free = self.free();
         let mut damping = LEAST_DAMPING;
-        let mut angles: Vec<f64> = self.balls.iter().map(|ball| ball.angle).collect();
+        let (mut last, mut gained) = (f64::INFINITY, f64::INFINITY);
         for _ in 0..MAX_MOVES {
-            let columns = self.columns(&limited);
             let placed = self.place(&values);
-            if squared(self.off(pull, &placed)) < REACHED {
+            let left = squared(self.off(pull, &placed));
+            if left < REACHED {
                 break;
             }
-            let Some(step) = self.step(&placed, &columns, pull, damping, memory) else {
+            let left = left.sqrt();
+            if left < last {
+                if !free.stops.is_empty() && last - left < gained.min(SETTLING) {
+                    break;
+                }
+                (last, gained) = (left, last - left);
+            }
+            let Some(step) = there.step(&placed, &free, pull, damping, memory) else {
                 break;
             };
-            match self.advance(&values, &angles, &columns, &step, pull) {
+            match there.advance(&values, &free, &step, pull) {
                 Advance::Moved {
                     values: next,
                     whole,
@@ -787,16 +1743,16 @@ impl Mechanism {
                 } => {
                     memory.note(&values, &next, step.ways);
                     values = self.unwound(next);
-                    angles = self.angles(&values, &angles);
-                    if let Some(unknown) = limit {
-                        limited.push(unknown);
+                    there.count_turns(&values);
+                    if let Some(limit) = limit {
+                        free = free.at(limit);
                     } else if whole {
                         damping = (damping / 10.0).max(LEAST_DAMPING);
                     } else {
                         damping = (damping * 10.0).max(1e-6);
                     }
                 }
-                Advance::Held(unknown) => limited.push(unknown),
+                Advance::Held(limit) => free = free.at(limit),
                 Advance::Stuck => break,
             }
         }
@@ -808,19 +1764,24 @@ impl Mechanism {
     fn step(
         &self,
         placed: &Placed,
-        columns: &[usize],
+        all: &Free,
         pull: &Pull,
         damping: f64,
         memory: &Memory,
     ) -> Option<Step> {
+        let columns = &all.columns;
         let n = columns.len();
-        let free: Vec<Vec<f64>> = Square::of_columns(&self.derivatives(placed, columns), n)
+        let growth = self.growth(placed, all);
+        let free: Vec<Vec<f64>> = Square::of_columns(&growth, n)
             .eigen()
             .into_iter()
             .filter(|(value, _)| *value <= FREE)
             .map(|(_, way)| way)
             .collect();
         let ways = free.len();
+        // A limit that holds takes a way, which is no dead point left when it lets go.
+        let held = self.columns(&[]).len() - n + growth.len() - self.closings.len() * 6;
+        let open = ways + held;
         let point = self.point_moves(pull, placed, columns);
         // How each free way moves the point, one row per direction across the line of sight.
         let mut rows = vec![vec![0.0; ways]; 2];
@@ -842,7 +1803,7 @@ impl Mechanism {
             }
         }
         // At a dead point more ways open up than before, where the last movement goes on.
-        if memory.ways > 0 && ways > memory.ways {
+        if memory.ways > 0 && open > memory.ways {
             let heading: Vec<f64> = free
                 .iter()
                 .map(|way| {
@@ -878,38 +1839,39 @@ impl Mechanism {
             *part /= over;
         }
         let longest = largest(by.iter().copied());
-        (longest > 1e-12).then_some(Step { by, longest, ways })
+        (longest > 1e-12).then_some(Step {
+            by,
+            longest,
+            ways: open,
+        })
     }
 
     /// Goes from `values` along `step`, or the largest part of it after which the loops close on
     /// the same way and the grabbed point is nearer.
-    fn advance(
-        &self,
-        values: &[f64],
-        angles: &[f64],
-        columns: &[usize],
-        step: &Step,
-        pull: &Pull,
-    ) -> Advance {
+    fn advance(&self, values: &[f64], free: &Free, step: &Step, pull: &Pull) -> Advance {
         let before = squared(self.off(pull, &self.place(values)));
         let mut by = 1.0;
+        let mut held = None;
         for _ in 0..MAX_HALVINGS {
             let part = by;
             by /= 2.0;
-            let trial = self.moved(values, columns, &step.by, part);
-            let Some((next, limit)) = self
-                .close(trial, columns)
-                .and_then(|closed| self.within_limits(closed, columns))
-            else {
+            let trial = self.moved(values, &free.columns, &step.by, part);
+            let Some(closed) = self.close(trial, free) else {
+                continue;
+            };
+            let Some((next, limit)) = self.within_limits(&closed, free) else {
+                // It takes several limits to hold what stands at them.
+                held = (self.passed(&closed, free).map(|(limit, _)| limit))
+                    .find(|limit| self.at_limit(*limit, values));
                 continue;
             };
             if !self.near(values, &next, FAR * step.longest * part + 1e-6)
-                || !self.rolls_on(values, &next, angles)
+                || self.flips(values, &next)
             {
                 continue;
             }
             if squared(self.off(pull, &self.place(&next))) < before
-                && !self.turns_back(pull, values, &next, columns)
+                && !self.turns_back(pull, values, &next, free)
             {
                 return Advance::Moved {
                     values: next,
@@ -917,21 +1879,32 @@ impl Mechanism {
                     limit,
                 };
             }
-            if let Some(unknown) = limit.filter(|u| self.at_limit(*u, values[*u])) {
-                return Advance::Held(unknown);
+            if let Some(limit) = limit.filter(|limit| self.at_limit(*limit, values)) {
+                return Advance::Held(limit);
             }
         }
-        Advance::Stuck
+        held.map_or(Advance::Stuck, Advance::Held)
+    }
+
+    /// The most a value of `a` and `b` differs.
+    fn farthest(&self, a: &[f64], b: &[f64]) -> f64 {
+        largest((0..a.len()).map(|u| (a[u] - b[u]) / self.scale(u)))
     }
 
     /// Whether no value of `a` and `b` differs by more than `most`.
     fn near(&self, a: &[f64], b: &[f64], most: f64) -> bool {
-        (0..a.len()).all(|u| (a[u] - b[u]).abs() / self.scale(u) <= most)
+        self.farthest(a, b) <= most
     }
 
     #[allow(clippy::float_cmp, reason = "a value held at a limit is the limit")]
-    fn at_limit(&self, unknown: usize, value: f64) -> bool {
-        self.unknowns[unknown].range.contains(&value)
+    fn at_limit(&self, limit: Limit, values: &[f64]) -> bool {
+        match limit {
+            Limit::Of(unknown) => self.unknowns[unknown].range.contains(&values[unknown]),
+            Limit::Ball(stop) => {
+                let ball = &self.balls[stop.ball];
+                ball.past(stop, &ball.turn(values)) >= -CONE
+            }
+        }
     }
 
     fn in_range(&self, unknown: usize, value: f64) -> bool {
@@ -939,29 +1912,24 @@ impl Mechanism {
         low <= value && value <= high
     }
 
-    /// The closed `values`, held at the limit the first of the `columns` passes, with that
-    /// unknown. `None` when the loops don't close there.
-    fn within_limits(
-        &self,
-        mut values: Vec<f64>,
-        columns: &[usize],
-    ) -> Option<(Vec<f64>, Option<usize>)> {
-        let past = columns.iter().find(|u| !self.in_range(**u, values[**u]));
-        let Some(&past) = past else {
-            return Some((values, None));
-        };
-        let [low, high] = self.unknowns[past].range;
-        values[past] = values[past].max(low).min(high);
-        let others: Vec<usize> = columns.iter().copied().filter(|u| *u != past).collect();
-        let held = self.close(values, &others)?;
-        others
-            .iter()
-            .all(|u| self.in_range(*u, held[*u]))
-            .then_some((held, Some(past)))
+    /// The closed `values`, held at the first limit of what is `free` they pass that brings them
+    /// all within theirs, with that limit. `None` when none does or the loops don't close there.
+    fn within_limits(&self, values: &[f64], free: &Free) -> Option<(Vec<f64>, Option<Limit>)> {
+        let mut past = self.passed(values, free).peekable();
+        if past.peek().is_none() {
+            return Some((values.to_vec(), None));
+        }
+        past.find_map(|(past, _)| {
+            let others = free.clone().at(past);
+            let held = self.close(self.put_at(past, values.to_vec()), &others)?;
+            let within = self.passed(&held, &others).next().is_none();
+            within.then_some((held, Some(past)))
+        })
     }
 
     /// Whether the grabbed point stops or turns back on the way from `from` to `to`, at a dead point.
-    fn turns_back(&self, pull: &Pull, from: &[f64], to: &[f64], columns: &[usize]) -> bool {
+    fn turns_back(&self, pull: &Pull, from: &[f64], to: &[f64], free: &Free) -> bool {
+        let columns = &free.columns;
         let moved: Vec<f64> = columns
             .iter()
             .map(|u| (to[*u] - from[*u]) / self.scale(*u))
@@ -969,10 +1937,10 @@ impl Mechanism {
         // How fast the point goes on there when the joints go on as they moved, as far as the loops let them.
         let speed = |values: &[f64]| {
             let placed = self.place(values);
-            let products = Square::of_columns(&self.derivatives(&placed, columns), columns.len());
-            let free = products.solve_damped(FREE, &moved);
+            let products = Square::of_columns(&self.growth(&placed, free), columns.len());
+            let on = products.solve_damped(FREE, &moved);
             let mut speed = [0.0; 2];
-            for (part, moves) in free.iter().zip(self.point_moves(pull, &placed, columns)) {
+            for (part, moves) in on.iter().zip(self.point_moves(pull, &placed, columns)) {
                 speed[0] += part * FREE * moves[0];
                 speed[1] += part * FREE * moves[1];
             }
@@ -989,15 +1957,13 @@ impl Mechanism {
     /// value passes its limit or `kept` ones would have to move.
     #[must_use]
     pub fn set(&self, start: &[f64], unknown: usize, to: f64, kept: &[usize]) -> Option<Vec<f64>> {
-        let columns: Vec<usize> = self
-            .columns(kept)
-            .into_iter()
-            .filter(|u| *u != unknown)
-            .collect();
+        let mut free = self.free();
+        free.columns = self.columns(kept);
+        free.columns.retain(|column| *column != unknown);
+        let mut there = self.clone();
+        there.count_turns(start);
         let longest = self.longest_step(unknown) * self.scale(unknown);
         let mut values = start.to_vec();
-        let angles: Vec<f64> = self.balls.iter().map(|ball| ball.angle).collect();
-        let mut angles = self.angles(&values, &angles);
         if !self.in_range(unknown, to) {
             return None;
         }
@@ -1010,10 +1976,10 @@ impl Mechanism {
             } else {
                 values[unknown] + longest.copysign(left)
             };
-            let next = self.close(next, &columns)?;
+            let next = self.close(next, &free)?;
             if !self.near(&values, &next, FAR * TURN_STEP)
-                || !self.rolls_on(&values, &next, &angles)
-                || columns.iter().any(|u| !self.in_range(*u, next[*u]))
+                || self.flips(&values, &next)
+                || there.passed(&next, &free).next().is_some()
             {
                 return None;
             }
@@ -1021,7 +1987,7 @@ impl Mechanism {
                 return Some(next);
             }
             values = next;
-            angles = self.angles(&values, &angles);
+            there.count_turns(&values);
         }
         None
     }
@@ -1029,10 +1995,11 @@ impl Mechanism {
     /// Whether each body can move from `values`, where the loops are closed, whatever its limits.
     #[must_use]
     pub fn moving(&self, values: &[f64]) -> Vec<bool> {
-        let columns = self.columns(&[]);
+        let free = self.free();
+        let columns = &free.columns;
         let start = self.place(values);
         let ways: Vec<Vec<f64>> =
-            Square::of_columns(&self.derivatives(&start, &columns), columns.len())
+            Square::of_columns(&self.derivatives(&start, columns), columns.len())
                 .eigen()
                 .into_iter()
                 .filter(|(value, _)| *value <= FREE)
@@ -1041,7 +2008,7 @@ impl Mechanism {
         // Where bars line up more ways look free than a small step can close again.
         let moved_by = |way: &[f64]| {
             let step = TRY_STEP / largest(way.iter().copied()).max(f64::MIN_POSITIVE);
-            let there = self.close(self.moved(values, &columns, way, step), &columns)?;
+            let there = self.close(self.moved(values, columns, way, step), &free)?;
             let there = self.place(&there);
             let moved: Vec<bool> = start
                 .bodies

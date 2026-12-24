@@ -201,19 +201,68 @@ Rules:
   pick replaces it, its ✕ clears it. Esc ends the active field's picking
   and keeps its snap, a second Esc cancels the draft unless it has
   changes.
-- A joint that conflicts with existing joints (cannot be satisfied): the
-  parts stay where the other joints hold them and the part the joint moves
-  shows where the joint alone would put it, a translucent ghost in `DANGER`
-  tint, Accept disabled, message names the conflicting joint. While a field
-  picks, the ghost leaves with the preview, and the message, in place of
-  the field's prompt, and the disabled Accept stay until a pick changes the
+- A joint that conflicts with existing joints (cannot be satisfied): the parts
+  stay where the other joints hold them and the part the joint moves shows
+  where the joint alone would put it, a translucent ghost in `DANGER` tint,
+  Accept disabled, message names the joints it conflicts with ("This joint
+  conflicts with Rigid 1 and Rigid 3. Edit or delete one of them."), more
+  than three as "Rigid 1, Rigid 2 and 3 more". It can't hold with those
+  together, and would without any one of them
+  (`crates/assembly-module/src/together.rs`). In a loop of more than 30
+  joints it names only the last one that holds its part. While a field
+  picks, the ghost leaves with the preview, and the message, in place of the
+  field's prompt, and the disabled Accept stay until a pick changes the
   joint, also while editing a stored joint that fails.
+- The joint that comes last in the list and can't hold with those before it
+  is the one that fails. While a joint is open in its dialog it counts as
+  the last, so an edit fails the joint being edited, not the one it breaks.
+- Accept of a joint or a move and the drop of a dragged part also store, in
+  the same undo step, where the parts go that they take along
+  (`crates/assembly-module/src/kept.rs`), so a joint that fails later leaves
+  its part there. A placement with an expression stays as it is, and Accept
+  stores nothing while the view still shows an older build.
 - Editing a joint (double-click its row) reopens the dialog with both snaps
   filled, rolled back to that row.
 - A joint between parts other joints already hold closes a loop: the motion
   it leaves free follows those joints, so `Angle` of a turning joint and
   `Offset` of a sliding one, or the two offsets across the axis of a Planar
-  one, or the `Tilt` and `Direction` of a Ball, are greyed, their tooltip saying the other joints set them (`AssemblyWorkspace::idle_reason`), and typing and Tab skip them.
+  one, or the `Tilt` and `Direction` of a Ball, are greyed, their tooltip
+  saying the other joints set them (`AssemblyWorkspace::idle_reason`), and
+  typing and Tab skip them. They show the values the other joints give.
+- Closing a loop moves its joints as little as it needs to, and they stay
+  within their limits. The joint being edited keeps its Angle and Offset,
+  and so does a number with an expression, unless the loop closes only when
+  they move too. The numbers of a Planar joint or a Ball hold one by one:
+  an expression on one leaves the others to the loop. Only the Direction of
+  a Ball holds its whole turn. Accept stores the numbers the loop gave each
+  of its joints, so the next build has nothing to solve.
+- A loop never folds over to its mirrored way of closing. The parts go to an
+  edited number in small steps, like in a drag (section 7), and only bars
+  that stood in one line may fold to either side. An Angle with limits goes
+  the way that stays within them. One without goes the shorter way round, or
+  the longer one where that is stopped, unless another joint would end beyond
+  its limit.
+- A number the other joints can't follow all the way moves the
+  parts as near to it as they go, and the dialog says "Angle: Held at 151.8°
+  by the other joints." Accept then stores the value they reached.
+- Where the joints agree, the order they were made in doesn't change where
+  the parts go.
+- A loop that closes for the first time has no side to keep yet. Its parts go
+  from where they lie the nearest way to each other, in small steps that never
+  pass a place where its bars stand in one line, and a full turn is added or
+  taken off where only that meets the limits of an Angle. A bar that points
+  straight away from where it goes may turn either way round.
+- A loop that closes only beyond a limit fails with the joints whose limits
+  stop it: "This joint can't hold within the limits of Revolute 2. Change
+  them or delete this joint.", or "within its own limits".
+- An assembly with a joint made before the app solved joints together closes
+  its loops as it did then, so its parts stay where they were: limits don't
+  count, a conflict names one joint, and Accept and a drag store only the
+  joints and parts they set. A new joint does the same when such a joint is
+  there as it is accepted. The menu of each joint row has `Solve joints
+  together` while that is so, greyed until the build has landed. It moves
+  all joints over in one undo step and stores where the parts stand, so a
+  part moves only where a limit counts now that didn't before.
 - The rows under the snaps keep their place while the dialog shows the
   joint: a snap cleared or picked again with a shorter chip text, or an
   edge snap's "On" line that leaves, leaves its space empty until the
@@ -310,8 +359,9 @@ Rules:
 - Known limit: two people who at the same time each delete one of the two
   joints holding a part move it back to its Insert placement, since each
   still sees the part held by the other joint and stores no place for it.
-- A failed joint holds nothing: its parts stay at their Insert placement, and
-  their Parts rows show the error badge with "Revolute 1 failed: " and the
+- A failed joint holds nothing: its parts stay where the last Accept or
+  drag put them, in an assembly not solved together where they were
+  inserted or last moved, and their Parts rows show the error badge with "Revolute 1 failed: " and the
   reason as their tooltip. A joint on a part that is not placed names it
   ("Base doesn't build, so this joint can't hold it. Open it to fix it.").
 
@@ -471,18 +521,25 @@ turns, the group's other parts drag the group.
   don't hold it, also when they are out of line by as little as the build
   accepts (`JOINT_TOLERANCE`). A loop of about 100 joints takes a tenth of
   a second per move, there is no time limit.
-- A loop drag stores the Angle and Offset of every joint it moved, also of
+- A Planar joint in a loop slides both ways and turns, a Ball turns every
+  way, each within its limits. A part pulled on past the cone or the highest
+  Angle of a Ball goes along that limit as far as the other joints let it.
+- A loop drag stores the numbers of every joint it moved, also of
   the joint that closes the loop, so the next build has nothing to solve.
   In a loop the build had to close itself, the first move also stores where
-  the other joints of the group stood.
-- Closing a loop ignores limits, so it can leave a joint beyond one. Since a
+  the other joints of the group stood. The drop stores where the parts went
+  (section 3).
+- In an assembly not solved together (section 3) closing a loop ignores
+  limits, so it can leave a joint beyond one. Since a
   joint can't store such a value, the parts then stay as built until the
   drag has brought the joint back within its limits, and it stays within
   them from there on. Meanwhile the label beside the cursor says why:
   "Revolute 1 is past its maximum, 50°".
-- A joint whose number is an expression holds still in a loop. Dragging the
-  part it places replaces the expression, as for a single joint. The joint
-  that closes the loop keeps its expression, which places nothing.
+- A number with an expression holds still in a loop, while the others of a
+  Planar or Ball joint move on. Only the Direction of a Ball holds its whole
+  turn. Dragging the part the joint places replaces the expression, as for a
+  single joint, once the drag moves that number. The joint that closes the
+  loop keeps its expression, which places nothing.
 - A free part or group moves its root instance's placement
   (`EditInstance { SetPlacement }`), translation only. A jointed part
   changes its joint's stored Angle and offsets (`Joint::dragged`,
@@ -713,15 +770,19 @@ its Angle, which the first 5 degrees beyond the cone fade out, so a drag
 around the cone never jumps (`BallTurn::rolled`). An Angle beyond its limits
 waits at the nearer one while the part leans on, also past upside down. Where
 a drag leaves the part depends only on where it started and where the cursor
-is. In a loop a Ball stops at its cone and does not slide along it, and a
-limit on its Angle also stops it upside down, where the Angle would jump.
+is. In a loop a Ball leans along its cone too, turning as the other joints
+ask, and a limit on its Angle also stops it upside down, where the Angle
+would jump.
+
+A joint that closes a loop takes limits like any other, a checked one at the
+angle or offset where the loop holds it. In an assembly not solved together
+(section 3) the loop solve places parts without limits, so the dialog of such
+a joint shows only the limits it had before, which stop a drag through the
+loop, and lets the user remove them.
 
 Left out: Fusion's Rest position, limits on Rigid joints,
-contact and collision, a choice of
-the direction a positive Angle turns, and new limits on a joint that closes
-a loop (the loop solve places its parts without them). Limits it had before
-stop a drag through the loop, so its dialog shows those and lets the user
-remove them.
+contact and collision, and a choice of
+the direction a positive Angle turns.
 
 ## 10. Animating joints
 

@@ -18,7 +18,7 @@ const STALL_WINDOW: usize = 10;
 const STALL_REDUCTION: f64 = 1e-3;
 
 /// One joint as the solver sees it: two snap frames that must meet.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JointConstraint {
     pub kind: JointKind,
     /// The first snap's instance, then the second's.

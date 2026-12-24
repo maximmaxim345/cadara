@@ -469,6 +469,7 @@ baselines! {
     example: "example",
     example_desk_lamp: "example-desk-lamp",
     four_bar: "four-bar",
+    four_bar_together: "four-bar-together",
     holes: "holes",
     joint_conflict: "joint-conflict",
     materials: "materials",

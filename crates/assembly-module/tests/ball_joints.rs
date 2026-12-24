@@ -697,6 +697,35 @@ fn a_ball_in_a_loop_moves_along_its_limit_where_nothing_tilts() {
     }
 }
 
+#[test]
+fn an_expression_for_the_tilt_leaves_the_rod_its_other_turns() {
+    let mut f = rod([true, true]);
+    let lean = Parameter::new("lean", "60 deg");
+    f.assembly.apply(AssemblyTransaction::SetParameter(lean));
+    let tilt = Expression::new("lean", Units::default());
+    f.edit(
+        JOINT,
+        [JointChange::SetExpression(Number::Tilt, Some(tilt))],
+    );
+    // As high as the rod reaches at that tilt.
+    let aside = 0.75_f64.sqrt();
+    f.edit(SECOND_JOINT, [JointChange::SetOffset([aside, 0.0, 0.5])]);
+    let start = f.build();
+    let from = placed(&start, C, BOTTOM);
+    let mut drag = LinkageDrag::new(&start, C, from.into()).unwrap();
+    for step in 1..=30 {
+        let (y, x) = (f64::from(step) / 30.0 * std::f64::consts::PI).sin_cos();
+        drag.pull([0.5 + 9.0 * x, 0.5 + 9.0 * y, 100.0], [0.0, 0.0, -1.0]);
+    }
+    f.store(drag.changed());
+    let joint = f.joint(JOINT);
+    assert!(joint.expressions.get(Number::Tilt).is_some());
+    assert!((joint.swing.direction_deg.abs() - 180.0).abs() < 0.1);
+    let at = placed(&f.build(), C, BOTTOM);
+    let far = Point3::new(0.5 - aside, 0.5, 1.5);
+    assert!((at - far).norm() < 1e-3, "{at:?}");
+}
+
 /// Spins the rod by its side, `quarters` of a turn on, and returns its angle.
 fn spun(limits: Limits, angle_deg: f64, quarters: i32) -> f64 {
     let mut f = rod([true, true]);

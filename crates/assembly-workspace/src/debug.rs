@@ -265,6 +265,7 @@ impl AssemblyWorkspace {
             "editjoint" => Message::Row(RowMessage::EditJoint(nth_joint(arg)?)),
             "hoverjoint" => Message::Row(RowMessage::HoverJoint(nth_joint(arg))),
             "selectjoint" => Message::Row(RowMessage::SelectJoint(nth_joint(arg)?)),
+            "solvetogether" => Message::Row(RowMessage::SolveTogether),
             "deljoint" => Message::Row(RowMessage::DeleteJoint(nth_joint(arg)?)),
             "jointrename" => {
                 Message::Row(RowMessage::StartRename(RowTarget::Joint(nth_joint(arg)?)))
@@ -420,7 +421,7 @@ impl AssemblyWorkspace {
                 .moved_by(cx, joint.id)
                 .map(|id| Self::instance_name(cx, id));
             lines.push(format!(
-                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={}{} flip={} limits={} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?}",
+                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={}{} flip={} limits={} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?} together={}",
                 joint.name,
                 joint.kind,
                 joint.axis,
@@ -432,6 +433,7 @@ impl AssemblyWorkspace {
                 snap(joint.first.as_deref()),
                 snap(joint.second.as_deref()),
                 expressions(&joint),
+                joint.together,
             ));
         }
         for pattern in Self::patterns(cx) {

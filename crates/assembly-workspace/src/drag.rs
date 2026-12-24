@@ -189,10 +189,7 @@ impl LinkageDragged {
     fn edits(&self, assembly: &Assembly) -> Vec<AssemblyTransaction> {
         let joints = self.solved.changed().into_iter().flat_map(|value| {
             assembly.joint(value.joint).map_or_else(Vec::new, |joint| {
-                let mut changes = joint.dragged(value.angle_deg, value.offset);
-                changes.extend(joint.slid_across(value.across));
-                changes.extend(joint.swung(value.swing));
-                edit_joint_unbinding(joint, changes)
+                edit_joint_unbinding(joint, joint.moved_to(&value))
             })
         });
         let root = self.solved.root().and_then(|(root, at)| {
@@ -458,7 +455,11 @@ impl AssemblyWorkspace {
         self.follow_linkage(&cx.read(), dropped.as_ref().or(live.as_ref()));
         let shown = Self::session(&cx.read()).drag.clone();
         if let Some(drag) = dropped {
-            let edits = self.drag_edits(&cx.read(), &drag);
+            let mut edits = self.drag_edits(&cx.read(), &drag);
+            if let Some(built) = self.built(&cx.read()).filter(|_| !edits.is_empty()) {
+                let stand = built.taken_along(Self::assembly(&cx.read()), &edits);
+                edits.extend(stand);
+            }
             self.linkage = None;
             Self::commit(cx, |data, cb| {
                 for edit in edits {

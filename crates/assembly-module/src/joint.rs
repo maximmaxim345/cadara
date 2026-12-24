@@ -1,5 +1,6 @@
 //! Joints: one instance placed against another by matching two snap points.
 
+use crate::linkage::JointValue;
 use crate::number::{axis_index, Number};
 use crate::swing::{nearest, BallTurn, Swing, MOST_TILT};
 use modeling_module::occurrence::Occurrence;
@@ -256,6 +257,10 @@ pub struct Joint {
     /// Offsets and Angle typed as expressions, which the build evaluates over the values.
     #[serde(default, skip_serializing_if = "crate::number::Expressions::is_empty")]
     pub expressions: crate::number::Expressions,
+    /// Solved with all other joints within their limits where it closes a loop. An assembly with
+    /// a joint saved without it closes loops as before, so its parts stay where they were.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub together: bool,
 }
 
 impl Eq for Joint {}
@@ -279,6 +284,7 @@ impl Hash for Joint {
         self.flip.hash(state);
         self.limits.hash(state);
         self.expressions.hash(state);
+        self.together.hash(state);
     }
 }
 
@@ -362,6 +368,17 @@ impl Joint {
             _ => return false,
         };
         boss.radius <= hole.radius * (1.0 + FIT_TOLERANCE)
+    }
+
+    /// Its numbers as stored.
+    pub(crate) fn set_to(&self) -> JointValue {
+        JointValue {
+            joint: self.id,
+            angle_deg: self.angle_deg,
+            offset: self.offset[axis_index(self.axis)],
+            across: self.across(),
+            swing: self.swing,
+        }
     }
 
     /// The changes a drag to `angle_deg` and to `offset` mm along the joint axis makes, none for values it keeps.
@@ -472,6 +489,15 @@ impl Joint {
         Some(JointChange::SetOffset(offset))
     }
 
+    /// The changes storing that it stands `at`, none for numbers it keeps.
+    #[must_use]
+    pub fn moved_to(&self, at: &JointValue) -> Vec<JointChange> {
+        let mut changes = self.dragged(at.angle_deg, at.offset);
+        changes.extend(self.slid_across(at.across));
+        changes.extend(self.swung(at.swing));
+        changes
+    }
+
     pub fn apply_change(&mut self, change: JointChange) {
         match change {
             JointChange::SetKind(kind) => self.kind = kind,
@@ -487,6 +513,7 @@ impl Joint {
             JointChange::SetExpression(number, expression) => {
                 crate::number::Numbered::set_expression(self, number, expression);
             }
+            JointChange::SetTogether(together) => self.together = together,
         }
         self.hold_limits();
     }
@@ -528,6 +555,8 @@ pub enum JointChange {
         crate::number::Number,
         Option<modeling_module::expression::Expression>,
     ),
+    /// Sets [`Joint::together`].
+    SetTogether(bool),
 }
 
 impl JointChange {
@@ -561,6 +590,7 @@ impl Hash for JointChange {
             Self::SetLimits(limits) => limits.hash(state),
             Self::Rename(name) => name.hash(state),
             Self::SetExpression(number, expression) => (number, expression).hash(state),
+            Self::SetTogether(together) => together.hash(state),
         }
     }
 }

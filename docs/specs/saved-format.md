@@ -177,6 +177,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 5 of the Assembly module: patterns of placed parts (`AddPattern`,
     `EditPattern`, `RemovePattern` and the drafted pattern). Older args and
     drafts read unchanged.
+  - 6 of the Assembly module: `Joint::together`, left out of the file while
+    it is off, and the change `SetTogether`. A joint saved without it keeps
+    the loop solve of version 2 for its whole assembly. Older args and
+    drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -590,6 +594,11 @@ promise covers more than the bytes:
   replays that (section 13), so only changes written before solve again.
   They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
   so a `libm` update changes how old changes replay and is a format change.
+  An assembly solved together (`Joint::together`) closes its loops on every
+  build from the stored placements, angles and offsets, so where a loop
+  closes is covered as well, also after a part of it changed. The baseline
+  `four-bar-together` holds one that has to be solved and that a limit
+  stops.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -745,10 +754,11 @@ message:
   a parameter, a circle and a slot (`sketch-offset`), bodies on datum
   planes through three points, an edge and a point and along a cylinder
   after the plate under them grew (`datum-planes`), datum axes and points
-  that a pattern and a datum plane pick (`datum-axes`), four assemblies
-  whose joints close a loop, two that have to be solved (`four-bar`,
-  `slider-crank`), one that already holds (`door-on-two-hinges`) and one
-  that can't hold (`joint-conflict`), ribs along a line, along two joined
+  that a pattern and a datum plane pick (`datum-axes`), five assemblies
+  whose joints close a loop, three that have to be solved (`four-bar`,
+  `slider-crank` and, solved together, `four-bar-together`), one that
+  already holds (`door-on-two-hinges`) and one that can't hold
+  (`joint-conflict`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), and a Part and an Assembly with two
   named views each, saved as format version 2 (`named-views`), all in
