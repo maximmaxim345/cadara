@@ -804,7 +804,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   border (`icara::side_scroll`): a swipe on touch, a sideways swipe on a
   touchpad, the wheel with a mouse. Groups give up width in proportion to
   their size (`icara::share_row`), and none narrows below three tools, so a short group like Inspect stays whole.
-  In a sketch the Draw group keeps all its tools in view.
+  The sketch's Draw group narrows only once the others show three tools,
+  so a 1000 px window shows three of Modify and Constrain beside it.
   When even three tools of each don't fit, the groups after the history
   group scroll sideways as a whole the same ways (`side_scroll_fill`), a
   group's own tools first, while Undo and Redo stay at the left and `All

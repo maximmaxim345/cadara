@@ -82,7 +82,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   sketch Fillet and Chamfer and Polygon dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
   prompts (a bottom sheet grows by that line), and its freedom line holds
-  its place once it has a plane.
+  its place once it has a plane. The floating sketch dialog keeps the
+  prompt's line while no prompt shows and holds the place of a hint that
+  leaves like a step dialog, so arming Dimension or another tool moves
+  neither Cancel nor Finish.
 - The chips of a dialog's selection fields start on one line whatever
   their labels, and each keeps to one line of text, cut where it doesn't
   fit.

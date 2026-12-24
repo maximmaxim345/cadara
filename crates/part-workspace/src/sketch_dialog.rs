@@ -83,6 +83,7 @@ impl PartWorkspace {
             && offset_error.is_none()
             && !self.dimension_unreadable(cx))
         .then_some(Message::Step(StepMessage::AcceptStep));
+        let step_id = step;
         let step = Self::step(cx, step);
         // An always present status slot keeps the offset field's widget state when it changes.
         let body = column![
@@ -100,13 +101,16 @@ impl PartWorkspace {
             )],
         );
         if !chipped {
-            // The prompt sits above the footer, so arming a tool moves no row.
+            // A floating dialog keeps the prompt's line while no tool prompts, so arming one moves no button.
+            let floating = matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
+            let prompt = prompt.or_else(|| floating.then(|| icara::prompt_line("\u{a0}", false)));
             let hint = match (prompt, hint) {
                 (Some(prompt), Some(hint)) => Some(column![prompt, hint].spacing(4).into()),
                 (prompt, hint) => prompt.map(Into::into).or(hint),
             };
             return icara::Dialog::new(&self.rename_draft, body)
                 .hint(hint)
+                .hold(&step_id)
                 .actions(("Cancel", Some(cancel)), ("Finish", accept));
         }
         let warning = offset_error.is_some()

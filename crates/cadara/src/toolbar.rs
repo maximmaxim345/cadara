@@ -135,7 +135,7 @@ impl App {
                 .tip(history.export_tip),
             );
         }
-        std::iter::once(ToolGroup::new(history.label, tools).pinned())
+        std::iter::once(ToolGroup::new(history.label, tools).narrows_last())
             .chain(
                 workspace
                     .toolbar(show)

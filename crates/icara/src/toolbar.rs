@@ -196,8 +196,8 @@ pub enum Dropdown {
 pub struct ToolGroup<Message> {
     pub caption: String,
     pub tools: Vec<Tool<Message>>,
-    /// Keeps all its tools in view however narrow the toolbar gets.
-    pub pinned: bool,
+    /// Gives up width only once every other group is down to its fewest tools.
+    pub narrows_last: bool,
 }
 
 impl<Message: Clone> ToolGroup<Message> {
@@ -205,13 +205,13 @@ impl<Message: Clone> ToolGroup<Message> {
         Self {
             caption: caption.into(),
             tools,
-            pinned: false,
+            narrows_last: false,
         }
     }
 
     #[must_use]
-    pub const fn pinned(mut self) -> Self {
-        self.pinned = true;
+    pub const fn narrows_last(mut self) -> Self {
+        self.narrows_last = true;
         self
     }
 
@@ -220,7 +220,7 @@ impl<Message: Clone> ToolGroup<Message> {
         ToolGroup {
             caption: self.caption,
             tools: self.tools.into_iter().map(|tool| tool.map(&f)).collect(),
-            pinned: self.pinned,
+            narrows_last: self.narrows_last,
         }
     }
 
@@ -314,7 +314,7 @@ impl<Message: Clone> ToolGroup<Message> {
             .into_iter()
             .map(crate::finger_tap))
         .spacing(3);
-        let minimum = (!self.pinned && self.tools.len() > MIN_TOOLS).then(|| {
+        let minimum = (self.tools.len() > MIN_TOOLS).then(|| {
             captioned_group(
                 self.caption.clone(),
                 row(self
@@ -327,12 +327,14 @@ impl<Message: Clone> ToolGroup<Message> {
         Cell {
             content: captioned_group(self.caption.clone(), side_scroll(tools)),
             minimum,
+            last: self.narrows_last,
         }
     }
 }
 
 /// Lays out `groups` in a row whose groups scroll their tools sideways
-/// when it runs out of room, pinned ones never, followed by `end` at its right end.
+/// when it runs out of room, those that narrow last once the others show their fewest tools,
+/// followed by `end` at its right end.
 ///
 /// Once every group is down to its fewest tools the groups after the first
 /// scroll sideways as a whole, while the first group and `end` stay in view.
