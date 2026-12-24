@@ -27,6 +27,9 @@ export in `attachments-and-step-import.md`.
 - A notice at the bottom names what an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and takes the
   place of an error banner.
+- The file name offered has a dash for each character Windows, macOS or
+  Linux refuses in one (`/ \ : * ? " < > |` and control characters):
+  `M8/M10` offers `M8-M10.step`. A project's export does the same.
 - In History an export writes the shown point's model. Every file, also
   each of `One file per part` and the zip, has the point's date and time
   after its name ("Bracket 2026-12-16 10-38.step"), at `Present` the name
@@ -36,6 +39,12 @@ export in `attachments-and-step-import.md`.
   notice or its closing, a failed autosave's once a write succeeds.
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
+
+- A file name typed in the save dialog without the ending of the format
+  gets it ("lamp" saves "lamp.stl"), also where the system's dialog leaves
+  it out, as on Linux. When "lamp.stl" exists the file is saved as typed,
+  since the dialog did not ask to replace the other one. The export of a
+  project does the same with `.cadara`.
 
 ## Choosing parts
 
@@ -81,8 +90,7 @@ export in `attachments-and-step-import.md`.
   several. In `One file per part` with one part checked the export is that
   one file. A STEP file of one instance out of several is named after it
   inside too, not after the Assembly.
-- Each file of `One file per part` is named after its part. A character a
-  file system refuses (`/ \ : * ? " < > |`) becomes `_`, a name Windows
+- Each file of `One file per part` is named after its part. A name Windows
   keeps for a device gets a `_` in front, a name past 180 bytes is cut, and
   a second part of one name is numbered ("Lid.stl", "Lid (2).stl") in the
   order of the list. Names count as one when some file system takes them for
@@ -118,13 +126,32 @@ On the web:
   ask for permission, some keep only the first without a word, and phones
   open a zip in their file app.
 
+## Materials
+
+- STEP and 3MF files carry the color of each body's material
+  (`materials.md`, "Exports"). 3MF also names the material of each object.
+- A body without a material has no color in the file, and the program
+  opening it picks one. Metalness, roughness and density are in no file.
+- STL has no color.
+
 ## Assemblies
 
 - An Assembly exports its checked instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL and 3MF,
   nested in STEP.
+- A checked part that fails, or a shown one the list lacks because it
+  fails, is not in the file, or in it without what its
+  failing step makes. The dialog says so before it writes, naming each such
+  part, also inside placed assemblies, and why ("Base will be missing from
+  the file. Base doesn't build, Extrude 1 fails. ... Open Base to fix
+  it."), at most three and then how many more. With no part that builds,
+  Export is greyed.
+- Parts shown apart in an exploded view export where they are placed
+  (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
+- The copies of a pattern (`assembly.md`, section 12) export like
+  instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows
   (`export::assembly_product`): in STEP every body and instance is a
   product of its own named after it, the assembly, a Part with several
