@@ -539,8 +539,9 @@ MappedMesh Shape::mesh_mapped(double deflection, bool with_normals) const {
   for (EdgeIterator it = EdgeIterator::create(*this); it.more();) {
     const Edge edge = it.next();
     const size_t start = result.edge_points.size() / 3;
-    bool done = false;
-    if (edge_face_map.Contains(edge.edge)) {
+    // A degenerate edge, as at the tip of a cone, is one point and keeps an empty span.
+    bool done = BRep_Tool::Degenerated(edge.edge);
+    if (!done && edge_face_map.Contains(edge.edge)) {
       const NCollection_List<TopoDS_Shape> &adjacent =
           edge_face_map.FindFromKey(edge.edge);
       if (!adjacent.IsEmpty()) {
@@ -562,8 +563,7 @@ MappedMesh Shape::mesh_mapped(double deflection, bool with_normals) const {
       }
     }
     if (!done) {
-      // Fall back to sampling the 3D curve. A degenerate edge without a
-      // curve keeps an empty span.
+      // Fall back to sampling the 3D curve.
       double first, last;
       Handle(Geom_Curve) curve = BRep_Tool::Curve(edge.edge, first, last);
       if (!curve.IsNull()) {
