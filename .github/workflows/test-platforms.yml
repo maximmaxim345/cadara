@@ -21,6 +21,9 @@ jobs:
         os: [macos-latest, windows-2022]
         toolchain: [stable]
     runs-on: ${{ matrix.os }}
+    env:
+      # As in test.yml, whose cache of the dependencies this shares the format of.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
