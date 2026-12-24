@@ -2,7 +2,11 @@
 
 use crate::constraint::Constraint;
 use crate::curve::{self, Against, Contact, Curve, CurveHandle, PlacedCurve, Touch};
+use crate::real::Real;
 use std::sync::Arc;
+
+/// The value of the variable in each slot.
+type Vars<'a> = &'a dyn Fn(usize) -> f64;
 
 /// Handle to a 2D point variable pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -58,6 +62,24 @@ pub enum PointDef {
         contact: Contact,
         ahead: bool,
     },
+}
+
+impl PointDef {
+    /// The point without where the search for its contact starts, which follows the values.
+    pub(crate) const fn unseeded(&self) -> Self {
+        match *self {
+            Self::OnCurve {
+                curve,
+                contact,
+                ahead,
+            } => Self::OnCurve {
+                curve,
+                contact: contact.unseeded(),
+                ahead,
+            },
+            def => def,
+        }
+    }
 }
 
 /// A [`Curve`] with the variables it is worked out from.
@@ -279,20 +301,23 @@ impl System {
     }
 
     fn placed(&self, curve: CurveHandle) -> Option<Box<dyn PlacedCurve>> {
+        self.placed_at(curve, &|slot| self.vars[slot])
+    }
+
+    /// The curve with the variable of each slot at `var`.
+    fn placed_at(&self, curve: CurveHandle, var: Vars<'_>) -> Option<Box<dyn PlacedCurve>> {
         let def = &self.curves[curve.0];
-        let points: Vec<(f64, f64)> = def.points.iter().map(|p| self.point(*p)).collect();
-        let scalars: Vec<f64> = def.scalars.iter().map(|s| self.scalar(*s)).collect();
+        let points: Vec<(f64, f64)> = def.points.iter().map(|p| self.point_at(*p, var)).collect();
+        let scalars: Vec<f64> = def
+            .scalars
+            .iter()
+            .map(|s| self.scalar_at(*s, var))
+            .collect();
         def.shape.placed(&points, &scalars)
     }
 
-    /// Both points of a pair, which costs one look at the curve where they are the two of one contact.
-    pub(crate) fn pair(&self, (a, b): (PointHandle, PointHandle)) -> ((f64, f64), (f64, f64)) {
-        let touch = self.touch((a, b));
-        touch.map_or_else(|| (self.point(a), self.point(b)), |t| (t.at, t.ahead))
-    }
-
-    /// The place on a curve whose two points these are, `None` for any other pair.
-    pub(crate) fn touch(&self, (a, b): (PointHandle, PointHandle)) -> Option<Touch> {
+    /// The curve and the contact whose two points these are, `None` for any other pair.
+    fn contact_of(&self, a: PointHandle, b: PointHandle) -> Option<(CurveHandle, Contact)> {
         match (self.points[a.0], self.points[b.0]) {
             (
                 PointDef::OnCurve {
@@ -305,43 +330,60 @@ impl System {
                     contact: again,
                     ahead: true,
                 },
-            ) if curve == same && contact == again => Some(self.contact(curve, contact)),
+            ) if curve == same && contact == again => Some((curve, contact)),
             _ => None,
         }
     }
 
-    /// The place of `curve` in `contact`. A curve without a shape is wherever it is asked for, so it holds nothing.
-    fn contact(&self, curve: CurveHandle, contact: Contact) -> Touch {
+    /// The place on a curve whose two points these are, `None` for any other pair.
+    pub(crate) fn touch(&self, (a, b): (PointHandle, PointHandle)) -> Option<Touch> {
+        let (curve, contact) = self.contact_of(a, b)?;
+        Some(self.contact(curve, contact, &|slot| self.vars[slot]))
+    }
+
+    /// The two points of a contact with the variable of each slot at `var`.
+    fn contact_at<T: Real>(
+        &self,
+        curve: CurveHandle,
+        contact: Contact,
+        var: &(impl Fn(usize) -> T + ?Sized),
+    ) -> [(T, T); 2] {
+        let [x, y, ahead_x, ahead_y] = T::lifted(|read| {
+            let touch = self.contact(curve, contact, &|slot| read(var(slot)));
+            [touch.at.0, touch.at.1, touch.ahead.0, touch.ahead.1]
+        });
+        [(x, y), (ahead_x, ahead_y)]
+    }
+
+    /// The place of `curve` in `contact` with the variable of each slot at `var`. A curve without a shape is wherever it is asked for, so it holds nothing.
+    fn contact(&self, curve: CurveHandle, contact: Contact, var: Vars<'_>) -> Touch {
+        let point = |h: PointHandle| self.point_at(h, var);
         let along = |at: (f64, f64)| Touch {
             at,
             ahead: (at.0 + 1.0, at.1),
             is_end: false,
         };
-        let placed = self.placed(curve);
+        let placed = self.placed_at(curve, var);
         let Some(placed) = placed.as_deref() else {
             return along(match contact {
-                Contact::Nearest(p) | Contact::AlongLine { line: (p, _), .. } => self.point(p),
-                Contact::Around { center, .. } => self.point(center),
+                Contact::Nearest(p) | Contact::AlongLine { line: (p, _), .. } => point(p),
+                Contact::Around { center, .. } => point(center),
                 Contact::Beside { .. } => (0.0, 0.0),
             });
         };
         match contact {
-            Contact::Nearest(p) => curve::contact(placed, &Against::Point(self.point(p))),
+            Contact::Nearest(p) => curve::contact(placed, &Against::Point(point(p))),
             Contact::AlongLine { line: (a, b), seed } => {
-                curve::contact(placed, &Against::Line(self.point(a), self.point(b), seed))
+                curve::contact(placed, &Against::Line(point(a), point(b), seed))
             }
             Contact::Around { center, seed } => {
-                curve::contact(placed, &Against::Center(self.point(center), seed))
+                curve::contact(placed, &Against::Center(point(center), seed))
             }
-            Contact::Beside { other, seeds } => self.placed(other).as_deref().map_or_else(
+            Contact::Beside { other, seeds } => self.placed_at(other, var).as_deref().map_or_else(
                 || along(placed.at(0.0)[0]),
                 |other| curve::contact(placed, &Against::Curve(other, seeds)),
             ),
         }
-    }
-
-    pub(crate) fn curve_def(&self, curve: CurveHandle) -> &CurveDef {
-        &self.curves[curve.0]
     }
 
     /// Adds a scalar without a variable of its own: `base` plus `delta`.
@@ -372,68 +414,86 @@ impl System {
     }
 
     #[must_use]
+    #[inline]
     pub fn point(&self, h: PointHandle) -> (f64, f64) {
         match self.points[h.0] {
             PointDef::Var(slot) => (self.vars[slot], self.vars[slot + 1]),
+            _ => self.point_at(h, &|slot| self.vars[slot]),
+        }
+    }
+
+    /// The point with the variable of each slot at `var`.
+    pub(crate) fn point_at<T: Real>(
+        &self,
+        h: PointHandle,
+        var: &(impl Fn(usize) -> T + ?Sized),
+    ) -> (T, T) {
+        let point = |h: PointHandle| self.point_at(h, var);
+        match self.points[h.0] {
+            PointDef::Var(slot) => (var(slot), var(slot + 1)),
             PointDef::Translated {
                 base,
                 along,
                 distance,
             } => crate::transform::translated(
-                self.point(base),
-                (self.point(along.0), self.point(along.1)),
+                point(base),
+                (point(along.0), point(along.1)),
                 distance,
             ),
             PointDef::Rotated {
                 base,
                 center,
                 radians,
-            } => crate::transform::rotated(self.point(base), self.point(center), radians),
-            PointDef::Mirrored { base, axis } => crate::transform::mirrored(
-                self.point(base),
-                (self.point(axis.0), self.point(axis.1)),
-            ),
+            } => crate::transform::rotated(point(base), point(center), radians),
+            PointDef::Mirrored { base, axis } => {
+                crate::transform::mirrored(point(base), (point(axis.0), point(axis.1)))
+            }
             PointDef::LineOffset {
                 base,
                 line,
                 distance,
-            } => crate::transform::line_offset(
-                self.point(base),
-                (self.point(line.0), self.point(line.1)),
-                distance,
-            ),
+            } => {
+                crate::transform::line_offset(point(base), (point(line.0), point(line.1)), distance)
+            }
             PointDef::RadialOffset {
                 base,
                 center,
                 delta,
-            } => crate::transform::radial_offset(self.point(base), self.point(center), delta),
+            } => crate::transform::radial_offset(point(base), point(center), delta),
             PointDef::Corner {
                 near,
                 first,
                 second,
-            } => {
-                crate::transform::corner(self.point(near), self.offset(first), self.offset(second))
-            }
+            } => crate::transform::corner(
+                point(near),
+                self.offset(first, var),
+                self.offset(second, var),
+            ),
             PointDef::OnCurve {
                 curve,
                 contact,
                 ahead,
             } => {
-                let touch = self.contact(curve, contact);
+                let [at, on] = self.contact_at(curve, contact, var);
                 if ahead {
-                    touch.ahead
+                    on
                 } else {
-                    touch.at
+                    at
                 }
             }
         }
     }
 
-    fn offset(&self, curve: OffsetCurve) -> crate::transform::Offset {
+    fn offset<T: Real>(
+        &self,
+        curve: OffsetCurve,
+        var: &(impl Fn(usize) -> T + ?Sized),
+    ) -> crate::transform::Offset<T> {
+        let point = |h: PointHandle| self.point_at(h, var);
         match curve {
             OffsetCurve::Line { a, b, distance } => crate::transform::Offset::Line {
-                from: self.point(a),
-                to: self.point(b),
+                from: point(a),
+                to: point(b),
                 distance,
             },
             OffsetCurve::Circle {
@@ -441,19 +501,93 @@ impl System {
                 through,
                 delta,
             } => crate::transform::Offset::Circle {
-                center: self.point(center),
-                through: self.point(through),
+                center: point(center),
+                through: point(through),
                 delta,
             },
         }
     }
 
     #[must_use]
+    #[inline]
     pub fn scalar(&self, h: ScalarHandle) -> f64 {
+        self.scalar_at(h, &|slot| self.vars[slot])
+    }
+
+    /// The scalar with the variable of each slot at `var`.
+    pub(crate) fn scalar_at<T: Real>(
+        &self,
+        h: ScalarHandle,
+        var: &(impl Fn(usize) -> T + ?Sized),
+    ) -> T {
         match self.scalars[h.0] {
-            ScalarDef::Var(slot) => self.vars[slot],
-            ScalarDef::Offset { base, delta } => self.scalar(base) + delta,
+            ScalarDef::Var(slot) => var(slot),
+            ScalarDef::Offset { base, delta } => self.scalar_at(base, var) + delta.into(),
         }
+    }
+
+    /// The values of `points` and `scalars`.
+    pub(crate) fn values<const POINTS: usize, const SCALARS: usize>(
+        &self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+    ) -> ([(f64, f64); POINTS], [f64; SCALARS]) {
+        let var = |slot: usize| self.vars[slot];
+        (
+            self.points_at(points, &var),
+            scalars.map(|s| self.scalar_at(s, &var)),
+        )
+    }
+
+    /// The points with the variable of each slot at `var`. Two after each other that are the two of one contact cost one look at the curve.
+    #[inline]
+    pub(crate) fn points_at<T: Real, const POINTS: usize>(
+        &self,
+        points: [PointHandle; POINTS],
+        var: &impl Fn(usize) -> T,
+    ) -> [(T, T); POINTS] {
+        let mut out = [(T::from(0.0), T::from(0.0)); POINTS];
+        let mut at = 0;
+        while at < POINTS {
+            let next = points.get(at + 1);
+            if let Some((curve, contact)) = next.and_then(|next| self.contact_of(points[at], *next))
+            {
+                let [place, ahead] = self.contact_at(curve, contact, var);
+                out[at] = place;
+                out[at + 1] = ahead;
+                at += 2;
+            } else {
+                out[at] = self.point_at(points[at], var);
+                at += 1;
+            }
+        }
+        out
+    }
+
+    /// The variables holding `points`, by their first of two, and `scalars`, `None` when one is computed.
+    pub(crate) fn places<const POINTS: usize, const SCALARS: usize>(
+        &self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+    ) -> Option<([usize; POINTS], [usize; SCALARS])> {
+        let mut out = ([0; POINTS], [0; SCALARS]);
+        for (place, p) in out.0.iter_mut().zip(points) {
+            let PointDef::Var(slot) = self.points[p.0] else {
+                return None;
+            };
+            *place = slot;
+        }
+        for (place, s) in out.1.iter_mut().zip(scalars) {
+            let ScalarDef::Var(slot) = self.scalars[s.0] else {
+                return None;
+            };
+            *place = slot;
+        }
+        Some(out)
+    }
+
+    pub(crate) fn curve_defs(&self) -> &[CurveDef] {
+        &self.curves
     }
 
     pub(crate) fn point_defs(&self) -> &[PointDef] {

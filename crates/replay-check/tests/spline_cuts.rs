@@ -92,7 +92,7 @@ fn shorter_back(sketch: &mut Sketch, index: usize, share: f64) {
             entity: SPLINE,
             point: own.point,
             handle: own.handle,
-            back: Some(back),
+            back,
         },
     ];
     apply(sketch, changes);
@@ -315,7 +315,7 @@ fn cut() -> Sketch {
     }
     let through = sketch.spline_points(SPLINE).expect("it is a spline");
     for p in [&through[..2], &through[through.len() - 2..]].concat() {
-        assert!(p.handle.is_some() && p.back.is_some(), "{p:?}");
+        assert!(p.handle.is_some(), "{p:?}");
     }
     sketch
 }
@@ -332,6 +332,7 @@ fn a_scaled_or_mirrored_cut_spline_keeps_its_shape() {
         pattern: SketchPattern {
             sources: vec![SPLINE],
             kind: PatternKind::Mirror { axis },
+            mixed_ids: false,
         },
     });
     let copy = chain(&sketch, copy_id(mirror, SPLINE, 1));

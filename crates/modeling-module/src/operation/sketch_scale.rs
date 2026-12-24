@@ -4,6 +4,7 @@ use super::sketch::{
     DimensionPlacement, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane,
 };
 use super::sketch_pattern::PatternKind;
+use super::sketch_text::TextChange;
 use super::ModelingOperation;
 use crate::persistent_data::Step;
 use crate::session_data::Draft;
@@ -48,6 +49,13 @@ pub fn first_dimension_scale(
             })
         })
     });
+    let texts = sketch.entities.iter().filter_map(|(id, e)| match e {
+        SketchEntity::Text(text) => Some(SketchChange::SetText {
+            entity: *id,
+            change: TextChange::Height(text.height * factor),
+        }),
+        _ => None,
+    });
     let labels = sketch
         .dimension_labels
         .iter()
@@ -57,7 +65,12 @@ pub fn first_dimension_scale(
         });
     Some((
         factor,
-        moves.chain(radii).chain(arms).chain(labels).collect(),
+        moves
+            .chain(radii)
+            .chain(arms)
+            .chain(texts)
+            .chain(labels)
+            .collect(),
     ))
 }
 
@@ -94,11 +107,9 @@ const fn length(dimension: &SketchConstraint) -> Option<f64> {
 
 /// Whether a driving length, a projection, a fixed point, a linear pattern's spacing or an offset's distance sets the sketch's size.
 fn size_fixed(sketch: &Sketch) -> bool {
-    sketch
-        .constraints
-        .iter()
-        .any(|(id, c)| length(c).is_some() && !sketch.is_driven(*id))
-        || sketch.has_projections()
+    sketch.constraints.iter().any(|(id, c)| {
+        matches!(c, SketchConstraint::Fix { .. }) || (length(c).is_some() && !sketch.is_driven(*id))
+    }) || sketch.has_projections()
         || sketch.points.iter().any(|(_, p)| p.fixed)
         || sketch.patterns.iter().any(|(_, p)| {
             matches!(
