@@ -120,6 +120,7 @@ pub enum Message {
     ToggleSizeList,
     ReferenceImage(reference_images::ImageMessage),
     Analysis(workspace_kit::analysis::AnalysisMessage),
+    Views(workspace_kit::views::ViewsMessage),
     Number(numbers::NumberMessage),
     /// Esc in one of the workspace's text fields.
     Escape,
@@ -162,6 +163,7 @@ impl PartWorkspace {
         use design_panel::{StepMessage as Step, TreeKey};
         match message {
             Message::Number(number) => !matches!(number, numbers::NumberMessage::SetUnits(_)),
+            Message::Views(views) => views.reads(),
             Message::Step(step) => matches!(
                 step,
                 Step::SelectRow(_)
@@ -211,6 +213,7 @@ impl PartWorkspace {
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::Sketch(message) => return self.update_sketch(cx, &message),
             Message::Panel(message) => self.update_panels(cx, message),
+            Message::Views(message) => return self.update_views(cx, message),
             Message::Params(message) => return self.update_parameters(cx, message),
             Message::Number(message) => return self.update_numbers(cx, message),
             Message::Confirm => return self.confirm(cx),
@@ -335,10 +338,7 @@ impl PartWorkspace {
             self.inference_tip(cx),
             self.menu_layer(cx),
             Self::pick_list_layer(cx),
-            self.analysis
-                .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
-                .map(|menu| menu.map(Message::Analysis))
-                .or_else(|| self.view_menu(cx)),
+            self.open_view_menu(cx),
             self.delete_parameter_dialog(cx),
             self.delete_step_dialog(cx),
             self.delete_material_dialog(cx),
@@ -371,6 +371,7 @@ impl PartWorkspace {
                     Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
                     Message::Analysis,
                 ),
+                self.views_panel(cx),
                 Some(self.parts_panel(cx)),
                 Some(self.parameters_panel(cx)),
             ]
@@ -515,7 +516,7 @@ impl Workspace for PartWorkspace {
     }
 
     fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
-        Self::changes_name(cx, changes)
+        self.changes_name(cx, changes)
     }
 
     fn reads_only(&self, message: &Message) -> bool {
@@ -523,7 +524,10 @@ impl Workspace for PartWorkspace {
     }
 
     fn close_menu(&mut self) -> bool {
-        self.menu.take().is_some() || self.analysis.close_section_menu()
+        self.menu.take().is_some()
+            || self.analysis.close_section_menu()
+            || self.views.close_menu()
+            || self.views.cancel_rename()
     }
 
     fn side_panels_hidden(&mut self) {

@@ -3048,6 +3048,77 @@ impl ShellHarness {
             .unwrap_or_else(|| panic!("no project {path}"))
     }
 
+    /// Lays the window out once as drawing it does, which reports the free area of the view.
+    pub fn lay_out(&self) {
+        let mut renderer = headless_renderer();
+        let _ = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+    }
+
+    /// Moves the picture of the tab on screen by `x` and `y` of half the view, right and up,
+    /// like the pan that keeps the model clear of a dialog.
+    ///
+    /// # Panics
+    /// Panics without a tab on screen.
+    pub fn shift_lens(&mut self, x: f32, y: f32) {
+        self.app
+            .tab()
+            .expect("a tab is on screen")
+            .viewport
+            .state
+            .with_plugin_state_mut(|state: &mut ModelingViewportState| {
+                state.view.camera.lens_shift += glam::Vec2::new(x, y);
+            });
+    }
+
+    /// Moves the camera of the tab on screen by `x` and `y` of half the view, right and up, so
+    /// it looks at a point as far beside the one before.
+    ///
+    /// # Panics
+    /// Panics without a tab on screen.
+    pub fn pan_camera(&mut self, x: f32, y: f32) {
+        self.app
+            .tab()
+            .expect("a tab is on screen")
+            .viewport
+            .state
+            .with_plugin_state_mut(|state: &mut ModelingViewportState| {
+                let camera = &mut state.view.camera;
+                let half = camera.view_height() / 2.0;
+                camera.pan(x * half * camera.aspect, y * half);
+            });
+    }
+
+    /// Where the world point `world` lies in the window through the camera of the tab on
+    /// screen, `None` without a drawn view.
+    #[must_use]
+    pub fn on_screen(&self, world: [f64; 3]) -> Option<iced::Point> {
+        crate::debug_driver::on_screen(&self.app.tab()?.viewport, world).ok()
+    }
+
+    /// The part of the view of the tab on screen its floating panels leave free, in window
+    /// pixels, `None` before the window was laid out.
+    #[must_use]
+    pub fn free_area(&self) -> Option<iced::Rectangle> {
+        let viewport = &self.app.tab()?.viewport;
+        let bounds = viewport.bounds();
+        let free = viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?
+            .inbox
+            .free_frame?;
+        Some(iced::Rectangle {
+            x: free.x.mul_add(bounds.width, bounds.x),
+            y: free.y.mul_add(bounds.height, bounds.y),
+            width: free.width * bounds.width,
+            height: free.height * bounds.height,
+        })
+    }
+
     /// Whether the view of the tab on screen picks and grabs at touch density, `None` without
     /// a tab.
     #[must_use]

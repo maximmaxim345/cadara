@@ -97,10 +97,11 @@ impl PartWorkspace {
         let before = Self::steps(&cx.read());
         let data_before = Self::persistent(&cx.read()).clone();
         let view_before = std::sync::Arc::clone(cx.view);
-        let reached = Self::history_name(&cx.read(), !undo);
+        let reached = self.history_name(&cx.read(), !undo);
         let of_material =
             Self::material_change_name(&cx.read(), cx.project.history_changes_in(cx.data, !undo))
                 .is_some();
+        let setup_before = Self::views_setup(&cx.read()).cloned();
         cx.step_history(!undo);
         let after = Self::steps(&cx.read());
         // Only a step that makes a body counts, so the flag never waits for one the user makes next.
@@ -136,6 +137,14 @@ impl PartWorkspace {
             .map(|name| workspace_kit::history::reached_notice(undo, &name))
             .or_else(|| workspace_kit::history::change_notice(undo, &was, &now))
             .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
+            .or_else(|| {
+                workspace_kit::views::Views::undo_notice(
+                    undo,
+                    reached.as_deref(),
+                    setup_before.as_ref(),
+                    Self::views_setup(&cx.read()),
+                )
+            })
             .or_else(|| workspace_kit::history::moved_notice(undo, &was, &now, reached.clone()))
             .or_else(|| {
                 reached
@@ -167,12 +176,16 @@ impl PartWorkspace {
     }
 
     /// The step or change Undo, or Redo for `redo`, would reach, as its tip names it.
-    pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
-        Self::changes_name(cx, cx.project.history_changes_in(cx.data, redo))
+    pub(crate) fn history_name(&self, cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        self.changes_name(cx, cx.project.history_changes_in(cx.data, redo))
     }
 
-    /// What `changes` did to the part, as the tip of Undo names it.
-    pub(crate) fn changes_name(cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+    /// What `changes` did to the part or its views, as the tip of Undo names it.
+    pub(crate) fn changes_name(
+        &self,
+        cx: &ViewCx<'_>,
+        changes: &[project::Change],
+    ) -> Option<String> {
         use modeling_module::persistent_data::{
             Delete, ModelingTransaction as T, PersistentData, Rename, RenameBody, Reorder,
         };
@@ -233,6 +246,7 @@ impl PartWorkspace {
                     )
             })
             .or_else(|| workspace_kit::history::rename_name(changes, cx.data))
+            .or_else(|| self.views.history_name(changes, Self::views_setup(cx)))
     }
 
     /// Whether the sketch being edited has no edits of its own to undo.

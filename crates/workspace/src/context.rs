@@ -28,6 +28,8 @@ pub enum Request {
     ShowView,
     /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
     EditInPlace { instance: uuid::Uuid },
+    /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.
+    ShowPanels,
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.

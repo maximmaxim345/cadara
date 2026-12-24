@@ -24,6 +24,7 @@ mod panels;
 mod parameters;
 mod picker;
 mod suggestions;
+mod views;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
 pub use picker::placeable;
@@ -43,6 +44,8 @@ pub struct AssemblyWorkspace {
     cache: Arc<model_cache::ModelCache>,
     analysis: workspace_kit::analysis::Analysis,
     placed_materials: std::cell::RefCell<body_materials::PlacedMaterials>,
+    /// The Views panel: its row menu and the name being typed.
+    views: workspace_kit::views::Views,
     /// The open Insert picker.
     picker: Option<picker::InsertPicker>,
     /// The open Export dialog.
@@ -128,6 +131,7 @@ impl AssemblyWorkspace {
             cache,
             analysis: workspace_kit::analysis::Analysis::default(),
             placed_materials: std::cell::RefCell::default(),
+            views: workspace_kit::views::Views::default(),
             picker: None,
             export: None,
             menu: None,

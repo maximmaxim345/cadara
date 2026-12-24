@@ -92,6 +92,7 @@ flowchart TD
     part-workspace --> modeling-workspace
     part-workspace --> workspace
     part-workspace --> model-cache
+    part-workspace --> render-setup
     part-workspace --> assembly-module
     part-workspace --> modeling-module
     part-workspace --> materials
@@ -107,6 +108,7 @@ flowchart TD
     assembly-workspace --> workspace
     assembly-workspace --> model-cache
     assembly-workspace --> model-mesh
+    assembly-workspace --> render-setup
     assembly-workspace --> assembly-module
     assembly-workspace --> modeling-module
     assembly-workspace --> materials
@@ -122,6 +124,7 @@ flowchart TD
     workspace-kit --> model-io
     workspace-kit --> model-mesh
     workspace-kit --> scene
+    workspace-kit --> render-setup
     workspace-kit --> assembly-module
     workspace-kit --> modeling-module
     workspace-kit --> materials
@@ -705,6 +708,15 @@ content and name as fields, and a delete competes with both. The data keeps
 what a deleted view held, so a choice in the review can bring it back.
 `kind_view` reads the views ever saved from the project's log, so what a
 recall copied into the user's data is stored as what it copies.
+Both workspaces show the views through `workspace_kit::views::Views` (the
+`View ▾` entries, the Views panel and its row menu), which writes the
+changes into the tab's scope and hands a recall's user changes back to the
+workspace, since a Part also mirrors shown steps and parts in its session.
+The camera of a view is `ModelingViewportState::named_view`, whose frame
+keeps the lens shift by having the target at its center. A recall goes
+through `recall_view`, which draws the same picture in a window of the same
+size whose free area still holds the frame, else fits the frame into the
+free area now, keeping the view's height in the world and zooming out only.
 
 **The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
 is an item open in its dialog with its own undo: the item, where it comes

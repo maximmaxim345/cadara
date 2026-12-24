@@ -22,12 +22,17 @@ use uuid::Uuid;
 /// A module whose user data keeps sections.
 pub trait UserSections: module::Module {
     fn sections(user: &Self::PersistentUserData) -> &[SectionView];
+    fn set_sections(user: &mut Self::PersistentUserData, sections: Vec<SectionView>);
     fn section_change(change: SectionChange) -> <Self::PersistentUserData as DataSection>::Args;
 }
 
 impl UserSections for modeling_module::ModelingModule {
     fn sections(user: &Self::PersistentUserData) -> &[SectionView] {
         &user.sections
+    }
+
+    fn set_sections(user: &mut Self::PersistentUserData, sections: Vec<SectionView>) {
+        user.sections = sections;
     }
 
     fn section_change(change: SectionChange) -> <Self::PersistentUserData as DataSection>::Args {
@@ -38,6 +43,10 @@ impl UserSections for modeling_module::ModelingModule {
 impl UserSections for assembly_module::AssemblyModule {
     fn sections(user: &Self::PersistentUserData) -> &[SectionView] {
         &user.sections
+    }
+
+    fn set_sections(user: &mut Self::PersistentUserData, sections: Vec<SectionView>) {
+        user.sections = sections;
     }
 
     fn section_change(change: SectionChange) -> <Self::PersistentUserData as DataSection>::Args {
@@ -158,6 +167,16 @@ impl Analysis {
     #[must_use]
     pub fn section_edited(&self) -> Option<Uuid> {
         self.section.as_ref().map(|s| s.id)
+    }
+
+    /// The sections that cut the view with `saved` as the saved ones, the most important first:
+    /// the draft of the open panel, in place of the section it edits, then the shown ones.
+    #[must_use]
+    pub fn cutting_sections(&self, saved: &[SectionView]) -> Vec<SectionView> {
+        let drafted = self.section.as_ref().and_then(SectionPanel::section);
+        let edited = drafted.as_ref().map(|d| d.id);
+        let shown = saved.iter().filter(|s| s.shown && Some(s.id) != edited);
+        drafted.iter().chain(shown).cloned().collect()
     }
 
     /// Whether clicks in the view pick the section's plane.
@@ -435,12 +454,7 @@ impl Analysis {
                 .map(|s| s.id)
                 .collect()
         });
-        let mut shown: Vec<SectionView> = drafted.iter().cloned().collect();
-        shown.extend(
-            stored
-                .into_iter()
-                .filter(|s| s.shown && drafted.as_ref().is_none_or(|d| d.id != s.id)),
-        );
+        let mut shown = self.cutting_sections(&stored);
         self.sections_uncut = shown
             .split_off(shown.len().min(MAX_CLIP_PLANES))
             .into_iter()
