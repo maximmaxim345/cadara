@@ -288,6 +288,8 @@ fn a_fillet_on_the_loft_holds_when_the_start_turns_tangent() {
             adjacency: vec![],
         })),
         radius: 1.0,
+        end: None,
+        more_sets: Vec::new(),
     };
     add(&mut pd, FILLET, ModelingOperation::Fillet(fillet));
     let free = build(&pd).shape.volume();
@@ -304,7 +306,9 @@ fn a_tangent_loft_uses_the_body_under_it() {
     let pd = lofted(loft(TANGENT, LoftEnd::Free));
     let at = |step| pd.steps().iter().position(|s| s.id == id(step)).unwrap();
     // Dropping the loft above the block would take its faces away.
-    assert!(pd.order_blocker(at(LOFT), at(BLOCK)).is_some());
+    assert!(pd
+        .order_blocker(at(LOFT)..at(LOFT) + 1, at(BLOCK))
+        .is_some());
 }
 
 #[test]

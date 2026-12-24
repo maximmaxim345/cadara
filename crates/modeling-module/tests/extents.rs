@@ -59,6 +59,7 @@ fn square(x0: f64, y0: f64, side: f64, base: u128) -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -72,6 +73,7 @@ fn extrude_with(sketch_id: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> Mo
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 

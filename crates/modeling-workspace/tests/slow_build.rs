@@ -1,18 +1,25 @@
 //! A build slower than a frame keeps the mesh the view shows until it lands.
 
 use computegraph::{ComputationCache, ComputationContext, ComputationOptions, ComputeGraph};
+use iced::widget::shader::Program;
+use iced::{mouse, Point, Rectangle};
+use materials::{Choice, MaterialDraft, Previewed};
 use model_cache::{Background, ModelCache};
+use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::persistent_data::{Create, ModelingTransaction, SetBodyMaterial};
+use modeling_module::session_data::SessionChange;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::scene_nodes::{
-    MeshingNode, ModelNode, SceneGeometry, SceneGeometryNode,
+    rich_mesh, MaterialPreview, MeshingNode, ModelNode, RichMesh, SceneGeometry, SceneGeometryNode,
+    SceneMaterials, SceneMaterialsNode,
 };
-use modeling_workspace::viewport::SharedCache;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView, TrackedProjectView};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -67,6 +74,21 @@ impl Part {
         Arc::new(self.project.create_view(&self.reg).unwrap())
     }
 
+    fn write(&mut self, plan: impl FnOnce(&ProjectView, &mut ChangeBuilder)) {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        plan(&view, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// Changes `material` of the project's library.
+    fn edit(&mut self, material: Uuid, change: materials::MaterialChange) {
+        let library = materials::library_id(&self.project);
+        self.write(|view, cb| {
+            materials::plan_edit(view, library, material, change, cb).unwrap();
+        });
+    }
+
     fn step(&mut self, id: u128, operation: ModelingOperation) {
         let view = self.view();
         let part = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
@@ -78,9 +100,18 @@ impl Part {
                 name: format!("Step {id}"),
                 operation,
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    fn session(&mut self, change: SessionChange) {
+        let view = self.view();
+        let part = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
+        let mut cb = ChangeBuilder::from(&part);
+        part.apply_session(change, &mut cb);
         self.project.apply_changes(cb, &self.reg).unwrap();
     }
 
@@ -121,6 +152,7 @@ impl Part {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }
@@ -130,7 +162,8 @@ impl Part {
 struct View {
     graph: ComputeGraph,
     geometry: computegraph::OutputPort<SceneGeometry>,
-    settled: computegraph::OutputPort<model_mesh::mesh_cache::SharedModel>,
+    materials: computegraph::OutputPort<SceneMaterials>,
+    settled: computegraph::OutputPort<SharedModel>,
     cache: ComputationCache,
 }
 
@@ -139,6 +172,8 @@ struct View {
 struct Drawn {
     world: Uuid,
     source: Uuid,
+    /// The base color of each body, `None` for the default look.
+    colors: Vec<Option<[f64; 3]>>,
     revision: scene::Revision,
 }
 
@@ -169,9 +204,22 @@ impl View {
         graph
             .connect(meshing.output(), geometry.input_mesh())
             .unwrap();
+        let materials = graph
+            .add_node(
+                SceneMaterialsNode { data_uuid: data },
+                "materials".to_string(),
+            )
+            .unwrap();
+        graph
+            .connect(meshing.output(), materials.input_mesh())
+            .unwrap();
+        graph
+            .connect(geometry.output(), materials.input_geometry())
+            .unwrap();
         Self {
             graph,
             geometry: geometry.output(),
+            materials: materials.output(),
             settled: model.output(),
             cache: ComputationCache::new(),
         }
@@ -196,9 +244,13 @@ impl View {
             .graph
             .compute_with(self.geometry.clone(), &options, Some(&mut self.cache))
             .unwrap();
+        let materials = self
+            .graph
+            .compute_with(self.materials.clone(), &options, Some(&mut self.cache))
+            .unwrap();
         let scene = scene::Scene {
-            geometry: Arc::clone(&geometry.geometry),
-            materials: Arc::clone(&geometry.materials),
+            geometry: Arc::clone(&geometry.0),
+            materials: Arc::clone(&materials.0),
             clip: scene::Clip::default(),
             view: scene::View {
                 eye: glam::Vec3::new(10.0, -10.0, 10.0),
@@ -213,8 +265,13 @@ impl View {
             light: glam::DQuat::IDENTITY,
         };
         let drawn = Drawn {
-            world: geometry.geometry.id(),
-            source: geometry.geometry.meshes()[0].id(),
+            world: geometry.0.id(),
+            source: geometry.0.meshes()[0].id(),
+            colors: scene
+                .materials
+                .iter()
+                .map(|slot| slot.as_ref().map(|m| m.look.base_color))
+                .collect(),
             revision: scene.revision(),
         };
         (drawn, settled)
@@ -250,4 +307,196 @@ fn a_slow_build_keeps_the_shown_mesh_until_its_model_lands() {
 
     let (again, _) = view.frame(&edited, 4);
     assert_eq!(again, landed, "a settled model is meshed once");
+}
+
+/// Item 5 of the acceptance in `docs/specs/materials.md` for the view.
+#[test]
+fn a_material_changes_the_colors_at_once_and_meshes_nothing() {
+    let mut part = Part::new();
+    part.cube(0.0, 1);
+    let queue = Arc::new(Queue::default());
+    let models = Arc::new(ModelCache::in_background(modules::kinds(), queue.clone()));
+    let mut view = View::new(part.data, &models);
+    let (plain, _) = view.frame(&part.view(), 1);
+    assert_eq!(plain.colors, [None]);
+
+    let data = part.data;
+    let body = models.built(&part.view(), data).unwrap().bodies[0]
+        .id
+        .clone();
+    let pla = materials::built_in_named("PLA").unwrap();
+    let library = materials::library_id(&part.project);
+    part.write(|view, cb| {
+        materials::plan_use(view, library, pla.id, cb).unwrap();
+        view.open_data_by_id::<ModelingModule>(data)
+            .unwrap()
+            .apply_persistent(
+                ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+                    id: body,
+                    material: Some(pla.id),
+                }),
+                cb,
+            );
+    });
+    let (assigned, settled) = view.frame(&part.view(), 2);
+    assert!(settled && queue.0.lock().unwrap().is_empty());
+    assert_eq!(assigned.colors, [Some(pla.base_color)]);
+    assert_eq!(
+        (assigned.world, assigned.source),
+        (plain.world, plain.source)
+    );
+    assert_ne!(assigned.revision, plain.revision);
+
+    let density = materials::MaterialChange::SetDensity(Some(1000.0));
+    part.edit(pla.id, density);
+    assert_eq!(view.frame(&part.view(), 3).0, assigned);
+
+    part.cube(3.0, 3);
+    let red = [1.0, 0.0, 0.0];
+    part.edit(pla.id, materials::MaterialChange::SetBaseColor(red));
+    let edited = part.view();
+    let (building, settled) = view.frame(&edited, 4);
+    assert!(!settled);
+    assert_eq!(
+        building.colors,
+        [Some(red)],
+        "the mesh standing in recolors"
+    );
+    assert_eq!(building.world, plain.world);
+    queue.run();
+    let (landed, _) = view.frame(&edited, 5);
+    assert_eq!(landed.colors, [Some(red), None]);
+}
+
+#[test]
+fn a_previewed_material_draws_on_the_model_it_was_made_for_alone() {
+    let mut part = Part::new();
+    part.cube(0.0, 1);
+    let models = ModelCache::new(modules::kinds());
+    let shown = SharedModel(models.built(&part.view(), part.data).unwrap(), true);
+    let mut draft = MaterialDraft::of(vec![shown.0.bodies[0].id.clone()]);
+    let pla = materials::built_in_named("PLA").unwrap();
+    draft.choose(Choice::Material(pla.id));
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data).unwrap();
+    let preview = draft.preview(None, part.data, data.persistent, &shown.0);
+    let source = Previewed {
+        source: &*view,
+        preview: Some(&preview),
+    };
+    let preview = MaterialPreview::of(&source, part.data, &shown);
+    let mesh_of = |model: &SharedModel| RichMesh {
+        model: Some(model.clone()),
+        ..rich_mesh(&model.0)
+    };
+    let stored = SceneMaterials(vec![None].into());
+    let drawn = stored.previewing(Some(&preview), &mesh_of(&shown));
+    let colors: Vec<_> = drawn
+        .iter()
+        .map(|slot| slot.as_ref().map(|m| m.look.base_color))
+        .collect();
+    assert_eq!(colors, [Some(pla.base_color)]);
+    assert_eq!(stored.previewing(None, &mesh_of(&shown)), &stored.0);
+
+    part.cube(3.0, 3);
+    let rebuilt = SharedModel(models.built(&part.view(), part.data).unwrap(), true);
+    let stored = SceneMaterials(vec![None, None].into());
+    let drawn = stored.previewing(Some(&preview), &mesh_of(&rebuilt));
+    assert_eq!(drawn, &stored.0);
+}
+
+const WINDOW: Rectangle = Rectangle {
+    x: 0.0,
+    y: 0.0,
+    width: 1200.0,
+    height: 800.0,
+};
+
+fn feed(viewport: &viewport::Viewport, event: &iced::Event) {
+    let cursor = mouse::Cursor::Available(Point::new(600.0, 400.0));
+    let _ = viewport.program(()).update(&mut (), event, WINDOW, cursor);
+}
+
+/// Draws a few seconds of frames, so a moving camera arrives.
+fn redraw(viewport: &viewport::Viewport) {
+    let start = iced::time::Instant::now();
+    for second in 0..4 {
+        let at = start + std::time::Duration::from_secs(second);
+        feed(
+            viewport,
+            &iced::Event::Window(iced::window::Event::RedrawRequested(at)),
+        );
+    }
+}
+
+/// Whether the camera shows the point (`x`, 0, 0).
+fn shows(viewport: &viewport::Viewport, x: f64) -> bool {
+    let state: Arc<ModelingViewportState> = viewport.state.plugin_state().expect("the view drew");
+    assert!(state.view.view_animation.is_none(), "the camera arrived");
+    state
+        .view
+        .camera
+        .world_to_screen([x, 0.0, 0.0], WINDOW)
+        .is_some_and(|at| WINDOW.contains(at))
+}
+
+/// The view of a part whose new sketch 200 mm beside its cube was just finished, with the build
+/// of that sketch waiting in the queue.
+fn finished_a_far_sketch() -> (Part, viewport::Viewport, Arc<Queue>) {
+    let mut part = Part::new();
+    part.cube(0.0, 1);
+    let queue = Arc::new(Queue::default());
+    let models = Arc::new(ModelCache::in_background(modules::kinds(), queue.clone()));
+    let mut viewport = viewport::Viewport::new(part.view());
+    let plugin = ModelingViewportPlugin {
+        data_uuid: part.data,
+        cache: SharedCache(models),
+        embedding: workspace::Embedding::default(),
+    };
+    viewport
+        .pipeline
+        .add_dynamic_plugin(viewport::DynamicViewportPlugin::new(plugin.into()).unwrap())
+        .unwrap();
+    redraw(&viewport);
+    viewport
+        .state
+        .with_plugin_state_mut(ModelingViewportState::fit_all);
+    part.session(SessionChange::EnterSketch(Uuid::from_u128(1)));
+    viewport.update(part.view());
+    redraw(&viewport);
+
+    part.cube(200.0, 3);
+    part.session(SessionChange::LeaveSketch);
+    viewport.update(part.view());
+    redraw(&viewport);
+    assert!(!queue.0.lock().unwrap().is_empty(), "the sketch builds");
+    (part, viewport, queue)
+}
+
+/// Runs the builds and refreshes the view, as the app does when one lands.
+fn land(part: &Part, viewport: &mut viewport::Viewport, queue: &Queue) {
+    queue.run();
+    viewport.update(part.view());
+    redraw(viewport);
+}
+
+#[test]
+fn finishing_a_sketch_frames_it_once_its_model_lands() {
+    let (part, mut viewport, queue) = finished_a_far_sketch();
+    assert!(!shows(&viewport, 200.0), "nothing to frame yet");
+    land(&part, &mut viewport, &queue);
+    assert!(shows(&viewport, 0.0));
+    assert!(shows(&viewport, 200.0));
+}
+
+#[test]
+fn a_scroll_before_the_model_of_a_finished_sketch_lands_keeps_the_view() {
+    let (part, mut viewport, queue) = finished_a_far_sketch();
+    let delta = mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 };
+    feed(
+        &viewport,
+        &iced::Event::Mouse(mouse::Event::WheelScrolled { delta }),
+    );
+    land(&part, &mut viewport, &queue);
+    assert!(!shows(&viewport, 200.0));
 }

@@ -35,6 +35,7 @@ fn open_box(wall: f64) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -81,17 +82,11 @@ fn bottom_edges(pd: &PersistentData) -> Vec<TopoRef> {
 }
 
 fn chamfer(edges: Vec<TopoRef>, distance: f64) -> ModelingOperation {
-    ModelingOperation::Chamfer(Chamfer {
-        distance,
-        target: ChamferTarget::Edges(edges),
-    })
+    ModelingOperation::Chamfer(Chamfer::new(distance, ChamferTarget::Edges(edges)))
 }
 
 fn fillet(edges: Vec<TopoRef>, radius: f64) -> ModelingOperation {
-    ModelingOperation::Fillet(Fillet {
-        radius,
-        target: FilletTarget::Edges(edges),
-    })
+    ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(edges)))
 }
 
 /// The warnings of the feature `make` builds on the bottom edges of a box with walls `wall` thick.

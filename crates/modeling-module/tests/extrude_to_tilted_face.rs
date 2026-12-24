@@ -49,6 +49,7 @@ fn wedge(from: f64, to: f64, slope: [(f64, f64); 2]) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -97,6 +98,7 @@ fn post_to_the_top_as(pd: &mut PersistentData, sketch: Sketch, top: [f64; 3], en
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane,
+            taper: 0.0,
         }),
     );
 }

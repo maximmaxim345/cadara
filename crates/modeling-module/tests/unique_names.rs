@@ -3,12 +3,14 @@
 
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::loft::Loft;
+use modeling_module::operation::offset_face::OffsetFace;
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::sweep::Sweep;
+use modeling_module::operation::thicken::Thicken;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::profile::{build_profile, RegionRef};
@@ -134,6 +136,7 @@ fn extrude(sketch: u128, regions: RegionSelection) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -409,4 +412,157 @@ fn pattern_copies_of_twins_keep_apart() {
     let built = pd.build();
     assert_eq!(built.shape.solids().len(), 3);
     assert_unique(&built);
+}
+
+/// The round faces of `built` with `radius`, from the lowest to the highest.
+fn walls(built: &BuiltModel, radius: f64) -> Vec<TopoRef> {
+    let around = built.names.neighbors(&built.shape);
+    let mut walls: Vec<TopoRef> = built
+        .shape
+        .faces()
+        .filter(|f| {
+            f.cylinder_radius()
+                .is_some_and(|r| (r - radius).abs() < 1e-6)
+        })
+        .map(|f| {
+            around
+                .reference(&Shape::from_face(&f))
+                .expect("it is named")
+        })
+        .collect();
+    walls.sort_by(|a, b| a.fingerprint.centroid[2].total_cmp(&b.fingerprint.centroid[2]));
+    walls
+}
+
+/// A rod of radius 2 whose side a groove around its middle cuts in two pieces of one name.
+fn grooved_rod() -> PersistentData {
+    let circle = SketchEntity::Circle {
+        center: id(10),
+        radius: 2.0,
+    };
+    let rod = sketch(
+        SketchPlane::World(Plane::XY),
+        &[(10, 0.0, 0.0)],
+        vec![(20, circle)],
+    );
+    let groove = ring(
+        SketchPlane::World(Plane::XY).with_offset(1.2),
+        0.0,
+        2.5,
+        1.5,
+    );
+    let regions = region_at(&groove, 2.0, 0.0);
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(rod));
+    add(&mut pd, FEATURE, extrude(SKETCH, RegionSelection::All));
+    add(&mut pd, 3, ModelingOperation::Sketch(groove));
+    let ModelingOperation::Extrude(cut) = extrude(3, regions) else {
+        unreachable!("it makes an extrude");
+    };
+    let cut = Extrude {
+        extent: ExtrudeExtent::Blind { depth: 0.6 },
+        picked_mode: Some(ExtrudeMode::Subtract),
+        ..cut
+    };
+    add(&mut pd, 4, ModelingOperation::Extrude(cut));
+    pd
+}
+
+fn thicken(faces: Vec<TopoRef>, mode: ExtrudeMode) -> ModelingOperation {
+    ModelingOperation::Thicken(Thicken {
+        faces,
+        thickness: 0.2,
+        mode,
+    })
+}
+
+/// Asserts that no face `step` made shares its name, nor an edge of one.
+fn assert_unique_from(built: &BuiltModel, step: Uuid) {
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let all = named(built);
+    let made = built.shape.faces().filter(|f| {
+        let name = built.names.name_of(&Shape::from_face(f));
+        name.is_some_and(|name| name.step == step)
+    });
+    let mut checked = 0;
+    for face in made {
+        for sub in std::iter::once(Shape::from_face(&face))
+            .chain(face.edges().map(|e| Shape::from_edge(&e)))
+        {
+            let name = built.names.name_of(&sub).expect("it is named");
+            let holders = all
+                .iter()
+                .filter(|(other, n)| n == name && !other.is_same(&sub));
+            assert_eq!(holders.count(), 0, "shared name: {name:#?}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
+#[test]
+fn sleeves_on_the_two_pieces_of_a_face_keep_apart() {
+    for mode in [ExtrudeMode::NewBody, ExtrudeMode::Add] {
+        let mut pd = grooved_rod();
+        let halves = walls(&pd.build(), 2.0);
+        assert_eq!(halves.len(), 2);
+        assert_eq!(halves[0].name, halves[1].name);
+        add(&mut pd, 5, thicken(halves, mode));
+        let built = pd.build();
+        assert_unique_from(&built, id(5));
+        let outer = walls(&built, 2.2);
+        assert_eq!(outer.len(), 2);
+        assert!(!built.picks_same(&outer[0], &outer[1]));
+        for face in &outer {
+            let resolved = built.names.resolve_single(face).expect("it resolves");
+            let at = NameRegistry::fingerprint(resolved).centroid;
+            assert_eq!(at, face.fingerprint.centroid);
+        }
+
+        let numbers = |built: &BuiltModel| -> Vec<_> {
+            built
+                .bodies
+                .iter()
+                .map(|b| (b.id.clone(), b.number))
+                .collect()
+        };
+        let before = numbers(&built);
+        let upper = OffsetFace {
+            faces: vec![outer[1].clone()],
+            offset: 0.1,
+        };
+        add(&mut pd, 6, ModelingOperation::OffsetFace(upper));
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let moved = walls(&built, 2.3);
+        assert_eq!(moved.len(), 1);
+        assert!(moved[0].fingerprint.centroid[2] > 1.8);
+        assert_eq!(numbers(&built), before, "{mode:?}");
+    }
+}
+
+#[test]
+fn pieces_of_a_face_in_one_sleeve_keep_apart() {
+    let mut pd = grooved_rod();
+    let rod = pd.build();
+    let around = rod.names.neighbors(&rod.shape);
+    let inside = |f: &occara::shape::Face| {
+        let z = f.centroid().expect("a face has a center").z();
+        z > 0.1 && z < 2.9
+    };
+    let faces: Vec<TopoRef> = rod
+        .shape
+        .faces()
+        .filter(inside)
+        .map(|f| {
+            around
+                .reference(&Shape::from_face(&f))
+                .expect("it is named")
+        })
+        .collect();
+    assert_eq!(faces.len(), 5);
+    add(&mut pd, 5, thicken(faces, ExtrudeMode::NewBody));
+    let built = pd.build();
+    assert_eq!(built.shape.solids().len(), 2);
+    assert_unique_from(&built, id(5));
 }

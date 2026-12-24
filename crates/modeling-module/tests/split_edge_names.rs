@@ -109,6 +109,7 @@ fn filleted(
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -125,10 +126,7 @@ fn filleted(
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius,
-            target: FilletTarget::Edges(vec![pick.clone()]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(vec![pick.clone()]))),
     );
     (pd, pick, all_names(&built))
 }

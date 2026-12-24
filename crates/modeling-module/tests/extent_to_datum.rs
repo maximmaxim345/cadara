@@ -67,6 +67,7 @@ fn plate_under_datum(base: Plane, offset: f64) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -97,6 +98,7 @@ fn post_to_datum(base: Plane, offset: f64) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -310,6 +312,7 @@ fn extrude_to(
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -509,6 +512,7 @@ fn a_face_of_the_plate_extrudes_up_to_the_datum() {
             faces: vec![top],
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -605,10 +609,7 @@ fn a_fillet_on_the_end_edges_survives_turning_the_datum_and_switching_to_paralle
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(top_edges),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.5, FilletTarget::Edges(top_edges))),
     );
     let unfilleted = |pd: &PersistentData| {
         let mut bare = pd.clone();

@@ -34,6 +34,7 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -83,10 +84,7 @@ fn face(pd: &PersistentData, at: [f64; 3]) -> SketchPlane {
 }
 
 fn edge_axis(pd: &PersistentData, at: [f64; 3]) -> Axis {
-    Axis {
-        reference: AxisRef::Edge(Box::new(reference_at(pd, true, at))),
-        flip: false,
-    }
+    Axis::picked(AxisRef::Edge(Box::new(reference_at(pd, true, at))))
 }
 
 fn frame(built: &BuiltModel) -> ResolvedFrame {

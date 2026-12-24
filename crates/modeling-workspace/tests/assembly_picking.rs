@@ -66,6 +66,7 @@ impl Fixture {
                 name: format!("Step {step}"),
                 operation,
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
@@ -116,6 +117,7 @@ impl Fixture {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }
@@ -418,6 +420,7 @@ fn a_flat_face_offers_the_end_of_a_small_hole_at_its_center() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
@@ -445,6 +448,7 @@ fn a_flat_face_offers_the_end_of_a_hole_beside_the_cursor() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let down = (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
@@ -789,6 +793,7 @@ fn a_hole_near_its_face_center_wins_over_it() {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
         let state = snap_hover(
