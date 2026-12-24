@@ -296,8 +296,8 @@ impl ModelCache {
         if stopped.is_empty() {
             return;
         }
-        // A walk a stopped build holds keeps every later walk from its cache.
-        self.walks().retain(|_, walk| walk.try_walk().is_some());
+        // A walk a stopped build holds keeps every later walk from keeping its steps.
+        self.walks().retain(|_, walk| walk.is_free());
         for (key, run) in stopped {
             let named = self.named_step(key, &run.view);
             let step = named.map(|(step, _)| step).or_else(|| run.walking());
@@ -364,7 +364,7 @@ impl ModelCache {
             self.restart_remote();
         } else {
             self.building.let_go(key, &run.view, None);
-            self.walks().retain(|_, walk| walk.try_walk().is_some());
+            self.walks().retain(|_, walk| walk.is_free());
             self.walking_now().remove(&data);
         }
         self.notify_landed();

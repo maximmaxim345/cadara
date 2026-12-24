@@ -96,16 +96,26 @@ Nothing new is saved. Both caches live in memory for the session:
   mesh of that shape at that deflection or a coarser one tries it again.
 - Builds never write into shapes another thread may read. A walk that
   applies steps after the ones it takes from the last walk starts from a
-  copy of their shapes, so its Booleans only change shapes of its own, and
-  only one walk of a part and the triangulation of its result run at a
-  time. Thumbnails read the triangles a build prepared, and mesh a copy of
+  copy of their shapes, so its Booleans only change shapes of its own.
+  Thumbnails read the triangles a build prepared, and mesh a copy of
   a model without them, like export.
+- Several builds of one part can run at once, for example the committed part
+  and an open draft of a late step. One of them keeps its steps for the next
+  walk. The others take copies of the steps they share with the last walk, or
+  with the running one, and wait for it while it walks steps they need too.
+  When it is past those steps, they wait at most as long as the steps took and
+  then walk them themselves. Meanwhile the notice names the step the running
+  build is on, and Stop leaves that one out. So a draft opened while the part
+  still builds shows soon after the build reached its step, and typing into a
+  draft never replays the steps before it because another build of the part
+  runs.
 
 ## Left out
 
 - Cancelling a running build when the state it builds is already stale. It
   finishes and is shown. Only Cancel of a draft and Stop end one.
-- Reusing steps of other walks than the last one of each part, for example
-  when two tabs show the same part at different rollback positions.
+- Reusing steps of other walks than the last and the running one of each
+  part, for example when two tabs show the same part at different rollback
+  positions.
 - Assemblies rebuild on every session change, as before, but build in the
   background like parts.

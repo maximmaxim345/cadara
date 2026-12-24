@@ -1,7 +1,7 @@
 mod common;
 use common::{add, cube, rect_sketch};
 use modeling_module::expression::{Expression, Parameter, Units};
-use modeling_module::inputs::{NoProject, ProjectInputs};
+use modeling_module::inputs::{Halt, NoProject, ProjectInputs, WalkedStep};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
@@ -16,8 +16,9 @@ use modeling_module::persistent_data::{
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionData};
 use module::DataSection;
 use occara::shape::Shape;
-use std::cell::Cell;
-use std::sync::Arc;
+use std::cell::{Cell, RefCell};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 use uuid::Uuid;
 
 fn three_cubes() -> PersistentData {
@@ -41,6 +42,15 @@ fn assert_alike(cached: &BuiltModel, fresh: &BuiltModel) {
     assert!((cached.shape.volume() - fresh.shape.volume()).abs() < 1e-9);
     assert_eq!(cached.bodies.len(), fresh.bodies.len());
     assert_eq!(cached.errors, fresh.errors);
+}
+
+fn assert_no_shared_edge(shape: &Shape, other: &Shape) {
+    for edge in shape.edges() {
+        let edge = Shape::from_edge(&edge);
+        assert!(other
+            .edges()
+            .all(|old| !Shape::from_edge(&old).is_same(&edge)));
+    }
 }
 
 #[test]
@@ -80,13 +90,7 @@ fn a_walk_ending_inside_the_cached_steps_shares_no_edge_with_the_last_model() {
     };
     let rolled_back = pd.build_shown_cached(session.shown(), &NoProject, &cache.walk());
     assert_eq!(rolled_back.bodies.len(), 2);
-    for edge in rolled_back.shape.edges() {
-        let edge = Shape::from_edge(&edge);
-        assert!(last
-            .shape
-            .edges()
-            .all(|old| !Shape::from_edge(&old).is_same(&edge)));
-    }
+    assert_no_shared_edge(&rolled_back.shape, &last.shape);
 }
 
 #[test]
@@ -340,4 +344,224 @@ fn a_step_taken_from_the_cache_brings_its_warning_back() {
     let cached = pd.build_cached(&NoProject, &cache.walk());
     assert!(cached.warnings.iter().any(|w| w.step == Uuid::from_u128(8)));
     assert_eq!(cached.warnings, pd.build().warnings);
+}
+
+/// Notes the steps a walk applies and those it names as walked, and calls `before` with each it applies.
+struct Watched<F: Fn(u128)> {
+    applied: RefCell<Vec<u128>>,
+    named: RefCell<Vec<u128>>,
+    before: F,
+}
+
+impl<F: Fn(u128)> Watched<F> {
+    const fn new(before: F) -> Self {
+        Self {
+            applied: RefCell::new(Vec::new()),
+            named: RefCell::new(Vec::new()),
+            before,
+        }
+    }
+}
+
+impl<F: Fn(u128)> ProjectInputs for Watched<F> {
+    fn walking(&self, step: WalkedStep) {
+        self.named.borrow_mut().push(step.step.as_u128());
+    }
+
+    fn halted(&self, step: WalkedStep) -> Option<Halt> {
+        self.applied.borrow_mut().push(step.step.as_u128());
+        (self.before)(step.step.as_u128());
+        None
+    }
+}
+
+#[test]
+fn a_walk_beside_a_running_one_takes_the_steps_of_the_last_walk_on_copies() {
+    let pd = three_cubes();
+    let mut edited = pd.clone();
+    set_depth(&mut edited, 6, "2");
+    let cache = WalkCache::default();
+    let last = pd.build_cached(&NoProject, &cache.walk());
+    let beside = RefCell::new(None);
+    let running = Watched::new(|_| {
+        let inputs = Watched::new(|_| ());
+        let model = pd.build_cached(&inputs, &cache.join());
+        *beside.borrow_mut() = Some((model, inputs.applied.into_inner()));
+    });
+    let kept = edited.build_cached(&running, &cache.join());
+
+    assert_eq!(*running.applied.borrow(), [6]);
+    let (beside, applied) = beside
+        .into_inner()
+        .expect("a walk ran beside the edited step");
+    assert_eq!(applied, [0_u128; 0]);
+    assert_alike(&beside, &last);
+    assert_no_shared_edge(&beside.shape, &last.shape);
+    assert_alike(&kept, &edited.build());
+    let again = Watched::new(|_| ());
+    let _ = edited.build_cached(&again, &cache.join());
+    assert_eq!(*again.applied.borrow(), [0_u128; 0]);
+}
+
+/// A walk run beside another one, with the steps it applied and those it named as walked.
+struct Beside {
+    model: BuiltModel,
+    applied: Vec<u128>,
+    named: Vec<u128>,
+}
+
+/// Runs the walk of `pd` as `session` shows it on `cache`, and once it reached `step` that of `other` beside it on
+/// another thread, giving that one time to ask for the steps it waits for before `then` runs in the first.
+fn beside_from(
+    [pd, other]: [&PersistentData; 2],
+    session: &SessionData,
+    cache: &WalkCache,
+    step: u128,
+    then: impl Fn(),
+) -> (Option<BuiltModel>, Beside) {
+    std::thread::scope(|scope| {
+        let (reached, start) = mpsc::channel();
+        let beside = scope.spawn(move || {
+            start.recv().expect("the first walk reaches the step");
+            let inputs = Watched::new(|_| ());
+            let walking = cache.join();
+            Beside {
+                model: other.build_shown_cached(session.shown(), &inputs, &walking),
+                applied: inputs.applied.into_inner(),
+                named: inputs.named.into_inner(),
+            }
+        });
+        let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let inputs = Watched::new(|at| {
+                if at == step {
+                    reached.send(()).expect("the other walk waits for it");
+                    std::thread::sleep(Duration::from_millis(300));
+                    then();
+                }
+            });
+            pd.build_shown_cached(session.shown(), &inputs, &cache.join())
+        }));
+        (first.ok(), beside.join().expect("the walk beside it ends"))
+    })
+}
+
+#[test]
+fn a_walk_beside_one_ahead_on_the_same_steps_walks_only_the_steps_they_do_not_share() {
+    let pd = three_cubes();
+    let mut other = pd.clone();
+    set_depth(&mut other, 6, "2");
+    let cache = WalkCache::default();
+    let session = SessionData::default();
+    let (first, beside) = beside_from([&pd, &other], &session, &cache, 3, || ());
+    let first = first.expect("the first walk ends");
+    assert_eq!(beside.applied, [6]);
+    assert_alike(&beside.model, &other.build());
+    assert_no_shared_edge(&beside.model.shape, &first.shape);
+    assert_alike(&first, &pd.build());
+}
+
+#[test]
+fn a_walk_waiting_for_another_names_the_step_that_one_is_on() {
+    let pd = three_cubes();
+    let mut other = pd.clone();
+    set_depth(&mut other, 6, "2");
+    let cache = WalkCache::default();
+    let session = SessionData::default();
+    let (_, beside) = beside_from([&pd, &other], &session, &cache, 3, || ());
+    assert_eq!(beside.named, [3, 4, 5, 6]);
+}
+
+#[test]
+fn a_walk_that_panics_leaves_the_cache_and_the_walk_waiting_for_it_whole() {
+    let pd = three_cubes();
+    let mut other = pd.clone();
+    set_depth(&mut other, 6, "2");
+    let cache = WalkCache::default();
+    let session = SessionData::default();
+    let (first, beside) = beside_from([&pd, &other], &session, &cache, 3, || {
+        panic!("the test asks for it")
+    });
+    assert!(first.is_none());
+    assert_alike(&beside.model, &other.build());
+
+    let _ = pd.build_cached(&NoProject, &cache.join());
+    let again = Watched::new(|_| ());
+    assert_alike(&pd.build_cached(&again, &cache.join()), &pd.build());
+    assert_eq!(*again.applied.borrow(), [0_u128; 0]);
+}
+
+/// A cube and a sketch overlapping it, with a draft open that adds the sketch extruded.
+fn adding() -> (PersistentData, SessionData) {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    let sketch = rect_sketch(SketchPlane::World(Plane::XY), 300, (0.5, 0.2), (2.0, 0.8));
+    add(&mut pd, 3, ModelingOperation::Sketch(sketch));
+    let item = Step {
+        id: Uuid::from_u128(4),
+        name: "Step 4".to_owned(),
+        operation: blind(3, 0.5, ExtrudeMode::Add),
+        part_number: None,
+        expressions: Vec::new(),
+        suppressed: false,
+    };
+    let session = SessionData {
+        draft: Some(Draft {
+            item,
+            origin: DraftOrigin::New(None),
+            preview: true,
+            history: Vec::new(),
+            redo: Vec::new(),
+        }),
+        ..SessionData::default()
+    };
+    (pd, session)
+}
+
+fn assert_no_shared_body(model: &BuiltModel, other: &BuiltModel) {
+    assert_eq!(model.bodies.len(), other.bodies.len());
+    for body in &model.bodies {
+        for other in &other.bodies {
+            assert_no_shared_edge(&body.shape, &other.shape);
+        }
+    }
+}
+
+#[test]
+fn the_bodies_a_draft_lists_are_copied_from_the_last_walk() {
+    let (pd, session) = adding();
+    let cache = WalkCache::default();
+    let last = pd.build_shown_cached(session.shown(), &NoProject, &cache.walk());
+    let _keeps = cache.walk();
+    let beside = pd.build_shown_cached(session.shown(), &NoProject, &cache.join());
+    assert_no_shared_body(&beside, &last);
+}
+
+#[test]
+fn the_bodies_a_draft_lists_are_copied_from_the_running_walk() {
+    let (pd, session) = adding();
+    let cache = WalkCache::default();
+    let (first, beside) = beside_from([&pd, &pd], &session, &cache, 2, || ());
+    assert_eq!(beside.applied, [0_u128; 0]);
+    assert_no_shared_body(&beside.model, &first.expect("the first walk ends"));
+}
+
+#[test]
+fn a_walk_beside_one_stuck_in_a_later_step_ends_before_it() {
+    let pd = three_cubes();
+    let mut other = pd.clone();
+    set_depth(&mut other, 4, "2");
+    let cache = WalkCache::default();
+    let beside = RefCell::new(None);
+    let stuck = Watched::new(|step| {
+        if step == 6 {
+            *beside.borrow_mut() = Some(other.build_cached(&NoProject, &cache.join()));
+        }
+    });
+    let _ = pd.build_cached(&stuck, &cache.join());
+    assert_alike(
+        &beside
+            .into_inner()
+            .expect("a walk ran beside the last step"),
+        &other.build(),
+    );
 }
