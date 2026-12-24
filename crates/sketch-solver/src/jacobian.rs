@@ -53,7 +53,8 @@ impl Structure {
         }
         let mut values = Vec::new();
         let mut readers = vec![Vec::new(); free.len()];
-        let blocks: Vec<Block> = sys
+        let mut assemble_work = 0_u64;
+        let blocks = sys
             .constraints
             .iter()
             .enumerate()
@@ -66,22 +67,19 @@ impl Structure {
                 for (at, &c) in columns.iter().enumerate() {
                     readers[c].push((i, at));
                 }
-                Block {
+                let (rows, count) = (values.len() - first_row, columns.len());
+                let differences = evaluating[i].saturating_mul(2 * count as u64);
+                assemble_work = assemble_work
+                    .saturating_add(differences)
+                    .saturating_add(product(rows * count, count + 3) / 2);
+                work.holds(assemble_work)?;
+                Some(Block {
                     first_row,
-                    rows: values.len() - first_row,
+                    rows,
                     columns,
-                }
+                })
             })
-            .collect();
-        let assemble_work = blocks
-            .iter()
-            .zip(&evaluating)
-            .map(|(block, evaluating)| {
-                let (rows, columns) = (block.rows, block.columns.len());
-                let differences = evaluating.saturating_mul(2 * columns as u64);
-                differences.saturating_add(product(rows * columns, columns + 3) / 2)
-            })
-            .fold(0, u64::saturating_add);
+            .collect::<Option<Vec<Block>>>()?;
         Some(Self {
             blocks,
             readers,
