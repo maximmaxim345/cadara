@@ -1,6 +1,5 @@
 //! Finds a control by its label, scrolls it into view and draws a ring around it.
 
-use crate::side_scroll::Scrolled;
 use crate::theme::{ACCENT, RADIUS_MD};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, Scrollable};
@@ -238,12 +237,6 @@ impl Operation for Find<'_> {
         self.scroll(bounds, translation);
     }
 
-    fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn std::any::Any) {
-        if let Some(scrolled) = state.downcast_ref::<Scrolled>() {
-            self.scroll(bounds, Vector::new(scrolled.offset, 0.0));
-        }
-    }
-
     fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
         self.hit(text, self.control(bounds), false);
     }
@@ -300,15 +293,6 @@ impl Operation for Reveal {
                 x: None,
                 y: Some(y),
             });
-        }
-    }
-
-    fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn std::any::Any) {
-        if let Some(scrolled) = state.downcast_mut::<Scrolled>() {
-            if let Some((_, control)) = self.meet() {
-                let low = control.x - bounds.x;
-                scrolled.offset = brought(scrolled.offset, bounds.width, low, low + control.width);
-            }
         }
     }
 }

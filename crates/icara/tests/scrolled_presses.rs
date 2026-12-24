@@ -1,7 +1,7 @@
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
-use iced::widget::{button, row, text};
+use iced::widget::text;
 use iced::{Element, Event, Font, Pixels, Point, Rectangle, Size, Vector};
 
 fn renderer() -> iced::Renderer {
@@ -49,47 +49,6 @@ fn send<Message>(
         );
     }
     messages
-}
-
-fn click(at: Point) -> [(Event, mouse::Cursor); 2] {
-    let cursor = mouse::Cursor::Available(at);
-    [
-        (
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-            cursor,
-        ),
-        (
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-            cursor,
-        ),
-    ]
-}
-
-#[test]
-fn a_button_scrolled_out_of_a_side_scroll_takes_no_click_beside_it() {
-    let tools = || -> Element<'_, &str> {
-        icara::side_scroll::side_scroll(row![
-            button(text("Trim")).width(100).on_press("Trim"),
-            button(text("Project")).width(100).on_press("Project"),
-        ])
-    };
-    let room = Size::new(120.0, 40.0);
-    assert!(send(
-        &mut tools(),
-        room,
-        Vector::ZERO,
-        &click(Point::new(150.0, 10.0))
-    )
-    .is_empty());
-    assert_eq!(
-        send(
-            &mut tools(),
-            room,
-            Vector::ZERO,
-            &click(Point::new(110.0, 10.0))
-        ),
-        vec!["Project"]
-    );
 }
 
 #[test]

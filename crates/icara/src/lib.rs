@@ -55,7 +55,6 @@ mod share;
 pub mod share_column;
 pub mod shield;
 mod show_field;
-pub mod side_scroll;
 pub mod slider;
 pub mod status;
 pub mod suggestion_bar;
