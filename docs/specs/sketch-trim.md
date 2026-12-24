@@ -45,7 +45,8 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
 
 ## Patterns and polygons
 
-- Trimming or extending a pattern copy does nothing
-  (`sketch-patterns.md`).
+- Trim and Extend change no pattern copy and no projected curve. A click on one
+  that takes no other curve says "Copies and projected curves stay as they are.
+  Trim or extend the curves that meet them instead."
 - Trim and Extend skip a polygon's geometry with a notice naming Take
   control (`sketch-polygons.md`).

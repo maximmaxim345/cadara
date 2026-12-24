@@ -478,14 +478,29 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
 pub(super) const LETTERS_MOVE: &str =
     "The letters of a text move with the line below them. Work on that line instead.";
 
-/// Why Trim and Extend leave the text alone that lies nearest under `cursor`, `None` over every other curve.
+/// Why Trim and Extend change no copy and no projected curve.
+const FOLLOWERS_STAY: &str =
+    "Copies and projected curves stay as they are. Trim or extend the curves that meet them instead.";
+
+/// Why Trim and Extend leave the text, copy or projected curve under `cursor` alone, `None` where they take a curve.
 #[must_use]
 pub fn edit_refusal(tool: SketchTool, sketch: &Sketch, cursor: Cursor) -> Option<&'static str> {
-    let Snap::OnEntity(id, _) = curve_snap(sketch, cursor.pos, cursor.px_per_world) else {
+    if !matches!(tool, SketchTool::Trim | SketchTool::Extend) {
         return None;
+    }
+    let under = |snap: fn(&Sketch, Point2D, f64) -> Snap| match snap(
+        sketch,
+        cursor.pos,
+        cursor.px_per_world,
+    ) {
+        Snap::OnEntity(id, _) => Some(id),
+        _ => None,
     };
-    let cuts = matches!(tool, SketchTool::Trim | SketchTool::Extend);
-    (cuts && sketch.text(id).is_some()).then_some(LETTERS_MOVE)
+    let id = under(edit_snap).or_else(|| under(curve_snap))?;
+    if sketch.text(id).is_some() {
+        return Some(LETTERS_MOVE);
+    }
+    (sketch.pattern_copy(id).is_some() || sketch.is_projected(id)).then_some(FOLLOWERS_STAY)
 }
 
 /// Changes adding a point to spline `id` at `at`, else in the middle of its longest piece. `None` for other curves and copies.
