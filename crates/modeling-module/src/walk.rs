@@ -30,6 +30,7 @@ mod datum;
 mod draft;
 mod drill;
 mod edge_feature;
+mod edge_sets;
 mod extrude;
 mod hole;
 mod overlaps;

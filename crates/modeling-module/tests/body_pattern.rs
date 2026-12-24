@@ -224,10 +224,7 @@ fn fillet_on_a_copy_edge_survives_a_count_change() {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![reference]))),
     );
     let filleted = pd.build();
     assert!(filleted.errors.is_empty(), "{:?}", filleted.errors);

@@ -44,10 +44,7 @@ fn rounded_cube() -> PersistentData {
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(vec![corner]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.5, FilletTarget::Edges(vec![corner]))),
     );
     pd
 }
@@ -95,10 +92,7 @@ fn failure(error: impl Into<WalkError>) -> Vec<StepError> {
 #[test]
 fn a_fillet_on_the_side_of_a_fillet_names_the_smooth_edge() {
     let errors = errors_with(&[SMOOTH], |edges| {
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(edges),
-        })
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(edges)))
     });
     assert_eq!(errors, failure(FilletError::SmoothEdge));
 }
@@ -117,10 +111,7 @@ fn a_chamfer_on_the_side_of_a_fillet_names_the_smooth_edge() {
 #[test]
 fn a_fillet_too_large_for_its_sharp_edge_names_the_sharp_edge_beside_a_smooth_one() {
     let errors = errors_with(&[SMOOTH, SHARP], |edges| {
-        ModelingOperation::Fillet(Fillet {
-            radius: 5.0,
-            target: FilletTarget::Edges(edges),
-        })
+        ModelingOperation::Fillet(Fillet::new(5.0, FilletTarget::Edges(edges)))
     });
     let [StepError { error, .. }] = errors.as_slice() else {
         panic!("{errors:?}");
@@ -144,10 +135,7 @@ fn a_fillet_on_a_smooth_and_a_sharp_edge_rounds_the_sharp_one_and_counts_the_smo
     add(
         &mut pd,
         4,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(picked),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(picked))),
     );
     let built = pd.build();
     assert_eq!(built.errors, vec![]);
@@ -209,10 +197,7 @@ fn a_fillet_seeded_from_a_cylinder_face_takes_its_rims_without_the_seam() {
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(rims),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::Edges(rims))),
     );
     let built = pd.build();
     assert_eq!((built.errors, built.warnings), (vec![], vec![]));
@@ -233,10 +218,7 @@ fn a_fillet_seeded_from_a_face_beside_a_fillet_takes_its_sharp_edges_only() {
     add(
         &mut pd,
         4,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(edges),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::Edges(edges))),
     );
     let built = pd.build();
     assert_eq!((built.errors, built.warnings), (vec![], vec![]));

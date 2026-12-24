@@ -155,6 +155,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 13 of the Part module: the screw size of a Hole (`hole.md`).
   - 14 of the Part module: the thread of a Hole (`hole.md`).
   - 15 of the Part module: the material of a body (section 16).
+  - 16 of the Part module: the further sets of a Fillet, each with its own
+    radius.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -637,6 +639,10 @@ promise covers more than the bytes:
 - Tapers: an Extrude keeps its `taper` while an extent other than Distance
   is chosen, and builds straight. An extent that learns to taper later
   leaves steps saved before it straight, by a flag or a migration.
+- Fillet sets: `Fillet::radius` and `Fillet::target` are the first set and
+  `Fillet::more_sets` holds the others, left out while there are none, so a
+  fillet with one radius saves the bytes it always did. An edge in two sets
+  takes the radius of the first.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,

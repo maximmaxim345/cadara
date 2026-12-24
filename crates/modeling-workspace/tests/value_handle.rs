@@ -164,15 +164,15 @@ fn a_fillet_arrow_moves_with_the_rounded_face() {
         .into_iter()
         .find(|e| e.polyline.iter().all(|p| p.x > 0.99 && p.y > 0.99))
         .expect("the cube has a vertical edge at (1, 1)");
-    let operation = ModelingOperation::Fillet(Fillet {
-        radius: 0.25,
-        target: FilletTarget::Edges(vec![TopoRef {
+    let operation = ModelingOperation::Fillet(Fillet::new(
+        0.25,
+        FilletTarget::Edges(vec![TopoRef {
             name: corner.name,
             selector: RefSelector::Single,
             fingerprint: corner.fingerprint,
             adjacency: vec![],
         }]),
-    });
+    ));
     let handle = handle_of(&pd, &operation);
     // A fillet of radius r rounds about the vertical axis at (1 - r, 1 - r).
     for radius in [0.25, 0.5] {

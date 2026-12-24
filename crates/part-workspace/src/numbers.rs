@@ -647,7 +647,10 @@ impl PartWorkspace {
             }
             NumberMessage::NumberFocused(field) => {
                 match field {
-                    Field::Step(number) => self.focused_number = Some(number),
+                    Field::Step(number) => {
+                        self.focused_number = Some(number);
+                        self.follow_set(cx, number);
+                    }
                     Field::SketchPattern(value) => self.focused_pattern = Some(value),
                     Field::PolygonSides => self.polygon_focused = true,
                     Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),

@@ -89,10 +89,7 @@ fn chamfer(edges: Vec<TopoRef>, distance: f64) -> ModelingOperation {
 }
 
 fn fillet(edges: Vec<TopoRef>, radius: f64) -> ModelingOperation {
-    ModelingOperation::Fillet(Fillet {
-        radius,
-        target: FilletTarget::Edges(edges),
-    })
+    ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(edges)))
 }
 
 /// The warnings of the feature `make` builds on the bottom edges of a box with walls `wall` thick.

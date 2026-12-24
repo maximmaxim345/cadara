@@ -99,10 +99,7 @@ fn a_previewed_fillet_shows_the_material_it_rounds_off() {
     let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
     let built = previewed(
         &pd,
-        ModelingOperation::Fillet(Fillet {
-            radius,
-            target: FilletTarget::Edges(vec![edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(vec![edge]))),
     );
     let preview = built.preview.expect("the session previews its draft");
     let rounded_off = (1.0 - PI / 4.0) * radius * radius * 2.0;
@@ -116,10 +113,10 @@ fn a_previewed_fillet_shows_the_material_it_rounds_off() {
 fn a_fillet_draft_outside_the_preview_still_reports_its_failure() {
     let pd = cube();
     let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
-    let mut session = drafting(ModelingOperation::Fillet(Fillet {
-        radius: 5.0,
-        target: FilletTarget::Edges(vec![edge]),
-    }));
+    let mut session = drafting(ModelingOperation::Fillet(Fillet::new(
+        5.0,
+        FilletTarget::Edges(vec![edge]),
+    )));
     session.draft.as_mut().expect("drafting").preview = false;
     let built = pd.build_session_with(&session, &Stopped(Instant::now()));
     let [StepError { step, error, .. }] = built.errors.as_slice() else {
@@ -145,10 +142,10 @@ fn a_fillet_failing_during_a_handle_drag_says_why_only_after_the_release() {
     let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
     let session = SessionData {
         handle_drag: true,
-        ..drafting(ModelingOperation::Fillet(Fillet {
-            radius: 5.0,
-            target: FilletTarget::Edges(vec![edge]),
-        }))
+        ..drafting(ModelingOperation::Fillet(Fillet::new(
+            5.0,
+            FilletTarget::Edges(vec![edge]),
+        )))
     };
     let errors: Vec<WalkError> = pd
         .build_session(&session)
@@ -165,10 +162,10 @@ fn a_handle_drag_leaves_the_difference_out() {
     let edge = reference_at(&pd, [2.0, 2.0, 1.0]);
     let session = SessionData {
         handle_drag: true,
-        ..drafting(ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(vec![edge]),
-        }))
+        ..drafting(ModelingOperation::Fillet(Fillet::new(
+            0.5,
+            FilletTarget::Edges(vec![edge]),
+        )))
     };
     let preview = pd
         .build_session(&session)

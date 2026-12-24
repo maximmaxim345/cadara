@@ -651,10 +651,10 @@ fn a_fillet_and_a_pocket_on_a_profile_coil_survive_a_pitch_change_and_a_new_prof
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.3,
-            target: FilletTarget::Edges(vec![built.names.reference(&edge, &built.shape).unwrap()]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(
+            0.3,
+            FilletTarget::Edges(vec![built.names.reference(&edge, &built.shape).unwrap()]),
+        )),
     );
     let start = built
         .shape

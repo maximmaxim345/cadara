@@ -277,7 +277,12 @@ impl PartWorkspace {
             }
             Message::ToggleSizeList => return self.toggle_size_list(cx),
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
-            Message::Draft(message) => self.update_params(cx, &message),
+            Message::Draft(message) => {
+                self.update_params(cx, &message);
+                if matches!(message, DraftMessage::AddRadius) {
+                    return crate::fillet_sets::show_last_set();
+                }
+            }
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),

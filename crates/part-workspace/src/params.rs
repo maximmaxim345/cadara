@@ -171,6 +171,10 @@ pub enum DraftMessage {
     SetSecondPlane(SketchPlane),
     /// The Fillet or Chamfer switch of an edge step.
     SetEdgeKind(StepKind),
+    /// Gives the fillet another set of edges with its own radius.
+    AddRadius,
+    /// Removes the fillet's set at this place, counting from 0.
+    RemoveRadius(usize),
     SetHoleType(HoleType),
     /// Drills the hole to its depth, to a face or through everything.
     SetHoleExtent(HoleExtentKind),
@@ -224,6 +228,7 @@ impl PartWorkspace {
             }
             DraftMessage::ActivateField(field) => {
                 if self.active_field != Some(*field) {
+                    self.leave_radius(cx, *field);
                     self.activate_field(cx, *field);
                 } else if Self::draft(&cx.read())
                     .is_some_and(|draft| field.summary(&draft.item.operation).is_some())
@@ -305,6 +310,8 @@ impl PartWorkspace {
                 self.set_plane_field(cx, PickField::SecondPlane, plane.clone());
             }
             DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
+            DraftMessage::AddRadius => self.add_radius(cx),
+            DraftMessage::RemoveRadius(place) => self.remove_radius(cx, *place),
             DraftMessage::SetHoleType(kind) => {
                 let size = Self::drafted_hole(&cx.read()).and_then(|hole| hole.size);
                 // Numbers held for another screw don't fit the head of this one.

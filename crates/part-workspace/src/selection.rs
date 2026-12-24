@@ -36,6 +36,7 @@ use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick, ViewState,
 };
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// A step input picked in the viewport.
@@ -44,6 +45,8 @@ pub enum PickField {
     Profiles,
     EndFace,
     Edges,
+    /// The edges of a Fillet's further set with this id.
+    SetEdges(Uuid),
     OpenFaces,
     /// The axis of a Revolve or Coil, or the axis or direction of a Pattern.
     Axis,
@@ -91,7 +94,7 @@ impl PickField {
             | Self::Tools
             | Self::Cylinder => PickMode::Faces,
             Self::Plane | Self::SecondPlane => PickMode::Plane,
-            Self::Edges | Self::References => PickMode::Edges,
+            Self::Edges | Self::SetEdges(_) | Self::References => PickMode::Edges,
             Self::Axis => PickMode::Axis,
             Self::Path | Self::GuideRail | Self::Centerline | Self::Curve => PickMode::Curves,
             Self::Centers => PickMode::Points,
@@ -101,22 +104,31 @@ impl PickField {
 
     /// The field of the input whose failure `error` reports, if it names one.
     #[allow(clippy::too_many_lines)]
-    pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
+    pub fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, DatumError, DraftFacesError, ExtentError,
             FilletError, HoleError, MoveError, PatternError, ProfileError, ProfileFeature,
             RibError, ShellError,
         };
-        Some(match error {
-            WalkError::Fillet(
+        let picks_edges = |error: &FilletError| {
+            matches!(
+                error,
                 FilletError::MissingTarget
-                | FilletError::SmoothEdge
-                | FilletError::TooLarge { .. }
-                | FilletError::Meets { .. }
-                | FilletError::NarrowFace { .. }
-                | FilletError::Corner(_),
+                    | FilletError::SmoothEdge
+                    | FilletError::TooLarge { .. }
+                    | FilletError::Meets { .. }
+                    | FilletError::MeetsSet { .. }
+                    | FilletError::NarrowFace { .. }
+                    | FilletError::Corner(_)
             )
-            | WalkError::Chamfer(
+        };
+        Some(match error {
+            WalkError::Fillet(error) if picks_edges(error) => Self::Edges,
+            WalkError::FilletSet { set, error } if picks_edges(error) => match operation {
+                ModelingOperation::Fillet(f) => return crate::fillet_sets::field_at(f, *set),
+                _ => return None,
+            },
+            WalkError::Chamfer(
                 ChamferError::MissingTarget
                 | ChamferError::SmoothEdge
                 | ChamferError::TooLarge { .. }
@@ -296,7 +308,12 @@ impl PickField {
             && self.picks_model()
             && !matches!(
                 self,
-                Self::Features | Self::Bodies | Self::Edges | Self::References | Self::Centers
+                Self::Features
+                    | Self::Bodies
+                    | Self::Edges
+                    | Self::SetEdges(_)
+                    | Self::References
+                    | Self::Centers
             )
     }
 
@@ -336,7 +353,7 @@ impl PickField {
             Self::SecondPlane => "Second plane",
             Self::Profiles => "Profiles",
             Self::EndFace => "End face",
-            Self::Edges => "Edges",
+            Self::Edges | Self::SetEdges(_) => "Edges",
             Self::OpenFaces if matches!(operation, ModelingOperation::Draft(_)) => "Faces",
             Self::OpenFaces => "Faces to remove",
             Self::Axis
@@ -380,7 +397,7 @@ impl PickField {
             Self::Path | Self::GuideRail | Self::Curve => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
             Self::Centerline => "Optional, pick a sketch curve",
-            Self::Edges => "Pick edges",
+            Self::Edges | Self::SetEdges(_) => "Pick edges",
             Self::OpenFaces => "Pick faces",
             Self::Axis => "Pick a line, edge or face",
             Self::Points => "Pick three points",
@@ -394,7 +411,18 @@ impl PickField {
     }
 
     /// The sentence asking for this field's picks.
-    pub const fn hint(self, operation: &ModelingOperation) -> &'static str {
+    pub fn hint(self, operation: &ModelingOperation) -> Cow<'static, str> {
+        if let ModelingOperation::Fillet(f) = operation {
+            if let Some(place) =
+                crate::fillet_sets::place_of(f, self).filter(|_| !f.more_sets.is_empty())
+            {
+                return format!("Pick the edges of set {}, or remove the set.", place + 1).into();
+            }
+        }
+        self.single_hint(operation).into()
+    }
+
+    const fn single_hint(self, operation: &ModelingOperation) -> &'static str {
         match self {
             Self::Profiles => match operation {
                 ModelingOperation::Extrude(_) => extrude::ExtrudeInput::Profiles.hint(),
@@ -406,7 +434,7 @@ impl PickField {
                 "Pick the face or plane to drill to."
             }
             Self::EndFace => extrude::ExtrudeInput::EndFace.hint(),
-            Self::Edges => match operation {
+            Self::Edges | Self::SetEdges(_) => match operation {
                 ModelingOperation::Chamfer(_) => {
                     "Pick the edges to chamfer, or faces for all their edges."
                 }
@@ -507,7 +535,8 @@ impl PickField {
                 }
                 fields
             }
-            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
+            ModelingOperation::Fillet(f) => crate::fillet_sets::fields(f),
+            ModelingOperation::Chamfer(_) => vec![Self::Edges],
             ModelingOperation::Shell(_) => vec![Self::OpenFaces],
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => vec![Self::Plane],
@@ -623,6 +652,9 @@ impl PickField {
                 FilletTarget::Face(_) => Some("Edges of 1 face".into()),
                 FilletTarget::Edges(edges) => count(edges.len(), "edge", "edges"),
             },
+            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
+                count(f.set(id)?.edges.len(), "edge", "edges")
+            }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 count(edges.len(), "edge", "edges")
@@ -661,6 +693,11 @@ impl PickField {
                 }
             }
             (Self::Edges, ModelingOperation::Fillet(f)) => f.target = FilletTarget::Edges(vec![]),
+            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
+                if let Some(set) = f.more_sets.iter_mut().find(|s| s.id == id) {
+                    set.edges.clear();
+                }
+            }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 c.target = ChamferTarget::Edges(vec![]);
             }
@@ -777,6 +814,14 @@ impl PickField {
                         .selected
                         .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
                 }
+            }
+            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
+                state.view.selected.extend(
+                    f.set(id)
+                        .into_iter()
+                        .flat_map(|s| &s.edges)
+                        .map(|r| to_pick(r, SubshapeKind::Edge)),
+                );
             }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 let ChamferTarget::Edges(edges) = &c.target;
@@ -1272,6 +1317,11 @@ impl PickField {
                     _ => &[],
                 };
                 f.target = FilletTarget::Edges(refs(state, SubshapeKind::Edge, current));
+            }
+            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
+                if let Some(set) = f.more_sets.iter_mut().find(|s| s.id == id) {
+                    set.edges = refs(state, SubshapeKind::Edge, &set.edges);
+                }
             }
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 let ChamferTarget::Edges(current) = &c.target;
@@ -2547,6 +2597,8 @@ impl PartWorkspace {
             return;
         };
         self.active_field = Some(field);
+        self.number_target =
+            crate::fillet_sets::radius_beside(&draft.item.operation, field).or(self.number_target);
         self.dialog.batch.end();
         let steps = Self::steps(&cx.read());
         let preview =
@@ -2683,6 +2735,16 @@ impl PartWorkspace {
         self.sync_field(cx);
     }
 
+    /// The model the edges of the drafted Fillet, Chamfer or Hole are picked on, `None` until it lands.
+    fn edges_picked_on(&self, cx: &ViewCx<'_>) -> Option<std::sync::Arc<BuiltModel>> {
+        if Self::draft(cx).is_some_and(|d| d.preview) {
+            return self
+                .cache
+                .before_draft_placed_ready(cx.view, cx.data, Self::placed(cx));
+        }
+        Self::shown_model(cx)
+    }
+
     /// Drops the picks of faces, edges, sketch curves, regions and bodies the model they were picked on no longer holds.
     pub(crate) fn drop_vanished_picks(&mut self, cx: &ViewCx<'_>) {
         let Some(shown) = self.shown_ready(cx) else {
@@ -2692,7 +2754,12 @@ impl PartWorkspace {
         // A previewed Fillet, Chamfer or Hole picks on the body before it, `None` until that lands.
         let picked_on = if matches!(
             self.active_field,
-            Some(PickField::Edges | PickField::References | PickField::Centers)
+            Some(
+                PickField::Edges
+                    | PickField::SetEdges(_)
+                    | PickField::References
+                    | PickField::Centers
+            )
         ) && Self::draft(cx).is_some_and(|d| d.preview)
         {
             self.cache
@@ -3199,20 +3266,19 @@ impl PartWorkspace {
         }
     }
 
-    /// Draws the edges of the open Fillet or Chamfer as picked while its Edges field does not
-    /// pick, and the bodies of a Combine's Target or Tools while the other one picks.
+    /// Draws the edges of the open Fillet or Chamfer as picked while the Edges field holding them
+    /// does not pick, and the bodies of a Combine's Target or Tools while the other one picks.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
-            .filter(|_| {
-                self.active_field != Some(PickField::Edges)
-                    && Self::session(cx).active_sketch.is_none()
-            })
+            .filter(|_| Self::session(cx).active_sketch.is_none())
             .map_or_else(Vec::new, |d| match &d.item.operation {
-                ModelingOperation::Fillet(f) => match &f.target {
-                    FilletTarget::Edges(edges) => edges.clone(),
-                    _ => Vec::new(),
-                },
-                ModelingOperation::Chamfer(c) => {
+                ModelingOperation::Fillet(f) => crate::fillet_sets::fields(f)
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, field)| self.active_field != Some(*field))
+                    .flat_map(|(place, _)| f.edges_of_set(place).unwrap_or_default().to_vec())
+                    .collect(),
+                ModelingOperation::Chamfer(c) if self.active_field != Some(PickField::Edges) => {
                     let ChamferTarget::Edges(edges) = &c.target;
                     edges.clone()
                 }
@@ -3321,6 +3387,12 @@ impl PartWorkspace {
                 body_of: &body_of,
                 body_faces: &body_faces,
             },
+        );
+        crate::fillet_sets::take_from_others(
+            &mut operation,
+            &draft.item.operation,
+            field,
+            self.edges_picked_on(&cx.read()).as_deref(),
         );
         if not_round {
             cx.request(workspace::Request::Notice(

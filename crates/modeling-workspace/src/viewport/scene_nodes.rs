@@ -1272,6 +1272,7 @@ fn sync_value_handle(
                             step.id,
                             &step.operation,
                             mesh,
+                            state.inbox.handle_number,
                         )
                     })
             })
@@ -1364,8 +1365,15 @@ fn failed_build_handle(
     step: uuid::Uuid,
     operation: &modeling_module::operation::ModelingOperation,
     mesh: &RichMesh,
+    wanted: Option<modeling_module::number::Number>,
 ) -> Option<ValueHandle> {
+    use modeling_module::number::Number;
     let previous = previous.filter(|h| h.target == HandleTarget::Step(step))?;
+    let of_set = |number| matches!(number, Number::RadiusOf(_));
+    // The radii of a fillet's sets each have their own handle.
+    if wanted.is_some_and(|w| w != previous.number && (of_set(w) || of_set(previous.number))) {
+        return None;
+    }
     if !mesh.errors.iter().any(|e| e.step == step) {
         return None;
     }

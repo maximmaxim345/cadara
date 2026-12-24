@@ -18,6 +18,7 @@ mod draw_size;
 mod draw_tools;
 mod export;
 mod facts;
+mod fillet_sets;
 mod glyph_rows;
 mod glyphs;
 mod history;

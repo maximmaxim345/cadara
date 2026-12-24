@@ -81,7 +81,7 @@ pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
 pub use choice_field::{choice_field, choice_offset, Choice};
 pub use color_picker::{color_picker, Hsv};
-pub use dialog::{Dialog, DialogChip, SheetHeight, SHEET_INPUTS};
+pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
 pub use ellipsized::{

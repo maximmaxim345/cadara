@@ -24,10 +24,10 @@ impl Chamfer {
     #[must_use]
     pub fn to_fillet(&self) -> crate::operation::fillet::Fillet {
         let ChamferTarget::Edges(edges) = &self.target;
-        crate::operation::fillet::Fillet {
-            radius: self.distance,
-            target: crate::operation::fillet::FilletTarget::Edges(edges.clone()),
-        }
+        crate::operation::fillet::Fillet::new(
+            self.distance,
+            crate::operation::fillet::FilletTarget::Edges(edges.clone()),
+        )
     }
 }
 
