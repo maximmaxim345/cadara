@@ -332,6 +332,32 @@ fn ray_triangle_hits_and_misses() {
 }
 
 #[test]
+fn a_triangle_seen_edge_on_is_hit_nowhere_beside_it() {
+    let (low, high) = (Vec3::new(-15.0, -3.0, -7.0), Vec3::new(15.0, 3.0, 7.0));
+    let mut hits = 0;
+    for step in 0..20_000_u16 {
+        let along = f32::from(step) / 20_000.0;
+        let origin = Vec3::new(300.0, 1400.0, 90.0);
+        let ray = Ray {
+            origin,
+            dir: (low.lerp(high, along) - origin).normalize(),
+        };
+        // The ray runs a thousandth of a millimeter off the triangle's plane.
+        let b = low.lerp(origin, 0.02) + Vec3::X * 0.001;
+        if let Some(t) = ray_triangle(&ray, low, high, b) {
+            let at = ray.origin + ray.dir * t;
+            let (min, max) = (low.min(b), high.max(b));
+            assert!(
+                at.cmpge(min - 0.3).all() && at.cmple(max + 0.3).all(),
+                "{at} lies beside the triangle"
+            );
+            hits += 1;
+        }
+    }
+    assert!(hits > 10_000, "only {hits} rays hit");
+}
+
+#[test]
 fn pick_center_hits_end_cap() {
     let mesh = rich_mesh(&demo_box());
     let hit = pick(

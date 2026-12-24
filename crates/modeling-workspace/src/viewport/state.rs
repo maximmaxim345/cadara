@@ -169,6 +169,9 @@ pub struct ViewState {
     pub camera: Camera,
     /// The camera the hover was last computed with, `None` once the hover was cleared.
     pub hover_camera: Option<Camera>,
+    /// The last move was skipped since the pointer had already moved on, so the hover is an
+    /// earlier one's.
+    pub hover_behind: bool,
     pub hovered: Option<TopoName>,
     /// The piece under the pointer, which alone of the pieces of `hovered` draws hovered.
     pub hovered_piece: Option<(TopoName, Fingerprint)>,

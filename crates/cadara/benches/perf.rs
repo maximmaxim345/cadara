@@ -21,6 +21,7 @@ use iced::{keyboard, mouse, Point, Rectangle};
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::MeshCache;
 use model_mesh::mesh_cache::SharedModel;
+use model_mesh::rich_mesh::rich_mesh;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::WorldAxis;
@@ -78,6 +79,23 @@ fn main() {
         }))
         .collect();
     parts.push(("holes".to_string(), hole_plate()));
+    for name in ["Riser", "Reach"] {
+        if wanted(&filter, &format!("view {name}")) {
+            let example = opened(cadara_lib::example::PROJECT_LOG);
+            let data = example
+                .view
+                .documents()
+                .find(|document| document.name() == name)
+                .expect("the example holds the assembly")
+                .primary();
+            picking(&mut table, name, &example, data);
+        }
+    }
+    if wanted(&filter, "view hundred dry boxes") {
+        let hundred = hundred_instances(load(&baselines.join("Drybox.cadara")));
+        let data = assembly_of(&hundred.view).expect("the assembly was just made");
+        picking(&mut table, "hundred dry boxes", &hundred, data);
+    }
     for (name, loaded) in &parts {
         let Some(data) = first_part(&loaded.view) else {
             continue;
@@ -207,9 +225,17 @@ fn write(name: &str, project: &Project) {
 
 fn load(path: &Path) -> Loaded {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let archive = unarchive_project(&bytes).expect("the file unarchives");
+    opened(
+        &unarchive_project(&bytes)
+            .expect("the file unarchives")
+            .project_file,
+    )
+}
+
+/// The project of a log.
+fn opened(log: &[u8]) -> Loaded {
     let reg = modules::registry();
-    let project = deserialize_project(&archive.project_file, &reg).expect("the project loads");
+    let project = deserialize_project(log, &reg).expect("the project loads");
     let view = Arc::new(project.create_view(&reg).expect("the project replays"));
     Loaded { project, view }
 }
@@ -711,6 +737,18 @@ impl Scene {
 }
 
 fn picking(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
+    let shown = ModelCache::new(modules::kinds())
+        .shown(&loaded.view, data)
+        .expect("the data builds");
+    let (meshed, indexed) = (0..9)
+        .map(|_| {
+            let (mesh, meshed) = time(|| rich_mesh(shown.model()));
+            let (_, indexed) = time(|| mesh.pick_index().triangle_count());
+            (meshed, indexed)
+        })
+        .unzip();
+    table.add(format!("view {name}: mesh of a built model"), meshed);
+    table.add(format!("view {name}: pick index of a mesh"), indexed);
     let reg = modules::registry();
     let scene = Scene::new(clone_project(&loaded.project, &reg), data);
     let (_, first) = time(|| scene.fit());
@@ -732,6 +770,27 @@ fn picking(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
         points.len()
     );
     table.add(format!("view {name}: hover"), hover);
+    // A frame's worth of a 1000 Hz mouse while the app was busy for a fifth of a second.
+    let bursts: Vec<Duration> = points
+        .chunks(8)
+        .map(|to| {
+            let end = to[to.len() - 1];
+            (0..200_u16)
+                .map(|step| {
+                    let position = Point::new(
+                        end.x - f32::from(199 - step),
+                        end.y - f32::from(199 - step) / 2.0,
+                    );
+                    // iced gives every event of a batch the pointer's last position.
+                    scene.feed(
+                        iced::Event::Mouse(mouse::Event::CursorMoved { position }),
+                        end,
+                    )
+                })
+                .sum()
+        })
+        .collect();
+    table.add(format!("view {name}: 200 moves in one batch"), bursts);
     let clicks: Vec<Duration> = points
         .iter()
         .step_by(7)
@@ -779,6 +838,18 @@ fn picking(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
         scene.button(mouse::Button::Right, false, Point::new(960.0, 450.0));
     }
     table.add(format!("view {name}: orbit frame"), orbit);
+    let mut zooms = Vec::new();
+    for at in points.iter().step_by(9) {
+        scene.moved(*at);
+        for lines in [1.0, 1.0, -1.0, -1.0] {
+            let delta = mouse::ScrollDelta::Lines { x: 0.0, y: lines };
+            zooms.push(scene.feed(
+                iced::Event::Mouse(mouse::Event::WheelScrolled { delta }),
+                *at,
+            ));
+        }
+    }
+    table.add(format!("view {name}: scroll zoom"), zooms);
 }
 
 /// Sketches built in place, with their geometry already where the constraints put it.
@@ -1334,6 +1405,12 @@ fn assembly_drags(table: &mut Table, name: &str, loaded: &Loaded) {
 fn twenty_instances(drybox: Loaded) -> Loaded {
     let part = first_part(&drybox.view).expect("the Drybox holds a part");
     with_assembly(drybox, "twenty-dry-boxes", &[part; 20], 250.0)
+}
+
+/// The Drybox project with an assembly of a hundred dry boxes, jointed like [`twenty_instances`].
+fn hundred_instances(drybox: Loaded) -> Loaded {
+    let part = first_part(&drybox.view).expect("the Drybox holds a part");
+    with_assembly(drybox, "hundred-dry-boxes", &[part; 100], 250.0)
 }
 
 /// Twenty parts, each a plate of its own size with its own count of holes, in an
