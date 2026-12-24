@@ -49,9 +49,11 @@ dimensioned against, which is required.
 
 ```rust
 pub struct SketchPattern {
-    /// Drawn lines, circles and arcs to copy.
+    /// Lines, circles, arcs and projected edges to copy.
     pub sources: Vec<Uuid>,
     pub kind: PatternKind,
+    /// Copies of copies have ids of their own. On in every new pattern.
+    pub mixed_ids: bool,
 }
 
 pub enum PatternKind {
@@ -88,7 +90,9 @@ One invariant, kept in `Sketch::apply_change` after every change: the stored
 copies are exactly the ones the patterns generate from the sources present.
 Reconciling, pattern by pattern:
 1. Sources that no longer exist are dropped from `sources`. A pattern without
-   sources, or whose axis, direction or center is gone, is removed.
+   sources, or whose axis, direction or center is gone, is removed. A notice
+   names it when the user deleted something else (`sketch.md`, What an edit
+   takes along).
 2. Copies the pattern no longer generates are removed, with the constraints,
    dimension labels and expressions that reference them (the same cascade as
    `DeleteEntity`).
@@ -103,10 +107,58 @@ all directions together.
 
 Copies are placed from their sources, so only structural changes (adding or
 deleting curves, construction, patterns) reconcile in full. A `MovePoint` or
-`SetCircleRadius` only re-places the copies of the patterns that copy or
-measure from that point, solver results that become changes leave copies
-out, and the walk writes a solve back at once and places the copies once,
-also after it resolves projected edges and points.
+`SetCircleRadius` only re-places what follows from that point, solver
+results that become changes leave copies out, and the walk writes a solve
+back at once and places the copies, also after it resolves projected edges
+and points.
+
+A curve drawn on a copy can be copied again, a polygon can sit on a copy, and
+a mirror line, a direction or a center can be drawn on one. So the polygons
+and patterns of a sketch are placed in the order they depend on each other
+(`Sketch::placement_order`), those that do not depend on each other in the
+order they were made. A pattern can also copy a line that starts on one of its
+own copies, which takes a second round for the copies of that line.
+
+A direction, mirror line or center can't move with the pattern's own copies,
+also not by way of a polygon or another pattern, since placing the copies
+would move what they are placed from. The dialog refuses such a pick:
+"Direction can't move with the copies this pattern makes."
+(`Sketch::follows_copies_of`). An Offset refuses such a curve in Curves for
+the same reason, also in a box or a region, since the copy of a corner lies on
+the offsets of both its curves. Trim ends such a line on a point of its own,
+held on the curve that cut it, and not on a copy that moves with the line.
+
+A sketch from before this rule, or the joined edits of two windows, can still
+hold one. Its copies are placed once for each change that sets the pattern or
+moves a point or radius they are placed from, so a drag that moves both ends
+of a line places them twice. The solver holds them still. The walk takes them
+from the stored sketch and places them once when its own solve moved what they
+are placed from by more than 1e-6 mm, as a parameter does. So a sketch is built
+where it is drawn, and building it again ends in the same place.
+
+`Sketch::settles` turns this placing on, for the whole sketch and for good.
+The change `SketchChange::SettleCopies` sets it and carries nothing else, so
+it never undoes what another window did to a pattern. It comes with the first
+edit that needs it, before the other changes of that edit and in the same undo
+step (`Sketch::settling_change`), when
+something in the sketch is placed from a polygon or a copy and the edit
+- sets a pattern or polygon,
+- would leave a copy behind,
+- or is any edit of a sketch with a pattern measured from its own copies.
+
+A sketch without the flag is placed as the builds before version 4 of the Part
+module did (saved-format.md section 11): each change places the polygons and
+then each pattern once in the order they were made, and `MovePoint` only the
+patterns that copy or measure from that point, so copies of copies can stay
+behind.
+
+Setting a parameter also brings the flag to each sketch that is solved for it,
+directly or through other parameters, since the stored sketch does not show
+what stays behind there (`PersistentData::settled`). A parameter of an
+assembly does the same for its inline parts that read it, in the same undo
+step (`PersistentData::settled_for_outer`). Two things wait for the next edit
+of an old sketch: copies left behind by a projected edge that moved, and by
+the parameter values of a single instance.
 
 Pattern values take expressions: `Input` gains
 `SketchPattern { pattern: Uuid, value: PatternValue }` with `PatternValue`
@@ -143,13 +195,13 @@ it.
   and end, since mirroring reverses its counterclockwise direction.
 
 Copy circles and arcs reuse their source's radius scalar and get no
-`PointAtRadius` constraints of their own. The dependent corners of every
-polygon are added before the copy points of each pattern, since copies of
-a polygon copy its corners and a polygon may be centered on an earlier
-pattern's copy, and once more after the last pattern, for a polygon
-centered on its copies. `solve_sketch` still reports copy
-positions and radii for previews, while the changes committed from a solve
-leave copies out. The transforms live once in `sketch_solver::transform`,
+`PointAtRadius` constraints of their own. The dependent points of polygons
+and patterns are added in the order they are placed (section 1), and copies
+that move what they are placed from are fixed points. In a sketch without
+`settles` the corners of every polygon come before the copy points of each
+pattern, and once more after the last pattern. `solve_sketch` still reports
+copy positions and radii for previews, while the changes committed from a
+solve leave copies out. The transforms live once in `sketch_solver::transform`,
 shared by the solver and by placing copies outside a solve.
 
 A pattern alone never over defines a sketch, since copies add no freedom and
@@ -161,12 +213,24 @@ conflict prompt and disables Accept.
 ## 3. Identities and references
 
 A copy's id is derived, never random:
-`copy_id(pattern, source, instance) = mix(pattern, source) XOR index`, where
-`mix` is a fixed salted combination of both ids (the same idiom as
-`projected_point_ids`) and `index` packs the instance, `i | j << 16` for linear
-patterns, `k` for circular ones, `1` for a mirror. Copy points derive from
+`mixed_copy_id(pattern, source, instance) = pattern XOR mix(source) XOR salt
+XOR index`, where `index` packs the instance, `i | j << 16` for linear
+patterns, `k` for circular ones, `1` for a mirror, and `mix` is a fixed
+function of 128 bit integers that can be undone (odd factors and shifts),
+the same on every platform. Mixing the source keeps the number of a polygon's
+corner or side in it apart from the instance. Copy points derive from
 their source point ids the same way, so copies of curves that share a point
 share the copied point, and a copied rectangle stays one closed loop.
+
+Patterns saved before version 4 of the Part module lack `mixed_ids` and turn
+the source by 64 bits in place of mixing it (`copy_id`). A copy of a copy is
+turned twice, which puts the source's own low bits back where the instance
+goes. So instance `j`
+of a line drawn on the copy of a polygon's corner `k` ends on the same point
+as instance `m` of one on corner `n` when `k XOR j = n XOR m`, and the copied
+lines come out torn. Picks and constraints hold these ids, so such a
+pattern keeps them for good, also when it is edited. Deleting the pattern and
+making it again repairs a torn sketch.
 
 Consequences:
 - Instances that survive a count change, a value change or a source edit keep
@@ -229,12 +293,11 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Picking follows the selection field rules: clicks go to the active field.
   Curves toggle, the line and center fields hold one pick and end picking
   once a click fills them, like a step dialog's `End face`. Invalid picks are
-  ignored and the prompt blinks: copies and projected edges as curves,
-  each with a notice saying why and what to do (draw curves over a
-  projected edge, pick the curves a copy copies), the pattern's own
-  curves or any copy as line or center. A curve drawn on a projected edge takes a click on them,
-  also in a region click (`Profile::tracing`), the projection a click
-  beside it. A center click on a
+  ignored and the prompt blinks: copies as curves, with a notice to pick
+  the curves they copy, the pattern's own curves or any copy as line or
+  center. Projected edges are curves like drawn ones (section 6). A curve
+  drawn on a projected edge takes a click on them, also in a region click
+  (`Profile::tracing`), the projection a click beside it. A center click on a
   point of the pattern's own curves takes another point on the same spot
   instead, so a circle centered on a projected corner turns about the corner
   (`SketchPattern::center_pick`).
@@ -266,12 +329,9 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   the same curves as the clicked one (two halves of a projected face split
   by one line) keeps none. Hovering a region highlights the
   curves bounding it, which is what a click adds, while a click that
-  removes may keep some of them or take more, as above. A click that adds curves while projected edges
-  no drawn curve covers bound the region too says in a notice how many
-  projected edges it left out and to draw curves over them. A region
-  bounded only by copies and projected edges shows no hover and is an
-  invalid pick with the notice of the first of them, and so is a click
-  that changes nothing.
+  removes may keep some of them or take more, as above. A region
+  bounded only by copies shows no hover and is an invalid pick with their
+  notice, and so is a click that changes nothing.
 - Preselection: curves selected before pressing a button fill `Curves`, and
   the next field becomes active. Selected curves `Curves` refuses stay out
   and the dialog opens with the notice of the first of them. For Mirror a selected construction line
@@ -288,7 +348,9 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   Circular pattern about a far Center shows its copies at once. The end
   of a handle drag (section 5, and the Offset's) frames the same way, never
   the drag itself.
-  Accept leaves one undo step. Cancel and Undo revert
+  Accept leaves one undo step and names in a notice what the change took
+  along ("Circular pattern 1 removed Line 1", a line drawn on a dropped
+  copy). Cancel and Undo revert
   to the checkpoint, Esc stops the active field first and cancels next
   unless the dialog has changes.
   Accept is disabled until curves (and the mirror line) are picked, while a
@@ -419,12 +481,65 @@ presses there before the source's own points.
 Left out: framing the scene when a typed value reaches under a panel, and
 handles on a selected pattern outside its dialog.
 
+## 6. Projected edges as sources
+
+A projected line, arc or circle is a source of every pattern, alone, in a
+chain, in a region or in a box, together with drawn curves or without them.
+Its copies stay linked: when the model under the projection changes, the
+projection moves and the copies follow.
+
+- When copies exist: the stored sketch names the edge, never where it lies,
+  so it holds no copies of a projected source. The walk makes them once it
+  resolved the edge (`Sketch::place_on_projections`), and so does the
+  sketch shown while editing (`Sketch::with_projections`). The stored
+  sketch still knows their ids (`Sketch::pattern_copies`), so constraints,
+  regions and later steps that name a copy are kept.
+- Ids: the copies of a projection's ends derive from the points that
+  projection would have of its own (`projected_point_ids`), also where it
+  shares a corner's point with another projection
+  (`ProjectedPoints::copy_points`). Which projection puts a shared corner there
+  changes as edges and corners are projected or deleted, the ids of the
+  copies do not. The copy of the curve derives from the stored projection.
+  So the names of faces, edges and regions built from the copies last as
+  long as the projection and the pattern do. Projecting the same edge again
+  after deleting it makes new ids, like drawing a curve again.
+- A lost projection (its step deleted, suppressed or rolled back, or its
+  edge gone) fails the sketch as before ("A projected edge or point is no
+  longer in the model. ..."), and its copies are missing with it, while the
+  pattern, its other copies and the constraints on the missing ones stay
+  stored. In an offset the two neighbors of a missing copy also lose the
+  corner they shared with it and end open there. Once the edge is back so
+  are they, under the same ids. "Delete lost projections"
+  removes the source with its copies and their constraints, and the
+  pattern when it copied nothing else.
+- Edges of other kinds: Project refuses an edge that becomes an ellipse or
+  a spline on the sketch plane, with "This edge projects to a curve that
+  is not a line, circle or arc, which a sketch can't hold.", so none can
+  be picked. A source whose edge turns into one later fails the sketch
+  with those words and has no copy until the edge is a line, arc or circle
+  again. An edge seen end on has no copy either.
+- Constraints and dimensions: a copy of a projection stands as fixed as the
+  projection. Drawn geometry can be constrained to it and dimensioned from
+  it and follows it, a drag of it moves nothing, a dimension between two
+  such copies is added driven, and a constraint that would have to move the
+  projection is refused like one on the projection itself.
+- One curve over another: a drawn curve along all of a projected edge
+  stands for it in clicks, boxes, chains and regions, and of two
+  projections of one edge the first does (`Sketch::covering`), so a chain
+  never branches between them.
+- Construction: a projection made construction makes its copies
+  construction.
+- Files: nothing stored is new, but a build from before this drops
+  projected sources from a pattern it loads. The Part module's version went
+  up with it, so such a build refuses the file instead
+  (`docs/specs/saved-format.md` section 2).
+
 ## Out of scope
 
 - Suppressing single instances, and dissolving a pattern into plain geometry.
 - Patterns of copies (nesting) and copies as sources. The derived ids would
   support it later by reconciling patterns in list order.
-- Points alone, projected edges and the axes as sources.
+- Points alone and the axes as sources.
 - Pattern values as dimensions in the sketch (they drag through the
   dialog's handles, section 5).
 - Hole centers following a count: holes store positions, not references.
@@ -450,8 +565,8 @@ handles on a selected pattern outside its dialog.
 7. Two circles picked into one linear pattern of count 4: `dump` shows 6
    copies. A click inside a rectangle while Curves picks fills it with the
    rectangle's four lines, a second click empties it. A click inside a
-   projected face with nothing drawn in it blinks the prompt and says to
-   draw curves over its edges.
+   projected face with nothing drawn in it fills it with the face's
+   projected edges the same way.
 8. `msg editpat:<n>` on a circular pattern shows "Circular" without the Type
    segment, and `msg spattern:linear` leaves it circular.
 
