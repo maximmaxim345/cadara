@@ -3,11 +3,12 @@
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::{Joint, JointChange};
-use crate::linkage::{Bodies, JointValue};
+use crate::linkage::{Bodies, JointValue, Jointed};
 use crate::number::{Number, Numbered};
 use modeling_module::occurrence::{isometry, placement, Occurrence};
 use module::DataSection;
 use nalgebra::Isometry3;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -15,11 +16,29 @@ use uuid::Uuid;
 const NEAR: f64 = 1e-9;
 
 impl BuiltAssembly {
+    /// The parts where the joints hold them, also in an exploded view.
+    pub(crate) fn held_parts(&self) -> Cow<'_, [Occurrence]> {
+        let parts = &self.model.occurrences;
+        if self.together.is_empty() {
+            return Cow::Borrowed(parts);
+        }
+        let held = parts.iter().map(|part| Occurrence {
+            placement: self.placement(part.id).unwrap_or(part.placement),
+            ..part.clone()
+        });
+        Cow::Owned(held.collect())
+    }
+
     /// The angle and offset at which `joint` stands, `None` for a joint that failed.
     #[must_use]
     pub fn stands(&self, joint: Uuid) -> Option<JointValue> {
         let applied = self.applied.iter().find(|applied| applied.id == joint)?;
-        Some(Bodies::of(self.jointed()).value(applied))
+        let occurrences = &self.held_parts();
+        let parts = Jointed {
+            occurrences,
+            ..self.jointed()
+        };
+        Some(Bodies::of(parts).value(applied))
     }
 
     /// The changes giving `joint` the angle and offset at which it stands, none where it stands as
@@ -74,7 +93,11 @@ impl BuiltAssembly {
             };
             dropped.apply(edit.clone());
         }
-        let jointed = self.jointed();
+        let occurrences = &self.held_parts();
+        let jointed = Jointed {
+            occurrences,
+            ..self.jointed()
+        };
         let groups: HashSet<Uuid> = (self.applied.iter())
             .filter(|joint| turned.contains(&joint.id))
             .map(|joint| joint.parts()[0])
@@ -84,7 +107,7 @@ impl BuiltAssembly {
         let resolved = |id: Uuid| Some(dropped.joint(id)?.resolved(dropped.parameters()).0);
         // Each part on the one its joint hangs it on, that one first.
         let mut stand: HashMap<Uuid, Isometry3<f64>> = HashMap::new();
-        let mut left: Vec<&Occurrence> = (self.model.occurrences.iter())
+        let mut left: Vec<&Occurrence> = (occurrences.iter())
             .filter(|part| groups.contains(&jointed.group_of(part.id)))
             .collect();
         let mut before = usize::MAX;
@@ -111,7 +134,7 @@ impl BuiltAssembly {
                 false
             });
         }
-        (self.model.occurrences.iter())
+        (occurrences.iter())
             .filter_map(|part| lies(dropped.instance(part.id)?, stand.get(&part.id)?))
             .collect()
     }
@@ -135,8 +158,12 @@ impl BuiltAssembly {
     /// The changes to `assembly` storing where the parts `of` accepts stand.
     fn stored(&self, assembly: &Assembly, of: impl Fn(Uuid) -> bool) -> Vec<AssemblyTransaction> {
         let mut kept = Vec::new();
+        let occurrences = &self.held_parts();
         if assembly.solves_together() {
-            let bodies = Bodies::of(self.jointed());
+            let bodies = Bodies::of(Jointed {
+                occurrences,
+                ..self.jointed()
+            });
             for applied in &self.applied {
                 if !of(applied.parts()[0]) {
                     continue;
@@ -151,7 +178,7 @@ impl BuiltAssembly {
                 }));
             }
         }
-        let parts = self.model.occurrences.iter().filter(|o| of(o.id));
+        let parts = occurrences.iter().filter(|o| of(o.id));
         kept.extend(parts.filter_map(|part| lies(assembly.instance(part.id)?, &part.placement)));
         kept
     }
@@ -175,14 +202,15 @@ fn standing(bodies: &Bodies<'_>, applied: &AppliedJoint, joint: &Joint) -> Vec<J
     if bodies.stands_as_stored(applied) {
         return Vec::new();
     }
-    let at = bodies.value(applied);
-    let mut changes = joint.dragged(at.angle_deg, at.offset);
-    changes.retain(|change| {
-        let turns = matches!(change, JointChange::SetAngle(_));
-        let number = if turns { Number::Angle } else { Number::Offset };
-        joint.expressions.get(number).is_none()
-    });
-    changes
+    let mut at = bodies.value(applied);
+    for number in Number::JOINT {
+        if joint.expressions.get(number).is_some() {
+            if let Some(stored) = joint.value(number) {
+                *at.number(number) = stored;
+            }
+        }
+    }
+    joint.moved_to(&at)
 }
 
 /// The change storing that `instance` lies `at`, `None` when it does or an expression places it.

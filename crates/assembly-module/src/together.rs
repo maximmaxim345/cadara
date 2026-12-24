@@ -4,6 +4,7 @@
 use crate::build::AppliedJoint;
 use crate::joint::{JointLimits, Limits};
 use crate::linkage::{Before, Bodies, Jointed};
+use crate::number::Number;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -57,7 +58,8 @@ fn apart(parts: Jointed<'_>, before: Before<'_>) -> Option<String> {
     let last = parts.applied.last()?;
     let constraint = &last.constraint;
     let slides = last.kind().slides();
-    if !slides && !last.kind().turns() {
+    // A Ball turns every way, so neither its axis nor a flip matters.
+    if last.kind().swings() || !slides && !last.kind().turns() {
         return None;
     }
     let along = if slides {
@@ -148,9 +150,8 @@ fn limits(
         closes(Jointed { applied, ..parts }, before, tried)
     };
     let limited = |joint: &AppliedJoint| {
-        let JointLimits { angle, offset } = joint.limits;
-        (joint.kind().turns() && angle != Limits::default())
-            || (joint.kind().slides() && offset != Limits::default())
+        (Number::JOINT.into_iter().zip(joint.limits()))
+            .any(|(number, limits)| joint.kind().leaves(number) && limits != Limits::default())
     };
     let mut lifted: Vec<usize> = (around.iter().copied().chain([last]))
         .filter(|index| limited(&parts.applied[*index]))
@@ -230,7 +231,7 @@ impl<'a> Subset<'a> {
         for index in joints {
             subset.add(AppliedJoint {
                 limits: JointLimits::default(),
-                bound: [false; 2],
+                bound: [false; 6],
                 ..whole.applied[index].clone()
             });
         }
