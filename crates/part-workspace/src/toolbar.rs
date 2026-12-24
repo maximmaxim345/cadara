@@ -42,10 +42,14 @@ pub const CREATE_TOOLS: [(&str, StepKind); 17] = [
     ("Image", StepKind::Image),
 ];
 
-/// The key that opens the tool of `kind` outside a sketch.
+/// The key that opens the tool of `kind` outside a sketch, a letter with or without `Shift+`.
 pub const fn step_key(kind: StepKind) -> Option<&'static str> {
     match kind {
+        StepKind::Sketch => Some("Shift+S"),
         StepKind::Extrude => Some("E"),
+        StepKind::Revolve => Some("R"),
+        StepKind::Fillet => Some("Shift+F"),
+        StepKind::Move => Some("M"),
         _ => None,
     }
 }

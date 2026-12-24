@@ -557,10 +557,17 @@ impl WorkspaceHarness {
 
     /// Presses the character `key` no widget takes, which runs the workspace's shortcut for it.
     pub fn key(&mut self, key: &str) {
+        self.letter_key(key, iced::keyboard::Modifiers::empty());
+    }
+
+    /// Presses the letter `key` with Shift held where no widget takes it.
+    pub fn shift_key(&mut self, key: &str) {
+        self.letter_key(key, iced::keyboard::Modifiers::SHIFT);
+    }
+
+    fn letter_key(&mut self, key: &str, modifiers: iced::keyboard::Modifiers) {
         let key = iced::keyboard::Key::Character(key.into());
-        let message =
-            self.workspace
-                .shortcut(self.show(), &key, iced::keyboard::Modifiers::empty());
+        let message = self.workspace.shortcut(self.show(), &key, modifiers);
         if let Some(message) = message {
             self.send(message);
         }
@@ -2280,6 +2287,13 @@ impl ShellHarness {
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
     pub fn key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+            self.event(&event);
+        }
+    }
+
+    /// Presses the key `name` with Shift held where no widget takes it.
+    pub fn shift_key(&mut self, name: &str) {
+        for event in crate::debug_driver::key_press(name, std::iter::once("shift")) {
             self.event(&event);
         }
     }

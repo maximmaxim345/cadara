@@ -496,6 +496,16 @@ impl PartWorkspace {
     }
 }
 
+/// The step whose tool the key `letter` opens, pressed with `shift` or without.
+fn step_of(letter: &str, shift: bool) -> Option<StepKind> {
+    CREATE_TOOLS.into_iter().map(|(_, kind)| kind).find(|kind| {
+        step_key(*kind).is_some_and(|key| {
+            let shifted = key.strip_prefix("Shift+");
+            shifted.is_some() == shift && shifted.unwrap_or(key).eq_ignore_ascii_case(letter)
+        })
+    })
+}
+
 /// The part's message bound to a key press no widget captured, `sketching` while a sketch is open.
 pub fn shortcut(
     key: &iced::keyboard::Key,
@@ -506,11 +516,8 @@ pub fn shortcut(
     let primary = workspace_kit::modifiers::primary_held(modifiers);
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
     if let Key::Character(c) = key.as_ref() {
-        let step = CREATE_TOOLS
-            .into_iter()
-            .map(|(_, kind)| kind)
-            .find(|kind| step_key(*kind).is_some_and(|key| key.eq_ignore_ascii_case(c)));
-        if let Some(kind) = step.filter(|_| plain && !sketching) {
+        let step = step_of(c, modifiers.shift());
+        if let Some(kind) = step.filter(|_| !primary && !modifiers.alt() && !sketching) {
             return Some(Message::StepKey(kind));
         }
     }

@@ -5,6 +5,24 @@
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+/// The keys, each with whether Shift is held, the name of its tool and the kind `add:KIND` opens.
+const KEYS: [(&str, bool, &str, &str); 5] = [
+    ("e", false, "Extrude", "extrude"),
+    ("r", false, "Revolve", "revolve"),
+    ("m", false, "Move", "move"),
+    ("F", true, "Fillet", "fillet"),
+    ("S", true, "Sketch", "sketch"),
+];
+
+/// Presses the letter `key`, with Shift held if `shift`.
+fn press(part: &mut WorkspaceHarness, key: &str, shift: bool) {
+    if shift {
+        part.shift_key(key);
+    } else {
+        part.key(key);
+    }
+}
+
 /// Keeps the tests of this file from running at the same time in one process.
 fn serial() -> MutexGuard<'static, ()> {
     static SERIAL: Mutex<()> = Mutex::new(());
@@ -59,63 +77,116 @@ fn e_opens_extrude_with_the_selected_face_as_its_profile() {
 }
 
 #[test]
-fn e_does_what_a_press_on_extrude_does() {
-    for selected in [false, true] {
-        let mut pressed = boxed();
-        let mut typed = boxed();
-        for part in [&mut pressed, &mut typed] {
-            if selected {
-                part.click_world([20.0, 12.0, 12.0]);
+fn a_step_key_does_what_a_press_on_its_button_does() {
+    const FACE: [f64; 3] = [20.0, 12.0, 12.0];
+    const EDGE: [f64; 3] = [20.0, 0.0, 12.0];
+    for (key, shift, label, kind) in KEYS {
+        for selected in [None, Some(FACE), Some(EDGE)] {
+            let mut pressed = boxed();
+            let mut typed = boxed();
+            for part in [&mut pressed, &mut typed] {
+                part.msg("view:top");
+                part.msg("fit");
+                if let Some(at) = selected {
+                    part.click_world(at);
+                }
             }
+            pressed.msg(&format!("add:{kind}"));
+            press(&mut typed, key, shift);
+            assert_eq!(
+                pressed.ui_field_texts(),
+                typed.ui_field_texts(),
+                "{label} with {selected:?}"
+            );
+            assert_eq!(pressed.history_names(), typed.history_names(), "{label}");
+            let draft = dumped(&typed.dump(), "draft");
+            assert!(draft.contains(label), "{label} with {selected:?}: {draft}");
         }
-        pressed.msg("add:extrude");
-        typed.key("e");
-        assert_eq!(
-            pressed.ui_field_texts(),
-            typed.ui_field_texts(),
-            "selected: {selected}"
-        );
-        assert_eq!(pressed.history_names(), typed.history_names());
-        assert!(open(&typed.dump()));
     }
 }
 
 #[test]
-fn e_stays_extend_in_a_sketch() {
-    let mut part = sketched();
-    part.msg("add:sketch");
-    part.msg("plane:xy");
-    part.key("e");
-    let draft = dumped(&part.dump(), "draft");
-    assert!(draft.contains("tool=Extend"), "{draft}");
-}
-
-#[test]
-fn e_leaves_an_open_dialog_alone() {
-    let mut part = sketched();
-    part.msg("add:datum");
-    let before = dumped(&part.dump(), "draft");
-    part.key("e");
-    assert_eq!(dumped(&part.dump(), "draft"), before);
-}
-
-#[test]
-fn e_waits_behind_the_delete_question() {
+fn shift_f_takes_the_selected_edge() {
     let mut part = boxed();
-    part.msg("row:0");
-    part.msg("treekey:delete");
-    let before = part.dump();
-    part.key("e");
-    assert!(!open(&part.dump()));
-    assert_eq!(part.dump(), before);
+    part.msg("view:top");
+    part.msg("fit");
+    part.click_world([20.0, 0.0, 12.0]);
+    part.shift_key("F");
+    assert!(part.ui_text("1 edge").is_some(), "{:#?}", part.dump());
 }
 
 #[test]
-fn e_says_what_extrude_needs_in_an_empty_part() {
-    let mut part = WorkspaceHarness::part();
-    part.key("e");
-    assert!(!open(&part.dump()));
-    assert_eq!(part.notice().as_deref(), Some("Draw a sketch first"));
+fn a_letter_opens_its_step_only_with_the_shift_it_names() {
+    for (key, shift, label, _) in KEYS {
+        let mut part = boxed();
+        press(&mut part, key, !shift);
+        assert!(!open(&part.dump()), "{label}");
+    }
+}
+
+#[test]
+fn a_sketch_keeps_its_own_keys() {
+    let sketch = || {
+        let mut part = sketched();
+        part.msg("add:sketch");
+        part.msg("plane:xy");
+        part
+    };
+    for (key, tool) in [("e", "tool=Extend"), ("r", "tool=Rectangle")] {
+        let mut part = sketch();
+        part.key(key);
+        let draft = dumped(&part.dump(), "draft");
+        assert!(draft.contains(tool), "{draft}");
+    }
+    for (key, shift) in [("m", false), ("F", true), ("S", true)] {
+        let mut part = sketch();
+        let before = part.dump();
+        press(&mut part, key, shift);
+        assert_eq!(part.dump(), before, "{key}");
+    }
+}
+
+#[test]
+fn a_step_key_leaves_an_open_dialog_alone() {
+    for (key, shift, label, _) in KEYS {
+        for kind in ["datum", "sketch"] {
+            let mut part = boxed();
+            part.msg(&format!("add:{kind}"));
+            let before = dumped(&part.dump(), "draft");
+            press(&mut part, key, shift);
+            assert_eq!(dumped(&part.dump(), "draft"), before, "{label} over {kind}");
+        }
+    }
+}
+
+#[test]
+fn a_step_key_waits_behind_a_question_and_a_menu() {
+    for (key, shift, label, _) in KEYS {
+        for over in [&["row:0", "treekey:delete"][..], &["menu:0"]] {
+            let mut part = boxed();
+            for message in over {
+                part.msg(message);
+            }
+            let before = part.dump();
+            press(&mut part, key, shift);
+            assert_eq!(part.dump(), before, "{label} over {over:?}");
+        }
+    }
+}
+
+#[test]
+fn a_step_key_says_what_its_tool_needs_in_an_empty_part() {
+    for (key, shift, label, _) in KEYS {
+        let needs = match label {
+            "Extrude" | "Revolve" => Some("Draw a sketch first"),
+            "Sketch" => None,
+            _ => Some("Make a body first"),
+        };
+        let mut part = WorkspaceHarness::part();
+        press(&mut part, key, shift);
+        assert_eq!(part.notice().as_deref(), needs, "{label}");
+        assert_eq!(open(&part.dump()), needs.is_none(), "{label}");
+    }
 }
 
 #[test]
@@ -149,7 +220,7 @@ fn an_extrude_is_typed_without_the_mouse() {
 }
 
 #[test]
-fn e_types_into_the_open_tool_search() {
+fn letters_type_into_the_open_tool_search() {
     let _serial = serial();
     let mut shell = ShellHarness::new();
     shell.resize(1400.0, 900.0);
@@ -161,8 +232,14 @@ fn e_types_into_the_open_tool_search() {
     let fields = shell.field_count();
     shell.key("Space");
     assert_eq!(shell.field_count(), fields + 1, "Space opens the search");
-    shell.key("e");
-    assert!(!open(&shell.dump()), "the search takes the letter");
+    for key in ["e", "r", "m"] {
+        shell.key(key);
+        assert!(!open(&shell.dump()), "the search takes {key}");
+    }
+    for key in ["F", "S"] {
+        shell.shift_key(key);
+        assert!(!open(&shell.dump()), "the search takes {key}");
+    }
 }
 
 #[test]
@@ -181,4 +258,50 @@ fn the_search_shows_the_key_of_a_tool_that_can_run() {
     shell.workspace_msg("finish");
     let found = shell.found_tool_keys("extr");
     assert_eq!(found, [("Extrude".to_owned(), Some("E"))]);
+}
+
+#[test]
+fn the_search_names_every_step_key() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1400.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    for message in ["add:sketch", "plane:xy", "tool:rect"] {
+        shell.workspace_msg(message);
+    }
+    shell.workspace_msg("finish");
+    for (key, shift, label, _) in KEYS {
+        let named = if shift {
+            format!("Shift+{key}")
+        } else {
+            key.to_uppercase()
+        };
+        let found = shell.found_tool_keys(label);
+        let row = found.iter().find(|(name, _)| name == label);
+        let (_, shown) = row.unwrap_or_else(|| panic!("no {label} in {found:?}"));
+        // Fillet and Move need a body, which a sketch alone doesn't make.
+        let runs = !matches!(label, "Fillet" | "Move");
+        assert_eq!(shown.is_some(), runs, "{label}");
+        assert!(
+            shown.is_none_or(|shown| shown == named),
+            "{label}: {shown:?}"
+        );
+    }
+}
+
+#[test]
+fn shift_leaves_fit_and_the_tool_search_to_the_plain_letters() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1400.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    let fields = shell.field_count();
+    shell.shift_key("S");
+    assert!(open(&shell.dump()), "Shift+S opens a sketch");
+    shell.workspace_msg("cancel");
+    shell.key("s");
+    assert_eq!(shell.field_count(), fields + 1, "S opens the search");
+    assert!(!open(&shell.dump()));
 }
