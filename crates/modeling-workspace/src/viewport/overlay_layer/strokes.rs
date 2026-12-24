@@ -4,7 +4,7 @@
 use crate::viewport::camera::Projection;
 use iced::wgpu::{self, util::DeviceExt};
 
-/// How far strokes move toward the camera, in stroke-width pixels, so
+/// How far toward the camera strokes are tested against the model, in stroke-width pixels, so
 /// faces meeting the stroked edge do not cover its outer half.
 const DEPTH_OFFSET_PX: f32 = 3.0;
 
@@ -198,7 +198,7 @@ impl StrokeBuffer {
 #[repr(C)]
 struct StrokeUniform {
     viewport: [f32; 2],
-    /// Clip-space depth offset: `z -= relative * (w - z) + constant * w`.
+    /// Offset of the tested depth: `depth -= relative * (1 - depth) + constant`.
     depth_offset: [f32; 2],
 }
 
@@ -250,7 +250,7 @@ impl StrokeRenderer {
             label: Some("stroke_bind_group_layout"),
             entries: &[
                 entry(0, wgpu::ShaderStages::VERTEX),
-                entry(1, wgpu::ShaderStages::VERTEX),
+                entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 entry(2, wgpu::ShaderStages::FRAGMENT),
             ],
         });
@@ -298,10 +298,10 @@ impl StrokeRenderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(if depth_compare == wgpu::CompareFunction::Greater {
-                        "fs_stroke_hidden"
-                    } else {
-                        "fs_stroke"
+                    entry_point: Some(match depth_compare {
+                        wgpu::CompareFunction::Always => "fs_stroke",
+                        wgpu::CompareFunction::Greater => "fs_stroke_hidden",
+                        _ => "fs_stroke_tested",
                     }),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
