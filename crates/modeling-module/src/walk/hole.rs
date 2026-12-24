@@ -47,13 +47,17 @@ impl WalkState<'_> {
             (&hole.plane, &error)
         {
             self.warnings.retain_mut(|warning| {
-                let Some(ModelingTransaction::ReplaceReferences { replacements, .. }) =
-                    warning.accept.as_mut().filter(|_| warning.step == step)
-                else {
+                if warning.step != step || warning.accept.is_empty() {
                     return true;
-                };
-                replacements.retain(|(from, _)| from != reference.as_ref());
-                !replacements.is_empty()
+                }
+                warning.accept.retain_mut(|accept| {
+                    let ModelingTransaction::ReplaceReferences { replacements, .. } = accept else {
+                        return true;
+                    };
+                    replacements.retain(|(from, _)| from != reference.as_ref());
+                    !replacements.is_empty()
+                });
+                !warning.accept.is_empty()
             });
         }
         self.fail(step, error);

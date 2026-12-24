@@ -249,7 +249,9 @@ fn a_click_on_a_piece_of_a_cut_edge_unpicks_only_that_piece() {
 /// The middles of the edges the view outlines as picked over the model before the third step, by x.
 fn outlined(part: &WorkspaceHarness) -> Vec<f64> {
     use model_mesh::mesh_cache::SharedModel;
-    use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent};
+    use modeling_workspace::viewport::overlays::{
+        EdgeLook, Highlights, OverlayContent, OverlayInput,
+    };
     use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
     let model = SharedModel(
         std::sync::Arc::new(data(part).build_until(Rollback::After(data(part).steps()[1].id))),
@@ -266,7 +268,13 @@ fn outlined(part: &WorkspaceHarness) -> Vec<f64> {
         sketch: std::sync::Arc::default(),
         images: Default::default(),
     };
-    let edges = Highlights::of(&content).edges.into_iter();
+    let input = OverlayInput {
+        view: &content.state.view.camera.view(),
+        clip: &scene::Clip::default(),
+        materials: &[],
+        content: &content,
+    };
+    let edges = Highlights::of(&input).edges.into_iter();
     let mut middles: Vec<f64> = edges
         .filter(|(_, look)| *look == EdgeLook::Selected)
         .map(|(index, _)| mesh.edges[index].fingerprint.centroid[0].round())

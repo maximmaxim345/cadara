@@ -86,10 +86,12 @@ fn extruded(sketch: Sketch, depth: f64) -> PersistentData {
         sketch_id: id(SKETCH),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::Regions(vec![picked]),
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     add(&mut pd, EXTRUDE, ModelingOperation::Extrude(extrude));
     pd
@@ -1055,6 +1057,7 @@ fn a_free_form_side_is_told_from_the_one_across() {
     let loft = Loft {
         sections: [SKETCH, MIDDLE, TOP].map(id).into(),
         mode: ExtrudeMode::Add,
+        owns_faces: false,
         centerline: CurveChain::default(),
     };
     add(&mut pd, EXTRUDE, ModelingOperation::Loft(loft));
@@ -1091,6 +1094,8 @@ fn fillet(pd: &mut PersistentData, edges: Vec<TopoRef>) {
     let fillet = Fillet {
         radius: 2.0,
         target: FilletTarget::Edges(edges),
+        more_sets: vec![],
+        end: None,
     };
     add(pd, STEP, ModelingOperation::Fillet(fillet));
 }
@@ -1144,7 +1149,7 @@ fn looks_right_stores_every_piece_of_a_cut_edge() {
     redraw(&mut pd, 0, 4, &NOTCH);
     let before = pd.build();
     let warning = before.warnings.iter().find(|w| w.step == id(STEP));
-    let accept = warning.and_then(|w| w.accept.clone());
+    let accept = warning.and_then(|w| w.accept.first().cloned());
     let accept = accept.expect("the edge was found");
     pd.apply(accept);
     let ModelingOperation::Fillet(Fillet {
@@ -1350,10 +1355,12 @@ fn the_next_step_or_wall_never_stands_in_for_a_lost_one() {
         sketch_id: id(SKETCH + 1),
         extent: ExtrudeExtent::Blind { depth: 100.0 },
         picked_mode: Some(ExtrudeMode::Subtract),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     add(&mut pd, EXTRUDE + 1, ModelingOperation::Extrude(cut));
     assert_eq!(pd.build().errors, []);
@@ -1374,10 +1381,12 @@ fn an_extrude_of_a_face_a_notch_cut_pulls_every_piece() {
         sketch_id: id(SKETCH),
         extent: ExtrudeExtent::Blind { depth: 4.0 },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: vec![front],
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     add(&mut pd, STEP, ModelingOperation::Extrude(pull));
     redraw(&mut pd, 0, 4, &NOTCH);
@@ -1395,7 +1404,7 @@ fn an_extrude_of_a_face_a_notch_cut_pulls_every_piece() {
 fn a_step_taking_one_piece_of_a_cut_edge_or_face_says_so() {
     let pd = plate();
     let project = |edge: TopoRef| {
-        let reference = Box::new(edge);
+        let reference = std::sync::Arc::new(edge);
         ModelingOperation::Sketch(Sketch {
             plane: SketchPlane::World(Plane::XY),
             entities: vec![(id(NEW_LINES + 300), SketchEntity::Projected { reference })],
@@ -1422,8 +1431,8 @@ fn a_step_taking_one_piece_of_a_cut_edge_or_face_says_so() {
         let built = pd.build();
         assert_eq!(built.errors, []);
         assert_eq!(warnings(&built), [message]);
-        let accept =
-            (built.warnings.iter()).find_map(|w| w.accept.clone().filter(|_| w.step == id(STEP)));
+        let accept = (built.warnings.iter())
+            .find_map(|w| w.accept.first().cloned().filter(|_| w.step == id(STEP)));
         let Some(ModelingTransaction::ReplaceReferences { replacements, .. }) = &accept else {
             panic!("Looks right keeps the nearest piece");
         };
