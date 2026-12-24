@@ -8,6 +8,7 @@ use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Shape, ShapeHistory};
+use project::DataId;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -16,6 +17,8 @@ use uuid::Uuid;
 pub struct Occurrence {
     /// The instance that placed it.
     pub id: Uuid,
+    /// The part or assembly `source` was built from.
+    pub data: DataId,
     pub source: Arc<BuiltModel>,
     pub placement: Isometry3<f64>,
     pub grounded: bool,

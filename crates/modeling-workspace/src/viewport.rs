@@ -190,6 +190,23 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
     graph
         .connect(geometry_node.output(), backdrop_out_node.input_geometry())
         .expect("just created the nodes");
+    let materials_node = graph
+        .add_node(
+            scene_nodes::SceneMaterialsNode {
+                data_uuid: self.data_uuid,
+            },
+            "materials".to_string(),
+        )
+        .unwrap();
+    graph
+        .connect(meshing_node.output(), materials_node.input_mesh())
+        .expect("just created the nodes");
+    graph
+        .connect(geometry_node.output(), materials_node.input_geometry())
+        .expect("just created the nodes");
+    graph
+        .connect(materials_node.output(), render_node.input_materials())
+        .expect("just created the nodes");
     let sketch_overlay_node = graph
         .add_node(
             sketch_overlay::SketchOverlayNode {

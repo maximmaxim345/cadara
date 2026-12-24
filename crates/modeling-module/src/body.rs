@@ -57,9 +57,59 @@ pub struct Origins {
     /// A new body, with the body it was cut from or a body Pattern or Mirror copied
     /// (`docs/specs/materials.md` section 3).
     came_from: Vec<(BodyId, BodyId)>,
+    /// The bodies of the part with their face names, while the model holds only one of them.
+    part: Vec<(BodyId, Vec<TopoName>)>,
+}
+
+/// What tells a body apart from the others of its part.
+trait Known {
+    fn id(&self) -> &BodyId;
+    /// Sorted.
+    fn faces(&self) -> &[TopoName];
+}
+
+impl Known for Body {
+    fn id(&self) -> &BodyId {
+        &self.id
+    }
+
+    fn faces(&self) -> &[TopoName] {
+        &self.faces
+    }
+}
+
+impl Known for (BodyId, Vec<TopoName>) {
+    fn id(&self) -> &BodyId {
+        &self.0
+    }
+
+    fn faces(&self) -> &[TopoName] {
+        &self.1
+    }
 }
 
 impl Origins {
+    /// These origins for a model holding only one of `bodies`, which still tells them all apart.
+    #[must_use]
+    pub fn of_one(&self, bodies: &[Body]) -> Self {
+        Self {
+            part: bodies
+                .iter()
+                .map(|body| (body.id.clone(), body.faces.clone()))
+                .collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The id the body stored as `id` has now, among the bodies of the part `bodies` are of.
+    pub(crate) fn current<'a>(&'a self, bodies: &'a [Body], id: &BodyId) -> Option<&'a BodyId> {
+        if self.part.is_empty() {
+            self.find(bodies, id, true).map(Known::id)
+        } else {
+            self.find_known(&self.part, id, true).map(Known::id)
+        }
+    }
+
     /// The body of `bodies` with identity `id`, else the only body of its step that still has the
     /// seed face of `id` and no face its step gave another body, and its index with `same_index`.
     ///
@@ -71,7 +121,16 @@ impl Origins {
         id: &BodyId,
         same_index: bool,
     ) -> Option<&'a Body> {
-        if let Some(body) = bodies.iter().find(|body| body.id == *id) {
+        self.find_known(bodies, id, same_index)
+    }
+
+    fn find_known<'a, B: Known>(
+        &self,
+        bodies: &'a [B],
+        id: &BodyId,
+        same_index: bool,
+    ) -> Option<&'a B> {
+        if let Some(body) = bodies.iter().find(|body| body.id() == id) {
             return Some(body);
         }
         let seed = id.seed.as_ref()?;
@@ -88,10 +147,10 @@ impl Origins {
         let [body] = bodies
             .iter()
             .filter(|body| {
-                holds_seed(&body.id.step, &body.faces)
-                    && (!same_index || body.id.index == id.index)
+                holds_seed(&body.id().step, body.faces())
+                    && (!same_index || body.id().index == id.index)
                     && body
-                        .faces
+                        .faces()
                         .iter()
                         .filter(|face| face.step == id.step)
                         .all(|face| origin.binary_search(face).is_ok())
@@ -158,6 +217,7 @@ impl BodyTracker {
             created: Origins {
                 created: Vec::new(),
                 came_from: Vec::new(),
+                part: Vec::new(),
             },
         }
     }

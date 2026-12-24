@@ -266,7 +266,9 @@ press outside while the name can't name it.
 - Rendered from the document's viewport: isometric standard view, fit to all
   visible parts, transparent background, no grid, triad or panels.
 - Refreshed when a document tab is closed, when switching away from its tab,
-  and at most once every 60 s after an autosave while it stays open.
+  and at most once every 60 s after an autosave while it stays open. A
+  change of a material's color also refreshes every other document showing
+  it, open or not (`materials.md`).
 - Deleting a document, a folder or an inline part on the project page, and
   Undo and Redo there, refresh every document whose model changes with it:
   the assemblies that placed what went or came back, directly or through

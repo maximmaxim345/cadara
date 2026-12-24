@@ -277,7 +277,7 @@ impl PersistentData {
             .or_else(|| {
                 self.body_materials
                     .iter()
-                    .find(|(set, _)| model.body(set).is_some_and(|body| body.id == *id))
+                    .find(|(set, _)| model.current_id(set) == Some(id))
             })
             .map(|(set, material)| (set, *material))
     }
@@ -311,6 +311,13 @@ impl PersistentData {
             .iter()
             .find(|(set, _)| set == id)
             .map(|(_, material)| *material)
+    }
+
+    /// The material set on each body, `None` for a body set to no material, also of bodies not in
+    /// the model now.
+    #[must_use]
+    pub fn body_materials(&self) -> &[(BodyId, Option<Uuid>)] {
+        &self.body_materials
     }
 
     /// Whether a body entry names `material`.

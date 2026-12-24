@@ -219,33 +219,66 @@ fn run(
         .cloned()
 }
 
-/// The geometry of the shown mesh with a material slot per body, equal only to itself.
+/// The geometry of the shown mesh, equal only to itself.
 #[derive(Clone, Debug)]
-pub struct SceneGeometry {
-    pub geometry: std::sync::Arc<scene::Geometry>,
-    pub materials: std::sync::Arc<[Option<scene::Material>]>,
-}
+pub struct SceneGeometry(pub std::sync::Arc<scene::Geometry>);
 
 impl PartialEq for SceneGeometry {
     fn eq(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.geometry, &other.geometry)
-            && std::sync::Arc::ptr_eq(&self.materials, &other.materials)
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
     }
 }
+
+/// The material slot of each body of a [`SceneGeometry`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneMaterials(pub std::sync::Arc<[Option<scene::Material>]>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SceneGeometryNode {}
 
 #[node(SceneGeometryNode)]
-/// The occurrences and source meshes of the shown mesh, every body in the default look.
+/// The occurrences and source meshes of the shown mesh.
 #[must_use]
 pub fn run(&self, mesh: &std::sync::Arc<RichMesh>) -> SceneGeometry {
-    let geometry = scene::Geometry::of(mesh);
-    let materials = vec![None; geometry.body_count() as usize].into();
-    SceneGeometry {
-        geometry: std::sync::Arc::new(geometry),
-        materials,
-    }
+    SceneGeometry(std::sync::Arc::new(scene::Geometry::of(mesh)))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SceneMaterialsNode {
+    pub data_uuid: project::DataId,
+}
+
+#[node(SceneMaterialsNode)]
+/// The material each body of the shown mesh has in the project as it is now, also while the mesh
+/// of an earlier model stands in.
+#[must_use]
+pub fn run(
+    &self,
+    project: &ProjectState,
+    mesh: &std::sync::Arc<RichMesh>,
+    geometry: &SceneGeometry,
+) -> SceneMaterials {
+    let resolved = mesh.model.as_ref().map_or_else(Vec::new, |model| {
+        materials::of_bodies(&**project, self.data_uuid, &model.0)
+    });
+    let mut slots: Vec<Option<scene::Material>> = resolved
+        .into_iter()
+        .map(|body| {
+            let material = body?.material.clone()?;
+            let look = material.look.clamped();
+            Some(scene::Material {
+                id: material.id,
+                name: material.name.clone(),
+                look: scene::Look {
+                    base_color: look.base_color,
+                    base_metalness: look.base_metalness,
+                    specular_roughness: look.specular_roughness,
+                },
+            })
+        })
+        .collect();
+    slots.resize(geometry.0.body_count() as usize, None);
+    SceneMaterials(slots.into())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -274,7 +307,7 @@ pub fn run(&self, backdrop: &viewport::Backdrop) -> Option<scene::Backdrop> {
     let rotation = into_part.rotation.into_inner().coords;
     let translation = into_part.translation.vector;
     Some(scene::Backdrop {
-        geometry: std::sync::Arc::clone(&geometry.geometry),
+        geometry: std::sync::Arc::clone(&geometry.0),
         transform: glam::DAffine3::from_rotation_translation(
             glam::DQuat::from_xyzw(rotation.x, rotation.y, rotation.z, rotation.w),
             glam::DVec3::new(translation.x, translation.y, translation.z),
@@ -299,6 +332,7 @@ pub fn run(
     &self,
     state: &ModelingViewportState,
     geometry: &SceneGeometry,
+    materials: &SceneMaterials,
     mesh: &std::sync::Arc<RichMesh>,
     before_draft: &Option<std::sync::Arc<RichMesh>>,
     sketch: &std::sync::Arc<SketchDrawData>,
@@ -311,8 +345,8 @@ pub fn run(
     Box::new(RenderPrimitive {
         appearance,
         scene: scene::Scene {
-            geometry: std::sync::Arc::clone(&geometry.geometry),
-            materials: std::sync::Arc::clone(&geometry.materials),
+            geometry: std::sync::Arc::clone(&geometry.0),
+            materials: std::sync::Arc::clone(&materials.0),
             clip: state.clip(mesh),
             view: state.view.camera.view(),
             backdrop: backdrop.clone(),

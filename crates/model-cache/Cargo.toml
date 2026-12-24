@@ -29,3 +29,4 @@ web-time.workspace = true
 materials.workspace = true
 module.workspace = true
 modules.workspace = true
+scene.workspace = true

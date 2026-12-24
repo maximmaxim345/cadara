@@ -171,6 +171,7 @@ fn a_source_placed_twice_reads_back_as_one_model() {
     let source = two_cubes();
     let place = |x: f64| Occurrence {
         id: Uuid::new_v4(),
+        data: project::DataId::from_uuid(Uuid::from_u128(0xda7a)),
         source: Arc::clone(&source),
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
@@ -209,6 +210,7 @@ fn what_a_viewer_derived_reads_back_with_each_model_of_a_message() {
     source.derived.set(Faces(vec![12, 0, 7]));
     let place = |x: f64| Occurrence {
         id: Uuid::new_v4(),
+        data: project::DataId::from_uuid(Uuid::from_u128(0xda7a)),
         source: Arc::clone(&source),
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
@@ -222,6 +224,14 @@ fn what_a_viewer_derived_reads_back_with_each_model_of_a_message() {
 
     let read = round_trip(&assembly);
 
+    assert_eq!(
+        read.occurrences.iter().map(|o| o.data).collect::<Vec<_>>(),
+        assembly
+            .occurrences
+            .iter()
+            .map(|o| o.data)
+            .collect::<Vec<_>>()
+    );
     let faces = |model: &BuiltModel| model.derived.get(|bytes| Some(Faces(bytes.to_vec())));
     assert_eq!(faces(&read), Some(Faces(vec![3])));
     assert_eq!(

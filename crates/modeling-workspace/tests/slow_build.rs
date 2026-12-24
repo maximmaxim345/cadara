@@ -7,10 +7,10 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::persistent_data::{Create, ModelingTransaction, SetBodyMaterial};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::scene_nodes::{
-    MeshingNode, ModelNode, SceneGeometry, SceneGeometryNode,
+    MeshingNode, ModelNode, SceneGeometry, SceneGeometryNode, SceneMaterials, SceneMaterialsNode,
 };
 use modeling_workspace::viewport::SharedCache;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView, TrackedProjectView};
@@ -65,6 +65,21 @@ impl Part {
 
     fn view(&self) -> Arc<ProjectView> {
         Arc::new(self.project.create_view(&self.reg).unwrap())
+    }
+
+    fn write(&mut self, plan: impl FnOnce(&ProjectView, &mut ChangeBuilder)) {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        plan(&view, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// Changes `material` of the project's library.
+    fn edit(&mut self, material: Uuid, change: materials::MaterialChange) {
+        let library = materials::library_id(&self.project);
+        self.write(|view, cb| {
+            materials::plan_edit(view, library, material, change, cb).unwrap();
+        });
     }
 
     fn step(&mut self, id: u128, operation: ModelingOperation) {
@@ -131,6 +146,7 @@ impl Part {
 struct View {
     graph: ComputeGraph,
     geometry: computegraph::OutputPort<SceneGeometry>,
+    materials: computegraph::OutputPort<SceneMaterials>,
     settled: computegraph::OutputPort<model_mesh::mesh_cache::SharedModel>,
     cache: ComputationCache,
 }
@@ -140,6 +156,8 @@ struct View {
 struct Drawn {
     world: Uuid,
     source: Uuid,
+    /// The base color of each body, `None` for the default look.
+    colors: Vec<Option<[f64; 3]>>,
     revision: scene::Revision,
 }
 
@@ -170,9 +188,22 @@ impl View {
         graph
             .connect(meshing.output(), geometry.input_mesh())
             .unwrap();
+        let materials = graph
+            .add_node(
+                SceneMaterialsNode { data_uuid: data },
+                "materials".to_string(),
+            )
+            .unwrap();
+        graph
+            .connect(meshing.output(), materials.input_mesh())
+            .unwrap();
+        graph
+            .connect(geometry.output(), materials.input_geometry())
+            .unwrap();
         Self {
             graph,
             geometry: geometry.output(),
+            materials: materials.output(),
             settled: model.output(),
             cache: ComputationCache::new(),
         }
@@ -197,9 +228,13 @@ impl View {
             .graph
             .compute_with(self.geometry.clone(), &options, Some(&mut self.cache))
             .unwrap();
+        let materials = self
+            .graph
+            .compute_with(self.materials.clone(), &options, Some(&mut self.cache))
+            .unwrap();
         let scene = scene::Scene {
-            geometry: Arc::clone(&geometry.geometry),
-            materials: Arc::clone(&geometry.materials),
+            geometry: Arc::clone(&geometry.0),
+            materials: Arc::clone(&materials.0),
             clip: scene::Clip::default(),
             view: scene::View {
                 eye: glam::Vec3::new(10.0, -10.0, 10.0),
@@ -214,8 +249,13 @@ impl View {
             light: glam::DQuat::IDENTITY,
         };
         let drawn = Drawn {
-            world: geometry.geometry.id(),
-            source: geometry.geometry.meshes()[0].id(),
+            world: geometry.0.id(),
+            source: geometry.0.meshes()[0].id(),
+            colors: scene
+                .materials
+                .iter()
+                .map(|slot| slot.as_ref().map(|m| m.look.base_color))
+                .collect(),
             revision: scene.revision(),
         };
         (drawn, settled)
@@ -251,4 +291,63 @@ fn a_slow_build_keeps_the_shown_mesh_until_its_model_lands() {
 
     let (again, _) = view.frame(&edited, 4);
     assert_eq!(again, landed, "a settled model is meshed once");
+}
+
+/// Item 5 of the acceptance in `docs/specs/materials.md` for the view.
+#[test]
+fn a_material_changes_the_colors_at_once_and_meshes_nothing() {
+    let mut part = Part::new();
+    part.cube(0.0, 1);
+    let queue = Arc::new(Queue::default());
+    let models = Arc::new(ModelCache::in_background(modules::kinds(), queue.clone()));
+    let mut view = View::new(part.data, &models);
+    let (plain, _) = view.frame(&part.view(), 1);
+    assert_eq!(plain.colors, [None]);
+
+    let data = part.data;
+    let body = models.built(&part.view(), data).unwrap().bodies[0]
+        .id
+        .clone();
+    let pla = materials::built_in_named("PLA").unwrap();
+    let library = materials::library_id(&part.project);
+    part.write(|view, cb| {
+        materials::plan_use(view, library, pla.id, cb).unwrap();
+        view.open_data_by_id::<ModelingModule>(data)
+            .unwrap()
+            .apply_persistent(
+                ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+                    id: body,
+                    material: Some(pla.id),
+                }),
+                cb,
+            );
+    });
+    let (assigned, settled) = view.frame(&part.view(), 2);
+    assert!(settled && queue.0.lock().unwrap().is_empty());
+    assert_eq!(assigned.colors, [Some(pla.base_color)]);
+    assert_eq!(
+        (assigned.world, assigned.source),
+        (plain.world, plain.source)
+    );
+    assert_ne!(assigned.revision, plain.revision);
+
+    let density = materials::MaterialChange::SetDensity(Some(1000.0));
+    part.edit(pla.id, density);
+    assert_eq!(view.frame(&part.view(), 3).0, assigned);
+
+    part.cube(3.0, 3);
+    let red = [1.0, 0.0, 0.0];
+    part.edit(pla.id, materials::MaterialChange::SetBaseColor(red));
+    let edited = part.view();
+    let (building, settled) = view.frame(&edited, 4);
+    assert!(!settled);
+    assert_eq!(
+        building.colors,
+        [Some(red)],
+        "the mesh standing in recolors"
+    );
+    assert_eq!(building.world, plain.world);
+    queue.run();
+    let (landed, _) = view.frame(&edited, 5);
+    assert_eq!(landed.colors, [Some(red), None]);
 }

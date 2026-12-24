@@ -89,14 +89,20 @@ pub fn linear_from_srgb_hex(hex: &str) -> Option<[f64; 3]> {
 /// The sRGB hex code `#RRGGBB` of a linear color, each channel rounded to 8 bits.
 #[must_use]
 pub fn srgb_hex(linear: [f64; 3]) -> String {
-    let [r, g, b] = linear.map(|c| {
+    let [r, g, b] = srgb8(linear);
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+/// The sRGB codes of a linear color, each channel rounded to 8 bits.
+#[must_use]
+pub fn srgb8(linear: [f64; 3]) -> [u8; 3] {
+    linear.map(|c| {
         let encoded = srgb_from_linear(if c.is_nan() { 0.0 } else { c.clamp(0.0, 1.0) });
         // In 0 to 255 after the clamp, so the cast keeps the value.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let byte = (encoded * 255.0).round() as u8;
         byte
-    });
-    format!("#{r:02X}{g:02X}{b:02X}")
+    })
 }
 
 /// The sRGB transfer curve undone: an encoded channel in 0 to 1 to its linear value.

@@ -5,8 +5,8 @@ picked, by the lead with the owner's delegation on 2026-12-20). The library
 of section 2 and the built in list of section 4 are built (step 38,
 `crates/materials`), and so are the assignment in the Part and the rules of
 section 3 (step 39, `crates/modeling-module`, through debug driver messages
-only). The Parts panel's `Material…`, drawing, mass and export colors are
-not built yet: each open question left in section 8 names the step that
+only). The view and the thumbnails draw the materials (step 40). The Parts
+panel's `Material…`, mass and export colors are not built yet: each open question left in section 8 names the step that
 builds it.
 
 Scope: what a body is made of and how it looks. The material library of a
@@ -27,6 +27,8 @@ inside that view can be built on top later (plan decision 4).
 
 ## Today
 
+What was there before step 37, except where a step is named:
+
 - No color, material or density is stored anywhere.
 - Every face draws in one constant blue gray
   (`crates/modeling-workspace/src/viewport/rendering/rasterizer/faces.wgsl:197`),
@@ -37,8 +39,8 @@ inside that view can be built on top later (plan decision 4).
   the surface has no normal, as at the tip of a cone, the triangles meeting
   there shade with the normals of their other corners, and the triangle's
   own normal takes over only right at the tip.
-  A body index per vertex reaches the face shaders (`faces.wgsl:11`) and today only
-  picks the section cap hatching.
+  A body index per vertex reaches the face shaders (`faces.wgsl:11`), which
+  picks the section cap hatching and since step 40 the look of the body.
 - Thumbnails draw on the CPU in their own copy of that color
   (`crates/workspace-kit/src/ui/thumbnail.rs:13`).
 - STEP import and export switch colors off (`crates/occara/cpp/step.cpp:87`,
@@ -211,17 +213,26 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 
 - Each body draws in its base color, shaded with its metalness and
   roughness as well as the rasterizer can. A body without a material keeps
-  today's blue gray.
-- Hover, selection and preview tints draw over it as today. Section caps
-  stay white with ink hatching (open question 6).
+  today's blue gray. A near black material draws a little lighter than it
+  is, so the faces, the ink edges and the tints of such a body stay
+  readable.
+- The ray traced view draws the same materials. There the preview finish of
+  the View menu is the look of the bodies without one.
+- Hover, selection and preview tints draw over it as today. On a body whose
+  color nearly is the orange of a selected face or the blue of a hovered
+  one, the face turns a pale orange or a pale blue in its place, which also
+  stands out from the body's darker sides. Section caps stay white with ink
+  hatching (open question 6).
 - An Assembly draws every instance's bodies in their source Part's
-  materials.
+  materials. A part edited in place keeps its own, and the parts dimmed
+  around it draw in a faded blue gray (`edit-in-place.md`).
 - Thumbnails show the bodies in their base colors and refresh like after
   any change (`projects.md`, Thumbnails). A library edit or delete also
   marks stale the thumbnail of every document whose bodies use the
   material, the Parts naming it and every Assembly placing them
   (`ProjectView::users`), open or not, and those redraw like a missing
-  thumbnail does.
+  thumbnail does. The document on screen follows when its tab is left, like
+  after any change.
 - The web draws the same materials with the same rasterizer and exports
   the same files. Nothing of this needs ray tracing.
 
@@ -714,6 +725,14 @@ and item 22 (the same file, a build one modeling version before). The
 `body-materials` baseline holds a bar cut in four with an own, an
 inherited, a cleared and a custom material, and the replay check and
 `assigned_materials.rs` read it back.
+
+Built with the colors (step 40), through the same messages: tests check
+item 5 for the view (`crates/modeling-workspace/tests/slow_build.rs`), item
+6 (`crates/cadara/tests/thumbnail_colors.rs`), the body each color lands on
+in a part, in an assembly placing it, in one placed in another and for one
+placed body (`crates/model-cache/tests/resolved_materials.rs`), and that a
+body without a material draws as before
+(`crates/modeling-workspace/tests/ray_tracing.rs`).
 
 Messages of the dialog: `msg material` opens the Material dialog on the
 selection, `msg material:<name>` chooses a material in it (a built in or a

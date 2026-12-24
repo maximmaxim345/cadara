@@ -2,8 +2,8 @@
 //!
 //! The surface renderer draws the [`scene::Scene`] of a frame. The overlay layer then draws
 //! over it in the same pass, testing against the depth the surface renderer wrote by the
-//! convention of [`scene::depth`]. Of the scene it reads the [`scene::View`] and the
-//! [`scene::Clip`] (an [`OverlayInput`]). Of the renderer that drew the surface it reads only
+//! convention of [`scene::depth`]. Of the scene it reads the [`scene::View`], the
+//! [`scene::Clip`] and the material of each body (an [`OverlayInput`]). Of the renderer that drew the surface it reads only
 //! whether a traced image shows, through the tab's
 //! [`Appearance`](super::appearance::Appearance) in the view state, to leave out the model's
 //! ordinary edges and the ground grid while Edges and grid is off. It shares code, not
@@ -45,16 +45,19 @@ pub struct OverlayInput<'a> {
     pub view: &'a scene::View,
     /// The planes that cut the scene, which cut the overlays on the model too.
     pub clip: &'a scene::Clip,
+    /// The material of each body, whose color a tint must stand out from.
+    pub materials: &'a [Option<scene::Material>],
     pub content: &'a OverlayContent,
 }
 
 impl<'a> OverlayInput<'a> {
-    /// The view and planes of `scene` with `content`.
+    /// The view, planes and materials of `scene` with `content`.
     #[must_use]
-    pub const fn of(scene: &'a scene::Scene, content: &'a OverlayContent) -> Self {
+    pub fn of(scene: &'a scene::Scene, content: &'a OverlayContent) -> Self {
         Self {
             view: &scene.view,
             clip: &scene.clip,
+            materials: &scene.materials,
             content,
         }
     }
@@ -69,12 +72,33 @@ pub enum EdgeLook {
     Outline,
 }
 
+/// The color of a selected face as sRGB.
+pub(super) const SELECTED_TINT: [f32; 3] = [0.95, 0.60, 0.15];
+/// The color of a hovered face as sRGB.
+pub(super) const HOVER_TINT: [f32; 3] = [0.35, 0.55, 0.85];
+
+/// Whether `tint` could pass for a lit or shaded face of `material`, by their distance as sRGB.
+fn blends(tint: [f32; 3], material: &scene::Material) -> bool {
+    const NEAR: f32 = 0.28;
+    const DARKEST_SHADE: f32 = 0.6;
+    let tint = glam::Vec3::from(tint);
+    let color = glam::Vec3::from(
+        materials::srgb8(material.look.base_color).map(|code| f32::from(code) / 255.0),
+    );
+    let shade = tint.dot(color) / color.length_squared().max(f32::EPSILON);
+    (color * shade.clamp(DARKEST_SHADE, 1.0)).distance(tint) < NEAR
+}
+
 /// What the overlay layer tints and outlines on the model: faces as ranges of the indices of
 /// [`OverlayContent::mesh`], edges by their index in [`Highlights::edge_mesh`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Highlights {
     pub hovered_faces: Vec<Range<u32>>,
     pub selected_faces: Vec<Range<u32>>,
+    /// Hovered faces of bodies so close to the hover tint that a paler one marks them.
+    pub pale_hovered_faces: Vec<Range<u32>>,
+    /// Selected faces of bodies so close to the selected tint that a paler one marks them.
+    pub pale_selected_faces: Vec<Range<u32>>,
     /// The faces of the previewed step, unless preview volumes show its material.
     pub previewed_faces: Vec<Range<u32>>,
     pub preview_subtracts: bool,
@@ -87,11 +111,33 @@ pub struct Highlights {
 }
 
 impl Highlights {
-    /// The highlights of `content`'s hover, selection and tool. While a sketch is edited the
-    /// model only shows what the Project tool would project.
+    /// The highlights of the hover, selection and tool of `input`'s content.
     #[must_use]
+    pub fn of(input: &OverlayInput<'_>) -> Self {
+        let mut highlights = Self::tinted(input.content);
+        let mesh = &input.content.mesh;
+        let blends_in = |tint: [f32; 3], faces: &Range<u32>| {
+            let vertex = mesh.mesh.indices.get(faces.start as usize);
+            vertex
+                .and_then(|vertex| mesh.bodies.get(*vertex as usize))
+                .and_then(|body| input.materials.get(*body as usize)?.as_ref())
+                .is_some_and(|material| blends(tint, material))
+        };
+        highlights.pale_hovered_faces = highlights
+            .hovered_faces
+            .extract_if(.., |faces| blends_in(HOVER_TINT, faces))
+            .collect();
+        highlights.pale_selected_faces = highlights
+            .selected_faces
+            .extract_if(.., |faces| blends_in(SELECTED_TINT, faces))
+            .collect();
+        highlights
+    }
+
+    /// The highlights of `content` before a look at the materials. While a sketch is edited the
+    /// model only shows what the Project tool would project.
     #[allow(clippy::too_many_lines)]
-    pub fn of(content: &OverlayContent) -> Self {
+    fn tinted(content: &OverlayContent) -> Self {
         let state = &content.state;
         let mesh = &content.mesh;
         let spans = |keep: &dyn Fn(&PickableFace) -> bool| -> Vec<Range<u32>> {
@@ -203,9 +249,9 @@ impl Highlights {
             }),
             previewed_faces,
             preview_subtracts,
-            dimmed_faces: Vec::new(),
             edges,
             before_draft: content.before_draft.is_some(),
+            ..Self::default()
         }
     }
 

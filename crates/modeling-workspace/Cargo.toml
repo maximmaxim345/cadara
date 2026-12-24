@@ -20,6 +20,7 @@ workspace.workspace = true
 viewport = { path = "../viewport" }
 computegraph = { path = "../computegraph" }
 modeling-module.workspace = true
+materials.workspace = true
 model-cache.workspace = true
 model-mesh.workspace = true
 scene.workspace = true
@@ -58,7 +59,6 @@ web-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-materials.workspace = true
 module.workspace = true
 modules.workspace = true
 serde.workspace = true

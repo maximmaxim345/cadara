@@ -457,6 +457,7 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
         names,
         bodies: vec![body],
         unpreviewed_bodies: None,
+        origins: built.origins.of_one(&built.bodies),
         ..(*built).clone()
     });
     selected().push((built, id.clone(), Arc::clone(&model)));
@@ -517,6 +518,7 @@ impl BuildState {
             }
             Ok(source) => self.occurrences.push(Occurrence {
                 id: instance.id,
+                data: instance.source,
                 source,
                 placement: isometry(&instance.placement),
                 grounded: instance.grounded,

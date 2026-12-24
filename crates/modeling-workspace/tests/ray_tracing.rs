@@ -37,7 +37,7 @@ const TARGET: Size<u32> = PLATE.size;
 const VIEW: Rectangle<u32> = PLATE.view;
 
 fn top_view(mesh: Arc<RichMesh>, eye_height: f32) -> RenderPrimitive {
-    let geometry = SceneGeometryNode {}.run(&mesh);
+    let geometry = SceneGeometryNode {}.run(&mesh).0;
     let mut state = ModelingViewportState::default();
     let (yaw, pitch) = StandardView::Top.yaw_pitch();
     state.view.camera = Camera {
@@ -53,8 +53,8 @@ fn top_view(mesh: Arc<RichMesh>, eye_height: f32) -> RenderPrimitive {
     state.view.appearance.studio = false;
     RenderPrimitive {
         scene: Scene {
-            geometry: geometry.geometry,
-            materials: geometry.materials,
+            materials: vec![None; geometry.body_count() as usize].into(),
+            geometry,
             view: state.view.camera.view(),
             clip: Clip::default(),
             backdrop: None,
@@ -571,6 +571,77 @@ fn placements_of_one_mesh_use_their_own_materials_and_refresh_after_an_edit() {
     }
 }
 
+fn material(base_color: [f64; 3]) -> scene::Material {
+    scene::Material {
+        id: uuid::Uuid::from_u128(7),
+        name: "Test".into(),
+        look: scene::Look {
+            base_color,
+            base_metalness: 0.0,
+            specular_roughness: 0.4,
+        },
+    }
+}
+
+#[test]
+fn the_modeling_view_draws_each_body_in_its_material_and_the_others_as_before() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    let plates = fixture::assembled(
+        &fixture::sources(),
+        &[
+            (1, 0, [-3.0, 0.0, 0.0], [0.0; 3]),
+            (2, 0, [8.0, 0.0, 0.0], [0.0; 3]),
+        ],
+        &[],
+    );
+    let mut scene = top_view(fixture::shown(&plates), 20.0);
+    scene.appearance.ray_traced = false;
+    gpu.prepare(&scene);
+    let plain = gpu.pixels(&scene);
+    let plain = [84, 184].map(|x| patch_rgb(&plain, x));
+    for (materials, green) in [
+        ([Some(material([0.03, 0.62, 0.06])), None], [true, false]),
+        ([None, Some(material([0.03, 0.62, 0.06]))], [false, true]),
+        ([None, None], [false, false]),
+    ] {
+        scene.scene.materials = Arc::from(materials);
+        gpu.prepare(&scene);
+        let image = gpu.pixels(&scene);
+        for ((x, green), plain) in [84, 184].into_iter().zip(green).zip(plain) {
+            let patch = patch_rgb(&image, x);
+            if green {
+                assert!(
+                    patch[1] > patch[0] && patch[1] > patch[2],
+                    "the material at {x}: {patch:?}"
+                );
+            } else {
+                assert_eq!(patch, plain, "the default look at {x}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_black_body_stays_apart_from_its_ink_edges_in_the_modeling_view() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    let part = Arc::new(fixture::plate().build());
+    let mut scene = top_view(fixture::shown(&part), 20.0);
+    scene.appearance.ray_traced = false;
+    let mut shade = |color| {
+        scene.scene.materials = Arc::from([Some(material(color))]);
+        gpu.prepare(&scene);
+        patch_rgb(&gpu.pixels(&scene), 142)[1] / (24 * 24)
+    };
+    let black = shade([0.0; 3]);
+    // The ink of an edge, 0.15, in the sRGB target of these tests.
+    assert!(black > 108 + 25, "black shows as {black}");
+    assert!(shade([1.0; 3]) > black + 60, "white is far from black");
+}
+
 #[test]
 fn orbiting_a_polished_face_moves_the_reflection_with_the_camera() {
     let Some(mut gpu) = Gpu::new() else { return };
@@ -776,6 +847,31 @@ fn the_modeling_view_shades_faces_by_the_light_of_the_frame_the_scene_is_set_in(
     assert!(
         !near(turned, modeling_shade(Vec3::Z)),
         "the turn changes the shade: {turned:?}"
+    );
+}
+
+#[test]
+fn metal_mirrors_the_floor_and_ceiling_of_the_frame_the_scene_is_set_in() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    let mut part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);
+    part.appearance.ray_traced = false;
+    let mut steel = material([0.6; 3]);
+    steel.look.base_metalness = 1.0;
+    part.scene.materials = Arc::from([Some(steel)]);
+    let mut shade = |turn| {
+        part.scene.light = turn;
+        gpu.prepare(&part);
+        patch_rgb(&gpu.pixels(&part), 142)[1] / (24 * 24)
+    };
+    // A half turn about the light keeps the light and turns the top face toward the floor.
+    let light = glam::DVec3::new(0.4, 0.8, 0.45).normalize();
+    let toward_floor = shade(glam::DQuat::from_axis_angle(light, std::f64::consts::PI));
+    let toward_ceiling = shade(glam::DQuat::IDENTITY);
+    assert!(
+        toward_floor + 20 < toward_ceiling,
+        "{toward_floor} toward the floor, {toward_ceiling} toward the ceiling"
     );
 }
 

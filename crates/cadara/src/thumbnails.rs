@@ -43,6 +43,8 @@ pub struct Thumbnails {
     blank: HashSet<project::DataId>,
     /// Data on screen, when it was shown or last rendered, and the log length then.
     last_refresh: Option<(project::DataId, Instant, usize)>,
+    /// The view of the open project whose colors the thumbnails were last checked against.
+    colors_of: Option<(PathBuf, Arc<project::ProjectView>)>,
     queue: Option<Queue>,
     /// Jobs asked for before the render worker started.
     waiting: Vec<Job>,
@@ -65,6 +67,18 @@ impl Thumbnails {
     ) {
         self.looked_up.insert(data);
         self.handles.insert(data, handle);
+    }
+
+    /// The data of the jobs waiting for the render worker.
+    #[cfg(all(debug_driver, not(target_arch = "wasm32")))]
+    pub(crate) fn waiting_data(&self) -> Vec<project::DataId> {
+        self.waiting.iter().map(|job| job.data).collect()
+    }
+
+    /// Runs the next job waiting for the render worker on this thread.
+    #[cfg(all(debug_driver, not(target_arch = "wasm32")))]
+    pub(crate) fn run_waiting(&mut self) -> Option<Event> {
+        (!self.waiting.is_empty()).then(|| self.waiting.remove(0).run())
     }
 
     fn submit(&mut self, job: Job) {
@@ -116,7 +130,9 @@ impl Job {
             None => loop {
                 let landed = workspace_kit::background::landed();
                 match self.cache.built_soon(&self.view, self.data) {
-                    model_cache::Soon::Built(built) => break rendered(built),
+                    model_cache::Soon::Built(built) => {
+                        break rendered(&self.view, self.data, built)
+                    }
                     model_cache::Soon::Failed => break Rendered::Failed,
                     model_cache::Soon::Building => landed.await,
                 }
@@ -193,7 +209,7 @@ pub fn render(
     view: &Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Rendered {
-    unbuilt(cache, view, data).unwrap_or_else(|| rendered(cache.built(view, data)))
+    unbuilt(cache, view, data).unwrap_or_else(|| rendered(view, data, cache.built(view, data)))
 }
 
 /// What `data` of `view` renders to without building, `None` when `cache` builds a model of it.
@@ -212,8 +228,11 @@ fn unbuilt(
         .then_some(Rendered::Empty)
 }
 
-/// Rasterizes `built`, with the mesh sent along with it when it has one.
+/// Rasterizes `built`, the model of `data` in `view`, with the mesh sent along with it when it
+/// has one.
 fn rendered(
+    view: &project::ProjectView,
+    data: project::DataId,
     built: Result<
         Arc<modeling_module::persistent_data::BuiltModel>,
         assembly_module::build::SourceError,
@@ -237,48 +256,97 @@ fn rendered(
                 .map(|v| v.as_dvec3().to_array())
                 .collect();
             let indices: Vec<usize> = sent.mesh.indices.iter().map(|i| *i as usize).collect();
-            Some(thumbnail::render(
-                &positions,
-                &indices,
-                thumbnail::WIDTH,
-                thumbnail::HEIGHT,
-            ))
+            let bases = bases(materials::of_bodies(view, data, &built));
+            let base = |triangle: usize| {
+                let body = sent.bodies[indices[triangle * 3]] as usize;
+                bases.get(body).copied().unwrap_or(thumbnail::BASE)
+            };
+            Some(pixels(&positions, &indices, base))
         }
         Some(_) => None,
-        None => render_shape(&built.shape),
+        None => render_shape(
+            &built.shape,
+            &bases(materials::of_solids(view, data, &built)),
+        ),
     };
     pixels.map_or(Rendered::Empty, Rendered::Image)
 }
 
-/// Thumbnail pixels of `shape`, `None` when it has no faces to show.
-pub fn render_shape(shape: &occara::shape::Shape) -> Option<Vec<u8>> {
+/// The color each of `bodies` draws in.
+fn bases(bodies: Vec<Option<Arc<materials::Resolved>>>) -> Vec<[f32; 3]> {
+    bodies
+        .into_iter()
+        .map(|body| {
+            body.and_then(|body| Some(body.material.as_ref()?.look.base_color))
+                .map_or(thumbnail::BASE, |color| {
+                    thumbnail::material_base(materials::srgb8(color))
+                })
+        })
+        .collect()
+}
+
+fn pixels(positions: &[[f64; 3]], indices: &[usize], base: impl Fn(usize) -> [f32; 3]) -> Vec<u8> {
+    thumbnail::render(
+        positions,
+        indices,
+        base,
+        thumbnail::WIDTH,
+        thumbnail::HEIGHT,
+    )
+}
+
+/// Thumbnail pixels of `shape`, its n-th solid in the n-th of `bases` and everything else in the
+/// color of a body without a material. `None` when it has no faces to show.
+fn render_shape(shape: &occara::shape::Shape, bases: &[[f32; 3]]) -> Option<Vec<u8>> {
     if shape.is_null() {
         return None;
     }
-    let (positions, indices) = if shape.triangulated(modeling_module::VIEW_DEFLECTION) {
-        let mesh = shape.mesh_mapped(modeling_module::VIEW_DEFLECTION).ok()?;
-        (mesh.vertices().to_vec(), mesh.indices().to_vec())
+    let deflection = modeling_module::VIEW_DEFLECTION;
+    let mesh = if shape.triangulated(deflection) {
+        shape.mesh_mapped(deflection)
     } else {
         // Threads of the native build mesh a copy, never the triangulations the views share.
         #[cfg(not(target_arch = "wasm32"))]
         let shape = &shape.deep_copy().ok()?;
-        let mesh = shape.mesh().ok()?;
-        let positions = mesh
-            .vertices()
-            .iter()
-            .map(|p| [p.x(), p.y(), p.z()])
-            .collect();
-        (positions, mesh.indices())
-    };
-    if indices.is_empty() {
+        shape.mesh_mapped(deflection)
+    }
+    .ok()?;
+    if mesh.indices().is_empty() {
         return None;
     }
-    Some(thumbnail::render(
-        &positions,
-        &indices,
-        thumbnail::WIDTH,
-        thumbnail::HEIGHT,
-    ))
+    let bases = triangle_bases(shape, &mesh, bases);
+    let base = |triangle: usize| bases.get(triangle).copied().unwrap_or(thumbnail::BASE);
+    Some(pixels(mesh.vertices(), mesh.indices(), base))
+}
+
+/// The color of each triangle of `mesh`, a mesh of `shape` or of a copy of it, from the color of
+/// each solid.
+fn triangle_bases(
+    shape: &occara::shape::Shape,
+    mesh: &occara::shape::MappedMesh,
+    solids: &[[f32; 3]],
+) -> Vec<[f32; 3]> {
+    use occara::shape::Shape;
+    if solids.iter().all(|base| *base == thumbnail::BASE) {
+        return Vec::new();
+    }
+    let of_face: HashMap<u64, [f32; 3]> = shape
+        .solids()
+        .iter()
+        .zip(solids)
+        .flat_map(|(solid, base)| {
+            solid
+                .faces()
+                .map(|face| (Shape::from_face(&face).identity_hash(), *base))
+        })
+        .collect();
+    let mut bases = vec![thumbnail::BASE; mesh.indices().len() / 3];
+    for (span, face) in mesh.face_spans().iter().zip(shape.faces()) {
+        if let Some(base) = of_face.get(&Shape::from_face(&face).identity_hash()) {
+            bases[span.start / 3..(span.start + span.count) / 3].fill(*base);
+        }
+    }
+    bases
 }
 
 /// Writes `pixels` as the stored thumbnail of `data`.
@@ -582,8 +650,36 @@ impl App {
                 .is_some_and(|(_, _, seen)| seen != self.project.log_len())
     }
 
+    /// Renders every data showing a body whose color changed since the last call, open or not. The
+    /// data on screen follows once it is left, like after any change.
+    fn refresh_recolored(&mut self) {
+        let now = self
+            .project_path()
+            .map(|path| (path.to_path_buf(), Arc::clone(&self.project_view)));
+        let before = std::mem::replace(&mut self.thumbnails.colors_of, now);
+        let (Some((path, before)), Some((now_path, now))) = (before, &self.thumbnails.colors_of)
+        else {
+            return;
+        };
+        if path != *now_path || Arc::ptr_eq(&before, now) {
+            return;
+        }
+        let mut stale = std::collections::BTreeSet::new();
+        for part in materials::recolored(&before, now) {
+            stale.insert(part);
+            stale.extend(now.users(part));
+        }
+        if let Some(index) = self.active_doc {
+            stale.remove(&self.tabs[index].data);
+        }
+        for data in stale {
+            self.refresh_thumbnail(&path, data);
+        }
+    }
+
     /// Notes the data on screen, and natively refreshes it once a minute while it changes.
     pub(crate) fn poll_thumbnails(&mut self) {
+        self.refresh_recolored();
         let (Some(index), Some(path)) = (self.active_doc, self.project_path()) else {
             return;
         };
