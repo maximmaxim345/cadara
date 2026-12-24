@@ -6184,6 +6184,33 @@
                 }
               }
             ],
+            "motion_links": [
+              {
+                "id": "15eff465-7eeb-939d-d0ab-640d7b7503fb",
+                "motion": {
+                  "reversed": true,
+                  "sides": [
+                    {
+                      "at": 1.75,
+                      "joint": "41ecead5-c043-d04b-a1ff-3c044b68252b",
+                      "number": "Angle",
+                      "per": 40.0
+                    },
+                    {
+                      "at": 2.5,
+                      "joint": "f860acd5-f84a-5532-23d7-f0e891b9cd18",
+                      "number": "Angle",
+                      "per": 20.0
+                    }
+                  ],
+                  "teeth": [
+                    20,
+                    40
+                  ]
+                },
+                "name": "d3a0b447c82fc900b18e6894fc04f8bafa79b2253673241bb7df60907aa0f50a"
+              }
+            ],
             "parameters": [
               {
                 "expression": {
