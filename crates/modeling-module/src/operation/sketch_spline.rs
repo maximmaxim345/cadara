@@ -1,6 +1,6 @@
 //! Splines of a sketch: their points, arms and the changes that edit them.
 
-use super::sketch::{Point2D, Sketch, SketchChange, SketchEntity, SketchPoint};
+use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
 use super::sketch_pattern::PatternCopy;
 use super::sketch_solve::arms_tied;
 use super::Operation;
@@ -17,7 +17,7 @@ pub struct SplinePoint {
     /// The end of the arm toward the next point, `None` while nobody used it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<Uuid>,
-    /// How far the other end of the arm lies from the point, in millimeters. It lies opposite, so the arm keeps one direction.
+    /// How far the other end of the arm lies from the point, in millimeters. It lies opposite, so the arm keeps one direction. `None` at a free end of the curve, where both sides are as long.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<f64>,
 }
@@ -69,6 +69,30 @@ impl SketchEntity {
 pub struct ArmOf {
     pub spline: Uuid,
     pub index: usize,
+}
+
+/// An arm as the curve had it before a change.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ArmSide {
+    /// Whether its point ended an open curve, so both sides were one.
+    free: bool,
+    /// How long its side toward the point before was.
+    behind: f64,
+}
+
+/// Whether `constraint` holds where the end `arm` of an arm lies, not only the direction of the arm.
+fn holds_place(constraint: &SketchConstraint, arm: Uuid) -> bool {
+    match constraint {
+        SketchConstraint::Horizontal { .. }
+        | SketchConstraint::Vertical { .. }
+        | SketchConstraint::Parallel { .. }
+        | SketchConstraint::Perpendicular { .. }
+        | SketchConstraint::Tangent { .. }
+        | SketchConstraint::Angle { .. } => false,
+        SketchConstraint::PointLineDistance { point, .. }
+        | SketchConstraint::PointOnEntity { point, .. } => *point == arm,
+        other => other.refs().contains(&arm),
+    }
 }
 
 impl Sketch {
@@ -269,6 +293,90 @@ impl Sketch {
         }
     }
 
+    /// Every used arm by its end, but those of pattern copies.
+    pub(super) fn arm_sides(&self) -> HashMap<Uuid, ArmSide> {
+        let armed = self
+            .splines()
+            .filter(|(_, through)| through.iter().any(|p| p.handle.is_some()));
+        let mut sides = HashMap::new();
+        for (id, through) in armed {
+            let Some(chain) = Chain::of_spline(self, id) else {
+                continue;
+            };
+            for (index, own) in through.iter().enumerate() {
+                let side = own.handle.and_then(|handle| {
+                    let (_, behind) = chain.arms(index)?;
+                    let side = ArmSide {
+                        free: self.is_curve_end(id, index),
+                        behind: behind.distance(self.point_position(own.point)?),
+                    };
+                    Some((handle, side))
+                });
+                sides.extend(side.filter(|_| self.pattern_copy(id).is_none()));
+            }
+        }
+        sides
+    }
+
+    /// Whether the point at place `index` of spline `id` ends the open curve.
+    fn is_curve_end(&self, id: Uuid, index: usize) -> bool {
+        self.entities.iter().any(|(i, e)| {
+            matches!(e, SketchEntity::Spline { through, closed: false }
+                if *i == id && (index == 0 || index + 1 == through.len()))
+        })
+    }
+
+    /// Gives each arm at an end of its curve one length, and each arm that left one the length it had on both sides, so the curve stays as `before` has it.
+    pub(super) fn settle_arm_sides(&mut self, before: &HashMap<Uuid, ArmSide>) {
+        let arms: Vec<(ArmOf, SplinePoint)> = self
+            .splines()
+            .flat_map(|(spline, through)| {
+                let points = through.iter().enumerate();
+                points.map(move |(index, own)| (ArmOf { spline, index }, *own))
+            })
+            .filter(|(_, own)| own.handle.is_some())
+            .collect();
+        for (ArmOf { spline, index }, own) in arms {
+            let Some(handle) = own.handle.filter(|_| self.pattern_copy(spline).is_none()) else {
+                continue;
+            };
+            let free = self.is_curve_end(spline, index);
+            let was = before.get(&handle);
+            let back = match was {
+                _ if free => None,
+                Some(was) if was.free => Some(was.behind),
+                _ => own.back,
+            };
+            if back != own.back {
+                self.set_spline_handle(spline, own.point, Some(handle), back);
+            }
+            // The curve before the last point ends on the other side of its arm, which the stored end sets from now on.
+            if let Some(was) = was.filter(|was| free && !was.free && index > 0) {
+                self.reach_arm(own.point, handle, was.behind);
+            }
+        }
+    }
+
+    /// Moves the end `handle` of the arm at `point` along it until it is `length` long, without the constraints that hold it elsewhere.
+    fn reach_arm(&mut self, point: Uuid, handle: Uuid, length: f64) {
+        let (Some(at), Some(end)) = (self.point_position(point), self.point_position(handle))
+        else {
+            return;
+        };
+        let reach = end.distance(at);
+        if usable_length(Some(reach)).is_none() || (reach - length).abs() <= 1e-9 {
+            return;
+        }
+        let along = |at: f64, end: f64| math::mul_add(end - at, length / reach, at);
+        let pos = Point2D::new(along(at.x, end.x), along(at.y, end.y));
+        for (_, end) in self.points.iter_mut().filter(|(id, _)| *id == handle) {
+            end.pos = pos;
+        }
+        let driven = &self.driven;
+        self.constraints
+            .retain(|(id, c)| driven.contains(id) || !holds_place(c, handle));
+    }
+
     /// Deletes the arm ends in `before` that no spline uses any more, with their constraints.
     pub(super) fn drop_unused_arms(&mut self, before: &HashSet<Uuid>) {
         if before.is_empty() {
@@ -411,7 +519,7 @@ pub fn add_point_changes(
     });
     // A used arm beside the new point keeps its part of the side it had, else the shorter piece would overshoot.
     if let Some(handle) = used[0] {
-        if usable_length(through[before].back).is_none() {
+        if usable_length(through[before].back).is_none() && !chain.is_free_end(before) {
             let (_, behind) = chain.arms(before)?;
             changes.push(arm(before, handle, behind.distance(from)));
         }
@@ -421,7 +529,15 @@ pub fn add_point_changes(
         });
     }
     if let Some(handle) = used[1] {
-        changes.push(arm(after, handle, second.control[2].distance(to)));
+        let behind = second.control[2];
+        changes.push(if chain.is_free_end(after) {
+            SketchChange::MovePoint {
+                id: handle,
+                pos: Point2D::new(to.x - (behind.x - to.x), to.y - (behind.y - to.y)),
+            }
+        } else {
+            arm(after, handle, behind.distance(to))
+        });
     }
     Some(changes)
 }
@@ -453,7 +569,7 @@ pub fn remove_point_changes(sketch: &Sketch, id: Uuid, point: Uuid) -> Vec<Sketc
 
 /// Where the stored end of the arm at place `index` of spline `id` goes when a drag puts one of its ends at `to`, the one toward the next point when `ahead`, and how long the other side is then.
 ///
-/// The arm turns as a whole, and the side that isn't pulled keeps its length. At a free end of the curve both sides stay as long as each other.
+/// The arm turns as a whole, and the side that isn't pulled keeps its length. The other side has none of its own at a free end of the curve, where both are as long.
 #[must_use]
 pub fn pulled_arm(
     sketch: &Sketch,
@@ -461,17 +577,17 @@ pub fn pulled_arm(
     index: usize,
     ahead: bool,
     to: Point2D,
-) -> Option<(Point2D, f64)> {
+) -> Option<(Point2D, Option<f64>)> {
     let chain = Chain::of_spline(sketch, id)?;
     let own = sketch.spline_points(id)?.get(index)?;
     let at = sketch.point_position(own.point)?;
     let (next, before) = chain.arms(index)?;
     let free = chain.is_free_end(index);
-    let kept = usable_length(own.back).unwrap_or_else(|| before.distance(at));
-    let pulled = to.distance(at);
+    let kept = (!free).then(|| usable_length(own.back).unwrap_or_else(|| before.distance(at)));
     if ahead {
-        return Some((to, if free { pulled } else { kept }));
+        return Some((to, kept));
     }
+    let pulled = to.distance(at);
     // On its own point an end tells no direction, so the arm stays as it is.
     let Some(pulled) = usable_length(Some(pulled)) else {
         return Some((next, kept));
@@ -482,7 +598,8 @@ pub fn pulled_arm(
         next.distance(at) / pulled
     };
     let across = |at: f64, to: f64| math::mul_add(to - at, -share, at);
-    Some((Point2D::new(across(at.x, to.x), across(at.y, to.y)), pulled))
+    let end = Point2D::new(across(at.x, to.x), across(at.y, to.y));
+    Some((end, (!free).then_some(pulled)))
 }
 
 /// Changes giving the point at place `index` of spline `id` an arm whose end toward the next point lies at `at`, moving the one it has.
@@ -501,12 +618,12 @@ pub fn arm_changes(
             id: handle,
             pos: at,
         }];
-        if own.back != Some(back) {
+        if own.back != back {
             changes.push(SketchChange::SetSplineHandle {
                 entity: id,
                 point: own.point,
                 handle: Some(handle),
-                back: Some(back),
+                back,
             });
         }
         return Some((handle, changes));
@@ -526,8 +643,163 @@ pub fn arm_changes(
                 entity: id,
                 point: own.point,
                 handle: Some(handle),
-                back: Some(back),
+                back,
             },
         ],
     ))
+}
+
+/// `constraint` with the Tangent between two whole curves it stands for, a Parallel or Tangent of a spline's end arm, named by those curves.
+#[must_use]
+pub fn named_by_curves(sketch: &Sketch, constraint: &SketchConstraint) -> SketchConstraint {
+    let (SketchConstraint::Parallel { a, b } | SketchConstraint::Tangent { a, b, .. }) =
+        *constraint
+    else {
+        return constraint.clone();
+    };
+    // The curve an id stands for and the ends it can meet another curve at.
+    let curve = |id: Uuid| match sketch.arm_of(id) {
+        Some(arm) => {
+            let point = sketch.spline_points(arm.spline)?.get(arm.index)?.point;
+            let ends = sketch.end_points(arm.spline)?;
+            ends.contains(&point).then(|| (arm.spline, vec![point]))
+        }
+        None => Some((id, sketch.end_points(id)?.to_vec())),
+    };
+    if sketch.arm_of(a).or_else(|| sketch.arm_of(b)).is_none() {
+        return constraint.clone();
+    }
+    let met = curve(a).zip(curve(b)).filter(|((a, ours), (b, theirs))| {
+        a != b
+            && ours
+                .iter()
+                .any(|p| theirs.iter().any(|q| sketch.joined_points(*p, *q)))
+    });
+    met.map_or_else(
+        || constraint.clone(),
+        |((a, _), (b, _))| SketchConstraint::Tangent {
+            a,
+            b,
+            internal: false,
+        },
+    )
+}
+
+/// The Tangents of `constraints` between whole curves with a spline among them as they are held: the changes storing the arms, and every constraint in its saved form.
+#[must_use]
+pub fn held_by_arms(
+    sketch: &Sketch,
+    constraints: Vec<SketchConstraint>,
+) -> (Vec<SketchChange>, Vec<SketchConstraint>) {
+    let mut arms = Vec::new();
+    let held = constraints
+        .into_iter()
+        .map(|constraint| {
+            let SketchConstraint::Tangent { a, b, .. } = constraint else {
+                return constraint;
+            };
+            match tangent_changes(sketch, a, b, Uuid::new_v4) {
+                Some((changes, held)) => {
+                    arms.extend(changes);
+                    held
+                }
+                None => constraint,
+            }
+        })
+        .collect();
+    (arms, held)
+}
+
+/// How a Tangent between two curves, at least one of them a spline, is held: the changes that give each spline an arm there, and the constraint.
+///
+/// `None` when they share no end.
+#[must_use]
+pub fn tangent_changes(
+    sketch: &Sketch,
+    a: Uuid,
+    b: Uuid,
+    mut next_id: impl FnMut() -> Uuid,
+) -> Option<(Vec<SketchChange>, SketchConstraint)> {
+    let (spline, other) = if sketch.spline_points(a).is_some() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    sketch.spline_points(spline)?;
+    let theirs = sketch.open_ends(other)?;
+    let mut first = None;
+    // Two curves that close a loop share both ends, so the next Tangent goes to the one not held yet.
+    for own in sketch.open_ends(spline)? {
+        for met in theirs {
+            if !sketch.joined_points(met.0, own.0) {
+                continue;
+            }
+            let Some(held) = tangent_at(sketch, [spline, other], [own, met], &mut next_id) else {
+                continue;
+            };
+            if !sketch.has_equivalent(&held.1) {
+                return Some(held);
+            }
+            first = first.or(Some(held));
+        }
+    }
+    first
+}
+
+/// The Tangent of a spline and another curve where their ends `own` and `met`, each with the direction out of its curve, are joined.
+fn tangent_at(
+    sketch: &Sketch,
+    [spline, other]: [Uuid; 2],
+    [own, met]: [(Uuid, (f64, f64)); 2],
+    mut next_id: impl FnMut() -> Uuid,
+) -> Option<(Vec<SketchChange>, SketchConstraint)> {
+    let through = sketch.spline_points(spline)?;
+    let index = through.iter().position(|p| p.point == own.0)?;
+    let mut changes = Vec::new();
+    // The spline goes on the way the other curve comes in.
+    let (at, out) = (sketch.point_position(own.0)?, met.1);
+    let (forward, _) = sketch.arm_ends(spline, index)?;
+    let reach = forward.distance(at);
+    // An arm points toward the next point, so at the last one it leaves the curve.
+    let sign = if index == 0 { 1.0 } else { -1.0 };
+    let (handle, arm) = arm_changes(
+        sketch,
+        spline,
+        index,
+        Point2D::new(
+            math::mul_add(out.0 * reach, sign, at.x),
+            math::mul_add(out.1 * reach, sign, at.y),
+        ),
+        &mut next_id,
+    )?;
+    changes.extend(arm);
+    if sketch.spline_points(other).is_some() {
+        let other_index = sketch
+            .spline_points(other)?
+            .iter()
+            .position(|p| p.point == met.0)?;
+        let (as_it_is, _) = sketch.arm_ends(other, other_index)?;
+        let (other_handle, arm) = arm_changes(sketch, other, other_index, as_it_is, &mut next_id)?;
+        changes.extend(arm);
+        return Some((
+            changes,
+            SketchConstraint::Parallel {
+                a: handle,
+                b: other_handle,
+            },
+        ));
+    }
+    let constraint = match sketch.entity(other)? {
+        SketchEntity::Line { .. } => SketchConstraint::Parallel {
+            a: other,
+            b: handle,
+        },
+        SketchEntity::Arc { .. } => SketchConstraint::Tangent {
+            a: handle,
+            b: other,
+            internal: false,
+        },
+        _ => return None,
+    };
+    Some((changes, constraint))
 }

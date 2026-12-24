@@ -6,6 +6,9 @@ use project::{Attachment, AttachmentId};
 use std::sync::Arc;
 use viewport::ProjectState;
 
+#[cfg(debug_driver)]
+pub use super::overlay_layer::image_decoding;
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ImageDrawData {
     /// Visible reference images in step order, so later ones draw over earlier ones.
