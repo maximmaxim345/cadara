@@ -66,7 +66,7 @@ those lines drawn):
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `Space` (which
+  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `F2`, `Space` (which
   types a space into a focused field), or a character,
   e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
@@ -702,7 +702,8 @@ the menu of the collection at the cursor), `msg renamecollection:<name>` (starts
 then `msg draft:<name>` and `msg submitdraft`), `msg delcollection:<name>` (asks to delete it,
 `msg confirmdelcollection` confirms, `_` types a space in each), `msg movetocollection:<n>:<collection>`
 (moves the n-th listed project into the collection, `_` types a space), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
-row), `msg opendoc:<n>` (n-th document of the shown project by name),
+row), `msg opendoc:<n>` (n-th document of the shown project by name), `msg seldoc:<n>`
+(selects its row, so Enter, F2 and Del act on it),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),
 `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
