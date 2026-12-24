@@ -1,5 +1,7 @@
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::chamfer::{Chamfer, ChamferChange, SecondSize, Uneven};
+use modeling_module::operation::coil::{Coil, CoilChange, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
 use modeling_module::operation::pattern::WorldAxis;
@@ -46,6 +48,7 @@ impl Fixture {
                     name: "Sketch 1".into(),
                     operation: ModelingOperation::Sketch(Sketch::default()),
                     part_number: None,
+                    folder: None,
                 }),
                 cb,
             );
@@ -111,6 +114,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -212,6 +216,7 @@ fn unit_square() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -237,6 +242,7 @@ fn session_build_walks_up_to_the_draft() {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let mut edit = SessionData {
@@ -248,6 +254,7 @@ fn session_build_walks_up_to_the_draft() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
@@ -294,6 +301,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let session = SessionData {
@@ -310,6 +318,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -340,7 +349,9 @@ fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::loft::Loft;
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::{Revolve, RevolveExtent};
-    use modeling_module::operation::sweep::{CurveChain, Sweep, SweepGuide, SweepOrientation};
+    use modeling_module::operation::sweep::{
+        CurveChain, PathCurve, RoundProfile, Sweep, SweepGuide, SweepOrientation,
+    };
     use modeling_module::placement::Placement;
     let pairs = [
         (
@@ -349,6 +360,7 @@ fn changes_to_reproduce_every_changed_field() {
                 sketch_id: Uuid::from_u128(7),
                 extent: ExtrudeExtent::ThroughAll,
                 picked_mode: Some(ExtrudeMode::Subtract),
+                owns_faces: false,
                 regions: RegionSelection::Regions(vec![]),
                 faces: vec![TopoRef {
                     name: TopoName {
@@ -367,6 +379,7 @@ fn changes_to_reproduce_every_changed_field() {
                 }],
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
         (
@@ -379,6 +392,7 @@ fn changes_to_reproduce_every_changed_field() {
                 points: None,
                 references: Vec::new(),
                 drill: None,
+                ..Hole::default()
             }),
         ),
         (
@@ -390,6 +404,7 @@ fn changes_to_reproduce_every_changed_field() {
                 )),
                 angle: 1.0,
                 mode: ExtrudeMode::NewBody,
+                owns_faces: false,
                 regions: RegionSelection::Regions(vec![]),
                 extent: RevolveExtent::OneSide,
             }),
@@ -414,6 +429,14 @@ fn changes_to_reproduce_every_changed_field() {
                     },
                     scale: true,
                 }),
+                along: vec![PathCurve::Sketch {
+                    sketch: Uuid::from_u128(8),
+                    curve: Uuid::from_u128(11),
+                }],
+                round: Some(RoundProfile {
+                    diameter: 6.0,
+                    wall: Some(1.5),
+                }),
             }),
         ),
         (
@@ -421,6 +444,7 @@ fn changes_to_reproduce_every_changed_field() {
             ModelingOperation::Loft(Loft {
                 sections: vec![Uuid::from_u128(7), Uuid::from_u128(8)],
                 mode: ExtrudeMode::NewBody,
+                owns_faces: false,
                 centerline: CurveChain {
                     sketch: Uuid::from_u128(9),
                     curves: vec![Uuid::from_u128(10)],
@@ -868,7 +892,7 @@ fn reverting_a_draft_to_its_opening_leaves_no_changes() {
 
 #[test]
 fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression() {
-    use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+    use modeling_module::operation::chamfer::ChamferTarget;
     use modeling_module::operation::fillet::FilletTarget;
     let mut f = Fixture::new();
     let id = Uuid::from_u128(2);
@@ -894,10 +918,8 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
         );
     });
     let mut draft = new_fillet_draft(id);
-    draft.item.operation = ModelingOperation::Fillet(Fillet {
-        radius: 2.0,
-        target: FilletTarget::Edges(vec![edge.clone()]),
-    });
+    draft.item.operation =
+        ModelingOperation::Fillet(Fillet::new(2.0, FilletTarget::Edges(vec![edge.clone()])));
     f.session(SessionChange::OpenDraft(draft));
     f.session(SessionChange::EditDraft(
         ModelingTransaction::SetExpression {
@@ -916,10 +938,7 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
         history: vec![],
         redo: vec![],
     }));
-    let chamfer = ModelingOperation::Chamfer(Chamfer {
-        distance: 2.0,
-        target: ChamferTarget::Edges(vec![edge]),
-    });
+    let chamfer = ModelingOperation::Chamfer(Chamfer::new(2.0, ChamferTarget::Edges(vec![edge])));
     for change in committed.operation.changes_to(&chamfer) {
         f.session(SessionChange::EditDraft(ModelingTransaction::Edit {
             step_id: id,
@@ -945,6 +964,7 @@ fn a_draft_reads_only_the_steps_before_where_it_goes() {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        piece_marks: vec![],
     };
     let steps = [step(1), step(2), step(3)];
     let ids = |ns: &[u128]| ns.iter().map(|n| Uuid::from_u128(*n)).collect();
@@ -1117,6 +1137,7 @@ fn accepted_edits_stay_where_the_deletion_is_undone_or_another_accept_came_first
             name: with_step.name,
             operation: with_step.operation,
             part_number: None,
+            folder: None,
         }),
         other,
     ];
@@ -1146,6 +1167,7 @@ fn accept_of_a_deleted_step_leaves_the_rollback_bar() {
                 name: "Fillet 2".into(),
                 operation: ModelingOperation::Fillet(Fillet::default()),
                 part_number: None,
+                folder: None,
             }),
             cb,
         );
@@ -1198,6 +1220,102 @@ fn a_deleted_step_goes_back_behind_the_step_it_followed() {
             origin,
             DraftOrigin::New(before.map(Uuid::from_u128)),
             "{left:?}"
+        );
+    }
+}
+
+/// Accepts `changes` drafted on a committed `operation` with an expression typed into `number`.
+/// The step is as the draft showed it, `number` holding a plain value.
+fn assert_accepts_as_shown(
+    operation: ModelingOperation,
+    number: Number,
+    changes: Vec<ModelingChange>,
+) {
+    let mut f = Fixture::new();
+    let step_id = Uuid::from_u128(2);
+    f.commit(|data, cb| {
+        for tx in [
+            ModelingTransaction::SetParameter(Parameter::new("r", "7 mm")),
+            ModelingTransaction::Create(Create {
+                id: step_id,
+                before: None,
+                name: "Step 2".into(),
+                operation,
+                part_number: None,
+                folder: None,
+            }),
+            ModelingTransaction::SetExpression {
+                step_id,
+                input: Input::Number(number),
+                expression: Some(Expression::new("r", Units::default())),
+                settled: None,
+            },
+        ] {
+            data.apply_persistent(tx, cb);
+        }
+    });
+    let committed = f.steps()[1].clone();
+    assert_eq!(committed.expressions.len(), 1);
+    f.session(SessionChange::OpenDraft(Draft {
+        item: committed,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    for change in changes {
+        f.session(SessionChange::EditDraft(ModelingTransaction::Edit {
+            step_id,
+            change,
+        }));
+    }
+    let shown = f.draft().expect("the draft is open").item;
+    assert_eq!(shown.expressions, []);
+    f.accept();
+    assert_eq!(f.steps()[1], shown);
+}
+
+#[test]
+fn a_coil_switched_there_and_back_accepts_as_the_draft_showed_it() {
+    let size = |size| ModelingChange::Coil(CoilChange::SetSize(size));
+    assert_accepts_as_shown(
+        ModelingOperation::Coil(Coil::default()),
+        Number::Pitch,
+        vec![
+            size(CoilSize::Height { height: 30.0 }),
+            size(CoilSize::Pitch { pitch: 6.0 }),
+        ],
+    );
+    let section = |section| ModelingChange::Coil(CoilChange::SetSection(section));
+    assert_accepts_as_shown(
+        ModelingOperation::Coil(Coil::default()),
+        Number::SectionSize,
+        vec![section(CoilSection::Sketch), section(CoilSection::Circle)],
+    );
+}
+
+#[test]
+fn a_chamfer_switched_there_and_back_accepts_as_the_draft_showed_it() {
+    let uneven = |size| {
+        Some(Box::new(Uneven {
+            size,
+            sides: vec![],
+            flip: false,
+        }))
+    };
+    let two = Chamfer {
+        uneven: uneven(SecondSize::Distance(5.0)),
+        ..Chamfer::default()
+    };
+    let switched = |to| ModelingChange::Chamfer(ChamferChange::SetUneven(to));
+    for between in [None, uneven(SecondSize::Angle(1.0))] {
+        assert_accepts_as_shown(
+            ModelingOperation::Chamfer(two.clone()),
+            Number::SecondDistance,
+            vec![
+                switched(between),
+                switched(uneven(SecondSize::Distance(3.0))),
+            ],
         );
     }
 }

@@ -3,7 +3,7 @@ use assembly_module::number::Number;
 use assembly_module::session::{
     AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, SessionChange,
 };
-use modeling_module::expression::{Expression, ParameterOverrides, Units};
+use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use module::DataSection;
 use uuid::Uuid;
 
@@ -136,7 +136,7 @@ fn an_edit_draft_replaces_its_instance_in_place() {
         parameters_only: false,
     };
     let (mut instances, mut joints) = (assembly.instances().to_vec(), vec![]);
-    draft.splice_into(&mut instances, &mut joints);
+    draft.splice_into(&mut instances, &mut joints, &mut Vec::new());
     assert_eq!(instances, [edited, assembly.instances()[1].clone()]);
 }
 
@@ -153,7 +153,7 @@ fn a_draft_without_preview_leaves_the_assembly_as_committed() {
         parameters_only: false,
     };
     let (mut instances, mut joints) = (vec![], vec![]);
-    draft.splice_into(&mut instances, &mut joints);
+    draft.splice_into(&mut instances, &mut joints, &mut Vec::new());
     assert!(instances.is_empty());
 }
 
@@ -229,6 +229,46 @@ fn a_kept_draft_written_without_parameters_only_loads_with_the_placement_shown()
     let loaded: AssemblyDraft = serde_json::from_value(saved).unwrap();
 
     assert_eq!(&loaded, draft(&session));
+}
+
+#[test]
+fn an_open_draft_takes_the_values_its_expressions_have_now() {
+    let (_, mut session) = move_draft();
+    let gap = |value: &str| {
+        vec![Parameter {
+            id: Uuid::from_u128(9),
+            name: "gap".into(),
+            expression: Expression::new(value, Units::default()),
+        }]
+    };
+    session.apply(SessionChange::EditDraft(
+        AssemblyTransaction::EditInstance {
+            id: Uuid::from_u128(LEG),
+            change: InstanceChange::SetExpression(
+                Number::Position(0),
+                Some(Expression::new("gap * 2", Units::default())),
+            ),
+        },
+    ));
+    let edited = draft(&session).draft.origin.clone();
+    let x = |session: &AssemblySession| match &draft(session).draft.item {
+        DraftItem::Instance(instance) => instance.placement.translation[0],
+        DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => {
+            panic!("the draft moves an instance")
+        }
+    };
+
+    session.apply(SessionChange::SyncDraft(gap("10")));
+    assert!((x(&session) - 20.0).abs() < 1e-9);
+    session.apply(SessionChange::SyncDraft(gap("15")));
+    assert!((x(&session) - 30.0).abs() < 1e-9);
+
+    session.apply(SessionChange::SyncDraft(vec![]));
+    assert!(
+        (x(&session) - 30.0).abs() < 1e-9,
+        "without its parameter it keeps the value"
+    );
+    assert_eq!(draft(&session).draft.origin, edited, "no edit was recorded");
 }
 
 /// The Move draft of an instance moved to `x`, whose instance was removed under the dialog.
