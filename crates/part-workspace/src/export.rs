@@ -2,10 +2,16 @@
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
-use workspace_kit::export::{DialogMessage, ExportError, Listed, Output};
+use workspace_kit::export::{DialogMessage, ExportError, Exportable, Listed, Output};
+
+use crate::design_panel::StepMessage;
+use crate::parts_panel::PanelMessage;
 
 use modeling_module::body::PartId;
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::session_data::DraftOrigin;
+use modeling_workspace::viewport::part_picks::PartPicks;
+use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// The open Export dialog over the document's parts.
 pub type ExportDialog = workspace_kit::export::ExportDialog<PartId>;
@@ -27,6 +33,8 @@ impl PartWorkspace {
         match message {
             ExportMessage::Open(part) => {
                 self.menu = None;
+                self.analysis.close_view_menu();
+                Self::close_pick_list(cx.viewport);
                 let selected =
                     part.map_or_else(|| self.selected_parts(&cx.read()), |part| vec![part]);
                 self.export = Some(ExportDialog::new(selected, cx.export_stamp));
@@ -57,6 +65,58 @@ impl PartWorkspace {
             }
             ExportMessage::Close => self.export = None,
         }
+    }
+
+    /// Whether the open dialog takes `message`: presses in the Parts panel pick, and nothing opens
+    /// a menu, renames a part or changes the selection behind it.
+    pub(crate) fn export_takes(&mut self, cx: &ViewCx<'_>, message: &Message) -> bool {
+        if self.export.is_none() {
+            return false;
+        }
+        match message {
+            Message::Panel(PanelMessage::SelectPart(part)) => {
+                self.toggle_exported(cx, part.clone());
+                true
+            }
+            Message::OpenMenu(..)
+            | Message::Blur
+            | Message::Step(StepMessage::StartRename(_) | StepMessage::PressOutside(_)) => true,
+            _ => false,
+        }
+    }
+
+    fn toggle_exported(&mut self, cx: &ViewCx<'_>, part: PartId) {
+        let listed = self.listed(cx);
+        if let Some(dialog) = &mut self.export {
+            dialog.toggle(part, &listed);
+        }
+    }
+
+    /// Takes the parts clicked in the view into the open dialog and tells the view which it holds.
+    pub(crate) fn sync_export(&mut self, cx: &ViewCx<'_>) {
+        let clicked = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.outbox.take_clicked_parts())
+            .unwrap_or_default();
+        for face in clicked {
+            if let Some(body) = Self::body_of(cx, &face) {
+                self.toggle_exported(cx, PartId::Body(body));
+            }
+        }
+        let picks = self.export.as_ref().map(|dialog| {
+            let listed = self.listed(cx);
+            PartPicks {
+                bodies: dialog
+                    .picked_parts(&listed)
+                    .into_iter()
+                    .map(|PartId::Body(body)| body)
+                    .collect(),
+                instances: Vec::new(),
+                open: listed.len() > 1,
+            }
+        });
+        PartPicks::show(cx.viewport, picks);
     }
 
     /// The parts whose rows show selected, none while a step or Measure takes the picks or the
@@ -145,8 +205,8 @@ impl PartWorkspace {
             .is_some_and(|built| built.bodies.is_empty())
     }
 
-    /// Why the part has nothing to export.
-    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+    /// Why the part has no body yet.
+    pub(crate) fn body_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let built = self.cache.built_ready(cx.view, cx.data);
         if built.is_some_and(|built| !built.bodies.is_empty()) {
             return None;
@@ -158,20 +218,47 @@ impl PartWorkspace {
         })
     }
 
+    /// Why the part has nothing to export.
+    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        self.body_blocker(cx)
+    }
+
+    /// What to do first when the open step makes the view and the export differ: the export has
+    /// every step as accepted, the view the open one as it stands and none after an edited one.
+    fn open_step_note(cx: &ViewCx<'_>) -> Option<String> {
+        let draft = Self::draft(cx)?;
+        let name = &draft.item.name;
+        if matches!(draft.origin, DraftOrigin::New(_)) {
+            return Some(format!("Accept {name} first to export it too."));
+        }
+        let last = Self::steps(cx).last().map(|step| step.id);
+        if last != Some(draft.item.id) {
+            return Some(format!(
+                "Accept {name} first to see the whole model and export its changes."
+            ));
+        }
+        (!draft.history.is_empty()).then(|| format!("Accept {name} first to export its changes."))
+    }
+
     pub(crate) fn export_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
-        Some(self.export.as_ref()?.view(
-            &Self::document_name(cx),
-            &self.listed(cx),
-            &cx.layout,
-            cx.viewport.bounds().size(),
+        let exportable = Exportable {
+            document: &Self::document_name(cx),
+            parts: &self.listed(cx),
+            lacking: &[],
+            note: Self::open_step_note(cx),
+        };
+        let content = self.export.as_ref()?.view(
+            &exportable,
             |message| Message::Export(ExportMessage::Dialog(message)),
             (
                 Message::Export(ExportMessage::Save),
                 Message::Export(ExportMessage::Close),
             ),
-        ))
+        );
+        let key = self.dialog_key(cx);
+        Some(workspace::Dialog::measured(content, &key, Message::DialogResized).picking())
     }
 }

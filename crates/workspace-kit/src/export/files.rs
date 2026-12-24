@@ -13,11 +13,7 @@ const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
 /// `name` as a file name without its extension that Windows, macOS and Linux take.
 #[must_use]
 pub fn stem(name: &str) -> String {
-    let taken = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
-    let name: String = name
-        .chars()
-        .map(|c| if taken(c) { '_' } else { c })
-        .collect();
+    let name = super::without_refused(name);
     let name = name.trim().trim_start_matches('.');
     let name = &name[..name.floor_char_boundary(STEM_BYTES)];
     let name = name.trim_end_matches([' ', '.']);

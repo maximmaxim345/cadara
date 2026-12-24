@@ -11,15 +11,51 @@ export in `attachments-and-step-import.md`.
   opens on STEP.
 - The shell places it like every workspace dialog (`ux-core.md` section
   5): floating beside the panels on Wide and Medium, else a bottom sheet in
-  portrait and a side sheet in landscape. Opening it closes the drawer, and
-  Esc closes it first.
+  portrait and a side sheet in landscape. Opening it closes the drawer. A
+  bottom sheet opens showing every input, so it has no `All inputs`, and
+  the view moves the model clear of the dialog like beside a step's
+  (`framing.md`).
+- Its rows are laid out like a step's, the label left and the value right,
+  all values of one width, and only the rows that apply show:
+
+  | Row | Values | Shows |
+  |---|---|---|
+  | `Parts` | the picked parts | with more than one part |
+  | `Format` | a list, each format with what it is for ("3MF 3D printing, keeps every part") | always |
+  | `Quality` | `Low`, `Medium`, `High` | with 3MF, STL and OBJ, which are meshes |
+  | `Files` | `One file`, `One per part` | with more than one picked part |
+
+  An option of one format has its row right below `Format`, as `Quality`
+  has, so a format added later brings a line in the list and at most a row.
+- With the keyboard's ring on `Format` Up and Down take the format before or
+  after it, without opening the list.
+- The line over the footer says what Export writes with the current choices
+  and stays in view at every size: "Writes Lamp.stl, its 3 parts in one
+  mesh.", "Writes Lamp.step with 3 separate parts.", "Writes 3 files into a
+  folder, such as Base.stl." The button counts them: `Export 1 file`,
+  `Export 3 files`.
+- Esc closes the open list of formats, else the dialog, and a press beside
+  the list closes only the list.
 - It takes the place of an open step (in a Part), Section or Measure
-  dialog, which shows again as it was when Export closes.
-- While the dialog is open only Undo and Redo take presses outside it, in
-  the header or floating on Phone, and of the keys only theirs act on the
-  document, so Enter or H never edits or hides the selection behind it.
-  The dialog follows the model: a part an Undo removes leaves its list, and
+  dialog, which shows again as it was when Export closes, with its picks.
+- A file holds every step as last accepted. While a step is open in a Part
+  the view shows another state, so the line over the footer says what to do:
+  "Accept Shell 1 first to export it too." for a new step, "Accept Extrude 1
+  first to export its changes." for a changed one, and "Accept Extrude 1
+  first to see the whole model and export its changes." while the view
+  hides steps after it.
+- Beside the dialog the view, its `View` menu and the Parts panel stay in
+  use, and Undo and Redo, in the header or floating on Phone, also as a tap
+  of two fingers. The tools, the title box and the other panels, on Phone
+  the document's button, are faded and take no press, and of the keys only
+  those of Undo and Redo act on the document, so Enter or H never edits or
+  hides the selection behind it. The suggestion bar and the handles of the
+  selection hide. F still fits the view.
+- The dialog follows the model: a part an Undo removes leaves its picks, and
   an Undo that leaves no body to export, shown or hidden, closes it.
+- On Compact and Phone the button of the panels opens them over the dialog,
+  with the rows of the Parts panel picking as beside it. That reaches a
+  part inside another, which no click in the view does.
 - Closing the system's file or folder picker without a choice leaves the
   dialog open with every choice as it was. So does an export that made no
   file: the line above the footer says why in red ("Export failed. Writing
@@ -27,8 +63,11 @@ export in `attachments-and-step-import.md`.
 - A notice at the bottom names what an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and takes the
   place of an error banner.
+- The file name offered has a dash for each character Windows, macOS or
+  Linux refuses in one (`/ \ : * ? " < > |` and control characters):
+  `M8/M10` offers `M8-M10.step`. A project's export does the same.
 - In History an export writes the shown point's model. Every file, also
-  each of `One file per part` and the zip, has the point's date and time
+  each of `One per part` and the zip, has the point's date and time
   after its name ("Bracket 2026-12-16 10-38.step"), at `Present` the name
   alone (`history.md`).
 - Both show only on the tab that made them, while errors of the project (a
@@ -36,53 +75,55 @@ export in `attachments-and-step-import.md`.
   notice or its closing, a failed autosave's once a write succeeds.
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
+- A file name typed in the save dialog without the ending of the format
+  gets it ("lamp" saves "lamp.stl"), also where the system's dialog leaves
+  it out, as on Linux. When "lamp.stl" exists the file is saved as typed,
+  since the dialog did not ask to replace the other one. The export of a
+  project does the same with `.cadara`.
 
 ## Choosing parts
 
-- With more than one part the dialog lists them by the names the Parts
-  panel shows, each with a checkbox, and the export writes the checked
-  ones. An Assembly lists its instances, a placed sub-assembly as one, and
-  leaves out those without a body. A document with one part shows no list
-  and no `Save as`, and exports that part also while it is hidden.
-- The parts selected before the dialog opened start checked: every part
+- `Parts` is a pick field that always picks: a click on a part in the view
+  or on its row in the Parts panel adds it, and a click on a picked one
+  removes it. A click on nothing changes nothing, a drag moves the camera
+  as ever, a double click counts as one, and the selection from before is there again when the dialog
+  closes. An Assembly picks its instances, a placed sub-assembly as one, and
+  leaves out those without a body. The row of a pattern picks all its copies
+  at once.
+- Picked parts are outlined in the view like the selection and their rows
+  show selected. The part under the pointer, or under it in the Parts panel
+  of a Part, lights up.
+- The field reads the name of the one picked part, "2 of 3 parts" or "All 3
+  parts". Its cross removes all, and it reads "Pick parts" then, Export is
+  greyed and the line above it says "Pick at least one part to export."
+- The parts selected before the dialog opened start picked: every part
   whose row shows selected, also through a face or edge picked in the view.
-  With nothing selected the shown parts start checked. Picks of an open
-  step or of Measure select no part for an export.
+  With nothing selected the shown parts start picked. Picks of an open
+  step or of Measure pick no part for an export.
 - `Export…` in the menu of a Parts row opens the dialog with only that part
-  checked, the short way to one part.
-- A hidden part is in the list, marked "hidden" and unchecked unless it is
-  selected. Checking it exports it and leaves it hidden in the view. With
-  every part hidden the dialog opens with none checked.
-- `All` and `None` check and uncheck every part, and the caption counts
-  ("Parts, 2 of 3"). With no part checked Export is greyed and the line
-  above it says "Check at least one part to export."
-- Resting the pointer on a row highlights the part in the view like its row
-  in the Parts panel, which tells parts of one name apart, in a Part not
-  while a step is open. An Assembly outlines the instance.
-- A floating dialog shows up to ten rows, fewer in a low window, and
-  scrolls the rest. In a window too low for three of them it scrolls all
-  its inputs. A sheet scrolls as a whole and opens at its full height, with
-  `Save as` above the list, so it is in reach with 60 instances on a phone.
-- The line saying what Export writes stays in view over the footer at every
-  size.
+  picked, the short way to one part.
+- A hidden part starts left out unless it is selected. No click in the view
+  reaches it, so a link under the field adds all of them, "Add 1 hidden
+  part", and its row in the Parts panel adds it alone. It exports and stays
+  hidden in the view. With every part hidden the dialog opens with none
+  picked. With none picked and parts showing the link adds those ("Add all
+  3").
+- A document with one part shows no `Parts` and no `Files`, and exports that
+  part also while it is hidden.
 
 ## One file or one file per part
 
-- `Save as` offers `One file`, which it opens on, and `One file per part`,
-  for every format. A line above the footer says what Export writes with
-  the current choices: "Writes Lamp.stl, its 3 parts in one mesh.", "Writes
-  Lamp.step with 3 separate parts.", "Writes 3 files into a folder, such as
-  Base.stl."
-- One STL file holds the triangles of every checked part and nothing that
+- `Files` offers `One file`, which it opens on, and `One per part`, for
+  every format.
+- One STL file holds the triangles of every picked part and nothing that
   tells them apart. STEP, 3MF and OBJ keep the parts apart and named in one
   file, so one file is enough for most programs there, and a file per part
   is for those that open one part at a time.
 - One file is named after the document, after the part when it holds one of
-  several. In `One file per part` with one part checked the export is that
-  one file. A STEP file of one instance out of several is named after it
+  several. With one part picked the export is that one file,
+  whatever `Files` was. A STEP file of one instance out of several is named after it
   inside too, not after the Assembly.
-- Each file of `One file per part` is named after its part. A character a
-  file system refuses (`/ \ : * ? " < > |`) becomes `_`, a name Windows
+- Each file of `One per part` is named after its part. A name Windows
   keeps for a device gets a `_` in front, a name past 180 bytes is cut, and
   a second part of one name is numbered ("Lid.stl", "Lid (2).stl") in the
   order of the list. Names count as one when some file system takes them for
@@ -125,7 +166,7 @@ On the web:
   common, so a closed body reads as a closed mesh. It writes no materials.
 - Every corner has the normal of its surface (`vn`), so a cylinder shades
   smooth and the edges between faces stay sharp in a program that reads
-  normals, whatever the Refinement.
+  normals, whatever the `Quality`.
 - The file can't say its unit or which way is up. The dialog does while OBJ
   is chosen: "OBJ has no unit. The numbers are millimeters, with Z up." A
   comment on the file's first line says the same.
@@ -139,13 +180,32 @@ On the web:
   of `#` and `\`, which mean something else in the format ("Bolt #4" becomes
   "Bolt__4"). A second object of one name is numbered ("Lid", "Lid_2").
 
+## Materials
+
+- STEP and 3MF files carry the color of each body's material
+  (`materials.md`, "Exports"). 3MF also names the material of each object.
+- A body without a material has no color in the file, and the program
+  opening it picks one. Metalness, roughness and density are in no file.
+- STL and OBJ have no color.
+
 ## Assemblies
 
-- An Assembly exports its checked instances where they are placed, each
+- An Assembly exports its picked instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL, 3MF
   and OBJ, nested in STEP.
+- A picked part that fails, or a shown one that can't be picked because it
+  fails, is not in the file, or in it without what its
+  failing step makes. The dialog says so before it writes, naming each such
+  part, also inside placed assemblies, and why ("Base will be missing from
+  the file. Base doesn't build, Extrude 1 fails. ... Open Base to fix
+  it."), at most three and then how many more. With no part that builds,
+  Export is greyed.
+- Parts shown apart in an exploded view export where they are placed
+  (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
+- The copies of a pattern (`assembly.md`, section 12) export like
+  instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows
   (`export::assembly_product`): in STEP every body and instance is a
   product of its own named after it, the assembly, a Part with several

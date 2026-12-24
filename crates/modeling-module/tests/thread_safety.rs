@@ -1,3 +1,4 @@
+use modeling_module::operation::sketch_solve::DragSolver;
 use modeling_module::persistent_data::{BuiltModel, PersistentData, WalkCache};
 use modeling_module::session_data::SessionData;
 
@@ -9,4 +10,5 @@ fn test_send_sync() {
     assert_send_sync::<SessionData>();
     assert_send_sync::<BuiltModel>();
     assert_send_sync::<WalkCache>();
+    assert_send_sync::<DragSolver>();
 }
