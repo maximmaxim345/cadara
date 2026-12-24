@@ -227,8 +227,14 @@ enum Message {
     PageHidden,
     Undo,
     Redo,
+    /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
-    DebugWriteShot(iced::window::Screenshot, String, shots::Info),
+    DebugAimShot(iced::window::Id),
+    /// The window draws the frame a shot is taken of.
+    #[cfg(debug_driver)]
+    DebugCapture(iced::window::Id),
+    #[cfg(debug_driver)]
+    DebugWriteShot(iced::window::Screenshot, shots::Info),
 }
 
 /// The modules of the app. In debug builds `CADARA_DEBUG_NEWER_VERSIONS` raises the version of
@@ -479,8 +485,22 @@ impl App {
                 self.route_undo_redo(matches!(message, Message::Undo));
             }
             #[cfg(debug_driver)]
-            Message::DebugWriteShot(shot, path, info) => {
-                debug_driver::write_screenshot(&shot, &path, info);
+            Message::DebugAimShot(window) => {
+                if let Some(debug) = &self.debug {
+                    *debug.ui.capture.lock().unwrap() = Some(window);
+                }
+            }
+            #[cfg(debug_driver)]
+            Message::DebugCapture(window) => {
+                let info = self.debug_shot_info();
+                return iced::window::screenshot(window)
+                    .map(move |shot| Message::DebugWriteShot(shot, info.clone()));
+            }
+            #[cfg(debug_driver)]
+            Message::DebugWriteShot(shot, info) => {
+                if let Some((path, _)) = self.debug.as_mut().and_then(|debug| debug.shot.take()) {
+                    debug_driver::write_screenshot(&shot, &path, info);
+                }
             }
         }
         iced::Task::none()
@@ -497,6 +517,7 @@ impl App {
             return debug_driver::inject(
                 content,
                 debug.ui.clone(),
+                Message::DebugCapture,
                 &[
                     app_event,
                     home::event_message,

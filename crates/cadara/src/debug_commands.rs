@@ -18,6 +18,9 @@ use workspace_kit::kinds::Kind;
 /// How long `shot`, `dump`, `meshdump` and lines at model coordinates wait for background builds to land.
 const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How long the lines after a `shot` wait for its frame.
+const SHOT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// How long `wait` waits without a limit of its own.
 const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -75,6 +78,15 @@ impl App {
             self.debug = Some(driver);
             return iced::Task::none();
         }
+        if let Some((path, since)) = &driver.shot {
+            if since.elapsed() < SHOT_WAIT {
+                self.debug = Some(driver);
+                return iced::Task::none();
+            }
+            log::error!("debug shot: no frame was drawn for {path}");
+            driver.shot = None;
+            *driver.ui.capture.lock().unwrap() = None;
+        }
         if driver.pending.is_empty() {
             driver.pending = driver.poll().into();
         }
@@ -82,6 +94,9 @@ impl App {
         // Widget tree lines replay on the next UI event, so later lines wait for that replay.
         // Lines that look at the app wait for a tick after others, so the app has drawn their changes.
         while let Some(line) = driver.pending.front() {
+            if driver.shot.is_some() {
+                break;
+            }
             let replays = line.starts_with("ui") || line.starts_with("key");
             let wait = line_wait(line);
             if (!replays && !driver.ui.queue.lock().unwrap().is_empty())
@@ -460,13 +475,9 @@ impl App {
             }
             Some("shot") => {
                 if let Some(path) = parts.next() {
-                    let path = path.to_string();
-                    let info = self.debug_shot_info();
+                    driver.shot = Some((path.to_string(), iced::time::Instant::now()));
                     return iced::window::latest()
-                        .and_then(iced::window::screenshot)
-                        .map(move |shot| {
-                            Message::DebugWriteShot(shot, path.clone(), info.clone())
-                        });
+                        .and_then(|window| iced::Task::done(Message::DebugAimShot(window)));
                 }
             }
             Some("resize") => {
@@ -856,7 +867,7 @@ impl App {
     }
 
     /// What a shot of the window shows: the build and the renderer of the tab on screen.
-    fn debug_shot_info(&self) -> shots::Info {
+    pub(crate) fn debug_shot_info(&self) -> shots::Info {
         let status = (self.active_tab == crate::home::ActiveTab::Document)
             .then(|| self.tab())
             .flatten()
