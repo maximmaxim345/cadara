@@ -13,6 +13,7 @@ pub mod button;
 pub mod card;
 pub mod card_row;
 pub mod check_row;
+mod choice_row;
 pub mod density;
 pub mod dialog;
 pub mod dimension_line;
@@ -70,6 +71,7 @@ pub use button::{
 pub use card::{card, card_title, display_heading};
 pub use card_row::card_row;
 pub use check_row::{check_row, CHECK_ROW_HEIGHT};
+pub use choice_row::{choice_row, menu_row, Choice};
 pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
@@ -101,7 +103,7 @@ pub use search::{
 pub use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, SelectionField};
 pub use share_column::share_column;
-pub use shield::{backdrop, inert, shield};
+pub use shield::{backdrop, inert, shield, waiting_button, waiting_panel};
 pub use status::{status_block, StatusLevel, StatusLine};
 pub use suggestion_bar::{suggestion_bar, SuggestionBar, Tile};
 pub use swipe::{swipe, swipe_left};

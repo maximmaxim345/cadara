@@ -19,12 +19,27 @@ pub fn drop_below<'a, Message: 'a>(
     Element::new(DropBelow {
         field: field.into(),
         list,
+        on_outside: None,
+    })
+}
+
+/// A [`drop_below`] whose open list takes every press beside it and `field`, sending `on_outside`.
+pub fn drop_down<'a, Message: Clone + 'a>(
+    field: impl Into<Element<'a, Message>>,
+    list: Option<Element<'a, Message>>,
+    on_outside: Message,
+) -> Element<'a, Message> {
+    Element::new(DropBelow {
+        field: field.into(),
+        list,
+        on_outside: Some(Box::new(move || on_outside.clone())),
     })
 }
 
 struct DropBelow<'a, Message> {
     field: Element<'a, Message>,
     list: Option<Element<'a, Message>>,
+    on_outside: Option<Box<dyn Fn() -> Message + 'a>>,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Message> {
@@ -158,6 +173,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
                 list,
                 tree,
                 anchor: layout.bounds() + translation,
+                on_outside: self.on_outside.as_deref(),
             }))
         });
         if field.is_none() && list.is_none() {
@@ -171,6 +187,7 @@ struct ListOverlay<'a, 'b, Message> {
     list: &'b mut Element<'a, Message>,
     tree: &'b mut Tree,
     anchor: Rectangle,
+    on_outside: Option<&'b (dyn Fn() -> Message + 'a)>,
 }
 
 impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
@@ -251,7 +268,13 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
             Event::Mouse(mouse::Event::ButtonPressed(_))
                 | Event::Touch(touch::Event::FingerPressed { .. })
         );
-        if pressed && cursor.is_over(layout.bounds()) {
+        if !pressed {
+            return;
+        }
+        if cursor.is_over(layout.bounds()) {
+            shell.capture_event();
+        } else if let Some(on_outside) = self.on_outside.filter(|_| !cursor.is_over(self.anchor)) {
+            shell.publish(on_outside());
             shell.capture_event();
         }
     }

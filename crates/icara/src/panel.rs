@@ -178,7 +178,7 @@ pub fn alert_caption<'a, Message: 'a>(label: String) -> Element<'a, Message> {
 /// A dialog's full-width action bar, secondary action left and primary right.
 pub fn dialog_footer<'a, Message: Clone + 'a>(
     secondary: (&'a str, Option<Message>),
-    primary: (&'a str, Option<Message>),
+    primary: (impl text::IntoFragment<'a>, Option<Message>),
 ) -> Element<'a, Message> {
     footer_bar(secondary, primary, FOOTER_CORNER, FOOTER_CORNER)
 }
@@ -189,11 +189,11 @@ pub(crate) const FOOTER_CORNER: f32 = RADIUS_XL - PANEL_OUTLINE;
 /// A [`dialog_footer`] whose bottom corners round by `left` and `right`.
 pub(crate) fn footer_bar<'a, Message: Clone + 'a>(
     secondary: (&'a str, Option<Message>),
-    primary: (&'a str, Option<Message>),
+    primary: (impl text::IntoFragment<'a>, Option<Message>),
     left: f32,
     right: f32,
 ) -> Element<'a, Message> {
-    let action = |(label, on_press): (&'a str, Option<Message>), radius: Radius| {
+    let action = |(label, on_press): (text::Fragment<'a>, Option<Message>), radius: Radius| {
         footer_button(
             text(label)
                 .size(TEXT_BODY)
@@ -208,9 +208,15 @@ pub(crate) fn footer_bar<'a, Message: Clone + 'a>(
     column![
         rule::horizontal(1).style(heading_rule),
         iced::widget::row![
-            action(secondary, Radius::new(0).bottom_left(left)),
+            action(
+                (secondary.0.into(), secondary.1),
+                Radius::new(0).bottom_left(left)
+            ),
             rule::vertical(1).style(heading_rule),
-            action(primary, Radius::new(0).bottom_right(right)),
+            action(
+                (primary.0.into_fragment(), primary.1),
+                Radius::new(0).bottom_right(right)
+            ),
         ]
         .height(crate::density::height(32.0)),
     ]

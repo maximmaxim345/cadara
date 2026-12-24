@@ -1,0 +1,108 @@
+//! Dialog rows that choose one of a few values, lined up with the pick fields of a dialog.
+
+use crate::button::button;
+use crate::selection_field::CHIP_WIDTH;
+use crate::theme::{
+    button_style, panel_style, DIMMED_INK, INK, RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_SMALL,
+};
+use iced::widget::{column, container, row, text};
+use iced::{Element, Length};
+
+/// Width of the labels in the menu of a [`menu_row`], which lines up their details.
+const LABEL_WIDTH: f32 = 52.0;
+
+/// One of the values a [`choice_row`] or a [`menu_row`] offers.
+pub struct Choice<'a, Message> {
+    pub label: &'a str,
+    /// What it is for, beside its label in a menu.
+    pub detail: Option<&'a str>,
+    pub active: bool,
+    pub on_press: Message,
+}
+
+/// `label` with `value` at the right end of the row.
+fn value_row<'a, Message: 'a>(
+    label: &'a str,
+    value: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    row![
+        text(label).size(TEXT_SMALL).width(Length::Fill),
+        container(value).width(CHIP_WIDTH)
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
+fn padding(vertical: f32, horizontal: f32) -> [f32; 2] {
+    [
+        crate::density::padding(vertical, crate::density::line(TEXT_BODY)),
+        horizontal,
+    ]
+}
+
+/// A row showing every choice side by side, wider ones for longer labels.
+pub fn choice_row<'a, Message: Clone + 'a>(
+    label: &'a str,
+    choices: impl IntoIterator<Item = Choice<'a, Message>>,
+) -> Element<'a, Message> {
+    let segments = choices.into_iter().map(|choice| {
+        let letters = u16::try_from(choice.label.chars().count()).unwrap_or(u16::MAX);
+        let label = text(choice.label)
+            .size(TEXT_BODY)
+            .width(Length::Fill)
+            .align_x(iced::Alignment::Center);
+        button(label)
+            .style(move |_theme, status| button_style(status, choice.active, 1.2, 0.0))
+            .padding(padding(3.0, 0.0))
+            .width(Length::FillPortion(letters.saturating_add(4)))
+            .on_press(choice.on_press)
+            .into()
+    });
+    value_row(label, row(segments))
+}
+
+/// A row showing the active one of `choices`. While `open` all of them drop down below it at the
+/// row's width, and `on_toggle` opens and closes them.
+pub fn menu_row<'a, Message: Clone + 'a>(
+    label: &'a str,
+    choices: Vec<Choice<'a, Message>>,
+    open: bool,
+    on_toggle: Message,
+) -> Element<'a, Message> {
+    let value = choices.iter().find(|choice| choice.active);
+    let chip = button(
+        row![
+            text(value.map_or("", |choice| choice.label))
+                .size(TEXT_BODY)
+                .width(Length::Fill),
+            crate::inline_icon(crate::Icon::ChevronDown, 10.0)
+        ]
+        .align_y(iced::Alignment::Center),
+    )
+    .style(move |_theme, status| button_style(status, open, 1.2, RADIUS_MD))
+    .padding(padding(3.0, 8.0))
+    .width(Length::Fill)
+    .on_press(on_toggle.clone());
+    let list = open.then(|| {
+        let rows = choices.into_iter().map(|choice| {
+            let detail = choice
+                .detail
+                .map(|detail| text(detail).size(TEXT_SMALL).color(DIMMED_INK));
+            let content = row![text(choice.label)
+                .size(TEXT_BODY)
+                .color(INK)
+                .width(LABEL_WIDTH)]
+            .push(detail)
+            .align_y(iced::Alignment::Center);
+            button(content)
+                .style(move |_theme, status| button_style(status, choice.active, 0.0, RADIUS_SM))
+                .padding(padding(6.0, 8.0))
+                .width(Length::Fill)
+                .on_press(choice.on_press)
+                .into()
+        });
+        container(column(rows)).style(panel_style).padding(4).into()
+    });
+    crate::drop_below::drop_down(value_row(label, chip), list, on_toggle)
+}
