@@ -77,6 +77,36 @@ impl AssemblyWorkspace {
         })
     }
 
+    /// Selects the placement, joint or parameter `object` names, or nothing, `false` when the
+    /// assembly has none.
+    pub(crate) fn select_named(
+        &mut self,
+        cx: &ViewCx<'_>,
+        object: Option<&serde_json::Value>,
+    ) -> bool {
+        let assembly = Self::assembly(cx);
+        let named = |key| object.and_then(|object| object.get(key)?.as_str());
+        let id = |key| named(key).and_then(|id| Uuid::parse_str(id).ok());
+        let parameter = named("parameter");
+        let instance = id("instance").filter(|id| assembly.instance(*id).is_some());
+        let joint = id("joint").filter(|id| assembly.joint(*id).is_some());
+        self.params.selected = parameter
+            .filter(|name| assembly.parameters().iter().any(|row| row.name == *name))
+            .map(str::to_owned);
+        self.params.shown_uses.clear();
+        self.selected_joint = joint;
+        Self::select_instance(cx, instance);
+        if let Some(part) = named("part") {
+            let mut parts = assembly.parts().iter();
+            return parts.any(|inline| inline.data.uuid().to_string() == part);
+        }
+        let asked = ["instance", "joint", "parameter"];
+        !asked.into_iter().any(|key| named(key).is_some())
+            || instance.is_some()
+            || joint.is_some()
+            || self.params.selected.is_some()
+    }
+
     /// Selects `instance` as a whole part, or nothing.
     pub(crate) fn select_instance(cx: &ViewCx<'_>, instance: Option<Uuid>) {
         cx.viewport

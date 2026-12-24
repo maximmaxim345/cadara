@@ -425,6 +425,7 @@ trait Dispatch {
     ) -> Option<NumbersSet>;
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
+    fn select_object(&mut self, lend: Lend<'_>, object: Option<&serde_json::Value>) -> bool;
     fn leave(&mut self, lend: Lend<'_>);
     #[cfg(debug_driver)]
     fn debug_message(
@@ -539,6 +540,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn point_changed(&mut self, mut lend: Lend<'_>) {
         Workspace::point_changed(self, &mut lend.context());
+    }
+
+    fn select_object(&mut self, mut lend: Lend<'_>, object: Option<&serde_json::Value>) -> bool {
+        Workspace::select_object(self, &mut lend.context(), object)
     }
 
     fn leave(&mut self, mut lend: Lend<'_>) {
@@ -785,6 +790,12 @@ impl WorkspaceState {
     /// Takes up the copy of another point in History.
     pub fn point_changed(&mut self, lend: Lend<'_>) {
         self.workspace.point_changed(lend);
+    }
+
+    /// Selects `object` as the module of the data names it, or nothing, `false` when the data
+    /// shown has no such object.
+    pub fn select_object(&mut self, lend: Lend<'_>, object: Option<&serde_json::Value>) -> bool {
+        self.workspace.select_object(lend, object)
     }
 
     pub fn leave(&mut self, lend: Lend<'_>) {

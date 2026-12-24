@@ -111,6 +111,15 @@ pub trait Workspace {
     /// The tab shows another point in History: `cx` holds a new copy of the project, whose
     /// session holds nothing yet of what the user hid.
     fn point_changed(&mut self, _cx: &mut Context<'_, Self::Shared>) {}
+    /// Selects `object` of the data as its module names it in a review, such as a step or a joint,
+    /// or nothing. `false` when the data shown has no such object.
+    fn select_object(
+        &mut self,
+        _cx: &mut Context<'_, Self::Shared>,
+        _object: Option<&serde_json::Value>,
+    ) -> bool {
+        false
+    }
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, read without an open tab.

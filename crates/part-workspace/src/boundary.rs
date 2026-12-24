@@ -550,6 +550,10 @@ impl Workspace for PartWorkspace {
             .take_if(|name| part.parameters().iter().all(|row| row.name != *name));
     }
 
+    fn select_object(&mut self, cx: &mut Cx<'_>, object: Option<&serde_json::Value>) -> bool {
+        self.select_named(&cx.read(), object)
+    }
+
     fn leave(&mut self, cx: &mut Cx<'_>) {
         // A tab closes after its document went, with nothing left to read or save.
         if cx.view.module_of(cx.data).is_none() {

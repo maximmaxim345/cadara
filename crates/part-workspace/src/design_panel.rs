@@ -531,6 +531,29 @@ impl PartWorkspace {
         }
     }
 
+    /// Selects the row of the step or parameter `object` names, or of nothing, `false` when the
+    /// part has none.
+    pub(crate) fn select_named(
+        &mut self,
+        cx: &ViewCx<'_>,
+        object: Option<&serde_json::Value>,
+    ) -> bool {
+        self.blur_tree();
+        let part = Self::persistent(cx);
+        let named = |key| object.and_then(|object| object.get(key)?.as_str());
+        let mut exists = true;
+        if let Some(name) = named("parameter") {
+            exists = part.parameters().iter().any(|row| row.name == name);
+            self.params.selected = exists.then(|| name.to_owned());
+        } else if let Some(id) = named("step").or_else(|| named("before")) {
+            let step = part.steps().iter().find(|step| step.id.to_string() == id);
+            exists = step.is_some();
+            self.tree_selected = step.map(|step| step.id);
+        }
+        self.select_row_sketch(cx);
+        exists
+    }
+
     /// Selects the sketch of the selected row in the view, which draws it
     /// through the model until the view's selection changes.
     fn select_row_sketch(&self, cx: &ViewCx<'_>) {
