@@ -1017,6 +1017,7 @@ impl PartWorkspace {
     }
 
     /// Debug summary of the fillets of the active sketch and the open dialog.
+    #[cfg(debug_driver)]
     pub(crate) fn fillet_dump(&self, cx: &ViewCx<'_>) -> String {
         let Some((_, sketch)) = Self::active_sketch(cx) else {
             return String::new();
