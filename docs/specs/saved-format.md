@@ -412,7 +412,10 @@ step would revert it.
   `Changes` stays undoable with the changes around it.
 - Written when a document tab is left (switching tabs, closing it, closing
   the app), only if the view changed since the last save
-  (`view_frame::save_view`). Never per frame:
+  (`view_frame::save_view`). Without a save yet it is compared with the
+  view such a document opens with, the scene framed in perspective, so
+  leaving an untouched empty document writes nothing and choosing
+  Orthographic in it does. Never per frame:
   each save stays in the history forever. A crash loses the last view.
 - `UserState` entries are not edits: `document_edit_times` and the future
   history list skip them.
@@ -788,6 +791,8 @@ message:
   the cap they hold, and keep their direction when another number is
   edited. The Revolve also keeps it after a click on the cap once the
   sketch line under it was deleted and drawn again.
+- `crates/cadara/tests/saved_projection.rs`: the chosen projection opens
+  again, also from a view nobody moved.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
   at its target as a 60 degree lens did and saves back alike, a face view
   reopens orthographic as it showed, one

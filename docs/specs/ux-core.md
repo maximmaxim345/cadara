@@ -652,8 +652,9 @@ One `tool_fits` answer drives four things, so they never disagree:
   - the Scroll input choices (Automatic, Mouse wheel, Touchpad, 1.3), saved
     for the user in the library state and applied to every tab
 - Home view animates back to the iso view.
-- Perspective and Orthographic (or `O`) switch the projection, remembered
-  per document tab for the session. The menu checks the projection on
+- Perspective and Orthographic (or `O`) switch the projection, saved with
+  the document's camera (`saved-format.md` section 6), also in a view that
+  was not moved. The menu checks the projection on
   screen, and picking one after a face click makes it the choice. Sketch
   mode always views its plane orthographically, leaves them out of the menu
   and restores the choice when it ends.
