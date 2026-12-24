@@ -19,6 +19,14 @@ pub const OPENING: &str = "draft.opening";
 /// Name of the folder inside a project folder holding its logs from before each upgrade.
 pub const BACKUPS: &str = "backups";
 
+/// Name of the file inside a project folder holding what its card on the Projects page shows,
+/// read from its log, so a listing needs no replay.
+pub const CARD_CACHE: &str = "card.cache";
+
+/// Name of the file inside the library folder holding the random key every `card.cache` of
+/// the projects root hashes its log with.
+pub const CARD_KEY: &str = "card.key";
+
 /// Root folder holding all projects, `$CADARA_PROJECTS_DIR` or
 /// `~/CADara`.
 #[must_use]
@@ -36,6 +44,11 @@ pub fn projects_root() -> PathBuf {
 #[must_use]
 pub fn library_dir(root: &Path) -> PathBuf {
     root.join(".library")
+}
+
+#[must_use]
+pub fn card_key_path(root: &Path) -> PathBuf {
+    library_dir(root).join(CARD_KEY)
 }
 
 #[must_use]
@@ -113,6 +126,11 @@ pub fn recovery_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn opening_path(project: &Path) -> PathBuf {
     project.join(OPENING)
+}
+
+#[must_use]
+pub fn card_cache_path(project: &Path) -> PathBuf {
+    project.join(CARD_CACHE)
 }
 
 #[must_use]

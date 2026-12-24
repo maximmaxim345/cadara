@@ -41,6 +41,34 @@ Builds on: the CRDT log of the `project` crate, attachments
   (section 3). Neither is read when a project opens or lists, neither goes
   into a `.cadara` export or a copy of the project, and the browser has
   neither file (its copy is a record, its check a marker).
+- Once the app listed or wrote a project, its folder also holds
+  `card.cache` (a record at that path in the browser): what the project's
+  card on the Projects page shows (its documents with their names, kinds,
+  edit times and inline parts, and its folders), the BLAKE3 hash of the
+  `project.log` bytes it was read from, keyed with the projects root's
+  card key, the layout version of the file itself, and the format and
+  module versions of the build that read it. The card key is 32 random
+  bytes in `.library/card.key`, made by the first card the root keeps. A
+  listing takes a card from the file only when all four equal its own and
+  the keyed hash of the stored log, and otherwise reads the log as before
+  and writes the file again. A card copied in from another projects root
+  or another machine, made by hand without the key or damaged is
+  therefore read again, as is every card once the key is lost. It is
+  written after the log, by autosave and by a listing, never for a
+  project the listing can't open, and a failure to write it or the key is
+  logged and ignored, also in the browser, where neither is retried nor
+  shown as a save error. In the browser it can land before a log write
+  that waits behind another, and until that log lands it names a log not
+  stored, so it counts as stale. It is a cache and nothing else: it is not
+  read when a project opens, it is not part of a `.cadara` export, a
+  backup or a copy the app makes of the project, and it is outside the
+  compatibility promise of section 11. Deleting it only makes the next
+  listing slower, a build without it ignores it, and a build that changes
+  what it holds raises its layout version. What it can still do: whoever
+  can write into the projects root can read the key and write a card that
+  shows other documents than the log holds, or none of the error of a log
+  that can't be read, until the log changes. Opening the project always
+  reads the log.
   The version lives inside the file, never in a file name. The browser
   build uses the same paths as records.
 - Projects page: a visible folder in the root holding `project.log` is a
@@ -49,7 +77,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   projects. The folder name is the project name. New projects and imports
   take `<name>`, then `<name> (2)`, ... as `free_project_path` does today.
   Rename renames the folder. A card is reread when the modification time of
-  its `project.log` changes, and recents in `.library/state.json` key the
+  its `project.log` changes, from `card.cache` while that names the
+  stored log, and recents in `.library/state.json` key the
   project by its folder path. Loose `.cadara` files in the projects folder
   are not listed.
 - Attachments stay in the shared `.library/attachments/<blake3>` store,
@@ -420,6 +449,10 @@ deterministic across native and wasm, which one math library gives
   written back, and the app says once, at start, that settings were reset
   and, outside the browser, where the file is kept, in the banner the file
   errors use.
+- `.library/card.key` holds the 32 random bytes every `card.cache` of the
+  root keys its log hash with (section 1). It is a cache key, outside the
+  compatibility promise: a missing or damaged key is made anew and every
+  card is read again once.
 
 ## 10. Leaving the page in the browser
 

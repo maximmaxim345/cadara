@@ -405,7 +405,11 @@ The complete list found, since it is the part most likely to matter:
   solves inside `apply` included. Its cost grows with the project's
   history, not its size, and with how far below the tip the undone entry
   lies.
-- Autosave serializing and rewriting the whole log (`write_changes`).
+- Autosave serializing and rewriting the whole log (`write_changes`), and
+  keeping the card of the project it wrote (`keep_cards`).
+- The Projects page listing, which reads and hashes every log whose card
+  changed since the last listing and replays those without a current
+  `card.cache` (`scan`, section 3.9).
 - Natively, waiting for a build just started before the model built last
   stands in: up to 16 ms (`WAIT`), or up to 100 ms for the first build of a
   data (`FIRST_WAIT`, both in `crates/model-cache/src/background.rs`).
@@ -1262,6 +1266,27 @@ through the parts (`overlay_layer/ghosts.rs`).
   show its user state. While the user is not stored, the projects hold user
   state back from their logs (`Project::hold_user_state`, `private.rs` of
   `project`) and only the views show it.
+- **Listing.** `scan` in `ui/library.rs` lists every visible folder of the
+  projects root (`visible_folders`). A card whose log and recovery file
+  are unchanged since the last listing stays as it was, and an open project
+  is listed from memory. Any other card reads the log's bytes and their
+  BLAKE3 hash and takes the documents and folders from the folder's
+  `card.cache` when that names the hash keyed with the root's
+  `.library/card.key` (`Revision::keyed_hex`, so a card copied in from
+  another root is stale), `CARD_LAYOUT` and the format and module
+  versions of this build (`cached_card`). Only otherwise does it
+  replay the log, counted by `replays()`, and write the cache again
+  (`write_card_cache`), never for a project it can't open. After each log
+  write autosave reports the log it wrote (`Autosave::take_written`), and
+  `project_io.rs` keeps the card of that project from memory
+  (`keep_cards`), so a restart lists it with no replay. A cache that names
+  another log is stale by its hash, whichever window or tool wrote either,
+  and the format and module versions keep a card of a newer build from
+  hiding that this one can't open the project. `replays()` counts per
+  thread, since a scan runs on the thread that calls it. In the browser a
+  refused write of a card or the key is dropped like a thumbnail's
+  (`failed` in `fs/browser.rs`). Spec:
+  `docs/specs/projects.md`, "Listing without opening projects".
 - **Stores.** Every file of the projects root goes through one
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
   write of a file only while none is there (`create_file`), the
@@ -2459,7 +2484,7 @@ tools.
 **Rules.**
 
 - Only `project.log` and the attachments fall under the compatibility
-  promise. `draft.recovery` and `.library/state.json` do not ("Saved
+  promise. `draft.recovery`, `card.cache` and `.library/state.json` do not ("Saved
   versus session" in section 4).
 - A tool writes changes as transactions through a `ChangeBuilder`, never
   as edited JSON, so every replay gives the same state.

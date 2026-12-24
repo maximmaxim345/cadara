@@ -4,9 +4,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use storage::fs::Revision;
 use storage::layout::{
-    collection_dir, epoch_secs, free_project_path, library_dir, log_path, valid_name, PERSONAL,
-    PROJECT_LOG, RECOVERY,
+    card_cache_path, card_key_path, collection_dir, epoch_secs, free_project_path, library_dir,
+    log_path, valid_name, PERSONAL, PROJECT_LOG, RECOVERY,
 };
 
 /// Line icon older builds drew on a collection card, still read and written with the library.
@@ -19,7 +20,7 @@ pub enum CollectionIcon {
 }
 
 /// One document of a project, as listed by the explorer and search.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentEntry {
     pub id: project::DocumentId,
     /// The data whose module is the document's kind, shown by its thumbnail.
@@ -662,7 +663,7 @@ pub fn summarize(
     view: &project::ProjectView,
 ) -> (Vec<DocumentEntry>, Vec<project::Path>) {
     let edited = project.document_edit_times(view);
-    let documents = view
+    let mut documents: Vec<DocumentEntry> = view
         .documents()
         .map(|d| DocumentEntry {
             id: d.id,
@@ -678,6 +679,7 @@ pub fn summarize(
                 .map_or_default(|a| a.persistent.parts().to_vec()),
         })
         .collect();
+    documents.sort_by_key(|d| d.id);
     (documents, view.folders().into_iter().collect())
 }
 
@@ -694,28 +696,158 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
-/// Documents and folders of the project folder at `path`.
-fn read_contents(
+/// Version of the layout of `card.cache`. Raise it whenever what the file holds or how a card
+/// is read from a log changes, [`DocumentEntry`] included, so no build takes a card another
+/// build read differently.
+const CARD_LAYOUT: u32 = 1;
+
+/// What the card of a project shows, read from the log whose hash it names: the `card.cache`
+/// of its folder.
+#[derive(Debug, Serialize, Deserialize)]
+struct CachedCard {
+    layout: u32,
+    /// BLAKE3 of the `project.log` bytes it was read from, keyed with the card key of the
+    /// projects root, as hex.
+    log: String,
+    /// The format version and the module versions of the build that read it.
+    format: u16,
+    modules: project::ModuleVersions,
+    documents: Vec<DocumentEntry>,
+    folders: Vec<project::Path>,
+}
+
+thread_local! {
+    static REPLAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many projects the scans of this thread replayed, since no `card.cache` held their card.
+#[must_use]
+pub fn replays() -> usize {
+    REPLAYS.get()
+}
+
+/// The key of the projects root `root` that its cards hash their logs with, `None` while it
+/// has none.
+fn card_key(root: &Path) -> Option<[u8; 32]> {
+    let bytes = storage::fs::store().read(&card_key_path(root)).ok()?;
+    bytes.try_into().ok()
+}
+
+/// The key of the projects root `root`, made at random when it has none. `None` when no key
+/// can be kept, so no card is.
+fn kept_card_key(root: &Path) -> Option<[u8; 32]> {
+    if let Some(key) = card_key(root) {
+        return Some(key);
+    }
+    let mut key = [0; 32];
+    key[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    key[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    let written = storage::fs::store()
+        .create_dir_all(&library_dir(root))
+        .and_then(|()| storage::fs::store().write_atomic(&card_key_path(root), &key));
+    if let Err(e) = written {
+        log::warn!("keeping the card key of {} failed: {e}", root.display());
+        return None;
+    }
+    // Of two windows making a key at once, each goes on with the one stored last.
+    card_key(root)
+}
+
+/// The documents and folders the `card.cache` of the project folder `path` holds for the log
+/// `log`. `None` when the file is missing, unreadable, of another layout, read by a build of
+/// other versions, from another log or hashed with another key than `key`.
+fn cached_card(
     path: &Path,
+    log: Revision,
+    key: &[u8; 32],
+    reg: &project::ModuleRegistry,
+) -> Option<(Vec<DocumentEntry>, Vec<project::Path>)> {
+    let bytes = storage::fs::store().read(&card_cache_path(path)).ok()?;
+    let cached: CachedCard = serde_json::from_slice(&bytes).ok()?;
+    let current = cached.layout == CARD_LAYOUT
+        && cached.log == log.keyed_hex(key)
+        && cached.format == project::format::FORMAT_VERSION
+        && cached.modules == reg.versions();
+    current.then_some((cached.documents, cached.folders))
+}
+
+/// Keeps the documents and folders read from the log `log` in the `card.cache` of the project
+/// folder `path` of the projects root `root`. A failure is only logged, since the next listing
+/// reads the log again.
+fn write_card_cache(
+    root: &Path,
+    path: &Path,
+    log: Revision,
+    contents: &(Vec<DocumentEntry>, Vec<project::Path>),
+    reg: &project::ModuleRegistry,
+) {
+    let Some(key) = kept_card_key(root) else {
+        return;
+    };
+    let cached = CachedCard {
+        layout: CARD_LAYOUT,
+        log: log.keyed_hex(&key),
+        format: project::format::FORMAT_VERSION,
+        modules: reg.versions(),
+        documents: contents.0.clone(),
+        folders: contents.1.clone(),
+    };
+    let written = serde_json::to_vec(&cached)
+        .map_err(std::io::Error::from)
+        .and_then(|bytes| storage::fs::store().write_atomic(&card_cache_path(path), &bytes));
+    if let Err(e) = written {
+        log::warn!("keeping the card of {} failed: {e}", path.display());
+    }
+}
+
+/// Keeps the card of the open project in the folder `path` of the projects root `root`, whose
+/// log `log` was just written from `project`, so the next listing reads it without a replay.
+pub fn keep_card(
+    root: &Path,
+    path: &Path,
+    log: Revision,
+    project: &project::Project,
+    view: &project::ProjectView,
+    reg: &project::ModuleRegistry,
+) {
+    write_card_cache(root, path, log, &summarize(project, view), reg);
+}
+
+/// Documents and folders of the project folder at `path` of the projects root `root`, from
+/// its `card.cache` when that was read from the stored log and hashed with `key`, else by
+/// replaying the log, which writes the cache anew.
+fn read_contents(
+    root: &Path,
+    path: &Path,
+    key: Option<&[u8; 32]>,
     reg: &project::ModuleRegistry,
 ) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), storage::files::LoadError> {
     let bytes = storage::fs::store().read(&log_path(path))?;
+    let log = Revision::of(&bytes);
+    if let Some(cached) = key.and_then(|key| cached_card(path, log, key, reg)) {
+        return Ok(cached);
+    }
+    REPLAYS.set(REPLAYS.get() + 1);
     let project = storage::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
-    Ok(summarize(&project, &view))
+    let contents = summarize(&project, &view);
+    write_card_cache(root, path, log, &contents, reg);
+    Ok(contents)
 }
 
 /// Reads one project folder into a card, noting why when it can't be read,
 /// its documents and folders taken from `open` when the project is loaded.
 fn read_card(
+    root: &Path,
     path: PathBuf,
     collection: &str,
     modified: u64,
+    key: Option<&[u8; 32]>,
     reg: &project::ModuleRegistry,
     open: Option<(&project::Project, &project::ProjectView)>,
 ) -> ProjectCard {
     let contents = open.map_or_else(
-        || read_contents(&path, reg),
+        || read_contents(root, &path, key, reg),
         |(project, view)| Ok(summarize(project, view)),
     );
     let (contents, error) = match contents {
@@ -756,6 +888,7 @@ pub fn scan(
     open: &[(&Path, &project::Project, &project::ProjectView)],
 ) -> Listing {
     let state = load_state(root);
+    let key = card_key(root);
     let mut projects: Vec<ProjectCard> = Vec::new();
     let mut collections = vec![Collection {
         name: PERSONAL.to_string(),
@@ -770,7 +903,9 @@ pub fn scan(
             .project(&path)
             .filter(|p| loaded.is_none() && p.modified == modified && p.collection == collection)
             .cloned()
-            .unwrap_or_else(|| read_card(path, collection, modified, reg, loaded))
+            .unwrap_or_else(|| {
+                read_card(root, path, collection, modified, key.as_ref(), reg, loaded)
+            })
     };
     for (path, log) in visible_folders(root) {
         if let Some(modified) = log {
