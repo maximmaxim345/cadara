@@ -5,7 +5,7 @@ mod common;
 use common::{add, rect_sketch, square_sketch};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::import::Import;
 use modeling_module::operation::lid::Lid;
 use modeling_module::operation::shell::Shell;
@@ -37,7 +37,7 @@ impl ProjectInputs for Files {
 fn imported(solid: &Shape) -> (Files, PersistentData) {
     let product = occara::step::Product {
         name: "Box".into(),
-        content: occara::step::Content::Part(solid.clone()),
+        content: occara::step::Content::Part(solid.clone(), None),
     };
     let reg = project::ModuleRegistry::new();
     let mut project = project::Project::new();
@@ -788,6 +788,7 @@ fn drafted(lid: Lid, handle_drag: bool) -> BuiltModel {
         part_number: None,
         expressions: Vec::new(),
         suppressed: false,
+        piece_marks: vec![],
     };
     let session = SessionData {
         draft: Some(Draft {
@@ -1279,10 +1280,7 @@ fn extrude(sketch_id: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation 
         sketch_id: Uuid::from_u128(sketch_id),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(mode),
-        regions: RegionSelection::All,
-        faces: Vec::new(),
-        faces_oriented: true,
-        ends_on_plane: true,
+        ..Extrude::default()
     })
 }
 
@@ -1434,6 +1432,7 @@ fn a_step_on_a_ridge_stays_on_it_when_a_step_below_the_lid_changes() {
             let chamfer = Chamfer {
                 distance: 0.05,
                 target: ChamferTarget::Edges(vec![pick.clone()]),
+                uneven: None,
             };
             add(&mut pd, CHAMFER + i, ModelingOperation::Chamfer(chamfer));
         }
@@ -1511,6 +1510,36 @@ fn a_model_tells_which_faces_of_two_bodies_snap_together() {
     let plain = lidded(&hollow(), Lid::default(), on_top);
     assert_eq!(plain.bodies.len(), 2);
     assert!(plain.snapped().is_empty());
+}
+
+#[test]
+fn both_halves_of_a_cut_lid_snap_into_the_halves_of_the_box() {
+    let (files, mut pd) = with_lid(&hollow(), snapping(), on_top);
+    let slab = rect_sketch(
+        SketchPlane::World(Plane::XY),
+        900,
+        (39.0, -10.0),
+        (41.0, 60.0),
+    );
+    add(&mut pd, 90, ModelingOperation::Sketch(slab));
+    add(&mut pd, 91, extrude(90, 100.0, ExtrudeMode::Subtract));
+    let built = pd.build_with(&files);
+    assert_eq!(built.bodies.len(), 4, "{:?}", built.errors);
+    let snapped = built.snapped();
+    assert_eq!(
+        snapped.len(),
+        4,
+        "each half of the lid with each of the box"
+    );
+    let locking = snapped[0].faces.each_ref().map(Vec::len);
+    assert!(locking.iter().all(|count| *count > 0));
+    for snap in &snapped {
+        assert_eq!(
+            snap.faces.each_ref().map(Vec::len),
+            locking,
+            "the halves mirror each other"
+        );
+    }
 }
 
 #[test]

@@ -55,6 +55,7 @@ pub fn stand_in(program: Option<PathBuf>) {
         .expect("nothing panics while holding the lock") = System::StandIn(program);
 }
 
+#[cfg_attr(not(debug_driver), allow(clippy::missing_const_for_fn))]
 fn on_system() -> System {
     #[cfg(debug_driver)]
     return STAND_IN

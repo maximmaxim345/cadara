@@ -14,7 +14,7 @@ and arranging is `crates/model-io/src/print.rs`, the dialog
    finds it by "3d print", "printer", "slicer", "3mf" and "plate". It is
    greyed while there is no body ("Make a body first", in an Assembly
    "Insert a part first" or "Model a placed part first").
-2. The dialog shows the plate with the checked parts on it, each already on
+2. The dialog shows the plate with the picked parts on it, each already on
    a flat side. A click or tap on a face puts that face down instead.
 3. `Open in slicer` makes a 3MF file and opens it in the slicer. In a
    browser the button is `Download 3MF`.
@@ -30,9 +30,11 @@ a time.
 
 ## The parts
 
-- With more than one part the dialog lists them as Export does, with the
-  same rules for which start checked ("Choosing parts" there). Resting the
-  pointer on a row highlights the part in the picture and in the view.
+- With more than one part the dialog has the `Parts` field of Export, with
+  the same rules for which start picked ("Choosing parts" there). Clicks in
+  the view and the Parts panel add and remove parts there too. What the file
+  will lack because a part fails or the model is rolled back is said over it
+  as in Export.
 - Every body lies on its own and is one object in the file, except the ones
   under "Bodies that stay together". A placed part with three bodies, or a
   placed sub-assembly, comes out as its bodies side by side: printed as
@@ -43,8 +45,8 @@ a time.
   it is seen from when the new ones take their place.
 - A body the kernel can't mesh is left out and the others print. The dialog
   says "Lid can't be meshed, so it is left out of the print." and, when no
-  checked one is left, "None of the checked parts can be printed." Only
-  checked parts are looked at.
+  picked one is left, "None of the picked parts can be printed." Only
+  picked parts are looked at.
 
 ## Bodies that stay together
 
@@ -60,8 +62,8 @@ a time.
   says "Laid apart: Pin, Leaf" and has `Keep together`. With more than three
   pieces one line speaks for all ("Kept together: 12 pieces").
 - The choice belongs to the bodies: it lasts while the dialog is open, also
-  while one of them is unchecked. The last choice made for any body of a piece
-  counts for all of it, so a body checked later changes nothing. A body whose
+  while one of them is not picked. The last choice made for any body of a piece
+  counts for all of it, so a body picked later changes nothing. A body whose
   shape an Undo or Redo changes loses its choice.
 - A lid with `Snap fit` (`lid.md`) and its box lie side by side. The step that
   made both tells which faces lock them together, also in a placed part, and only
@@ -80,7 +82,7 @@ a time.
   neither flat nor round, like the flank of a thread, may turn out of each
   other, so they are not taken for one piece. What holds other bodies of the
   same part stays together.
-- Only checked bodies count. With the pin of a hinge unchecked its leaves may
+- Only picked bodies count. Without the pin of a hinge its leaves may
   come apart.
 - Bodies of different placed parts never stay together.
 - When it would take too long to tell, the pieces found by then stay, the
@@ -130,7 +132,7 @@ How it is found:
   this face, so the face does not touch the plate." Both are warnings, a
   slicer can add supports. A click on a curved face says "Click a flat face
   to put it down." and changes nothing.
-- A choice lasts while the dialog is open, also while the part is unchecked,
+- A choice lasts while the dialog is open, also while the part is not picked,
   and ends when an Undo or Redo changes the shape of that body.
   `Lay flat` takes every choice back and shows while there is one.
 - A part also turns around the vertical so that its footprint lies along the
@@ -150,7 +152,7 @@ How it is found:
   cut or move it:
   - "Frame is 260 mm wide, your printer takes 220 mm." (also "deep" and
     "tall", the first that is too much)
-  - "These parts need more room than one plate has. Check fewer, or move
+  - "These parts need more room than one plate has. Pick fewer, or move
     them in your slicer."
 - `Printer` has `Width`, `Depth` and `Height` in mm, 220, 220 and 250 to
   start with. `Common sizes` lists sizes with printers that have them:

@@ -1,0 +1,206 @@
+# Drawings
+
+Scope: Drawing documents, sheets of paper with views of the parts and
+assemblies of a project (#224). Built are the data
+(`crates/drawing-module`) and a workspace that shows a sheet and lays out
+base views (`crates/drawing-workspace`). "Not built yet" lists the rest.
+
+## Making a drawing
+
+- `New drawing` in the title menu of a Part or an Assembly makes a Drawing
+  named "Bracket drawing" beside its document, in the same folder, and opens
+  it in a tab. A name that is taken gets the next number ("Bracket
+  drawing 2"). One undo entry holds the sheet and its first view.
+- The sheet is A4, landscape, in first angle, with one Front view in the
+  middle. Its scale is the largest of 10:1, 5:1, 2:1, 1:1, 1:2, 1:5, 1:10,
+  1:20, 1:50 and 1:100 at which this view, with one beside it and one below
+  it, fills at most 70 % of the sheet's width and height.
+- The entry is greyed with its reason while the model is being built, also
+  again after a change, when it could not be built, when nothing is modeled
+  yet, and for an inline part. A failed step that leaves a shape doesn't grey
+  it. A Drawing has no such entry.
+- `Drawing` in the `+ New document` menu makes a drawing without a sheet. It
+  says "Add a view of a part or an assembly." and offers `Base view`. The
+  first view adds the sheet by the same rule, in the same undo entry.
+- A row of a drawing on the Projects page shows the icon of the kind in
+  place of a thumbnail. An Assembly doesn't offer drawings in its Insert
+  picker.
+
+## The sheet on screen
+
+- The sheet is white paper with the border of ISO 5457, 20 mm from the left
+  edge and 10 mm from the others. Lines are 0.5 mm wide on A4 and A3 and
+  0.7 mm on larger paper, and at least one pixel wide on screen. ANSI B
+  (431.8 mm wide) counts as A3.
+- It opens fitted into the free part of the window, beside the panels and
+  above the suggestion bar, at every window size. The View dialog moves it
+  only where the dialog takes an edge of the window (a phone).
+- Views show the visible lines of what is saved, all bodies of a Part and all
+  parts of an Assembly, also those someone hid on screen. A sketch being drawn
+  or a part being dragged elsewhere shows once it is accepted.
+- The lines are worked out away from the drawing thread (`pending-nodes.md`),
+  kept by what is shown and the direction, and asked for again only when the
+  model changed. Until new lines land the view keeps the last ones, and a view
+  without any says "Working out the lines".
+- A view without lines says why on the sheet, and its row in the Sheets panel
+  turns red with the full sentence as its tip: what it showed was deleted, has
+  no shape yet, could not be built, or its lines could not be worked out.
+- When a step of what a view shows failed, the view keeps the lines of the
+  rest in a red frame, and its row turns red with "Hole 1 of Bracket failed,
+  so the view may miss something. Open Bracket to see why." as its tip. The
+  View dialog says the same. In an Assembly that counts for every part in it,
+  also in assemblies it places, and for a part that could not be placed. A
+  part with nothing modeled yet has not failed.
+- While a changed model is being built its old lines stay as they are, without
+  a new mark.
+
+| Gesture | Does |
+|---|---|
+| Click or tap a view | Selects it, on empty paper clears the selection |
+| Drag a view | Moves it, a finger moves only the selected view |
+| Drag beside the views, or with the middle or right button | Pans |
+| Drag with one finger on a view that isn't selected | Pans |
+| Wheel, pinch | Zooms at the pointer |
+| Swipe with two fingers on a touchpad | Pans |
+| Double click a view | Opens its dialog |
+| Double click paper, F | Fits the sheet |
+| B | Base view |
+| Delete, Backspace | Deletes the selected view |
+| Esc | Drops a drag, closes the menu or the dialog, clears the selection |
+| Tap with two fingers | Undo, with a notice naming what it undid or "Nothing to undo" |
+
+- `Scroll input` in the View menu of a Part or an Assembly counts for drawings
+  too, and so does a touchpad seen anywhere in the app (`ux-core.md`).
+- Esc during the drag of a view puts it back, and the rest of the drag moves
+  nothing. A pan stops when the middle of the window reaches the edge of the
+  paper.
+- The middle of a view stays on the sheet, and a drop is rounded to 0.01 mm.
+  Moving a view asks for no lines and is one undo entry.
+- The Sheets panel lists the sheets with paper and scale and under each its
+  views with what they show. A right press on a row opens `Edit`, `Open what
+  it shows` and `Delete`. The suggestion bar offers `Edit`, `Open` and
+  `Delete` for the selected view and `Base view` when nothing is selected.
+- Deleting a Part or Assembly that a drawing shows, directly or in an
+  assembly, asks first and names the drawing. The view stays and can show
+  something else.
+- At an earlier point of History the sheet shows as it was, with the models of
+  that point, and nothing on it moves (`history.md`).
+- `Export` is not offered for a drawing.
+
+## The View dialog
+
+- `Base view` opens it for a new view, `Edit` for one on the sheet. `Shows`
+  opens the list of the Parts and Assemblies of the project by name, and
+  `Direction` offers Front, Back, Top, Bottom, Left, Right and Iso.
+- A new view starts from the front of what the last view shows, or of the only
+  Part or Assembly there is. Otherwise the list is open.
+- The view is previewed on the sheet and can be dragged while the dialog is
+  open. The other views stay where they are.
+- A new view that wasn't dragged goes right of the last one. When it doesn't
+  fit there it goes below it, then to the nearest free place, and with none
+  left to the middle of the sheet. It keeps 10 mm from the other views and 5 mm
+  from the border.
+- `Accept` or Enter writes one change. Undo and Redo step through the choices
+  while the dialog is open, `Cancel` drops them, and Esc closes the dialog only
+  while nothing was changed. The recovery file doesn't keep an open dialog, and
+  Undo after `Cancel` doesn't open it again.
+- Undo and Redo without a choice to step to say to press Accept or Cancel first
+  while the drawing has a step for them, else "Nothing to undo" and "Nothing to
+  redo".
+- `Accept` is greyed with its reason while nothing is picked, when what the
+  view showed was deleted, and for the first view of a drawing until its model
+  is built, since the scale of the sheet comes from it.
+
+## The data
+
+- A Drawing is a document whose primary data is of the Drawing module
+  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 1. It holds sheets,
+  the projection angle and the unit its lengths are written in, all shared
+  by everyone and undone like any change. It has no user, session or shared
+  data.
+- It stores what each view shows and where it lies, never a line of it, so
+  a view always follows its part.
+- A sheet has a name, a paper, a scale, the texts of its title block and
+  its views. The paper is A4 to A0, ANSI A to E, or a width and a height.
+  A named paper lies upright or landscape, a typed one as its sizes say.
+- Places on a sheet are millimeters of paper from its lower left corner, X
+  to the right and Y up, also when lengths are written in inches.
+- A scale is two whole numbers above zero, paper to model: `1:2` draws at
+  half size.
+- An empty title is the name of the document, any other empty text stays
+  blank.
+
+### Views
+
+- A view shows a model, the primary data of a Part or Assembly document,
+  from the front, back, top, bottom, left, right or the Iso corner
+  between front, right and top. Z is up and the front faces -Y, as on the
+  view cube. It stores the place of its middle on the sheet.
+- The middle of a view is the middle of the box around its visible lines, as
+  they lie on the paper. Hidden lines don't count, so showing them moves
+  nothing, and neither do the edges between smooth faces, which never reach
+  past the others. The gap to a side view lies between two such boxes.
+- Or it shows a side of another view of its sheet: left, right, above or
+  below. The view on the right shows what someone standing right of the first
+  view sees, whatever that view shows. It stores the gap between the two in
+  millimeters of paper, and no place.
+- An Iso view has no side views. Adding one to it does nothing, nor does
+  turning a view that has sides to Iso.
+- The projection angle says where a side view lies. In third angle the right
+  side lies on the right and the one above lies above, in first angle each
+  lies across. The angle is one setting of the drawing, so changing it
+  changes no view.
+- A view without a scale of its own takes that of the view it is a side of,
+  then that of its sheet.
+- Each view says whether it draws hidden lines and the edges between faces
+  that run into each other smoothly. Both start off.
+
+### Changes
+
+`DrawingTransaction` sets the angle or the unit, and adds, edits and removes
+sheets and views. An edit sets one field, so two people who edit different
+fields of one view both keep what they set, and of two edits of one field the
+later one counts.
+
+- Removing a view removes its sides and theirs. Removing a sheet removes its
+  views.
+- Adding a sheet or a view under an id the drawing holds does nothing, nor
+  does adding a side of a view its sheet does not hold. So a side added while
+  someone else deleted its view goes with it.
+- A change to a missing sheet or view does nothing, nor does a place for a
+  side view, a gap for a view of a model or a paper without a size.
+- No number is written unless it is finite, which `Finite` makes sure of.
+
+A drawing names the models of its views as its references
+(`project::DataReferences`), so deleting a part can name the drawings that
+show it.
+
+    {"AddSheet":{"id":"S1","name":"Sheet 1","paper":"A4","landscape":false,"scale":{"paper":1,"model":2},"title":{"title":"","number":"","author":"","date":"","material":""},"views":[]}}
+    {"EditSheet":{"id":"S1","change":{"SetTitle":{"field":"Number","text":"BR-01"}}}}
+    {"AddView":{"sheet":"S1","view":{"id":"V1","shows":{"Model":{"source":"E1","direction":"Front","at":[70.5,180.0]}},"scale":null,"hidden":false,"smooth":false}}}
+    {"AddView":{"sheet":"S1","view":{"id":"V2","shows":{"Side":{"of":"V1","side":"Right","gap":20.0}},"scale":null,"hidden":false,"smooth":false}}}
+    {"EditView":{"id":"V1","change":{"SetPlace":[90.25,140.0]}}}
+    {"RemoveView":"V1"}
+
+The log of `crates/cadara/tests/every_change.rs` holds every kind of change as
+it is stored, and the baseline project `drawing` holds drawings the app made
+(`saved-format.md` section 11). A build without the Drawing module refuses a
+project with a drawing, and opens every other one.
+
+## Not built yet
+
+- Side views, and choosing the projection angle, the scale and hidden and
+  smooth lines. The data holds them, and a side view stored by a later build
+  is listed but not drawn.
+- More than one sheet, other paper, and the title block.
+- PDF and DXF of a sheet.
+
+Some of the approved form of the data waits for what uses it, each added
+later without a migration:
+
+- Dimensions and notes, as version 2 of the module.
+- A view from any direction, `Direction::Free`.
+- The exploded view a view of an Assembly shows, `explosion`, and the parts
+  it leaves out, `left_out`.
+- The user data, which sheet is open with its pan and zoom, and the session
+  data, the draft of an open dialog.

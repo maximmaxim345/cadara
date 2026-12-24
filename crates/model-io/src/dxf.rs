@@ -2,8 +2,17 @@
 //!
 //! They are written as version R2000, the oldest whose header says the unit of the drawing.
 
+pub mod read;
+pub mod sketched;
+
 use crate::path2::{bounds, Curve2, Path2};
 use std::fmt::Write;
+
+/// The line type of a dashed layer.
+const DASHED: &str = "HIDDEN";
+
+/// Dashes in a line as long as the drawing, without the gaps between them.
+const DASHES: f64 = 80.0;
 
 /// The color a program draws a layer in unless told otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +20,9 @@ pub enum LayerColor {
     /// Black on white, white on black.
     Plain,
     Blue,
+    Gray,
+    Green,
+    Red,
 }
 
 impl LayerColor {
@@ -19,6 +31,9 @@ impl LayerColor {
         match self {
             Self::Plain => 7,
             Self::Blue => 5,
+            Self::Gray => 8,
+            Self::Green => 3,
+            Self::Red => 1,
         }
     }
 }
@@ -28,12 +43,20 @@ impl LayerColor {
 pub struct Layer<'a> {
     pub name: &'a str,
     pub color: LayerColor,
+    pub dashed: bool,
     pub paths: &'a [Path2],
 }
 
+/// A curve lies nowhere, since one of its numbers is not finite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("A line of the drawing has no valid position.")]
+pub struct NotFinite;
+
 /// The DXF file of `layers`, the curves of each path after one another in order.
-#[must_use]
-pub fn write(layers: &[Layer<'_>]) -> String {
+///
+/// # Errors
+/// Returns [`NotFinite`] when a number of a curve is not finite.
+pub fn write(layers: &[Layer<'_>]) -> Result<String, NotFinite> {
     let [low, high] = bounds(layers.iter().flat_map(|layer| layer.paths)).unwrap_or_default();
     let mut body = Writer::default();
     tables(&mut body, layers, low, high);
@@ -61,7 +84,10 @@ pub fn write(layers: &[Layer<'_>]) -> String {
     file.pair(5, format_args!("{:X}", body.handles + 1));
     file.pair(0, "ENDSEC");
     file.text.push_str(&body.text);
-    file.text
+    if file.lost || body.lost {
+        return Err(NotFinite);
+    }
+    Ok(file.text)
 }
 
 /// Group codes with their values, counting the handles given out.
@@ -69,6 +95,8 @@ pub fn write(layers: &[Layer<'_>]) -> String {
 struct Writer {
     text: String,
     handles: u32,
+    /// A number that is not finite was among them.
+    lost: bool,
 }
 
 /// Handles the records point back to.
@@ -86,6 +114,7 @@ impl Writer {
     }
 
     fn number(&mut self, code: u16, value: f64) {
+        self.lost |= !value.is_finite();
         self.pair(code, number(value));
     }
 
@@ -198,7 +227,8 @@ fn tables(file: &mut Writer, layers: &[Layer<'_>], low: [f64; 2], high: [f64; 2]
     file.number(41, 1.5);
     file.pair(0, "ENDTAB");
 
-    let table = file.table("LTYPE", 3);
+    let dashed = layers.iter().any(|layer| layer.dashed);
+    let table = file.table("LTYPE", 3 + usize::from(dashed));
     for name in ["ByBlock", "ByLayer", "Continuous"] {
         file.record("LTYPE", table, "AcDbLinetypeTableRecord", name);
         file.pair(3, "");
@@ -206,15 +236,30 @@ fn tables(file: &mut Writer, layers: &[Layer<'_>], low: [f64; 2], high: [f64; 2]
         file.pair(73, 0);
         file.number(40, 0.0);
     }
+    if dashed {
+        file.record("LTYPE", table, "AcDbLinetypeTableRecord", DASHED);
+        file.pair(3, "");
+        file.pair(72, 65);
+        file.pair(73, 2);
+        let dash = size[0].max(size[1]) / DASHES;
+        file.number(40, 1.5 * dash);
+        for length in [dash, -0.5 * dash] {
+            file.number(49, length);
+            file.pair(74, 0);
+        }
+    }
     file.pair(0, "ENDTAB");
 
     let table = file.table("LAYER", layers.len() + 1);
-    let names = std::iter::once(("0", LayerColor::Plain))
-        .chain(layers.iter().map(|layer| (layer.name, layer.color)));
-    for (name, color) in names {
+    let names = std::iter::once(("0", LayerColor::Plain, false)).chain(
+        layers
+            .iter()
+            .map(|layer| (layer.name, layer.color, layer.dashed)),
+    );
+    for (name, color, dashed) in names {
         file.record("LAYER", table, "AcDbLayerTableRecord", name);
         file.pair(62, color.index());
-        file.pair(6, "Continuous");
+        file.pair(6, if dashed { DASHED } else { "Continuous" });
     }
     file.pair(0, "ENDTAB");
 
@@ -317,7 +362,8 @@ fn entities(file: &mut Writer, layers: &[Layer<'_>]) {
                     let points = &points[..points.len() - usize::from(closed)];
                     file.entity("LWPOLYLINE", layer.name, "AcDbPolyline");
                     file.pair(90, points.len());
-                    file.pair(70, u8::from(closed));
+                    // 128 runs the dashes on through the points, else each short line is drawn full.
+                    file.pair(70, u8::from(closed) + if layer.dashed { 128 } else { 0 });
                     for [x, y] in points {
                         file.number(10, *x);
                         file.number(20, *y);

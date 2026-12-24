@@ -2,7 +2,9 @@
 
 mod common;
 
-use model_io::mesh_export::{self, obj, stl, three_mf, Refinement, ShadedTriangles, Triangles};
+use model_io::mesh_export::{
+    obj, stl, three_mf, Base, Body, Object, Refinement, ShadedTriangles, Triangles,
+};
 use std::collections::HashMap;
 
 #[test]
@@ -86,7 +88,7 @@ fn triangles_too_small_for_f32_are_dropped() {
 }
 
 /// Two parts whose names need escaping in XML, the second placed by a turn and a shift, with one degenerate triangle.
-fn two_parts() -> [(String, Triangles); 3] {
+fn two_parts() -> Vec<Body> {
     let wedge = Triangles {
         vertices: vec![
             [0.0, 0.0, 0.0],
@@ -105,10 +107,15 @@ fn two_parts() -> [(String, Triangles); 3] {
         [1.0, 0.0, 0.0, -0.5],
         [0.0, 0.0, 1.0, 1.0 / 3.0],
     ];
-    [
-        ("Wedge <A> & \"B\"".into(), wedge.clone()),
-        ("Sliver".into(), sliver),
-        ("Wedge turned".into(), wedge.placed(&turned)),
+    let body = |name: &str, triangles| Body {
+        name: name.into(),
+        base: None,
+        triangles,
+    };
+    vec![
+        body("Wedge <A> & \"B\"", wedge.clone()),
+        body("Sliver", sliver),
+        body("Wedge turned", wedge.placed(&turned)),
     ]
 }
 
@@ -126,24 +133,21 @@ fn recorded(file: &str, now: &[u8]) -> Vec<u8> {
 
 #[test]
 fn stl_bytes_stay_as_recorded() {
-    let parts: Vec<Triangles> = two_parts().into_iter().map(|(_, t)| t).collect();
+    let parts: Vec<Triangles> = two_parts().into_iter().map(|o| o.triangles).collect();
     let bytes = stl(&parts);
     assert!(bytes == recorded("two-parts.stl", &bytes));
 }
 
 #[test]
 fn three_mf_bytes_stay_as_recorded() {
-    let objects = two_parts().map(|body| mesh_export::Object {
-        name: body.0.clone(),
-        bodies: vec![body],
-    });
+    let objects: Vec<Object> = two_parts().into_iter().map(Object::from).collect();
     let bytes = three_mf(&objects);
     assert!(bytes == recorded("two-parts.3mf", &bytes));
 }
 
 /// One object of an OBJ file.
 #[derive(Default)]
-struct Object {
+struct ObjObject {
     name: String,
     /// The place and normal of each corner of each triangle.
     triangles: Vec<[([f64; 3], [f64; 3]); 3]>,
@@ -151,9 +155,9 @@ struct Object {
     vertices: Vec<[usize; 3]>,
 }
 
-fn read_obj(bytes: &[u8]) -> Vec<Object> {
+fn read_obj(bytes: &[u8]) -> Vec<ObjObject> {
     let (mut vertices, mut normals) = (Vec::new(), Vec::new());
-    let mut objects: Vec<Object> = Vec::new();
+    let mut objects: Vec<ObjObject> = Vec::new();
     for line in std::str::from_utf8(bytes).unwrap().lines() {
         let (key, rest) = line.split_once(' ').unwrap();
         let numbers = || -> [f64; 3] {
@@ -162,9 +166,9 @@ fn read_obj(bytes: &[u8]) -> Vec<Object> {
         };
         match key {
             "#" => {}
-            "o" => objects.push(Object {
+            "o" => objects.push(ObjObject {
                 name: rest.into(),
-                ..Object::default()
+                ..ObjObject::default()
             }),
             "v" => vertices.push(numbers()),
             "vn" => normals.push(numbers()),
@@ -190,7 +194,7 @@ fn read_obj(bytes: &[u8]) -> Vec<Object> {
 }
 
 /// Panics unless every edge runs once each way, as in the mesh of a solid.
-fn assert_closed(object: &Object) {
+fn assert_closed(object: &ObjObject) {
     let mut edges: HashMap<(usize, usize), usize> = HashMap::new();
     for [a, b, c] in &object.vertices {
         for edge in [(*a, *b), (*b, *c), (*c, *a)] {
@@ -320,6 +324,65 @@ fn obj_names_stay_whole_and_apart_in_readers_that_cut_at_a_space_or_a_number_sig
             "F\u{fc}\u{df}e",
             "Back_",
             "a_b"
+        ]
+    );
+}
+
+/// The model of a 3MF package.
+fn model(package: Vec<u8>) -> String {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
+    std::io::read_to_string(archive.by_name("3D/3dmodel.model").unwrap()).unwrap()
+}
+
+#[test]
+fn three_mf_bodies_name_the_material_they_share() {
+    let base = |name: &str, color| {
+        Some(Base {
+            name: name.into(),
+            color,
+        })
+    };
+    let mut bodies = two_parts();
+    bodies.push(bodies[0].clone());
+    bodies[0].base = base("Red & \"hot\"", [255, 10, 0]);
+    bodies[2].base = base("St\u{1}ee\u{ffff}l\n", [0x8a, 0x8d, 0x91]);
+    bodies[3].base = bodies[0].base.clone();
+    let mut objects: Vec<Object> = bodies.into_iter().map(Object::from).collect();
+    let nested = objects.split_off(2);
+    objects.push(Object {
+        name: "Both".into(),
+        bodies: nested
+            .into_iter()
+            .flat_map(|object| object.bodies)
+            .collect(),
+    });
+    let model = model(three_mf(&objects));
+
+    let (resources, _) = model.split_once("<object ").unwrap();
+    let group = concat!(
+        "<resources>\n",
+        r#"<basematerials id="6">"#,
+        "\n",
+        r##"<base name="Red &amp; &quot;hot&quot;" displaycolor="#FF0A00"/>"##,
+        "\n",
+        r##"<base name="Steel" displaycolor="#8A8D91"/>"##,
+        "\n</basematerials>\n",
+    );
+    assert!(resources.ends_with(group), "{resources}");
+    let opened: Vec<&str> = model
+        .split("<object ")
+        .skip(1)
+        .map(|object| object.split_once('>').unwrap().0)
+        .map(|tag| tag.split_once("type=\"model\"").unwrap().1)
+        .collect();
+    assert_eq!(
+        opened,
+        [
+            r#" pid="6" pindex="0""#,
+            "",
+            r#" pid="6" pindex="1""#,
+            r#" pid="6" pindex="0""#,
+            "",
         ]
     );
 }

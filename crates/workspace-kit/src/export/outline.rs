@@ -1,5 +1,6 @@
 //! What a DXF export writes: the outline of a selected flat face, or a sketch.
 
+use super::ExportError;
 use crate::ui::numbers::format_value;
 use icara::StatusLine;
 use model_io::flat::{self, Flat, FlatError, FlatNote};
@@ -141,12 +142,28 @@ fn part_face<'a>(model: &'a BuiltModel, reference: &TopoRef) -> Option<(&'a Shap
     Some((&body.shape, face.as_face()?))
 }
 
+impl TryFrom<Outline> for super::Output {
+    type Error = ExportError;
+
+    fn try_from(outline: Outline) -> Result<Self, ExportError> {
+        Ok(Self::Dxf {
+            text: outline.flat.dxf()?,
+            name: outline.file,
+        })
+    }
+}
+
+/// `120 x 80 mm`.
+pub(super) fn size_line(size: [f64; 2]) -> String {
+    let [width, height] = size.map(format_value);
+    format!("{width} x {height} mm")
+}
+
 impl Outline {
     /// The size of what the file holds and how many holes a face has, like `120 x 80 mm, 4 holes`.
     pub(super) fn summary(&self) -> String {
         let [low, high] = path2::bounds(self.flat.paths()).unwrap_or_default();
-        let [width, height] = [0, 1].map(|axis| format_value(high[axis] - low[axis]));
-        let size = format!("{width} x {height} mm");
+        let size = size_line([0, 1].map(|axis| high[axis] - low[axis]));
         if let Some(sketch) = &self.sketch {
             return format!("{sketch}, {size}");
         }
@@ -158,15 +175,7 @@ impl Outline {
 
     /// What the lines of the file don't show about the part.
     pub(super) fn notes<'a, M>(&self) -> Vec<StatusLine<'a, M>> {
-        let mut lines: Vec<_> = self.flat.notes.iter().map(|note| line(*note)).collect();
-        let sampled = self.flat.sampled();
-        if sampled > 0 {
-            lines.push(StatusLine::info(format!(
-                "{} written as short lines, at most {} mm off.",
-                counted(sampled, "curve is", "curves are"),
-                path2::CURVE_TOLERANCE
-            )));
-        }
+        let mut lines = flat_notes(&self.flat);
         if self.projected > 0 {
             lines.push(StatusLine::info(format!(
                 "{} in the file.",
@@ -175,6 +184,21 @@ impl Outline {
         }
         lines
     }
+}
+
+/// What a file of `flat` leaves out or shows differently than the part.
+#[must_use]
+pub fn flat_notes<'a, M>(flat: &Flat) -> Vec<StatusLine<'a, M>> {
+    let mut lines: Vec<_> = flat.notes.iter().map(|note| line(*note)).collect();
+    let sampled = flat.sampled();
+    if sampled > 0 {
+        lines.push(StatusLine::info(format!(
+            "{} written as short lines, at most {} mm off.",
+            counted(sampled, "curve is", "curves are"),
+            path2::CURVE_TOLERANCE
+        )));
+    }
+    lines
 }
 
 fn line<'a, M>(note: FlatNote) -> StatusLine<'a, M> {
@@ -257,6 +281,7 @@ fn text(note: FlatNote) -> String {
 }
 
 /// `1 hole is` or `3 holes are`.
-fn counted(count: usize, one: &str, several: &str) -> String {
+#[must_use]
+pub fn counted(count: usize, one: &str, several: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { several })
 }

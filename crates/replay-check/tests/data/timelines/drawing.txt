@@ -1,0 +1,18 @@
+Plate (Part)
+     1  +  0:00:00  other  ● Create Untitled 1
+     2  +  0:00:00  other  ● Rename to Plate
+     3  +  0:00:02  other  ● Create
+     4  +  0:00:03  other  ● Create
+Plate drawing (Drawing)
+    11  +  0:00:04  other  ● Create Plate drawing
+    12  +  0:00:05  other  ● Add view
+    13  +  0:00:05  other  ● Add view
+    14  +  0:00:05  other  ● Edit view
+    15  +  0:00:05  other  ● Move view
+Two plates (Assembly)
+     5  +  0:00:03  other  ● Create Untitled 1
+     6  +  0:00:03  other  ● Rename to Two plates
+     7  +  0:00:03  other  ● Insert
+     8  +  0:00:04  other  ● Insert
+Two plates drawing (Drawing)
+     9  +  0:00:04  other  ● Create Two plates drawing

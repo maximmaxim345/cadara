@@ -71,7 +71,10 @@ impl OpenCascadeSource {
 
         // STEP import and export need TKDESTEP and its dependency closure.
         let additional_toolkits = "TKDESTEP";
-        let mut build_config = format!("BUILD_ADDITIONAL_TOOLKITS={additional_toolkits}\n");
+        // A Release build drops the checks of OpenCASCADE by default, so a bad index would crash instead of throw.
+        let mut build_config = format!(
+            "BUILD_ADDITIONAL_TOOLKITS={additional_toolkits}\nBUILD_RELEASE_DISABLE_EXCEPTIONS=OFF\n"
+        );
         let msvc_runtime = msvc_runtime();
         if let Some(runtime) = msvc_runtime {
             build_config.push_str(&format!("MSVC_RUNTIME={runtime}\n"));
@@ -133,7 +136,9 @@ impl OpenCascadeSource {
                 .define("USE_TBB", "OFF")
                 .define("USE_VTK", "OFF");
 
-            config.define("BUILD_ADDITIONAL_TOOLKITS", additional_toolkits);
+            config
+                .define("BUILD_ADDITIONAL_TOOLKITS", additional_toolkits)
+                .define("BUILD_RELEASE_DISABLE_EXCEPTIONS", "OFF");
 
             // Set the installation directories
             config
