@@ -183,6 +183,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   thin wall behind its edge does, builds and warns "The chamfer cuts through a face behind its
   edges, so the body crosses itself. Try a smaller distance." (a fillet
   says radius). A handle drag checks it on release.
+- A fillet or chamfer that makes a solid the kernel's checks refuse out of
+  one they pass also builds, and warns on release "The fillet left faces
+  that don't fit together, so later steps and exports can go wrong. Try a
+  smaller radius, or fewer edges at once." (a chamfer says distance). The
+  warning above goes first, so a step shows one of the two.
 - In a fillet with several radii the message names the set, like "In set 2,
   the fillet is larger than the face beside Edge 1 allows. Try a radius of
   18 mm or less.", with Pick again on the Edges of that set. The size it
