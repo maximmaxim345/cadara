@@ -25,6 +25,8 @@ const FAR: f64 = 3.0;
 const MAX_MOVES: usize = 60;
 const MAX_CLOSINGS: usize = 30;
 const MAX_HALVINGS: usize = 12;
+/// The part of the gap a step has to close for loops to come nearer to closed.
+const STALLED: f64 = 1e-4;
 /// The square of the singular value of the closing joints below which a motion counts as free,
 /// lengths being relative to the size of the loops.
 const FREE: f64 = 1e-10;
@@ -1268,9 +1270,11 @@ impl Mechanism {
         ways: &[Vec<f64>],
         beside: usize,
     ) -> Option<Vec<f64>> {
-        let home = self.settle(start, start);
+        let stands_open = !self.holds(start);
+        let drawn = || stands_open.then(|| self.draw_together(start)).flatten();
+        let home = self.settle(start, start).or_else(drawn);
         let from = home.as_deref().unwrap_or(start);
-        let open = home.is_none() && !self.holds(start);
+        let open = home.is_none() && stands_open;
         let moved = self.first_way(from, held, ways, |held, to| {
             let stays = held.rests(start, to).then(|| held.settle(start, to));
             stays
@@ -1305,6 +1309,56 @@ impl Mechanism {
             }
         }
         nearest
+    }
+
+    /// Closes loops that stand open at `start`, as a joint that is new leaves them. The straight way
+    /// between the parts it joins may be one they can't go, as the end of a bar only goes round. So
+    /// every small step goes the way that closes the loops most, without limits and never past a
+    /// line-up. `None` when they don't close within their limits from there.
+    fn draw_together(&self, start: &[f64]) -> Option<Vec<f64>> {
+        let free = self.free();
+        let open_by = |placed: &Placed| -> f64 {
+            let parts = self.errors(placed, &free);
+            parts.iter().map(|part| part * part).sum()
+        };
+        let mut values = start.to_vec();
+        let mut placed = self.place(&values);
+        let mut folds = self.lines_up(start);
+        let mut stopped = false;
+        for _ in 0..MAX_STEPS {
+            let step = self.closing_step(&placed, &free);
+            let over = (step.iter().zip(&free.columns)).map(|(by, u)| by / self.longest_step(*u));
+            let mut by = 1.0 / largest(over).max(1.0);
+            let nearer = (0..MAX_HALVINGS).find_map(|_| {
+                let next = self.unwound(self.moved(&values, &free.columns, &step, by));
+                let there = self.place(&next);
+                by /= 2.0;
+                let goes = open_by(&there) < open_by(&placed) * (1.0 - STALLED)
+                    && (folds || self.turns_on(&values, &next, &free));
+                goes.then_some((next, there))
+            });
+            folds = false;
+            if let Some(nearer) = nearer {
+                (values, placed) = nearer;
+            } else if stopped || self.holds(&values) {
+                break;
+            } else {
+                // A bar that points straight away from where it goes may turn either way.
+                stopped = true;
+                values = self.beside(&values, 1);
+                placed = self.place(&values);
+            }
+        }
+        // The limits of a turn may leave only the longer way round.
+        for (value, unknown) in values.iter_mut().zip(&self.unknowns) {
+            let [low, high] = unknown.range;
+            if unknown.turns && low.is_finite() && high.is_finite() {
+                let round = [*value, *value + TAU, *value - TAU];
+                let inside = round.into_iter().find(|turn| low <= *turn && *turn <= high);
+                *value = inside.unwrap_or(*value);
+            }
+        }
+        self.settle(&values, start)
     }
 
     /// Where the first of the mechanisms `held` that can `go` one of `ways` ends, see

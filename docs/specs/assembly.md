@@ -243,6 +243,11 @@ Rules:
   the maximum, 60°." where a limit of the joint itself stops it (section 9).
 - Where the joints agree, the order they were made in doesn't change where
   the parts go.
+- A loop that closes for the first time has no side to keep yet. Its parts go
+  from where they lie the nearest way to each other, in small steps that never
+  pass a place where its bars stand in one line, and a full turn is added or
+  taken off where only that meets the limits of an Angle. A bar that points
+  straight away from where it goes may turn either way round.
 - A loop that closes only beyond a limit fails with the joints whose limits
   stop it: "This joint can't hold within the limits of Revolute 2. Change
   them or delete this joint.", or "within its own limits".
