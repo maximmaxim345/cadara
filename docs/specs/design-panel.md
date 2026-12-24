@@ -259,7 +259,7 @@ Drafts and the panel:
 ## Keyboard
 
 Tab and F6 reach the panels between the title box and the suggestion bar, each
-as one part of the page (`ux-core.md` section 6.4). This holds for the Design,
+as one part of the page (`ux-core.md` section 6.5). This holds for the Design,
 Sections, Parts and Parameters panels of a Part and for the Parts, Joints,
 Sections and Parameters panels of an Assembly.
 

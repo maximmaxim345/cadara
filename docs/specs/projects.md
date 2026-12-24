@@ -358,7 +358,7 @@ A project has tags, words it is found by across collections, such as
 ## Keyboard
 
 What the ring is and how menus work is in `steps.md`, Keyboard and Menus, how
-Tab and F6 go from part to part in `ux-core.md` 6.4.
+Tab and F6 go from part to part in `ux-core.md` 6.5.
 
 - The parts of a page are its header, the `Collection` or `Project` panel, the
   heading with its buttons and filter, the cards or rows (recent projects and

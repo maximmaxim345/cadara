@@ -1,7 +1,7 @@
 //! Tells a screen reader on Linux what is on screen, through `AccessKit` and AT-SPI.
 //!
 //! The adapter listens for a screen reader in a thread of its own. The page is walked only while
-//! an assistive tool asks for it (`docs/specs/ux-core.md` 6.5).
+//! an assistive tool asks for it (`docs/specs/ux-core.md` 6.6).
 
 use accesskit::{
     Action, ActionHandler, ActionRequest, ActivationHandler, Affine, DeactivationHandler, Live,

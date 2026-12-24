@@ -184,7 +184,10 @@ impl Sketch {
                     sweep,
                 })
             }
-            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+            // Ribs don't run along a spline yet.
+            SketchEntity::Circle { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Projected { .. } => None,
         }
     }
 }

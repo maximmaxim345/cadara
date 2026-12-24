@@ -1485,13 +1485,19 @@ impl Profile {
             .fragments
             .iter()
             .filter_map(|(key, _)| find_fragment(self, *key))
-            .map(|fragment| match fragment.curve {
+            .map(|fragment| match &fragment.curve {
                 FragmentCurve::Line { from, to } => from
                     .distance(Point2D::default())
                     .max(to.distance(Point2D::default())),
                 FragmentCurve::Arc { center, radius, .. } => {
                     center.distance(Point2D::default()) + radius
                 }
+                // A curve stays within its control points.
+                FragmentCurve::Spline { pieces } => pieces
+                    .iter()
+                    .flat_map(|piece| piece.control)
+                    .map(|control| control.distance(Point2D::default()))
+                    .fold(0.0, f64::max),
             })
             .fold(0.0, f64::max)
     }

@@ -1211,7 +1211,7 @@ Keyboard.
   open dialog and the buttons under the dimmed view are out of reach, and Esc
   closes the drawer.
 
-### 6.5 Screen readers
+### 6.6 Screen readers
 
 On Linux a screen reader like Orca reads the page and presses its controls. On
 macOS, on Windows and in the browser it finds nothing yet.

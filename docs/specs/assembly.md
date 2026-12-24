@@ -995,7 +995,7 @@ Showing one:
   is selected and hide while a dialog, Measure, Section or Interference is
   open.
 - With the keyboard Tab and F6 reach the controls before the suggestion bar
-  (`ux-core.md` 6.4). Left and Right move the slider by a twentieth, and
+  (`ux-core.md` 6.5). Left and Right move the slider by a twentieth, and
   Home and End go to Play and `Put together`.
 - The slider goes through the steps in their order, each step that moves a
   part taking an equal share of it, so the last step comes apart last.

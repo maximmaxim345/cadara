@@ -24,7 +24,11 @@ fn path(names: &[&str], width: f32) -> Vec<(String, Rectangle)> {
     ))
     .expect("tiny-skia renders headless");
     let segments = names.iter().map(|name| ((*name).to_owned(), ())).collect();
-    let root = (iced::widget::space().width(40).height(10).into(), ());
+    let root = (
+        "All projects",
+        iced::widget::space().width(40).height(10).into(),
+        (),
+    );
     let mut path: Element<'_, ()> = icara::breadcrumb(root, segments, None);
     let mut tree = Tree::new(&path);
     let limits = layout::Limits::new(Size::ZERO, Size::new(width, 100.0));
@@ -33,6 +37,10 @@ fn path(names: &[&str], width: f32) -> Vec<(String, Rectangle)> {
     path.as_widget_mut()
         .operate(&mut tree, Layout::new(&node), &renderer, &mut texts);
     texts.0.retain(|(text, _)| text != "/");
+    // A cut name says the whole one behind what it shows.
+    texts
+        .0
+        .dedup_by_key(|(_, bounds)| (bounds.x.to_bits(), bounds.y.to_bits()));
     texts.0
 }
 

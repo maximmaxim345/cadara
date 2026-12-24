@@ -1,5 +1,5 @@
 //! What a screen reader on Linux is told of the window, and pressing its controls
-//! (`docs/specs/ux-core.md` 6.5).
+//! (`docs/specs/ux-core.md` 6.6).
 #![cfg(all(debug_driver, target_os = "linux"))]
 
 use accesskit::{Action, Live, Node, NodeId, Role, Toggled, TreeUpdate};
