@@ -720,3 +720,41 @@ fn a_cut_beside_an_arm_leaves_the_curve_and_frees_the_side_it_shortens() {
         assert_eq!(held, stays, "cut at {x}");
     }
 }
+
+#[test]
+fn both_pieces_of_a_cut_fixed_spline_stay_fixed() {
+    let mut sketch = applied(
+        &wave(false),
+        [SketchChange::AddConstraint {
+            id: id(0xf1),
+            constraint: SketchConstraint::Fix { geometry: SPLINE },
+        }],
+    );
+    for (n, x) in [(60, 12.0), (70, 17.0)] {
+        sketch.points.push((id(n), at(x, -30.0)));
+        sketch.points.push((id(n + 1), at(x, 40.0)));
+        let line = SketchEntity::Line {
+            start: id(n),
+            end: id(n + 1),
+        };
+        sketch.entities.push((id(n + 2), line));
+    }
+    let mut next = 0x900;
+    let clicked = Point2D::new(14.0, 8.0);
+    let changes = trim_changes(&sketch, SPLINE, clicked, || {
+        next += 1;
+        id(next)
+    });
+    let cut = applied(&sketch, changes.expect("the lines cut the spline"));
+    let pieces: Vec<Uuid> = cut
+        .entities
+        .iter()
+        .filter(|(_, e)| matches!(e, SketchEntity::Spline { .. }))
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(pieces.len(), 2);
+    for piece in pieces {
+        let fix = SketchConstraint::Fix { geometry: piece };
+        assert!(cut.has_equivalent(&fix), "{piece} is free");
+    }
+}
