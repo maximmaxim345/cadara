@@ -125,6 +125,8 @@ pub struct Peer {
     /// What it is called towards the peers it connects to.
     name: Uuid,
     links: BTreeMap<LinkId, Link>,
+    /// The connection that ended last, with what [`Peer::waiting`] reads of it.
+    ended: Option<(LinkId, Link)>,
     connected: u64,
     now: u64,
     /// The entries of the log by key, as far as it was read.
@@ -154,6 +156,7 @@ impl Peer {
             versions: Versions::of(reg),
             name: Uuid::new_v4(),
             links: BTreeMap::new(),
+            ended: None,
             connected: 0,
             now: 0,
             index: HashMap::new(),
@@ -232,7 +235,15 @@ impl Peer {
     /// Ends the connection `link`. Files that arrived in part stay a while for the next one of the
     /// same peer. Returns whether something others show without saving it went with it.
     pub fn disconnect(&mut self, link: LinkId) -> bool {
-        self.links.remove(&link);
+        if let Some(ended) = self.links.remove(&link) {
+            let told = Link {
+                other: ended.other,
+                grant: ended.grant,
+                theirs: ended.theirs,
+                ..Link::default()
+            };
+            self.ended = Some((link, told));
+        }
         self.files.leave(link, self.now);
         let newest = LinkId(self.connected);
         let left = self.unsaved.leave(link, newest, self.now);
@@ -1255,10 +1266,18 @@ impl Peer {
 
     /// The entries of `project` the peer on `link` has neither stored nor refused, in key order.
     /// From a host who removed this guest only their own are, since it says nothing of the others.
+    ///
+    /// The connection that ended last still tells what the peer had said until then. Of one before
+    /// that every entry waits.
     #[must_use]
     pub fn waiting(&self, link: LinkId, project: &Project) -> Vec<LogKey> {
         let mut keys: Vec<LogKey> = project.log().iter().map(LogEntry::key).collect();
-        if let Some(link) = self.links.get(&link) {
+        let ended = self.ended.as_ref().filter(|(ended, _)| *ended == link);
+        let link = self
+            .links
+            .get(&link)
+            .or_else(|| ended.map(|(_, told)| told));
+        if let Some(link) = link {
             let (theirs, talked) = (&link.theirs, self.talked_of(link, project.user()));
             keys.retain(|key| {
                 talked(key) && !theirs.stored.contains(key) && !theirs.refused.contains(key)

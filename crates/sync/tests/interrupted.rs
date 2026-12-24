@@ -36,6 +36,38 @@ fn run_until_cut(world: &mut World, cable: usize) {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn what_the_other_said_right_before_the_end_still_counts() {
+    let mut world = World::new(2);
+    let reg = modules::registry();
+    let cable = world.connect(0, 1);
+    world.run();
+    let link = world.cables[cable].links[1];
+    world.devices[1].part.commit(&reg, depth(14.0));
+    world.devices[1].save(&reg);
+    world.pump(cable, 1);
+    world.pump(cable, 0);
+    world.devices[0].save(&reg);
+    world.pump(cable, 0);
+    let late = world.devices[1].part.commit(&reg, depth(16.0));
+    // The end arrives together with the last message, and one pump reads both.
+    world.cables[cable].wire.borrow_mut().cut = true;
+    world.pump(cable, 1);
+    assert!(world.cables[cable].errors[1].is_some());
+    let robin = &world.devices[1];
+    assert_eq!(robin.peer.waiting(link, robin.project()), [late]);
+
+    // Of a connection before the last one nothing is known any more.
+    let second = world.connect(0, 1);
+    world.run();
+    world.cut(second);
+    let robin = &world.devices[1];
+    let all = robin.project().log().len();
+    assert_eq!(robin.peer.waiting(link, robin.project()).len(), all);
+    let link = world.cables[second].links[1];
+    assert_eq!(robin.peer.waiting(link, robin.project()), []);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn a_connection_cut_after_each_message_carries_on() {
     let mut whole = apart();
     let cable = whole.connect(0, 1);
