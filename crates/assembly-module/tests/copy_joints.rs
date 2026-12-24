@@ -618,3 +618,94 @@ fn a_base_carrying_the_copied_leg_joined_to_a_copy_names_the_copy() {
         assert_eq!(built.joint_errors, [(ON_COPY, error)]);
     }
 }
+
+/// Hinges the bar with one hole on the base and with the other on the third copy of its leg.
+fn strut_to_a_copy(mut assembly: Assembly) -> (Assembly, Fixed) {
+    let (cube, bars) = (assembly.instances()[0].source, data_id());
+    let placed = common::instance(CAP.as_u128(), bars, 30.0, false);
+    assembly.apply(AssemblyTransaction::AddInstance(placed));
+    let bar = bar();
+    hinge_bar(&mut assembly, &bar, [BASE, copy(3)], false);
+    let sources = Fixed::of(&[(cube, source_cube()), (bars, bar)]);
+    (assembly, sources)
+}
+
+/// The leg the pattern follows is fixed to the base, so moving it would not help the bar.
+#[test]
+fn a_bar_to_a_copy_names_the_hinge_it_can_not_hold_with() {
+    let diagonal = 2.0_f64.sqrt();
+    let limits = JointLimits {
+        angle: Limits {
+            min: Some(-30.0),
+            max: Some(30.0),
+        },
+        ..JointLimits::default()
+    };
+    let (assembly, _) = leg_on_base([diagonal - 3.0, diagonal, 0.0]);
+    let (mut assembly, sources) = strut_to_a_copy(assembly);
+    let [before, together] = both_solvers(&assembly);
+    for assembly in [&before, &together] {
+        assert_eq!(assembly.build(None, &sources).joint_errors, []);
+    }
+    assembly.apply(AssemblyTransaction::EditJoint {
+        id: HINGES[0],
+        change: JointChange::SetLimits(limits),
+    });
+    let [_, together] = both_solvers(&assembly);
+    let error = JointError::Limits("the limits of Hinge 1".into());
+    assert_eq!(
+        together.build(None, &sources).joint_errors,
+        [(HINGES[1], error)]
+    );
+
+    // The bar is too short for the copy, 3 mm away.
+    let (assembly, _) = leg_on_base([0.0; 3]);
+    let (assembly, sources) = strut_to_a_copy(assembly);
+    for assembly in both_solvers(&assembly) {
+        let error = JointError::Conflict("Hinge 1".into());
+        assert_eq!(
+            assembly.build(None, &sources).joint_errors,
+            [(HINGES[1], error)]
+        );
+    }
+}
+
+/// Two patterns follow a part of the group, and the joint holds only when the leg turns.
+#[test]
+fn a_joint_names_the_followed_part_it_would_move() {
+    let cube = data_id();
+    let sources = Fixed::of(&[(cube, source_cube())]);
+    let parts = [
+        (1, 5.0, false),
+        (2, 9.0, false),
+        (3, 9.0, false),
+        (4, 0.0, true),
+    ];
+    let mut assembly = assembly_of(cube, &parts);
+    assembly.apply(origins(ON_BASE, JointKind::Rigid, KNOB, BASE));
+    let hinge = Uuid::from_u128(31);
+    assembly.apply(origins(hinge, JointKind::Revolute, LEG, BASE));
+    let AssemblyTransaction::AddJoint(joint) =
+        origins(Uuid::from_u128(32), JointKind::Rigid, CAP, LEG)
+    else {
+        unreachable!("origins adds a joint");
+    };
+    assembly.apply(AssemblyTransaction::AddJoint(Joint {
+        offset: [2.0, 0.0, 0.0],
+        ..joint
+    }));
+    let y = PatternAxis::world(WorldAxis::Y);
+    let knobs = along(y.clone(), CAPS, KNOB, 2, 5.0);
+    assembly.apply(AssemblyTransaction::AddPattern(knobs));
+    assembly.apply(AssemblyTransaction::AddPattern(along(y, ROW, LEG, 2, 2.0)));
+    assembly.apply(origins(ON_COPY, JointKind::Revolute, CAP, copy(1)));
+    for assembly in both_solvers(&assembly) {
+        let built = assembly.build(None, &sources);
+        let error = JointError::Followed {
+            part: LEG,
+            pattern: "Pattern 1".into(),
+        };
+        assert_eq!(built.joint_errors, [(ON_COPY, error)]);
+        assert_at(&built, LEG, [0.0; 3]);
+    }
+}
