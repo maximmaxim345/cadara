@@ -33,6 +33,10 @@ fn path(names: &[&str], width: f32) -> Vec<(String, Rectangle)> {
     path.as_widget_mut()
         .operate(&mut tree, Layout::new(&node), &renderer, &mut texts);
     texts.0.retain(|(text, _)| text != "/");
+    // A cut name says the whole one behind what it shows.
+    texts
+        .0
+        .dedup_by_key(|(_, bounds)| (bounds.x.to_bits(), bounds.y.to_bits()));
     texts.0
 }
 

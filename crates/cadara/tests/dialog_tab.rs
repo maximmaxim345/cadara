@@ -97,6 +97,14 @@ fn last_step(part: &WorkspaceHarness) -> ModelingOperation {
     last.expect("the part has steps").operation.clone()
 }
 
+/// The taper of the drafted Extrude in degrees.
+fn taper(part: &WorkspaceHarness) -> f64 {
+    match drafted(part) {
+        ModelingOperation::Extrude(extrude) => extrude.taper.to_degrees(),
+        other => panic!("expected an Extrude, got {other:?}"),
+    }
+}
+
 /// The depth of the drafted Extrude, below 0 once it is flipped.
 fn depth(part: &WorkspaceHarness) -> f64 {
     match drafted(part) {
@@ -649,7 +657,13 @@ fn a_digit_and_a_press_in_one_frame_type_into_the_next_number() {
         fast.ui_keys_at_once(&["5", key]);
         for part in [&slow, &fast] {
             assert!(part.has_dialog(), "{key} is part of the typing on {name}");
-            assert!((depth(part) - 5.0).abs() < 1e-9, "5, {key} on {name}");
+            // The next number after Flip is the Taper angle, from the end it is the Depth.
+            let next = if name == "Flip" {
+                taper(part)
+            } else {
+                depth(part)
+            };
+            assert!((next - 5.0).abs() < 1e-9, "5, {key} on {name}");
         }
     }
 }

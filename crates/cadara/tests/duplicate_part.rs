@@ -359,6 +359,17 @@ impl Drop for ReadOnly {
     }
 }
 
+/// Autosaves until `done`, since a save runs on a thread of its own, for at most a few seconds.
+#[cfg(unix)]
+fn saved_until(shell: &mut ShellHarness, done: impl Fn(&ShellHarness) -> bool) {
+    for _ in 0..40 {
+        shell.autosave();
+        if done(shell) {
+            return;
+        }
+    }
+}
+
 // A read only folder still takes new files on Windows.
 #[cfg(unix)]
 #[test]
@@ -376,7 +387,7 @@ fn a_copy_made_while_writes_fail_is_written_once_they_succeed() {
     let readonly = ReadOnly::new(shell.personal_project_folder("Workshop"));
     shell.msg("duplicate");
     shell.workspace_msg("addparam:width=12 mm");
-    shell.autosave();
+    saved_until(&mut shell, |shell| shell.shown_notice().is_some());
     let banner = shell.shown_notice().unwrap_or_default();
     assert!(banner.starts_with("Autosave failed, retrying."), "{banner}");
     assert!(
@@ -387,7 +398,7 @@ fn a_copy_made_while_writes_fail_is_written_once_they_succeed() {
     assert_eq!(shell.shown_notice(), Some(banner));
 
     drop(readonly);
-    shell.autosave();
+    saved_until(&mut shell, |shell| shell.shown_notice().is_none());
     assert_eq!(shell.shown_notice(), None);
     shell.restart();
     let view = saved(&mut shell, "Workshop").1;
