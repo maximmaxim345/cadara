@@ -4,10 +4,10 @@
 //! keep the faces and edges they share, which leaves some fuses unsound.
 
 use super::overlaps::{boxes_apart, Arguments, BoundingBox};
-use super::{changed_solids, united, Made, SHARED_TOLERANCE};
-use occara::shape::{OperationError, Shape, ShapeOperation};
+use super::{changed_solids, united, Checked, SHARED_TOLERANCE};
+use occara::shape::{OperationError, Shape};
 
-type Fused = Result<(ShapeOperation, Shape), OperationError>;
+type Fused<H> = Result<Checked<H>, OperationError>;
 
 /// How far apart two boxes may lie for their solids to count as touching.
 const TOUCHING: f64 = 1e-6;
@@ -121,24 +121,29 @@ impl Judge<'_> {
     }
 }
 
-/// `plain` merged and whether it is sound, unless `judge` finds it isn't and the fuse of the bodies `alone` gives
+/// `plain` and whether it is sound, unless `judge` finds it isn't and the fuse of the bodies `alone` gives
 /// one that is. In doubt `plain` stays, since a saved step names its faces.
-pub(super) fn sound_fuse(
-    plain: Fused,
-    alone: impl FnOnce() -> Fused,
-    before: &Shape,
+pub(super) fn sound_fuse<H>(
+    plain: Fused<H>,
+    alone: impl FnOnce() -> Fused<H>,
     judge: &Judge<'_>,
-) -> Result<(Made, bool), OperationError> {
-    let plain = plain.map(|fused| Made::new(fused, before));
+) -> Result<(Checked<H>, bool), OperationError> {
     if plain
         .as_ref()
         .is_ok_and(|made| judge.sound(&made.body) != Some(false))
     {
         return plain.map(|made| (made, true));
     }
-    alone()
-        .ok()
-        .map(|fused| Made::new(fused, before))
-        .filter(|made| judge.sound(&made.body) == Some(true))
-        .map_or_else(|| plain.map(|made| (made, false)), |made| Ok((made, true)))
+    // The other fuse runs on the edges this one merged, so it takes its merge back.
+    if let Ok(plain) = &plain {
+        plain.undo_merge();
+    }
+    match alone() {
+        Ok(made) if judge.sound(&made.body) == Some(true) => return Ok((made, true)),
+        Ok(made) => made.undo_merge(),
+        Err(_) => {}
+    }
+    let plain = plain?;
+    plain.redo_merge();
+    Ok((plain, false))
 }
