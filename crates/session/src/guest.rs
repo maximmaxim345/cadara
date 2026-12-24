@@ -3,8 +3,10 @@
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{GuestEvent, NotJoined, ServiceAddress, Visiting};
 use joining::{Code, Name, Pass, Person, Refusal, Way};
-use project::{Access, ModuleRegistry, Project};
+use project::{Access, ModuleRegistry, Project, UserId};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use storage::layout::now_secs;
@@ -46,11 +48,23 @@ struct File {
         skip_serializing_if = "Option::is_none"
     )]
     told: Option<Told>,
+    /// Everybody this device wrote the project as. Missing or not readable, only the user of now
+    /// counts.
+    #[serde(
+        default,
+        deserialize_with = "if_it_reads",
+        skip_serializing_if = "BTreeSet::is_empty"
+    )]
+    users: BTreeSet<UserId>,
 }
 
-fn if_it_reads<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Told>, D::Error> {
-    let told = Option::<serde_json::Value>::deserialize(from)?;
-    Ok(told.and_then(|told| serde_json::from_value(told).ok()))
+fn if_it_reads<'de, D, T>(from: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: DeserializeOwned + Default,
+{
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// Why a guest does not try again.
@@ -175,6 +189,9 @@ impl GuestSession {
         if let Some(told) = file.told {
             peer.remember(told);
         }
+        for user in file.users {
+            peer.count_as_own(user);
+        }
         Ok(Some(Self {
             kept: (peer.said(), None),
             peer,
@@ -286,6 +303,14 @@ impl GuestSession {
         self.peer.waited(project)
     }
 
+    /// Keeps that this device writes the project as `user`. An install that lost its user goes on as
+    /// another one, and what it wrote before is still its own. The caller says so once the project
+    /// is open and before anything is written.
+    pub fn writes_as(&mut self, user: UserId) {
+        self.peer.count_as_own(user);
+        self.keep_told(false);
+    }
+
     /// Counts nothing written so far as waiting any more, once the session is over and the caller
     /// kept what never arrived.
     pub fn settle(&mut self) {
@@ -328,6 +353,7 @@ impl GuestSession {
                 _ => None,
             },
             told: self.peer.told(),
+            users: self.peer.users().clone(),
         };
         self.kept = (self.peer.said(), Some(Instant::now()));
         let path = storage::layout::join_state_path(folder);

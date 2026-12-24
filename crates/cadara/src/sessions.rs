@@ -859,9 +859,12 @@ impl App {
 
     fn pump_guest(&mut self, path: &Path) {
         // Its project closed, so it goes too.
-        if self.project_of(path).is_none() {
+        let Some(user) = self.project_of(path).map(|(project, _)| project.user()) else {
             self.sessions.leave(path);
             return;
+        };
+        if let Some(guest) = self.sessions.guests.get_mut(path) {
+            guest.writes_as(user);
         }
         let guest = self.sessions.guests.get(path);
         if !guest.is_some_and(GuestSession::can_connect) || self.sessions.device().is_err() {

@@ -147,8 +147,8 @@ pub struct Peer {
     times_dropped: u64,
     /// Whose each session of the project's log is.
     writers: HashMap<SessionId, UserId>,
-    /// The user of the project.
-    user: Option<UserId>,
+    /// Everybody this device wrote the project as.
+    users: BTreeSet<UserId>,
     said: Said,
 }
 
@@ -173,7 +173,7 @@ impl Peer {
             admission: None,
             times_dropped: 0,
             writers: HashMap::new(),
-            user: None,
+            users: BTreeSet::new(),
             said: Said::default(),
         }
     }
@@ -437,7 +437,7 @@ impl Peer {
 
     /// Reads the entries the log gained and what the project keeps beside it.
     fn catch_up(&mut self, local: &Local) {
-        self.user = Some(local.project.user());
+        self.count_as_own(local.project.user());
         let log = local.project.log();
         for (at, entry) in log.iter().enumerate().skip(self.index.len()) {
             self.index.insert(entry.key(), at);
@@ -558,7 +558,7 @@ impl Peer {
                 }
                 self.note_said(entries.iter().any(|entry| {
                     // The first of a session says whose it is.
-                    matches!(entry.payload(), LogPayload::NewSession { user, .. } if Some(*user) == self.user)
+                    matches!(entry.payload(), LogPayload::NewSession { user, .. } if self.users.contains(user))
                         || self.is_own(entry.key().session)
                 }));
                 let share = bytes / entries.len();
@@ -1299,7 +1299,8 @@ impl Peer {
     pub fn waiting(&self, link: LinkId, project: &Project) -> Vec<LogKey> {
         let ended = self.ended.as_ref().filter(|(ended, _)| *ended == link);
         if let (None, Some((_, told))) = (self.links.get(&link), ended) {
-            let mut keys = told.leaves(project, told.own_only);
+            let user = BTreeSet::from([project.user()]);
+            let mut keys = told.leaves(project, told.own_only.then_some(&user));
             keys.retain(|key| !told.refused.contains(key));
             return keys;
         }
@@ -1335,7 +1336,7 @@ impl Peer {
         self.note_said(true);
     }
 
-    /// Moves whenever [`Peer::told`] says something else, which costs no look at it.
+    /// Moves whenever [`Peer::told`] or [`Peer::users`] says something else, which costs no look at it.
     #[must_use]
     pub const fn said(&self) -> Said {
         self.said
@@ -1346,12 +1347,27 @@ impl Peer {
         self.said.own += own as u64;
     }
 
-    /// Whether this peer's user wrote `session`.
+    /// Whether this device wrote `session`.
     fn is_own(&self, session: SessionId) -> bool {
-        self.user.is_some() && self.writers.get(&session) == self.user.as_ref()
+        let writer = self.writers.get(&session);
+        writer.is_some_and(|user| self.users.contains(user))
     }
 
-    /// What of the entries `project`'s user wrote waits, by what the peer said last
+    /// Counts what `user` wrote as written on this device too, such as before it lost its user and
+    /// went on as another one. The user of the project counts from the first pump on.
+    pub fn count_as_own(&mut self, user: UserId) {
+        if self.users.insert(user) {
+            self.note_said(true);
+        }
+    }
+
+    /// Whom [`Peer::count_as_own`] named and who the project was pumped as.
+    #[must_use]
+    pub const fn users(&self) -> &BTreeSet<UserId> {
+        &self.users
+    }
+
+    /// What of the entries this device wrote to `project` waits, by what the peer said last
     /// ([`Peer::told`]), also of those written since. `None` when it never said what it holds.
     ///
     /// Those of others came from the peer or go there from who wrote them, also where the peer
@@ -1360,7 +1376,9 @@ impl Peer {
     pub fn waited(&self, project: &Project) -> Option<Waited> {
         let told = self.told()?;
         let mut waited = Waited::default();
-        for key in told.leaves(project, true) {
+        let mut users = self.users.clone();
+        users.insert(project.user());
+        for key in told.leaves(project, Some(&users)) {
             let kind = if told.refused.contains(&key) {
                 &mut waited.refused
             } else if told.held.contains(&key) {

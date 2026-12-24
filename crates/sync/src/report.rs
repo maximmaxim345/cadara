@@ -1,9 +1,9 @@
 //! What a peer can tell its user about an exchange.
 
 use crate::keys::Keys;
-use project::{LogEntry, LogKey, LogPayload, Project, SessionId};
+use project::{LogEntry, LogKey, LogPayload, Project, SessionId, UserId};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// How much of what another peer has is here, each as what is here and how much there is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,20 +25,24 @@ pub struct Told {
 }
 
 impl Told {
-    /// The entries of `project` the peer did not say to have stored, in key order, with `own_only`
-    /// those of its user alone.
-    pub(crate) fn leaves(&self, project: &Project, own_only: bool) -> Vec<LogKey> {
+    /// The entries of `project` the peer did not say to have stored, in key order, only those one of
+    /// `users` wrote when given.
+    pub(crate) fn leaves(
+        &self,
+        project: &Project,
+        users: Option<&BTreeSet<UserId>>,
+    ) -> Vec<LogKey> {
         let log = project.log().iter();
         let own: HashSet<SessionId> = log
             .clone()
             .filter(|entry| {
-                matches!(entry.payload(), LogPayload::NewSession { user, .. } if *user == project.user())
+                matches!(entry.payload(), LogPayload::NewSession { user, .. } if users.is_some_and(|users| users.contains(user)))
             })
             .map(|entry| entry.key().session)
             .collect();
         let mut keys: Vec<LogKey> = log
             .map(LogEntry::key)
-            .filter(|key| !own_only || own.contains(&key.session))
+            .filter(|key| users.is_none() || own.contains(&key.session))
             .filter(|key| !self.stored.contains(key))
             .collect();
         keys.sort_unstable();
@@ -51,7 +55,7 @@ impl Told {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Said {
     pub all: u64,
-    /// How often of these about entries of this peer's user.
+    /// How often of these about entries of this peer's users ([`Peer::count_as_own`](crate::Peer::count_as_own)).
     pub own: u64,
 }
 

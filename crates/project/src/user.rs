@@ -6,7 +6,7 @@ use uuid::Uuid;
 /// [`UserId`] serve two main functions:
 /// 1. Dictate what [`module::Module::PersistentUserData`] should be used.
 /// 2. To create sessions to associate changes with a user.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct UserId(Uuid);
 

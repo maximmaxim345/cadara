@@ -329,6 +329,32 @@ fn what_the_host_has_of_the_own_changes_is_written_at_once() {
 }
 
 #[test]
+fn what_was_drawn_as_the_user_before_still_waits() {
+    let mut table = Table::joined("lost-user", Access::Edit);
+    table.until("the first word", |table| waited(table) == Waited::default());
+    table.guest.disconnect();
+    table.alex.draw("/Lid");
+    let before = waited(&table).missing;
+    assert!(!before.is_empty());
+    // The user of the install was lost, so the next start goes on as another one.
+    table.alex.me = person("Zoe");
+    table.alex.restart();
+    let resumed = GuestSession::resume(&table.alex.folder, table.alex.me.clone(), &table.alex.reg);
+    table.guest = resumed.unwrap().unwrap();
+    assert_eq!(waited(&table).missing, before);
+    table.guest.writes_as(table.alex.user());
+    table.alex.draw("/Knob");
+    let both = waited(&table).missing;
+    assert!(both.len() > before.len());
+    // It was lost once more.
+    table.alex.me = person("Kim");
+    table.alex.restart();
+    let resumed = GuestSession::resume(&table.alex.folder, table.alex.me.clone(), &table.alex.reg);
+    table.guest = resumed.unwrap().unwrap();
+    assert_eq!(waited(&table).missing, both);
+}
+
+#[test]
 fn a_damaged_note_of_what_the_host_has_leaves_the_way_back() {
     let mut table = Table::joined("damaged-told", Access::Edit);
     table.until("all to be stored", |table| {

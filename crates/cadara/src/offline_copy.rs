@@ -79,6 +79,10 @@ impl App {
     /// Moves the changes the host of the project at `path` refused into a copy beside it, once the
     /// session is over also those that never arrived there.
     pub(crate) fn keep_offline_work(&mut self, path: &Path) {
+        // Until then the project is written as somebody who may be gone the next moment.
+        if !self.user.stored() {
+            return;
+        }
         let Some(mark) = self.mark(path) else {
             return;
         };

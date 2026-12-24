@@ -178,6 +178,94 @@ fn what_the_host_took_right_before_the_app_ended_is_no_offline_work() {
     ends_without_a_copy(&mut joining);
 }
 
+#[test]
+fn work_of_a_user_this_install_lost_moves_into_the_copy_too() {
+    let mut joining = drew_offline("offline-user");
+    joining.shell.msg("save");
+    let user = storage::layout::library_dir(joining.shell.projects_dir()).join("user.json");
+    let known = std::fs::read(&user).unwrap();
+    let (shop, copy) = (
+        joining.shell.personal_project_folder("Shop"),
+        joining.shell.personal_project_folder("Shop (offline copy)"),
+    );
+    let host = &mut joining.host;
+    joining.robin.lend(|_, local| host.end(local.unwrap()));
+
+    // The app starts without knowing its user and draws as one nobody will know later.
+    std::fs::remove_file(&user).unwrap();
+    std::fs::create_dir(&user).unwrap();
+    joining.shell.restart();
+    use_service(&mut joining.shell, &joining.service);
+    joining.shell.msg("openproject:0");
+    joining.shell.msg("newdoc");
+    joining.until("the end", |shell, _, _| dumped(shell, "Over(Ended)") == 1);
+    for _ in 0..20 {
+        joining.shell.poll();
+    }
+    assert!(!copy.exists(), "nobody knows yet whose work it is");
+
+    std::fs::remove_dir(&user).unwrap();
+    std::fs::write(&user, known).unwrap();
+    joining.until("the copy", |_, _, _| copy.exists());
+    joining.shell.msg("save");
+    assert_eq!(parts_on_disk(&copy, &joining.robin), 3);
+    assert_eq!(parts_on_disk(&shop, &joining.robin), 1);
+}
+
+#[test]
+fn work_only_a_lost_user_did_moves_into_a_copy_too() {
+    let mut joining = Joining::joined("offline-user-only", "Shop", Access::Edit);
+    joining.shell.msg("disconnect");
+    joining.until("the guest to leave", |_, _, host| {
+        !host.participants()[0].is_connected
+    });
+    joining.shell.msg("save");
+    let user = storage::layout::library_dir(joining.shell.projects_dir()).join("user.json");
+    let known = std::fs::read(&user).unwrap();
+
+    std::fs::remove_file(&user).unwrap();
+    std::fs::create_dir(&user).unwrap();
+    joining.shell.restart();
+    use_service(&mut joining.shell, &joining.service);
+    joining.shell.msg("openproject:0");
+    joining.shell.msg("newdoc");
+    // The host doesn't answer meanwhile.
+    for _ in 0..20 {
+        joining.shell.poll();
+    }
+    joining.shell.msg("save");
+
+    std::fs::remove_dir(&user).unwrap();
+    std::fs::write(&user, known).unwrap();
+    let host = &mut joining.host;
+    joining.robin.lend(|_, local| host.end(local.unwrap()));
+    joining.shell.restart();
+    use_service(&mut joining.shell, &joining.service);
+    joining.shell.msg("openproject:0");
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    joining.until("the copy", |_, _, _| copy.exists());
+    joining.shell.msg("save");
+    let shop = joining.shell.personal_project_folder("Shop");
+    assert_eq!(parts_on_disk(&copy, &joining.robin), 2);
+    assert_eq!(parts_on_disk(&shop, &joining.robin), 1);
+}
+
+#[test]
+fn work_after_the_install_got_a_new_user_does_not_hide_the_old() {
+    let mut joining = drew_offline("offline-new-user");
+    joining.shell.msg("save");
+    let user = storage::layout::library_dir(joining.shell.projects_dir()).join("user.json");
+    let host = &mut joining.host;
+    joining.robin.lend(|_, local| host.end(local.unwrap()));
+    std::fs::write(&user, "not json").unwrap();
+    joining.shell.restart();
+    use_service(&mut joining.shell, &joining.service);
+    joining.shell.msg("openproject:0");
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    joining.until("the copy", |_, _, _| copy.exists());
+    assert_eq!(parts_on_disk(&copy, &joining.robin), 2);
+}
+
 #[cfg(unix)]
 #[test]
 fn work_waits_in_the_project_until_its_copy_is_written() {
