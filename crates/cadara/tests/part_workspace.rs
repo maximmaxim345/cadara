@@ -13,7 +13,7 @@ use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::Draft;
 use modeling_module::topo::name::{NameTag, SubshapeKind};
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::state::SelectedPick;
+use modeling_workspace::viewport::state::{PickMode, SelectedPick};
 
 /// Opens a sketch on the XY plane and draws a 40 x 25 mm rectangle from the origin.
 fn draw_rectangle(part: &mut WorkspaceHarness) {
@@ -439,6 +439,59 @@ fn a_driven_dimension_stays_driven_while_the_sketch_defines_it() {
         Some("Still defined by Horizontal 1, Vertical 1, Distance 30 mm, Distance 20 mm")
     );
     assert_eq!(draft(&part), before);
+}
+
+/// Whether the view offers the origin planes, and whether one is picked.
+fn origin_planes(part: &WorkspaceHarness) -> (bool, bool) {
+    let state = part.view_state();
+    (
+        state.inbox.pick_mode == PickMode::Plane,
+        state.inbox.held_plane.is_some(),
+    )
+}
+
+#[test]
+fn an_empty_part_offers_its_planes_after_esc_drops_the_picked_one() {
+    let mut part = WorkspaceHarness::part();
+    assert_eq!(origin_planes(&part), (true, false));
+    for _ in 0..2 {
+        part.click_world([5.0, 5.0, 0.0]);
+        assert_eq!(origin_planes(&part), (true, true), "a click picks a plane");
+        part.msg("escape");
+        assert_eq!(origin_planes(&part), (true, false), "Esc drops the pick");
+    }
+    part.msg("escape");
+    assert_eq!(origin_planes(&part), (true, false));
+}
+
+#[test]
+fn an_empty_part_offers_its_planes_after_a_sketch_that_drew_nothing() {
+    for leave in ["cancel", "escape"] {
+        let mut part = WorkspaceHarness::part();
+        part.click_world([5.0, 5.0, 0.0]);
+        part.msg("add:sketch");
+        for _ in 0..3 {
+            part.msg(leave);
+        }
+        assert_eq!(draft(&part), None, "{leave} leaves the sketch");
+        assert_eq!(origin_planes(&part), (true, false), "after {leave}");
+    }
+}
+
+#[test]
+fn an_empty_part_offers_its_planes_after_undo_takes_its_only_step_back() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    assert_eq!(origin_planes(&part), (false, false));
+    part.msg("undo");
+    if draft(&part).is_some() {
+        part.msg("cancel");
+    }
+    assert_eq!(origin_planes(&part), (true, false));
+    part.click_world([5.0, 5.0, 0.0]);
+    part.msg("escape");
+    assert_eq!(origin_planes(&part), (true, false));
 }
 
 /// Opens a sketch on the XY plane with one line from the origin to (30, 10).

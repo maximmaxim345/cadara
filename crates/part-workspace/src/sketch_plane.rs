@@ -183,7 +183,14 @@ impl PartWorkspace {
             && self.active_field.is_none()
             && !self.analysis.measuring()
             && !self.analysis.section_shown();
-        if offer == self.origin_planes {
+        // Esc drops the selection with the view back in its plain mode, while the part still asks for a plane.
+        let lost = offer
+            && cx
+                .viewport
+                .state
+                .plugin_state::<ModelingViewportState>()
+                .is_some_and(|s| s.inbox.pick_mode == PickMode::Normal);
+        if offer == self.origin_planes && !lost {
             return;
         }
         cx.viewport

@@ -577,7 +577,8 @@ constraints) have their own checks.
 - In an empty part the origin planes show and pick without a tool
   (`origin_planes`): a picked one is the selection, offers Sketch on it and
   Datum, seeds the Plane of Sketch, Datum and Image, and drops on Esc or a
-  click on nothing (`ViewRequest::PlaneMissed`).
+  click on nothing (`ViewRequest::PlaneMissed`). The planes stay in view
+  after both, as long as the part has no step.
 - Lists are static, never learned from use.
 
 ### 3.3 Relation to the toolbar and tool fits
