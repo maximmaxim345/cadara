@@ -123,7 +123,7 @@ fn split_box_step() -> Vec<u8> {
     assert_eq!(split.faces().count(), 10);
     occara::step::write(&occara::step::Product {
         name: "Split box".into(),
-        content: occara::step::Content::Part(split),
+        content: occara::step::Content::Part(split, None),
     })
     .unwrap()
 }

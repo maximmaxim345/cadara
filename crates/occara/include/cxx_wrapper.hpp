@@ -1410,8 +1410,8 @@ inline const std::vector<size_t>& MappedMesh_edge_counts(const MappedMesh& m) {
 
 namespace step {
 
-inline std::unique_ptr<StepModel> StepModel_read(rust::Slice<const std::uint8_t> bytes) {
-    return read(bytes.data(), bytes.size());
+inline std::unique_ptr<StepModel> StepModel_read(rust::Slice<const std::uint8_t> bytes, bool colors) {
+    return read(bytes.data(), bytes.size(), colors);
 }
 
 inline const std::vector<occara::shape::Shape>& StepModel_solids(const StepModel& model) {
@@ -1422,6 +1422,10 @@ inline rust::String StepModel_name(const StepModel& model, std::size_t index) {
     return rust::String(model.names.at(index));
 }
 
+inline const std::vector<double>& StepModel_color(const StepModel& model, std::size_t index) {
+    return model.colors.at(index);
+}
+
 inline std::size_t StepModel_skipped(const StepModel& model) {
     return model.skipped;
 }
@@ -1430,13 +1434,15 @@ inline std::unique_ptr<StepWriter> StepWriter_new() {
     return std::make_unique<StepWriter>();
 }
 
-inline std::size_t StepWriter_part(StepWriter& writer, rust::Str name, const occara::shape::Shape& shape) {
-    writer.products.push_back(StepProduct{std::string(name), shape.shape, {}});
+inline std::size_t StepWriter_part(StepWriter& writer, rust::Str name, const occara::shape::Shape& shape,
+                                   rust::Slice<const double> color) {
+    writer.products.push_back(
+        StepProduct{std::string(name), shape.shape, {color.begin(), color.end()}, {}});
     return writer.products.size() - 1;
 }
 
 inline std::size_t StepWriter_assembly(StepWriter& writer, rust::Str name) {
-    writer.products.push_back(StepProduct{std::string(name), TopoDS_Shape(), {}});
+    writer.products.push_back(StepProduct{std::string(name), TopoDS_Shape(), {}, {}});
     return writer.products.size() - 1;
 }
 

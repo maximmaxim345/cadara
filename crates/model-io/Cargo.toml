@@ -26,3 +26,4 @@ model-cache.workspace = true
 modules.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-libc.workspace = true
+zip.workspace = true

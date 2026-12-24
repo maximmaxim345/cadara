@@ -1,7 +1,8 @@
 //! STEP, STL and 3MF files of solids, and the Export dialog of the Part and Assembly workspaces.
 
-use model_io::mesh_export::{Refinement, Triangles};
-use occara::step::{Content, Location, Product, IDENTITY};
+use materials::Source;
+use model_io::mesh_export::{Base, Object, Refinement, Triangles};
+use occara::step::{Content, Location, Material, Product, IDENTITY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {
@@ -86,7 +87,7 @@ pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
     }
 }
 
-/// `bodies` of the part `data`, each named as its Parts panel names it.
+/// `bodies` of the part `data`, each named as its Parts panel names it, with its material.
 pub fn named_bodies<'a>(
     view: &project::ProjectView,
     data: project::DataId,
@@ -94,6 +95,15 @@ pub fn named_bodies<'a>(
     bodies: impl IntoIterator<Item = &'a modeling_module::body::Body>,
 ) -> Vec<Product> {
     let part = view.open_data_by_id::<modeling_module::ModelingModule>(data);
+    let library = view.library();
+    let material = |id| {
+        let part = part.as_ref()?.persistent;
+        let material = library?.get(part.body_material(built, id).material()?)?;
+        Some(Material {
+            name: material.name.clone(),
+            color: material.look.clamped().base_color,
+        })
+    };
     bodies
         .into_iter()
         .map(|body| Product {
@@ -101,7 +111,7 @@ pub fn named_bodies<'a>(
                 .as_ref()
                 .and_then(|p| p.persistent.body_name_in(built, &body.id))
                 .map_or_else(|| body.default_name(), str::to_owned),
-            content: Content::Part(body.shape.clone()),
+            content: Content::Part(body.shape.clone(), material(&body.id)),
         })
         .collect()
 }
@@ -220,18 +230,23 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
         product
             .parts()
             .into_iter()
-            .map(|(location, name, shape)| {
-                Ok((
-                    name.to_owned(),
-                    Triangles::of(shape, choices.refinement)?.placed(&location),
-                ))
+            .map(|(location, name, shape, material)| {
+                Ok(Object {
+                    name: name.to_owned(),
+                    base: material.map(|material| Base {
+                        name: material.name.clone(),
+                        color: materials::srgb8(material.color),
+                    }),
+                    triangles: Triangles::of(shape, choices.refinement)?.placed(&location),
+                })
             })
             .collect::<Result<Vec<_>, ExportError>>()
     };
     Ok(match choices.format {
         Format::Step => occara::step::write(product)?,
         Format::Stl => {
-            model_io::mesh_export::stl(&meshes()?.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
+            let triangles: Vec<_> = meshes()?.into_iter().map(|o| o.triangles).collect();
+            model_io::mesh_export::stl(&triangles)
         }
         Format::ThreeMf => model_io::mesh_export::three_mf(&meshes()?),
     })
