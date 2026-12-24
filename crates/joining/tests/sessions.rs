@@ -3,8 +3,10 @@
 mod common;
 
 use common::{description, name, person, wrong_ending, World, NET};
-use joining::{Guest, GuestStep, Host, HostStep, NotAdmitted, Refusal, Way, ENDED_FOR, MOST_WRONG};
-use signaling::{FromService, PROTOCOL};
+use joining::{
+    Guest, GuestStep, Host, HostStep, NotAdmitted, Refusal, Via, Way, ENDED_FOR, MOST_WRONG,
+};
+use signaling::{FromService, ToService, PROTOCOL};
 use uuid::Uuid;
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -451,4 +453,47 @@ fn a_connection_that_never_opens_ends_quietly() {
     let steps = world.guests[i].guest.disconnected();
     assert_eq!(steps, [GuestStep::Refused(Refusal::Broken)]);
     assert_eq!(world.guests[i].guest.disconnected(), []);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_pass_leads_to_another_room_at_each_host_nearby() {
+    let (mut world, way) = with_alex();
+    let Way::Pass(pass) = &way else {
+        panic!("no pass");
+    };
+    let hello = || FromService::Hello {
+        protocol: PROTOCOL,
+        stun: None,
+    };
+    let asked = |mut guest: Guest| match &guest.service(hello())[..] {
+        [GuestStep::Service(ToService::Join { room })] => room.clone(),
+        steps => panic!("{steps:?}"),
+    };
+    let me = person("Alex");
+    let nearby = |place| asked(Guest::nearby(place, way.clone(), me.clone()));
+    let rooms = [
+        nearby("here"),
+        nearby("there"),
+        asked(Guest::new(way.clone(), me.clone())),
+    ];
+    assert_eq!(rooms[2], pass.room);
+    assert!(rooms[0] != rooms[1] && rooms[0] != rooms[2] && rooms[1] != rooms[2]);
+
+    // The host waits there under the name it is announced as, and at a service as always.
+    let mut opened = |via, place: Option<&str>| {
+        world.host.set_place(via, place.map(str::to_owned));
+        let steps = world.host.service(via, hello());
+        let open = |step| match step {
+            HostStep::Service(at, ToService::Open { room, .. }) if at == via => Some(room),
+            _ => None,
+        };
+        steps.into_iter().filter_map(open).collect::<Vec<_>>()
+    };
+    let (near, far) = (opened(Via(1), Some("here")), opened(Via(2), None));
+    assert!(near.contains(&rooms[0]) && !near.contains(&rooms[2]));
+    assert!(far.contains(&rooms[2]) && !far.contains(&rooms[0]));
+    // A code has the same room everywhere.
+    let room = world.host.code().unwrap().room.clone();
+    assert_eq!(asked(Guest::nearby("here", world.code(), me)), room);
 }

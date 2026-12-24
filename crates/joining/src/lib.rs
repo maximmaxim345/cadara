@@ -46,6 +46,11 @@ fn random<const N: usize>() -> [u8; N] {
 
 /// A new random name of 128 bits in hex.
 fn random_name<T: TryFrom<String>>() -> T {
-    let name = T::try_from(data_encoding::HEXLOWER.encode(&random::<16>()));
+    hex(&random::<16>())
+}
+
+/// The name of these 128 bits.
+fn hex<T: TryFrom<String>>(bits: &[u8]) -> T {
+    let name = T::try_from(data_encoding::HEXLOWER.encode(bits));
     name.ok().expect("the type is for 128 bits in hex")
 }

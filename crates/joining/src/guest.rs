@@ -22,10 +22,10 @@ pub enum Way {
 }
 
 impl Way {
-    const fn room(&self) -> &Room {
+    fn room(&self, place: Option<&str>) -> Room {
         match self {
-            Self::Code(code) => &code.room,
-            Self::Pass(pass) => &pass.room,
+            Self::Code(code) => code.room.clone(),
+            Self::Pass(pass) => pass.room_at(place),
         }
     }
 
@@ -106,15 +106,32 @@ enum Stage {
 /// A guest on its way into a session.
 pub struct Guest {
     way: Way,
+    room: Room,
     me: Person,
     stage: Stage,
 }
 
 impl Guest {
     #[must_use]
-    pub const fn new(way: Way, me: Person) -> Self {
+    pub fn new(way: Way, me: Person) -> Self {
+        Self::at(None, way, me)
+    }
+
+    /// One that asks a host announced as `place` on the local network.
+    #[must_use]
+    pub fn nearby(place: &str, way: Way, me: Person) -> Self {
+        Self::at(Some(place), way, me)
+    }
+
+    fn at(place: Option<&str>, way: Way, me: Person) -> Self {
+        let room = way.room(place);
         let stage = Stage::Start;
-        Self { way, me, stage }
+        Self {
+            way,
+            room,
+            me,
+            stage,
+        }
     }
 
     fn refuse(&mut self, why: Refusal) -> Vec<GuestStep> {
@@ -161,11 +178,11 @@ impl Guest {
                     });
                 }
                 self.stage = Stage::Joining;
-                let room = self.way.room().clone();
+                let room = self.room.clone();
                 vec![GuestStep::Service(ToService::Join { room })]
             }
             FromService::Joined { room, link }
-                if matches!(self.stage, Stage::Joining) && room == *self.way.room() =>
+                if matches!(self.stage, Stage::Joining) && room == self.room =>
             {
                 let (proof, message) = GuestProof::start(&room, self.way.password());
                 self.stage = Stage::Proving(link, proof);

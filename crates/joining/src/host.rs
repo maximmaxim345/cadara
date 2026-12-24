@@ -190,6 +190,8 @@ pub struct Host {
     next: u64,
     calls: BTreeMap<Caller, Call>,
     services: HashMap<Via, Waiting>,
+    /// The names this host is announced as on the local network.
+    places: HashMap<Via, String>,
 }
 
 impl Host {
@@ -217,6 +219,7 @@ impl Host {
             next: 0,
             calls: BTreeMap::new(),
             services: HashMap::new(),
+            places: HashMap::new(),
         }
     }
 
@@ -243,8 +246,22 @@ impl Host {
         self.runs() || !self.state.known.is_empty() || !self.state.old.is_empty()
     }
 
-    /// The rooms this host waits in, as many as a service gives one host, the most important first.
-    fn rooms(&self) -> Vec<Room> {
+    /// Says that `via` is the service of this device, which is announced as `place` on the local
+    /// network, or with `None` that it is another one. The caller says so before it connects.
+    pub fn set_place(&mut self, via: Via, place: Option<String>) {
+        match place {
+            Some(place) => self.places.insert(via, place),
+            None => self.places.remove(&via),
+        };
+    }
+
+    /// Where a guest with `pass` comes at `via`.
+    fn room_of(&self, via: Via, pass: &Pass) -> Room {
+        pass.room_at(self.places.get(&via).map(String::as_str))
+    }
+
+    /// The rooms this host waits in at `via`, as many as a service gives one host, the most important first.
+    fn rooms(&self, via: Via) -> Vec<Room> {
         let HostState {
             code, known, old, ..
         } = &self.state;
@@ -252,24 +269,24 @@ impl Host {
             let known = known
                 .iter()
                 .filter(move |known| known.ended.is_some() == ended);
-            known.map(|known| &known.pass.room)
+            known.map(|known| self.room_of(via, &known.pass))
         };
-        let code = code.iter().map(|code| &code.room);
-        let old = old.iter().rev().map(|old| &old.code.room);
+        let code = code.iter().map(|code| code.room.clone());
+        let old = old.iter().rev().map(|old| old.code.room.clone());
         code.chain(known(false))
             .chain(old)
             .chain(known(true))
             .take(Limits::default().rooms_per_host)
-            .cloned()
             .collect()
     }
 
     /// Opens the rooms every connected service does not have, and closes those no longer needed.
     fn sync_rooms(&mut self) -> Vec<HostStep> {
-        let rooms = self.rooms();
+        let mut rooms: HashMap<_, _> = self.services.keys().map(|v| (*v, self.rooms(*v))).collect();
         let claim = &self.state.claim;
         let mut out = Vec::new();
         for (via, waiting) in &mut self.services {
+            let rooms = rooms.remove(via).unwrap_or_default();
             waiting.asked = self.now;
             waiting.opened.retain(|room| {
                 let needed = rooms.contains(room);
@@ -479,7 +496,7 @@ impl Host {
                 self.sync_rooms()
             }
             FromService::Opened { room } => {
-                let needed = self.rooms().contains(&room);
+                let needed = self.rooms(via).contains(&room);
                 if needed {
                     let waiting = self.services.get_mut(&via);
                     waiting.map(|waiting| waiting.opened.insert(room));
@@ -545,7 +562,7 @@ impl Host {
         let mut codes = codes.chain(self.state.old.iter().map(|old| &old.code));
         let code = codes.find(|code| code.room == *room);
         let mut known = self.state.known.iter();
-        let known = known.find(|known| known.pass.room == *room);
+        let known = known.find(|known| self.room_of(via, &known.pass) == *room);
         let known = known.map(|known| Who::Known(known.participant));
         let proving = self.calls.values().filter(|call| call.link().is_some());
         let full = proving.count() >= MOST_PROVING || self.find(via, link).is_some();
@@ -581,12 +598,12 @@ impl Host {
     }
 
     /// The room and password `who` proves to know, as long as this host still has them.
-    fn password(&self, who: &Who) -> Option<(Room, Vec<u8>)> {
+    fn password(&self, via: Via, who: &Who) -> Option<(Room, Vec<u8>)> {
         match who {
             Who::Code(code) => Some((code.room.clone(), code.ending.as_bytes().to_vec())),
             Who::Known(participant) => {
-                let Pass { room, secret } = &self.known(*participant)?.pass;
-                Some((room.clone(), secret.as_bytes().to_vec()))
+                let pass = &self.known(*participant)?.pass;
+                Some((self.room_of(via, pass), pass.secret.as_bytes().to_vec()))
             }
         }
     }
@@ -598,7 +615,7 @@ impl Host {
         let bytes = control::unwrap(data).unwrap_or_default();
         match stage {
             Stage::New(via, link) => {
-                let password = self.password(&who);
+                let password = self.password(via, &who);
                 let Some((room, password)) = password else {
                     return vec![HostStep::Service(via, ToService::Leave { link })];
                 };

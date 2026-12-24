@@ -68,7 +68,10 @@ impl TryFrom<String> for Secret {
     }
 }
 
-/// How an admitted guest comes back: a room only the two know, and its secret.
+/// How an admitted guest comes back: a room and its secret.
+///
+/// Only the two and the signaling service on the internet see the room. On a local network a guest
+/// asks everybody who announces a host, so there it has another one for each announced name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pass {
     pub room: Room,
@@ -82,6 +85,13 @@ impl Pass {
             room: crate::random_name(),
             secret: Secret::random(),
         }
+    }
+
+    /// The room on a local network where the host is announced as `place`, or the one of a service
+    /// without one. Nobody else can tell that they belong together.
+    pub(crate) fn room_at(&self, place: Option<&str>) -> Room {
+        let there = place.map(|place| crate::proof::room_at(self.secret.as_bytes(), place));
+        there.unwrap_or_else(|| self.room.clone())
     }
 }
 

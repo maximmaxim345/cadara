@@ -72,6 +72,14 @@
 //!   1,073,741,824 for each request the host sees and each time a guest's user enters the code.
 //! - The nonces have 256 random bits, so the hash does not tell the nonce.
 //!
+//! # The room of a guest that comes back
+//!
+//! On a local network a guest tells its room to everybody who announces a host there. Anybody who
+//! knew the room it has at the service on the internet could take it there. So on a local network
+//! the room is the first 128 bits of a hash of its secret and the name the host announces,
+//! which only the two can compute. It tells neither the secret nor the guest's other rooms.
+//! Whoever announces the same name again sees the same room again.
+//!
 //! # What this does not do
 //!
 //! It hides neither who talks to the service, nor when or how much. It doesn't help on a device
@@ -91,6 +99,7 @@ const TO_HOST: &str = "cadara joining 1 guest to host";
 const TO_GUEST: &str = "cadara joining 1 host to guest";
 const COMMITMENT: &str = "cadara joining 1 request commitment";
 const REQUEST_CODE: &str = "cadara joining 1 request code";
+const ROOM: &str = "cadara joining 1 room on a local network";
 
 /// Why an exchange ended. Tells nothing of what was received.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -124,6 +133,12 @@ const fn without_version(message: &[u8]) -> Result<&[u8], Unproven> {
         [_, ..] => Err(Unproven::NewerVersion),
         [] => Err(Unproven::Wrong),
     }
+}
+
+/// The room of the guest with `secret` at the host that is announced as `place`.
+pub(crate) fn room_at(secret: &[u8; 32], place: &str) -> Room {
+    let hash = derive_key(ROOM, &[secret, place.as_bytes()].concat());
+    crate::hex(&hash[..16])
 }
 
 /// The one key of one direction of one exchange.
