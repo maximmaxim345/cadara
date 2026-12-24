@@ -1,7 +1,6 @@
 //! Recent documents dropdown in the Projects header.
 
 use crate::home::{HomeMessage, HEADER_PADDING, HEADER_SPACING};
-use crate::search::SEARCH_WIDTH;
 use crate::{App, Message};
 use workspace_kit::ui::library::project_name;
 
@@ -15,7 +14,8 @@ impl App {
             icara::Icon::Recent,
             self.home.recent_open,
             Some(Message::Home(HomeMessage::ToggleRecent)),
-        );
+        )
+        .name("Recent documents");
         if self.home.recent_open {
             button.into()
         } else {
@@ -96,6 +96,7 @@ impl App {
                         },
                     ),
                     location: format!("in {}", project_name(path)),
+                    key: None,
                     highlighted: false,
                     on_press: Some(Message::Home(data.map_or_else(
                         || HomeMessage::OpenDocument(path.clone(), *document),
@@ -105,18 +106,21 @@ impl App {
             })
             .take(workspace_kit::ui::library::RECENT_DOCUMENTS)
             .collect();
-        let dropdown = iced::widget::container(icara::shield(
-            iced::widget::container(icara::results_dropdown(
-                vec![("Recent documents", results)],
-                "Documents you open show up here",
-            ))
-            .width(WIDTH),
+        let list = iced::widget::container(icara::results_dropdown(
+            vec![("Recent documents", results)],
+            "Documents you open show up here",
         ))
+        .width(WIDTH);
+        let dropdown = iced::widget::container(icara::shield(icara::focus::dropdown(
+            list,
+            1,
+            Message::Home(HomeMessage::ToggleRecent),
+        )))
         .width(iced::Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)
         .padding(iced::Padding {
             top: crate::home::header_bottom(self.page()),
-            right: HEADER_PADDING.width + SEARCH_WIDTH + HEADER_SPACING,
+            right: HEADER_PADDING.width + self.search_width() + HEADER_SPACING,
             left: 0.0,
             bottom: 0.0,
         });

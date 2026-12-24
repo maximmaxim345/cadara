@@ -1,0 +1,31 @@
+Base (Part)
+     1  +  0:00:00  local  ● Create Untitled 1
+     2  +  0:00:01  local  ● Rename to Base
+     3  +  0:00:03  local  ● Create
+     4  +  0:00:04  local  ● Create
+Block (Part)
+    13  +  0:00:10  local  ● Create Untitled 1
+    14  +  0:00:10  local  ● Rename to Block
+    15  +  0:00:11  local  ● Create
+    16  +  0:00:12  local  ● Create
+Crank (Part)
+     5  +  0:00:04  local  ● Create Untitled 1
+     6  +  0:00:05  local  ● Rename to Crank
+     7  +  0:00:06  local  ● Create
+     8  +  0:00:07  local  ● Create
+Engine (Assembly)
+    17  +  0:00:12  local  ● Create Untitled 1
+    18  +  0:00:12  local  ● Rename to Engine
+    19  +  0:00:13  local  ● Insert
+    20  +  0:00:13  local  ● Insert
+    21  +  0:00:14  local  ● Insert
+    22  +  0:00:15  local  ● Insert
+    23  +  0:00:17  local  ● Add joint
+    24  +  0:00:19  local  ● Add joint
+    25  +  0:00:21  local  ● Add joint
+    26  +  0:00:22  local  ● Add joint
+Rod (Part)
+     9  +  0:00:07  local  ● Create Untitled 1
+    10  +  0:00:07  local  ● Rename to Rod
+    11  +  0:00:09  local  ● Create
+    12  +  0:00:10  local  ● Create

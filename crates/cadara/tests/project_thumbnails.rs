@@ -1,199 +1,245 @@
-//! Each project keeps the thumbnails of its own documents, also next to a copy of it, whose
-//! documents have the same ids.
+//! Every row of the Projects page shows what its document builds to, also after deletes and
+//! their Undo there.
 #![cfg(debug_driver)]
 
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
+use modeling_module::expression::ParameterOverrides;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::placement::Placement;
+use modeling_module::ModelingModule;
+use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
+use uuid::Uuid;
 
-/// The Part of the project `Pair`, a plate as thick as its parameter `thickness`.
-const PLATE: &str = "Untitled 1";
-
-/// The shell on the first page of a projects folder holding only the project `Pair`.
-fn pair() -> ShellHarness {
-    let projects =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
-    let mut shell = ShellHarness::with_projects(&projects);
-    shell.resize(1440.0, 900.0);
-    shell
+struct Fixture {
+    reg: ModuleRegistry,
+    project: Project,
 }
 
-/// Quits the shell and starts it again in a window of the same size.
-fn restart(shell: &mut ShellHarness) {
-    shell.restart();
-    shell.resize(1440.0, 900.0);
-}
+impl Fixture {
+    fn change<T>(&mut self, plan: impl FnOnce(&ProjectView, &mut ChangeBuilder) -> T) -> T {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        let planned = plan(&view, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        planned
+    }
 
-/// The shell on the project `Pair` and the empty collection `Prints`.
-fn pair_beside_a_collection() -> ShellHarness {
-    let mut shell = pair();
-    std::fs::create_dir(shell.projects_dir().join("Prints"))
-        .expect("the projects folder is writable");
-    restart(&mut shell);
-    shell
-}
+    /// A Part document holding a block of `width` by 1 by 1.
+    fn block(&mut self, path: &str, width: f64) -> DataId {
+        let part = self.change(|view, cb| {
+            view.create_document::<ModelingModule>(cb, path.try_into().unwrap())
+                .primary
+        });
+        self.model_block(part, width);
+        part
+    }
 
-/// Copies the project `Pair` to the project `copy`, as a file manager does.
-fn copy_pair(shell: &mut ShellHarness, copy: &str) {
-    let copy = shell.projects_dir().join(copy);
-    std::fs::create_dir(&copy).expect("the projects folder is writable");
-    std::fs::copy(
-        storage::layout::log_path(&shell.projects_dir().join("Pair")),
-        storage::layout::log_path(&copy),
-    )
-    .expect("the projects folder is writable");
-    restart(shell);
-}
-
-/// Opens the page of `project` and lets its thumbnails render.
-fn open(shell: &mut ShellHarness, project: &str) {
-    shell.msg("nav:0");
-    shell.click_text(project);
-    shell.render_thumbnails();
-}
-
-/// Makes the plate of `project` 40 mm thick instead of 8 mm and leaves its tab.
-fn thicken_plate(shell: &mut ShellHarness, project: &str) {
-    open(shell, project);
-    shell.msg("opendoc:0");
-    shell.settle();
-    shell.workspace_msg("editparamvalue:thickness");
-    shell.workspace_msg("paramexpr:40");
-    shell.workspace_msg("paramcommit");
-    shell.settle();
-    shell.msg("closetab:1");
-    shell.msg("save");
-    shell.render_thumbnails();
-}
-
-#[test]
-fn editing_a_copy_leaves_the_thumbnails_of_the_original() {
-    let mut shell = pair();
-    copy_pair(&mut shell, "Second");
-    open(&mut shell, "Pair");
-    let thin = shell.thumbnail("Pair", PLATE).expect("the plate renders");
-
-    thicken_plate(&mut shell, "Second");
-
-    assert_ne!(shell.thumbnail("Second", PLATE).as_ref(), Some(&thin));
-    assert_eq!(shell.thumbnail("Pair", PLATE).as_ref(), Some(&thin));
-    restart(&mut shell);
-    open(&mut shell, "Pair");
-    assert_eq!(
-        shell.thumbnail("Pair", PLATE).as_ref(),
-        Some(&thin),
-        "the stored thumbnail is the original's too"
-    );
-}
-
-/// The `.cadara` archive of the project `Pair`, the only one listed.
-fn export_pair(shell: &mut ShellHarness) -> Vec<u8> {
-    let archive = shell.projects_dir().join("Pair.cadara");
-    shell.msg(&format!("exportproject:0:{}", archive.display()));
-    std::fs::read(archive).expect("the export is written")
-}
-
-#[test]
-fn an_import_renders_its_own_thumbnails() {
-    let mut shell = pair();
-    let archive = export_pair(&mut shell);
-    thicken_plate(&mut shell, "Pair");
-    let thick = shell.thumbnail("Pair", PLATE).expect("the plate renders");
-
-    shell.import_project("Second.cadara", &archive);
-    shell.render_thumbnails();
-
-    assert_eq!(shell.thumbnail("Pair", PLATE).as_ref(), Some(&thick));
-    let thin = shell.thumbnail("Second", PLATE).expect("the plate renders");
-    assert_ne!(thin, thick);
-}
-
-#[test]
-fn an_import_in_the_place_of_a_project_deleted_outside_renders_its_own_thumbnails() {
-    let mut shell = pair();
-    let archive = export_pair(&mut shell);
-    thicken_plate(&mut shell, "Pair");
-    let thick = shell.thumbnail("Pair", PLATE).expect("the plate renders");
-    std::fs::remove_dir_all(shell.projects_dir().join("Pair")).expect("the project is there");
-    restart(&mut shell);
-
-    shell.import_project("Pair.cadara", &archive);
-    shell.render_thumbnails();
-
-    let thin = shell.thumbnail("Pair", PLATE).expect("the plate renders");
-    assert_ne!(thin, thick);
-}
-
-#[test]
-fn a_moved_project_keeps_its_thumbnails() {
-    let mut shell = pair_beside_a_collection();
-    open(&mut shell, "Pair");
-    let plate = shell.thumbnail("Pair", PLATE);
-    assert!(plate.is_some());
-
-    shell.msg("movetocollection:0:Prints");
-    assert_eq!(shell.thumbnail("Prints/Pair", PLATE), plate);
-
-    restart(&mut shell);
-    open(&mut shell, "Pair");
-    assert_eq!(
-        shell.thumbnail("Prints/Pair", PLATE),
-        plate,
-        "the stored thumbnail moved along"
-    );
-}
-
-#[test]
-fn a_project_moved_while_its_thumbnails_render_gets_them() {
-    let mut shell = pair_beside_a_collection();
-    shell.click_text("Pair");
-    shell.msg("movetocollection:0:Prints");
-    shell.render_thumbnails();
-    assert!(shell.thumbnail("Prints/Pair", PLATE).is_some());
-    assert!(
-        !shell
-            .projects_dir()
-            .join(".library/thumbnails/Pair")
-            .exists(),
-        "nothing is left under the old folder"
-    );
-}
-
-/// Stores the thumbnail of the plate the way versions before this layout did, for every project
-/// holding its id, and drops the one of the project.
-fn store_as_before(shell: &mut ShellHarness) -> std::path::PathBuf {
-    let thumbnails = shell.projects_dir().join(".library/thumbnails");
-    let own = thumbnails.join("Pair");
-    for entry in std::fs::read_dir(&own).expect("the thumbnails are stored") {
-        let entry = entry.expect("the folder is readable");
-        if entry.path().extension().is_some_and(|e| e == "png") {
-            std::fs::rename(entry.path(), thumbnails.join(entry.file_name()))
-                .expect("the projects folder is writable");
+    /// Models a block of `width` by 1 by 1 in the empty `part`.
+    fn model_block(&mut self, part: DataId, width: f64) {
+        let corners = [(0.0, 0.0), (width, 0.0), (width, 1.0), (0.0, 1.0)];
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points: corners
+                .iter()
+                .zip(100u128..)
+                .map(|((x, y), id)| {
+                    let point = SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    };
+                    (Uuid::from_u128(id), point)
+                })
+                .collect(),
+            entities: (0..4u128)
+                .map(|i| {
+                    let line = SketchEntity::Line {
+                        start: Uuid::from_u128(100 + i),
+                        end: Uuid::from_u128(100 + (i + 1) % 4),
+                    };
+                    (Uuid::from_u128(110 + i), line)
+                })
+                .collect(),
+            ..Sketch::default()
+        };
+        let extrude = Extrude {
+            sketch_id: Uuid::from_u128(1),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
+        };
+        for (id, operation) in [
+            (1, ModelingOperation::Sketch(sketch)),
+            (2, ModelingOperation::Extrude(extrude)),
+        ] {
+            self.change(|view, cb| {
+                let create = ModelingTransaction::Create(Create {
+                    id: Uuid::from_u128(id),
+                    before: None,
+                    name: format!("Step {id}"),
+                    operation,
+                    part_number: None,
+                    folder: None,
+                });
+                view.open_data_by_id::<ModelingModule>(part)
+                    .unwrap()
+                    .apply_persistent(create, cb);
+            });
         }
     }
-    // They kept nothing beside the pictures.
-    std::fs::remove_dir_all(&own).expect("the projects folder is writable");
-    restart(shell);
-    thumbnails
+
+    /// An Assembly document placing `sources` one above the other.
+    fn assembly(&mut self, path: &str, sources: &[DataId]) -> DataId {
+        let assembly = self.change(|view, cb| {
+            view.create_document::<AssemblyModule>(cb, path.try_into().unwrap())
+                .primary
+        });
+        for (source, number) in sources.iter().zip(1u8..) {
+            self.change(|view, cb| {
+                let instance = Instance {
+                    id: Uuid::from_u128(number.into()),
+                    source: *source,
+                    target: InstanceTarget::Whole,
+                    name: String::new(),
+                    number: 1,
+                    placement: Placement {
+                        translation: [0.0, 0.0, 2.0 * f64::from(number)],
+                        rotation_deg: [0.0; 3],
+                    },
+                    grounded: true,
+                    expressions: Default::default(),
+                    overrides: ParameterOverrides::new(),
+                };
+                view.open_data_by_id::<AssemblyModule>(assembly)
+                    .unwrap()
+                    .apply_persistent(AssemblyTransaction::AddInstance(instance), cb);
+            });
+        }
+        assembly
+    }
 }
 
-fn files_in(dir: &std::path::Path) -> usize {
-    std::fs::read_dir(dir)
-        .expect("the folder is there")
-        .filter(|entry| entry.as_ref().is_ok_and(|entry| entry.path().is_file()))
-        .count()
+/// The documents of [`table`], in the order the driver counts them.
+const ALL: [&str; 5] = ["Foot", "Holder", "Stand", "Table", "Top"];
+
+/// The page of a project whose `Table` places `Top` and the assembly `Stand` of the folder
+/// `Legs`, which places `Holder`, `Foot` of that folder and an inline part.
+fn table() -> ShellHarness {
+    let mut f = Fixture {
+        reg: modules::registry(),
+        project: Project::new(),
+    };
+    let top = f.block("/Top", 4.0);
+    let holder = f.block("/Holder", 1.0);
+    let foot = f.block("/Legs/Foot", 2.0);
+    let stand = f.assembly("/Legs/Stand", &[holder, foot]);
+    f.assembly("/Table", &[top, stand]);
+    let beside = Placement {
+        translation: [5.0, 0.0, 0.0],
+        rotation_deg: [0.0; 3],
+    };
+    let inline =
+        f.change(|view, cb| assembly_module::new_inline_part(view, cb, stand, beside).unwrap());
+    f.model_block(inline, 3.0);
+
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("save");
+    let folder = shell.projects_dir().join("New project");
+    storage::files::write_project(&storage::layout::log_path(&folder), &f.project, &f.reg).unwrap();
+    shell.restart();
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shows(&mut shell, &ALL, "at the start");
+    shell
+}
+
+/// Renders what the shell asked for and checks that the page lists `documents`, each with the
+/// thumbnail of what it builds to.
+fn shows(shell: &mut ShellHarness, documents: &[&str], when: &str) {
+    shell.render_thumbnails();
+    let expected = documents.iter().map(|name| ((*name).to_owned(), true));
+    assert_eq!(shell.thumbnails(), expected.collect(), "{when}");
+}
+
+/// Runs `delete`, which leaves the documents `left`, then its Undo and Redo.
+fn delete_undo_redo(shell: &mut ShellHarness, delete: &str, left: &[&str]) {
+    shell.msg(delete);
+    shell.msg("confirmdel");
+    shows(shell, left, "after the delete");
+    shell.msg("undo");
+    shows(shell, &ALL, "after its Undo");
+    shell.msg("redo");
+    shows(shell, left, "after its Redo");
 }
 
 #[test]
-fn a_thumbnail_an_older_version_stored_shows_until_the_project_renders_its_own() {
-    let mut shell = pair();
-    open(&mut shell, "Pair");
-    let plate = shell.thumbnail("Pair", PLATE);
-    let thumbnails = store_as_before(&mut shell);
-    assert!(files_in(&thumbnails) > 0);
+fn deleting_a_part_updates_the_assemblies_placing_it_directly_and_through_another() {
+    delete_undo_redo(&mut table(), "deldoc:1", &["Foot", "Stand", "Table", "Top"]);
+}
 
-    shell.msg("search:Untitled");
-    assert_eq!(shell.thumbnail("Pair", PLATE), plate);
+#[test]
+fn deleting_a_folder_updates_the_assembly_placing_a_document_in_it() {
+    delete_undo_redo(&mut table(), "delfolder:Legs", &["Holder", "Table", "Top"]);
+}
 
-    open(&mut shell, "Pair");
-    assert_eq!(files_in(&thumbnails), 0, "the older files are gone");
-    assert!(files_in(&thumbnails.join("Pair")) > 0);
+#[test]
+fn deleting_an_inline_part_updates_its_assembly_and_the_one_placing_that() {
+    delete_undo_redo(&mut table(), "delinline:0", &ALL);
+}
+
+#[test]
+fn an_assembly_left_with_nothing_loses_its_thumbnail() {
+    let mut shell = table();
+    shell.msg("deldoc:4");
+    shell.msg("confirmdel");
+    shell.msg("delfolder:Legs");
+    shell.msg("confirmdel");
+    shows(&mut shell, &["Holder", "Table"], "with nothing to place");
+    shell.msg("undo");
+    shell.msg("undo");
+    shows(&mut shell, &ALL, "after both Undos");
+}
+
+#[test]
+fn an_assembly_in_a_tab_behind_the_page_updates_too() {
+    let mut shell = table();
+    shell.msg("opendoc:3");
+    shell.msg("tab:0");
+    shell.msg("opendoc:1");
+    shell.msg("tab:0");
+    shows(&mut shell, &ALL, "with both tabs open");
+    delete_undo_redo(&mut shell, "deldoc:1", &["Foot", "Stand", "Table", "Top"]);
+}
+
+#[test]
+fn a_delete_in_another_window_updates_the_rows_once_joined() {
+    let mut shell = table();
+    let mut other = shell.another_window();
+    other.resize(1440.0, 900.0);
+    other.msg("openproject:0");
+    other.msg("deldoc:1");
+    other.msg("confirmdel");
+    other.msg("save");
+
+    shell.msg("newfolder:Drawings");
+    shell.msg("save");
+
+    shows(
+        &mut shell,
+        &["Foot", "Stand", "Table", "Top"],
+        "once joined",
+    );
 }

@@ -28,15 +28,16 @@ fn pick_both(a: &Peer, b: &Peer, ka: &Key, kb: &Key) -> Vec<Entry> {
 
 #[wasm_bindgen_test(unsupported = test)]
 fn an_edit_made_after_seeing_another_wins_without_review_in_every_order() {
-    let (mut a, mut b, c0) = three_peers();
+    let (mut a, mut b, mut c0) = three_peers();
     a.tick_to(10);
+    send(&a, &mut b);
+    send(&a, &mut c0);
     let k8 = a.set_num(E1, DEPTH, 8);
     b.receive(&pick(&a, std::slice::from_ref(&k8)));
-    b.tick_to(14);
     let k12 = b.set_num(E1, DEPTH, 12);
     assert_eq!(
         (k8.clone(), k12.clone()),
-        (Key::new(10, "A"), Key::new(14, "B"))
+        (Key::new(10, "A"), Key::new(11, "B"))
     );
 
     for order in permutations(&pick_both(&a, &b, &k8, &k12)) {
@@ -60,10 +61,12 @@ fn an_edit_made_after_seeing_another_wins_without_review_in_every_order() {
 
 #[wasm_bindgen_test(unsupported = test)]
 fn edits_made_without_seeing_each_other_take_the_higher_key_and_list_both() {
-    let (mut a, mut b, c0) = three_peers();
+    let (mut a, mut b, mut c0) = three_peers();
     a.tick_to(10);
-    let k8 = a.set_num(E1, DEPTH, 8);
     b.tick_to(14);
+    send(&a, &mut c0);
+    send(&b, &mut c0);
+    let k8 = a.set_num(E1, DEPTH, 8);
     let k12 = b.set_num(E1, DEPTH, 12);
 
     for order in permutations(&pick_both(&a, &b, &k8, &k12)) {
@@ -225,10 +228,11 @@ fn set_depth(key: Key, seen: Vec<Key>, n: i64) -> Entry {
 fn an_entry_with_a_clock_not_above_its_history_is_refused_alone() {
     let (mut a, mut b, mut c) = three_peers();
     a.tick_to(10);
+    send(&a, &mut c);
     let k8 = a.set_num(E1, DEPTH, 8);
     send(&a, &mut b);
     let bad = set_depth(Key::new(9, "B"), vec![k8.clone()], 12);
-    let after = set_depth(Key::new(11, "B"), vec![bad.key.clone()], 13);
+    let after = set_depth(Key::new(10, "B"), vec![bad.key.clone()], 13);
     for order in [
         vec![bad.clone(), after.clone()],
         vec![after.clone(), bad.clone()],
@@ -287,7 +291,7 @@ fn a_taken_outside_the_writers_history_is_refused() {
         },
     );
     let pin = forged(
-        b.clock() + 1,
+        b.clock(),
         Payload::Changes(vec![Op::Pin {
             pin: "pin".into(),
             source: E1.into(),
@@ -296,7 +300,7 @@ fn a_taken_outside_the_writers_history_is_refused() {
         }]),
     );
     let copy = forged(
-        b.clock() + 2,
+        b.clock(),
         Payload::Changes(vec![Op::Duplicate {
             source: PART.into(),
             branch: "detail".into(),
@@ -327,7 +331,7 @@ fn a_refused_entry_is_kept_reported_once_and_not_sent_again() {
     a.tick_to(10);
     let k8 = a.set_num(E1, DEPTH, 8);
     send(&a, &mut c);
-    let bad = set_depth(Key::new(9, "W"), vec![k8.clone()], 12);
+    let bad = set_depth(Key::new(k8.clock + 2, "W"), vec![k8.clone()], 12);
     for _ in 0..3 {
         c.receive(std::slice::from_ref(&bad));
     }
@@ -398,10 +402,12 @@ fn a_taken_naming_a_key_in_a_gap_of_a_session_is_refused_in_either_order() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork("detail");
     let k8 = a.set_num(E1, DEPTH, 8);
-    a.tick_to(k8.clock + 5);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    b.tick_to(k8.clock + 5);
+    send(&b, &mut a);
     let k9 = a.set_num(E1, DEPTH, 9);
     sync_all(&mut [&mut a, &mut b, &mut c]);
-    let gap = Key::new(k8.clock + 2, &k8.session);
+    let gap = Key::new(k8.clock + 1, &k8.session);
     assert!(!c.log().contains(&gap));
     assert!(
         c.log().closure(std::slice::from_ref(&k9)).contains(&gap),
@@ -424,7 +430,7 @@ fn a_taken_naming_a_key_in_a_gap_of_a_session_is_refused_in_either_order() {
             },
         ),
         forged(
-            b.clock() + 1,
+            b.clock(),
             Payload::Changes(vec![Op::Pin {
                 pin: "pin".into(),
                 source: E1.into(),
@@ -433,7 +439,7 @@ fn a_taken_naming_a_key_in_a_gap_of_a_session_is_refused_in_either_order() {
             }]),
         ),
         forged(
-            b.clock() + 2,
+            b.clock(),
             Payload::Changes(vec![Op::Duplicate {
                 source: PART.into(),
                 branch: "detail".into(),

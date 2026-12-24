@@ -24,12 +24,15 @@ impl App {
         self.notice_failed_build();
         self.undo_for_tap();
         // The workspace on screen retains the cache itself, between its syncs.
-        let Some(task) = self.with_workspace(WorkspaceState::refresh) else {
+        let refreshed = self.with_workspace(WorkspaceState::refresh);
+        self.sync_lesson();
+        let Some(task) = refreshed else {
             self.model_cache.retain(&self.project_view);
             self.start_waiting_thumbnails();
             return iced::Task::none();
         };
         self.poll_history();
+        self.show_kept_view();
         self.sync_retained_images();
         self.start_waiting_thumbnails();
         task.map(Message::Workspace)
@@ -137,7 +140,8 @@ impl App {
         }
     }
 
-    /// Something waits for time to pass: an autosave, a menu or folder delay, or browser storage.
+    /// Something waits for time to pass: an autosave, storing the user of the install, a menu or
+    /// folder delay, or browser storage.
     pub(crate) fn waits_on_time(&self) -> bool {
         self.autosave
             .as_ref()
@@ -146,7 +150,9 @@ impl App {
                 .open_projects
                 .iter()
                 .any(|open| open.autosave.pending())
+            || !self.user.stored()
             || !self.loading_attachments.is_empty()
+            || self.passes_point()
             || storage::fs::store().busy()
             || self
                 .home

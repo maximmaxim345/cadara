@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 
 /// Hash of everything saved that the model of a data is built from.
 ///
-/// It covers its own steps or instances, every data it places and the parameters of the
-/// assemblies around them. Names of documents, cameras and what a user hides leave it as it is.
+/// It covers its own steps or instances, every data it places, the parameters of the
+/// assemblies around them and the colors its bodies draw in. Names of documents, cameras and what a user hides leave it as it is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Content(String);
@@ -53,19 +53,22 @@ impl<'a> Contents<'a> {
         Some(Content(hasher.finalize().to_hex().to_string()))
     }
 
-    /// The hash of what `data` holds itself and the parameters of the assembly it sits inline in.
+    /// The hash of what `data` holds itself, the parameters of the assembly it sits inline in and
+    /// the colors of its materials.
     fn own(&mut self, data: DataId) -> Option<[u8; 32]> {
         let view = self.view;
         *self.own.entry(data).or_insert_with(|| {
             view.owner_of(data)?;
             let persistent = view.persistent_hash(data)?;
-            let Some((_, outer)) = assembly_module::host_parameters(view, data) else {
+            let outer = assembly_module::host_parameters(view, data).map(|(_, outer)| outer);
+            let colors = materials::colors_named(view, data);
+            if outer.is_none() && colors.is_empty() {
                 return Some(persistent);
-            };
+            }
             let mut hasher = blake3::Hasher::new();
             hasher.update(&persistent);
-            serde_json::to_writer(&mut hasher, &outer)
-                .expect("parameters are saved as JSON, and a hasher takes every write");
+            serde_json::to_writer(&mut hasher, &(outer, colors))
+                .expect("both are saved as JSON, and a hasher takes every write");
             Some(*hasher.finalize().as_bytes())
         })
     }
