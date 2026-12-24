@@ -341,6 +341,9 @@ impl Replay {
         let (start, mut state, mut trail) = line.base(&plan.keys, &plan.marks);
         for (index, key) in history.keys.iter().enumerate().skip(start) {
             if let Some(mark) = plan.marks[index] {
+                if index > 0 && makes_copy(rules.entry(key)) {
+                    ctx.keep(branch, plan.keys[index - 1], index, &mut trail, &state);
+                }
                 trail.push(mark);
                 let user = rules.user_of(key.session);
                 plan.apply(mark, rules.entry(key), user, &mut state, &ctx)?;
@@ -527,6 +530,10 @@ impl Replay {
             // Appended entries sort after the others, so they lie where they sort.
             let entry = &log[self.order.get(index).copied().unwrap_or(index)];
             if let Some(mark) = self.plan.marks[index] {
+                if index > 0 && makes_copy(entry) {
+                    let last = self.plan.keys[index - 1];
+                    ctx.keep(self.branch, last, index, &mut self.trail, &self.state);
+                }
                 self.trail.push(mark);
                 let user = self.sessions.get(&entry.session).copied();
                 self.plan.apply(mark, entry, user, &mut self.state, &ctx)?;
@@ -629,7 +636,13 @@ pub fn state_at(
     replay_history(rules, &ctx, branch, history)
 }
 
-/// [`state_at`] with the sources of copies `ctx` holds.
+/// Whether `entry` copies a document.
+fn makes_copy(entry: &LogEntry) -> bool {
+    matches!(&entry.payload, LogPayload::Changes(changes)
+        if changes.iter().any(|c| matches!(c, Change::DuplicateDocument { .. })))
+}
+
+/// [`state_at`] starting from the states `ctx` holds.
 fn replay_history(
     rules: &Rules,
     ctx: &Apply,
@@ -637,12 +650,24 @@ fn replay_history(
     history: &Rc<History>,
 ) -> Result<State, ProjectViewError> {
     let plan = plan(rules, branch, history);
-    let mut state = State::default();
-    for (index, key) in history.keys.iter().enumerate() {
+    let (start, mut state, mut trail) = ctx
+        .sources
+        .borrow_mut()
+        .entry(branch)
+        .or_default()
+        .base(&plan.keys, &plan.marks);
+    for (index, key) in history.keys.iter().enumerate().skip(start) {
         if let Some(mark) = plan.marks[index] {
+            if index > 0 && makes_copy(rules.entry(key)) {
+                ctx.keep(branch, plan.keys[index - 1], index, &mut trail, &state);
+            }
+            trail.push(mark);
             let user = rules.user_of(key.session);
             plan.apply(mark, rules.entry(key), user, &mut state, ctx)?;
         }
+    }
+    if let Some(last) = plan.keys.last() {
+        ctx.keep(branch, *last, plan.keys.len(), &mut trail, &state);
     }
     Ok(state)
 }
@@ -687,9 +712,9 @@ struct Apply<'a> {
     log: &'a [LogEntry],
     /// The rules of `log`, which a copy reads its source with, made for the first copy.
     rules: OnceCell<Rc<Rules<'a>>>,
-    /// What each branch showed at each history a copy took, which every copy shares: a history
-    /// taken after earlier copies replays those too.
-    sources: RefCell<HashMap<(BranchId, blake3::Hash), Rc<State>>>,
+    /// The states of each branch the replay had just before each copy, which the source of a copy
+    /// starts from: a copy takes what its branch showed then. Dropped with the replay.
+    sources: RefCell<HashMap<BranchId, Line>>,
 }
 
 impl<'a> Apply<'a> {
@@ -721,20 +746,14 @@ impl<'a> Apply<'a> {
             .get_or_init(|| Rc::new(Rules::new(self.log, self.reg)))
     }
 
-    /// What `branch` shows at `history`, replayed once.
-    fn source(
-        &self,
-        rules: &Rules,
-        branch: BranchId,
-        history: &Rc<History>,
-    ) -> Result<Rc<State>, ProjectViewError> {
-        let taken = (branch, history.id);
-        if let Some(state) = self.sources.borrow().get(&taken) {
-            return Ok(Rc::clone(state));
-        }
-        let state = Rc::new(replay_history(rules, self, branch, history)?);
-        self.sources.borrow_mut().insert(taken, Rc::clone(&state));
-        Ok(state)
+    /// Keeps `state`, which `branch` showed after `count` entries, the last at `key`.
+    fn keep(&self, branch: BranchId, key: Key, count: usize, trail: &mut Trail, state: &State) {
+        self.sources.borrow_mut().entry(branch).or_default().offer(
+            key,
+            count,
+            trail.fingerprint(),
+            state,
+        );
     }
 }
 
@@ -971,7 +990,7 @@ fn duplicate(
 ) -> Result<(), ProjectViewError> {
     let rules = ctx.rules();
     let history = rules.reached(copy.taken);
-    let src = ctx.source(rules, copy.branch, &history)?;
+    let src = replay_history(rules, ctx, copy.branch, &history)?;
     let Some(src_doc) = src.documents.get(&copy.source) else {
         state.reports.push(ViewReport::MissingSource {
             entry: key,
