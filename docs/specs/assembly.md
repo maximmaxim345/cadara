@@ -476,6 +476,9 @@ turns, the group's other parts drag the group.
 - A Planar joint in a loop slides both ways and turns, a Ball turns every
   way, each within its limits. A part pulled on past the cone or the highest
   Angle of a Ball goes along that limit as far as the other joints let it.
+  A bar held by a Ball at each end swings after the cursor and doesn't spin
+  about its own length. It spins only when nothing else can move it, or when
+  the view looks along it, within 20 degrees, as the drag starts.
 - A loop drag stores the numbers of every joint it moved, also of
   the joint that closes the loop, so the next build has nothing to solve.
   In a loop the build had to close itself, the first move also stores where

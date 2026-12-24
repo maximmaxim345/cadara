@@ -57,6 +57,10 @@ const TRY_STEP: f64 = 1e-3;
 const ROUNDING: f64 = 1e-9;
 /// How far a start beside another sets a turn off at most, in radians.
 const BESIDE: f64 = std::f64::consts::FRAC_PI_4;
+/// The least cosine between two directions, 20 degrees apart, that count as the same to the eye.
+const ALONG: f64 = 0.94;
+/// The most the grabbed point moves by what can't take it anywhere, relative to the turn.
+const STILL: f64 = 1e-6;
 /// The part of the golden ratio past 1.
 const GOLDEN: f64 = 0.618_033_988_749_894_9;
 /// How far closing the loops takes a ball held at a limit past it, in radians.
@@ -317,6 +321,7 @@ pub struct Pull {
 pub struct Memory {
     heading: Vec<f64>,
     ways: usize,
+    spins: bool,
 }
 
 /// Where the bodies and both sides of the closing joints are.
@@ -336,6 +341,8 @@ struct Step {
     longest: f64,
     /// How many ways the loops leave open where it starts, those a limit holds too.
     ways: usize,
+    /// Whether bars may spin, see [`Mechanism::looks_along`].
+    spins: bool,
 }
 
 /// How far the loops followed on the way to being closed.
@@ -1741,7 +1748,7 @@ impl Mechanism {
                     whole,
                     limit,
                 } => {
-                    memory.note(&values, &next, step.ways);
+                    memory.note(&values, &next, &step);
                     values = self.unwound(next);
                     there.count_turns(&values);
                     if let Some(limit) = limit {
@@ -1772,25 +1779,44 @@ impl Mechanism {
         let columns = &all.columns;
         let n = columns.len();
         let growth = self.growth(placed, all);
-        let free: Vec<Vec<f64>> = Square::of_columns(&growth, n)
+        let mut free: Vec<Vec<f64>> = Square::of_columns(&growth, n)
             .eigen()
             .into_iter()
             .filter(|(value, _)| *value <= FREE)
             .map(|(_, way)| way)
             .collect();
-        let ways = free.len();
         // A limit that holds takes a way, which is no dead point left when it lets go.
         let held = self.columns(&[]).len() - n + growth.len() - self.closings.len() * 6;
-        let open = ways + held;
+        let open = free.len() + held;
         let point = self.point_moves(pull, placed, columns);
-        // How each free way moves the point, one row per direction across the line of sight.
-        let mut rows = vec![vec![0.0; ways]; 2];
-        for (way, free) in free.iter().enumerate() {
-            for (part, moves) in free.iter().zip(&point) {
-                rows[0][way] += part * moves[0];
-                rows[1][way] += part * moves[1];
+        // How each way moves the point, one row per direction across the line of sight.
+        let across = |ways: &[Vec<f64>]| {
+            let mut rows = vec![vec![0.0; ways.len()]; 2];
+            for (index, way) in ways.iter().enumerate() {
+                for (part, moves) in way.iter().zip(&point) {
+                    rows[0][index] += part * moves[0];
+                    rows[1][index] += part * moves[1];
+                }
+            }
+            rows
+        };
+        let mut rows = across(&free);
+        let mut spins = true;
+        if !self.balls.is_empty() {
+            let (swings, spinning) = self.swings(placed, columns, &free);
+            // Decided once, so a bar doesn't start to spin on the way.
+            spins = if memory.ways == 0 {
+                self.looks_along(pull, placed, columns, &spinning)
+            } else {
+                memory.spins
+            };
+            let swing_rows = across(&swings);
+            // What can't do anything else spins too, which a limit in the way doesn't make so.
+            if !spins && (held > 0 || largest(swing_rows.iter().flatten().copied()) > STILL) {
+                (free, rows) = (swings, swing_rows);
             }
         }
+        let ways = free.len();
         let off = self.off(pull, placed);
         let toward = |along: [f64; 2]| along[0] * off[0] + along[1] * off[1];
         let mut along_ways = vec![0.0; ways];
@@ -1843,7 +1869,126 @@ impl Mechanism {
             by,
             longest,
             ways: open,
+            spins,
         })
+    }
+
+    /// How a point at `at` on `body` moves and how the body turns with each of the `ways`, one
+    /// row per direction.
+    fn motions(
+        &self,
+        body: usize,
+        at: &Point3<f64>,
+        placed: &Placed,
+        columns: &[usize],
+        ways: &[Vec<f64>],
+    ) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
+        let mut motions = (
+            vec![vec![0.0; ways.len()]; 3],
+            vec![vec![0.0; ways.len()]; 3],
+        );
+        for (column, unknown) in columns.iter().enumerate() {
+            if !self.carried[body][*unknown] {
+                continue;
+            }
+            let (shift, turn) = self.velocity(*unknown, at, placed);
+            for (rows, by) in [(&mut motions.0, shift), (&mut motions.1, turn)] {
+                for (row, by) in rows.iter_mut().zip(by.iter()) {
+                    for (sum, way) in row.iter_mut().zip(ways) {
+                        *sum += way[column] * by;
+                    }
+                }
+            }
+        }
+        motions
+    }
+
+    /// The free `ways` split into those that move joints and those that only spin bodies between
+    /// their joints, like a bar about the line through the balls at its ends. The bodies turn as
+    /// little as they can along the first.
+    fn swings(
+        &self,
+        placed: &Placed,
+        columns: &[usize],
+        ways: &[Vec<f64>],
+    ) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
+        let links = self.links.iter().map(|link| (link.parent, &link.before));
+        let closings = (self.closings.iter())
+            .flat_map(|closing| closing.bodies.into_iter().zip(&closing.frames));
+        // A spin leaves every joint in its place and every number but those of the balls.
+        let mut rows = Vec::new();
+        for (body, frame) in links.chain(closings) {
+            let at = placed.bodies[body] * Point3::from(frame.translation.vector);
+            let (shifts, _) = self.motions(body, &at, placed, columns, ways);
+            rows.extend(shifts);
+        }
+        for (column, unknown) in columns.iter().enumerate() {
+            if self.roll(*unknown).is_none() {
+                rows.push(ways.iter().map(|way| way[column]).collect());
+            }
+        }
+        let (mut spins, mut swings) = (Vec::new(), Vec::new());
+        for (value, parts) in Square::of_columns(&rows, ways.len()).eigen() {
+            let mut sum = vec![0.0; columns.len()];
+            for (way, part) in ways.iter().zip(parts) {
+                for (sum, along) in sum.iter_mut().zip(way) {
+                    *sum += part * along;
+                }
+            }
+            if value > FREE {
+                swings.push(sum);
+            } else {
+                spins.push(sum);
+            }
+        }
+        let turns = |ways: &[Vec<f64>]| -> Vec<Vec<f64>> {
+            (1..placed.bodies.len())
+                .flat_map(|body| {
+                    let (_, turns) = self.motions(body, &Point3::origin(), placed, columns, ways);
+                    turns
+                })
+                .collect()
+        };
+        let (spinning, swinging) = (turns(&spins), turns(&swings));
+        let products = Square::of_columns(&spinning, spins.len());
+        for (index, swing) in swings.iter_mut().enumerate() {
+            let shared: Vec<f64> = (0..spins.len())
+                .map(|spin| {
+                    let rows = spinning.iter().zip(&swinging);
+                    rows.map(|(a, b)| a[spin] * b[index]).sum()
+                })
+                .collect();
+            for (spin, part) in spins.iter().zip(products.solve_damped(FREE, &shared)) {
+                for (sum, along) in swing.iter_mut().zip(spin) {
+                    *sum -= part * along;
+                }
+            }
+        }
+        (swings, spins)
+    }
+
+    /// Whether the eye looks along the line the grabbed body spins about, where a drag around that
+    /// line is one that spins it.
+    fn looks_along(
+        &self,
+        pull: &Pull,
+        placed: &Placed,
+        columns: &[usize],
+        spins: &[Vec<f64>],
+    ) -> bool {
+        let (_, turns) = self.motions(pull.body, &Point3::origin(), placed, columns, spins);
+        let along: f64 = (0..spins.len())
+            .map(|spin| {
+                let part: f64 = turns
+                    .iter()
+                    .zip(&pull.along)
+                    .map(|(t, a)| t[spin] * a)
+                    .sum();
+                part * part
+            })
+            .sum();
+        let all: f64 = turns.iter().flatten().map(|turn| turn * turn).sum();
+        along > ALONG * ALONG * all
     }
 
     /// Goes from `values` along `step`, or the largest part of it after which the loops close on
@@ -2037,7 +2182,9 @@ impl Mechanism {
 }
 
 impl Memory {
-    fn note(&mut self, from: &[f64], to: &[f64], ways: usize) {
+    fn note(&mut self, from: &[f64], to: &[f64], step: &Step) {
+        self.spins = step.spins;
+        let ways = step.ways;
         self.ways = if self.ways == 0 {
             ways
         } else {

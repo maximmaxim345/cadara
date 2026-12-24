@@ -578,3 +578,92 @@ fn a_rod_dragged_beyond_its_cone_goes_around_along_it() {
     }
     assert!((last - top).norm() < 1e-6);
 }
+
+/// Drags `point` on body 1, looking along `along`, by `by` in steps of half a millimeter. Gives
+/// where it ends and the angles, in radians, body 1 swung and turned about `length` in all.
+fn drag_bar(bars: &Mechanism, point: V, along: V, by: V, length: V) -> (Vec<f64>, [f64; 2]) {
+    let mut memory = Memory::default();
+    let mut values = vec![0.0; bars.unknowns().len()];
+    let mut angles = [0.0; 2];
+    let steps = (by.norm() * 2.0).ceil();
+    for frame in 1..=steps as i32 {
+        let pull = Pull {
+            body: 1,
+            point: point.into(),
+            eye: Point3::from(point + by * (f64::from(frame) / steps) - along * 500.0),
+            along,
+        };
+        let before = bars.poses(&values)[1].rotation;
+        values = bars.pull(&values, &pull, &mut memory);
+        assert_holds(bars, &values, frame as usize);
+        let turned = (before.inverse() * bars.poses(&values)[1].rotation).scaled_axis();
+        let own = turned.dot(&length);
+        angles[0] += (turned - length * own).norm();
+        angles[1] += own.abs();
+    }
+    (values, angles)
+}
+
+#[test]
+fn a_bar_between_balls_swings_without_spinning() {
+    // Two bars of 50 mm from the base to each other and back to it, 54 mm away.
+    let (top, end) = (V::new(27.0, 42.083, 0.0), V::new(54.0, 0.0, 0.0));
+    let links = vec![link(0, V::zeros(), V::z()), link(1, top, V::z())];
+    let unknowns = [On::Link(0), On::Link(1), On::Closing(0)]
+        .into_iter()
+        .flat_map(|on| [unknown(on, true), unknown(on, true), unknown(on, true)])
+        .collect();
+    let closing = Closing {
+        bodies: [2, 0],
+        frames: [at(end); 2],
+    };
+    let bars = Mechanism::new(links, unknowns, vec![closing], 54.0).with_balls(vec![
+        ball(0, Q::identity()),
+        ball(3, Q::identity()),
+        ball(6, Q::identity()),
+    ]);
+    let length = top.normalize();
+    let across = V::z().cross(&length);
+    for (aside, along, by) in [
+        (4.0, V::new(0.3, 0.7, -0.65), V::new(0.0, 0.0, 15.0)),
+        (-4.0, V::new(0.3, 0.7, -0.65), V::new(0.0, 0.0, 15.0)),
+        (4.0, V::new(0.3, 0.7, -0.65), V::new(10.0, 0.0, 8.0)),
+        (-6.0, V::new(-0.5, 0.5, -0.7), V::new(0.0, -8.0, 8.0)),
+    ] {
+        // Pressed on its upper side, off the line between the balls.
+        let point = top / 2.0 + across * aside + V::z() * 2.5;
+        let (_, [swung, spun]) = drag_bar(&bars, point, along.normalize(), by, length);
+        let [swung, spun] = [swung, spun].map(f64::to_degrees);
+        assert!(swung > 10.0, "{aside} {by:?} swings by {swung} degrees");
+        assert!(
+            spun < swung / 10.0,
+            "{aside} {by:?} swings by {swung} and spins by {spun} degrees"
+        );
+    }
+}
+
+#[test]
+fn a_rod_that_can_only_spin_between_its_balls_spins() {
+    let end = V::new(60.0, 0.0, 0.0);
+    let unknowns = [On::Link(0), On::Closing(0)]
+        .into_iter()
+        .flat_map(|on| [unknown(on, true), unknown(on, true), unknown(on, true)])
+        .collect();
+    let closing = Closing {
+        bodies: [1, 0],
+        frames: [at(end); 2],
+    };
+    let rod = Mechanism::new(
+        vec![link(0, V::zeros(), V::z())],
+        unknowns,
+        vec![closing],
+        60.0,
+    )
+    .with_balls(vec![ball(0, Q::identity()), ball(3, Q::identity())]);
+    let point = V::new(30.0, 0.0, 10.0);
+    let by = V::new(0.0, 6.0, 0.0);
+    let (values, [swung, spun]) = drag_bar(&rod, point, -V::z(), by, V::x());
+    let there = rod.poses(&values)[1] * Point3::from(point);
+    assert!((there.y - 6.0).abs() < 1e-3, "the point ends at {there}");
+    assert!(swung < 1e-6 && spun > 0.6, "{swung} and {spun}");
+}
