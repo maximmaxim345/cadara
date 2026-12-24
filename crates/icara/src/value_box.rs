@@ -87,7 +87,14 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
             unit,
             note: "",
             state: State::Typing(Box::new(Typing {
-                field: crate::inline_text(id, &text, on_input, on_submit.clone()),
+                field: crate::inline_text_hint(
+                    "",
+                    crate::MAX_INPUT,
+                    id,
+                    &text,
+                    on_input,
+                    on_submit.clone(),
+                ),
                 text,
                 on_outside: on_submit,
                 on_escape,

@@ -267,7 +267,7 @@ impl Upto {
 ///
 /// [`Replay::extend`] relies on a replay of the whole log, built up to [`Upto::Tip`], or on one
 /// up to [`Upto::Key`] standing for a log of exactly the entries it read, in key order.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Replay {
     pub state: State,
     branch: BranchId,

@@ -50,7 +50,9 @@ impl module::Module for ModelingModule {
     }
 
     // Version 2 only added fields with defaults and variants, so version 1 args and drafts read unchanged.
+    // Version 3 bounds the work of a replay and reads them unchanged too.
+    // Version 4 bounds what a change of another peer may hold, and reads them unchanged as well.
     fn version() -> u32 {
-        2
+        4
     }
 }

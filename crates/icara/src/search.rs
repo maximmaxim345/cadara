@@ -2,6 +2,7 @@
 
 use crate::button::{self, button};
 use crate::icon::{icon, Icon};
+use crate::inline_text::{cut_to, MAX_INPUT};
 use crate::theme::{
     ghost_button_style, panel_style, ACTIVE_FILL, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_LG,
     RADIUS_XL, TEXT_BODY, TEXT_CAPTION, TEXT_GLYPH, TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
@@ -111,7 +112,7 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
             input = input.id(id);
         }
         if let Some(on_input) = field.on_input {
-            input = input.on_input(on_input);
+            input = input.on_input(cut_to(MAX_INPUT, field.value, on_input));
         }
         if let Some(message) = field.on_submit {
             input = input.on_submit(message);

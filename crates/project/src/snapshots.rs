@@ -239,6 +239,19 @@ impl Snapshots {
             .unwrap_or_else(|| Line::empty(reg))
     }
 
+    /// A copy of the snapshots views of the project start from, for [`Snapshots::go_on_from`].
+    pub fn lines(&self) -> Lines {
+        self.lines.clone()
+    }
+
+    /// Takes the snapshots of another replica of the project over those of the same branch and
+    /// viewer here.
+    pub fn go_on_from(&mut self, lines: Lines) {
+        for (branch, viewer, line) in lines.0 {
+            self.lines.put(branch, viewer, line);
+        }
+    }
+
     /// Puts back the snapshots of `branch` and `viewer`, as the most recently used.
     pub fn put(&mut self, branch: BranchId, viewer: UserId, line: Line) {
         self.lines.put(branch, viewer, line);
@@ -276,8 +289,8 @@ impl Line {
 }
 
 /// Lines by branch and viewer, the least recently used dropped past [`LINES`].
-#[derive(Debug, Default)]
-struct Lines(Vec<(BranchId, UserId, Line)>);
+#[derive(Debug, Default, Clone)]
+pub struct Lines(Vec<(BranchId, UserId, Line)>);
 
 impl Lines {
     /// The line of `branch` and `viewer`, `None` when there is none or it was taken with other modules or hooks.

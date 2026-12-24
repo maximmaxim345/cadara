@@ -11,7 +11,12 @@ impl Project {
     /// project keeps beside its log is written into the copy.
     #[must_use]
     pub fn editable_copy(&self) -> Self {
-        let mut copy = self.as_new_project();
+        self.editable_copy_as(uuid::Uuid::new_v4())
+    }
+
+    /// [`Project::editable_copy`] under the id `uuid`.
+    pub(crate) fn editable_copy_as(&self, uuid: uuid::Uuid) -> Self {
+        let mut copy = self.as_project(uuid);
         if copy.write_refusal().is_some() {
             renumber(&mut copy.log);
             copy.rebuild_heads();

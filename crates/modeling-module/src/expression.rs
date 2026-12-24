@@ -9,12 +9,33 @@
 //! assert_eq!(depth.evaluate(Unit::Millimeter, &parameters), Ok(30.0));
 //! ```
 
+mod values;
+
+pub use values::Values;
+
 use crate::number::Unit;
+use project::MAX_TEXT;
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::ops::Range;
 use uuid::Uuid;
+
+/// How many parentheses may lie inside each other, as reading them takes the call stack.
+pub const MAX_NESTING: usize = 256;
+
+/// The most bytes the expressions of a document may grow to together when a parameter is renamed
+/// or replaced by its value.
+pub const MAX_REPLACED_TEXT: usize = 4 << 20;
+
+/// The most bytes the name of a parameter, or the value put where a deleted one was used, takes
+/// in a change of another peer, since every use of it grows by as much.
+pub const MAX_NAME: usize = 1 << 10;
+
+/// The bytes past [`MAX_NAME`] a peer still takes, for the number [`next_name`] puts behind a
+/// name that is taken.
+const COUNTED: usize = 32;
 
 /// The length unit a document shows and reads plain numbers in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -235,6 +256,8 @@ pub enum ExpressionError {
     DivisionByZero,
     #[error("Put the unit on the whole value, like (10 / 2) mm.")]
     UnitInDivisor,
+    #[error("This has more than {MAX_NESTING} parentheses inside each other.")]
+    TooNested,
 }
 
 /// A value with the powers of length and angle it carries, in mm and degrees.
@@ -447,15 +470,19 @@ pub fn spaced_units(text: &str) -> String {
 /// The parameter names `text` uses, in order of appearance.
 #[must_use]
 pub fn names(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
-    for (token, _) in tokens(text).unwrap_or_default() {
-        if let Token::Name(name) = token {
-            if unit_quantity(&name).is_none() && !out.contains(&name) {
-                out.push(name);
-            }
+    let tokens = tokens(text).unwrap_or_default();
+    names_in(&tokens).map(str::to_string).collect()
+}
+
+/// The parameter names among `tokens`, each once, in order of appearance.
+fn names_in(tokens: &[(Token, Range<usize>)]) -> impl Iterator<Item = &str> {
+    let mut seen = HashSet::new();
+    tokens.iter().filter_map(move |(token, _)| match token {
+        Token::Name(name) if unit_quantity(name).is_none() && seen.insert(name.as_str()) => {
+            Some(name.as_str())
         }
-    }
-    out
+        _ => None,
+    })
 }
 
 /// `text` with every use of parameter `from` replaced by `to`.
@@ -486,18 +513,54 @@ pub fn replace_names<'a>(text: &str, now: impl Fn(&str) -> Option<Cow<'a, str>>)
     out
 }
 
-struct Parser<'a> {
+/// Refuses `text`, which stands wherever a parameter is used, past [`MAX_NAME`] and the number a
+/// merge may add.
+///
+/// # Errors
+/// Returns why it is refused.
+pub const fn check_name(text: &str) -> Result<(), module::CheckError> {
+    if text.len() > MAX_NAME + COUNTED {
+        return Err(module::CheckError(
+            "The name or value of a parameter is too long.",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `texts` keep within [`MAX_REPLACED_TEXT`] together and [`MAX_TEXT`] each with `to` in
+/// place of parameter `from`, or at least don't grow.
+#[must_use]
+pub fn may_replace<'a>(texts: impl IntoIterator<Item = &'a str>, from: &str, to: &str) -> bool {
+    let (mut before, mut after) = (0_usize, 0_usize);
+    for text in texts {
+        let uses = tokens(text)
+            .unwrap_or_default()
+            .iter()
+            .filter(|(token, _)| matches!(token, Token::Name(name) if name == from))
+            .count();
+        let replaced =
+            (text.len() - uses * from.len()).saturating_add(uses.saturating_mul(to.len()));
+        if replaced > MAX_TEXT.max(text.len()) {
+            return false;
+        }
+        before = before.saturating_add(text.len());
+        after = after.saturating_add(replaced);
+    }
+    after <= MAX_REPLACED_TEXT.max(before)
+}
+
+struct Parser<'v, 'p> {
     tokens: Vec<(Token, Range<usize>)>,
     at: usize,
+    /// Open parentheses around `at`.
+    depth: usize,
     units: Units,
-    parameters: &'a [Parameter],
-    /// Parameters being evaluated, to find cycles.
-    visiting: &'a mut Vec<String>,
+    values: &'v Values<'p>,
     /// Token ranges of plain values read in `units`, with the unit they took.
     adopted: Vec<(Range<usize>, Unit)>,
 }
 
-impl Parser<'_> {
+impl Parser<'_, '_> {
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.at).map(|(token, _)| token)
     }
@@ -604,18 +667,20 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> Result<Quantity, ExpressionError> {
-        if self.eat('-') {
-            let q = self.unary()?;
-            return Ok(Quantity {
-                value: -q.value,
-                ..q
-            });
-        }
-        if self.eat('+') {
-            return self.unary();
+        let mut negative = false;
+        loop {
+            if self.eat('-') {
+                negative = !negative;
+            } else if !self.eat('+') {
+                break;
+            }
         }
         let value = self.primary()?;
-        self.with_unit(value)
+        let value = self.with_unit(value)?;
+        Ok(Quantity {
+            value: if negative { -value.value } else { value.value },
+            ..value
+        })
     }
 
     /// Applies a unit written right after a value, like `5 mm` or `(a + 2) in`.
@@ -644,7 +709,12 @@ impl Parser<'_> {
         match token {
             Token::Number(n) => Ok(Quantity::plain(n)),
             Token::Symbol('(') => {
+                if self.depth == MAX_NESTING {
+                    return Err(ExpressionError::TooNested);
+                }
+                self.depth += 1;
                 let inner = self.sum()?;
+                self.depth -= 1;
                 if self.eat(')') {
                     Ok(inner)
                 } else {
@@ -652,26 +722,25 @@ impl Parser<'_> {
                 }
             }
             Token::Name(name) if unit_quantity(&name).is_some() => Err(ExpressionError::Invalid),
-            Token::Name(name) => evaluate_parameter(&name, self.parameters, self.visiting),
+            Token::Name(name) => self.values.known_value(&name),
             Token::Gone(name) => Err(ExpressionError::Gone(name)),
             Token::Symbol(_) => Err(ExpressionError::Invalid),
         }
     }
 }
 
-/// Evaluates all of `text`, with the parser that read it.
-fn parse_text<'a>(
-    text: &str,
+/// Evaluates all of `tokens` with the parser that read them, once `values` knows what they read.
+fn parse<'v, 'p>(
+    tokens: Vec<(Token, Range<usize>)>,
     units: Units,
-    parameters: &'a [Parameter],
-    visiting: &'a mut Vec<String>,
-) -> Result<(Quantity, Parser<'a>), ExpressionError> {
+    values: &'v Values<'p>,
+) -> Result<(Quantity, Parser<'v, 'p>), ExpressionError> {
     let mut parser = Parser {
-        tokens: tokens(text)?,
+        tokens,
         at: 0,
+        depth: 0,
         units,
-        parameters,
-        visiting,
+        values,
         adopted: vec![],
     };
     let value = parser.sum()?;
@@ -681,36 +750,15 @@ fn parse_text<'a>(
     Ok((value, parser))
 }
 
-fn evaluate_text(
+/// Evaluates `text` with what it reads.
+fn parse_text<'v, 'p>(
     text: &str,
     units: Units,
-    parameters: &[Parameter],
-    visiting: &mut Vec<String>,
-) -> Result<Quantity, ExpressionError> {
-    parse_text(text, units, parameters, visiting).map(|(value, _)| value)
-}
-
-fn evaluate_parameter(
-    name: &str,
-    parameters: &[Parameter],
-    visiting: &mut Vec<String>,
-) -> Result<Quantity, ExpressionError> {
-    if visiting.iter().any(|v| v == name) {
-        return Err(ExpressionError::Cycle(name.to_string()));
-    }
-    let parameter = parameters
-        .iter()
-        .find(|p| p.name == name)
-        .ok_or_else(|| ExpressionError::UnknownName(name.to_string()))?;
-    visiting.push(name.to_string());
-    let value = evaluate_text(
-        &parameter.expression.text,
-        parameter.expression.units,
-        parameters,
-        visiting,
-    );
-    visiting.pop();
-    value
+    values: &'v Values<'p>,
+) -> Result<(Quantity, Parser<'v, 'p>), ExpressionError> {
+    let tokens = tokens(text)?;
+    values.settle_reads(&tokens);
+    parse(tokens, units, values)
 }
 
 /// Whether every parenthesis of `text` closes after it opens.
@@ -732,13 +780,13 @@ fn balanced(text: &str) -> bool {
 ///
 /// When the parameter or one it uses is missing, depends on itself, or does not parse.
 pub fn parameter_value(name: &str, parameters: &[Parameter]) -> Result<Quantity, ExpressionError> {
-    evaluate_parameter(name, parameters, &mut vec![])
+    Values::new(parameters).value(name)
 }
 
 /// Text standing for the current value of parameter `name`, to inline it where it is used.
 #[must_use]
 pub fn parameter_literal(name: &str, parameters: &[Parameter]) -> Option<String> {
-    parameter_value(name, parameters).ok()?.literal()
+    Values::new(parameters).literal(name)
 }
 
 impl Expression {
@@ -757,7 +805,16 @@ impl Expression {
     /// When the text does not parse, uses a missing or cyclic parameter, or is
     /// not the quantity the field takes.
     pub fn evaluate(&self, unit: Unit, parameters: &[Parameter]) -> Result<f64, ExpressionError> {
-        let value = evaluate_text(&self.text, self.units, parameters, &mut vec![])?;
+        self.evaluate_with(unit, &Values::new(parameters))
+    }
+
+    /// [`Self::evaluate`] for several expressions reading the same parameters.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::evaluate`].
+    pub fn evaluate_with(&self, unit: Unit, values: &Values<'_>) -> Result<f64, ExpressionError> {
+        let (value, _) = parse_text(&self.text, self.units, values)?;
         match (unit, value.length, value.angle) {
             (Unit::Millimeter, 1, 0)
             | (Unit::Degree, 0, 1)
@@ -828,8 +885,8 @@ impl Expression {
     /// The text with units written after its plain numbers, `None` when it does not evaluate.
     #[must_use]
     pub fn explicit(&self, unit: Option<Unit>, parameters: &[Parameter]) -> Option<String> {
-        let mut visiting = vec![];
-        let (value, parser) = parse_text(&self.text, self.units, parameters, &mut visiting).ok()?;
+        let values = Values::new(parameters);
+        let (value, parser) = parse_text(&self.text, self.units, &values).ok()?;
         let Parser {
             tokens,
             mut adopted,

@@ -6,6 +6,7 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
+mod arrivals;
 mod branch_switch;
 mod build_notice;
 mod builds;
@@ -89,6 +90,8 @@ struct App {
     /// Other loaded projects, shown on the Projects tab or by background
     /// tabs.
     open_projects: Vec<project_io::OpenProject>,
+    /// What others write into the open projects, by project folder.
+    arrivals: std::collections::HashMap<std::path::PathBuf, arrivals::Arrivals>,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
@@ -296,6 +299,7 @@ impl App {
             home_listing: workspace_kit::ui::library::Listing::default(),
             autosave: None,
             open_projects: Vec::new(),
+            arrivals: std::collections::HashMap::new(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),

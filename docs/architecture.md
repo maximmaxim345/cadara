@@ -414,6 +414,14 @@ The complete list found, since it is the part most likely to matter:
   solves inside `apply` included. Its cost grows with the project's
   history, not its size, and with how far below the tip the undone entry
   lies.
+- Taking in what others wrote once a thread replayed it
+  (`Project::take_caught_up`): the entries move into the log and the view
+  is swapped. The first arrival also copies the project (`Follower::new`).
+  The replay itself runs here too on the web, which has no threads, and
+  natively once the user's edits threw every replay away for a second
+  (`PATIENCE`) and the last one took under a second (`SHORT`), where none can
+  come in between. Then it rests for nine times
+  its length (`REST`, `crates/cadara/src/arrivals.rs`).
 - Autosave serializing and rewriting the whole log (`write_changes`).
 - Natively, waiting for a build just started before the model built last
   stands in: up to 16 ms (`WAIT`), or up to 100 ms for the first build of a
@@ -440,7 +448,8 @@ The complete list found, since it is the part most likely to matter:
   and decoding the meshes the worker sends.
 
 What does not run there: walks (natively on build threads, on the web in
-the worker) and, natively, meshing of built models.
+the worker) and, natively, meshing of built models and replaying what
+others wrote.
 
 ## 3. The areas
 
@@ -500,15 +509,48 @@ the file format.
   key, holds an entry aside until the entries it names are in the log,
   and reports what a loaded file breaks (`load_reports`). An entry's clock
   has to be one above what it names, so none can use up the clocks.
+  `bounds.rs` refuses an entry of another peer for a text or number no app
+  writes: it walks the entry as it serializes, so a new field is looked at
+  too, and asks `DataSection::check` of its module for the rest
+  (`docs/specs/sync.md` section 7).
+- `follower.rs` replays what arrived away from the project the user works
+  in. A project that defers its arrivals (`Project::defer_arrivals`, off by
+  default) leaves them all aside, except those a log it joins holds
+  (`merge_remote`). A `Follower` is a copy of the project that
+  another thread may hold: `news` hands it what the project has and it lacks,
+  `catch_up` replays that, and `Project::take_caught_up` moves the entries
+  into the log together with the replay, the snapshots and the parts of the
+  view made there. It takes nothing (`NotCaughtUp::Changed`) when the log,
+  the branch or the user changed meanwhile, and the next `catch_up` holds
+  both. An entry is in the log and in the view or in neither, so what the
+  user writes names only what they saw. Losing a follower loses nothing,
+  since the entries still wait aside, where they are also saved. A replay
+  that panics is taken back, the entry it panicked on is found by halving
+  and the rest is replayed without it. The project then keeps that entry
+  aside as `unreadable` and tries it again only once it opens anew.
 - `private.rs` says what a project may write now (`Access`,
   `write_refusal`) and keeps the user state of a viewer beside the log,
   applied to the latest view and written as one entry once the
-  viewer may write. `renumber.rs` makes the copy of `Save a copy`, with
+  viewer may write. A guest's project also keeps the key its host gave it,
+  which `ensure_session` makes session ids from. `renumber.rs` makes the copy of `Save a copy`, with
   the clocks numbered anew where the log has no next one. The shell shows
   a refusal in the file banner (`edit_project`, `Context::commit`).
+- `admission.rs` is the host's side of a live session: `Admission` holds whom
+  the host admitted, their `Access` and session key, and judges each entry of a
+  guest (`Admission::judge`) without changing the project. What it refused it
+  notes in the caller's `Judged`, one per connection. `lookup.rs` is what it
+  looks up of the log and the entries aside: session starts, branches and the ids
+  of data, kept by `index_log`, so no entry costs a walk over the log. An `Admission` is no
+  part of a `Project` and the log says nothing of it. `refused.rs` is the guest's
+  side: the copy that keeps refused work (`Project::refused_work`) and the one place
+  where a log gets shorter (`Project::drop_refused`, called by `Peer::let_go` of
+  `sync` alone, which knows what the host says by then). Whatever remembers
+  positions in a log compares `Project::times_dropped` (`Follower`, `Peer`,
+  `Autosave`). The shell's `thumbnails.rs` and `history_mode.rs` still compare the
+  length alone, which has to change before the app joins a session.
 - `beside.rs` writes and reads what a project keeps beside its log over a
-  restart: the entries waiting aside with the refused keys, and a viewer's
-  access and user state (`waiting_to_bytes`, `viewer_to_bytes`).
+  restart: the entries waiting aside with the refused keys, and a guest's
+  access, session key and user state (`waiting_to_bytes`, `viewer_to_bytes`).
   `beside_mark` says when either changed. `receive.rs` bounds what waits
   and what was refused.
 - `switch_branch` parks the session and the session data of the branch it
@@ -592,8 +634,10 @@ the file format.
   entries to `Project::receive` and sends what the other side lacks. The
   caller lends it the project, the count of entries stored on the device
   and its `Files` for each call, so the project stays the only owner of the
-  log. Nothing in the app calls it yet, only its tests, which connect
-  devices in memory.
+  log. The peer of a host holds the `Admission` and asks it about every entry
+  of a guest before it hands it on, and a guest's gives its project what the
+  host lets it write. Nothing in the app calls it yet, only its tests, which
+  connect devices in memory.
 - Connections (`crates/connection`): `Hosting` and `Visiting` hold a `Host`
   or a `Guest` of `joining` and do the steps these return: talk to signaling
   services (`Socket`), make and answer connections (`Connection`) and call
@@ -635,6 +679,8 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 `SessionData` in memory per session, `SharedData` in memory and meant for
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
+`check(args)`, which takes everything by default, is asked only for args of
+another peer. It refuses what no app writes and what would make others grow.
 Two modules exist: `ModelingModule` (`crates/modeling-module/src/lib.rs`)
 and `AssemblyModule` (`crates/assembly-module/src/lib.rs`).
 `modules::registry` (`crates/modules/src/lib.rs`) registers both, and the
@@ -714,6 +760,9 @@ Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil.
 suppresses and edits steps, sets expressions and parameters, and replaces
 references. An edit carries a `ModelingChange` that each operation applies
 to itself (`Operation::apply_change`).
+Expressions of one walk share a `Values` table
+(`src/expression/values.rs`), which works each parameter out once, without
+recursion.
 
 **Drafts.** An open dialog is a `Draft`, the engine of section 3.2 over a
 `Step`, in `SessionData` (`src/session_data.rs`): the step as edited, where
@@ -786,6 +835,14 @@ bounds how long the walk spends explaining a failed fillet or chamfer
 (`DIAGNOSIS_TIME`), so the text of such an error can differ between a fast
 and a slow machine. Errors are not saved, so this touches no file.
 
+**Bounds of a build.** A build counts what it is asked for before it starts
+and fails that one step, joint or instance with a reason past a bound:
+`MAX_COUNT` of a Pattern, `MAX_TURNS` of a Coil and `MAX_CROSSINGS` of a
+sketch's regions here, `MAX_FACES` and `joint_solver::MAX_WORK` in
+`assembly-module`. Nothing they decide is saved, so they can move, or differ
+on the web as `MAX_FACES` does, without a new module version. One operation of
+the kernel can't be counted ahead, Stop ends its build.
+
 **Topological names.** A pick is stored as a `TopoRef`
 (`src/topo/name.rs`): a `TopoName` (the step that made the subshape, its
 kind, a `NameTag` saying why it exists, and parent names), a selector, a
@@ -818,7 +875,9 @@ with its owner. `sketch_solve.rs` maps a sketch onto
 `sketch_solver::System` (`crates/sketch-solver/src/system.rs`), a
 Levenberg-Marquardt solver with numeric Jacobians (`jacobian.rs`), rank
 analysis for what is defined (`rank.rs`) and a conflict search with a fixed
-work budget (`conflicts.rs`). Profiles and regions come from
+work budget (`conflicts.rs`). A solve counts the multiplications its
+structure asks for (`work.rs`) and ends as `SolveStatus::TooLarge` past
+`MAX_WORK`, leaving the sketch as it was. Profiles and regions come from
 `src/profile.rs`. Specs: `docs/specs/sketch.md`, `drag-constrain.md`,
 `sketch-patterns.md`, `sketch-polygons.md`, `sketch-fillets.md`,
 `sketch-offset.md`.
@@ -1309,6 +1368,22 @@ through the parts (`overlay_layer/ghosts.rs`).
   again. `ensure_open` opens a project on the branch its user last had
   open (`Project::open_branch_of_user`).
   A tab that edits a part in place goes back to its Assembly (`Tab::home`).
+- **What others write.** `src/arrivals.rs` keeps an `Arrivals` with a
+  `project::Follower` for each open project that defers its arrivals.
+  `ensure_open` turns that on for every project before it reads what waited
+  beside the log, so no entry of a peer is replayed on the UI thread while a
+  project opens, where a crash would come back at each start. Every
+  refresh takes in the replay that landed (`App::take_arrivals`), after the
+  workspace on screen caught up, so input made on the state shown is
+  written on that state, and starts the next one on a thread of its own when
+  something waits. One replay of a project runs at a time and two start at
+  least 100 ms apart (`PACE`), so all that arrives in between shows as one
+  update, and the view keeps what it shows until then. An edit of the user
+  during a replay makes it start again with both, after a second of that on
+  the UI thread, unless the last replay took a second or more. What no replay gets past is left out with a notice, and a
+  replay that fails as a whole is tried again only when something new
+  arrived. Only tests and the `session` bench hand the app entries today,
+  and the entries saved beside a log.
 - **Tabs not shown.** Only the tab on screen gets `update` and `refresh`
   (`App::with_workspace`, `crates/cadara/src/workspaces.rs`) and draws its
   viewport (`document_page.rs`). Every other tab keeps its workspace state
@@ -1426,7 +1501,8 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Beside the log.** `crates/storage/src/beside.rs` keeps
   `waiting.entries` and `viewer.state` in the project folder. Autosave
   writes them after the log and only once the log holds every entry of the
-  project, `ensure_open` reads them before the drafts. A file that no
+  project, `ensure_open` reads them before the drafts, and what waited joins
+  the log once it is replayed. A file that no
   longer reads is dropped with a line in the log. Spec:
   `docs/specs/saved-format.md` section 14.16.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
@@ -1486,7 +1562,8 @@ handle's box and a sketch tool's drawn size of one number use. The Width
 x Height of a rectangle too small for its own pills keeps its own pill
 (`crates/part-workspace/src/draw_size.rs` `joined_size_layer`), which shows both numbers and
 types into one of them. `pointer.rs` and `system_keyboard.rs` keep
-thread locals. Few tests cover it.
+thread locals. Every field stops at a length (`MAX_INPUT`, and `MAX_NAME` for
+a name), below what other peers refuse. Few tests cover it.
 
 ### 3.11 `occara` and `opencascade-sys`
 
@@ -1662,6 +1739,9 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Replay cache** (`Project::replay`, `crates/project/src/replay.rs`): one
   replay of the whole log per project, extended in place, rebuilt by
   `Replay::full` (section 2).
+- **Followers** (`Follower`, `crates/project/src/follower.rs`), at most one
+  per open project others write into: a second copy of its log and a replay
+  of its own, kept until nothing arrived for 10 seconds (`KEEP`).
 - **Replay snapshots** (`Project::snapshots`,
   `crates/project/src/snapshots.rs`), in memory only: the state replays
   reached at points of the log, per branch and viewer, for at most `LINES`
@@ -1753,7 +1833,14 @@ What replay computes takes `atan2`, `hypot`, `sin`, `cos` and `acos` from
 the `libm` crate (`sketch_solver::math`, a `clippy.toml` in
 `sketch-solver` and `modeling-module` refuses the `f64` methods), and the
 solver adds its products unfused, so a solve or a cascade gives the same
-bits natively and on the web. `crates/replay-check` checks that the
+bits natively and on the web. Replaying a change also ends after an amount
+of work every device agrees on, counted in bytes, items or multiplications
+and never in time or memory: `MAX_NESTING` and `MAX_REPLACED_TEXT`
+(`crates/modeling-module/src/expression.rs`), `MAX_COPIES`
+(`src/operation/sketch_pattern.rs`), `MAX_WORK` and `MAX_READS`
+(`crates/sketch-solver`). A new `apply` whose work can grow faster than the
+change that asks for it gets such a bound, and moving one raises the
+module's version (`docs/specs/saved-format.md` section 11). `crates/replay-check` checks that the
 baselines replay to the bits recorded natively, on every platform and on
 the web, also with every solve stored.
 

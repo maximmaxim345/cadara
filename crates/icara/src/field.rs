@@ -1,5 +1,6 @@
 //! Labelled input rows of dialogs.
 
+use crate::inline_text::{cut_to, MAX_INPUT};
 use crate::theme::{
     DANGER, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, RADIUS_SM, RADIUS_XS,
     TEXT_CAPTION, TEXT_SMALL,
@@ -173,7 +174,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
                 selection: crate::theme::ACCENT,
             });
         if let Some(on_input) = field.on_input {
-            input = input.on_input(on_input);
+            input = input.on_input(cut_to(MAX_INPUT, &field.value, on_input));
         }
         if let Some(id) = field.id {
             input = input.id(id);

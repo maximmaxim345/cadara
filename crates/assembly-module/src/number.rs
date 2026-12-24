@@ -2,7 +2,7 @@
 
 use crate::assembly::{Instance, InstanceChange};
 use crate::joint::{Joint, JointAxis, JointChange};
-use modeling_module::expression::{self, Expression, Parameter};
+use modeling_module::expression::{self, Expression, Values};
 use modeling_module::number::Unit;
 use modeling_module::placement::Placement;
 use modeling_module::step_error::InputError;
@@ -137,7 +137,7 @@ pub trait Numbered: Clone {
     }
 
     /// Stores the values its expressions have in `parameters`, keeping the value of each that does not evaluate.
-    fn sync(&mut self, parameters: &[Parameter]) {
+    fn sync(&mut self, parameters: &Values<'_>) {
         let (resolved, _) = self.resolved(parameters);
         if let Cow::Owned(resolved) = resolved {
             *self = resolved;
@@ -145,14 +145,14 @@ pub trait Numbered: Clone {
     }
 
     /// The item with the values of its expressions in `parameters`, and the first that does not evaluate.
-    fn resolved(&self, parameters: &[Parameter]) -> (Cow<'_, Self>, Option<InputError>) {
+    fn resolved(&self, parameters: &Values<'_>) -> (Cow<'_, Self>, Option<InputError>) {
         if self.expressions().0.is_empty() {
             return (Cow::Borrowed(self), None);
         }
         let mut resolved = self.clone();
         let mut error = None;
         for (number, expression) in &self.expressions().0 {
-            match expression.evaluate(number.unit(), parameters) {
+            match expression.evaluate_with(number.unit(), parameters) {
                 Ok(value) => resolved.set_value(*number, value),
                 Err(e) => {
                     if error.is_none() {
@@ -171,17 +171,20 @@ pub trait Numbered: Clone {
 impl Numbered for Instance {
     fn value(&self, number: Number) -> Option<f64> {
         match number {
-            Number::Position(i) => Some(self.placement.translation[i]),
-            Number::Rotation(i) => Some(self.placement.rotation_deg[i]),
+            Number::Position(i) => self.placement.translation.get(i).copied(),
+            Number::Rotation(i) => self.placement.rotation_deg.get(i).copied(),
             Number::Offset | Number::Angle => None,
         }
     }
 
     fn set_value(&mut self, number: Number, value: f64) {
-        match number {
-            Number::Position(i) => self.placement.translation[i] = value,
-            Number::Rotation(i) => self.placement.rotation_deg[i] = value,
-            Number::Offset | Number::Angle => {}
+        let place = match number {
+            Number::Position(i) => self.placement.translation.get_mut(i),
+            Number::Rotation(i) => self.placement.rotation_deg.get_mut(i),
+            Number::Offset | Number::Angle => None,
+        };
+        if let Some(place) = place {
+            *place = value;
         }
     }
 

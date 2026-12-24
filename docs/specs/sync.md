@@ -1,13 +1,13 @@
 # Sync: what peers of one project send each other
 
-Status: built as the `sync` crate (step 28 of the foundations plan), with
-peers in memory. Nothing in the app uses it yet: the transport, admission,
-roles and every part of the UI follow (`sessions.md`).
+Status: built as the `sync` crate (steps 28 and 29 of the foundations plan),
+with peers in memory. Nothing in the app uses it yet: the transport and every
+part of the UI follow (`sessions.md`).
 
 Scope: the messages between two peers that share a project, from the check
 of versions to a state in which both hold the same entries and files, what
-is passed on without being saved, how a lost connection carries on, and
-the bounds on what a peer accepts.
+is passed on without being saved, how a lost connection carries on,
+the bounds on what a peer accepts, and what a host lets a guest write.
 
 Builds on: the entries of format 2 and the rules a project receives them by
 (`history-semantics.md` sections 2 and 3), attachments named by the hash
@@ -72,7 +72,8 @@ Both sides do the same steps, whoever started the connection:
    host after it admitted the guest), a peer names the project, the root of
    its fixed ids and itself, by a name that is new whenever its app starts.
    A guest without a copy makes an empty project from them. Peers of two
-   projects end the connection.
+   projects end the connection. A host then tells its guest what they may
+   write (section 8).
 3. **Summary.** Each side lists the entries it stored, those it holds but
    does not count yet (not stored, or waiting aside) and those it refused,
    and how many files its log names. Entries are listed per session as runs
@@ -103,7 +104,8 @@ This version reads at most 16 KiB of either, and of the first message only
 one that has all four fields with the types above, so later versions keep
 both. The reasons say what the one reading them is: `older`, `newer` or
 `different`. One it doesn't know reads as "The other peer refused the
-connection."
+connection." So does `elsewhere`, by which a host ends a connection its guest
+replaced (section 8).
 
 A message that comes before its turn ends the connection and is not read.
 Until both agreed only the versions are taken, then only the welcome, and
@@ -116,8 +118,9 @@ of the last connection has to be remembered.
 An entry that names a refused one in what its writer had seen still
 travels, and waits aside (`history-semantics.md` section 3). Once two peers
 have nothing left to send, each can list what waits aside and why: it
-builds on a refused entry, on one no peer sent, or it holds data of a
-module this build does not have.
+builds on a refused entry, on one no peer sent, the replay crashed on it or
+on one it builds on, or it holds data of a module this build does not have.
+Entries that only wait for their replay are not listed.
 
 ## 4. Files
 
@@ -218,7 +221,8 @@ others may send:
 | Files held that are not in the project yet, with those on their way at the length told | 4,096 and 1 GiB |
 | Files and bytes of all lost peers together that are not in the project yet | 4,096 and 1 GiB |
 | Files it is known of who was asked for them in vain, of all peers together | 4,096 |
-| Unsaved values | 1,024 and 16 MiB of JSON |
+| Unsaved values | 1,024 and 16 MiB of JSON, of a guest at its host 64 and 4 MiB |
+| Entries of a guest its host refuses | 262,144 |
 | Entries waiting aside | 16 MiB (`saved-format.md` section 14.16) |
 
 An entry above 32 MiB, or one adding more than 4,096 files or 1 GiB of them,
@@ -226,31 +230,175 @@ can't be shared: its sender ends the connection and names it, and so does a
 receiver that is sent one, without naming it. A larger file
 counts as one the sender doesn't have.
 
-## 7. Limits
+## 7. What an entry may hold
+
+Little is refused, since an entry that is takes everything its writer did
+after it along. Work that small entries make grow is bounded where it
+happens instead:
+
+1. **On receipt**, an entry past a bound below is refused, like one that
+   breaks a rule of the stored form (`saved-format.md` section 14.11).
+2. **On replay**, a change past a bound applies less
+   (`saved-format.md` section 11).
+3. **In the build**, a step, a joint or an instance past a bound fails or is
+   not shown, with a reason, and can be corrected by anyone (`steps.md`,
+   `assembly.md`). So no count is ever refused, however high.
+
+| What an entry holds | Bound on receipt |
+|---|---|
+| Any text: a name, an expression, a path, the name of a file | 64 KiB |
+| A parameter's name, and the value left where a deleted one was used | 1 KiB, since each use repeats it, and 32 bytes for the number a merge puts behind a name that is taken |
+| A number | finite |
+| The time it was written | before the year 10000 |
+
+The bounds on receipt read the entry alone, so every peer refuses the same
+entries in every order of arrival. The ones on replay read what the entries
+before it in key order left. Neither counts time or memory.
+
+They hold for what another peer sends. Opening a project, a second window,
+joining two copies of a file and reading back what waited never refuse for
+them, and a load only reports such an entry. An entry this device refused
+from a peer before stays refused when a copy of the file holding it is
+joined, and what builds on it waits. The app's own fields stop at
+them, "Create parameter" is offered up to them, and a rename or a change of
+units that would write a longer text does nothing and says so
+(`design-panel.md`), so only a project from before the bounds, or one written by another
+tool, holds such an entry. Sharing it ends the connection on its sender's
+side, before the entry goes out, with "A change of this project holds a
+text or number that can't be shared."
+
+**Changing a bound.** Peers of one session have equal versions of the format
+and of every module (section 3), so moving a bound raises one: that of the
+module, or of the format for the bounds every entry has.
+
+- One on receipt may only rise. A peer with a lower one would refuse
+  what others hold already.
+- One on replay comes with a migration that keeps what older changes did.
+- One in the build may move freely, also between native and web, since it
+  only changes what is shown.
+
+A project remembers which versions refused an entry
+(`saved-format.md` section 14.16). A build with others forgets it, so a peer
+sends the entry again and it is judged anew.
+
+## 8. A host and its guests
+
+One peer can be the host of the project (`Peer::host`), who decides what each
+other one writes. Its guests are `project::Participant`s with one of the
+roles of `sessions.md` section 3. Whoever is on a connection the host didn't
+name a participant for gets nothing of the project and writes nothing into it.
+Two peers without a host, such as two devices of one person, take all of each
+other's entries.
+
+**Who somebody is.** The transport proves who is on a connection and names
+the participant (`Peer::share_with`), an id the host gives on admission.
+A display name and a user id prove nothing, since every guest knows those of
+all others. Two people may have one name. A user id belongs to one person in
+the session, and never to a guest when it is the host's. Whoever asks to join
+under a user id that is known, of somebody in the session, somebody removed or
+somebody who only wrote in the project, is admitted once the host confirmed that
+they are the same (`AdmitError`, `Admission::replace`). A person has one
+connection: with a new one the host ends the older, whose guest should not
+connect again on its own.
+
+**Sessions.** Every entry belongs to a session, and the session to a user and a
+branch. The host gives each guest a random key once. The guest makes the ids
+of its sessions from it: 6 random bytes, then a hash of the project, the branch
+and those bytes under that key. So a guest can start sessions while offline,
+the host sees without a list whose session it is and on which branch, and
+nobody else can make such an id.
+
+**What the host checks.** Every entry of a guest is judged when its turn comes,
+before its files are asked for:
+
+1. One the project holds already with the same content counts as accepted,
+   whatever the guest may write now. Another one at a key the project holds is
+   refused.
+2. The stored form, the clock and the bounds of section 7 hold, and the entry
+   says what its writer had seen.
+3. It belongs to a session of this guest, which starts once, under the guest's
+   user id, with the root of the project. User state therefore always counts
+   for the guest themselves. The start is in the project or was accepted before,
+   so no entry gets in whose writer nobody knows.
+4. The role allows it now: with `View only` nothing, with `Edit own branch` only
+   sessions on that branch, and nothing all branches share, such as their names.
+   What they share is told by the id of the data, as the replay does, whatever
+   module an entry claims. The fixed ids of such data count before it is there.
+   A guest who could edit everything before may have changed shared data in a
+   session on that branch. In the undo scope of such a change that session writes
+   nothing more, no undo, redo or change, since the replay lets an undo there
+   reach every branch.
+   A merge goes into the branch of its session, and a new branch gets an id no
+   other has.
+5. It names no refused entry in what its writer had seen, else it is refused
+   with that one. One that names an entry the host doesn't have is told as gone
+   and comes again later.
+
+A refusal holds for its connection only and is told with its reason. The
+project doesn't remember it (as it does in section 3): a guest can name the
+key somebody else's next entry will have, and would keep that one out. After a
+reconnect refused work is judged anew, by the role that holds then.
+
+A guest trusts its host on who may write what, and checks only the form, the
+clock and the bounds itself.
+
+**A changed role** is told with the next message and holds for the next entry.
+A guest starts as `View only` until the host said more. Its project follows
+(`Project::set_grant`), so its app stops what the host would refuse.
+
+**A removed guest** still learns which of their own entries the project holds,
+and that the others are refused, so their app can keep them. They get no
+entries, files or drafts, and nothing that tells when others work. Their side
+sends and awaits word of their own entries only. Admitted again they are a new
+participant with a new key. A person who lost what proves who they are asks again
+under the user id they had. Once the host confirmed it they get a new place, and
+the one before is removed.
+
+**Drafts.** A guest speaks for their own drafts alone, since the host passes
+them on under a name made from the participant, and a viewer shows none.
+
+**Refused work.** Once the host answered to everything a guest sent, the guest's
+app is told that some was refused, and gets a copy of the whole local project
+under a new id (`Peer::refused_work`). It stores the copy and only then lets the
+refused entries and all that builds on them go from the shared project
+(`Peer::let_go`), which remembers their keys, so a second window or an
+older file can't bring them back. When storing fails, or more was written on them
+meanwhile, nothing goes and the app asks for the copy again. Neither does
+anything the host has not refused on the connection open by then: after a reconnect
+it may have accepted the work, when the guest got the role back. Work let go of
+that the host accepted from another window comes back when the host sends it.
+The same work gives a
+copy of the same id, so an app that ended in between makes no second one, and
+more work one of another id, so no copy somebody edited is written over.
+
+The host's list of participants, with their roles and keys, is a file of the
+host's device (`Admission::to_bytes`, `saved-format.md` section 14.16).
+
+## 9. Limits
 
 - The summary compares keys, not content. Two peers that already stored
   different content under one key, which no build writes, don't find out.
-- Every guest is taken to write what it sends: which guest may write what,
-  under which user and session, and which slots it may speak for is
-  checked with admission (step 29).
+- A guest can't check the roles of others. It takes what the host passes on.
+- The name and the time an entry records are its writer's word. The host
+  doesn't compare the name with the one it admitted the guest by.
 - A guest sees the unsaved values of all others over its one connection to
-  the host, so many guests with many values share its bound there. Shares
-  per guest come with admission (step 29).
+  the host, so many guests with many values share its bound there.
+- A host whose files were restored from an older backup refuses what guests
+  write in sessions it gave out since. They keep it as refused work.
 - A draft taken back while the host's app restarts may show again for up to
   30 s, from a guest that had not noticed the restart.
 - A peer that sends just fast enough can hold up a file nobody else is asked
   for meanwhile. At 64 KiB a second a file it calls 1 GiB long takes over
   four hours.
 - Several connections of one person count as several peers, so each of them
-  can hold a file up for 20 s whenever its turn comes. How many one may open
-  is up to admission (step 29).
+  can hold a file up for 20 s whenever its turn comes. A guest has only one.
 - A file whose entry had not arrived when the app ended stays on the device
   if that entry never comes.
 - Which of this device's changes the host has stored is known while they
   are connected. A status that survives a restart ("1 change waiting",
   `sessions.md` section 6) needs the app to keep it.
 
-## 8. Checks
+## 10. Checks
 
 With several peers in memory, natively and on the web
 (`crates/sync/tests/`):
@@ -287,3 +435,29 @@ With several peers in memory, natively and on the web
    it from a slow one that has it.
 10. A file arrives beside more files nobody has than one call looks at, and
     asking for any number of those ends no connection.
+11. Entries no build wrote (`crates/modules/tests/received_entries.rs`):
+    args of every kind made from a seed, and those of the baselines with
+    their numbers, texts, ids and lists changed. Two peers receive them in
+    different orders. Nothing crashes, both refuse, hold aside and show the
+    same, and so does a saved copy. No baseline holds an entry past a bound.
+    A longer run by hand also builds what comes out.
+12. A host and its guests (`admission.rs` here and in `crates/project/tests/`):
+    a viewer's write, somebody else's user state and session, a merge into a
+    branch the role forbids, a valid session id on another branch, one key with
+    other content, clocks and times past their bound, two guests of one name, a
+    role taken away while offline, a guest removed, admitted again and given
+    their place back, data created or copied at the id of the branch list, a
+    session whose start never came, an undo and a redo of shared data by a guest
+    lowered to their own branch, a user id the host knows already, and a
+    connection lost after each message.
+13. A copy that can't be written, or an app that ends right after writing it:
+    nothing is lost and no second copy is made. A role given back while the
+    copy is still being written, and a second window that still holds the
+    work: everybody has it in the end.
+14. Random edits of a host and four guests whose roles change, who lose
+    connections, restart, have full disks and let refused work go late, some with
+    an app that lets them write what it should stop, or that sends entries no app
+    makes, also undos of shared data after their role changed. After each step the host holds nothing its writer was not allowed then,
+    which the test decides on its own. In the end the host and the guests hold the
+    same, everything ever stored is there or in a copy, and nobody got in what
+    their role forbade.

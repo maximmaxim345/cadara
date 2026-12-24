@@ -12,6 +12,9 @@
 //!    fetched by their hash before the entry joins the log,
 //! 5. pass on what is not saved, such as open drafts ([`Peer::set_unsaved`]).
 //!
+//! A host takes from each guest only what its [`project::Admission`] allows: [`Peer::host`] and
+//! [`Peer::share_with`] there, [`Peer::join`] and [`Peer::refused_work`] on the guest's side.
+//!
 //! ```
 //! use project::{ModuleRegistry, Project, UserId};
 //! use std::collections::VecDeque;

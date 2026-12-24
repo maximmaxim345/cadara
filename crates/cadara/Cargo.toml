@@ -125,3 +125,8 @@ name = "cadara_lib"
 [[bench]]
 name = "perf"
 harness = false
+
+[[bench]]
+name = "session"
+harness = false
+required-features = ["debug-driver"]

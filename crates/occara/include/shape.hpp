@@ -375,6 +375,10 @@ struct SameDomainUnion {
 // Throws StdFail_NotDone naming the algorithm and the errors it reported.
 [[noreturn]] void throw_not_done(const BRepBuilderAPI_MakeShape &maker);
 
+// Whether every corner of `shape` lies nearer than what OCCT takes for infinite. A boolean of shapes
+// farther out squares lengths past what a number holds and can crash.
+bool is_within_reach(const TopoDS_Shape &shape);
+
 // The edge `maker` built, throwing why when it built none.
 Edge edge_of(BRepBuilderAPI_MakeEdge &maker);
 

@@ -1,5 +1,6 @@
 //! Sparse Cholesky factorization of symmetric positive definite matrices.
 
+use crate::work::{product, Work};
 use std::collections::BTreeSet;
 
 /// The structure of a symmetric matrix and of its Cholesky factor in a minimum degree order.
@@ -15,6 +16,8 @@ pub struct Symbolic {
     columns: Vec<usize>,
     /// The entries left of the diagonal in each factor row, by ascending column.
     left: Vec<Vec<usize>>,
+    /// Multiplications one factorization takes.
+    work: u64,
 }
 
 /// A factored matrix `L L^T`.
@@ -24,13 +27,36 @@ pub struct Factor<'a> {
     values: Vec<f64>,
 }
 
+/// Multiplications that factoring a full `size` by `size` matrix takes.
+const fn full(size: usize) -> u64 {
+    product(size, size + 1).saturating_mul(size as u64 + 2) / 6
+}
+
 impl Symbolic {
     /// The structure of a `size` by `size` matrix whose nonzeros lie where two variables of one clique meet.
     pub fn new<'c>(size: usize, cliques: impl IntoIterator<Item = &'c [usize]>) -> Self {
+        Self::within(size, cliques, 1, &Work::unlimited()).expect("the work has no end")
+    }
+
+    /// [`Symbolic::new`] within `work`, which also has to last for as many `factorizations`, `None` when it does not.
+    pub(crate) fn within<'c>(
+        size: usize,
+        cliques: impl IntoIterator<Item = &'c [usize]>,
+        factorizations: u64,
+        work: &Work,
+    ) -> Option<Self> {
+        let lasts = |least: u64| work.holds(least.saturating_mul(factorizations));
         let mut neighbors: Vec<Vec<usize>> = vec![Vec::new(); size];
         for clique in cliques {
+            lasts(full(clique.len()))?;
+            work.spend(product(clique.len(), clique.len()))?;
             for &v in clique {
                 neighbors[v].extend(clique.iter().copied().filter(|&other| other != v));
+                // Many cliques over the same variables would pile up copies.
+                if neighbors[v].len() > 2 * size {
+                    neighbors[v].sort_unstable();
+                    neighbors[v].dedup();
+                }
             }
         }
         for list in &mut neighbors {
@@ -44,9 +70,15 @@ impl Symbolic {
             .collect();
         let mut order = Vec::with_capacity(size);
         let mut structure = Vec::with_capacity(size);
+        let mut factoring = 0_u64;
         while let Some((_, next)) = waiting.pop_first() {
             let clique = std::mem::take(&mut neighbors[next]);
+            let below = clique.len() + 1;
+            // What is left holds a full matrix of the clique, so it takes at least as much as that.
+            lasts(factoring.saturating_add(full(below)))?;
+            factoring = factoring.saturating_add(product(below, below + 1) / 2);
             for &u in &clique {
+                work.spend((neighbors[u].len() + clique.len()) as u64)?;
                 waiting.remove(&(neighbors[u].len(), u));
                 neighbors[u] = merged(&neighbors[u], &clique, |v| v != u && v != next);
                 waiting.insert((neighbors[u].len(), u));
@@ -75,13 +107,20 @@ impl Symbolic {
             }
         }
         start.push(rows.len());
-        Self {
+        Some(Self {
             position,
             start,
             rows,
             columns,
             left,
-        }
+            work: factoring,
+        })
+    }
+
+    /// Multiplications one factorization takes.
+    #[must_use]
+    pub const fn work(&self) -> u64 {
+        self.work
     }
 
     /// Elimination position of each variable.

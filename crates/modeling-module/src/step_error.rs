@@ -1,4 +1,6 @@
 use crate::expression::ExpressionError;
+use crate::operation::coil::MAX_TURNS;
+use crate::operation::pattern::MAX_COUNT;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
 use serde::{Deserialize, Serialize};
@@ -220,6 +222,8 @@ pub enum SketchError {
     MergeContradicts,
     #[error("Edits that didn't know of each other left this sketch with no positions that fit its constraints. Move its points closer to the shape you want, or change a value.")]
     MergeUnsolved,
+    #[error("{}", crate::operation::sketch_solve::TOO_LARGE_TO_SOLVE)]
+    TooLarge,
 }
 
 /// Why a model edge can't be projected into a sketch.
@@ -587,6 +591,8 @@ pub enum PatternError {
     NoMaterial,
     #[error("Enter a count of 2 or more.")]
     Count,
+    #[error("Enter a count of {MAX_COUNT} or less.")]
+    TooMany,
     #[error(transparent)]
     Plane(#[from] PlaneError),
     #[error(transparent)]
@@ -635,6 +641,8 @@ pub enum CoilError {
     TurnsOverlapByHeight,
     #[error("The coil could not be built. Try other sizes.")]
     Kernel,
+    #[error("Enter {MAX_TURNS} revolutions or fewer.")]
+    TooManyTurns,
     #[error("The axis must lie in the plane of the profile. Pick a line of its sketch, or an axis on its plane.")]
     AxisOutOfPlane,
     #[error("The profile reaches the axis. Pick an axis beside the profile, or draw the profile away from it.")]

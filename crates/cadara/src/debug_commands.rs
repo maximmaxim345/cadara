@@ -146,7 +146,7 @@ impl App {
     }
 
     /// What still runs that a waiting line waits for: background builds, measured bodies,
-    /// thumbnails on the Projects page,
+    /// the replay of what others wrote, thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
     /// a ray traced view refining and the plane of the sketch being edited.
     fn still_running(&self, wait: LineWait) -> Vec<String> {
@@ -169,6 +169,9 @@ impl App {
         }
         if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
+        }
+        if self.arriving() {
+            running.push("the replay of what others wrote".into());
         }
         let on_projects = self.active_tab != crate::home::ActiveTab::Document;
         if on_projects && self.page_thumbnails_rendering() {

@@ -329,7 +329,7 @@ impl App {
     }
 
     /// The open project at `path`, its view and its autosave, to change them.
-    fn open_project_mut(
+    pub(crate) fn open_project_mut(
         &mut self,
         path: &std::path::Path,
     ) -> Option<(
@@ -389,12 +389,7 @@ impl App {
                 .expect("modules of a joined project are registered"),
         );
         let missing = project.missing_attachments();
-        let root = storage::layout::projects_root();
-        for id in missing {
-            if self.loading_attachments.insert(id) {
-                storage::fs::store().request_blob(&storage::layout::attachment_path(&root, id));
-            }
-        }
+        self.request_attachments(missing);
         self.close_vanished_tabs();
         self.rescan();
         self.report_error_on(
@@ -583,10 +578,9 @@ impl App {
             Ok((mut project, _, stored, upgraded)) => {
                 // Undo must not unwind the load itself.
                 project.reset_session();
-                let stored_len = project.log_len();
+                // What waited beside the log shows once it is replayed, like what arrives later.
+                project.defer_arrivals(true);
                 storage::beside::read(path, &mut project, &self.reg);
-                // Reopening a draft starts a session too, which is no reason to write the log.
-                let joined = project.log_len() != stored_len;
                 let open = project
                     .open_branch_of_user(&self.reg)
                     .expect("modules of a loaded project are registered");
@@ -629,16 +623,7 @@ impl App {
                     upgraded,
                 );
                 autosave.note_kept(kept, &dropped);
-                if joined {
-                    autosave.note_joined(stored_len);
-                }
-                let root = storage::layout::projects_root();
-                for id in project.missing_attachments() {
-                    if self.loading_attachments.insert(id) {
-                        storage::fs::store()
-                            .request_blob(&storage::layout::attachment_path(&root, id));
-                    }
-                }
+                self.request_attachments(project.missing_attachments());
                 // A viewer opens a project to look at it, so only an edit says why it can't.
                 let full = project
                     .write_refusal()
@@ -659,6 +644,19 @@ impl App {
                 log::error!("loading failed: {e}");
                 self.report_file_error(format!("Opening failed. {e}"));
                 false
+            }
+        }
+    }
+
+    /// Has storage read the attachments `missing` from an open project.
+    pub(crate) fn request_attachments(
+        &mut self,
+        missing: std::collections::BTreeSet<project::AttachmentId>,
+    ) {
+        let root = storage::layout::projects_root();
+        for id in missing {
+            if self.loading_attachments.insert(id) {
+                storage::fs::store().request_blob(&storage::layout::attachment_path(&root, id));
             }
         }
     }

@@ -198,6 +198,8 @@ pub struct Autosave {
     stored: BTreeSet<project::AttachmentId>,
     saved_len: usize,
     seen_len: usize,
+    /// [`project::Project::times_dropped`] of the log the lengths count.
+    saved_dropped: u64,
     /// Drafts in the recovery file.
     kept: Vec<crate::recovery::KeptDraft>,
     /// The recovery file doesn't hold exactly `kept` yet.
@@ -263,6 +265,7 @@ impl Autosave {
             stored: project.attachments().map(|(id, _)| id).collect(),
             saved_len: project.log_len(),
             seen_len: project.log_len(),
+            saved_dropped: project.times_dropped(),
             kept: Vec::new(),
             kept_due: false,
             saved_beside: project.beside_mark(),
@@ -313,22 +316,29 @@ impl Autosave {
         self.held
     }
 
-    /// The log has entries not written yet that call for a write. While the stored log waits
-    /// for its copy, entries of per-user state alone (the camera) wait for a real change, so
-    /// opening and closing an older project leaves its file as it was.
+    /// The stored log is not a beginning of the log of `project`: another writer saved it, or
+    /// entries left the log since.
+    const fn differs(&self, project: &project::Project) -> bool {
+        self.saved_len == usize::MAX || self.saved_dropped != project.times_dropped()
+    }
+
+    /// The log has entries not written yet that call for a write, or lacks some that are stored.
+    /// While the stored log waits for its copy, entries of per-user state alone (the camera) wait
+    /// for a real change, so opening and closing an older project leaves its file as it was.
     fn log_due(&self, project: &project::Project) -> bool {
-        if project.log_len() == self.saved_len {
-            return false;
+        if self.differs(project) {
+            return true;
         }
-        !self.backup_due || self.saved_len == usize::MAX || project.changes_since(self.saved_len)
+        project.log_len() != self.saved_len
+            && (!self.backup_due || project.changes_since(self.saved_len))
     }
 
     /// Unwritten changes of `project` beyond per-user state (the camera, sections, shown and
     /// hidden steps), which a window closing without a write would lose.
     #[must_use]
     pub fn unsaved(&self, project: &project::Project) -> bool {
-        project.log_len() != self.saved_len
-            && (self.saved_len == usize::MAX || project.changes_since(self.saved_len))
+        self.differs(project)
+            || (project.log_len() != self.saved_len && project.changes_since(self.saved_len))
     }
 
     /// The copy of the old log the last writes kept before upgrading it, once.
@@ -353,13 +363,6 @@ impl Autosave {
         self.kept_due = !dropped.is_empty();
     }
 
-    /// Notes that entries that waited beside the stored log, which holds `stored`, joined it, so
-    /// the next write stores them.
-    pub const fn note_joined(&mut self, stored: usize) {
-        self.saved_len = stored;
-        self.saved_beside = (0, 0);
-    }
-
     /// Changes seen by [`Self::poll`] still wait to be written.
     #[must_use]
     pub const fn pending(&self) -> bool {
@@ -375,7 +378,9 @@ impl Autosave {
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
-        if project.log_len() != self.seen_len
+        let dropped = self.changed.is_none() && self.saved_dropped != project.times_dropped();
+        if dropped
+            || project.log_len() != self.seen_len
             || project.beside_mark() != self.seen_beside
             || view_changed
         {
@@ -449,6 +454,7 @@ impl Autosave {
         }
         if log_changed {
             self.saved_len = project.log_len();
+            self.saved_dropped = project.times_dropped();
         }
         let open = project.current_branch();
         let mut kept = (self.keep)(view, open)?;

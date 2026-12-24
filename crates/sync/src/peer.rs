@@ -3,15 +3,16 @@
 use crate::files::{Ask, Fetching, Source, Taken, MAX_ASKED, MAX_FILE, MAX_FILES, MAX_HELD};
 use crate::frame::{split, Joined, ROOM};
 use crate::keys::Keys;
-use crate::link::{Link, LinkId, WINDOW};
+use crate::link::{Link, LinkId, Other, WINDOW};
 use crate::message::{self, Message, ReadError, Step, Summary, Want, Welcome, CHUNK, MAX_JSON};
 use crate::report::Progress;
 use crate::transport::{Channel, Disconnected, FileRead, Files, Transport};
-use crate::unsaved::{Origin, SlotKey, Slots, Unsaved, UnsavedTooLarge, Update};
+use crate::unsaved::{Origin, Share, SlotKey, Slots, Unsaved, UnsavedTooLarge, Update};
 use crate::versions::{VersionMismatch, Versions};
 use project::{
-    AttachmentId, Delivery, InsertAttachmentError, LogEntry, LogKey, ModuleRegistry, Project,
-    ProjectSource,
+    Access, Admission, AttachmentId, Delivery, Denial, InsertAttachmentError, Invalid, LogEntry,
+    LogKey, LogPayload, ModuleRegistry, OutdatedCopy, Participant, ParticipantId, Project,
+    ProjectSource, RefusedWork, SessionId, UserId, Verdict,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Bound;
@@ -30,17 +31,23 @@ const MAX_DENIED: usize = 1 << 14;
 /// The most files the project lacks that one pump looks at. The next one goes on after them.
 const LOOK: usize = 4096;
 
+/// The most entries of a guest a host refuses on one connection. A guest who may write nothing any
+/// more sends all they did offline, which is far less.
+const MAX_REFUSED: usize = 1 << 18;
+
 /// Milliseconds after which files no entry waits for are looked for again.
 const TIDY: u64 = 1000;
 
 /// The open project and what it needs of its device, lent for one call.
 pub struct Local<'a> {
-    /// The project of every call of one [`Peer`]. Its log only ever grows.
+    /// The project of every call of one [`Peer`]. Its log gets shorter only in
+    /// [`Peer::let_go`].
     pub project: &'a mut Project,
     pub reg: &'a ModuleRegistry,
     pub files: &'a mut dyn Files,
-    /// How many entries of the log are stored safely. Only those are passed on and told as
-    /// stored, so a crash never leaves another peer with more of the project than this one.
+    /// How many entries of the log, from its start, are stored safely. Only those are passed on
+    /// and told as stored, so a crash never leaves another peer with more of the project than
+    /// this one. After [`Peer::let_go`] none is until the project is stored again.
     pub stored: usize,
 }
 
@@ -55,6 +62,13 @@ pub enum Event {
     Shared { project: Uuid, root: Uuid },
     /// The project received entries.
     Received(Delivery),
+    /// The host said what this guest may write from now on, and the project follows it. A guest who
+    /// was `removed` gets nothing of the project any more.
+    Granted { access: Access, removed: bool },
+    /// The host refused changes of this guest and answered to all others:
+    /// [`Peer::refused_work`] gives what to keep of them. A caller that could not keep it asks
+    /// again.
+    Refused,
     /// What other peers show without saving it changed.
     UnsavedChanged,
     /// A file that arrived could not be stored. Its entry waits, and the next pump tries again.
@@ -76,12 +90,18 @@ pub enum LinkError {
     Refused(Option<VersionMismatch>),
     #[error("The other peer shares another project.")]
     OtherProject,
+    /// The host admitted the same guest to another connection.
+    #[error("The guest connected again.")]
+    Replaced,
     #[error(transparent)]
     Read(#[from] ReadError),
     #[error("The other peer broke the rules of the exchange: {0}.")]
     Broken(&'static str),
     #[error("A change of this project is too large to share.")]
     TooLarge(LogKey),
+    /// The other peer would refuse the entry and leave out all that builds on it.
+    #[error("A change of this project holds a text or number that can't be shared.")]
+    PastBounds(LogKey, Invalid),
 }
 
 fn refused(mismatch: Option<&VersionMismatch>) -> String {
@@ -118,6 +138,12 @@ pub struct Peer {
     /// When and at which `beside` the files no entry waits for were last let go.
     tidied: (u64, Option<(u64, usize)>),
     unsaved: Slots,
+    /// Whom this peer admitted as the host of the project.
+    admission: Option<Admission>,
+    /// [`Project::times_dropped`] when `index` was read.
+    times_dropped: u64,
+    /// Whose each session of the project's log is.
+    writers: HashMap<SessionId, UserId>,
 }
 
 impl Peer {
@@ -137,6 +163,9 @@ impl Peer {
             files: Fetching::default(),
             tidied: (0, None),
             unsaved: Slots::new(),
+            admission: None,
+            times_dropped: 0,
+            writers: HashMap::new(),
         }
     }
 
@@ -149,11 +178,54 @@ impl Peer {
         id
     }
 
-    /// Lets the project pass on `link`, once both sides agree on their versions. A host calls it
-    /// for a guest it admitted, a guest once it has a project to receive into.
-    pub fn share(&mut self, link: LinkId) {
+    /// Makes this peer the host of its project, who judges what the guests of `admission` write,
+    /// before it shares the project with anybody.
+    /// The caller stores [`Peer::admission`] whenever it changed.
+    pub fn host(&mut self, admission: Admission) {
+        self.admission = Some(admission);
+    }
+
+    #[must_use]
+    pub const fn admission(&self) -> Option<&Admission> {
+        self.admission.as_ref()
+    }
+
+    /// Whom this host admitted, to admit another person or to change what one may write. Each
+    /// guest is told with the next pump of their connection.
+    pub const fn admission_mut(&mut self) -> Option<&mut Admission> {
+        self.admission.as_mut()
+    }
+
+    /// Lets the project pass on `link` to `who`, whom this host admitted and the transport knows
+    /// to be there, and from them what they may write. Another connection of the same person ends.
+    /// Who was removed is only told which of their own changes the project has.
+    pub fn share_with(&mut self, link: LinkId, who: ParticipantId) {
+        for (id, other) in &mut self.links {
+            other.replaced |= *id != link && other.other == Other::Guest(who);
+        }
         if let Some(link) = self.links.get_mut(&link) {
-            link.opening.share = true;
+            link.other = Other::Guest(who);
+        }
+        self.share(link);
+    }
+
+    /// Says that the peer on `link` is the host of the project, whose word this guest takes on
+    /// what it may write. The caller says so before the first pump, and [`Peer::share`] once it
+    /// has a project.
+    pub fn join(&mut self, link: LinkId) {
+        if let Some(link) = self.links.get_mut(&link) {
+            link.other = Other::Host;
+        }
+    }
+
+    /// Lets the project pass on `link`, once both sides agree on their versions, a guest once it
+    /// has a project to receive into. Without a host the other peer may write what this one may.
+    ///
+    /// A host shares with whom it admitted only ([`Peer::share_with`]), so here this does nothing.
+    pub fn share(&mut self, link: LinkId) {
+        let hosts = self.admission.is_some();
+        if let Some(link) = self.links.get_mut(&link) {
+            link.opening.share = !hosts || link.other != Other::Equal;
         }
     }
 
@@ -214,7 +286,18 @@ impl Peer {
         mut local: Option<&mut Local>,
         events: &mut Vec<Event>,
     ) -> Result<(), LinkError> {
+        if self.is_replaced(link) {
+            // After the rest of a message sent in part.
+            let reason = message::elsewhere();
+            let reason = split(&reason).map(|frame| (Channel::Reliable, frame));
+            for (channel, frame) in link.frames.drain(..).chain(reason) {
+                let _ = transport.send(channel, frame);
+            }
+            return Err(LinkError::Replaced);
+        }
+        self.look_up_grant(id, link, events);
         if let Some(local) = local.as_deref_mut() {
+            self.follow_drop(link, local);
             self.catch_up(local);
         }
         // First, so the other peer learns why this one ends the connection over its versions.
@@ -267,7 +350,7 @@ impl Peer {
         }
         while transport.ready() {
             if link.frames.is_empty() {
-                let next = self.next_message(link, local.as_deref_mut())?;
+                let next = self.next_message(id, link, local.as_deref_mut())?;
                 let Some((channel, message)) = next else {
                     break;
                 };
@@ -281,11 +364,71 @@ impl Peer {
         Ok(())
     }
 
+    /// Whether the guest on `link` is there on another connection by now, or as another
+    /// participant.
+    fn is_replaced(&self, link: &Link) -> bool {
+        let Other::Guest(who) = link.other else {
+            return false;
+        };
+        let admission = self.admission.as_ref();
+        let participant = admission.and_then(|admission| admission.participant(who));
+        link.replaced || participant.is_some_and(Participant::is_replaced)
+    }
+
+    /// Reads what the guest on `link` may write now. What they show goes when that is nothing.
+    fn look_up_grant(&mut self, id: LinkId, link: &mut Link, events: &mut Vec<Event>) {
+        let Other::Guest(who) = link.other else {
+            return;
+        };
+        let admission = self.admission.as_ref();
+        let grant = admission.and_then(|admission| admission.grant(who));
+        if grant == link.grant {
+            return;
+        }
+        link.grant = grant;
+        link.grant_due = grant.is_some();
+        if link.is_removed() {
+            link.to_send.clear();
+        }
+        if link.is_viewer() {
+            let newest = LinkId(self.connected);
+            let left = self.unsaved.leave(id, newest, self.now);
+            self.pass_on(&left);
+            if !left.is_empty() {
+                events.push(Event::UnsavedChanged);
+            }
+        }
+    }
+
+    /// Follows a log some entries left ([`Project::drop_refused`]).
+    fn follow_drop(&mut self, link: &mut Link, local: &Local) {
+        let dropped = local.project.times_dropped();
+        if std::mem::replace(&mut self.times_dropped, dropped) == dropped {
+            return;
+        }
+        let mut before: Vec<(usize, LogKey)> = self.index.iter().map(|(k, at)| (*at, *k)).collect();
+        before.sort_unstable();
+        let before: Vec<LogKey> = before.into_iter().map(|(_, key)| key).collect();
+        let log = local.project.log().iter().enumerate();
+        let now = log.map(|(at, entry)| (entry.key(), at));
+        let now: HashMap<LogKey, usize> = now.filter(|(k, _)| self.index.contains_key(k)).collect();
+        for link in self.links.values_mut().chain([link]) {
+            link.move_positions(&before, &now);
+        }
+        self.index = now;
+        self.files.named = local.project.attachment_ids().into_iter().collect();
+        let named = &self.files.named;
+        self.files.missing.retain(|file, _| named.contains(file));
+    }
+
     /// Reads the entries the log gained and what the project keeps beside it.
     fn catch_up(&mut self, local: &Local) {
         let log = local.project.log();
         for (at, entry) in log.iter().enumerate().skip(self.index.len()) {
             self.index.insert(entry.key(), at);
+            if let LogPayload::NewSession { user, .. } = entry.payload() {
+                self.writers.entry(entry.key().session).or_insert(*user);
+            }
             for id in entry.attachments() {
                 if self.files.named.insert(id) {
                     self.files.missing.insert(id, false);
@@ -353,8 +496,24 @@ impl Peer {
                 link.unsaved.clear();
                 link.first_unsaved = self.unsaved.shown().collect();
             }
-            Message::Unsaved(update) => {
-                if let Some(news) = self.unsaved.take(update, id, self.now) {
+            Message::Grant(grant) => {
+                if link.other != Other::Host {
+                    return Err(LinkError::Broken("it says what this peer may write"));
+                }
+                link.grant = Some(grant);
+                link.grant_due = true;
+            }
+            Message::Unsaved(mut update) => {
+                if link.is_viewer() {
+                    return Ok(size);
+                }
+                let share = if let Other::Guest(who) = link.other {
+                    update.origin = update.origin.of(who);
+                    Share::GUEST
+                } else {
+                    Share::ALL
+                };
+                if let Some(news) = self.unsaved.take(update, id, share, self.now) {
                     self.pass_on(&[news]);
                     events.push(Event::UnsavedChanged);
                 }
@@ -426,6 +585,7 @@ impl Peer {
             | Message::Refusal(_)
             | Message::Welcome(_)
             | Message::Summary(_)
+            | Message::Grant(_)
             | Message::Unsaved(_) => {}
         }
         Ok(())
@@ -439,17 +599,30 @@ impl Peer {
         local: &mut Local,
         events: &mut Vec<Event>,
     ) -> Result<(), LinkError> {
+        if let (Other::Host, true, Some(grant)) = (link.other, link.grant_due, link.grant) {
+            link.grant_due = false;
+            local.project.set_grant(grant);
+            let (access, removed) = (grant.access, grant.removed);
+            events.push(Event::Granted { access, removed });
+        }
         for (file, bytes, stored) in self.files.unstored() {
             match local.files.write(file, bytes) {
                 Ok(()) => *stored = true,
                 Err(error) => events.push(Event::FileNotStored(file, error)),
             }
         }
-        let ready = self.ready_entries(id, link, local)?;
-        if !ready.is_empty() {
+        loop {
+            link.judged.received();
+            let ready = self.ready_entries(id, link, local)?;
+            if ready.is_empty() {
+                break;
+            }
             link.fresh.extend(ready.iter().map(LogEntry::key));
             events.push(Event::Received(local.project.receive(&ready, local.reg)));
             self.catch_up(local);
+        }
+        if self.is_refused_anew(link, local) {
+            events.push(Event::Refused);
         }
         self.fill_missing(id, link, local);
         self.tidy(link, local);
@@ -481,8 +654,61 @@ impl Peer {
         true
     }
 
-    /// The entries at the front of the queue whose files are here. The first one that waits for
-    /// a file is asked for it and holds the ones behind it up, which mostly name it anyway.
+    /// Whether the host refused entries of this guest's log since it last looked, once it answered
+    /// to all of them.
+    fn is_refused_anew(&self, link: &mut Link, local: &Local) -> bool {
+        let refused = link.theirs.refused.count();
+        if link.other != Other::Host
+            || link.looked_at_refused == refused
+            || !link.is_answered(local.stored.min(local.project.log_len()))
+        {
+            return false;
+        }
+        link.looked_at_refused = refused;
+        let mut keys = self.index.keys();
+        keys.any(|key| link.theirs.refused.contains(key) && !link.theirs.stored.contains(key))
+    }
+
+    /// Judges the entry at the front of the queue of `link` by who sent it, and takes it out when
+    /// the project does not get it. Returns whether it stays.
+    fn is_admitted(&self, link: &mut Link, local: &mut Local) -> Result<bool, LinkError> {
+        let Some((entry, share)) = link.queue.front() else {
+            return Ok(false);
+        };
+        let key = entry.key();
+        let (project, reg) = (&mut *local.project, local.reg);
+        let verdict = match (link.other, &self.admission) {
+            (Other::Equal, None) | (Other::Host, _) => Verdict::Take,
+            (Other::Guest(who), Some(admission)) => {
+                admission.judge(who, entry, project, reg, &mut link.judged)
+            }
+            (Other::Equal, Some(_)) | (Other::Guest(_), None) => Verdict::Refuse(Denial::Removed),
+        };
+        let share = *share;
+        match verdict {
+            Verdict::Take => return Ok(true),
+            Verdict::Refuse(denial) => {
+                link.status.refused.insert(key);
+                link.status.denied.push((key, denial));
+                link.told_refused.insert(key);
+                // The project may get another entry at this key, from whom it belongs to.
+                link.theirs.stored.remove(&key);
+                if link.judged.refused().len() > MAX_REFUSED {
+                    return Err(LinkError::Broken(
+                        "it goes on sending what it may not write",
+                    ));
+                }
+            }
+            Verdict::Unknown => link.status.gone.push(key),
+        }
+        link.queue.pop_front();
+        link.queue_bytes -= share;
+        Ok(false)
+    }
+
+    /// The entries at the front of the queue the project may have and whose files are here. The
+    /// first one that waits for a file is asked for it and holds the ones behind it up, which
+    /// mostly name it anyway. No file of an entry a guest may not write is asked for.
     fn ready_entries(
         &mut self,
         id: LinkId,
@@ -491,6 +717,16 @@ impl Peer {
     ) -> Result<Vec<LogEntry>, LinkError> {
         let mut ready = Vec::new();
         while let Some((entry, _)) = link.queue.front() {
+            // What was taken since the last pump has to be in the project to tell them apart.
+            if link.judged.is_pending(&entry.key()) {
+                break;
+            }
+            if !self.is_admitted(link, local)? {
+                continue;
+            }
+            let Some((entry, _)) = link.queue.front() else {
+                break;
+            };
             let files: BTreeSet<AttachmentId> = entry.attachments().collect();
             if files.len() > MAX_FILES {
                 return Err(LinkError::Broken("a change adds too many files"));
@@ -614,7 +850,7 @@ impl Peer {
     }
 
     /// Notes for the other peer what became of the entries it sent, and which it shall not send.
-    fn report(&self, link: &mut Link) {
+    fn report(&self, link: &mut Link, user: UserId) {
         for key in std::mem::take(&mut link.fresh) {
             if self.refused.contains(&key) {
                 link.status.refused.insert(key);
@@ -633,16 +869,21 @@ impl Peer {
             return;
         }
         link.told_at = Some(at);
+        let removed = link.is_removed();
+        let told = self.talked_of(link, user);
         let status = &mut link.status;
         link.told_aside.retain(|key| {
             if self.aside.contains(key) {
                 return true;
             }
-            if !self.index.contains_key(key) && !self.refused.contains(key) {
+            if told(key) && !self.index.contains_key(key) && !self.refused.contains(key) {
                 status.gone.push(*key);
             }
             false
         });
+        if removed {
+            return;
+        }
         for key in &self.refused {
             if !link.told_refused.contains(key) {
                 link.told_refused.insert(*key);
@@ -653,18 +894,22 @@ impl Peer {
 
     /// Queues the entries stored since for the other peer, or tells it that they are when it
     /// has them.
-    fn queue_new(link: &mut Link, local: &Local) {
+    fn queue_new(&self, link: &mut Link, local: &Local) {
         let log = local.project.log();
         let stored = local.stored.min(log.len());
         if link.cursor >= stored {
             return;
         }
+        let removed = link.is_removed();
+        let told = self.talked_of(link, local.project.user());
         let mut new: Vec<usize> = Vec::new();
         for (at, entry) in log.iter().enumerate().take(stored).skip(link.cursor) {
             let key = entry.key();
             if !link.theirs.has(&key) {
-                new.push(at);
-            } else if at >= link.summarized {
+                if !removed && told(&key) {
+                    new.push(at);
+                }
+            } else if at >= link.summarized && told(&key) {
                 link.status.stored.insert(key);
             }
         }
@@ -676,6 +921,7 @@ impl Peer {
     /// The next message for the other peer, the one it waits for most first.
     fn next_message(
         &self,
+        id: LinkId,
         link: &mut Link,
         local: Option<&mut Local>,
     ) -> Result<Option<(Channel, Vec<u8>)>, LinkError> {
@@ -695,6 +941,14 @@ impl Peer {
                 peer,
             }));
         }
+        if link.other != Other::Host && link.grant_due {
+            if let Some(grant) = &link.grant {
+                link.grant_due = false;
+                return reliable(message::grant(grant));
+            }
+        }
+        let removed = link.is_removed();
+        let opening = &mut link.opening;
         let Some(theirs) = opening.theirs else {
             return Ok(None);
         };
@@ -702,18 +956,22 @@ impl Peer {
             return Err(LinkError::OtherProject);
         }
         if !opening.sent_summary {
+            // Who was removed learns only of the entries they list.
+            if removed && !opening.got_summary {
+                return Ok(None);
+            }
             opening.sent_summary = true;
             return reliable(message::summary(&self.summary(link, local)));
         }
         if !opening.got_summary {
             return Ok(None);
         }
-        self.report(link);
-        Self::queue_new(link, local);
+        self.report(link, local.project.user());
+        self.queue_new(link, local);
         if !link.status.is_empty() {
             return reliable(message::status(&std::mem::take(&mut link.status)));
         }
-        if let Some((update, first)) = self.next_unsaved(link) {
+        if let Some((update, first)) = self.next_unsaved(id, link) {
             let message = message::unsaved(&update);
             let lossy = !first && update.value.is_some() && message.len() <= ROOM;
             let channel = if lossy {
@@ -733,7 +991,7 @@ impl Peer {
         if let Some(file) = self.next_have(link, local.project) {
             return reliable(message::have(file));
         }
-        if let Some(entries) = next_entries(link, local.project)? {
+        if let Some(entries) = next_entries(link, local.project, local.reg)? {
             return reliable(entries);
         }
         // An entry the other peer got meanwhile is not sent, only told as stored.
@@ -744,6 +1002,20 @@ impl Peer {
         Ok(piece.map(|message| (Channel::Reliable, message)))
     }
 
+    /// Which entries this peer and that on `link` still talk of. With a removed guest only those of
+    /// the guest: the others would tell when somebody works. `user` writes in this peer's project.
+    fn talked_of(&self, link: &Link, user: UserId) -> impl Fn(&LogKey) -> bool + '_ {
+        let removed = link.is_removed() || link.grant.is_some_and(|grant| grant.removed);
+        let guest = match (link.other, &self.admission) {
+            (Other::Guest(who), Some(admission)) => admission.participant(who).map(|p| p.user),
+            _ => Some(user),
+        };
+        move |key| {
+            let writer = self.writers.get(&key.session);
+            !removed || (guest.is_some() && writer == guest.as_ref())
+        }
+    }
+
     fn summary(&self, link: &mut Link, local: &Local) -> Summary {
         let log = local.project.log();
         let (stored, rest) = log.split_at(local.stored.min(log.len()));
@@ -752,6 +1024,22 @@ impl Peer {
         link.told_aside = self.aside.iter().copied().collect();
         link.told_refused = self.refused.iter().copied().collect();
         let aside = self.aside.iter().copied();
+        if link.is_removed() {
+            let (theirs, told) = (&link.theirs, self.talked_of(link, local.project.user()));
+            let known = |key: &LogKey| {
+                told(key) && (theirs.stored.contains(key) || theirs.held.contains(key))
+            };
+            return Summary {
+                stored: stored.iter().map(LogEntry::key).filter(known).collect(),
+                held: rest
+                    .iter()
+                    .map(LogEntry::key)
+                    .chain(aside)
+                    .filter(known)
+                    .collect(),
+                ..Summary::default()
+            };
+        }
         Summary {
             stored: stored.iter().map(LogEntry::key).collect(),
             held: rest.iter().map(LogEntry::key).chain(aside).collect(),
@@ -761,7 +1049,17 @@ impl Peer {
     }
 
     /// The next value to say, and whether this connection tells it for the first time.
-    fn next_unsaved(&self, link: &mut Link) -> Option<(Update, bool)> {
+    fn next_unsaved(&self, id: LinkId, link: &mut Link) -> Option<(Update, bool)> {
+        if link.is_removed() {
+            link.first_unsaved.clear();
+            link.unsaved.clear();
+        }
+        // A guest does not know their own under the name the host gave it.
+        if matches!(link.other, Other::Guest(_)) {
+            let own = |key: &SlotKey| self.unsaved.came_by(*key, id);
+            link.first_unsaved.retain(|key| !own(key));
+            link.unsaved.retain(|key| !own(key));
+        }
         while let Some(key) = link.first_unsaved.pop_first() {
             link.unsaved.remove(&key);
             if let Some(update) = self.unsaved.update(key) {
@@ -779,6 +1077,9 @@ impl Peer {
     /// A file the other peer asked for in vain that the project holds by now.
     fn next_have(&self, link: &mut Link, project: &Project) -> Option<AttachmentId> {
         let at = (self.files.named.len(), self.files.missing.len());
+        if link.is_removed() {
+            return None;
+        }
         if link.denied_at == Some(at) {
             return None;
         }
@@ -801,7 +1102,7 @@ impl Peer {
             let want = link.serve.pop_front()?;
             let file = want.id;
             // The files of this device may be those of other projects.
-            let named = self.files.named.contains(&file);
+            let named = self.files.named.contains(&file) && !link.is_removed();
             let attachment = local
                 .project
                 .attachment(file)
@@ -904,13 +1205,64 @@ impl Peer {
         Some(&self.links.get(&link)?.theirs.refused)
     }
 
+    /// The changes of this guest the host on `link` refused, with all that builds on them, and a
+    /// copy of `project` to keep them in. `None` while there are none, or while the host has not
+    /// answered to every other one.
+    ///
+    /// The caller stores the copy, then calls [`Peer::let_go`]. The next pump goes on without
+    /// them. Nothing is lost when it does so later or not at all.
+    #[must_use]
+    pub fn refused_work(&self, link: LinkId, project: &Project) -> Option<RefusedWork> {
+        let link = self.links.get(&link)?;
+        let theirs = &link.theirs;
+        if link.other != Other::Host || theirs.refused.is_empty() || !link.is_answered(0) {
+            return None;
+        }
+        let keys = project.log().iter().map(LogEntry::key);
+        let refused = keys.filter(|k| theirs.refused.contains(k) && !theirs.stored.contains(k));
+        let denial = |key: LogKey| link.reasons.get(&key).copied();
+        let refused = refused.map(|key| (key, denial(key).unwrap_or(Denial::Invalid)));
+        project.refused_work(&refused.collect())
+    }
+
+    /// Takes `work` out of `project` once its copy is stored, while the host on `link` still
+    /// refuses it. The link may be a later one than `work` is from: a host judges anew on each.
+    /// The caller stores the shorter project next.
+    ///
+    /// # Errors
+    /// Returns [`OutdatedCopy`] and drops nothing when the host has not refused it on this
+    /// connection or took some of it since, or when newer work builds on it.
+    /// [`Peer::refused_work`] then says what is refused now.
+    pub fn let_go(
+        &self,
+        link: LinkId,
+        project: &mut Project,
+        work: &RefusedWork,
+    ) -> Result<(), OutdatedCopy> {
+        let link = self.links.get(&link).ok_or(OutdatedCopy)?;
+        let theirs = &link.theirs;
+        let refused = work.refused().iter().all(|(key, denial)| {
+            let refused = theirs.refused.contains(key);
+            let takes = theirs.stored.contains(key) || (theirs.held.contains(key) && !refused);
+            let follows = matches!(denial, Denial::BuildsOn(on) if work.refused().contains_key(on));
+            !takes && (refused || follows)
+        });
+        if link.other != Other::Host || !refused {
+            return Err(OutdatedCopy);
+        }
+        project.drop_refused(work)
+    }
+
     /// The entries of `project` the peer on `link` has neither stored nor refused, in key order.
+    /// From a host who removed this guest only their own are, since it says nothing of the others.
     #[must_use]
     pub fn waiting(&self, link: LinkId, project: &Project) -> Vec<LogKey> {
-        let theirs = self.links.get(&link).map(|link| &link.theirs);
         let mut keys: Vec<LogKey> = project.log().iter().map(LogEntry::key).collect();
-        if let Some(theirs) = theirs {
-            keys.retain(|key| !theirs.stored.contains(key) && !theirs.refused.contains(key));
+        if let Some(link) = self.links.get(&link) {
+            let (theirs, talked) = (&link.theirs, self.talked_of(link, project.user()));
+            keys.retain(|key| {
+                talked(key) && !theirs.stored.contains(key) && !theirs.refused.contains(key)
+            });
         }
         keys.sort_unstable();
         keys
@@ -951,6 +1303,7 @@ impl Peer {
             && state.gone.is_empty()
             && state.queue.is_empty()
             && state.status.is_empty()
+            && !state.grant_due
             && state.frames.is_empty()
             && state.want.is_empty()
             && state.enough.is_empty()
@@ -970,7 +1323,11 @@ fn deny(link: &mut Link, file: AttachmentId) -> Vec<u8> {
 }
 
 /// The next entries the other peer lacks, as many as fit in one message and in the window.
-fn next_entries(link: &mut Link, project: &Project) -> Result<Option<Vec<u8>>, LinkError> {
+fn next_entries(
+    link: &mut Link,
+    project: &Project,
+    reg: &ModuleRegistry,
+) -> Result<Option<Vec<u8>>, LinkError> {
     let log = project.log();
     let (mut batch, mut size) = (Vec::new(), 0);
     while link.flying_bytes < WINDOW && size < BATCH {
@@ -981,6 +1338,9 @@ fn next_entries(link: &mut Link, project: &Project) -> Result<Option<Vec<u8>>, L
         if link.theirs.has(&key) {
             link.status.stored.insert(key);
             continue;
+        }
+        if let Some(bound) = log[at].past_bounds(reg) {
+            return Err(LinkError::PastBounds(key, bound));
         }
         let json = message::entry_json(&log[at]);
         let files: BTreeSet<AttachmentId> = log[at].attachments().collect();

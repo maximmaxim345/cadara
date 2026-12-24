@@ -614,6 +614,68 @@ fn a_step_moved_away_goes_back_before_one_deleted_apart() {
     });
 }
 
+/// Each use of a name grows with it, so an edit full of uses would grow a thousandfold.
+#[test]
+fn an_edit_that_would_grow_past_what_a_peer_takes_names_its_parameters_as_gone() {
+    let reg = modules::registry();
+    let uses = |name: &str| vec![name; 1_000].join("+");
+    let long = "x".repeat(modeling_module::expression::MAX_NAME);
+    let mut ends = Vec::new();
+    both_orders(&bracket(&reg), &reg, |mut alex, mut robin| {
+        alex.commit(&reg, rename("w", &long));
+        robin.commit(&reg, set("sum", &uses("w")));
+        sync(&mut [&mut alex, &mut robin], &reg);
+
+        assert_alike(&alex, &robin, &reg);
+        let data = alex.data(&reg);
+        let sum = data.parameters().iter().find(|p| p.name == "sum");
+        ends.push(sum.unwrap().expression.text.clone());
+    });
+    // The rename that comes last changes nothing, as its own writer could not have made it.
+    ends.sort();
+    assert!(ends == [uses("w"), uses("w?")], "{:?}", ends[0].get(..20));
+}
+
+/// Marking the names as gone makes the text longer too.
+#[test]
+fn an_edit_as_long_as_a_peer_takes_does_not_grow_at_all() {
+    let reg = modules::registry();
+    let uses = |name: &str| vec![name; project::MAX_TEXT / 2].join("+");
+    let mut ends = Vec::new();
+    both_orders(&bracket(&reg), &reg, |mut alex, mut robin| {
+        alex.commit(&reg, rename("w", "width"));
+        robin.commit(&reg, set("sum", &uses("w")));
+        sync(&mut [&mut alex, &mut robin], &reg);
+
+        assert_alike(&alex, &robin, &reg);
+        let data = alex.data(&reg);
+        let sum = data.parameters().iter().find(|p| p.name == "sum");
+        ends.push(sum.unwrap().expression.text.clone());
+    });
+    ends.sort();
+    assert!(ends == [uses("?"), uses("w")], "{:?}", ends[0].get(..20));
+}
+
+/// The number a merge puts behind a taken name may take it past the bound of a name.
+#[test]
+fn a_peer_takes_the_longest_name_with_the_number_of_a_merge() {
+    let reg = modules::registry();
+    let long = "x".repeat(modeling_module::expression::MAX_NAME);
+    both_orders(&bracket(&reg), &reg, |mut alex, mut robin| {
+        alex.commit(&reg, set(&long, "1"));
+        robin.commit(&reg, set(&long, "2"));
+        sync(&mut [&mut alex, &mut robin], &reg);
+        let counted = format!("{long}_2");
+        alex.commit(&reg, set(&counted, "3"));
+        sync(&mut [&mut alex, &mut robin], &reg);
+
+        assert_alike(&alex, &robin, &reg);
+        let data = robin.data(&reg);
+        let numbered = data.parameters().iter().find(|p| p.name == counted);
+        assert_eq!(numbered.unwrap().expression.text, "3");
+    });
+}
+
 #[test]
 fn an_edit_whose_own_entry_removes_what_it_edits_is_not_lost() {
     let reg = modules::registry();

@@ -470,6 +470,12 @@ impl WorkspaceHarness {
     /// # Panics
     /// Panics when the workspace has no message of that name.
     pub fn msg(&mut self, name: &str) {
+        self.msg_notice(name);
+    }
+
+    /// Runs [`Self::msg`], returning the notice shown before the builds it starts, which may
+    /// take longer than a notice stays.
+    pub fn msg_notice(&mut self, name: &str) -> Option<String> {
         match name {
             "undo" | "redo" => {
                 self.with_workspace(|workspace, lend| workspace.undo(lend, name == "redo"));
@@ -485,8 +491,10 @@ impl WorkspaceHarness {
                 assert!(ran, "the workspace has no message `{name}`");
             }
         }
+        let notice = self.notice();
         self.refresh();
         self.settle();
+        notice
     }
 
     /// Hands `message` to the workspace on screen, as the shell routes a workspace's message.
@@ -1424,7 +1432,6 @@ impl ShellHarness {
     /// Panics when no tab is on screen.
     pub fn click_view(&mut self, at: iced::Point) {
         use iced::mouse::{Button, Event};
-        let bounds = iced::Rectangle::with_size(self.app.window);
         let moved = iced::Point::new(at.x + 1.0, at.y);
         for (event, cursor) in [
             (Event::CursorMoved { position: at }, at),
@@ -1432,22 +1439,39 @@ impl ShellHarness {
             (Event::CursorMoved { position: moved }, moved),
             (Event::ButtonReleased(Button::Left), moved),
         ] {
-            let changed = self
-                .app
-                .tab()
-                .expect("a tab is on screen")
-                .viewport
-                .update_at(
-                    &iced::Event::Mouse(event),
-                    bounds,
-                    iced::mouse::Cursor::Available(cursor),
-                    iced::time::Instant::now(),
-                );
-            if changed {
-                self.run(crate::Message::ViewportChanged);
-            }
+            self.view_pointer(event, cursor);
         }
         self.frame();
+    }
+
+    /// Hands the view of the tab on screen `event` with the pointer at `at`, then runs what the
+    /// view asks.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn view_pointer(&mut self, event: iced::mouse::Event, at: iced::Point) {
+        let tab = self.app.tab().expect("a tab is on screen");
+        let changed = tab.viewport.update_at(
+            &iced::Event::Mouse(event),
+            iced::Rectangle::with_size(self.app.window),
+            iced::mouse::Cursor::Available(at),
+            iced::time::Instant::now(),
+        );
+        if changed {
+            self.run(crate::Message::ViewportChanged);
+        }
+    }
+
+    /// Where the point `x`, `y` in millimeters of the sketch being edited lies in the window.
+    ///
+    /// # Panics
+    /// Panics when no sketch is being edited or the point lies behind the camera.
+    #[must_use]
+    pub fn sketch_on_screen(&self, x: f64, y: f64) -> iced::Point {
+        let viewport = &self.app.tab().expect("a tab is on screen").viewport;
+        crate::debug_driver::sketch_world(viewport, Point2D::new(x, y))
+            .and_then(|world| crate::debug_driver::on_screen(viewport, world))
+            .unwrap_or_else(|e| panic!("sketch point {x} {y}: {e}"))
     }
 
     /// The height along Z of what the view of the tab on screen draws of its own model: its
@@ -1557,6 +1581,11 @@ impl ShellHarness {
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
         self.app = crate::App::new();
+    }
+
+    /// Lets the shell open projects holding data of `M`, until it starts again.
+    pub fn register<M: module::Module>(&mut self) {
+        self.app.reg.register::<M>();
     }
 
     /// A second window of the app, started on the same projects folder.
@@ -2036,6 +2065,66 @@ impl ShellHarness {
         }
     }
 
+    /// The project on screen.
+    #[must_use]
+    pub const fn project(&self) -> &Project {
+        &self.app.project
+    }
+
+    /// Hands the project on screen the `entries` another person wrote, as a session does. They
+    /// show once a replay on another thread landed.
+    pub fn entries_arrive(&mut self, entries: &[project::LogEntry]) {
+        self.app.project.defer_arrivals(true);
+        self.app.project.receive(entries, &self.app.reg);
+        self.run(crate::Message::Poll);
+    }
+
+    /// Runs what waits on time or on a landing, as the shell does many times a second.
+    pub fn poll(&mut self) {
+        self.run(crate::Message::Poll);
+    }
+
+    /// Writes `change` into the undo history of the part `part` of the project on screen, as its
+    /// tab does.
+    ///
+    /// # Panics
+    /// Panics when the project holds no such part or refuses the change.
+    pub fn change_part(
+        &mut self,
+        part: DataId,
+        change: modeling_module::persistent_data::ModelingTransaction,
+    ) {
+        let app = &mut self.app;
+        let mut cb = project::ChangeBuilder::from(app.project_view.as_ref());
+        app.project_view
+            .open_data_by_id::<ModelingModule>(part)
+            .expect("the project holds the part")
+            .apply_persistent(change, &mut cb);
+        app.project
+            .apply_changes_in(cb, part, &app.reg)
+            .expect("the change applies");
+        let view = app.project.create_view(&app.reg);
+        app.project_view = Arc::new(view.expect("the change replays"));
+        self.run(crate::Message::Poll);
+    }
+
+    /// Draws the window once as after a message: its widgets laid out by `renderer`, and what the
+    /// view computes before it renders.
+    ///
+    /// # Panics
+    /// Panics when the view fails to compute.
+    pub fn draw_window(&mut self, renderer: &mut iced::Renderer) {
+        let cache = iced_runtime::user_interface::Cache::default();
+        let ui =
+            iced_runtime::UserInterface::build(self.app.view(), self.app.window, cache, renderer);
+        drop(ui);
+        self.frame();
+        if let Some(tab) = self.app.tab() {
+            let computed = tab.viewport.compute_primitive();
+            computed.expect("the view of the tab on screen computes");
+        }
+    }
+
     /// How many entries the log of the project on screen holds.
     #[must_use]
     pub const fn log_len(&self) -> usize {
@@ -2166,7 +2255,12 @@ impl ShellHarness {
     }
 }
 
-fn headless_renderer() -> iced::Renderer {
+/// A renderer that lays widgets out without a window.
+///
+/// # Panics
+/// Panics when it does not start.
+#[must_use]
+pub fn headless_renderer() -> iced::Renderer {
     iced::futures::executor::block_on(<iced::Renderer as iced::advanced::renderer::Headless>::new(
         iced::Font::DEFAULT,
         iced::Pixels(16.0),

@@ -15,6 +15,33 @@ const STEP: f64 = 1e-7;
 /// `STALL_REDUCTION` to go on. Only accepted steps may be leaving a saddle slowly.
 const STALL_WINDOW: usize = 10;
 const STALL_REDUCTION: f64 = 1e-3;
+/// A loop whose size leaves fewer iterations than this is not started.
+const FEWEST_ITERATIONS: u64 = 10;
+/// How many multiplications one residual of a joint counts as.
+const RESIDUAL_WORK: u64 = 100;
+
+/// The most multiplications one loop takes, counted from its size, about a minute on a laptop.
+pub const MAX_WORK: u64 = 200_000_000_000;
+
+/// How a loop of joints ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Solved {
+    Holds,
+    /// The joints can't all hold.
+    Apart,
+    /// Solving takes more than [`MAX_WORK`].
+    TooLarge,
+}
+
+impl Solved {
+    fn at(residuals: &DVector<f64>) -> Self {
+        if residuals.amax() < JOINT_TOLERANCE {
+            Self::Holds
+        } else {
+            Self::Apart
+        }
+    }
+}
 
 /// One joint as the solver sees it: two snap frames that must meet.
 #[derive(Debug, Clone)]
@@ -109,16 +136,27 @@ fn jacobian(
     jacobian
 }
 
-/// Moves the `free` parts in `poses` until every joint holds. Returns
-/// whether they all do, leaving the closest placement found in `poses`.
+/// The multiplications of one iteration: the Jacobian by differences, its product and the
+/// factorization. At least 1.
+const fn iteration_work(rows: u64, size: u64) -> u64 {
+    let entries = rows.saturating_mul(size);
+    let factor = size.saturating_mul(size).saturating_mul(size) / 3;
+    entries
+        .saturating_mul(RESIDUAL_WORK.saturating_add(size))
+        .saturating_add(factor)
+        .saturating_add(1)
+}
+
+/// Moves the `free` parts in `poses` until every joint holds, leaving the
+/// closest placement found in `poses` when they can't.
 pub fn solve(
     joints: &[&JointConstraint],
     poses: &mut BTreeMap<Uuid, Isometry3<f64>>,
     free: &[Uuid],
-) -> bool {
+) -> Solved {
     let mut residuals = residual_vector(joints, poses);
     if free.is_empty() {
-        return residuals.amax() < JOINT_TOLERANCE;
+        return Solved::at(&residuals);
     }
     let pivots: Vec<Point3<f64>> = free
         .iter()
@@ -134,6 +172,10 @@ pub fn solve(
         })
         .collect();
     let size = free.len() * 6;
+    let affordable = MAX_WORK / iteration_work(residuals.len() as u64, size as u64);
+    if affordable < FEWEST_ITERATIONS && residuals.amax() >= TARGET {
+        return Solved::TooLarge;
+    }
     let mut jacobian = jacobian(joints, poses, free, &pivots, &residuals);
     let mut lambda = 1e-3;
     let mut checkpoint = f64::INFINITY;
@@ -148,6 +190,9 @@ pub fn solve(
             }
             checkpoint = residuals.norm();
             rejected = false;
+        }
+        if iteration as u64 == affordable {
+            return Solved::TooLarge;
         }
         let gradient = jacobian.transpose() * &residuals;
         if gradient.amax() < TARGET * TARGET {
@@ -186,5 +231,5 @@ pub fn solve(
             }
         }
     }
-    residuals.amax() < JOINT_TOLERANCE
+    Solved::at(&residuals)
 }

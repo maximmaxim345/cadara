@@ -6,14 +6,27 @@
 #[path = "../../../modules/tests/common/peers.rs"]
 pub mod peers;
 
+pub mod acts;
 pub mod messages;
 
 use peers::Peer as Part;
-use project::{AttachmentId, ChangeBuilder, LogEntry, LogKey, ModuleRegistry, Project, UserId};
+use project::{
+    Access, Admission, AttachmentId, Change, ChangeBuilder, LogEntry, LogKey, ModuleRegistry,
+    ParticipantId, Project, ProjectSource, RefusedWork, UserId,
+};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 use sync::{Channel, Disconnected, Event, FileRead, Files, LinkError, LinkId, Local, Transport};
+
+/// Changes of about `kib` KiB, none of whose names is longer than a peer takes.
+#[allow(dead_code, reason = "not every test file needs large entries")]
+pub fn large_changes(kib: usize) -> Vec<Change> {
+    let folder = |i| format!("/{i} {}", "a".repeat(50 << 10));
+    (0..kib.div_ceil(50))
+        .map(|i| Change::CreateFolder(folder(i).try_into().unwrap()))
+        .collect()
+}
 
 type Messages = VecDeque<(Channel, Vec<u8>)>;
 
@@ -75,6 +88,12 @@ impl Transport for End {
 pub struct Disk {
     pub log: Vec<u8>,
     pub waiting: Option<Vec<u8>>,
+    /// What a guest may write.
+    pub viewer: Option<Vec<u8>>,
+    /// Whom a host admitted.
+    pub admission: Option<Vec<u8>>,
+    /// The projects of refused work, by their id.
+    pub copies: BTreeMap<uuid::Uuid, Vec<u8>>,
     pub files: BTreeMap<AttachmentId, Vec<u8>>,
     /// Writes of files fail.
     pub full: bool,
@@ -110,7 +129,11 @@ pub struct Device {
     pub user: UserId,
     /// Entries of the log on the disk.
     pub stored: usize,
+    /// [`Project::times_dropped`] of the log on the disk.
+    dropped: u64,
     pub events: Vec<Event>,
+    /// Whom the host admitted it as.
+    pub participant: Option<ParticipantId>,
 }
 
 impl Device {
@@ -122,7 +145,9 @@ impl Device {
             disk: Disk::default(),
             user,
             stored: 0,
+            dropped: 0,
             events: Vec::new(),
+            participant: None,
         };
         device.save(reg);
         device
@@ -139,10 +164,14 @@ impl Device {
             let files = &mut self.disk.files;
             files.entry(id).or_insert_with(|| attachment.to_vec());
         }
-        if self.stored < project.log_len() {
+        if self.stored < project.log_len() || self.dropped != project.times_dropped() {
             self.disk.log = project.to_bytes(reg).unwrap();
         }
         self.disk.waiting = project.waiting_to_bytes(reg).unwrap();
+        self.disk.viewer = project.viewer_to_bytes(reg).unwrap();
+        let admission = self.peer.admission();
+        self.disk.admission = admission.map(|admission| admission.to_bytes().unwrap());
+        self.dropped = project.times_dropped();
         self.stored = project.log_len();
     }
 
@@ -153,14 +182,73 @@ impl Device {
         if let Some(waiting) = &self.disk.waiting {
             project.read_waiting(waiting, reg).unwrap();
         }
+        if let Some(viewer) = &self.disk.viewer {
+            project.read_viewer(viewer, reg).unwrap();
+        }
         for id in project.attachment_ids() {
             if let Some(bytes) = self.disk.files.get(&id) {
                 project.insert_attachment(id, bytes.clone()).unwrap();
             }
         }
         self.stored = Project::from_bytes(&self.disk.log, reg).unwrap().log_len();
-        self.part = Part::open(project, self.part.part);
+        self.dropped = 0;
         self.peer = sync::Peer::new(reg);
+        if let Some(admission) = &self.disk.admission {
+            let admission = Admission::from_bytes(admission, &project, reg).unwrap();
+            self.peer.host(admission);
+        }
+        self.part = Part::open(project, self.part.part);
+    }
+
+    /// Stores the copy of what the host refused, unless the disk is full or an earlier app stored
+    /// it. Returns what the project may let go of then.
+    pub fn store_copy(&mut self, link: LinkId, reg: &ModuleRegistry) -> Option<RefusedWork> {
+        let work = self.peer.refused_work(link, self.project())?;
+        let id = work.copy().uuid();
+        let there = self.disk.copies.get(&id);
+        let there = there.map(|bytes| Project::from_bytes(bytes, reg).unwrap());
+        if there.is_some_and(|there| work.is_kept_in(&there)) {
+            return Some(work);
+        }
+        if self.disk.full {
+            return None;
+        }
+        let bytes = work.copy().to_bytes(reg).unwrap();
+        let before = self.disk.copies.insert(id, bytes);
+        assert!(before.is_none(), "no copy is written over");
+        Some(work)
+    }
+
+    /// Keeps what the host refused in a project of its own, as the app does, and lets go of it.
+    /// Returns whether there was something to keep and it was.
+    pub fn keep_refused(&mut self, link: LinkId, reg: &ModuleRegistry) -> bool {
+        let Some(work) = self.store_copy(link, reg) else {
+            return false;
+        };
+        self.let_go(link, &work, reg)
+    }
+
+    /// Lets go of `work`, whose copy is stored. Returns whether the host still refuses it.
+    pub fn let_go(&mut self, link: LinkId, work: &RefusedWork, reg: &ModuleRegistry) -> bool {
+        if self
+            .peer
+            .let_go(link, &mut self.part.project, work)
+            .is_err()
+        {
+            return false;
+        }
+        self.stored = 0;
+        self.save(reg);
+        true
+    }
+
+    /// The entries its copies of refused work hold.
+    pub fn kept(&self, reg: &ModuleRegistry) -> BTreeSet<LogKey> {
+        let copies = self.disk.copies.values();
+        let copies = copies.map(|bytes| Project::from_bytes(bytes, reg).unwrap());
+        copies
+            .flat_map(|copy| copy.log().iter().map(LogEntry::key).collect::<Vec<_>>())
+            .collect()
     }
 
     pub fn pump(
@@ -248,6 +336,54 @@ impl World {
             errors: [None, None],
         });
         self.cables.len() - 1
+    }
+
+    /// Makes the first device the host, whose guests are the others with `access`.
+    pub fn host(&mut self, access: Access) {
+        let (host, guests) = self.devices.split_first_mut().unwrap();
+        let project = &host.part.project;
+        let mut admission = Admission::new(project);
+        for guest in guests {
+            // The name is no way to tell them apart.
+            let id = admission.admit(project, guest.user, "Alex".into(), access);
+            guest.participant = Some(id.unwrap());
+            // They hold no entry the host lacks.
+            guest.part = Part::open(project.fork_replica(guest.user), host.part.part);
+            guest.part.project.set_access(Access::View);
+            guest.stored = 0;
+        }
+        host.peer.host(admission);
+        host.save(&self.reg);
+        for guest in 1..self.devices.len() {
+            self.devices[guest].save(&self.reg);
+        }
+    }
+
+    /// Connects the guest `guest` to the host.
+    pub fn connect_guest(&mut self, guest: usize) -> usize {
+        let who = self.devices[guest].participant.unwrap();
+        let to_guest = self.devices[0].peer.connect();
+        self.devices[0].peer.share_with(to_guest, who);
+        let peer = &mut self.devices[guest].peer;
+        let to_host = peer.connect();
+        peer.join(to_host);
+        peer.share(to_host);
+        self.cables.push(Cable {
+            ends: [0, guest],
+            links: [to_guest, to_host],
+            wire: Rc::default(),
+            errors: [None, None],
+        });
+        self.cables.len() - 1
+    }
+
+    /// Changes what the guest `guest` may write.
+    pub fn give(&mut self, guest: usize, access: Access) {
+        let who = self.devices[guest].participant.unwrap();
+        let admission = self.devices[0].peer.admission_mut().unwrap();
+        admission.set_access(who, access);
+        let stored = admission.to_bytes().unwrap();
+        self.devices[0].disk.admission = Some(stored);
     }
 
     /// One side of a connection reads and sends.
@@ -340,7 +476,11 @@ impl World {
         once.dedup();
         assert_eq!(once, first.keys(), "no entry is held twice");
         for device in &self.devices[1..] {
-            assert_eq!(first.keys(), device.keys());
+            let (here, there) = (first.keys(), device.keys());
+            let only = |a: &[LogKey], b: &[LogKey]| -> Vec<LogKey> {
+                a.iter().filter(|key| !b.contains(key)).copied().collect()
+            };
+            assert_eq!((only(&here, &there), only(&there, &here)), (vec![], vec![]));
             peers::assert_alike(&first.part, &device.part, &self.reg);
             let missing = device.project().missing_attachments();
             assert_eq!(first.project().missing_attachments(), missing);

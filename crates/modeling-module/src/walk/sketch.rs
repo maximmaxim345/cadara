@@ -3,7 +3,7 @@ use crate::operation::datum::{angled_frame, midway_frame, DatumKind, DatumPlane}
 use crate::operation::sketch::{
     compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
-use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
+use crate::operation::sketch_pattern::{OFFSET_TOO_LARGE, TOO_MANY_COPIES};
 use crate::operation::sketch_solve::{apply_solution, sketch_definition, solve_typed};
 use crate::persistent_data::Step;
 use crate::step_error::{DatumError, ProjectionError, SketchError, StepWarning};
@@ -11,6 +11,7 @@ use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Shape, Vertex};
+use sketch_solver::SolveStatus;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -117,6 +118,14 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step: step_id,
                 message: OFFSET_TOO_LARGE.into(),
+                accept: None,
+                pick_again: None,
+            });
+        }
+        if sketch.too_many_copies() {
+            self.warnings.push(StepWarning {
+                step: step_id,
+                message: TOO_MANY_COPIES.into(),
                 accept: None,
                 pick_again: None,
             });
@@ -233,18 +242,23 @@ impl WalkState<'_> {
         out.place_copies(&patterns);
         if let Some(solve) = solve.filter(|_| !out.constraints.is_empty()) {
             let solved = solve_typed(&out);
-            if solved.status == sketch_solver::SolveStatus::Converged {
-                apply_solution(&mut out, &solved);
-            } else {
-                let error = match solve {
-                    Solve::Merged if sketch_definition(&out).conflicts.is_empty() => {
-                        SketchError::MergeUnsolved
-                    }
-                    Solve::Merged => SketchError::MergeContradicts,
-                    Solve::Follows if sketch.has_projections() => SketchError::ProjectionsUnsolved,
-                    Solve::Follows => SketchError::Unsolved,
-                };
-                self.fail(step, error);
+            let error = match (solved.status, solve) {
+                (SolveStatus::Converged, _) => None,
+                (SolveStatus::TooLarge, _) => Some(SketchError::TooLarge),
+                (SolveStatus::Inconsistent, Solve::Merged)
+                    if sketch_definition(&out).conflicts.is_empty() =>
+                {
+                    Some(SketchError::MergeUnsolved)
+                }
+                (SolveStatus::Inconsistent, Solve::Merged) => Some(SketchError::MergeContradicts),
+                (SolveStatus::Inconsistent, Solve::Follows) if sketch.has_projections() => {
+                    Some(SketchError::ProjectionsUnsolved)
+                }
+                (SolveStatus::Inconsistent, Solve::Follows) => Some(SketchError::Unsolved),
+            };
+            match error {
+                Some(error) => self.fail(step, error),
+                None => apply_solution(&mut out, &solved),
             }
         }
         out

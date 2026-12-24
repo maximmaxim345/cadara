@@ -254,6 +254,8 @@ With Section Sketch:
   length along the axis." when Pitch is not larger than the length along
   the axis of all picked regions together, and with Size by Height "Enter
   a larger height or fewer revolutions." as the second sentence.
+- "Enter 1000 revolutions or fewer." when an expression or a saved coil
+  asks for more (`MAX_TURNS`), which Revolutions itself never takes.
 - The combine and kernel errors and warnings above as they are.
 
 ## What is stored

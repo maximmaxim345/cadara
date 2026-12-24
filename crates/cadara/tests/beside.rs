@@ -91,6 +91,7 @@ fn an_entry_that_waited_joins_the_log_when_the_project_opens_and_is_saved() {
     window.resize(1280.0, 800.0);
     window.msg("openproject:0");
     window.msg("opendoc:0");
+    window.settle();
     let view = window.project_view().unwrap();
     assert_eq!(view.documents().next().unwrap().name(), "Second");
     window.msg("save");

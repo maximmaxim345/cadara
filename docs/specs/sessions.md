@@ -1,10 +1,11 @@
 # Live sessions: inviting, joining with a code, roles and going offline
 
 Status: draft for the owner's review (step 31 of the foundations plan).
-Built so far, without any UI: what a viewer may write and what they keep
-to themselves (section 3) in the `project` crate, and the exchange of
+Built so far, without any UI or connection between devices: what each role may
+write, the host's check of every write and the copy of refused work
+(sections 3 and 6) in the `project` crate, and the exchange of
 entries, files and unsaved values between peers in memory in the `sync`
-crate (`sync.md`).
+crate (`sync.md`, for the host's part section 8).
 
 Scope: a host inviting people into a project with a session code, guests
 joining with it, the three roles, what every guest receives and shares,
@@ -202,8 +203,11 @@ the guest at any time from the session list.
   then on is private again. Raised once more, they start another session.
 - Every write is checked by the host against the writer's role and
   branch at the moment it arrives: a step, a merge and its destination,
-  and the writer's own user state. A write the role doesn't allow is
-  refused, and the writer keeps the work (section 6).
+  and the writer's own user state (`sync.md` section 8). A write the role
+  doesn't allow is refused, and the writer keeps the work (section 6).
+- `Edit own branch` changes nothing all branches share: no names of
+  branches, also not their own, and no new branches. On other branches such
+  a guest turns, cuts and hides for themselves, like a viewer.
 - `Remove` stops sending the guest anything new and refuses their writes
   from then on. What the guest already received stays on their device.
   Changes the host already accepted from them stay in the project.
@@ -310,7 +314,10 @@ the guest at any time from the session list.
   role doesn't allow) and, for a change refused with another, "It builds
   on an edit that was refused.". The host passes on none of them.
 - Waiting changes are dropped only after that copy is written. When
-  writing fails, they stay waiting and the notice offers `Try again`.
+  writing fails, they stay waiting and the notice offers `Try again`. A
+  further copy of the same project is "Workshop (offline copy 2)".
+- Refused changes that were not dropped yet are checked again after the next
+  reconnect, and accepted if the role allows them by then.
 - When the host goes offline, everyone keeps their local copy and works
   as above. Hosting never moves to another person on its own.
 - `End session` and `Remove` never delete anything on a guest's device.
@@ -470,7 +477,9 @@ plan step 32) needs.
    per install in the app settings and never in the project, and a guest
    without it asks again. B, the host approves every reconnect by hand.
    C, wait for the host receipts and keys of 6A. Pick: A, with B as what
-   happens when the secret is lost.
+   happens when the secret is lost. The host's side of B is built: a guest
+   gets their place back only when the host confirms it (`sync.md`
+   section 8).
 2. The code. Blocks step 32. Proposal: 8 letters and digits that are hard
    to confuse (no O, 0, I, 1), shown as two groups of 4 ("4K7P WQ2M"),
    valid until replaced or ended, and valid again when the host's app

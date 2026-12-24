@@ -1,5 +1,5 @@
 use crate::body::BodyId;
-use crate::expression::{Expression, Units};
+use crate::expression::{check_name, Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
@@ -7,7 +7,7 @@ use crate::operation::{
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
-use module::DataSection;
+use module::{CheckError, DataSection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -298,6 +298,9 @@ impl PersistentData {
         value: Option<&str>,
         stored: Option<&[SettledStep]>,
     ) -> Option<Vec<SettledStep>> {
+        if value.is_some_and(|value| !self.may_replace_parameter(name, value)) {
+            return None;
+        }
         self.parameters.delete(name);
         let value = value?;
         for expression in self.expressions_mut() {
@@ -377,7 +380,7 @@ impl DataSection for PersistentData {
             }
             ModelingTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             ModelingTransaction::RenameParameter { from, to } => {
-                if !self.parameters.rename(&from, &to) {
+                if !self.may_replace_parameter(&from, &to) || !self.parameters.rename(&from, &to) {
                     return;
                 }
                 for step in &mut self.steps {
@@ -400,6 +403,17 @@ impl DataSection for PersistentData {
                     step.apply_edit(edit);
                 }
             }
+        }
+    }
+
+    fn check(args: &Self::Args) -> Result<(), CheckError> {
+        match args {
+            ModelingTransaction::SetParameter(parameter) => check_name(&parameter.name),
+            ModelingTransaction::RenameParameter { to, .. } => check_name(to),
+            ModelingTransaction::DeleteParameter { value, .. } => {
+                value.as_deref().map_or(Ok(()), check_name)
+            }
+            _ => Ok(()),
         }
     }
 
