@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod expressions;
+mod folders;
 mod settled;
 mod transaction;
 
@@ -21,6 +22,7 @@ pub use crate::built_model::{
 };
 pub use crate::step_error::{StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
+pub use folders::Folder;
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
 pub use transaction::{
     Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder, SetBodyMaterial,
@@ -54,6 +56,8 @@ pub struct PersistentData {
     body_materials: Vec<(BodyId, Option<Uuid>)>,
     parameters: Parameters,
     units: Units,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    folders: Vec<Folder>,
 }
 
 /// Where the material of a body comes from (`docs/specs/materials.md` section 3).
@@ -456,24 +460,19 @@ impl DataSection for PersistentData {
                 if self.steps.iter().any(|s| s.id == c.id) {
                     return;
                 }
-                let pos = c
-                    .before
-                    .and_then(|a| self.steps.iter().position(|s| s.id == a))
-                    .unwrap_or(self.steps.len());
-                self.steps.insert(
-                    pos,
-                    Step {
-                        id: c.id,
-                        name: c.name,
-                        operation: c.operation,
-                        part_number: c.part_number,
-                        expressions: vec![],
-                        suppressed: false,
-                    },
-                );
+                let step = Step {
+                    id: c.id,
+                    name: c.name,
+                    operation: c.operation,
+                    part_number: c.part_number,
+                    expressions: vec![],
+                    suppressed: false,
+                };
+                self.place(step, c.before, c.folder);
             }
             ModelingTransaction::Delete(Delete { id, .. }) => {
                 self.steps.retain(|s| s.id != id);
+                self.leave_folder(id);
             }
             ModelingTransaction::Rename(Rename { id, new_name }) => {
                 if let Some(s) = self.steps.iter_mut().find(|s| s.id == id) {
@@ -498,15 +497,23 @@ impl DataSection for PersistentData {
                     None => self.body_materials.push((id, material)),
                 }
             }
-            ModelingTransaction::Reorder(Reorder { id, before }) => {
+            ModelingTransaction::Reorder(Reorder { id, before, folder }) => {
                 let Some(from) = self.steps.iter().position(|s| s.id == id) else {
                     return;
                 };
-                let item = self.steps.remove(from);
-                let to = before
-                    .and_then(|a| self.steps.iter().position(|s| s.id == a))
-                    .unwrap_or(self.steps.len());
-                self.steps.insert(to, item);
+                let step = self.steps.remove(from);
+                self.leave_folder(id);
+                self.place(step, before, folder);
+            }
+            ModelingTransaction::Group { id, name, steps } => self.group(id, name, &steps),
+            ModelingTransaction::RenameFolder { id, new_name } => {
+                if let Some(folder) = self.folders.iter_mut().find(|f| f.id == id) {
+                    folder.name = new_name;
+                }
+            }
+            ModelingTransaction::Ungroup { id, .. } => self.folders.retain(|f| f.id != id),
+            ModelingTransaction::MoveFolder { id, before, steps } => {
+                self.move_folder(id, before, &steps);
             }
             ModelingTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             ModelingTransaction::RenameParameter { from, to } => {
@@ -550,6 +557,7 @@ impl DataSection for PersistentData {
             body_materials: _,
             parameters,
             units,
+            folders: _,
         } = self;
         *steps == other.steps && *parameters == other.parameters && *units == other.units
     }

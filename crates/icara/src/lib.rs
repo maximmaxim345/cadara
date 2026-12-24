@@ -141,7 +141,7 @@ pub use tag_pill::{removable_tag, tag_labels, tag_pill, tag_row};
 pub use tap_area::{tap_area, TapArea};
 pub use tap_outside::tap_outside;
 pub use theme::theme;
-pub use timeline::{show_row, timeline, RailMark};
+pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};
 pub use toolbar::{
     captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, SearchEntry,
     Tool, ToolGroup, ToolHelp, TOOL_STRIP_HEIGHT,

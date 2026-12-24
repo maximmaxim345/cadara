@@ -76,6 +76,7 @@ fn cube_with_post() -> RichMesh {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     rich_mesh(&pd.build_session(&SessionData::default()))

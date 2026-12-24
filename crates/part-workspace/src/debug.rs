@@ -424,6 +424,7 @@ impl PartWorkspace {
             "debug dump selected rows: {selected:?} select_more={}",
             self.rows.more()
         ));
+        lines.push(format!("debug dump tree: {:?}", self.tree_dump(cx)));
         if let Some(s) = &state {
             let saved = Self::steps(cx);
             let mut steps = saved.clone();
@@ -910,6 +911,13 @@ impl PartWorkspace {
                 .ok()
                 .and_then(|i| steps.get(i).map(|s| s.id))
         };
+        // A row by its step, or by its folder as f0, f1 and so on.
+        let nth_folder = |n: &str| {
+            let rows = self.tree_rows(cx);
+            let index: usize = n.strip_prefix('f')?.parse().ok()?;
+            rows.folders().get(index).map(|f| f.id)
+        };
+        let nth_row = |n: &str| nth_folder(n).or_else(|| nth_step(n));
         Some(match head {
             "add" if arg == "pipe" => {
                 Message::Suggest(Suggest::Step(StepKind::Sweep, Preset::Round))
@@ -1138,10 +1146,10 @@ impl PartWorkspace {
             "selecttool" => Message::Select,
             "done" => Message::Sketch(SketchMessage::Done),
             "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
-            "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
-            "addrow" => Message::Step(StepMessage::ToggleRow(nth_step(arg)?)),
-            "rowsto" => Message::Step(StepMessage::SelectRowsTo(nth_step(arg)?)),
-            "selectmore" => Message::Step(StepMessage::SelectMore(nth_step(arg)?)),
+            "row" => Message::Step(StepMessage::SelectRow(nth_row(arg)?)),
+            "addrow" => Message::Step(StepMessage::ToggleRow(nth_row(arg)?)),
+            "rowsto" => Message::Step(StepMessage::SelectRowsTo(nth_row(arg)?)),
+            "selectmore" => Message::Step(StepMessage::SelectMore(nth_row(arg)?)),
             "selectdone" => Message::Step(StepMessage::DoneSelecting),
             "hoverrow" => match arg {
                 "off" => Message::Step(StepMessage::HoverRow(self.hovered_row?.0, false)),
@@ -1152,15 +1160,31 @@ impl PartWorkspace {
                 let steps = vec![nth_step(arg)?];
                 Message::Step(StepMessage::Suppress(steps, head == "suppress"))
             }
-            "rename" => Message::Step(StepMessage::StartRename(
-                crate::design_panel::RenameTarget::Step(nth_step(arg)?),
-            )),
+            "group" => Message::Step(StepMessage::Group),
+            "ungroup" => Message::Step(StepMessage::Ungroup(nth_folder(arg)?)),
+            "togglefolder" => Message::Step(StepMessage::ToggleFolder(nth_folder(arg)?)),
+            "moverow" => {
+                let mut parts = arg.split(':');
+                Message::Step(StepMessage::MoveRow(crate::tree_rows::RowMove {
+                    row: nth_row(parts.next()?)?,
+                    to: parts.next()?.parse().ok()?,
+                    folder: parts.next().and_then(nth_folder),
+                }))
+            }
+            "rename" => Message::Step(StepMessage::StartRename(nth_folder(arg).map_or_else(
+                || nth_step(arg).map(crate::design_panel::RenameTarget::Step),
+                |id| Some(crate::design_panel::RenameTarget::Folder(id)),
+            )?)),
             "renametext" => Message::Step(StepMessage::RenameInput(arg.replace('_', " "))),
             "renamecommit" => Message::Step(StepMessage::CommitRename),
             "menu" => {
-                let n: u16 = arg.parse().ok()?;
+                let n: u16 = arg.trim_start_matches('f').parse().ok()?;
+                let target = match nth_folder(arg) {
+                    Some(id) => crate::design_panel::MenuTarget::Folder(id),
+                    None => crate::design_panel::MenuTarget::Step(nth_step(arg)?),
+                };
                 Message::OpenMenu(
-                    crate::design_panel::MenuTarget::Step(nth_step(arg)?),
+                    target,
                     iced::Point::new(
                         120.0,
                         32.0f32.mul_add(f32::from(n), workspace_kit::view_frame::PANEL_TOP + 110.0),
@@ -1231,6 +1255,10 @@ impl PartWorkspace {
                 "f2" => crate::design_panel::TreeKey::Rename,
                 "delete" => crate::design_panel::TreeKey::Delete,
                 "h" => crate::design_panel::TreeKey::ToggleVisibility,
+                "left" => crate::design_panel::TreeKey::Collapse,
+                "right" => crate::design_panel::TreeKey::Open,
+                "group" => crate::design_panel::TreeKey::Group,
+                "ungroup" => crate::design_panel::TreeKey::Ungroup,
                 _ => return None,
             })),
             "calibrate" => {

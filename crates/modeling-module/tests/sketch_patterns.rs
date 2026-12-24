@@ -321,6 +321,7 @@ fn slot_model(sketch: Sketch, refs: Vec<RegionRef>) -> PersistentData {
             name: "x".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd

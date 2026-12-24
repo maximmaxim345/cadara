@@ -175,6 +175,7 @@ impl PartWorkspace {
                     | Step::DoneSelecting
                     | Step::ClearRowSelection
                     | Step::HideSteps(..)
+                    | Step::ToggleFolder(_)
                     | Step::PressOutside(_)
                     | Step::TapOutside
                     | Step::HoverTimeline(_)
@@ -188,6 +189,8 @@ impl PartWorkspace {
                             | TreeKey::Down
                             | TreeKey::GrowUp
                             | TreeKey::GrowDown
+                            | TreeKey::Collapse
+                            | TreeKey::Open
                             | TreeKey::ToggleVisibility
                     )
             ),

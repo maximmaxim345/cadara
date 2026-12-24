@@ -448,6 +448,7 @@ fn a_pattern_whose_feature_moved_after_it_names_the_order() {
         modeling_module::persistent_data::Reorder {
             id: Uuid::from_u128(PATTERN),
             before: Some(Uuid::from_u128(HOLE)),
+            folder: None,
         },
     ));
     assert_eq!(

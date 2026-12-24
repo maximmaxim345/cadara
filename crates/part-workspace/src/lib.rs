@@ -19,6 +19,7 @@ mod draw_tools;
 mod export;
 mod facts;
 mod fillet_sets;
+mod folders;
 mod glyph_rows;
 mod glyphs;
 mod history;
@@ -50,6 +51,7 @@ mod suggestions;
 mod tool_fit;
 mod tool_help;
 mod toolbar;
+mod tree_rows;
 mod value_box;
 mod view_controls;
 mod views;
@@ -114,6 +116,8 @@ pub struct PartWorkspace {
     calibration: Option<crate::reference_images::CalibrationInput>,
     /// Rows selected in the Design panel.
     rows: crate::row_selection::RowSelection,
+    /// Folders the rollback marker held open when its drag started, which stay open until it ends.
+    kept_open: Option<Vec<Uuid>>,
     /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
     /// The view offers the origin planes of an empty part without a tool.
@@ -264,6 +268,7 @@ impl PartWorkspace {
             accept_on_land: None,
             calibration: None,
             rows: crate::row_selection::RowSelection::default(),
+            kept_open: None,
             body_selected: None,
             origin_planes: false,
             tree_focused: false,

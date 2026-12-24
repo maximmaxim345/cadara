@@ -5,10 +5,12 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
+use crate::folders::folder_signs;
 use crate::parts_panel::PanelMessage;
 use crate::row_selection::RowSelection;
 use crate::step_kind::StepKind;
 use crate::step_kind::{step_icon, step_kind};
+use crate::tree_rows::{RowMove, TreeRow};
 use icara::{menu_item, menu_separator, RailMark, RowState};
 use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
@@ -25,6 +27,7 @@ pub const RENAME_FIELD: &str = "inline-rename";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RenameTarget {
     Step(Uuid),
+    Folder(Uuid),
     Part(PartId),
 }
 
@@ -39,6 +42,7 @@ pub struct Renaming {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
     Step(Uuid),
+    Folder(Uuid),
     Part(PartId),
     Parameter(String),
     /// A material in the list of the Material dialog.
@@ -57,6 +61,11 @@ pub enum TreeKey {
     Rename,
     Delete,
     ToggleVisibility,
+    /// Left collapses the selected folder, or goes from a step to its folder.
+    Collapse,
+    Open,
+    Group,
+    Ungroup,
 }
 
 /// Steps shown with an eye: reference geometry rather than bodies.
@@ -69,6 +78,7 @@ const DESIGN_SCROLL: iced::widget::Id = iced::widget::Id::new("design-scroll");
 /// Step messages, see `PartWorkspace::update_tree`.
 #[derive(Debug, Clone)]
 pub enum StepMessage {
+    /// Selects the row of a step or folder, as the next three do.
     SelectRow(Uuid),
     /// Adds a row to the selection or takes it out.
     ToggleRow(Uuid),
@@ -88,8 +98,14 @@ pub enum StepMessage {
     CursorDrag(usize),
     /// The timeline cursor drag let go.
     CursorDropped,
-    /// A timeline row dragged from one gap to another, counted in steps.
-    ReorderStep(usize, usize),
+    /// A row dragged to another place.
+    MoveRow(RowMove),
+    /// Puts the selected steps into a folder.
+    Group,
+    /// Removes a folder and keeps its steps.
+    Ungroup(Uuid),
+    /// Collapses a folder or opens it.
+    ToggleFolder(Uuid),
     /// Sets whether the walk skips these steps.
     Suppress(Vec<Uuid>, bool),
     /// Closes the eyes of these steps, or opens them for `false`.
@@ -130,21 +146,22 @@ impl PartWorkspace {
         target: &MenuTarget,
         position: iced::Point,
     ) {
-        if let MenuTarget::Step(id) = target {
+        if let MenuTarget::Step(id) | MenuTarget::Folder(id) = target {
             if Self::draft(cx).is_some() {
                 return;
             }
-            if self.rows.contains(*id) {
-                self.tree_focused = true;
-                self.clear_parameter_selection();
-            } else {
-                if self.rows.more() {
-                    self.rows.add(*id);
-                } else {
-                    self.rows = RowSelection::only(*id);
+            let steps = Self::row_steps(cx, *id);
+            let alone = self.rows.ids(Self::persistent(cx).steps()).len() == steps.len();
+            self.select_rows(cx, |panel| {
+                let held = panel.rows.contains_all(&steps);
+                if panel.rows.more() {
+                    if !held {
+                        panel.rows.add(*id, &steps);
+                    }
+                } else if !held || alone {
+                    panel.rows = RowSelection::row(*id, &steps);
                 }
-                self.take_selection(cx);
-            }
+            });
         }
         self.menu = Some((target.clone(), position));
         self.menu_submenu = None;
@@ -163,9 +180,15 @@ impl PartWorkspace {
         self.clear_parameter_selection();
     }
 
-    /// Makes the rows just selected the only selection: the picks in the view, the Parts row and
-    /// the parameter end theirs.
-    fn take_selection(&mut self, cx: &ViewCx<'_>) {
+    /// Selects rows through `change` as the only selection: the picks in the view, the Parts row
+    /// and the parameter end theirs. A collapsed folder such a pick held open stays open around
+    /// the rows selected in it.
+    fn select_rows(&mut self, cx: &ViewCx<'_>, change: impl FnOnce(&mut Self)) {
+        let collapsed = &Self::user(cx).collapsed_folders;
+        let mut held = self.held_folders(cx);
+        held.retain(|id| collapsed.contains(id));
+        change(self);
+        self.rows.hold(held);
         self.tree_focused = true;
         self.body_selected = None;
         self.clear_parameter_selection();
@@ -220,10 +243,7 @@ impl PartWorkspace {
             }
         }
         let drafting = Self::draft(&cx.read()).is_some();
-        let restructure = matches!(
-            message,
-            StepMessage::ReorderStep(..) | StepMessage::DeleteStep
-        );
+        let restructure = matches!(message, StepMessage::MoveRow(_) | StepMessage::DeleteStep);
         // The open dialog keeps the tree fixed until accepted or cancelled.
         if drafting
             && (restructure
@@ -241,6 +261,8 @@ impl PartWorkspace {
                         | StepMessage::SetRollback(_)
                         | StepMessage::Suppress(..)
                         | StepMessage::HideSteps(..)
+                        | StepMessage::Group
+                        | StepMessage::Ungroup(_)
                         | StepMessage::StartRename(_)
                         | StepMessage::TreeKey(_)
                 ))
@@ -252,10 +274,18 @@ impl PartWorkspace {
             StepMessage::Suppress(..)
                 | StepMessage::HideSteps(..)
                 | StepMessage::DeleteStep
+                | StepMessage::Group
+                | StepMessage::Ungroup(_)
                 | StepMessage::StartRename(_)
                 | StepMessage::SetRollback(_)
         ) {
             self.rows.set_more(false);
+        }
+        if !matches!(
+            message,
+            StepMessage::CursorDrag(_) | StepMessage::HoverRow(..) | StepMessage::HoverTimeline(_)
+        ) {
+            self.kept_open = None;
         }
         if ask && self.refuses_restructure(cx, message) {
             if self.confirm_delete_steps.is_some() {
@@ -268,23 +298,22 @@ impl PartWorkspace {
             | StepMessage::ToggleRow(id)
             | StepMessage::SelectRowsTo(id)
             | StepMessage::SelectMore(id) => {
-                match message {
-                    StepMessage::SelectRowsTo(_) => {
-                        self.rows.extend(&Self::steps(&cx.read()), *id);
-                    }
+                let read = cx.read();
+                let steps = Self::row_steps(&read, *id);
+                self.select_rows(&read, |panel| match message {
+                    StepMessage::SelectRowsTo(_) => panel.select_rows_to(&read, *id),
                     StepMessage::SelectMore(_) => {
-                        self.menu = None;
-                        if !self.rows.contains(*id) {
-                            self.rows.add(*id);
+                        panel.menu = None;
+                        if !panel.rows.contains_all(&steps) {
+                            panel.rows.add(*id, &steps);
                         }
-                        self.rows.set_more(true);
+                        panel.rows.set_more(true);
                     }
-                    StepMessage::SelectRow(_) if !self.rows.more() => {
-                        self.rows = RowSelection::only(*id);
+                    StepMessage::SelectRow(_) if !panel.rows.more() => {
+                        panel.rows = RowSelection::row(*id, &steps);
                     }
-                    _ => self.rows.toggle(*id),
-                }
-                self.take_selection(&cx.read());
+                    _ => panel.rows.toggle(*id, &steps),
+                });
             }
             StepMessage::DoneSelecting => self.rows.set_more(false),
             StepMessage::ClearRowSelection => {
@@ -320,11 +349,15 @@ impl PartWorkspace {
             }
             StepMessage::Suppress(ids, suppressed) => {
                 self.menu = None;
-                let changed: Vec<Uuid> = Self::steps(&cx.read())
-                    .iter()
-                    .filter(|s| ids.contains(&s.id) && s.suppressed != *suppressed)
-                    .map(|s| s.id)
-                    .collect();
+                let read = cx.read();
+                let data = Self::persistent(&read);
+                let differs = |s: &&Step| ids.contains(&s.id) && s.suppressed != *suppressed;
+                let mut changed: Vec<Uuid> =
+                    data.steps().iter().filter(differs).map(|s| s.id).collect();
+                // A folder is written whole, so its undo entry can name it.
+                if !changed.is_empty() && data.folders().iter().any(|f| f.steps == *ids) {
+                    changed.clone_from(ids);
+                }
                 if !changed.is_empty() {
                     Self::commit(cx, |data, cb| {
                         for step_id in changed {
@@ -343,6 +376,10 @@ impl PartWorkspace {
                 self.menu = None;
                 Self::hide_steps(cx, ids, *hide);
             }
+            StepMessage::Group => return self.group_selected(cx),
+            StepMessage::Ungroup(id) => self.ungroup(cx, *id),
+            StepMessage::ToggleFolder(id) => self.toggle_folder(cx, *id),
+            StepMessage::MoveRow(moved) => Self::move_row(cx, *moved),
             StepMessage::TreeKey(key) => return self.tree_key(cx, *key),
             StepMessage::EditStep(id) => self.edit_step_from_tree(cx, *id),
             StepMessage::TreeShown => self.shown_rows = ShownRows::default(),
@@ -351,7 +388,7 @@ impl PartWorkspace {
                 self.finish_tip_held &= *hovered;
             }
             StepMessage::HoverRow(id, true) => {
-                self.hovered_row = Self::row_place(&cx.read(), *id).map(|at| (*id, at));
+                self.hovered_row = self.row_place(&cx.read(), *id).map(|at| (*id, at));
             }
             StepMessage::HoverRow(id, false) => {
                 self.hovered_row.take_if(|(hovered, _)| hovered == id);
@@ -364,32 +401,10 @@ impl PartWorkspace {
                     n => Rollback::After(steps[n - 1].id),
                 };
                 if Self::session(&cx.read()).rollback != rollback {
+                    if self.kept_open.is_none() {
+                        self.kept_open = Some(self.held_folders(&cx.read()));
+                    }
                     Self::commit_session(cx, SessionChange::SetRollback(rollback));
-                }
-            }
-            StepMessage::ReorderStep(from, to) => {
-                let steps = Self::steps(&cx.read());
-                let Some(id) = steps.get(*from).map(|s| s.id) else {
-                    return iced::Task::none();
-                };
-                if *to != *from && *to != from + 1 {
-                    let reorder =
-                        ModelingTransaction::Reorder(modeling_module::persistent_data::Reorder {
-                            id,
-                            before: steps.get(*to).map(|s| s.id),
-                        });
-                    // The cursor stays in its gap when the step it follows moves away.
-                    let rollback = (Self::session(&cx.read()).rollback == Rollback::After(id))
-                        .then(|| {
-                            from.checked_sub(1)
-                                .map_or(Rollback::Start, |i| Rollback::After(steps[i].id))
-                        });
-                    Self::commit(cx, |data, cb| {
-                        data.apply_persistent(reorder, cb);
-                        if let Some(rollback) = rollback {
-                            data.apply_session(SessionChange::SetRollback(rollback), cb);
-                        }
-                    });
                 }
             }
             StepMessage::DeleteStep => {
@@ -456,16 +471,13 @@ impl PartWorkspace {
     /// Refuses a reorder that breaks a reference and asks before deleting a step others use.
     fn refuses_restructure(&mut self, cx: &mut Cx<'_>, message: &StepMessage) -> bool {
         let steps = Self::steps(&cx.read());
-        if let StepMessage::ReorderStep(from, to) = message {
-            let blocker = Self::persistent(&cx.read()).order_blocker(*from, *to);
-            let Some((later, earlier)) = blocker else {
-                return false;
-            };
-            cx.request(workspace::Request::Notice(format!(
-                "{} uses {}, so it must stay after it.",
-                steps[later].name, steps[earlier].name
-            )));
-            return true;
+        if let StepMessage::MoveRow(moved) = message {
+            let refusal = Self::move_refusal(Self::persistent(&cx.read()), *moved);
+            let refused = refusal.is_some();
+            if let Some(notice) = refusal {
+                cx.request(workspace::Request::Notice(notice));
+            }
+            return refused;
         }
         let rows = self.rows.ids(&steps);
         let asks = matches!(message, StepMessage::DeleteStep)
@@ -477,7 +489,11 @@ impl PartWorkspace {
         asks
     }
 
-    fn start_rename(&mut self, cx: &ViewCx<'_>, target: RenameTarget) -> iced::Task<Message> {
+    pub(crate) fn start_rename(
+        &mut self,
+        cx: &ViewCx<'_>,
+        target: RenameTarget,
+    ) -> iced::Task<Message> {
         let text = match &target {
             RenameTarget::Step(id) => {
                 let Some(step) = Self::steps(cx).into_iter().find(|s| s.id == *id) else {
@@ -485,11 +501,18 @@ impl PartWorkspace {
                 };
                 step.name
             }
+            RenameTarget::Folder(id) => {
+                let Some(folder) = Self::persistent(cx).folder(*id) else {
+                    return iced::Task::none();
+                };
+                folder.name.clone()
+            }
             RenameTarget::Part(part) => Self::part_title(cx, part),
         };
         self.renaming = Some(Renaming { target, text });
         icara::system_keyboard::focus(RENAME_FIELD)
             .chain(iced::widget::operation::select_all(RENAME_FIELD))
+            .chain(icara::show_field(DESIGN_SCROLL, RENAME_FIELD))
     }
 
     /// Commits the inline rename. Empty and unchanged names revert.
@@ -516,6 +539,15 @@ impl PartWorkspace {
                     );
                 }
             }
+            RenameTarget::Folder(id) => {
+                if Self::persistent(&cx.read())
+                    .folder(id)
+                    .is_some_and(|f| f.name != name)
+                {
+                    let new_name = name.to_string();
+                    Self::commit_tx(cx, ModelingTransaction::RenameFolder { id, new_name });
+                }
+            }
             RenameTarget::Part(part) if name != Self::part_title(&cx.read(), &part) => match part {
                 PartId::Body(id) => {
                     let read = cx.read();
@@ -540,32 +572,52 @@ impl PartWorkspace {
     }
 
     fn tree_key(&mut self, cx: &mut Cx<'_>, key: TreeKey) -> iced::Task<Message> {
-        let steps = Self::steps(&cx.read());
-        let selected = self.rows.one(&steps);
+        let selected = self.rows.one(Self::persistent(&cx.read()).steps());
+        if let Some(folder) = self.selected_folder(&cx.read()) {
+            match key {
+                TreeKey::Edit => return iced::Task::none(),
+                TreeKey::Rename => {
+                    return self.start_rename(&cx.read(), RenameTarget::Folder(folder));
+                }
+                TreeKey::Ungroup => return self.update_tree(cx, &StepMessage::Ungroup(folder)),
+                TreeKey::Collapse | TreeKey::Open => {
+                    let open = matches!(key, TreeKey::Open);
+                    let rows = self.tree_rows(&cx.read());
+                    if rows
+                        .folder(folder)
+                        .is_some_and(|f| !f.held && f.open != open)
+                    {
+                        self.toggle_folder(cx, folder);
+                    }
+                    return iced::Task::none();
+                }
+                _ => {}
+            }
+        }
         match key {
             TreeKey::Up | TreeKey::Down | TreeKey::GrowUp | TreeKey::GrowDown => {
                 let up = matches!(key, TreeKey::Up | TreeKey::GrowUp);
                 let grow = matches!(key, TreeKey::GrowUp | TreeKey::GrowDown);
-                let index = self
-                    .rows
-                    .lead()
-                    .and_then(|id| steps.iter().position(|s| s.id == id));
-                let next = match (index, up) {
-                    (None, true) => steps.len().checked_sub(1),
-                    (None, false) => (!steps.is_empty()).then_some(0),
-                    (Some(i), true) => Some(i.saturating_sub(1)),
-                    (Some(i), false) => Some((i + 1).min(steps.len() - 1)),
-                };
-                match next.map(|i| steps[i].id) {
-                    Some(id) if grow => self.rows.extend(&steps, id),
-                    Some(id) => self.rows = RowSelection::only(id),
-                    None => self.rows = RowSelection::default(),
-                }
-                self.take_selection(&cx.read());
+                let read = cx.read();
+                self.select_rows(&read, |panel| panel.move_selection(&read, up, grow));
                 if let Some(id) = self.rows.lead() {
                     return icara::show_row(DESIGN_SCROLL, row_id(id));
                 }
             }
+            TreeKey::Collapse => {
+                let folder = selected.and_then(|id| {
+                    Self::persistent(&cx.read())
+                        .folder_of(id)
+                        .map(|f| (f.id, f.steps.clone()))
+                });
+                if let Some((id, steps)) = folder {
+                    self.select_rows(&cx.read(), |panel| {
+                        panel.rows = RowSelection::row(id, &steps);
+                    });
+                }
+            }
+            TreeKey::Open | TreeKey::Ungroup => {}
+            TreeKey::Group => return self.update_tree(cx, &StepMessage::Group),
             TreeKey::Edit => {
                 if let Some(id) = selected {
                     self.edit_step_from_tree(cx, id);
@@ -613,19 +665,28 @@ impl PartWorkspace {
     }
 
     /// The place of the row of the step `id` in the timeline without a draft, counting the
-    /// cursor's row, `None` when no step has that id.
-    fn row_place(cx: &ViewCx<'_>, id: Uuid) -> Option<usize> {
+    /// cursor's row, `None` when no row shows that step.
+    fn row_place(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<usize> {
         let steps = Self::persistent(cx).steps();
-        let at = steps.iter().position(|s| s.id == id)?;
-        let cursor = match Self::session(cx).rollback {
+        let place = steps.iter().position(|s| s.id == id)?;
+        let rows = self.tree_rows(cx);
+        let at = rows
+            .rows()
+            .iter()
+            .position(|row| *row == TreeRow::Step(place))?;
+        Some(at + usize::from(Self::cursor(cx, steps) <= place))
+    }
+
+    /// How many of `steps` lie above the rollback marker.
+    pub(crate) fn cursor(cx: &ViewCx<'_>, steps: &[Step]) -> usize {
+        match Self::session(cx).rollback {
             Rollback::Start => 0,
-            Rollback::After(after) => steps
+            Rollback::After(id) => steps
                 .iter()
-                .position(|s| s.id == after)
+                .position(|s| s.id == id)
                 .map_or(steps.len(), |i| i + 1),
             Rollback::End => steps.len(),
-        };
-        Some(at + usize::from(cursor <= at))
+        }
     }
 
     /// Highlights in the view what the step of the hovered row made, else the selected rows',
@@ -637,8 +698,12 @@ impl PartWorkspace {
         if drafting {
             self.forget_hovered_rows();
         }
-        self.hovered_row
-            .take_if(|(id, at)| Self::row_place(cx, *id) != Some(*at));
+        if let Some((id, at)) = self.hovered_row {
+            if self.row_place(cx, id) != Some(at) {
+                self.hovered_row = None;
+            }
+        }
+        self.drop_hidden_rows(cx);
         if drafting {
             self.rows.set_more(false);
         }
@@ -689,7 +754,7 @@ impl PartWorkspace {
 
     /// Selects the sketch of the row selected alone in the view, which draws it
     /// through the model until the view's selection changes.
-    fn select_row_sketch(&self, cx: &ViewCx<'_>) {
+    pub(crate) fn select_row_sketch(&self, cx: &ViewCx<'_>) {
         let sketch = self.selected_row(cx).filter(|id| {
             Self::persistent(cx)
                 .steps()
@@ -774,7 +839,7 @@ impl PartWorkspace {
     pub(crate) fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let (target, position) = self.menu.clone()?;
         let id = match target {
-            MenuTarget::Step(id) => id,
+            MenuTarget::Step(id) | MenuTarget::Folder(id) => id,
             MenuTarget::Part(part) => {
                 return Some(self.context_menu(cx, position, &Self::part_menu_items(cx, part)));
             }
@@ -788,13 +853,17 @@ impl PartWorkspace {
         };
         let steps = Self::steps(cx);
         steps.iter().find(|s| s.id == id)?;
+        let last = *Self::row_steps(cx, id).last()?;
+        let folder = self.selected_folder(cx).filter(|f| *f == id);
         let rollback = Self::session(cx).rollback;
-        let cursor_below = rollback == Rollback::After(id)
-            || (rollback == Rollback::End && steps.last().is_some_and(|s| s.id == id));
+        let cursor_below = rollback == Rollback::After(last)
+            || (rollback == Rollback::End && steps.last().is_some_and(|s| s.id == last));
         let rows = self.rows.ids(&steps);
-        let one = rows.len() < 2;
+        let one = rows.len() < 2 || folder.is_some();
         let mut items = Vec::new();
-        if one {
+        if let Some(folder) = folder {
+            items.extend(self.folder_menu_items(cx, folder));
+        } else if one {
             items.extend([
                 menu_item("Edit", Some(Message::Step(StepMessage::EditStep(id)))).shortcut("Enter"),
                 menu_item(
@@ -818,8 +887,9 @@ impl PartWorkspace {
         if one {
             items.push(menu_item(
                 "Roll back to here",
-                (!cursor_below)
-                    .then_some(Message::Step(StepMessage::SetRollback(Rollback::After(id)))),
+                (!cursor_below).then_some(Message::Step(StepMessage::SetRollback(
+                    Rollback::After(last),
+                ))),
             ));
             if rollback != Rollback::End {
                 items.push(menu_item(
@@ -837,11 +907,28 @@ impl PartWorkspace {
         if !items.is_empty() {
             items.push(menu_separator());
         }
+        if folder.is_none() {
+            items.push(
+                menu_item(
+                    "Group into folder",
+                    self.can_group(cx)
+                        .then_some(Message::Step(StepMessage::Group)),
+                )
+                .shortcut(format!("{}+G", workspace_kit::modifiers::primary_name())),
+            );
+        }
         let suppress = steps.iter().any(|s| rows.contains(&s.id) && !s.suppressed);
         items.push(menu_item(
             if suppress { "Suppress" } else { "Unsuppress" },
             Some(Message::Step(StepMessage::Suppress(rows, suppress))),
         ));
+        if let Some(folder) = folder {
+            items.push(
+                menu_item("Ungroup", Some(Message::Step(StepMessage::Ungroup(folder)))).shortcut(
+                    format!("{}+Shift+G", workspace_kit::modifiers::primary_name()),
+                ),
+            );
+        }
         items.push(
             menu_item("Delete", Some(Message::Step(StepMessage::DeleteStep))).shortcut("Del"),
         );
@@ -934,18 +1021,11 @@ impl PartWorkspace {
 
         let session = Self::session(cx);
         let draft = session.draft.clone();
-        let (step_errors, step_warnings, picked) = cx
+        let picked = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| {
-                let picked = picked_steps(&s);
-                (
-                    s.outbox.step_errors.clone(),
-                    s.outbox.step_warnings.clone(),
-                    picked,
-                )
-            });
+            .map_or_default(|s| picked_steps(&s));
         let mut steps = Self::steps(cx);
         if let Some(draft) = &draft {
             draft.splice_into(&mut steps);
@@ -953,14 +1033,8 @@ impl PartWorkspace {
         let draft_index = draft
             .as_ref()
             .and_then(|d| steps.iter().position(|s| s.id == d.item.id));
-        let cursor = match session.rollback {
-            Rollback::Start => 0,
-            Rollback::After(id) => steps
-                .iter()
-                .position(|s| s.id == id)
-                .map_or(steps.len(), |i| i + 1),
-            Rollback::End => steps.len(),
-        };
+        let cursor = Self::cursor(cx, &steps);
+        let tree = self.tree_rows(cx);
         let cursor_row = || -> (iced::Element<'_, Message>, RailMark) {
             (
                 row![
@@ -1006,41 +1080,55 @@ impl PartWorkspace {
             Some(_) if finish_first => RowTip::None,
             _ => RowTip::Own,
         };
-        let mut rows = Vec::with_capacity(steps.len() + 1);
-        for (i, step) in steps.iter().enumerate() {
-            if draft_index.is_none() && i == cursor {
+        let mark_of = |place: usize| match draft_index {
+            Some(d) if place == d => RailMark::Draft,
+            Some(d) if place < d => RailMark::Active,
+            None if place < cursor => RailMark::Active,
+            _ => RailMark::RolledBack,
+        };
+        let signs = |step: &Step| self.step_signs(cx, step);
+        let mut rows = Vec::with_capacity(tree.rows().len() + 1);
+        let mut cursor_shown = draft_index.is_some();
+        for row in tree.rows() {
+            let place = tree.places(*row).start;
+            if !cursor_shown && place == cursor {
                 rows.push(cursor_row());
+                cursor_shown = true;
             }
-            let mark = match draft_index {
-                Some(d) if i == d => RailMark::Draft,
-                Some(d) if i < d => RailMark::Active,
-                None if i < cursor => RailMark::Active,
-                _ => RailMark::RolledBack,
-            };
-            let stale = self.awaits_end_face(cx, step);
-            let error = step_errors
-                .iter()
-                .find(|e| e.step == step.id && !stale)
-                .map(|e| {
-                    self.builds_with_own_values(cx, step.id)
-                        .map_or_else(|| e.to_string(), |note| format!("{e} {note}"))
-                });
-            let warning = step_warnings
-                .iter()
-                .find(|w| w.step == step.id && !stale && !self.hides_warning(cx, w))
-                .map(|w| w.message.clone());
-            rows.push((
-                self.step_row(
-                    cx,
-                    step,
-                    mark,
-                    draft.is_some(),
-                    (error, warning),
-                    picked.contains(&step.id),
-                    tip.clone(),
-                ),
-                mark,
-            ));
+            match *row {
+                TreeRow::Folder(index) => {
+                    let folder = &tree.folders()[index];
+                    let mark = match mark_of(place) {
+                        RailMark::Draft => RailMark::Active,
+                        mark => mark,
+                    };
+                    let held = &steps[folder.places.clone()];
+                    let signs = folder_signs(held, folder.open, signs);
+                    rows.push((
+                        self.folder_row(folder, held, mark, draft.is_some(), signs, tip.clone()),
+                        mark,
+                    ));
+                }
+                TreeRow::Step(place) => {
+                    let (step, mark) = (&steps[place], mark_of(place));
+                    let inset = tree
+                        .folder_at(place)
+                        .map_or(0.0, |_| icara::tree_row::FOLDER_INDENT);
+                    rows.push((
+                        self.step_row(
+                            cx,
+                            step,
+                            mark,
+                            draft.is_some(),
+                            inset,
+                            signs(step),
+                            picked.contains(&step.id),
+                            tip.clone(),
+                        ),
+                        mark,
+                    ));
+                }
+            }
         }
         if steps.is_empty() {
             rows.push(cursor_row());
@@ -1054,7 +1142,7 @@ impl PartWorkspace {
                 .into(),
                 RailMark::RolledBack,
             ));
-        } else if draft_index.is_none() && cursor == steps.len() {
+        } else if !cursor_shown {
             rows.push(cursor_row());
         }
         let mut timeline = icara::timeline(rows);
@@ -1063,12 +1151,23 @@ impl PartWorkspace {
         }
         if draft.is_none() && !steps.is_empty() {
             let design = Self::persistent(cx).clone();
+            let tree = std::rc::Rc::new(tree);
+            let dropped = std::rc::Rc::clone(&tree);
+            let dragged = std::rc::Rc::clone(&tree);
             timeline = timeline
-                .on_cursor_drag(|gap| Message::Step(StepMessage::CursorDrag(gap)))
+                .on_cursor_drag(move |gap| {
+                    Message::Step(StepMessage::CursorDrag(dragged.steps_above(gap)))
+                })
                 .on_cursor_drop(Message::Step(StepMessage::CursorDropped))
                 .on_reorder(
-                    move |from, to| design.order_blocker(from, to).is_none(),
-                    |from, to| Message::Step(StepMessage::ReorderStep(from, to)),
+                    move |from, gap| Self::drop_line(&design, tree.moved(from, gap)),
+                    move |from, gap| {
+                        dropped
+                            .moved(from, gap)
+                            .map_or(Message::CloseMenu, |moved| {
+                                Message::Step(StepMessage::MoveRow(moved))
+                            })
+                    },
                 )
                 .on_pick_up(Message::CloseMenu)
                 .on_edge_scroll(|dy| Message::Step(StepMessage::EdgeScroll(dy)));
@@ -1081,6 +1180,36 @@ impl PartWorkspace {
             .into()
     }
 
+    /// The error and the warning the row of `step` shows.
+    pub(crate) fn step_signs(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+    ) -> (Option<String>, Option<String>) {
+        if self.awaits_end_face(cx, step) {
+            return (None, None);
+        }
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return (None, None);
+        };
+        let error = state
+            .outbox
+            .step_errors
+            .iter()
+            .find(|e| e.step == step.id)
+            .map(|e| {
+                self.builds_with_own_values(cx, step.id)
+                    .map_or_else(|| e.to_string(), |note| format!("{e} {note}"))
+            });
+        let warning = state
+            .outbox
+            .step_warnings
+            .iter()
+            .find(|w| w.step == step.id && !self.hides_warning(cx, w))
+            .map(|w| w.message.clone());
+        (error, warning)
+    }
+
     /// One timeline row: glyph, name, and an eye for reference geometry.
     /// `picked` marks the step that made a face, edge or region selected in the view.
     #[allow(clippy::too_many_arguments)]
@@ -1090,6 +1219,7 @@ impl PartWorkspace {
         step: &Step,
         mark: RailMark,
         drafting: bool,
+        inset: f32,
         (error, warning): (Option<String>, Option<String>),
         picked: bool,
         tip: RowTip,
@@ -1113,19 +1243,7 @@ impl PartWorkspace {
         });
         let name: icara::NameCell<'_, Message> = match &self.renaming {
             Some(renaming) if renaming.target == RenameTarget::Step(step.id) => {
-                icara::NameCell::Editor(icara::commit_outside(
-                    icara::system_keyboard(
-                        icara::inline_text(
-                            RENAME_FIELD,
-                            &renaming.text,
-                            |text| Message::Step(StepMessage::RenameInput(text)),
-                            Message::Step(StepMessage::CommitRename),
-                        ),
-                        &renaming.text,
-                    ),
-                    Message::Step(StepMessage::CommitRename),
-                    Message::Escape,
-                ))
+                name_editor(renaming)
             }
             _ if step.suppressed && mark != RailMark::Draft => {
                 icara::NameCell::Struck(step.name.clone())
@@ -1133,6 +1251,7 @@ impl PartWorkspace {
             _ => step.name.clone().into(),
         };
         let mut row = icara::tree_row(icara::RowIcon::Icon(step_icon(kind)), name)
+            .inset(inset)
             .trailing(eye)
             .state(state)
             .error(error.is_some())
@@ -1156,14 +1275,7 @@ impl PartWorkspace {
             let id = step.id;
             row = row
                 .on_press(Message::Step(StepMessage::SelectRow(id)))
-                .on_held_press(move |modifiers| {
-                    if modifiers.shift() {
-                        Some(Message::Step(StepMessage::SelectRowsTo(id)))
-                    } else {
-                        workspace_kit::modifiers::primary_held(modifiers)
-                            .then_some(Message::Step(StepMessage::ToggleRow(id)))
-                    }
-                })
+                .on_held_press(move |modifiers| held_press(modifiers, id))
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
             if !self.rows.more() {
                 row = row.on_double_click(Message::Step(StepMessage::EditStep(id)));
@@ -1185,7 +1297,7 @@ impl PartWorkspace {
 
 /// The tip a hovered Design row shows.
 #[derive(Debug, Clone)]
-enum RowTip {
+pub enum RowTip {
     /// Its error or warning.
     Own,
     /// Leaving the open dialog first, which the timeline asks instead of the row's own tip.
@@ -1198,8 +1310,35 @@ fn row_id(step: Uuid) -> iced::widget::Id {
     iced::widget::Id::from(format!("design-row-{step}"))
 }
 
+/// What a press on the row of the step or folder `id` with `modifiers` held does.
+pub fn held_press(modifiers: iced::keyboard::Modifiers, id: Uuid) -> Option<Message> {
+    if modifiers.shift() {
+        Some(Message::Step(StepMessage::SelectRowsTo(id)))
+    } else {
+        workspace_kit::modifiers::primary_held(modifiers)
+            .then_some(Message::Step(StepMessage::ToggleRow(id)))
+    }
+}
+
+/// The field a row shows in place of its name while that is typed.
+pub fn name_editor(renaming: &Renaming) -> icara::NameCell<'_, Message> {
+    icara::NameCell::Editor(icara::commit_outside(
+        icara::system_keyboard(
+            icara::inline_text(
+                RENAME_FIELD,
+                &renaming.text,
+                |text| Message::Step(StepMessage::RenameInput(text)),
+                Message::Step(StepMessage::CommitRename),
+            ),
+            &renaming.text,
+        ),
+        Message::Step(StepMessage::CommitRename),
+        Message::Escape,
+    ))
+}
+
 /// The steps that made the faces, edges, regions, curves and datums selected in the view.
-fn picked_steps(state: &ModelingViewportState) -> Vec<Uuid> {
+pub fn picked_steps(state: &ModelingViewportState) -> Vec<Uuid> {
     if state.inbox.pick_mode != PickMode::Normal {
         return Vec::new();
     }
@@ -1226,8 +1365,18 @@ pub fn tree_key(
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<TreeKey> {
     use iced::keyboard::{key::Named, Key};
-    if workspace_kit::modifiers::primary_held(modifiers) || modifiers.alt() {
+    if modifiers.alt() {
         return None;
+    }
+    if workspace_kit::modifiers::primary_held(modifiers) {
+        return match key.as_ref() {
+            Key::Character(c) if c.eq_ignore_ascii_case("g") => Some(if modifiers.shift() {
+                TreeKey::Ungroup
+            } else {
+                TreeKey::Group
+            }),
+            _ => None,
+        };
     }
     if modifiers.shift() {
         return match key.as_ref() {
@@ -1239,6 +1388,8 @@ pub fn tree_key(
     Some(match key.as_ref() {
         Key::Named(Named::ArrowUp) => TreeKey::Up,
         Key::Named(Named::ArrowDown) => TreeKey::Down,
+        Key::Named(Named::ArrowLeft) => TreeKey::Collapse,
+        Key::Named(Named::ArrowRight) => TreeKey::Open,
         Key::Named(Named::Enter) => TreeKey::Edit,
         Key::Named(Named::F2) => TreeKey::Rename,
         Key::Named(Named::Delete | Named::Backspace) => TreeKey::Delete,

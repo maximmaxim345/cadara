@@ -100,6 +100,7 @@ fn create(pd: &mut PersistentData, n: u128, before: Option<u128>, operation: Mod
         name: format!("Step {n}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 

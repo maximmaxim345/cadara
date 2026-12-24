@@ -166,6 +166,7 @@ fn plate(shown_circles: u32) -> (Project, project::DataId) {
             name: name.to_string(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     project.apply_changes(cb, &reg).expect("the plate applies");

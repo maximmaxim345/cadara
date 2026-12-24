@@ -162,6 +162,7 @@ fn upgraded(reg: &ModuleRegistry) -> Project {
         name: "Sketch 2".into(),
         operation: ModelingOperation::Sketch(patterned_sketch()),
         part_number: None,
+        folder: None,
     });
     let parameter = ModelingTransaction::SetParameter(Parameter {
         id: id(50),

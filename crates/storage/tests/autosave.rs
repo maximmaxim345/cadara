@@ -65,6 +65,7 @@ impl Fixture {
                 name: "Sketch".into(),
                 operation: ModelingOperation::Sketch(Sketch::default()),
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );

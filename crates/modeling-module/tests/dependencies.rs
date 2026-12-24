@@ -20,6 +20,7 @@ fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
         name: String::new(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -143,7 +144,7 @@ fn a_feature_after_a_second_body_can_move_above_it() {
     );
     add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
 
-    assert_eq!(pd.order_blocker(3, 2), None);
+    assert_eq!(pd.order_blocker(3..4, 2), None);
 }
 
 #[test]
@@ -210,9 +211,10 @@ fn a_step_acting_on_the_body_stays_after_the_first_of_several_bodies() {
     add(&mut pd, second, extrude(sketch, ExtrudeMode::NewBody));
     add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
 
-    assert_eq!(pd.order_blocker(3, 1), Some((3, 2)));
-    assert_eq!(pd.order_blocker(3, 2), None);
-    assert_eq!(pd.order_blocker(1, 4), None, "the other body stays");
+    assert_eq!(pd.order_blocker(3..4, 1), Some((3, 2)));
+    assert_eq!(pd.order_blocker(3..4, 2), None);
+    assert_eq!(pd.order_blocker(1..2, 4), None, "the other body stays");
+    assert_eq!(pd.order_blocker(1..3, 4), Some((3, 2)), "none stays");
 }
 
 #[test]
@@ -263,4 +265,30 @@ fn neighbor_names_of_a_pick_are_no_dependency() {
         }),
     );
     assert!(pd.dependents(&[other]).is_empty());
+}
+
+#[test]
+fn several_steps_move_no_further_than_each_of_them() {
+    let (sketch, base, other, hole) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    let empty = || ModelingOperation::Sketch(Sketch::default());
+    add(&mut pd, sketch, empty());
+    add(&mut pd, other, empty());
+    add(&mut pd, base, extrude(sketch, ExtrudeMode::Add));
+    add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
+
+    assert_eq!(pd.order_blocker(1..3, 0), Some((2, 0)));
+    assert_eq!(pd.order_blocker(0..2, 3), Some((2, 0)));
+    assert_eq!(pd.order_blocker(1..2, 4), None);
+    assert_eq!(
+        pd.order_blocker(0..3, 3),
+        None,
+        "what uses a step beside it moves along"
+    );
+    assert_eq!(pd.order_blocker(1..3, 4), Some((3, 2)));
 }

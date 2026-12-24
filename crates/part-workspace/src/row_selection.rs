@@ -2,30 +2,40 @@
 
 use modeling_module::persistent_data::Step;
 use std::collections::BTreeSet;
+use std::ops::Range;
 use uuid::Uuid;
 
-/// The steps whose Design tree rows are selected.
+/// The steps whose Design tree rows are selected. A folder row selects all its steps.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RowSelection {
     rows: BTreeSet<Uuid>,
-    /// The row a range starts from, the last one clicked.
+    /// The step or folder of the row a range starts from, the last one clicked.
     anchor: Option<Uuid>,
     /// The end of the range Shift+Up and Shift+Down move.
     lead: Option<Uuid>,
     /// `Select more` is on: a plain press adds a row or takes it out.
     more: bool,
+    /// Collapsed folders that stay open while a row in them is selected.
+    held: Vec<Uuid>,
 }
 
 impl RowSelection {
-    /// Only `id` selected.
+    /// Only the step `id` selected.
     pub fn only(id: Uuid) -> Self {
-        Self::of([id])
+        Self::row(id, &[id])
+    }
+
+    /// Only the row of the step or folder `id` selected, which stands for `steps`.
+    pub fn row(id: Uuid, steps: &[Uuid]) -> Self {
+        let mut rows = Self::default();
+        rows.add(id, steps);
+        rows
     }
 
     pub fn of(ids: impl IntoIterator<Item = Uuid>) -> Self {
         let mut rows = Self::default();
         for id in ids {
-            rows.add(id);
+            rows.add(id, &[id]);
         }
         rows
     }
@@ -34,19 +44,23 @@ impl RowSelection {
         self.rows.contains(&id)
     }
 
-    /// Selects `id` beside the others, keeping the end of the range at it.
-    pub fn add(&mut self, id: Uuid) {
-        self.rows.insert(id);
+    pub fn contains_all(&self, steps: &[Uuid]) -> bool {
+        steps.iter().all(|id| self.contains(*id))
+    }
+
+    /// Selects the row `id` of `steps` beside the others, keeping the end of the range at it.
+    pub fn add(&mut self, id: Uuid, steps: &[Uuid]) {
+        self.rows.extend(steps);
         self.anchor = Some(id);
         self.lead = Some(id);
     }
 
-    /// Adds `id` or takes it out.
-    pub fn toggle(&mut self, id: Uuid) {
-        let held = self.contains(id);
-        self.add(id);
+    /// Adds the row `id` of `steps` or takes it out.
+    pub fn toggle(&mut self, id: Uuid, steps: &[Uuid]) {
+        let held = self.contains_all(steps);
+        self.add(id, steps);
         if held {
-            self.rows.remove(&id);
+            self.drop_steps(steps);
         }
     }
 
@@ -59,22 +73,41 @@ impl RowSelection {
         }
     }
 
-    /// Selects the rows of `steps` from the last one clicked to `to`, only `to` when none was.
-    pub fn extend(&mut self, steps: &[Step], to: Uuid) {
-        let place = |id: Uuid| steps.iter().position(|s| s.id == id);
-        let Some(end) = place(to) else {
+    /// Takes `steps` out.
+    pub fn drop_steps(&mut self, steps: &[Uuid]) {
+        self.rows.retain(|id| !steps.contains(id));
+    }
+
+    /// Selects the rows from the last one clicked to `to`, only `to` when none was. `places`
+    /// gives those of the `steps` a row stands for.
+    pub fn extend(
+        &mut self,
+        steps: &[Step],
+        places: impl Fn(Uuid) -> Option<Range<usize>>,
+        to: Uuid,
+    ) {
+        let Some(end) = places(to) else {
             return;
         };
         let (anchor, start) = self
             .anchor
-            .and_then(|id| Some((id, place(id)?)))
-            .unwrap_or((to, end));
-        self.rows = steps[start.min(end)..=start.max(end)]
+            .and_then(|id| Some((id, places(id)?)))
+            .unwrap_or_else(|| (to, end.clone()));
+        self.rows = steps[start.start.min(end.start)..start.end.max(end.end)]
             .iter()
             .map(|s| s.id)
             .collect();
         self.anchor = Some(anchor);
         self.lead = Some(to);
+    }
+
+    /// Keeps the collapsed `folders` open around the rows selected in them.
+    pub fn hold(&mut self, folders: Vec<Uuid>) {
+        self.held = folders;
+    }
+
+    pub fn holds(&self, folder: Uuid) -> bool {
+        self.held.contains(&folder)
     }
 
     pub const fn lead(&self) -> Option<Uuid> {

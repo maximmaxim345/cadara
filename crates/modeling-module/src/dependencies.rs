@@ -568,14 +568,14 @@ fn body_from(
 }
 
 impl PersistentData {
-    /// The steps, later then earlier, whose order moving the step at `from`
-    /// into the gap `to` would reverse although the later one uses the earlier,
-    /// by reference or by acting on a body only steps on the other side create.
+    /// The steps, later then earlier, whose order moving the steps at `moved` into the gap `to`
+    /// would reverse although the later one uses the earlier, by reference or by acting on a
+    /// body that only steps on the other side create.
     #[must_use]
-    pub fn order_blocker(&self, from: usize, to: usize) -> Option<(usize, usize)> {
+    pub fn order_blocker(&self, moved: Range<usize>, to: usize) -> Option<(usize, usize)> {
         let steps = self.steps();
         let to = to.min(steps.len());
-        if from >= steps.len() {
+        if moved.end > steps.len() {
             return None;
         }
         let creators = creators(steps);
@@ -587,11 +587,11 @@ impl PersistentData {
                 .find(|earlier| named.contains(&steps[*earlier].id));
             referenced.max(body_from(steps, &creators, later, |i| among.contains(&i)))
         };
-        let moved = from..from + 1;
-        let (mut later, earlier) = if to < from {
-            (moved, to..from)
+        let (mut later, earlier) = if to < moved.start {
+            let passed = to..moved.start;
+            (moved, passed)
         } else {
-            (from + 1..to, moved)
+            (moved.end..to, moved)
         };
         later.find_map(|later| Some((later, used(later, &earlier)?)))
     }

@@ -789,6 +789,7 @@ fn a_hole_in_one_piece_keeps_names_and_bodies_on_their_pieces() {
                 ..modeling_module::operation::hole::Hole::default()
             }),
             part_number: None,
+            folder: None,
         },
     ));
     let holed = pd.build();
