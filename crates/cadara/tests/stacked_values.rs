@@ -10,7 +10,8 @@ fn stacked() -> (WorkspaceHarness, Point) {
     let mut part = WorkspaceHarness::part();
     part.msg("add:sketch");
     part.msg("plane:xy");
-    part.frame_sketch(Point2D::new(15.0, 0.0), 4.0);
+    // Right of the sketch dialog, which takes a finger's press.
+    part.frame_sketch(Point2D::new(-30.0, 0.0), 4.0);
     for (y, length) in [(0.0, 30.0), (-30.0, 20.0)] {
         part.msg("tool:line");
         part.click_sketch(0.0, y);

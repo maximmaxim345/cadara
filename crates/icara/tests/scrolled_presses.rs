@@ -128,14 +128,7 @@ fn last_tools_after_drag(from: Option<Point>) -> Vec<String> {
                 .collect(),
         )
     };
-    let groups = [
-        ToolGroup {
-            pinned: true,
-            ..named("A", 1)
-        },
-        named("B", 8),
-        named("C", 8),
-    ];
+    let groups = [named("A", 1).narrows_last(), named("B", 8), named("C", 8)];
     let end: Element<'_, String> = space().width(60).height(40).into();
     let mut toolbar = scrolling_toolbar(&groups, end, |_, _| String::new());
     let mut events = Vec::new();

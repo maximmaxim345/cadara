@@ -21,6 +21,9 @@ jobs:
         os: [ubuntu-latest]
         toolchain: [stable]
     runs-on: ${{ matrix.os }}
+    env:
+      # Line numbers are enough for a backtrace. With full debug info the test programs fill the disk.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -86,6 +89,8 @@ jobs:
           key: occt-src-${{ runner.os }}-clang22-${{ steps.occt.outputs.name }}
       - name: Build the web app
         run: cargo make build-wasm-dev
+      - name: Check that the web build doesn't read std's clock
+        run: cargo make check-web-clock
       - name: Prune the cargo cache
         if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
         env:
