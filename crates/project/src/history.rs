@@ -537,7 +537,8 @@ fn describe(
 ) -> ChangeDescription {
     let owner = |data: DataId| after.owner(data).or_else(|| before.owner(data));
     let label = change_label(change, reg, &|document| {
-        after.name(document).or_else(|| before.name(document))
+        let name = after.name(document).or_else(|| before.name(document));
+        name.unwrap_or_else(|| "Untitled".into())
     });
     let (data, document) = match change {
         Change::CreateDocument { id, primary, .. } => (Some(*primary), Some(*id)),
@@ -570,9 +571,8 @@ fn describe(
 fn change_label(
     change: &Change,
     reg: &ModuleRegistry,
-    name: &dyn Fn(DocumentId) -> Option<String>,
+    name: &dyn Fn(DocumentId) -> String,
 ) -> String {
-    let name = |document| name(document).unwrap_or_else(|| "Untitled".into());
     let named = |module, name: &dyn Fn(&ModuleRegistryEntry) -> Option<String>| {
         reg.0
             .get(module)
@@ -607,10 +607,17 @@ fn change_label(
     }
 }
 
-/// What `entry` did like [`EntryDescription::label`] says it, with the names `view` has. It replays
+/// What `entry` of `project` did, like [`EntryDescription::label`] says it.
+///
+/// The names are those `view` has, or the last one the log gave a document that is gone. It replays
 /// nothing, so of an Undo or a Redo it says no more.
 #[must_use]
-pub fn entry_label(entry: &LogEntry, view: &ProjectView, reg: &ModuleRegistry) -> String {
+pub fn entry_label(
+    entry: &LogEntry,
+    project: &Project,
+    view: &ProjectView,
+    reg: &ModuleRegistry,
+) -> String {
     let changes = match &entry.payload {
         LogPayload::Changes(changes) | LogPayload::UserState(changes) => changes,
         LogPayload::Undo => return "Undo".into(),
@@ -619,14 +626,39 @@ pub fn entry_label(entry: &LogEntry, view: &ProjectView, reg: &ModuleRegistry) -
         LogPayload::NewSession { .. } => return "Start session".into(),
         LogPayload::Checkpoint(_) => return "Checkpoint".into(),
     };
-    let name = |document| {
-        let document = view.open_document(document)?;
-        Some(document.name().into_owned())
+    let name = |id| {
+        let shown = view.open_document(id);
+        let shown = shown.map(|document| document.name().into_owned());
+        shown
+            .or_else(|| last_name(project, id, entry.key()))
+            .unwrap_or_else(|| "document".into())
     };
     let Some(change) = changes.iter().min_by_key(|change| rank(change)) else {
         return String::new();
     };
     change_label(change, reg, &name)
+}
+
+/// The name `document` got last before the entry at `before`.
+fn last_name(project: &Project, document: DocumentId, before: LogKey) -> Option<String> {
+    let given = |change: &Change| match change {
+        Change::CreateDocument { id, path, .. } if *id == document => {
+            Some(path.get_name().into_owned())
+        }
+        Change::RenameDocument { id, new_name } if *id == document => Some(new_name.clone()),
+        Change::DuplicateDocument {
+            document: id, path, ..
+        } if *id == document => Some(path.get_name().into_owned()),
+        _ => None,
+    };
+    let entries = project.log.iter().filter(|entry| entry.key() < before);
+    let names = entries.filter_map(|entry| {
+        let LogPayload::Changes(changes) = &entry.payload else {
+            return None;
+        };
+        Some((entry.key(), changes.iter().rev().find_map(given)?))
+    });
+    names.max_by_key(|(key, _)| *key).map(|(_, name)| name)
 }
 
 /// Which change of an entry names it, the lowest first.

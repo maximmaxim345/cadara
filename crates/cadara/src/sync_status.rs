@@ -177,7 +177,7 @@ impl App {
 
     /// What `entry` did to the project at `path`, like the timeline of History words it.
     fn name_of(&self, path: &Path, entry: &LogEntry) -> String {
-        let Some((_, view)) = self.project_of(path) else {
+        let Some((project, view)) = self.project_of(path) else {
             return String::new();
         };
         let edit = match entry.payload() {
@@ -186,11 +186,11 @@ impl App {
         };
         let label = |name: String| capitalized(&done(&name));
         let Some((data, changes)) = edit else {
-            return label(project::entry_label(entry, view, &self.reg));
+            return label(project::entry_label(entry, project, view, &self.reg));
         };
         let name = self
             .name_changes(path, data, changes)
-            .unwrap_or_else(|| project::entry_label(entry, view, &self.reg));
+            .unwrap_or_else(|| project::entry_label(entry, project, view, &self.reg));
         let document = view.owner_of(data).and_then(|id| view.open_document(id));
         match document {
             Some(document) => format!("{} · {}", document.name(), label(name)),
