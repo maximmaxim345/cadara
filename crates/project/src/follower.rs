@@ -51,7 +51,8 @@ pub struct News {
 pub struct CaughtUp {
     user: UserId,
     branch: BranchId,
-    /// The length of the followed project's log it holds for.
+    /// [`Project::times_dropped`] and the length of the followed project's log it holds for.
+    times_dropped: u64,
     len: usize,
     joined: Vec<LogKey>,
     refused: Vec<LogKey>,
@@ -106,6 +107,8 @@ impl Follower {
     pub fn new(project: &Project) -> Self {
         let mut copy = project.fork_replica(project.user);
         copy.received.aside.clear();
+        // What it gets comes from the project, which decided what it takes back.
+        copy.received.let_go.clear();
         Self {
             project: copy,
             len: project.log.len(),
@@ -122,6 +125,7 @@ impl Follower {
     pub fn follows(&self, project: &Project) -> bool {
         self.project.uuid == project.uuid
             && self.project.user == project.user
+            && self.project.times_dropped == project.times_dropped
             && self.len <= project.log.len()
             // Entries the project let go to stay within its bounds.
             && self.joined.iter().chain(&self.refused).all(|key| {
@@ -196,6 +200,7 @@ impl Follower {
         let caught_up = CaughtUp {
             user: project.user,
             branch: news.branch,
+            times_dropped: project.times_dropped,
             len: self.len,
             joined: self.joined.clone(),
             refused: self.refused.clone(),
@@ -309,6 +314,7 @@ impl Project {
     ) -> Result<(ProjectView, Delivery), NotCaughtUp> {
         let mut aside = caught_up.joined.iter().chain(&caught_up.refused);
         if caught_up.len != self.log.len()
+            || caught_up.times_dropped != self.times_dropped
             || caught_up.branch != self.branch
             || caught_up.user != self.user
             || !aside.all(|key| self.received.aside.contains_key(key))

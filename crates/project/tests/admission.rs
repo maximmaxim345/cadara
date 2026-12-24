@@ -1,5 +1,5 @@
 //! The host judges every entry of a guest by what they may write (`docs/specs/sessions.md`
-//! section 3).
+//! section 3), and refused work goes into a copy of the project (section 6).
 
 #[path = "common/minimal_test_module.rs"]
 mod minimal_test_module;
@@ -8,8 +8,8 @@ use minimal_test_module::MinimalTestModule;
 use project::{
     Access, Admission, AdmitError, ApplyError, BranchId, BranchListArgs, BranchesModule, Change,
     ChangeBuilder, CreateBranchError, DataId, Denial, DocumentId, Grant, Judged, LogEntry, LogKey,
-    LogPayload, ModuleId, ModuleRegistry, ParticipantId, Project, ProjectSource, SessionId, UserId,
-    Verdict, WriteRefusal, FORKS_SCOPE,
+    LogPayload, ModuleId, ModuleRegistry, OutdatedCopy, ParticipantId, Project, ProjectSource,
+    RefusedWork, SessionId, UserId, Verdict, WriteRefusal, FORKS_SCOPE,
 };
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -685,6 +685,7 @@ fn an_allowed_change_goes_with_the_refused_one_it_builds_on() {
     let mut guest = host.admit(Access::Edit);
     guest.project.open_branch(host.tall);
     host.edit(&mut guest.project, 1).unwrap();
+    let accepted = guest.project.log_len();
     guest.project.open_branch(BranchId::main());
     host.edit(&mut guest.project, 760).unwrap();
     let leg = guest.project.log().last().unwrap().key();
@@ -698,6 +699,108 @@ fn an_allowed_change_goes_with_the_refused_one_it_builds_on() {
     assert!(matches!(refused[&shelf], Denial::BuildsOn(_)));
     assert_eq!(host.shown(&host.project, host.tall), 1);
     assert_eq!(host.shown(&host.project, BranchId::main()), 0);
+
+    let work = guest.project.refused_work(&refused).unwrap();
+    assert_eq!(work.refused(), &refused);
+    assert_eq!(host.shown(work.copy(), BranchId::main()), 760);
+    assert_eq!(host.shown(work.copy(), host.tall), 2);
+    guest.project.drop_refused(&work).unwrap();
+    assert_eq!(guest.project.log_len(), accepted);
+    assert_eq!(keys(&guest.project).len(), keys(&host.project).len());
+    assert_eq!(guest.project.heads(), host.project.heads());
+    // What they do next builds on none of it.
+    host.edit(&mut guest.project, 3).unwrap();
+    assert_eq!(host.submit(&mut guest), BTreeMap::new());
+    assert_eq!(host.shown(&host.project, host.tall), 3);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn refused_work_stays_until_its_copy_is_stored() {
+    let mut host = Host::new();
+    let mut guest = host.admit(Access::Edit);
+    host.edit(&mut guest.project, 5).unwrap();
+    host.give(&mut guest, Access::View);
+    let refused = host.submit(&mut guest);
+    let work = guest.project.refused_work(&refused).unwrap();
+    let same = guest.project.refused_work(&refused).unwrap();
+    assert_eq!(same.copy().uuid(), work.copy().uuid(), "the same copy");
+    let copy = work.copy();
+    assert_ne!(copy.uuid(), guest.project.uuid());
+    assert_eq!(copy.access(), Access::Edit);
+    // The copy goes on like any project of its author, in sessions no host knows.
+    let bytes = copy.to_bytes(&host.reg).unwrap();
+    let mut copy = Project::from_bytes(&bytes, &host.reg).unwrap();
+    assert!(work.is_kept_in(&copy));
+    assert!(!work.is_kept_in(&guest.project));
+    host.edit(&mut copy, 8).unwrap();
+    assert_eq!(host.shown(&copy, BranchId::main()), 8);
+    assert_eq!(copy.root(), guest.project.root());
+
+    // Its write failed, and they edit on before the next try.
+    guest.project.set_access(Access::Edit);
+    host.edit(&mut guest.project, 6).unwrap();
+    let before = keys(&guest.project);
+    assert_eq!(guest.project.drop_refused(&work), Err(OutdatedCopy));
+    assert_eq!(keys(&guest.project), before, "nothing is dropped");
+    let again = guest.project.refused_work(&refused).unwrap();
+    let (before, more) = (work.copy().uuid(), again.copy().uuid());
+    assert_ne!(
+        before, more,
+        "a copy they may have edited is not written over"
+    );
+    assert_eq!(host.shown(again.copy(), BranchId::main()), 6);
+    guest.project.drop_refused(&again).unwrap();
+    assert_eq!(keys(&guest.project), keys(&host.project));
+    assert_eq!(host.shown(&guest.project, BranchId::main()), 0);
+    assert_eq!(guest.project.times_dropped(), 1);
+    assert!(guest.project.refused_work(&refused).is_none());
+}
+
+/// A second window, or the file from before, holds the dropped entries still.
+#[wasm_bindgen_test(unsupported = test)]
+fn dropped_work_does_not_come_back() {
+    let mut host = Host::new();
+    let mut guest = host.admit(Access::Edit);
+    host.edit(&mut guest.project, 5).unwrap();
+    let window = guest.project.fork_replica(guest.project.user());
+    host.give(&mut guest, Access::View);
+    let refused = host.submit(&mut guest);
+    let work = guest.project.refused_work(&refused).unwrap();
+    guest.project.drop_refused(&work).unwrap();
+    let kept = keys(&guest.project);
+    guest.project.merge_remote(&window, &host.reg).unwrap();
+    assert_eq!(keys(&guest.project), kept);
+    let log = guest.project.to_bytes(&host.reg).unwrap();
+    let beside = guest.project.waiting_to_bytes(&host.reg).unwrap().unwrap();
+    let mut reopened = Project::from_bytes(&log, &host.reg).unwrap();
+    reopened.read_waiting(&beside, &host.reg).unwrap();
+    reopened.merge_remote(&window, &host.reg).unwrap();
+    assert_eq!(keys(&reopened), kept);
+
+    // It does from the host, who took it from another window of theirs by now.
+    host.project.merge_remote(&window, &host.reg).unwrap();
+    let news = host.project.missing_in(&reopened);
+    let done = reopened.receive(&news, &host.reg);
+    assert_eq!((done.exposed, done.duplicates), (news.len(), 0));
+    assert_eq!(reopened.waiting().count(), 0);
+    assert_eq!(host.shown(&reopened, BranchId::main()), 5);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_branch_that_was_refused_gives_way_to_main() {
+    let mut host = Host::new();
+    let mut guest = host.admit(Access::Edit);
+    let mine = BranchId::new();
+    guest
+        .project
+        .create_branch(mine, "Mine", &host.reg)
+        .unwrap();
+    host.give(&mut guest, Access::View);
+    let refused = host.submit(&mut guest);
+    let work = guest.project.refused_work(&refused).unwrap();
+    guest.project.drop_refused(&work).unwrap();
+    assert_eq!(guest.project.current_branch(), BranchId::main());
+    assert_eq!(guest.project.branches(&host.reg).unwrap().len(), 2);
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -882,6 +985,13 @@ fn a_removed_guest_admitted_again_gets_a_new_key_and_keeps_what_was_accepted() {
         assert_eq!(host.judge(&mut guest, entry), Verdict::Take, "held already");
     }
     assert_eq!(host.judge(&mut guest, &late), refused(Denial::NotYours));
+    let work = BTreeMap::from([(late.key(), Denial::NotYours)]);
+    let work = guest.project.refused_work(&work).unwrap();
+    guest.project.drop_refused(&work).unwrap();
+    host.grant(&mut guest);
+    host.edit(&mut guest.project, 7).unwrap();
+    assert_eq!(host.submit(&mut guest), BTreeMap::new());
+    assert_eq!(host.shown(&host.project, BranchId::main()), 7);
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -971,4 +1081,12 @@ fn the_session_key_is_not_printed() {
     let guest = host.admit(Access::View);
     let grant: Grant = host.admission.grant(guest.id).unwrap();
     assert!(format!("{grant:?}").contains("key: SessionKey,"));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_copy_gets_a_name_nobody_has() {
+    let name = |taken: &[&str]| RefusedWork::copy_name("Workshop", |name| taken.contains(&name));
+    assert_eq!(name(&[]), "Workshop (offline copy)");
+    let taken = ["Workshop (offline copy)", "Workshop (offline copy 2)"];
+    assert_eq!(name(&taken), "Workshop (offline copy 3)");
 }

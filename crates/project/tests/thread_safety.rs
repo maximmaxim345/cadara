@@ -50,4 +50,6 @@ fn test_send_sync() {
     assert_send_sync::<Verdict>();
     assert_send_sync::<AdmitError>();
     assert_send_sync::<Judged>();
+    assert_send_sync::<RefusedWork>();
+    assert_send_sync::<OutdatedCopy>();
 }

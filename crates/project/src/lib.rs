@@ -199,6 +199,7 @@ mod reach;
 mod read_only;
 mod receive;
 mod references;
+mod refused;
 mod renumber;
 mod repairs;
 mod replay;
@@ -263,6 +264,7 @@ pub use receive::{
     Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK, MAX_REFUSED, MAX_WAITING_BYTES,
 };
 pub use references::DataReferences;
+pub use refused::{OutdatedCopy, RefusedWork};
 pub use repairs::LostEdit;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
@@ -480,6 +482,8 @@ pub struct Project {
     indexed: usize,
     /// What those entries hold, and the ones put aside.
     lookup: lookup::Lookup,
+    /// How often entries left the log.
+    times_dropped: u64,
     /// The entries of the log no other entry names.
     heads: BTreeSet<LogKey>,
     /// Entries received whose history has not arrived and the refused keys, kept beside the file
@@ -526,6 +530,7 @@ impl Default for Project {
             positions: HashMap::new(),
             indexed: 0,
             lookup: lookup::Lookup::default(),
+            times_dropped: 0,
             heads: BTreeSet::new(),
             received: receive::Received::default(),
             load_reports: Vec::new(),
@@ -806,6 +811,7 @@ impl Project {
             positions: HashMap::new(),
             indexed: 0,
             lookup: lookup::Lookup::default(),
+            times_dropped: self.times_dropped,
             heads: self.heads.clone(),
             received: receive::Received {
                 deferred: false,
@@ -876,7 +882,7 @@ impl Project {
         self.session
     }
 
-    /// Number of entries in the log, which only ever grows.
+    /// Number of entries in the log, which grows except in [`Project::drop_refused`].
     #[must_use]
     pub const fn log_len(&self) -> usize {
         self.log.len()

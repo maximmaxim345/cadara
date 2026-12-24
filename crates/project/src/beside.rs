@@ -29,6 +29,9 @@ struct Waiting {
     /// The build whose bounds the refused keys were judged by, `None` from a build before them.
     #[serde(default)]
     judged_by: Option<Judge>,
+    /// The keys this guest let go of, since the host refused their entries.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    let_go: BTreeSet<LogKey>,
 }
 
 /// What decides whether an entry is refused.
@@ -95,7 +98,8 @@ impl Project {
         (self.received.mark, self.private.mark)
     }
 
-    /// The entries waiting for their history and the refused keys, `None` when there are none.
+    /// The entries waiting for their history, the refused keys and those let go of, `None` when
+    /// there are none.
     ///
     /// On the web, where a replay that crashes ends the page, entries waiting only for theirs are
     /// left out, so none can crash the project each time it opens. A peer sends them again.
@@ -122,7 +126,8 @@ impl Project {
                 Some((*key, hash.to_hex().to_string()))
             })
             .collect();
-        if log.is_empty() && refused.is_empty() {
+        let let_go = self.received.let_go.clone();
+        if log.is_empty() && refused.is_empty() && let_go.is_empty() {
             return Ok(None);
         }
         encode(&Waiting {
@@ -132,6 +137,7 @@ impl Project {
             log,
             refused,
             judged_by: Some(Judge::of(reg)),
+            let_go,
         })
         .map(Some)
     }
@@ -157,6 +163,7 @@ impl Project {
                 self.refuse(key, hash);
             }
         }
+        self.received.let_go.extend(waiting.let_go);
         self.receive_again(&waiting.log, reg);
         Ok(())
     }

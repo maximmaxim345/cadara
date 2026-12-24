@@ -63,6 +63,9 @@ pub struct Received {
     pub reports: Vec<LogKey>,
     /// The keys among `reports`.
     pub reported: HashSet<LogKey>,
+    /// The keys of this guest's own entries that left the log since the host refused them
+    /// ([`Project::drop_refused`]). Only the host brings them back.
+    pub let_go: BTreeSet<LogKey>,
 }
 
 /// Where received entries come from.
@@ -364,6 +367,9 @@ impl Project {
     /// data at an id not fixed under the root of its history is refused then.
     /// Receiving writes no entry.
     ///
+    /// What this project let go of ([`Project::drop_refused`]) it takes again, since the peer that
+    /// refused it holds it by now.
+    ///
     /// After [`Project::defer_arrivals`] all of them wait aside for a [`Follower`](crate::Follower).
     pub fn receive(&mut self, entries: &[LogEntry], reg: &ModuleRegistry) -> Delivery {
         let mut out = self.put_aside(entries, reg, Trust::Bounded);
@@ -408,6 +414,13 @@ impl Project {
         self.index_log();
         for entry in entries {
             let key = entry.key();
+            if self.received.let_go.contains(&key) {
+                if trust == Trust::Known {
+                    out.duplicates += 1;
+                    continue;
+                }
+                self.received.let_go.remove(&key);
+            }
             let held = self
                 .received
                 .refused
