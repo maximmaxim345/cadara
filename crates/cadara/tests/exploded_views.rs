@@ -839,7 +839,7 @@ fn measured(assembly: &WorkspaceHarness) -> (usize, bool, Vec<String>, Vec<f64>)
         let rest = line.split_once(from).expect("the line has the field").1;
         rest.split_once(to).map_or(rest, |(field, _)| field)
     };
-    let quantities = between("quantities=", " computing");
+    let quantities = between("quantities=", " mass=");
     let words: Vec<&str> = quantities
         .split(|c: char| !(c.is_alphanumeric() || ".-".contains(c)))
         .filter(|word| !word.is_empty())

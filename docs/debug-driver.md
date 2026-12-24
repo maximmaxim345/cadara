@@ -1201,7 +1201,7 @@ Two picks log the ΔX, ΔY, ΔZ row as `Components`, Plane distance as
 `PlaneDistance` and Axis distance as `AxisDistance`, also where the panel
 leaves a row out (`debug dump measure: picks=2
 quantities=[Distance(26.248809496813376), Components([17.0, 0.0, 20.0]),
-PlaneDistance(20.0), Angle(0.0)] computing=false apart=false`).
+PlaneDistance(20.0), Angle(0.0)] mass=None computing=false apart=false`).
 
 In an Assembly tab `msg interference` opens or closes the Interference
 panel on the selected parts. Rows count from 0 as the panel lists them:

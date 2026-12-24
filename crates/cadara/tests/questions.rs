@@ -32,7 +32,9 @@ fn pair(kind: &str) -> ShellHarness {
 /// The question on screen, `None` once it is answered.
 fn question(shell: &ShellHarness) -> Option<String> {
     let texts = shell.texts();
-    texts.into_iter().find(|text| text.starts_with("Delete "))
+    texts
+        .into_iter()
+        .find(|text| text.starts_with("Delete ") && text.contains('?'))
 }
 
 /// Whether the project still is as it was in `before`.

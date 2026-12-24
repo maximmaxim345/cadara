@@ -87,14 +87,14 @@ fn esc_stops_a_distance_that_takes_seconds() {
     part.msg("part:1");
     let running = measured(&part);
     assert!(
-        running.contains("picks=2 quantities=[] computing=true"),
+        running.contains("picks=2 quantities=[] mass=None computing=true"),
         "the pick waited for the distance: {running}"
     );
     part.msg("escape");
     let stopped = Instant::now();
     let dropped = measured(&part);
     assert!(
-        dropped.contains("picks=0 quantities=[] computing=false"),
+        dropped.contains("picks=0 quantities=[] mass=None computing=false"),
         "{dropped}"
     );
     while measure_computing() {

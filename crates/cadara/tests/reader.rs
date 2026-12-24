@@ -291,7 +291,9 @@ fn every_dialog_and_page_is_told_whole() {
     }
     let mut assembly = read("Assembly");
     let page = told(&mut assembly);
-    assert_eq!(page.row("Untitled 1"), "from Untitled 1, grounded");
+    // Its tip follows, which says the name and the material.
+    let row = page.row("Untitled 1");
+    assert!(row.starts_with("from Untitled 1, grounded, "), "{row}");
     assert_eq!(page.row("Revolute 1"), "Not seated in a hole");
     let (_, ground) = page.one(Role::Button, "Ground");
     assert_eq!(ground.description(), Some("Select a part to ground it"));
@@ -413,7 +415,7 @@ fn a_row_tells_its_state() {
     let _serial = serial();
     let mut shell = read("Part");
     shell.workspace_msg("parthide:0");
-    assert_eq!(told(&mut shell).row("Part 1"), "hidden");
+    assert_eq!(told(&mut shell).row("Part 1"), "hidden, No material");
     shell.workspace_msg("edit:0");
     shell.settle_builds();
     let behind = told(&mut shell).row("Extrude 1").to_owned();
@@ -441,10 +443,8 @@ fn the_overlaps_and_the_parameters_around_a_part_are_told() {
     shell.ui_key("Tab");
     shell.workspace_msg("accept");
     shell.settle();
-    assert_eq!(
-        told(&mut shell).row("Untitled 1 (3)"),
-        "from Untitled 1, free"
-    );
+    let row = told(&mut shell).row("Untitled 1 (3)").to_owned();
+    assert!(row.starts_with("from Untitled 1, free, "), "{row}");
     shell.workspace_msg("interference");
     shell.settle();
     let overlap = told(&mut shell);
