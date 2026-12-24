@@ -23,6 +23,10 @@ public:
   explicit MakeFillet(const TopoDS_Shape &shape);
 
   void Add(double radius, const TopoDS_Edge &edge);
+  void Add(const TopoDS_Edge &edge) { builder.Add(edge); }
+  void SetRadius(double radius, int contour, const TopoDS_Vertex &vertex) {
+    builder.SetRadius(radius, contour, vertex);
+  }
 
   void Build(const Message_ProgressRange &range = Message_ProgressRange()) override;
   const NCollection_List<TopoDS_Shape> &Generated(const TopoDS_Shape &sub) override;
@@ -30,6 +34,10 @@ public:
   bool IsDeleted(const TopoDS_Shape &sub) override;
 
   int NbContours() const { return builder.NbElements(); }
+  int Contour(const TopoDS_Edge &edge) const { return builder.Contains(edge); }
+  bool Closed(int contour) const { return builder.Closed(contour); }
+  TopoDS_Vertex FirstVertex(int contour) const { return builder.FirstVertex(contour); }
+  TopoDS_Vertex LastVertex(int contour) const { return builder.LastVertex(contour); }
   int NbEdges(int contour) const;
   const TopoDS_Edge &Edge(int contour, int index) const;
   int NbFaultyVertices() const { return builder.NbFaultyVertices(); }

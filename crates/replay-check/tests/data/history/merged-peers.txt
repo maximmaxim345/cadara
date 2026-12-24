@@ -1,0 +1,24 @@
+   0  +  0:00:00  other  Start session
+   1  +  0:00:00  other  Create Bracket  [Bracket]
+   2  +  0:00:00  other  Create  [Bracket]
+   3  +  0:00:00  other  Create  [Bracket]
+   4  +  0:00:00  other  Create  [Bracket]
+   5  +  0:00:00  other  Set parameter  [Bracket]
+   6  +  0:00:00  other  Create folder Parts
+   7  +  0:00:00  other  Start session
+   8  +  0:00:00  other  Set extent  [Bracket]
+   9  +  0:00:00  other  Set extent  [Bracket]
+  10  +  0:00:00  other  Start session
+  11  +  0:00:00  other  Merge
+  12  +  0:00:00  other  Create branch Tall
+  13  +  0:00:00  other  Switch branch
+  14  +  0:00:00  other  Set extent  [Bracket]
+  15  +  0:00:00  other  Delete  [Bracket]
+  16  +  0:00:00  other  Set radius  [Bracket]
+  17  +  0:00:00  other  Create Plate  [Plate]
+  18  +  0:00:00  other  Create Plate  [Plate (2)]
+  19  +  0:00:00  other  Delete folder Parts
+  20  +  0:00:00  other  Create Pin  [Pin]
+  21  +  0:00:00  other  Undo set radius  [Bracket]  reaches 16
+  22  +  0:00:00  other  Redo set radius  [Bracket]  reaches 16
+  23  +  0:00:00  other  Merge
