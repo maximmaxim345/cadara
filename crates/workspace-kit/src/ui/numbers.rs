@@ -52,7 +52,7 @@ pub const fn decimals(units: Units, unit: Unit) -> u8 {
         | (Unit::Degree, _, AngleUnit::Degree)
         | (Unit::Turns, ..) => 2,
         (Unit::Millimeter, LengthUnit::Centimeter | LengthUnit::Inch, _) => 3,
-        (Unit::Degree, _, AngleUnit::Radian) => 4,
+        (Unit::Degree, _, AngleUnit::Radian) | (Unit::Factor, ..) => 4,
         (Unit::Millimeter, LengthUnit::Meter, _) => 5,
         (Unit::Count | Unit::Percent, ..) => 0,
     }

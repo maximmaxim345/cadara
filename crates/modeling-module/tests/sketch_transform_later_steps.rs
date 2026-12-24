@@ -146,7 +146,7 @@ fn assert_the_body_moves_along(sketch: Sketch, transform: Transform) {
     let before = pd.build();
     assert!(before.errors.is_empty(), "{:?}", before.errors);
     let transformed =
-        move_changes(&sketch, &SIDES, transform, id(0xd1a106)).expect("the rectangle moves");
+        move_changes(&sketch, &SIDES, transform, &[], id(0xd1a106)).expect("the rectangle moves");
     let changes =
         solve_edit(&sketch, None, transformed.changes, false).expect("no shape is asked for");
     for change in changes {
@@ -179,6 +179,7 @@ fn a_turned_rectangle_keeps_its_extrude_and_the_fillet_of_an_edge() {
         center: Point2D::new(5.0, 5.0),
         shift: Point2D::new(12.0, -3.0),
         angle: 0.5,
+        ..Transform::default()
     };
     assert_the_body_moves_along(rectangle(), turn);
 }

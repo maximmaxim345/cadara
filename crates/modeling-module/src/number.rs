@@ -87,6 +87,8 @@ pub enum Unit {
     Percent,
     /// Turns about an axis, fractions allowed.
     Turns,
+    /// How many times as large.
+    Factor,
 }
 
 impl Number {

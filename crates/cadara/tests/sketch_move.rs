@@ -397,3 +397,98 @@ fn a_dialog_left_open_by_a_closed_tab_follows_a_changed_parameter() {
     part.msg("smaccept");
     assert_eq!(lengths(&part), [5000, 5000]);
 }
+
+#[test]
+fn a_typed_scale_scales_the_selection_about_its_middle() {
+    let mut part = selected_rectangle();
+    part.msg("smove");
+    part.msg("smvalue:scale=2");
+    part.msg("smaccept");
+    assert_eq!(points(&part), corners((-5, 0), (55, 40)));
+}
+
+#[test]
+fn a_scale_of_zero_blocks_accept() {
+    let mut part = selected_rectangle();
+    part.msg("smove");
+    part.msg("smvalue:scale=0");
+    assert!(
+        dialog(&part).contains(r#"blocker=Some("Fix the values first.")"#),
+        "{}",
+        dialog(&part)
+    );
+    assert_eq!(points(&part), corners((10, 10), (40, 30)));
+}
+
+#[test]
+fn a_dimension_with_an_expression_refuses_the_scale_by_name() {
+    let mut part = moving_expression_line();
+    part.msg("smvalue:scale=2");
+    let shown = dialog(&part);
+    assert!(
+        shown.contains("blocker=Some(\"Distance")
+            && shown.contains("follows an expression. Cancel and type"),
+        "{shown}"
+    );
+    part.msg("smaccept");
+    assert!(!dialog(&part).contains("closed"), "Accept is blocked");
+}
+
+#[test]
+fn a_scaled_copy_leaves_the_expression_with_the_original() {
+    let mut part = moving_expression_line();
+    part.msg("smcopy:1");
+    part.msg("smvalue:y=-20");
+    part.msg("smvalue:scale=2");
+    part.msg("smaccept");
+    assert_eq!(
+        points(&part),
+        [(-500, -1000), (1000, 1000), (4000, 1000), (5500, -1000)]
+    );
+    assert_eq!(drafted(&part).0.expressions.len(), 1);
+}
+
+#[test]
+fn a_scaled_copy_follows_a_changed_parameter_too() {
+    let mut part = moving_expression_line();
+    part.msg("smcopy:1");
+    part.msg("smvalue:y=-20");
+    part.msg("smvalue:scale=2");
+    set_width(&mut part, "50");
+    assert_eq!(lengths(&part), [5000, 10000], "the original and its copy");
+    part.msg("smaccept");
+    assert_eq!(lengths(&part), [5000, 10000]);
+}
+
+#[test]
+fn a_scale_too_large_or_too_small_blocks_accept_with_and_without_copy() {
+    let mut part = selected_rectangle();
+    let before = points(&part);
+    part.msg("smove");
+    for copy in ["smcopy:0", "smcopy:1"] {
+        part.msg(copy);
+        for (scale, reason) in [("1e308", "beyond 1 km"), ("1e-9", "would collapse Line 1")] {
+            part.msg(&format!("smvalue:scale={scale}"));
+            assert!(
+                dialog(&part).contains(reason),
+                "{copy}, {scale}: {}",
+                dialog(&part)
+            );
+            part.msg("smaccept");
+            assert!(!dialog(&part).contains("closed"), "Accept is blocked");
+            assert_eq!(points(&part), before);
+        }
+    }
+}
+
+#[test]
+fn a_scaled_copy_left_open_by_a_closed_tab_follows_a_changed_parameter() {
+    let mut part = moving_expression_line();
+    part.msg("smcopy:1");
+    part.msg("smvalue:y=-20");
+    part.msg("smvalue:scale=2");
+    part.reopen();
+    set_width(&mut part, "50");
+    part.msg("smaccept");
+    assert_eq!(lengths(&part), [5000, 10000], "the original and its copy");
+}

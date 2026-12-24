@@ -8,6 +8,7 @@ use crate::draft::DraftBatch;
 use modeling_module::expression::Parameter;
 use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
+use modeling_module::operation::sketch_transform::TransformValue;
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::ruler::Measure;
@@ -29,7 +30,7 @@ pub enum Field {
     /// A value of the open sketch fillet dialog.
     SketchFillet(modeling_module::operation::sketch_fillet::FilletValue),
     /// A value of the open sketch move dialog.
-    SketchTransform(modeling_module::operation::sketch_transform::TransformValue),
+    SketchTransform(TransformValue),
     /// The real distance between the calibration points of a reference image.
     Calibration,
     /// The side count of the open polygon dialog or of the polygon being drawn.
@@ -101,7 +102,10 @@ impl PartWorkspace {
             })?;
         let accepted = match field {
             Field::Step(_) => unreachable!("step numbers returned above"),
-            Field::Dimension | Field::Calibration | Field::DrawSize => value > 0.0,
+            Field::Dimension
+            | Field::Calibration
+            | Field::DrawSize
+            | Field::SketchTransform(TransformValue::Scale) => value > 0.0,
             Field::SketchOffset | Field::SectionOffset | Field::SketchTransform(_) => true,
             Field::SketchPattern(pattern) => {
                 pattern.accepts(value) && Self::pattern_fits(cx, pattern, value)
@@ -139,9 +143,10 @@ impl PartWorkspace {
             Field::Step(number) => number.hint(),
             Field::SketchPattern(value) => value.hint(),
             Field::PolygonSides => "Enter a whole number from 3 to 100.",
-            Field::SketchTransform(
-                modeling_module::operation::sketch_transform::TransformValue::Angle,
-            ) => "Enter an angle, like 30.",
+            Field::SketchTransform(TransformValue::Angle) => "Enter an angle, like 30.",
+            Field::SketchTransform(TransformValue::Scale) => {
+                "Enter a factor above 0, like 2 or 0.5."
+            }
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
             Field::Dimension | Field::Calibration | Field::DrawSize | Field::SketchFillet(_) => {
                 "Enter a length above 0, like 5 or 5 mm."
