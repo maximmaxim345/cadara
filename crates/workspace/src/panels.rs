@@ -38,6 +38,8 @@ pub struct Dialog<'a, M> {
     pub resized: Option<Box<dyn Fn(iced::Size) -> M + 'a>>,
     /// While it shows, only the dialog and Undo and Redo take presses and keys on the page.
     pub modal: bool,
+    /// What Enter does while the dialog is modal. The workspace's shortcuts get no key then.
+    pub enter: Option<M>,
 }
 
 impl<'a, M: 'a> Dialog<'a, M> {
@@ -53,6 +55,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: icara::dialog::key_of(key),
             resized: Some(Box::new(resized)),
             modal: false,
+            enter: None,
         }
     }
 
@@ -63,6 +66,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: 0,
             resized: None,
             modal: false,
+            enter: None,
         }
     }
 
@@ -72,17 +76,26 @@ impl<'a, M: 'a> Dialog<'a, M> {
         self
     }
 
+    /// Enter sends `message` while the dialog is modal.
+    #[must_use]
+    pub fn on_enter(mut self, message: Option<M>) -> Self {
+        self.enter = message;
+        self
+    }
+
     /// The same dialog sending `f` of its messages.
     pub fn map<B: 'a>(self, f: impl Fn(M) -> B + Clone + 'a) -> Dialog<'a, B> {
         let resized = self.resized.map(|resized| {
             let f = f.clone();
             Box::new(move |size| f(resized(size))) as Box<dyn Fn(iced::Size) -> B + 'a>
         });
+        let enter = self.enter.map(&f);
         Dialog {
             content: self.content.map(f),
             key: self.key,
             resized,
             modal: self.modal,
+            enter,
         }
     }
 }

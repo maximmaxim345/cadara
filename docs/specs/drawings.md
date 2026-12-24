@@ -221,7 +221,8 @@ yet" lists the rest.
 - The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.") and
   above that what to know first: a failed step in what a view shows, a view on the
   border or the title block, and letters the font lacks.
-- Esc closes the open list of `Contents` first, then the dialog.
+- Enter exports like the `Export` button, and does nothing while that is grey. Esc
+  closes the open list of `Contents` first, then the dialog.
 - While lines are worked out `Export` waits. A view that shows no lines, for one
   whose part was deleted, keeps the sheet from being written, and the dialog names
   it and says why, a failed step by its name as in the Sheets panel. A drawing that misses a view without saying so would be worse.

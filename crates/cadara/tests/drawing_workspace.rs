@@ -1723,6 +1723,35 @@ fn export_waits_for_a_view_and_for_the_open_dialog() {
 }
 
 #[test]
+fn enter_exports_while_the_export_button_does() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let pdf = Written::new("pdf");
+    shell.workspace_msg("export");
+    shell.workspace_msg(&format!("exportto:{}", pdf.0.display()));
+    shell.key("b");
+    shell.key("Delete");
+    assert!(shell.shows_text("Format"), "other keys do nothing");
+    shell.key("Enter");
+    assert!(pdf.0.exists());
+    assert!(!shell.shows_text("Format"), "the dialog closed");
+    let name = pdf.0.file_name().expect("it has one").to_string_lossy();
+    assert_eq!(shell.notice(), Some(format!("Exported {name}")));
+
+    std::fs::remove_file(&pdf.0).expect("it was written");
+    shell.workspace_msg("export");
+    shell.workspace_msg(&format!("exportto:{}", pdf.0.display()));
+    let part = source_of(&shell, "Plate");
+    shell.hold_builds();
+    add_failing_hole(&mut shell, part);
+    shell.settle_view();
+    assert!(shell.shows_text("The lines are still being worked out."));
+    shell.key("Enter");
+    assert!(!pdf.0.exists() && shell.shows_text("Format"));
+    shell.land_builds();
+}
+
+#[test]
 fn an_earlier_state_exports_with_its_date() {
     let _serial = serial();
     let mut shell = showing("Plate drawing");

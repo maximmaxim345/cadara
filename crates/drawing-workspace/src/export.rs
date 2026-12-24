@@ -55,6 +55,9 @@ pub struct ExportDialog {
     failed: Option<String>,
     /// What the file name ends in, the date and time of an earlier state shown in History.
     stamp: Option<String>,
+    /// Where `Export` writes without asking.
+    #[cfg(debug_driver)]
+    to: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -70,6 +73,9 @@ pub enum ExportMessage {
     /// Writes to `path` without asking, with the other choices of the open dialog.
     #[cfg(debug_driver)]
     SaveTo(Format, std::path::PathBuf),
+    /// Sets where `Save` writes without asking.
+    #[cfg(debug_driver)]
+    To(std::path::PathBuf),
     Close,
 }
 
@@ -152,9 +158,16 @@ impl DrawingWorkspace {
                 if let Some(dialog) = self.export.take() {
                     let format = dialog.format;
                     let kind = (format.label(), format.extension());
+                    #[cfg(debug_driver)]
+                    if let Some(path) = dialog.to.clone() {
+                        self.save(cx, dialog, |_, bytes| Ok(Some(save::write(&path, bytes)?)));
+                        return;
+                    }
                     self.save(cx, dialog, |stem, bytes| save::save(stem, kind, bytes));
                 }
             }
+            #[cfg(debug_driver)]
+            ExportMessage::To(path) => dialog.to = Some(path),
             ExportMessage::Close => self.export = None,
             _ => {}
         }
@@ -306,13 +319,15 @@ impl DrawingWorkspace {
                 contents.warnings.into_iter().chain([file]).collect()
             }
         };
+        let save = ready.then_some(Message::from(ExportMessage::Save));
         let content = icara::Dialog::new("Export", body)
             .hint(lines(says))
             .actions(
                 ("Cancel", Some(ExportMessage::Close.into())),
-                ("Export", ready.then_some(ExportMessage::Save.into())),
+                ("Export", save.clone()),
             );
-        Some(workspace::Dialog::unmeasured(content).modal())
+        let dialog = workspace::Dialog::unmeasured(content);
+        Some(dialog.modal().on_enter(save))
     }
 
     /// How large what `dialog` writes is.

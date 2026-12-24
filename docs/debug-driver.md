@@ -1003,7 +1003,8 @@ all sheets) and `msg fit`. Mouse and touch lines drag views and pan the sheet.
 `msg exportcontents:<sheet|n>` (the n-th view at full size) and
 `msg exporttext:<text|lines>` set its choices, and `msg export:<pdf|dxf>:<path>`
 writes the file right away with them. Put a `wait` before it, since it refuses a
-sheet whose lines are still worked out.
+sheet whose lines are still worked out. `msg exportto:<path>` keeps the dialog
+open and lets its `Export` button and `key Enter` write there without asking.
 
 `dump` prints the number of sheets, the size of the one on screen in
 millimeters, the zoom in pixels per millimeter, how often the tab asked for
