@@ -622,7 +622,7 @@ impl App {
 
     /// Ends the banner of a failed save, unless a project's writes are still held back since
     /// another window replaced its log and joining it failed.
-    fn end_save_error(&mut self) {
+    pub(crate) fn end_save_error(&mut self) {
         if self.autosaves().any(storage::files::Autosave::held) {
             return;
         }
@@ -707,6 +707,11 @@ impl App {
                 storage::beside::read(path, &mut project, &self.reg);
                 // Reopening a draft starts a session too, which is no reason to write the log.
                 let joined = project.log_len() != stored_len;
+                let open = project
+                    .open_branch_of_user(&self.reg)
+                    .expect("modules of a loaded project are registered");
+                project.switch_branch(open);
+                self.preview_guards.open_branch(path, open);
                 let mut kept = Vec::new();
                 let mut dropped = Vec::new();
                 match storage::recovery::read(path, &self.reg) {

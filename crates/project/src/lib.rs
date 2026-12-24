@@ -218,8 +218,8 @@ pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
 pub use beside::ReadBesideError;
 pub use branch::BranchId;
 pub use branches::{
-    BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError, NoBranchState,
-    OpenBranch, OpenBranchArgs,
+    Branch, BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError,
+    NoBranchState, OpenBranch, OpenBranchArgs,
 };
 pub use checkpoint::CheckpointId;
 pub use data::DataId;
@@ -601,6 +601,28 @@ pub enum ProjectViewError {
     /// Attempted to load data for a module that isn't registered
     #[error("The module {0} is used, but not registered in the registry")]
     UnknownModule(ModuleId),
+}
+
+/// Error checking the history a fork or a merge takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum TakenError {
+    #[error("The history taken names a change this project does not hold.")]
+    Outside,
+    #[error("The branch taken does not exist at the history taken.")]
+    NoSuchBranch,
+}
+
+/// Error of [`Project::merge_branch_at`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum MergeBranchError {
+    #[error("A branch merges only into the branch open on this device.")]
+    NotOpen,
+    #[error("A branch can not be merged into itself.")]
+    IntoItself,
+    #[error(transparent)]
+    Taken(#[from] TakenError),
+    #[error(transparent)]
+    Refused(#[from] WriteRefusal),
 }
 
 /// Error of [`Project::insert_attachment`].
@@ -1323,19 +1345,60 @@ impl Project {
         key
     }
 
-    /// Imports `from` into `into`, taking this project's whole history.
+    /// Imports `from` into `into`, taking this project's whole history, without the checks of
+    /// [`Project::merge_branch_at`]: for logs of format version 1 and tests.
     ///
     /// Undoable like any other session-scoped op, and without effect while
     /// [`Project::write_refusal`] names a reason.
     pub fn merge_branch(&mut self, from: BranchId, into: BranchId) {
         let taken = self.heads();
-        self.merge_branch_at(from, into, taken);
+        self.merge_branch_in(from, into, taken, None);
     }
 
-    /// Imports `from` into `into` at the history `taken`, the heads a review showed when it
-    /// opened.
-    pub fn merge_branch_at(&mut self, from: BranchId, into: BranchId, taken: Vec<LogKey>) {
+    /// Imports `from` into the open branch `into` at the history `taken`, the heads a review
+    /// showed when it opened (`docs/specs/branches.md` section 5). One step of the project's
+    /// Undo.
+    ///
+    /// # Errors
+    /// Returns [`MergeBranchError`] when `into` is not the open branch or is `from`, `taken`
+    /// names an entry this project does not hold, `from` does not exist at `taken`, or the
+    /// project takes no change now.
+    pub fn merge_branch_at(
+        &mut self,
+        from: BranchId,
+        into: BranchId,
+        taken: Vec<LogKey>,
+    ) -> Result<(), MergeBranchError> {
+        if let Some(refusal) = self.write_refusal() {
+            return Err(refusal.into());
+        }
+        if into != self.branch {
+            return Err(MergeBranchError::NotOpen);
+        }
+        if from == into {
+            return Err(MergeBranchError::IntoItself);
+        }
+        let taken = self.check_taken(from, taken)?;
         self.merge_branch_in(from, into, taken, None);
+        Ok(())
+    }
+
+    /// `taken` in key order once, when it lies in this project's log and `branch` exists at it.
+    pub(crate) fn check_taken(
+        &self,
+        branch: BranchId,
+        mut taken: Vec<LogKey>,
+    ) -> Result<Vec<LogKey>, TakenError> {
+        taken.sort();
+        taken.dedup();
+        let index = graph::Index::new(&self.log);
+        if taken.iter().any(|key| !index.entries.contains_key(key)) {
+            return Err(TakenError::Outside);
+        }
+        if !index.created_among(branch, &index.reached(&taken)) {
+            return Err(TakenError::NoSuchBranch);
+        }
+        Ok(taken)
     }
 
     pub(crate) fn merge_branch_in(

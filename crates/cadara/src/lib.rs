@@ -6,6 +6,7 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
+mod branch_switch;
 mod build_notice;
 mod builds;
 #[cfg(debug_driver)]
@@ -96,6 +97,12 @@ struct App {
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
     tabs: Vec<tabs::Tab>,
+    /// Tabs a switch closed since their data was missing, by project folder and the branch
+    /// they show again on.
+    closed_by_switch: std::collections::HashMap<
+        (std::path::PathBuf, project::BranchId),
+        Vec<(project::DocumentId, project::DataId)>,
+    >,
     /// Tab on screen, or behind the Projects page.
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
@@ -237,6 +244,7 @@ enum Message {
     PageHidden,
     Undo,
     Redo,
+    Branch(branch_switch::BranchMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
     DebugAimShot(iced::window::Id),
@@ -305,6 +313,7 @@ impl App {
             open_projects: Vec::new(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
+            closed_by_switch: std::collections::HashMap::new(),
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
@@ -507,6 +516,7 @@ impl App {
                 }
             }
             Message::File(message) => self.update_files(&message),
+            Message::Branch(message) => self.update_branches(&message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));

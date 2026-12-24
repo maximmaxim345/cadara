@@ -425,9 +425,11 @@ step would revert it.
   Move, Joint) is kept and guarded by `draft.opening` like a step draft.
 - It exists only while some document of the project has an open draft. It
   holds the open drafts of every branch: those of a branch that isn't open
-  stay as they were last written, and on open each comes back on its
-  branch. A draft whose document, data or branch is gone is reported and
-  dropped, the others open. It
+  stay as they were last written, also when the project's folder is renamed
+  or moved, and on open each comes back on its branch. A switch of branches
+  whose write fails doesn't happen (`branches.md` section 3), so no draft
+  is left unwritten on a branch that isn't open. A draft whose document,
+  data or branch is gone is reported and dropped, the others open. It
   is written on the autosave timing when a draft changes, kept on quit and
   when a tab closes, and loses an entry on that draft's Accept (Finish for
   a sketch) or Cancel (the file goes with the last one). The draft a tab
