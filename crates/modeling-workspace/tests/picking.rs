@@ -1928,9 +1928,17 @@ impl RectangleSketch {
         state: &modeling_workspace::viewport::state::ModelingViewportState,
         event: iced::mouse::Event,
     ) -> modeling_workspace::viewport::state::ModelingViewportState {
+        self.send_event(state, iced::Event::Mouse(event))
+    }
+
+    fn send_event(
+        &self,
+        state: &modeling_workspace::viewport::state::ModelingViewportState,
+        event: iced::Event,
+    ) -> modeling_workspace::viewport::state::ModelingViewportState {
         self.node.run(
             &viewport::ViewportEvent::new(
-                iced::Event::Mouse(event),
+                event,
                 self.bounds,
                 iced::advanced::mouse::Cursor::Unavailable,
             ),
@@ -1999,6 +2007,57 @@ fn dragging_with_the_rectangle_tool_draws_instead_of_panning() {
         state.view.camera.pos, camera_before.pos,
         "a drawing drag must not pan the camera"
     );
+}
+
+/// The dialog of a sketch opened again leaves the view picking nothing of the model.
+#[test]
+fn a_finger_draws_from_its_press_to_above_itself_while_the_model_takes_no_picks() {
+    use iced::touch::{Event as Touch, Finger};
+    use modeling_module::operation::sketch::SketchChange;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+
+    let sketch = RectangleSketch::new(Uuid::from_u128(79), test_bounds());
+    let corners = |mode| {
+        let mut state = ModelingViewportState::default();
+        state.inbox.pick_mode = mode;
+        let id = Finger(1);
+        let at = |x, y| iced::Point::new(x, y);
+        let camera = state.view.camera.clone();
+        for event in [
+            Touch::FingerPressed {
+                id,
+                position: at(300.0, 300.0),
+            },
+            Touch::FingerMoved {
+                id,
+                position: at(380.0, 360.0),
+            },
+            Touch::FingerMoved {
+                id,
+                position: at(460.0, 420.0),
+            },
+            Touch::FingerLifted {
+                id,
+                position: at(460.0, 420.0),
+            },
+        ] {
+            state = sketch.send_event(&state, iced::Event::Touch(event));
+        }
+        assert_eq!(
+            state.view.camera.pos, camera.pos,
+            "{mode:?}: the view moved"
+        );
+        sketch_changes(&state)
+            .into_iter()
+            .filter_map(|(_, change)| match change {
+                SketchChange::AddPoint { point, .. } => Some((point.pos.x, point.pos.y)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let drawn = corners(PickMode::Off);
+    assert_eq!(drawn.len(), 4, "the four corners of the rectangle");
+    assert_eq!(drawn, corners(PickMode::Normal));
 }
 
 #[test]

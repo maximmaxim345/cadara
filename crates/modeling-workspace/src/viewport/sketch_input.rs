@@ -159,9 +159,9 @@ pub(super) fn drag_to(
                 state.tools.drag_radii = solved.radii;
             }
         }
-    } else if in_sketch_mode && state.inbox.pick_mode == PickMode::Normal && drag_draws(active_tool)
-    {
-        // Drag-to-draw: the press point is the shape's first click and the
+    } else if in_sketch_mode && drag_draws(active_tool) {
+        // Drag-to-draw, whatever the pick mode, like a click: a sketch opened from its dialog
+        // picks nothing of the model. The press point is the shape's first click and the
         // release will be the second, like dragging a rectangle out in any
         // drawing app. Panning stays on the Select tool.
         let engaged = state.tools.tool_drag
