@@ -31,6 +31,8 @@ pub struct Tab {
     pub notice: Option<String>,
     /// The earlier state the tab shows in History, `None` in the present.
     pub history: Option<Box<crate::history_mode::HistoryMode>>,
+    /// The camera the tab had before a switch of branch, shown once its view exists.
+    pub kept_view: Option<modeling_module::persistent_user_data::SavedView>,
 }
 
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
@@ -85,7 +87,7 @@ pub enum ShellMenu {
 
 impl Tab {
     /// A tab of `data` in `document`, `None` when no workspace edits it.
-    fn new(
+    pub(crate) fn new(
         kinds: &workspace_kit::kinds::Kinds,
         path: &Path,
         view: &Arc<project::ProjectView>,
@@ -110,6 +112,7 @@ impl Tab {
             menu: None,
             notice: None,
             history: None,
+            kept_view: None,
         })
     }
 }
@@ -173,7 +176,7 @@ impl TabStrip {
     }
 
     /// Moves the first shown tab just enough to show `active`.
-    fn reveal(&mut self, active: Option<usize>, count: usize) {
+    pub(crate) fn reveal(&mut self, active: Option<usize>, count: usize) {
         self.first = visible_start(self.first, active, self.layout(count).1, count);
     }
 }
@@ -333,7 +336,7 @@ impl App {
     }
 
     /// Replaces the App fields with an empty project that no tab shows.
-    fn show_no_document(&mut self) {
+    pub(crate) fn show_no_document(&mut self) {
         let (project, view) = Self::blank_project(&self.reg);
         let cache = crate::builds::model_cache();
         let project = std::mem::replace(&mut self.project, project);

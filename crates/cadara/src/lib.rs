@@ -6,6 +6,7 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
+mod branch_switch;
 mod build_notice;
 mod builds;
 #[cfg(debug_driver)]
@@ -92,6 +93,12 @@ struct App {
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
     tabs: Vec<tabs::Tab>,
+    /// Tabs a switch closed since their data was missing, by project folder and the branch
+    /// they show again on.
+    closed_by_switch: std::collections::HashMap<
+        (std::path::PathBuf, project::BranchId),
+        Vec<(project::DocumentId, project::DataId)>,
+    >,
     /// Tab on screen, or behind the Projects page.
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
@@ -180,6 +187,8 @@ enum Message {
     ImportProject,
     /// Saves the archive of the project at this path, or downloads it in the browser.
     ExportProject(std::path::PathBuf),
+    /// Copies this project with its history to a new one beside it and opens that.
+    SaveACopy(std::path::PathBuf),
     /// Writes the archive of the project at the first path to the second without asking.
     #[cfg(debug_driver)]
     ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
@@ -227,6 +236,7 @@ enum Message {
     PageHidden,
     Undo,
     Redo,
+    Branch(branch_switch::BranchMessage),
     #[cfg(debug_driver)]
     DebugWriteShot(iced::window::Screenshot, String, shots::Info),
 }
@@ -288,6 +298,7 @@ impl App {
             open_projects: Vec::new(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
+            closed_by_switch: std::collections::HashMap::new(),
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
@@ -451,6 +462,7 @@ impl App {
             Message::Tab(message) => self.update_tabs(message),
             Message::ImportProject => return self.import_project(),
             Message::ExportProject(path) => return self.export_project(&path),
+            Message::SaveACopy(path) => self.save_a_copy(&path),
             #[cfg(target_arch = "wasm32")]
             Message::ProjectArchived(file_name, archived, missing) => {
                 if let Some(bytes) = self.finish_export(archived, missing) {
@@ -474,6 +486,7 @@ impl App {
                 }
             }
             Message::File(message) => self.update_files(&message),
+            Message::Branch(message) => self.update_branches(&message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));

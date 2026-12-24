@@ -449,6 +449,11 @@ fn joint_a_shorter_shelf_breaks_fails_as_recorded() {
 }
 
 #[test]
+fn peers_merged_apart_build_as_recorded() {
+    check("merged-peers");
+}
+
+#[test]
 fn polygon_project_builds_as_recorded() {
     check("polygons");
 }

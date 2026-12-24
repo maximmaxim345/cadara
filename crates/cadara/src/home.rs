@@ -916,19 +916,15 @@ impl App {
     pub(crate) fn follow_project_copy(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
         let reg = &self.reg;
-        let copied = |project: &project::Project| {
-            storage::files::Autosave::new(to.clone(), project, crate::workspaces::shell_drafts)
-        };
-        if self.autosave.as_ref().is_some_and(|a| a.path() == from) {
-            let mut autosave = copied(&self.project);
+        if let Some(autosave) = self.autosave.as_mut().filter(|a| a.path() == from) {
+            *autosave = autosave.copy_at(to.clone(), &self.project);
             if let Err(e) = autosave.flush(&self.project, &self.project_view, reg) {
                 log::error!("keeping the drafts of the copy failed: {e}");
             }
-            self.autosave = Some(autosave);
         }
         for open in &mut self.open_projects {
             if open.autosave.path() == from {
-                open.autosave = copied(&open.project);
+                open.autosave = open.autosave.copy_at(to.clone(), &open.project);
                 if let Err(e) = open.autosave.flush(&open.project, &open.view, reg) {
                     log::error!("keeping the drafts of the copy failed: {e}");
                 }
@@ -941,6 +937,13 @@ impl App {
     /// Points the tabs, preview guards and pages showing the project at `from` to `to`.
     fn follow_tabs(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
+        self.closed_by_switch = std::mem::take(&mut self.closed_by_switch)
+            .into_iter()
+            .map(|((path, branch), tabs)| {
+                let path = if path == from { to.clone() } else { path };
+                ((path, branch), tabs)
+            })
+            .collect();
         for tab in &mut self.tabs {
             if tab.path == from {
                 tab.path.clone_from(&to);
@@ -1627,6 +1630,7 @@ impl App {
                     "Export project\u{2026}",
                     Some(Message::ExportProject(path.clone())),
                 ),
+                menu_item("Save a copy", Some(Message::SaveACopy(path.clone()))),
                 menu_item(
                     "Remove from recents",
                     home(HomeMessage::ForgetRecent(path.clone())),

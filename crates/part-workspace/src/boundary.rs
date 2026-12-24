@@ -46,8 +46,10 @@ impl KeptDraft {
         })
     }
 
-    /// The draft with only the newest checkpoints the recovery file keeps.
+    /// The draft as the recovery file keeps it: with only the newest checkpoints and without the
+    /// mark of a merged sketch, which the committed step gives again.
     fn capped(mut self) -> Self {
+        self.draft.item.merged = false;
         let dropped = self.draft.history.len().saturating_sub(KEPT_CHECKPOINTS);
         for steps in [&mut self.draft.history, &mut self.draft.redo] {
             steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));

@@ -565,6 +565,15 @@ impl ModuleRegistry {
         }
     }
 
+    /// The version of every registered module, all of which this build can write.
+    #[must_use]
+    pub fn versions(&self) -> ModuleVersions {
+        self.0
+            .iter()
+            .map(|(id, entry)| (*id, entry.version))
+            .collect()
+    }
+
     /// Whether every module of a saved body is registered at the version it was saved in.
     pub(crate) fn is_current(&self, modules: &ModuleVersions) -> bool {
         modules

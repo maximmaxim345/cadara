@@ -16,6 +16,12 @@ pub const RECOVERY: &str = "draft.recovery";
 /// Name of the file inside a project folder naming the drafts whose preview is guarded.
 pub const OPENING: &str = "draft.opening";
 
+/// Name of the file inside a project folder holding the entries waiting for their history.
+pub const WAITING: &str = "waiting.entries";
+
+/// Name of the file inside a project folder holding what a viewer keeps to themselves.
+pub const VIEWER: &str = "viewer.state";
+
 /// Name of the folder inside a project folder holding its logs from before each upgrade.
 pub const BACKUPS: &str = "backups";
 
@@ -113,6 +119,16 @@ pub fn recovery_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn opening_path(project: &Path) -> PathBuf {
     project.join(OPENING)
+}
+
+#[must_use]
+pub fn waiting_path(project: &Path) -> PathBuf {
+    project.join(WAITING)
+}
+
+#[must_use]
+pub fn viewer_path(project: &Path) -> PathBuf {
+    project.join(VIEWER)
 }
 
 #[must_use]

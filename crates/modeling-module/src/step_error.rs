@@ -216,6 +216,10 @@ pub enum SketchError {
     ProjectionsUnsolved,
     #[error("The constraints don't solve with these dimension values. Change a value or remove a constraint.")]
     Unsolved,
+    #[error("Edits that didn't know of each other left this sketch with constraints that contradict each other. Remove a constraint or change a value.")]
+    MergeContradicts,
+    #[error("Edits that didn't know of each other left this sketch with no positions that fit its constraints. Move its points closer to the shape you want, or change a value.")]
+    MergeUnsolved,
 }
 
 /// Why a model edge can't be projected into a sketch.

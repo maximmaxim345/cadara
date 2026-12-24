@@ -76,17 +76,19 @@ pub fn write_project(
     Ok(())
 }
 
-/// Creates the project folder `path` holding `project`, leaving no folder behind when that fails.
+/// Creates the project folder `path` holding `project` and what it keeps beside its log, leaving
+/// no folder behind when that fails.
 ///
 /// # Errors
-/// Returns [`SaveError`] when creating the folder or writing its log fails.
+/// Returns [`SaveError`] when creating the folder or writing into it fails.
 pub fn create_project_folder(
     path: &std::path::Path,
     project: &project::Project,
     registry: &project::ModuleRegistry,
 ) -> Result<(), SaveError> {
     crate::fs::store().create_dir_all(path)?;
-    let written = write_project(&crate::layout::log_path(path), project, registry);
+    let written = write_project(&crate::layout::log_path(path), project, registry)
+        .and_then(|()| crate::beside::write(path, project, registry));
     if written.is_err() {
         // A folder without a log would list as a collection.
         let _ = crate::fs::store().remove_dir_all(path);
@@ -158,7 +160,10 @@ pub fn unarchive_project(bytes: &[u8]) -> Result<Unarchived, LoadError> {
 }
 
 /// Writes the attachments of `project` not in `stored` to the projects root's store.
-fn store_attachments(
+///
+/// # Errors
+/// Returns [`SaveError`] when writing one fails.
+pub fn store_attachments(
     project: &project::Project,
     stored: &mut BTreeSet<project::AttachmentId>,
 ) -> Result<(), SaveError> {
@@ -174,11 +179,17 @@ fn store_attachments(
     Ok(())
 }
 
-/// The drafts open in a view that the recovery file keeps.
-pub type KeepDrafts =
-    fn(&project::ProjectView) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
+/// The drafts open in a view of a branch that the recovery file keeps.
+pub type KeepDrafts = fn(
+    &project::ProjectView,
+    project::BranchId,
+) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
 
 /// Writes a project's log and kept drafts back to its folder shortly after they stop changing.
+///
+/// The drafts of the open branch come from `keep`, those of every other branch stay as the last
+/// write or [`Autosave::note_kept`] left them, since a parked branch's drafts do not change.
+/// [`Autosave::flush`] before a switch of branch, so the drafts of the branch left are written.
 #[derive(Debug)]
 pub struct Autosave {
     path: std::path::PathBuf,
@@ -189,6 +200,11 @@ pub struct Autosave {
     seen_len: usize,
     /// Drafts in the recovery file.
     kept: Vec<crate::recovery::KeptDraft>,
+    /// The recovery file doesn't hold exactly `kept` yet.
+    kept_due: bool,
+    /// [`project::Project::beside_mark`] of what the files beside the log hold.
+    saved_beside: (u64, u64),
+    seen_beside: (u64, u64),
     /// The last view seen, whose replacement may hold changed drafts.
     seen_view: std::sync::Weak<project::ProjectView>,
     /// First and latest time the log or view was seen changing since the last write.
@@ -248,9 +264,23 @@ impl Autosave {
             saved_len: project.log_len(),
             seen_len: project.log_len(),
             kept: Vec::new(),
+            kept_due: false,
+            saved_beside: project.beside_mark(),
+            seen_beside: project.beside_mark(),
             seen_view: std::sync::Weak::new(),
             changed: None,
             retry: None,
+        }
+    }
+
+    /// Tracks `project` in the project folder `path`, just written as a copy of the one this
+    /// autosave tracks, whose drafts go there with the next write.
+    #[must_use]
+    pub fn copy_at(&self, path: std::path::PathBuf, project: &project::Project) -> Self {
+        Self {
+            kept: self.kept.clone(),
+            kept_due: !self.kept.is_empty(),
+            ..Self::new(path, project, self.keep)
         }
     }
 
@@ -311,9 +341,23 @@ impl Autosave {
         self.stored.insert(id);
     }
 
-    /// Notes the drafts read back from the recovery file, which need no write.
-    pub fn note_kept(&mut self, kept: Vec<crate::recovery::KeptDraft>) {
+    /// Notes the drafts read back from the recovery file, which need no write unless some of
+    /// them are `dropped`: those leave the file with the next write.
+    pub fn note_kept(
+        &mut self,
+        mut kept: Vec<crate::recovery::KeptDraft>,
+        dropped: &[(project::BranchId, project::DataId)],
+    ) {
+        kept.retain(|draft| !dropped.contains(&(draft.branch, draft.data)));
         self.kept = kept;
+        self.kept_due = !dropped.is_empty();
+    }
+
+    /// Notes that entries that waited beside the stored log, which holds `stored`, joined it, so
+    /// the next write stores them.
+    pub const fn note_joined(&mut self, stored: usize) {
+        self.saved_len = stored;
+        self.saved_beside = (0, 0);
     }
 
     /// Changes seen by [`Self::poll`] still wait to be written.
@@ -331,8 +375,12 @@ impl Autosave {
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
-        if project.log_len() != self.seen_len || view_changed {
+        if project.log_len() != self.seen_len
+            || project.beside_mark() != self.seen_beside
+            || view_changed
+        {
             self.seen_len = project.log_len();
+            self.seen_beside = project.beside_mark();
             self.seen_view = std::sync::Arc::downgrade(view);
             self.changed = Some((self.changed.map_or(now, |(first, _)| first), now));
         }
@@ -402,16 +450,29 @@ impl Autosave {
         if log_changed {
             self.saved_len = project.log_len();
         }
-        let kept = (self.keep)(view)?;
-        let kept_changed = kept != self.kept;
+        let open = project.current_branch();
+        let mut kept = (self.keep)(view, open)?;
+        kept.extend(self.kept.iter().filter(|k| k.branch != open).cloned());
+        let kept_changed = self.kept_due || kept != self.kept;
         if kept_changed {
             crate::recovery::write(&self.path, &kept, registry)?;
             self.kept = kept;
+            self.kept_due = false;
+        }
+        // Only once the log is stored, so an entry that waited is in one of the files at any
+        // moment. A browser has only queued that write by now.
+        let stored = !self.held && self.saved_len == project.log_len();
+        let beside = project.beside_mark();
+        let beside_changed = stored && beside != self.saved_beside;
+        if beside_changed {
+            crate::beside::write(&self.path, project, registry)?;
+            self.saved_beside = beside;
         }
         self.seen_len = project.log_len();
+        self.seen_beside = beside;
         self.seen_view = std::sync::Arc::downgrade(view);
         self.changed = None;
         self.retry = None;
-        Ok(log_changed || kept_changed)
+        Ok(log_changed || kept_changed || beside_changed)
     }
 }

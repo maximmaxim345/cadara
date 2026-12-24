@@ -248,6 +248,7 @@ impl WorkspaceHarness {
                 .expect("the project folder holds a log");
             let mut project = storage::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
+            // Opens on Main, unlike the shell's `ensure_open`, which opens the user's branch.
             user.write_as(&mut project);
             let kept = storage::recovery::read(folder, reg).expect("the kept drafts read");
             workspace_kit::ui::recovery::reopen(
@@ -513,8 +514,12 @@ impl WorkspaceHarness {
     pub fn save(&self, folder: &std::path::Path) {
         storage::files::write_project(&storage::layout::log_path(folder), &self.project, &self.reg)
             .expect("the project folder is writable");
-        let kept = workspace_kit::ui::recovery::kept_drafts(&self.workspaces, &self.view)
-            .expect("the open drafts serialize");
+        let kept = workspace_kit::ui::recovery::kept_drafts(
+            &self.workspaces,
+            &self.view,
+            self.project.current_branch(),
+        )
+        .expect("the open drafts serialize");
         storage::recovery::write(folder, &kept, &self.reg).expect("the project folder is writable");
     }
 
@@ -2042,6 +2047,110 @@ impl ShellHarness {
     #[must_use]
     pub fn history_dump(&self) -> Vec<String> {
         self.app.debug_history_dump()
+    }
+
+    /// Lets the shell catch up after the frame drawn last, as after the next message, then draws
+    /// a frame.
+    pub fn catch_up(&mut self) {
+        let _ = self.app.refresh();
+        self.frame();
+    }
+
+    /// Moves the project of the tab on screen into `collection`, like the project's menu.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn move_project(&mut self, collection: &str) {
+        let path = self.project_folder().to_path_buf();
+        let _ = self.app.update(crate::Message::Home(
+            crate::home::HomeMessage::MoveToCollection(path, collection.to_string()),
+        ));
+        self.frame();
+    }
+
+    /// The folder of the project on screen.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    #[must_use]
+    pub fn project_folder(&self) -> &std::path::Path {
+        &self.app.tab().expect("a tab is on screen").path
+    }
+
+    /// The number of open document tabs.
+    #[must_use]
+    pub const fn tabs(&self) -> usize {
+        self.app.tabs.len()
+    }
+
+    /// The names of the branches of the project on screen, in the order of its list.
+    #[must_use]
+    pub fn branches(&self) -> Vec<String> {
+        self.branch_list().into_iter().map(|b| b.name).collect()
+    }
+
+    /// The name of the open branch of the project on screen.
+    ///
+    /// # Panics
+    /// Panics when the list lacks the open branch.
+    #[must_use]
+    pub fn open_branch(&self) -> String {
+        let open = self.app.project.current_branch();
+        self.branch_list()
+            .into_iter()
+            .find(|b| b.id == open)
+            .expect("the open branch is in the list")
+            .name
+    }
+
+    fn branch_list(&self) -> Vec<project::Branch> {
+        self.app
+            .project
+            .branches(&self.app.reg)
+            .expect("modules of an open project are registered")
+    }
+
+    /// Whether the document on screen has a draft open.
+    #[must_use]
+    pub fn has_draft(&self) -> bool {
+        let branch = self.app.project.current_branch();
+        crate::workspaces::shell_drafts(&self.app.project_view, branch)
+            .is_ok_and(|kept| !kept.is_empty())
+    }
+
+    /// The error of the last failed file operation, `None` once dismissed or over.
+    #[must_use]
+    pub fn file_error(&self) -> Option<&str> {
+        match &self.app.file_error {
+            Some((error, false, _)) => Some(error),
+            _ => None,
+        }
+    }
+
+    /// The camera of the tab on screen as it would be saved, `None` before its view exists.
+    #[must_use]
+    pub fn saved_view(&self) -> Option<modeling_module::persistent_user_data::SavedView> {
+        self.app
+            .tab()?
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|state| state.saved_view())
+    }
+
+    /// Shows `view` on the tab on screen as if the user moved the camera there.
+    ///
+    /// # Panics
+    /// Panics when no tab with a view is on screen.
+    pub fn show_camera(&mut self, view: &modeling_module::persistent_user_data::SavedView) {
+        self.app
+            .tab()
+            .expect("a tab is on screen")
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(view, Vec::new()))
+            .expect("the tab on screen drew a frame");
+        self.frame();
     }
 
     /// Whether the view of the tab on screen picks and grabs at touch density, `None` without

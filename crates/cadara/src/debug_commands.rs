@@ -482,6 +482,7 @@ impl App {
             Some("dump") => {
                 log::error!("debug dump build: {}", crate::BUILD_ID);
                 self.debug_dump_attachments();
+                self.debug_dump_branches();
                 self.debug_dump_data();
                 self.debug_dump_pivot();
                 self.debug_dump_camera();
@@ -917,6 +918,31 @@ impl App {
         }
     }
 
+    /// Logs the branches of the project of the tab on screen, else of the one the Projects page
+    /// shows, the open one marked.
+    fn debug_dump_branches(&self) {
+        let path = match self.active_tab {
+            crate::home::ActiveTab::Document => self.tab().map(|tab| tab.path.as_path()),
+            crate::home::ActiveTab::Projects => self.home_view.project_path(),
+        };
+        let Some((project, _)) = path.and_then(|p| self.project_of(p)) else {
+            return;
+        };
+        let Ok(branches) = project.branches(&self.reg) else {
+            return;
+        };
+        let open = project.current_branch();
+        let lines: Vec<_> = branches
+            .iter()
+            .map(|b| {
+                let mark = if b.id == open { "*" } else { "" };
+                let by = b.author_name.as_deref().unwrap_or("-");
+                format!("{mark}{} by {by}", b.name)
+            })
+            .collect();
+        log::error!("debug dump branches: {}", lines.join(", "));
+    }
+
     fn debug_dump_attachments(&self) {
         let Some((project, _)) = self
             .home_view
@@ -997,6 +1023,12 @@ impl App {
         ))
     }
 
+    /// The folder of the project the Projects page lists at `index`.
+    fn debug_project(&self, index: &str) -> Option<std::path::PathBuf> {
+        let index = index.parse::<usize>().ok()?;
+        Some(self.home_listing.projects.get(index)?.path.clone())
+    }
+
     /// Maps a debug command name to a message of the shell.
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
@@ -1044,26 +1076,13 @@ impl App {
             "newproject" => Message::Home(HomeMessage::CreateProject(arg.replace('_', " "))),
             "exportproject" => {
                 let (index, target) = arg.split_once(':')?;
-                let path = self
-                    .home_listing
-                    .projects
-                    .get(index.parse::<usize>().ok()?)?;
-                Message::ExportProjectTo(path.path.clone(), target.into())
+                Message::ExportProjectTo(self.debug_project(index)?, target.into())
             }
-            "renameproject" => Message::Home(HomeMessage::StartRenameProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
-            "openproject" => Message::Home(HomeMessage::OpenProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
+            "copyproject" => Message::SaveACopy(self.debug_project(arg)?),
+            "renameproject" => {
+                Message::Home(HomeMessage::StartRenameProject(self.debug_project(arg)?))
+            }
+            "openproject" => Message::Home(HomeMessage::OpenProject(self.debug_project(arg)?)),
             "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
                 crate::home::MenuTarget::NewDocument(debug_folder(arg)?),
             )),
@@ -1097,9 +1116,23 @@ impl App {
             "escape" => Message::Escape,
             "undo" => Message::Undo,
             "redo" => Message::Redo,
+            "branch" => debug_branch_message(arg)?,
             _ => return self.debug_project_message(head, arg),
         })
     }
+}
+
+/// Maps `branch:<new|switch|merge>:<name>`, `_` typing a space, to its message.
+fn debug_branch_message(arg: &str) -> Option<Message> {
+    use crate::branch_switch::BranchMessage;
+    let (action, name) = arg.split_once(':')?;
+    let name = name.replace('_', " ");
+    Some(Message::Branch(match action {
+        "new" => BranchMessage::New(name),
+        "switch" => BranchMessage::Switch(name),
+        "merge" => BranchMessage::Merge(name),
+        _ => return None,
+    }))
 }
 
 /// Maps a debug command on the collection named `arg`, `_` typing a space, to its message.
@@ -1121,12 +1154,7 @@ impl App {
             return Some(message);
         }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
-        let path = self
-            .home_listing
-            .projects
-            .get(n.parse::<usize>().ok()?)?
-            .path
-            .clone();
+        let path = self.debug_project(n)?;
         Some(Message::Home(match head {
             "projectmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Project(path)),
             "movetocollection" => HomeMessage::MoveToCollection(path, rest.replace('_', " ")),

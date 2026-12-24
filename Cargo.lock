@@ -2814,6 +2814,7 @@ name = "modules"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "flate2",
  "glam 0.33.1",
  "model-cache",
  "model-mesh",
@@ -2823,6 +2824,7 @@ dependencies = [
  "project",
  "scene",
  "serde_json",
+ "sketch-solver",
  "uuid",
  "zip",
 ]
@@ -4607,6 +4609,23 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "sync"
+version = "0.1.0"
+dependencies = [
+ "model-cache",
+ "modeling-module",
+ "module",
+ "modules",
+ "project",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+ "wasm-bindgen-test",
+ "wasm-libc",
 ]
 
 [[package]]

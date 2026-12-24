@@ -30,7 +30,7 @@ thread_local! {
 }
 
 /// The drafts a test set in [`DRAFTS`], standing in for the workspaces.
-fn kept(_: &ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+fn kept(_: &ProjectView, _: project::BranchId) -> Result<Vec<KeptDraft>, serde_json::Error> {
     Ok(DRAFTS.with_borrow(Clone::clone))
 }
 
@@ -444,6 +444,7 @@ fn an_upgrading_writer_after_an_old_one_keeps_the_old_writers_log_and_both_edits
 fn kept_drafts_come_back_across_an_upgrade_and_rewriting_them_keeps_the_log() {
     let folder = Folder::new();
     let draft = |value: u32| KeptDraft {
+        branch: project::BranchId::main(),
         document: folder.document,
         data: folder.data,
         module: ModuleId::from_module::<ModelingModule>(),
@@ -456,7 +457,7 @@ fn kept_drafts_come_back_across_an_upgrade_and_rewriting_them_keeps_the_log() {
     let read = storage::recovery::read(&folder.path, &reg).unwrap();
     assert_eq!(read, [draft(1)]);
     let mut writer = folder.open(reg);
-    writer.autosave.note_kept(read);
+    writer.autosave.note_kept(read, &[]);
     DRAFTS.with_borrow_mut(|drafts| *drafts = vec![draft(1)]);
     writer.flush().unwrap();
     assert_eq!(

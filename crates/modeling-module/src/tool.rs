@@ -46,6 +46,7 @@ use crate::session_data::{Draft, DraftOrigin, SessionChange, SessionData, StepDr
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::ModelingModule;
 use module::tool::{Batches, Write};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// What a step tool writes: steps to the part's log, drafts and the rest to the session.
@@ -154,6 +155,7 @@ impl<'a> StepTool<'a> {
                 part_number,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
             },
             origin: DraftOrigin::New(before),
             preview: true,
@@ -461,7 +463,9 @@ impl<'a> StepTool<'a> {
     }
 
     /// Accepts the draft into the part as one undo step and closes its dialog, leaving the
-    /// draft's sketch. A step made in a rolled back tree keeps the bar right after it.
+    /// draft's sketch. A step made in a rolled back tree keeps the bar right after it. A sketch
+    /// that doesn't solve any more, since the step changed while its draft was open, stays open
+    /// with that change.
     #[must_use]
     pub fn accept(&self) -> Writes {
         let mut writes = Writes::new();
@@ -469,6 +473,14 @@ impl<'a> StepTool<'a> {
             return writes;
         };
         let committed = self.steps().iter().find(|s| s.id == draft.item.id);
+        let draft = match committed.map(|step| draft.caught_up(step)) {
+            Some((draft, true)) => {
+                writes.session(SessionChange::OpenDraft(draft));
+                return writes;
+            }
+            Some((draft, false)) => Cow::Owned(draft),
+            None => Cow::Borrowed(draft),
+        };
         let (transactions, session) = draft.accept(committed, self.session.rollback);
         for tx in self.persistent.settled(transactions) {
             writes.persistent(tx);

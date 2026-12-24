@@ -7,6 +7,7 @@ pub mod body;
 mod built_model;
 mod dependencies;
 pub mod expression;
+mod history_hooks;
 pub mod inputs;
 pub mod number;
 pub mod occurrence;

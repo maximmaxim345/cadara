@@ -682,6 +682,19 @@ held over the tab for 0.5 s (a `sleep` between `uimove` lines) it goes on
 into the tab's view. `dump` logs the row drag: what it places and where,
 or why the target refuses it.
 
+`msg branch:new:<name>` creates a branch of the project of the tab on
+screen (else of the shown project) from its open branch at the newest
+point and switches to it, `msg branch:switch:<name>` switches every tab of
+that project to the branch, closing those whose data it lacks until the
+branch they came from opens again, and `msg branch:merge:<name>` merges
+that branch into the open one, one step of the project's Undo
+(`docs/specs/branches.md`). Each tab that stays open keeps its camera.
+Names ignore case, two branches of one name take the first listed, and
+`_` types a space.
+`dump` logs the branches with their authors, the open one starred
+(`debug dump branches: Main by -, *Tall by Robin`, `-` for no display
+name).
+
 `msg newproject:<collection>` (creates and shows an empty project),
 `msg newdoc` (new Part in the shown project, opened in a tab,
 `msg newdoc:<folder>` inside that folder), `msg newassembly` and
@@ -703,7 +716,8 @@ name fields (`_` types a space), `msg leavedraft` (a press outside the field
 of a new collection, project or folder, or of a collection being renamed), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the `.cadara` archive of the n-th listed project to `path` without
-the save dialog, and `msg importproject:<path>` imports a `.cadara` archive
+the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, and
+`msg importproject:<path>` imports a `.cadara` archive
 without the picker. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`
 imports a STEP file as a new document in the shown project and folder,

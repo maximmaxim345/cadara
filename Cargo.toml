@@ -28,6 +28,7 @@ members = [
   "crates/shots",
   "crates/signaling",
   "crates/joining",
+  "crates/sync",
 ]
 resolver = "2"
 
