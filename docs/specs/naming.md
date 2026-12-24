@@ -450,12 +450,18 @@ since rounding all pieces is what the user asked for
    keeps its shape. A piece that rule 3 leaves out and a later step rounds
    doesn't warn.
 
+The view lights the pieces the step takes (`ModelingViewportState::pick_is`),
+and a click on one of them takes only that piece away: the others stay as
+picks of their own. When rule 4 leaves the pieces out, the view still lights
+them while the step warns that the edge was lost. When rule 5 does, it lights
+the one nearest to the pick, as in any other field.
+
 Edges on other curves than lines and circles, other steps than Fillet and
 Chamfer, and names that no longer exist resolve as before.
 
 - Saved format: none. A pick that found an edge before still finds that edge.
 - User sees: moving a cut above a Fillet keeps both halves of the edge round.
-- Tests: `tests/divided_edges.rs`.
+- Tests: `tests/divided_edges.rs` here and in `cadara`.
 
 ## Tests
 

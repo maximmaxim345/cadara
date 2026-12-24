@@ -1,4 +1,5 @@
-use modeling_module::topo::name::{NameTag, TopoName};
+use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
+use occara::shape::Shape;
 use uuid::Uuid;
 
 use super::shared::Shared;
@@ -717,10 +718,21 @@ pub(super) fn face_edges(mesh: &RichMesh, hit: &PickHit) -> Option<Vec<SelectedP
         .faces
         .iter()
         .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
+    // The pieces of an edge a cut divided share a name, only some of them bound the face.
+    let own: Vec<Fingerprint> = mesh.model.as_ref().map_or_default(|model| {
+        let names = &model.0.names;
+        (names.resolve(&hit.name).iter())
+            .filter(|live| live.fingerprint == hit.fingerprint)
+            .filter_map(|live| live.shape.as_face())
+            .flat_map(|face| face.edges())
+            .filter_map(|edge| Some(names.live_of(&Shape::from_edge(&edge))?.1))
+            .collect()
+    });
     let around: Vec<&PickableEdge> = mesh
         .edges
         .iter()
         .filter(|e| face.edges.contains(&e.name))
+        .filter(|e| own.is_empty() || own.contains(&e.fingerprint))
         .collect();
     let sharp = around.iter().any(|e| !e.smooth);
     let edges: Vec<SelectedPick> = around
@@ -774,7 +786,7 @@ pub(super) fn apply_candidate(
     apply_model_hit(state, Some(hit), bounds);
 }
 
-/// Adds the edges of a clicked face, or drops them when all are picked.
+/// Adds the edges of a clicked face, or drops them when all are picked, each like a click on it.
 fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) {
     state.view.selected_parts.clear();
     state.view.selected_sketch = None;
@@ -785,15 +797,13 @@ fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) 
         .cloned()
         .collect();
     if missing.is_empty() {
-        let dropped: Vec<SelectedPick> = state
-            .view
-            .selected
-            .iter()
-            .filter(|p| edges.iter().any(|e| picked(p, e)))
-            .cloned()
-            .collect();
-        for p in &dropped {
-            state.view.selected.remove(p);
+        for edge in edges {
+            while let Some(pick) = (state.view.selected.iter())
+                .find(|p| state.pick_is(p, &edge.name, &edge.fingerprint))
+                .cloned()
+            {
+                state.unpick(&pick, edge);
+            }
         }
     } else {
         state.view.last_pick = missing.last().map(|e| e.name.clone());
@@ -839,7 +849,7 @@ fn apply_model_hit(
                 .find(|p| state.pick_is(p, &entry.name, &entry.fingerprint))
                 .cloned()
             {
-                state.view.selected.remove(&existing);
+                state.unpick(&existing, &entry);
             } else {
                 state.view.last_pick = Some(entry.name.clone());
                 state.view.selected.insert(entry);

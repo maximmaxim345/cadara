@@ -30,7 +30,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   into share its name, and a click selects and highlights only the piece
   it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
   click on another piece adds it. Hover lights only the piece under the
-  cursor too.
+  cursor too. The Edges field of a Fillet or Chamfer lights every piece its
+  step takes of an edge that was cut (`naming.md` section 15).
 - Outside sketch mode, regions and curves of visible sketches are pickable
   too, a curve within 5 px wins over the region it bounds, and the nearest
   one under the cursor wins over a face it is not behind.

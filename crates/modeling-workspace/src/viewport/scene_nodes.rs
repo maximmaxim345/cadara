@@ -345,6 +345,9 @@ pub fn run(
     let mut state = (*state).clone();
     // A previewed draft's edge field picks on the model before the draft.
     let picks: &RichMesh = before_draft.as_deref().unwrap_or(mesh);
+    if state.view.pick_model != picks.model {
+        state.view.pick_model.clone_from(&picks.model);
+    }
     // Keep the pick camera on the aspect the renderer draws with.
     state
         .view

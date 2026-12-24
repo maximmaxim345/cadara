@@ -2222,6 +2222,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = field.mode(&draft.item.operation);
+                s.inbox.picks_pieces = field == PickField::Edges;
                 clear_picks(s);
                 if seed_now {
                     field.seed(&draft.item.operation, s, &steps, &built);
@@ -2533,6 +2534,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Normal;
+                s.inbox.picks_pieces = false;
                 clear_picks(s);
             });
     }
@@ -2725,7 +2727,8 @@ impl PartWorkspace {
             });
     }
 
-    /// Draws the edges of the open Fillet or Chamfer as picked while its Edges field does not pick.
+    /// Draws the edges of the open Fillet or Chamfer as picked while its Edges field does not pick,
+    /// and tells the view which pieces of cut edges stay with later steps.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
             .filter(|_| {
@@ -2746,9 +2749,20 @@ impl PartWorkspace {
             .iter()
             .map(|r| to_pick(r, SubshapeKind::Edge))
             .collect();
+        let later = Self::draft(cx)
+            .filter(|d| {
+                matches!(
+                    d.item.operation,
+                    ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
+                )
+            })
+            .map_or_else(Vec::new, |d| d.later_picks(Self::steps(cx)));
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.inbox.later_picks != later {
+                    s.inbox.later_picks = later;
+                }
                 if s.inbox.held_picks != held {
                     s.inbox.held_picks = held;
                 }
