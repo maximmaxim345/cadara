@@ -358,6 +358,13 @@ fn describe(shell: &mut ShellHarness, text: &str) {
     shell.msg("submitdraft");
 }
 
+fn tag(shell: &mut ShellHarness, tag: &str) {
+    shell.msg("newtag");
+    shell.msg(&format!("draft:{tag}"));
+    shell.msg("submitdraft");
+    shell.key("Escape");
+}
+
 #[test]
 fn a_description_field_left_unchanged_keeps_what_another_window_wrote_meanwhile() {
     let mut first = on_a_saved_project();
@@ -388,4 +395,36 @@ fn a_collection_field_left_unchanged_keeps_what_another_window_wrote_meanwhile()
     first.msg("movetocollection:0:Personal");
     first.msg("submitdraft");
     assert!(first.shows_text("Things for the house"));
+}
+
+#[test]
+fn the_first_description_of_one_window_and_the_first_tags_of_both_are_all_kept() {
+    let mut first = on_a_saved_project();
+    let mut second = beside(&first);
+    describe(&mut first, "Engine");
+    tag(&mut first, "PLA");
+    tag(&mut second, "Gift");
+    first.msg("save");
+    second.msg("save");
+    for text in ["Engine", "PLA", "Gift"] {
+        assert!(second.shows_text(text), "{text} is lost");
+    }
+    let third = beside(&first);
+    for text in ["Engine", "PLA", "Gift"] {
+        assert!(third.shows_text(text), "{text} is not in the file");
+    }
+}
+
+#[test]
+fn undo_of_the_first_description_keeps_the_tag_another_window_added() {
+    let mut first = on_a_saved_project();
+    describe(&mut first, "Engine");
+    first.msg("save");
+    let mut second = beside(&first);
+    tag(&mut second, "PLA");
+    second.msg("save");
+    first.msg("undo");
+    first.msg("save");
+    assert!(!first.shows_text("Engine"));
+    assert!(first.shows_text("PLA"), "Undo took the other window's tag");
 }

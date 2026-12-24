@@ -1282,7 +1282,11 @@ impl App {
         if head == "hidepage" {
             return Some(Message::PageHidden);
         }
+        let project = || self.home_view.project_path().map(ToOwned::to_owned);
         Some(Message::Home(match head {
+            "newtag" => HomeMessage::StartTag(project()?),
+            "removetag" => HomeMessage::RemoveTag(project()?, arg.replace('_', " ")),
+            "tagfilter" => HomeMessage::FilterByTag(arg.replace('_', " ")),
             "editdescription" => HomeMessage::StartDescription(self.described()?),
             "pagefilter" => HomeMessage::Filter(arg.replace('_', " ")),
             _ => return None,

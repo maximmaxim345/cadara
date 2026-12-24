@@ -161,6 +161,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     Older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
+  - 2: tags. Version 1 changes read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's, or
@@ -524,8 +525,9 @@ deterministic across native and wasm, which one math library gives
 - When the page hides (`visibilitychange` to hidden: another tab, another
   app, a locked phone) or goes away (`pagehide`: a closed tab, a reload, a
   link), the app writes at once what autosave would write after its quiet
-  time, a description being typed (`projects.md`, "Descriptions") and the
-  camera of the shown document like closing the window does.
+  time, a description or tag being typed (`projects.md`, "Descriptions"
+  and "Tags") and the camera of the shown document like closing the window
+  does.
 - Browser storage is `IndexedDB`, which has no synchronous write. The
   writes are issued inside the event, from the app's update that the event
   triggers before the browser goes on, and committed at once
@@ -806,6 +808,9 @@ message:
   lie in one data and show alike whoever merges the other's, every branch
   shows the one written on another, and a build without the module refuses
   the file and a merge and keeps its own project as it was.
+  `crates/project-info/tests/tags.rs`: a first description and first tags
+  written apart are all kept in every order they are merged in, also after
+  the first write is undone.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form
   and replay as well as against the prototype that states the rules
@@ -1671,36 +1676,41 @@ the higher key's material and one review item. A `Resolve` of it writes a
 
 ## 17. What a project says about itself
 
-- The description of a project (`projects.md` "Descriptions") is saved data
-  like a document's: one data of the module Project info (`crates/project-info`,
-  `f532d60a-0fd6-4fca-99ea-b336a51b1586`) that belongs to no document, at the
-  fixed id of `project info` (14.6). Its change is `SetDescription(String)`,
-  its state `ProjectInfo { description }`. So it travels with the log through
-  export, import, copies and sync. An export holds the whole history, a
-  description that was changed or removed included.
+- The description and tags of a project (`projects.md` "Descriptions" and
+  "Tags") are saved data like a document's: one data of the module Project
+  info (`crates/project-info`, `f532d60a-0fd6-4fca-99ea-b336a51b1586`) that
+  belongs to no document, at the fixed id of `project info` (14.6). Its
+  changes are `SetDescription(String)`, `AddTag(String)` and
+  `RemoveTag(String)`, its state `ProjectInfo { description, tags }`. So it
+  travels with the log through export, import, copies and sync. An export
+  holds the whole history, a description or tag that was changed or removed
+  included.
 - It is project wide (`history-semantics.md` section 14): every branch shows
-  the same one.
-- The first description writes two entries, never opening a project does, so
-  a project without one stays as it was saved. The first creates the data in
-  its own scope, which nothing undoes, the second sets the text in the
-  project's scope, which Undo on the project page takes back:
+  the same description and tags.
+- The first description or tag writes two entries, never opening a project
+  does, so a project without either stays as it was saved. The first creates
+  the data in its own scope, which nothing undoes, the second makes the
+  change in the project's scope, which Undo on the project page takes back:
 
       {...,"scope":"I","payload":{"Changes":[{"EnsureData":{"id":"I","module":"f532d60a-0fd6-4fca-99ea-b336a51b1586","owner":null,"purpose":"project info"}}]}}
-      {...,"payload":{"Changes":[{"Transaction":{"id":"I","args":{"module":"f532d60a-0fd6-4fca-99ea-b336a51b1586","data":{"SetDescription":"Small combustion engine"}}}}]}}
+      {...,"payload":{"Changes":[{"Transaction":{"id":"I","args":{"module":"f532d60a-0fd6-4fca-99ea-b336a51b1586","data":{"AddTag":"3D printing"}}}}]}}
 
+- Tags are a set of texts compared exactly, so two users adding tags at the
+  same time keep all of them. That `PLA` and `pla` are one tag is decided
+  where they are written and shown, never while the log is replayed.
 - Two users who each write first, apart, write into the same data, whatever
-  the order their entries arrive in. Of two descriptions the one with the
-  higher key shows, and no review item opens (project wide data gets none).
-  Undoing the first description of one of them keeps what the other wrote.
+  the order their entries arrive in, so a description of one and the tags of
+  both all show. Of two descriptions the one with the higher key shows, and
+  no review item opens (project wide data gets none). Undoing the first
+  write of one of them keeps what the other wrote.
 - A build of format version 1 refuses such a project by its prefix. A build
   of version 2 without the module refuses it on open and on Import with "The
   project uses a module this version does not know.", since the `modules`
   header names the module, and leaves the file untouched. It never gets as
   far as the unknown purpose, which it would keep (14.6). A project without a
-  description opens there as before.
-- Later facts about a project (its tags) are fields of `ProjectInfo` with a
-  default and changes of their own, and each addition raises the version of
-  the module.
+  description or tags opens there as before.
+- Later facts about a project are fields of `ProjectInfo` with a default and
+  changes of their own, and each addition raises the version of the module.
 
 ## Branches and history: what the format needs now
 

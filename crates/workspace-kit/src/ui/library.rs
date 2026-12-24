@@ -2,6 +2,7 @@
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
 use crate::ui::lessons::LessonsState;
+use project_info::ProjectInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -47,6 +48,8 @@ pub struct ProjectCard {
     pub collection: String,
     /// One paragraph saying what the project is, empty for none.
     pub description: String,
+    /// Its tags, sorted ignoring case.
+    pub tags: Vec<String>,
     /// Seconds since the epoch of the last write of its log or recovery file.
     pub modified: u64,
     /// Seconds since the epoch of the last time the project was opened.
@@ -784,20 +787,20 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
-/// Documents, folders and description of a project.
-type Contents = (Vec<DocumentEntry>, Vec<project::Path>, String);
+/// Documents and folders of a project and what it says about itself.
+type Contents = (Vec<DocumentEntry>, Vec<project::Path>, ProjectInfo);
 
 /// What the card of `project` shows.
 fn contents(project: &project::Project, view: &project::ProjectView) -> Contents {
     let (documents, folders) = summarize(project, view);
     let info = project_info::info(view, project_info::info_id(project));
-    (documents, folders, info.description)
+    (documents, folders, info)
 }
 
 /// Version of the layout of `card.cache`. Raise it whenever what the file holds or how a card
 /// is read from a log changes, [`DocumentEntry`] included, so no build takes a card another
 /// build read differently.
-const CARD_LAYOUT: u32 = 2;
+const CARD_LAYOUT: u32 = 3;
 
 /// What the card of a project shows, read from the log whose hash it names: the `card.cache`
 /// of its folder.
@@ -812,7 +815,7 @@ struct CachedCard {
     modules: project::ModuleVersions,
     documents: Vec<DocumentEntry>,
     folders: Vec<project::Path>,
-    description: String,
+    info: ProjectInfo,
 }
 
 thread_local! {
@@ -867,7 +870,7 @@ fn cached_card(
         && cached.log == log.keyed_hex(key)
         && cached.format == project::format::FORMAT_VERSION
         && cached.modules == reg.versions();
-    current.then_some((cached.documents, cached.folders, cached.description))
+    current.then_some((cached.documents, cached.folders, cached.info))
 }
 
 /// Keeps the contents read from the log `log` in the `card.cache` of the project
@@ -890,7 +893,7 @@ fn write_card_cache(
         modules: reg.versions(),
         documents: contents.0.clone(),
         folders: contents.1.clone(),
-        description: contents.2.clone(),
+        info: contents.2.clone(),
     };
     let written = serde_json::to_vec(&cached)
         .map_err(std::io::Error::from)
@@ -965,7 +968,8 @@ fn read_card(
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
         path,
         collection: collection.to_string(),
-        description: contents.2,
+        tags: contents.2.shown_tags(),
+        description: contents.2.description,
         modified,
         opened: None,
         documents: contents.0,

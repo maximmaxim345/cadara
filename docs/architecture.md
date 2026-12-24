@@ -59,7 +59,7 @@ the browser.
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
-| `project-info` | What a project says about itself, its description: one data of a module of its own that belongs to no document |
+| `project-info` | What a project says about itself, its description and tags: one data of a module of its own that belongs to no document |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 
@@ -641,10 +641,10 @@ hold data beside them at ids fixed by their purpose
 (`crates/project/src/fixed.rs`), like the Branches module `project`
 registers itself. The project info is one project wide data without a
 document, read with `project_info::info` and written with
-`project_info::set_description`. The first write creates the data with
-`EnsureData` in an entry of its own, so two windows that each write first
-fill the same data and Undo never takes the other's text along
-(`docs/specs/saved-format.md` section 17). `modules::registry`
+`project_info::set_description`, `add_tags` and `remove_tag`. The first
+write creates the data with `EnsureData` in an entry of its own, so two
+windows that each write first fill the same data and Undo never takes the
+other's text along (`docs/specs/saved-format.md` section 17). `modules::registry`
 (`crates/modules/src/lib.rs`) registers them, the Materials and Render
 setup modules with their field writes, and the app, its web worker and the
 tests that need them call it. The

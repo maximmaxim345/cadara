@@ -10,7 +10,7 @@ impl App {
     /// Undo or Redo of the project the Projects tab shows, else of the document on screen.
     pub(crate) fn route_undo_redo(&mut self, undo: bool) -> Option<String> {
         if self.active_tab != home::ActiveTab::Document {
-            // Undo belongs to a description while it is being written.
+            // Undo belongs to a description or tag while it is being written.
             if (self.home.draft.as_ref()).is_some_and(home::Draft::is_text) {
                 return None;
             }

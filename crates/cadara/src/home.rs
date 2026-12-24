@@ -44,6 +44,9 @@ impl HomeView {
     }
 }
 
+/// The most tags a card shows, then how many more there are.
+const CARD_TAGS: usize = 3;
+
 /// What a description is written for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Described {
@@ -81,12 +84,17 @@ pub enum Draft {
         from: String,
         text: icara::Paragraph,
     },
+    /// Tags for the project, separated by commas.
+    Tag {
+        project: PathBuf,
+        name: String,
+    },
 }
 
 impl Draft {
     /// Whether it is a text of the project or collection, not a name.
     pub(crate) const fn is_text(&self) -> bool {
-        matches!(self, Self::Description { .. })
+        matches!(self, Self::Description { .. } | Self::Tag { .. })
     }
 
     fn set_text(&mut self, typed: String) {
@@ -96,7 +104,8 @@ impl Draft {
             | Self::NewFolder { name, .. }
             | Self::Rename { name, .. }
             | Self::RenameProject { name, .. }
-            | Self::RenameCollection { name, .. } => *name = typed,
+            | Self::RenameCollection { name, .. }
+            | Self::Tag { name, .. } => *name = typed,
             Self::Description { text, .. } => *text = icara::Paragraph::new(&typed),
         }
     }
@@ -108,7 +117,8 @@ impl Draft {
             | Self::NewFolder { name, .. }
             | Self::Rename { name, .. }
             | Self::RenameProject { name, .. }
-            | Self::RenameCollection { name, .. } => name.clone(),
+            | Self::RenameCollection { name, .. }
+            | Self::Tag { name, .. } => name.clone(),
             Self::Description { text, .. } => text.text(),
         }
     }
@@ -121,7 +131,8 @@ impl Draft {
             | Self::RenameCollection { name, .. } => storage::layout::valid_name(name.trim()),
             Self::NewFolder { name, .. }
             | Self::Rename { name, .. }
-            | Self::RenameProject { name, .. } => !name.trim().is_empty(),
+            | Self::RenameProject { name, .. }
+            | Self::Tag { name, .. } => !name.trim().is_empty(),
             Self::Description { .. } => true,
         }
     }
@@ -173,8 +184,10 @@ pub struct HomeState {
     position: usize,
     /// Contents of the page's filter field.
     pub filter: String,
+    /// Tags in lower case, all of which a project shown on the collection page has.
+    pub tag_filter: std::collections::BTreeSet<String>,
     pub draft: Option<Draft>,
-    /// A press beside the field of a description, which `App::settle_draft` ends once it hit
+    /// A press beside the field of a description or tag, which `App::settle_draft` ends once it hit
     /// its target.
     pub leaving: bool,
     pub menu: Option<Menu>,
@@ -242,6 +255,11 @@ pub enum HomeMessage {
     /// Starts writing the description in place.
     StartDescription(Described),
     EditDescription(icara::ParagraphEdit),
+    /// Opens the field that adds tags to a project.
+    StartTag(PathBuf),
+    RemoveTag(PathBuf, String),
+    /// Filters the collection page by a tag, or no longer.
+    FilterByTag(String),
     AskDeleteCollection(String),
     CancelDeleteCollection,
     DeleteCollection,
@@ -342,6 +360,7 @@ impl App {
         self.home_view = view;
         self.refresh_missing_thumbnails();
         self.home.filter.clear();
+        self.home.tag_filter.clear();
         self.home.draft = None;
         self.home.menu = None;
         self.home.selected = None;
@@ -408,6 +427,12 @@ impl App {
                 let from = if stored { typed } else { from };
                 Some(Draft::Description { of, from, text })
             }
+            // Like Enter, so typing on starts the next tag.
+            Some(Draft::Tag { project, name }) => {
+                let added = self.add_tags(&project, &name);
+                let name = if added { String::new() } else { name };
+                Some(Draft::Tag { project, name })
+            }
             other => other,
         };
     }
@@ -442,11 +467,26 @@ impl App {
                     draft.set_text(text);
                 }
             }
-            HomeMessage::SubmitDraft => self.submit_draft(),
+            HomeMessage::SubmitDraft => {
+                let next = match &self.home.draft {
+                    Some(Draft::Tag { project, name }) if !name.trim().is_empty() => {
+                        Some(Draft::Tag {
+                            project: project.clone(),
+                            name: String::new(),
+                        })
+                    }
+                    _ => None,
+                };
+                self.submit_draft();
+                if let Some(next) = next {
+                    return self.start_draft(next);
+                }
+            }
             HomeMessage::CancelDraft => self.home.draft = None,
             HomeMessage::LeaveDraft => {
                 self.home.leaving = true;
-                // Closing its field moves what is below it from under the pointer.
+                // Closing its field moves what is below it from under the pointer, and a new tag
+                // the crosses of the others.
                 if !self.home.draft.as_ref().is_some_and(Draft::is_text) {
                     self.settle_draft();
                 }
@@ -536,6 +576,21 @@ impl App {
             HomeMessage::EditDescription(edit) => {
                 if let Some(Draft::Description { text, .. }) = &mut self.home.draft {
                     text.edit(edit);
+                }
+            }
+            HomeMessage::StartTag(project) => {
+                let name = String::new();
+                return self.start_draft(Draft::Tag { project, name });
+            }
+            HomeMessage::RemoveTag(project, tag) => {
+                self.edit_tags(&project, |project, reg| {
+                    project_info::remove_tag(project, reg, &tag)
+                });
+            }
+            HomeMessage::FilterByTag(tag) => {
+                let tag = tag.to_lowercase();
+                if !self.home.tag_filter.remove(&tag) {
+                    self.home.tag_filter.insert(tag);
                 }
             }
             HomeMessage::AskDeleteCollection(name) => {
@@ -707,6 +762,7 @@ impl App {
             && self.home.draft.take().is_none()
         {
             self.home.filter.clear();
+            self.home.tag_filter.clear();
         }
     }
 
@@ -787,6 +843,9 @@ impl App {
             Draft::Description { of, from, text } => {
                 self.describe(&of, &from, &text.text());
             }
+            Draft::Tag { project, name } => {
+                self.add_tags(&project, &name);
+            }
             Draft::NewFolder { parent, name } => self.create_folder(&parent, name.trim()),
             Draft::Rename { item, name } => self.rename_item(&item, name.trim()),
         }
@@ -834,6 +893,38 @@ impl App {
             self.report_file_error(format!("Saving the description failed. {e}"));
         }
         failed.is_none()
+    }
+
+    /// Adds the tags typed for a project, spelled like the same tag of another project, `false`
+    /// when that failed.
+    fn add_tags(&mut self, path: &Path, typed: &str) -> bool {
+        let known: Vec<String> = (self.home_listing.projects.iter())
+            .flat_map(|p| p.tags.iter().cloned())
+            .collect();
+        let tags = project_info::split_tags(typed).into_iter().map(|tag| {
+            let same = known
+                .iter()
+                .find(|other| project_info::same_tag(other, &tag));
+            same.cloned().unwrap_or(tag)
+        });
+        self.edit_tags(path, |project, reg| {
+            project_info::add_tags(project, reg, tags)
+        })
+    }
+
+    fn edit_tags(
+        &mut self,
+        path: &Path,
+        edit: impl FnOnce(
+            &mut project::Project,
+            &project::ModuleRegistry,
+        ) -> Result<(), project_info::WriteError>,
+    ) -> bool {
+        let edited = self.write_project(path, |project, _, reg| edit(project, reg));
+        if let Err(e) = &edited {
+            self.report_file_error(format!("Changing the tags failed. {e}"));
+        }
+        edited.is_ok()
     }
 
     /// Creates an empty project in the collection and shows its page.
@@ -1560,6 +1651,81 @@ impl App {
         }
     }
 
+    /// The project's tags with a cross each, over the button that adds one or its field.
+    pub(crate) fn tag_editor(&self, path: &Path, tags: Vec<String>) -> iced::Element<'_, Message> {
+        let shown: iced::Element<'_, Message> = if tags.is_empty() {
+            iced::widget::space().into()
+        } else {
+            icara::tag_row(tags.into_iter().map(|tag| {
+                let remove = HomeMessage::RemoveTag(path.to_path_buf(), tag.clone());
+                icara::removable_tag(tag, Message::Home(remove))
+            }))
+        };
+        let adding: iced::Element<'_, Message> = match &self.home.draft {
+            Some(Draft::Tag { project, name }) if project == path => {
+                let field = icara::system_keyboard(
+                    icara::inline_text_hint(
+                        "3D printing",
+                        DRAFT_ID,
+                        name,
+                        draft_input,
+                        Message::Home(HomeMessage::SubmitDraft),
+                    ),
+                    name,
+                );
+                icara::commit_outside(
+                    iced::widget::column![field, draft_hint("Enter adds the tag", "Esc closes")]
+                        .spacing(4),
+                    Message::Home(HomeMessage::LeaveDraft),
+                    Message::Home(HomeMessage::DismissMenu),
+                )
+            }
+            _ => icara::link_button(
+                "+ Add tag",
+                Some(Message::Home(HomeMessage::StartTag(path.to_path_buf()))),
+            )
+            .into(),
+        };
+        iced::widget::column![shown, adding].spacing(4).into()
+    }
+
+    /// Takes the pressed tags no project of the shown collection has from the filter, as the
+    /// panel shows none of them to press again.
+    pub(crate) fn drop_stale_tag_filter(&mut self) {
+        let HomeView::Collection(name) = &self.home_view else {
+            return;
+        };
+        let has: std::collections::BTreeSet<String> = (self.home_listing.projects.iter())
+            .filter(|p| p.collection == *name)
+            .flat_map(|p| p.tags.iter().map(|tag| tag.to_lowercase()))
+            .collect();
+        self.home.tag_filter.retain(|tag| has.contains(tag));
+    }
+
+    /// The panel that filters the collection page by the tags of its projects, `None` without any.
+    fn tag_filter_panel<'a>(
+        &self,
+        projects: impl Iterator<Item = &'a ProjectCard>,
+    ) -> Option<iced::Element<'a, Message>> {
+        let tags: std::collections::BTreeMap<String, &str> = projects
+            .flat_map(|p| p.tags.iter().map(|tag| (tag.to_lowercase(), tag.as_str())))
+            .collect();
+        if tags.is_empty() {
+            return None;
+        }
+        let pills = tags.into_iter().map(|(key, tag)| {
+            let active = self.home.tag_filter.contains(&key);
+            let toggle = Message::Home(HomeMessage::FilterByTag(key));
+            icara::tag_pill(tag, active, toggle).into()
+        });
+        let content = iced::widget::column![
+            iced::widget::text("Filter projects by tags").size(icara::theme::TEXT_BODY),
+            icara::tag_row(pills),
+        ]
+        .spacing(6);
+        Some(icara::panel("Filter", content).width(280).into())
+    }
+
     /// Whether the description of `of` is being written in place.
     pub(crate) fn describing(&self, of: &Described) -> bool {
         matches!(&self.home.draft, Some(Draft::Description { of: written, .. }) if written == of)
@@ -1677,7 +1843,7 @@ impl App {
         .into()
     }
 
-    /// One project card: name, description, document count, collection, and the
+    /// One project card: name, description, document count, tags, collection, and the
     /// thumbnail of its most recently edited document, with a pencil while a document keeps a draft.
     pub(crate) fn project_card<'a>(&'a self, p: &'a ProjectCard) -> iced::Element<'a, Message> {
         let renaming = match &self.home.draft {
@@ -1694,8 +1860,15 @@ impl App {
             || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
             |d| self.document_preview(d.id, 72.0, 48.0),
         );
-        let footer =
-            iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL);
+        // The ones the page is filtered by come first, so the card shows why it is there.
+        let mut tags: Vec<&String> = p.tags.iter().collect();
+        tags.sort_by_key(|tag| !self.home.tag_filter.contains(&tag.to_lowercase()));
+        let footer = iced::widget::row![
+            iced::widget::container(icara::tag_labels(&tags, CARD_TAGS)).width(iced::Length::Fill),
+            iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL),
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::End);
         let card = if let Some(name) = renaming {
             icara::card(
                 described_title(
@@ -1775,8 +1948,13 @@ impl App {
         let mut cards: Vec<iced::Element<'_, Message>> = in_collection()
             .filter(|p| {
                 [&p.name, &p.description]
-                    .iter()
+                    .into_iter()
+                    .chain(&p.tags)
                     .any(|text| text.to_lowercase().contains(&filter))
+            })
+            .filter(|p| {
+                let has: Vec<String> = p.tags.iter().map(|tag| tag.to_lowercase()).collect();
+                self.home.tag_filter.iter().all(|tag| has.contains(tag))
             })
             .map(|p| self.project_card(p))
             .collect();
@@ -1815,11 +1993,14 @@ impl App {
             .spacing(6),
         )
         .width(280);
+        let side = column![side]
+            .push(self.tag_filter_panel(in_collection()))
+            .spacing(10);
         let filter = filter_field("Filter projects", &self.home.filter);
-        let (side, filter): (iced::Element<'_, Message>, _) = if page.small() {
-            (column![side, filter].spacing(10).into(), None)
+        let (side, filter) = if page.small() {
+            (side.push(filter), None)
         } else {
-            (side.into(), Some(filter))
+            (side, Some(filter))
         };
         let heading = row![self.collection_heading(
             name,
@@ -1833,7 +2014,7 @@ impl App {
         .spacing(12)
         .align_y(iced::Alignment::Center);
         (
-            side,
+            side.into(),
             column![heading, card_grid(cards, page.card_columns())]
                 .spacing(18)
                 .width(iced::Length::Fill)

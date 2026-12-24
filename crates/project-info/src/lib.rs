@@ -4,11 +4,11 @@
 #![allow(clippy::cognitive_complexity)]
 
 //! What a project says about itself, kept in its log so it travels with
-//! every copy and export (`docs/specs/projects.md`, "Descriptions").
+//! every copy and export (`docs/specs/projects.md`, "Descriptions" and "Tags").
 //!
 //! It lies in one data without a document that every branch shows alike, at the id fixed for its
-//! purpose, so whoever writes first apart writes into the same one. The first text written
-//! creates it:
+//! purpose, so whoever writes first apart writes into the same one. The first text or tag
+//! written creates it:
 //!
 //! ```
 //! use project::{ModuleRegistry, Project};
@@ -30,6 +30,7 @@ use project::{
     ProjectViewError,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Default)]
 pub struct ProjectInfoModule {}
@@ -49,7 +50,7 @@ impl Module for ProjectInfoModule {
     }
 
     fn version() -> u32 {
-        1
+        2
     }
 }
 
@@ -59,12 +60,28 @@ pub struct ProjectInfo {
     /// One paragraph saying what the project is, empty for none.
     #[serde(default)]
     pub description: String,
+    /// Words the project is found by, as they were written.
+    #[serde(default)]
+    pub tags: BTreeSet<String>,
+}
+
+impl ProjectInfo {
+    /// The tags to show, sorted ignoring case. One written in two ways at the same time shows once.
+    #[must_use]
+    pub fn shown_tags(&self) -> Vec<String> {
+        let mut tags: Vec<String> = self.tags.iter().cloned().collect();
+        tags.sort_by_key(|tag| tag.to_lowercase());
+        tags.dedup_by(|a, b| same_tag(a, b));
+        tags
+    }
 }
 
 /// A stored change of [`ProjectInfo`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InfoChange {
     SetDescription(String),
+    AddTag(String),
+    RemoveTag(String),
 }
 
 impl DataSection for ProjectInfo {
@@ -73,12 +90,20 @@ impl DataSection for ProjectInfo {
     fn apply(&mut self, args: Self::Args) {
         match args {
             InfoChange::SetDescription(text) => self.description = text,
+            InfoChange::AddTag(tag) => {
+                self.tags.insert(tag);
+            }
+            InfoChange::RemoveTag(tag) => {
+                self.tags.remove(&tag);
+            }
         }
     }
 
     fn undo_history_name(args: &Self::Args) -> String {
         match args {
             InfoChange::SetDescription(_) => "Edit description".to_string(),
+            InfoChange::AddTag(_) => "Add tag".to_string(),
+            InfoChange::RemoveTag(_) => "Remove tag".to_string(),
         }
     }
 }
@@ -148,6 +173,58 @@ pub fn set_description(
             .then_some(InfoChange::SetDescription(text))
             .into_iter()
             .collect()
+    })
+}
+
+/// Whether two tags are the same word, whatever their case.
+#[must_use]
+pub fn same_tag(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// The tags in `text`: a comma separates them, a `#` before one is dropped.
+#[must_use]
+pub fn split_tags(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(|tag| paragraph(tag.trim_start().trim_start_matches('#')))
+        .filter(|tag| !tag.is_empty())
+        .collect()
+}
+
+/// Gives the project each of `tags` it does not have yet, in any case, in one entry.
+///
+/// # Errors
+/// Returns an error when a module of the project is not registered or it takes no change now.
+pub fn add_tags(
+    project: &mut Project,
+    reg: &ModuleRegistry,
+    tags: impl IntoIterator<Item = String>,
+) -> Result<(), WriteError> {
+    write(project, reg, |info| {
+        let mut has = info.tags.clone();
+        let mut changes = Vec::new();
+        for tag in tags {
+            if !has.iter().any(|other| same_tag(other, &tag)) {
+                has.insert(tag.clone());
+                changes.push(InfoChange::AddTag(tag));
+            }
+        }
+        changes
+    })
+}
+
+/// Takes `tag` from the project, in every case it was written.
+///
+/// # Errors
+/// Returns an error when a module of the project is not registered or it takes no change now.
+pub fn remove_tag(
+    project: &mut Project,
+    reg: &ModuleRegistry,
+    tag: &str,
+) -> Result<(), WriteError> {
+    write(project, reg, |info| {
+        let written = info.tags.iter().filter(|t| same_tag(t, tag));
+        written.cloned().map(InfoChange::RemoveTag).collect()
     })
 }
 
