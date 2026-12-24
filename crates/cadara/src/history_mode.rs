@@ -6,6 +6,7 @@
 //! them, untouched until History ends.
 
 mod branch_rows;
+mod follow;
 mod local_time;
 mod timeline;
 
@@ -16,12 +17,11 @@ use crate::{home, App, Message};
 #[cfg(debug_driver)]
 pub use branch_rows::ROWS_ID as BRANCH_ROWS;
 pub use branch_rows::{Shape, BUTTON as BRANCH_BUTTON};
+use follow::{Follow, Landing};
 use icara::theme::{INK, INVERSE_INK, TEXT_HEADING, TEXT_SMALL};
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
 pub use local_time::Local;
-use model_cache::ModelCache;
-use modeling_module::persistent_data::BuiltModel;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{
     BranchId, Change, DataId, EntryDescription, EntryKind, History, LinePoint, LogKey,
@@ -73,22 +73,6 @@ pub const REST: iced::time::Duration = iced::time::Duration::from_millis(120);
 /// A copy of the project at a point with its view and its log's length before it took over what
 /// the last copy kept for the user.
 type Copied = (Project, Arc<ProjectView>, usize);
-
-/// How far the view is in drawing the selected point.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Landing {
-    /// The point on screen is the selected one.
-    Landed,
-    /// A drag passes the selected point, whose copy waits in [`HistoryMode::passing`].
-    Passing,
-    /// The workspace has not taken up the selected point's copy yet.
-    Taking,
-    /// The workspace took up the copy with this viewport version.
-    Drawing(u64),
-    /// The build of the copy taken up with this viewport version was stopped or failed, so the
-    /// model on screen stays.
-    Missing(u64),
-}
 
 /// History messages, see `App::update_history`.
 #[derive(Debug, Clone, Copy)]
@@ -223,14 +207,10 @@ pub struct HistoryMode {
     /// The mark the pointer rested on last.
     hovered: Option<usize>,
     selected: usize,
-    /// The point whose model is on screen.
-    on_screen: usize,
-    /// The points taken up since that one, with the views of their copies: the model of one
-    /// passed on the way can land and show before the selected one's.
-    asked: Vec<(usize, Arc<ProjectView>)>,
+    /// Which point's model is on screen.
+    follow: Follow<usize>,
     /// The copy at the selected point while a drag passes it, taken up once the pointer rests.
     passing: Option<(iced::time::Instant, Copied)>,
-    landing: Landing,
     /// The camera and view settings still to take over from the tab's own viewport.
     carry: bool,
     /// The side panels show, on Compact and Phone as the open drawer.
@@ -242,7 +222,7 @@ impl std::fmt::Debug for HistoryMode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HistoryMode")
             .field("selected", &self.selected)
-            .field("on_screen", &self.on_screen)
+            .field("on_screen", &self.follow.on_screen)
             .field("points", &self.points.len())
             .finish_non_exhaustive()
     }
@@ -313,22 +293,20 @@ impl HistoryMode {
 
     /// Shows `copy`, taken at `point` with its view and its log's length, once its model lands.
     fn take(&mut self, point: usize, (project, view, since): Copied) {
-        self.asked.push((point, Arc::clone(&view)));
+        self.follow.take(point, &view);
         self.passing = None;
         self.project = project;
         self.view = view;
         self.since = since;
         self.selected = point;
         self.taken = point;
-        self.landing = Landing::Taking;
     }
 
     /// Selects `point`, at which there is nothing to show.
     fn leave_view(&mut self, point: usize) {
         self.selected = point;
         self.passing = None;
-        self.asked.clear();
-        self.landing = Landing::Landed;
+        self.follow.stop();
     }
 
     /// The next change to look up the words of, one the timeline names or is about to, the
@@ -361,18 +339,6 @@ impl HistoryMode {
         }
     }
 
-    /// Notes which point the drawn model belongs to, one of `data` in `cache`.
-    fn note_drawn(&mut self, model: &Arc<BuiltModel>, cache: &ModelCache, data: DataId) {
-        let drawn = self
-            .asked
-            .iter()
-            .rposition(|(_, view)| cache.is_shown(model, view, data));
-        if let Some(drawn) = drawn {
-            self.on_screen = self.asked[drawn].0;
-            self.asked.drain(..drawn);
-        }
-    }
-
     /// The label of `point`'s time, like "17 Dec, 10:38" or "Present".
     fn when(&self, point: usize) -> String {
         if point == present_of(&self.rows[self.points[point].row]) {
@@ -385,7 +351,7 @@ impl HistoryMode {
 
     /// Whether the view shows or waits for another state than the project's present.
     fn in_past(&self) -> bool {
-        self.on_screen != self.present()
+        self.follow.on_screen != self.present()
             || self.selected != self.present()
             || self.preview().is_some()
     }
@@ -408,12 +374,12 @@ impl HistoryMode {
         if self.absent() {
             return format!("Read only · {}", when(self.selected));
         }
-        let shown = format!("Read only · {}", when(self.on_screen));
-        if self.on_screen == self.selected {
+        let shown = format!("Read only · {}", when(self.follow.on_screen));
+        if self.follow.on_screen == self.selected {
             return shown;
         }
         let selected = when(self.selected);
-        if matches!(self.landing, Landing::Missing(_)) {
+        if matches!(self.follow.landing, Landing::Missing(_)) {
             format!("{shown} · {selected} did not build")
         } else {
             format!("{shown} · Building {selected}")
@@ -951,6 +917,22 @@ fn copy_at(
     Some((copy, view, since))
 }
 
+/// A workspace that only reads `data` of `view`, with its viewport.
+fn read_only(
+    view: &Arc<ProjectView>,
+    cache: &Arc<model_cache::ModelCache>,
+    data: DataId,
+) -> Option<(WorkspaceState, viewport::Viewport)> {
+    let workspace = crate::workspaces::kinds().workspace(view, cache, data)?;
+    let workspace = workspace.into_read_only();
+    let viewport = workspace.viewport(view);
+    #[cfg(not(target_arch = "wasm32"))]
+    viewport
+        .state
+        .set_spawner(workspace_kit::background::spawner());
+    Some((workspace, viewport))
+}
+
 /// Takes the camera and the view settings of `from` over into `to`, `false` while `to` has no
 /// plugin state yet.
 fn carry_view(from: &viewport::Viewport, to: &viewport::Viewport) -> bool {
@@ -1234,16 +1216,9 @@ impl App {
         else {
             return;
         };
-        let Some(workspace) = crate::workspaces::kinds().workspace(&view, &self.model_cache, data)
-        else {
+        let Some((workspace, viewport)) = read_only(&view, &self.model_cache, data) else {
             return;
         };
-        let workspace = workspace.into_read_only();
-        let viewport = workspace.viewport(&view);
-        #[cfg(not(target_arch = "wasm32"))]
-        viewport
-            .state
-            .set_spawner(workspace_kit::background::spawner());
         let dots = dots(&entries, &points);
         let scale = timeline::Scale {
             width: line_width(self.page()),
@@ -1278,10 +1253,8 @@ impl App {
             last_view: LastView::default(),
             hovered: None,
             selected,
-            on_screen: selected,
-            asked: Vec::new(),
+            follow: Follow::new(selected),
             passing: None,
-            landing: Landing::Landed,
             carry: true,
             panels: false,
             scale,
@@ -1367,7 +1340,7 @@ impl App {
             self.take_copy(index, point, copy);
         } else if let Some(history) = &mut self.tabs[index].history {
             history.selected = point;
-            history.landing = Landing::Passing;
+            history.follow.landing = Landing::Taking;
             history.passing = Some((iced::time::Instant::now(), copy));
         }
     }
@@ -1451,7 +1424,6 @@ impl App {
         if self.tabs[index].history.as_deref().is_some_and(rested) {
             self.take_passed(index);
         }
-        let building = self.model_cache.building(self.tabs[index].data);
         let tab = &mut self.tabs[index];
         let Some(history) = tab.history.as_deref_mut() else {
             return;
@@ -1474,38 +1446,14 @@ impl App {
                     s.inbox.body_from_history = true;
                 });
         }
-        let drawn = tab
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.view.model.clone());
-        if let Some(drawn) = drawn
-            .as_ref()
-            .filter(|_| history.landing != Landing::Landed)
-        {
-            history.note_drawn(&drawn.0, &self.model_cache, tab.data);
-        }
-        match history.landing {
-            Landing::Taking => {
-                history.landing = Landing::Drawing(tab.viewport.project_view_version);
-            }
-            Landing::Drawing(version) | Landing::Missing(version) => {
-                let state = &tab.viewport.state;
-                history.landing =
-                    if state.computed_version() < version || state.pending() || building {
-                        Landing::Drawing(version)
-                    } else if drawn.is_some_and(|drawn| drawn.1) {
-                        history.on_screen = history.selected;
-                        history.asked.clear();
-                        Landing::Landed
-                    } else if self.model_cache.shown_landed(&history.view, tab.data) {
-                        // The next frame draws it.
-                        Landing::Drawing(version)
-                    } else {
-                        Landing::Missing(version)
-                    };
-            }
-            Landing::Landed | Landing::Passing => {}
+        let cache = &self.model_cache;
+        if history.passing.is_some() {
+            history.follow.note_drawn(&tab.viewport, cache, tab.data);
+        } else {
+            let (selected, view) = (history.selected, &history.view);
+            history
+                .follow
+                .go_on(selected, view, &tab.viewport, cache, tab.data);
         }
     }
 
@@ -1580,16 +1528,16 @@ impl App {
         } else {
             find(&was)
         };
-        let on_screen = find(&history.points[history.on_screen]);
+        let on_screen = find(&history.points[history.follow.on_screen]);
         // The same change moves along the log when another window's earlier changes join it.
         let moved =
             fresh[selected].position != was.position || fresh[selected].branch != was.branch;
-        for (point, _) in &mut history.asked {
+        for (point, _) in &mut history.follow.asked {
             *point = find(&history.points[*point]);
         }
         history.taken = find(&history.points[history.taken]);
         history.selected = selected;
-        history.on_screen = on_screen;
+        history.follow.on_screen = on_screen;
         history.dots = dots(&entries, &fresh);
         history.scale.width = width;
         history.scale = history.scale.clamped(&history.dots);
@@ -2001,13 +1949,14 @@ impl App {
             selected.position,
             history.tag(),
         )];
-        if history.on_screen != history.selected {
-            let shown = &history.points[history.on_screen];
+        let on_screen = history.follow.on_screen;
+        if on_screen != history.selected {
+            let shown = &history.points[on_screen];
             lines.push(format!(
                 "debug dump history: on screen {} \"{}\" {} position {}",
-                name(history.on_screen),
-                label(history.on_screen),
-                history.when(history.on_screen),
+                name(on_screen),
+                label(on_screen),
+                history.when(on_screen),
                 shown.position,
             ));
         }
