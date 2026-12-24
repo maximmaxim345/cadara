@@ -2,9 +2,9 @@
 
 mod common;
 
-use common::{changed, name, person, state_with, Visitor, World};
-use joining::{Caller, Host, HostStep, Refusal, Way, MAX_CONTROL, MOST_WRONG};
-use signaling::Sealed;
+use common::{changed, description, name, person, state_with, Visitor, World, NET};
+use joining::{Caller, Guest, GuestStep, Host, HostStep, Refusal, Way, MAX_CONTROL, MOST_WRONG};
+use signaling::{FromService, LinkId, Sealed, ToService, PROTOCOL};
 use uuid::Uuid;
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -118,6 +118,51 @@ fn messages_of_another_guest_connect_nobody() {
         world.hang_up(i);
         assert!(world.guests[i].refusal().is_some());
     }
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_guest_that_says_a_third_thing_over_the_service_leaves_nothing_behind() {
+    let mut host = Host::new(name("Robin"), 1);
+    let code = host.code().unwrap().clone();
+    let room = code.room.clone();
+    let mut guest = Guest::new(Way::Code(code), person("Alex"));
+    let hello = FromService::Hello {
+        protocol: PROTOCOL,
+        stun: None,
+    };
+    host.service(NET, hello.clone());
+    guest.service(hello);
+    let link = LinkId(7);
+    host.service(
+        NET,
+        FromService::Guest {
+            room: room.clone(),
+            link,
+        },
+    );
+    let to_host = |steps: &[GuestStep]| match steps {
+        [GuestStep::Service(ToService::Pass { link, data })] => FromService::Pass {
+            link: *link,
+            data: data.clone(),
+        },
+        steps => panic!("{steps:?}"),
+    };
+    let proof = to_host(&guest.service(FromService::Joined { room, link }));
+    let steps = host.service(NET, proof);
+    let [HostStep::Service(_, ToService::Pass { data, .. })] = &steps[..] else {
+        panic!("{steps:?}");
+    };
+    let data = data.clone();
+    guest.service(FromService::Pass { link, data });
+    let offer = to_host(&guest.offered(description(1)));
+    let steps = host.service(NET, offer.clone());
+    let [HostStep::MakeAnswer(caller, _)] = steps[..] else {
+        panic!("{steps:?}");
+    };
+    let leave = HostStep::Service(NET, ToService::Leave { link });
+    let steps = host.service(NET, offer);
+    assert_eq!(steps, [leave, HostStep::Close(caller)]);
 }
 
 #[test]

@@ -617,7 +617,10 @@ impl Host {
                 Err(_) => self.wrong(via, link, &who),
             },
             // A guest says two things over the service, and not a third.
-            _ => Vec::new(),
+            stage => {
+                self.calls.insert(caller, Call { who, since, stage });
+                self.cut(caller)
+            }
         }
     }
 
