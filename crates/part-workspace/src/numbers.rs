@@ -85,6 +85,31 @@ impl PartWorkspace {
         field: Field,
         text: &str,
     ) -> Result<f64, String> {
+        let read = self.read_field(cx, field, text)?;
+        Ok(self.shown_value(cx, field, text).unwrap_or(read))
+    }
+
+    /// The value `field` holds, or held when typing into it started, that it shows rounded as `text`.
+    fn shown_value(&self, cx: &ViewCx<'_>, field: Field, text: &str) -> Option<f64> {
+        let held = match field {
+            Field::Step(number) => [
+                self.typed_from(number),
+                Self::draft(cx).and_then(|d| number.get(&d.item.operation)),
+            ],
+            Field::Dimension => [self.dimension_edit.as_ref().map(|e| e.ruler.value), None],
+            Field::Calibration => [Self::calibration_measured(cx), None],
+            Field::SketchPattern(value) => self.pattern_values(cx, value),
+            Field::SketchFillet(value) => self.fillet_values(cx, value),
+            Field::SketchOffset | Field::SectionOffset | Field::DrawSize | Field::PolygonSides => {
+                return None
+            }
+        };
+        let unit = self.field_unit(field);
+        let shows = |held: &f64| Self::value_text(cx, unit, *held) == text.trim();
+        held.into_iter().flatten().find(shows)
+    }
+
+    fn read_field(&self, cx: &ViewCx<'_>, field: Field, text: &str) -> Result<f64, String> {
         if let Field::Step(number) = field {
             return Self::tool(cx).evaluate(number, text, &Self::outer_parameters(cx));
         }
@@ -222,6 +247,11 @@ impl PartWorkspace {
                 .flatten()
                 .map(|text| Expression::new(text, units))
         };
+        // A field still showing what the draft holds keeps following it.
+        if let Some(draft) = Self::draft(&cx.read()) {
+            let shown = |number| Self::step_field_text(&cx.read(), &draft.item, number);
+            self.numbers.retain(|number, text| *text != shown(*number));
+        }
         let mut persistent: Vec<ModelingTransaction> = parameters
             .iter()
             .filter_map(|p| {

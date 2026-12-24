@@ -95,6 +95,12 @@ impl PartWorkspace {
             });
     }
 
+    /// The distance of the two points clicked to calibrate.
+    pub(crate) fn calibration_measured(cx: &ViewCx<'_>) -> Option<f64> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        state.tools.calibration.as_ref()?.measured()
+    }
+
     /// Fills the distance with the measured one once both points are clicked.
     pub(crate) fn sync_calibration(&mut self, cx: &ViewCx<'_>) {
         let drafting_image = Self::draft(cx)
@@ -115,12 +121,7 @@ impl PartWorkspace {
         {
             return;
         }
-        let measured = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.tools.calibration.as_ref()?.measured());
-        if let Some(measured) = measured {
+        if let Some(measured) = Self::calibration_measured(cx) {
             let text = Self::value_text(cx, Unit::Millimeter, measured);
             if let Some(calibration) = &mut self.calibration {
                 calibration.distance = Some(text);

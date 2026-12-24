@@ -30,6 +30,8 @@ pub struct NumberEdit {
     number: Number,
     /// The field's text when typing started.
     original: String,
+    /// The value the draft had then, which the text shows rounded.
+    held: Option<f64>,
     /// How many undo steps the draft had when typing started.
     history: usize,
     in_box: bool,
@@ -272,10 +274,17 @@ impl PartWorkspace {
         self.number_edit = Some(NumberEdit {
             number,
             original,
+            held: number.get(&draft.item.operation),
             history: draft.history.len(),
             in_box,
         });
         self.dialog.batch.end();
+    }
+
+    /// The value `number` had when the typing into it started.
+    pub(crate) fn typed_from(&self, number: Number) -> Option<f64> {
+        let edit = self.number_edit.as_ref();
+        edit.filter(|edit| edit.number == number)?.held
     }
 
     /// A digit, `.` or `-` typed outside text fields: replaces the number that takes typing with `text`,
@@ -392,7 +401,7 @@ impl PartWorkspace {
             self.params.typing = None;
             return;
         }
-        let Some(edit) = self.number_edit.take() else {
+        let Some(edit) = self.number_edit.clone() else {
             return;
         };
         let typed_steps =
@@ -411,6 +420,7 @@ impl PartWorkspace {
         } else {
             self.update_number_text(cx, Field::Step(edit.number), edit.original);
         }
+        self.number_edit = None;
         self.params.typing = None;
     }
 

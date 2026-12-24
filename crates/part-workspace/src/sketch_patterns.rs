@@ -952,6 +952,13 @@ impl PartWorkspace {
         })
     }
 
+    /// `value` of the open dialog when typing into it started and as it is now, in mm or degrees.
+    pub(crate) fn pattern_values(&self, cx: &ViewCx<'_>, value: PatternValue) -> [Option<f64>; 2] {
+        let typing = self.pattern_edit.as_ref().filter(|e| e.value == value);
+        let now = Self::pattern_draft(cx).and_then(|edit| value.get(&edit.pattern.kind));
+        [typing.and_then(|edit| value.get(&edit.kind)), now]
+    }
+
     /// Sets `value` of the open pattern `id` to a plain number, in place of what was typed or the expression it read.
     pub(crate) fn set_pattern_value(cx: &mut Cx<'_>, id: Uuid, value: PatternValue, number: f64) {
         let text = Self::value_text(&cx.read(), value.number().unit(), number);
