@@ -26,12 +26,23 @@ Header on every Projects page (`collection.png`):
  ‹  ›   CADara / Personal / 6 cylinder inline engine / Parts     ⟲   [🔍 Search          ]
 ```
 
+- Names too long for the header, for the heading of a page or for the scope
+  chip of the search end in an ellipsis and show whole in their tip, the
+  longest names of the breadcrumb first and the last one no shorter than
+  about 12 letters while the others have room to give. The buttons and
+  fields beside them keep their place and size. On Phone the heading wraps
+  instead.
+- The search field is 340 px wide. Where the window has no room for about 12
+  letters of each name beside it, as on a tablet held upright, it narrows
+  down to 200 px first. The width depends on the window and how deep the page
+  is, not on the names (`App::search_width`).
 - `‹` `›`: history back and forward within the Projects tab (Alt+Left,
   Alt+Right, mouse buttons 4 and 5). Greyed at the ends.
 - Breadcrumb segments are clickable, the last one is the current page and is
   plain text. `CADara` uses the logo wordmark (serif CAD + small ara).
 - `⟲` Recent: dropdown of the 10 most recently opened documents across all
-  projects, with thumbnail, name and `in Project` secondary text.
+  projects, with thumbnail, name and `in Project` secondary text. A deleted
+  document leaves it, and is back in its place when Undo brings it back.
 - Search: see below.
 
 ## Home page
@@ -55,10 +66,15 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   above a `New project` button, which starts the New project flow below
   for Personal in its place. Up to 6 most recently opened projects. Card: small
   thumbnail (the most recently edited document, 72x48 px, top right), name,
-  description (2 lines, ellipsis), `in <Collection>` bottom right. The card
+  description (2 lines, ellipsis, no line without one), how many documents
+  it holds, its tags bottom left (three, then how many more, such as `+2`, those
+  the page is filtered by first),
+  `in <Collection>` bottom right. The card
   follows each change of the project at once: a document created, deleted,
   restored by Undo, renamed or moved on the project page changes its count
-  and thumbnail on the way back home. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
+  and thumbnail on the way back home, a description or tag written there its
+  text. So does closing its last tab: a document whose dialog was open then
+  has its pencil at once. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
   `Export project…`, `Save a copy`, `Remove from recents`, `Delete`. `Save a
   copy`, also on the project page under `Export project…`, makes an
   independent project `<name> (<YYYY-MM-DD HH-MM>)` beside it with the whole
@@ -79,7 +95,8 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   and the confirm says it can't be undone), closing their tabs and dropping
   them from the recents. Personal is the projects folder itself, so its
   `Rename` and `Delete` are greyed and say so.
-- Learning Center: hidden until it has tutorials to show.
+- Learning Center: one card per guided lesson (`lessons.md` section 5), the
+  last section, and the first one while a new user is offered a lesson.
 - Below the sections, a caption in `DISABLED_INK` names the build:
   `CADara 0.1.0 (b587a80fc, 2026-12-12)`, the version, then the short
   commit it was built from and that commit's date. `-dirty` follows the
@@ -141,12 +158,15 @@ as an example in the UI.
 Layout as `collection.png`: left column of panels, right content area.
 
 - Left `Collection` panel: collection card (name, description, icon) and
-  `✎ Edit description` (inline multi-line edit, Enter or click away saves,
-  Esc reverts). `Collection Members` is hidden for local collections in
-  phase 1 (no accounts yet), not shown greyed.
-- Left `Filter` panel: tag pills of all tags used in this collection. Click
-  toggles a tag filter (active pill uses `ACTIVE_FILL`). Multiple tags are
-  AND. Hidden when no project has tags.
+  `✎ Edit description` ("Descriptions" below). `Collection Members` is
+  hidden for local collections in phase 1 (no accounts yet), not shown
+  greyed.
+- Left `Filter` panel, "Filter projects by tags": tag pills of all tags used
+  in this collection, sorted by name. Click toggles a tag filter (active
+  pill uses `ACTIVE_FILL`). Multiple tags are AND, and also with the text of
+  `Filter projects`. Esc and leaving the page clear them, and a pressed tag
+  goes with the last project that has it, so nothing is filtered by a tag
+  the panel does not show. Hidden when no project has tags.
 - Right: `Personal · 2 Projects` serif heading (a click on the name renames
   the collection, a right-click or long press on it or on its breadcrumb
   segment opens its menu, as on its card), `Filter projects` field right
@@ -218,6 +238,10 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   second sentence only if referenced, `ProjectView::users`), `Cancel` /
   `Delete`. Deleting a folder lists how many documents it contains and
   names the documents that use them.
+- Every delete confirm of the Projects tab (a document, folder, inline
+  part, project or collection) answers Enter with Delete and Esc with
+  Cancel, like the Design tree's, and while it shows no key reaches the row
+  behind it.
 - A document whose primary data is gone shows greyed and its menu offers
   only Delete.
 - `+ New document`: opens a menu of the document kinds, Part first and
@@ -231,17 +255,161 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 
 New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
-press outside while the name can't name it.
+press outside while the name can't name it. The line under the field says
+"Enter creates it, Esc cancels.", at touch density "Tap outside to create
+it."
+
+## Listing without opening projects
+
+- A card shows what the project's folder keeps in `card.cache`
+  (`saved-format.md` section 1), read from the stored log, so the Projects
+  page lists 100 projects without replaying any of them. Autosave keeps it
+  after each write, and a listing keeps it for every project it had to read.
+- A project whose log changed since, by another window, another build or
+  an outside tool, is read again on the next listing, which writes the
+  file anew. A user sees that only as a slower listing, also when every
+  `card.cache` is deleted. Two windows on one projects root each keep the
+  cards of the logs they write, and a card one kept for a log the other
+  replaced since is read again.
+- A card that can't be written, on a full disk or a browser storage that
+  refuses it, shows no error: listings read that project's log each time.
+- A project this build can't open, such as one saved by a newer CADara,
+  keeps its card saying so: the file names the versions of the build that
+  read it, and none is written for a project that can't be opened.
+- A `card.cache` that came with a folder copied in from elsewhere, was
+  made by hand or is damaged is read again from the log, since it names
+  the log hashed with a key only this projects root keeps. Someone who
+  edits the files of the root can still write a card the log does not
+  match (`saved-format.md` section 1), and opening the project shows the
+  log.
+
+## Descriptions
+
+A project and a collection each have a description: a few words on what it
+is for, written on its page and shown on its card.
+
+- The side panel of the page shows all of it under the name, and below it
+  `✎ Edit description`, or `✎ Add description` while there is none. A click
+  or tap on the button or on a project's description turns the text into a
+  field over several lines, the cursor at its end, with "Enter saves it, Esc
+  cancels." under it.
+- Enter or a press or tap outside the field saves, Esc keeps the text from
+  before. On a window narrow enough for the drawer, Esc leaves the field
+  first and closes the drawer next. After a touch `Cancel` stands beside
+  "Enter saves it." in place of Esc.
+- A press outside saves on its release, so what it hit, such as `Export
+  project…`, keeps its place under the pointer and acts too, with the text
+  saved before.
+- What is typed is also saved when the window closes, when Ctrl/Cmd+F moves
+  to the header search, when the page changes without a press and when the
+  keyboard opens another field, such as `+ Add tag`. A name
+  being typed for an item that does not exist yet is dropped then. In the
+  browser a page that hides saves the text and leaves the field open, and
+  Esc then goes back to the text saved last.
+- A field left with the text it opened with saves nothing, so a description
+  another window or user wrote meanwhile stays.
+- A description is one paragraph, so Enter can save it: line breaks, control
+  characters and runs of spaces in a pasted text become one space, and
+  spaces around it go. Saving an empty field removes the description.
+- On a touch screen in the browser the field opens the system keyboard,
+  whose Enter saves too.
+- A project's description belongs to the project (`saved-format.md` section
+  17): it goes along when the project moves to another collection, is
+  exported or opened on another device, and every branch shows the same one.
+  Writing it is undone and redone with Ctrl/Cmd+Z on the project page. While
+  a description is being written, Undo leaves the project alone.
+- A `.cadara` export holds the whole history, so a description that was
+  changed or removed leaves with it too.
+- A collection is a folder on this device, so its description stays on
+  this device (`saved-format.md` section 9) and has no Undo. It goes along
+  when the collection is renamed. Personal starts with "Your private
+  project space." and shows it again once its own is removed.
+- A project that can't be opened has no description to show or edit.
+- Members wait for accounts.
+
+## Tags
+
+A project has tags, words it is found by across collections, such as
+`3D printing`. Collections have none.
+
+- The `Project` panel shows all of them under the description, each with a
+  cross that takes it off, and below them `+ Add tag`. It opens a field.
+  Enter adds the tag and leaves the field open for the next one, Enter or a
+  press outside while it is empty closes it, and so does Esc, dropping what
+  is typed. After a touch `Cancel` stands beside "Enter adds the tag." in
+  place of Esc. A press outside adds what is typed on its release, so a
+  press on the cross of a tag takes off that tag. Closing the window,
+  Ctrl/Cmd+F and a page that hides keep what is typed as they do for a
+  description. After a page that hid, the tag is added and the field is
+  open and empty for the next one.
+- A comma separates several tags typed or pasted at once. A `#` before a
+  tag is dropped, and control characters and runs of spaces become one
+  space.
+- Case makes no other tag: a tag the project has already is not added again,
+  and one another project has is spelled like there, so a filter lists it
+  once.
+- Tags show sorted by name, not in the order they were added.
+- Like the description they belong to the project and go along with every
+  copy and export, a removed one as part of the history. Adding and removing
+  is undone with Ctrl/Cmd+Z on the project page. While a tag is being typed,
+  Undo leaves the project alone.
+- Left out: tags suggested while typing, renaming a tag in every project at
+  once, tags on collections and documents, colors.
+
+## Keyboard
+
+What the ring is and how menus work is in `steps.md`, Keyboard and Menus, how
+Tab and F6 go from part to part in `ux-core.md` 6.5.
+
+- The parts of a page are its header, the `Collection` or `Project` panel, the
+  heading with its buttons and filter, the cards or rows (recent projects and
+  collections apart on the home page), on Compact and Phone the floating
+  buttons, and the document tabs. Each is one stop of Tab, and the arrow keys
+  move inside.
+- Cards: all four arrows move through the grid. Enter opens the card, Space,
+  Shift+F10 or the Menu key opens its menu, F2 renames it and Delete asks as
+  its menu does. `+ New project` and `+ New collection` start on Enter or Space.
+  Personal can't be renamed or deleted.
+- Rows of a project: Up and Down move and select, Right opens a folder or the
+  parts of an assembly, Left closes it. Enter opens the document or folder,
+  Space its menu, F2 and Delete work on the selected row, also after a click.
+- On the name of a collection or project in the heading Enter or F2 renames it
+  and Space opens its menu.
+- In the `Project` panel the arrows reach the cross of each tag, and Space or
+  Enter takes the tag off.
+- Tab leaves the filter and search fields. Out of the header's `Search` it, or
+  F6, also clears the text, which closes the results. It closes the recent
+  documents like a menu. A name being typed keeps the caret until Enter or Esc.
+- `+ New document` opens its menu under the button with the ring in it.
+- While the panel is open as a drawer (`ux-core.md` 5.6), Tab and F6 stay in it
+  and its floating buttons, and Enter, F2 and Delete leave the row selected
+  under it alone.
+- Esc takes the ring first, and only the next one closes, clears or drops
+  something. A menu or dialog closes at once and gives the ring back.
 
 ## Thumbnails
 
 - Rendered from the document's viewport: isometric standard view, fit to all
   visible parts, transparent background, no grid, triad or panels.
 - Refreshed when a document tab is closed, when switching away from its tab,
-  and at most once every 60 s after an autosave while it stays open.
+  and at most once every 60 s after an autosave while it stays open. A
+  change of a material's color also refreshes every other document showing
+  it, open or not (`materials.md`).
+- Deleting a document, a folder or an inline part on the project page, and
+  Undo and Redo there, refresh every document whose model changes with it:
+  the assemblies that placed what went or came back, directly or through
+  another assembly, also when their tab is open behind the page. So do the
+  changes another window saved, once they are joined.
 - Documents with no geometry show an outline cube placeholder in
   `DISABLED_OUTLINE`. A document that fails to build shows its last good
   thumbnail.
+- Each project has its own, also next to a copy or an import of it. They move
+  along when the project is renamed or moved and go when it is deleted.
+- After the app closed while it built a step, that document and those placing
+  it keep their last thumbnail or the outline until Build again, or until a
+  tab showing one of them is closed after a change that builds
+  (`pending-nodes.md`, After the app closed during a build). A model without
+  one of its steps never makes a thumbnail.
 
 ## Search
 
@@ -250,7 +418,8 @@ Two search surfaces, as the mockups draw both:
 - `Filter ...` field on a page: narrows the visible list or cards in place,
   case-insensitive substring on name, description and tags. Esc clears.
 - Header `Search`: finds projects, folders and documents across everything,
-  scoped. When on a collection or project page, the field shows a scope chip
+  scoped. A project is found by its description and tags too, listed after those
+  found by name. When on a collection or project page, the field shows a scope chip
   (`in 6 cylinder inline engine ✕`, macOS Finder convention). Removing the chip
   searches all collections. On Home there is no chip.
 - Typing shows a results dropdown under the field, grouped `Projects`,
@@ -303,7 +472,7 @@ chevrons), `panel` and `dialog_footer` (confirm dialogs), theme colors.
 
 NEW:
 - `breadcrumb`: clickable path segments with `/` separators and a logo first
-  segment.
+  segment, the longest names cut where the path doesn't fit.
 - `search_field`: outlined field with a magnifier, optional removable scope
   chip, and a results dropdown slot.
 - `results_dropdown`: grouped list of results with thumbnails and paths,
@@ -313,21 +482,25 @@ NEW:
 - `thumbnail`: image widget with placeholder cube and fixed aspect ratio.
 - `document_tab`: close button, middle-click, drag reorder, min and max width,
   middle ellipsis. Plus a `tab_overflow_menu` (not built yet).
-- `tag_pill`: toggleable pill for tag filters (not built yet).
+- `tag_pill`: toggleable pill for tag filters. `removable_tag` is one with a
+  cross, `tag_labels` the small ones of a card and `tag_row` wraps them.
 - `empty_state`: centered message over a row of pill actions.
+- `paragraph_field`: a field of several lines for one paragraph, Enter
+  submits.
+- `ellipsized_lines`: text over a few lines, the last one ending in an
+  ellipsis.
 - Reuse `inline_text`, `context_menu`, `tooltip` from design-panel.md.
 
 ## Phasing
 
-Phase 1: breadcrumbs and history, Home with recents, collections and greyed
+Phase 1: breadcrumbs and history, Home with recents, collections and the
 Learning Center, collection page with project grid and New project,
 project page tree with folders, thumbnails, open, rename, new document, new
 folder, delete with confirm, header search with scope chip, real multi-tab
 documents with close, reorder, overflow shrink, unified `New document`, Parts
 panel link badges.
 
-Phase 2: drag to move in the explorer, tags and tag filter, descriptions
-editing everywhere, `Move to collection`, reopen closed tab, overflow menu,
+Phase 2: drag to move in the explorer, tags and tag filter, descriptions, `Move to collection`, reopen closed tab, overflow menu,
 per-user expanded folder state, recent dropdown `⟲`.
 
 Out of scope: collection members and roles (needs accounts), sharing, trash
@@ -339,8 +512,8 @@ and restore, custom window chrome. A document's version history is in
 New debug messages needed: `msg newdoc`, `msg newfolder:<name>`, `msg closetab:<n>`, `msg tab:<n>`,
 `msg nav:<breadcrumb index>`.
 
-1. App start, `shot`: the Projects tab is active and shows Recent projects
-   and Collections, without a Learning Center.
+1. App start, `shot`: the Projects tab is active and shows Recent projects,
+   Collections and the Learning Center.
 2. Open a project page, `shot`: a breadcrumb `CADara / <collection> /
    <project>` is visible, and no `New part` or `New assembly` button exists.
 3. `msg newfolder:Parts`, then move or create a document inside it: the tree

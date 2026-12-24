@@ -1,6 +1,8 @@
 //! The project page: a file explorer tree of folders and documents.
 
-use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::home::{
+    card_control, Described, Draft, HomeMessage, HomeView, MenuTarget, ACTIONS, DRAFT_ID, LIST,
+};
 use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
@@ -38,6 +40,8 @@ pub enum ExplorerMessage {
     OpenFolder(DocPath),
     StartRename(Item),
     MoveTo(project::DocumentId, FolderPath),
+    /// Copies a document beside it and selects the copy.
+    Duplicate(project::DocumentId),
     /// Moves an inline part into a Part document of its own.
     OwnDocument(project::DataId),
     AskDelete(Item),
@@ -65,7 +69,7 @@ pub struct ItemDrag {
     /// The cursor is over the listing of the page.
     pub over_page: bool,
     /// Data of the document tab under the cursor, and when the cursor entered it.
-    pub over_tab: Option<(project::DataId, iced::time::Instant)>,
+    pub over_tab: Option<(crate::tabs::Shown, iced::time::Instant)>,
     /// The cursor is over the free view of the document on screen.
     pub over_view: bool,
     /// A finger's long press picked the row up, so its menu closes once it moves.
@@ -332,6 +336,7 @@ impl App {
                 return self.start_draft(Draft::Rename { item, name });
             }
             E::MoveTo(document, folder) => self.move_document(&path, document, folder),
+            E::Duplicate(document) => return self.duplicate(&path, document, false),
             E::AskDelete(item) => self.home.confirm_delete = Some(item),
             E::CancelDelete => self.home.confirm_delete = None,
             E::ConfirmDelete => {
@@ -350,20 +355,7 @@ impl App {
         folder: &FolderPath,
         kind: Kind,
     ) -> iced::Task<Message> {
-        let mut created = None;
-        let result = self.edit_project(path, None, |view, cb| {
-            let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
-            let name = (1..=taken.len() + 1)
-                .map(|n| format!("Untitled {n}"))
-                .find(|n| !taken.contains(n))
-                .expect("one more name than documents leaves one free");
-            let at = DocPath::in_folder(folder, &name)?;
-            created = Some(kind.create(view, cb, at).0);
-            Ok::<(), project::PathCreationError>(())
-        });
-        if let Err(e) = result {
-            self.report_file_error(format!("Creating the document failed. {e}"));
-        }
+        let created = self.create_document(path, folder, kind, |n| format!("Untitled {n}"));
         if let FolderPath::Path(folder) = folder {
             self.home
                 .expanded
@@ -373,6 +365,32 @@ impl App {
             self.open_tab(path, id);
         }
         iced::Task::none()
+    }
+
+    /// Adds a document of `kind` to `folder` of the open project at `path`, with the first free
+    /// name of those `name` gives for 1, 2 and so on.
+    pub(crate) fn create_document(
+        &mut self,
+        path: &Path,
+        folder: &FolderPath,
+        kind: Kind,
+        name: impl Fn(usize) -> String,
+    ) -> Option<project::DocumentId> {
+        let mut created = None;
+        let result = self.edit_project(path, None, |view, cb| {
+            let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
+            let name = (1..=taken.len() + 1)
+                .map(name)
+                .find(|n| !taken.contains(n))
+                .expect("one more name than documents leaves one free");
+            let at = DocPath::in_folder(folder, &name)?;
+            created = Some(kind.create(view, cb, at).0);
+            Ok::<(), project::PathCreationError>(())
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Creating the document failed. {e}"));
+        }
+        created
     }
 
     pub(crate) fn create_folder(&mut self, parent: &FolderPath, name: &str) {
@@ -621,11 +639,18 @@ impl App {
             }
             Ok::<(), std::convert::Infallible>(())
         });
-        let root = storage::layout::projects_root();
-        if let Err(e) = workspace_kit::ui::library::forget_documents(&root, path, &doomed) {
-            self.report_file_error(format!("Updating the recents failed. {e}"));
-        }
+        self.refresh_outdated(path, &view);
+        self.end_lessons_in(path, &doomed);
         self.home.selected = None;
+    }
+
+    /// Ends the lessons in the deleted documents `doomed`, which stay among the recent ones for when Undo brings them back.
+    fn end_lessons_in(&mut self, path: &Path, doomed: &[project::DocumentId]) {
+        let root = storage::layout::projects_root();
+        if let Err(e) = workspace_kit::ui::library::forget_lessons(&root, path, doomed) {
+            self.report_file_error(format!("Ending the lesson failed. {e}"));
+        }
+        self.reload_lessons();
     }
 
     /// Whether `document` of the shown project no longer holds its primary data.
@@ -727,30 +752,84 @@ impl App {
         name: String,
     ) -> iced::Element<'a, Message> {
         match (folder, &self.home.draft) {
-            (Some(f), _) => icara::display_heading(f.get_name().into_owned()).into(),
-            (None, Some(Draft::RenameProject { path: p, name })) if p == path => {
-                icara::system_keyboard(
-                    icara::inline_text(
-                        DRAFT_ID,
-                        name,
-                        |text| Message::Home(HomeMessage::DraftInput(text)),
-                        Message::Home(HomeMessage::SubmitDraft),
-                    )
-                    .size(icara::theme::TEXT_DISPLAY),
+            (Some(f), _) => self.page_heading(f.get_name().into_owned(), |heading| heading),
+            (None, Some(Draft::RenameProject { path: p, name })) if p == path => icara::name_field(
+                icara::inline_text(
+                    DRAFT_ID,
                     name,
+                    |text| Message::Home(HomeMessage::DraftInput(text)),
+                    Message::Home(HomeMessage::SubmitDraft),
                 )
-            }
+                .size(icara::theme::TEXT_DISPLAY),
+                name,
+            ),
             (None, _) => {
-                let menu = MenuTarget::Project(path.to_path_buf());
-                icara::tap_area(icara::display_heading(name))
-                    .on_click(Message::Home(HomeMessage::StartRenameProject(
-                        path.to_path_buf(),
-                    )))
-                    .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
-                    .on_long_press(Message::Home(HomeMessage::LongPress(menu)))
-                    .into()
+                let path = path.to_path_buf();
+                self.page_heading(name, move |heading| {
+                    let menu = MenuTarget::Project(path.clone());
+                    let rename = Message::Home(HomeMessage::StartRenameProject(path.clone()));
+                    let heading = icara::touch_target(
+                        icara::tap_area(heading)
+                            .on_click(rename.clone())
+                            .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+                            .on_long_press(Message::Home(HomeMessage::LongPress(menu.clone()))),
+                    );
+                    card_control(heading, "Project name".into(), rename, Some(menu))
+                })
             }
         }
+    }
+
+    /// The project's panel: its name, what `info` says of it, `count` of documents, and what
+    /// brings documents in, a STEP file into `root`, and out.
+    fn project_panel<'a>(
+        &'a self,
+        path: &Path,
+        info: project_info::ProjectInfo,
+        count: usize,
+        root: &FolderPath,
+    ) -> iced::widget::Container<'a, Message> {
+        use iced::widget::{column, text};
+
+        let of = Described::Project(path.to_path_buf());
+        let tags = info.shown_tags();
+        let description = info.description;
+        let described = !description.is_empty();
+        let shown = (described && !self.describing(&of)).then(|| {
+            icara::tap_area(text(description).size(icara::theme::TEXT_BODY))
+                .on_click(Message::Home(HomeMessage::StartDescription(of.clone())))
+        });
+        icara::panel(
+            "Project",
+            column![icara::heading(workspace_kit::ui::library::project_name(
+                path
+            ))]
+            .push(shown)
+            .push(self.description_editor(of, described))
+            .push(self.tag_editor(path, tags))
+            .push(
+                text(match count {
+                    0 => "No documents yet".to_string(),
+                    1 => "1 document".to_string(),
+                    n => format!("{n} documents"),
+                })
+                .size(icara::theme::TEXT_BODY),
+            )
+            .push(icara::pill_button(
+                "Export project\u{2026}",
+                Some(Message::ExportProject(path.to_path_buf())),
+            ))
+            .push(icara::pill_button(
+                "Save a copy",
+                Some(Message::SaveACopy(path.to_path_buf())),
+            ))
+            .push(icara::pill_button(
+                "Import STEP\u{2026}",
+                Some(explorer(ExplorerMessage::ImportStep(root.clone()))),
+            ))
+            .spacing(6),
+        )
+        .width(280)
     }
 
     /// The project page: project panel and the explorer tree.
@@ -777,29 +856,8 @@ impl App {
         let name = workspace_kit::ui::library::project_name(path);
         let count = view.documents().count();
         let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
-        let side = icara::panel(
-            "Project",
-            column![
-                icara::heading(name.clone()),
-                text(match count {
-                    0 => "No documents yet".to_string(),
-                    1 => "1 document".to_string(),
-                    n => format!("{n} documents"),
-                })
-                .size(icara::theme::TEXT_BODY),
-                icara::pill_button(
-                    "Export project\u{2026}",
-                    Some(Message::ExportProject(path.to_path_buf()))
-                ),
-                icara::pill_button("Save a copy", Some(Message::SaveACopy(path.to_path_buf()))),
-                icara::pill_button(
-                    "Import STEP\u{2026}",
-                    Some(explorer(ExplorerMessage::ImportStep(root.clone())))
-                ),
-            ]
-            .spacing(6),
-        )
-        .width(280);
+        let info = project_info::info(view, project_info::info_id(project));
+        let side = self.project_panel(path, info, count, &root);
         let filter = crate::home::filter_field("Filter documents", &self.home.filter);
         let (side, filter): (iced::Element<'_, Message>, _) = if small {
             (column![side, filter].spacing(10).into(), None)
@@ -854,7 +912,7 @@ impl App {
             .on_exit(Message::Home(HomeMessage::DragOverPage(false)));
         (
             side,
-            column![actions, area]
+            column![self.home_part(ACTIONS, actions), self.home_part(LIST, area)]
                 .spacing(16)
                 .width(iced::Length::Fill)
                 .into(),
@@ -884,8 +942,7 @@ impl App {
             column![heading, buttons].spacing(10).into()
         } else {
             row![
-                heading,
-                iced::widget::space().width(iced::Length::Fill),
+                iced::widget::container(heading).width(iced::Length::Fill),
                 buttons,
             ]
             .spacing(10)
@@ -1125,7 +1182,7 @@ impl Tree<'_> {
         let row = icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Document(icara::thumbnail(
-                self.app.thumbnails.handle(part.data).as_ref(),
+                self.app.thumbnails.handle(self.path, part.data).as_ref(),
                 PART.icon(),
                 64.0,
                 40.0,
@@ -1145,6 +1202,7 @@ impl Tree<'_> {
             on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
                 item.clone(),
             )))),
+            keys: self.row_keys(&item, part.name.clone()),
         });
         let folder = self
             .view
@@ -1165,7 +1223,7 @@ impl Tree<'_> {
             Some(Draft::Rename {
                 item: renaming,
                 name: draft,
-            }) if renaming == item => icara::system_keyboard(
+            }) if renaming == item => icara::name_field(
                 icara::inline_text(
                     DRAFT_ID,
                     draft,
@@ -1219,6 +1277,7 @@ impl Tree<'_> {
             on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
                 item.clone(),
             )))),
+            keys: self.row_keys(&item, folder.get_name().into_owned()),
         });
         drop_area(row, item, as_parent)
     }
@@ -1231,7 +1290,7 @@ impl Tree<'_> {
                 on_toggle: Message::Home(HomeMessage::CancelDraft),
             },
             name: icara::commit_outside(
-                icara::system_keyboard(
+                icara::name_field(
                     icara::inline_text(
                         DRAFT_ID,
                         name,
@@ -1244,7 +1303,7 @@ impl Tree<'_> {
                 Message::Home(HomeMessage::LeaveDraft),
                 Message::Home(HomeMessage::DismissMenu),
             ),
-            meta: "Enter creates it, Esc cancels.".to_string(),
+            meta: crate::home::draft_hint().to_string(),
             selected: false,
             highlighted: true,
             drop_target: false,
@@ -1254,6 +1313,25 @@ impl Tree<'_> {
             on_right_press: Message::Home(HomeMessage::DismissMenu),
             on_tap: None,
             on_long_press: None,
+            keys: None,
+        })
+    }
+
+    /// What the keyboard does with the row of `item`, which it can't reach while renaming it.
+    fn row_keys(&self, item: &Item, name: String) -> Option<icara::RowKeys<'static, Message>> {
+        if matches!(&self.app.home.draft, Some(Draft::Rename { item: renaming, .. }) if renaming == item)
+        {
+            return None;
+        }
+        let menu = item.clone();
+        Some(icara::RowKeys {
+            name,
+            select: Some(explorer(ExplorerMessage::Tap(item.clone()))),
+            open: explorer(ExplorerMessage::Activate(item.clone())),
+            on_menu: Some(Box::new(move |at| {
+                Message::Home(HomeMessage::OpenMenuAt(MenuTarget::Item(menu.clone()), at))
+            })),
+            leaves_keys: true,
         })
     }
 
@@ -1284,7 +1362,8 @@ impl Tree<'_> {
             .is_some_and(|d| crate::workspaces::kinds().has_draft(self.view, d.primary()));
         let parts = self.inline_parts(id);
         let commented = self.comments_mark(id, name, &parts);
-        let name = name.to_string();
+        let label = name.to_string();
+        let name = label.clone();
         let name = match kind {
             Some(kind) => {
                 iced::widget::row![icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
@@ -1304,7 +1383,7 @@ impl Tree<'_> {
                 .align_y(iced::Alignment::Center)
                 .into(),
         };
-        let preview = self.app.document_preview(id, 64.0, 40.0);
+        let preview = self.app.document_preview(self.path, id, 64.0, 40.0);
         let lead = if listed || parts.is_empty() {
             icara::RowLead::Document(preview)
         } else {
@@ -1330,12 +1409,20 @@ impl Tree<'_> {
             on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
                 item.clone(),
             )))),
+            keys: self.row_keys(&item, label),
         });
         let folder = self
             .view
             .open_document(id)
             .and_then(|d| d.path().map(DocPath::parent))
             .unwrap_or(FolderPath::Root);
+        let row = if self.app.home.selected.as_ref() == Some(&item) {
+            iced::widget::container(row)
+                .id(crate::duplicate::SELECTED_ROW_ID)
+                .into()
+        } else {
+            row
+        };
         drop_area(row, item, folder)
     }
 }
@@ -1406,10 +1493,22 @@ fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
             ))
         }
     };
-    icara::anchored(
-        icara::pill_button("+ New document", Some(open(iced::Point::ORIGIN))),
-        open,
-    )
+    let below_ring = {
+        let open = open.clone();
+        move || {
+            let at = icara::focus::shown().map_or(iced::Point::ORIGIN, |ring| {
+                iced::Point::new(ring.bounds.x, ring.bounds.y + ring.bounds.height)
+            });
+            open(at)
+        }
+    };
+    let name = "+ New document";
+    let button = icara::pill_button(name, Some(open(iced::Point::ORIGIN)));
+    let button = icara::focus::unreachable(icara::anchored(button, open));
+    icara::focus::stop(button, name, icara::focus::Role::Button)
+        .on_press_maybe(Some(below_ring))
+        .radius(|_theme| icara::theme::RADIUS_MD.into())
+        .into()
 }
 
 /// The Delete panel centered over the page, asking `question`.
@@ -1427,7 +1526,9 @@ pub fn delete_confirm<'a>(
         .spacing(8),
     ]
     .spacing(12);
-    iced::widget::container(icara::shield(icara::panel("Delete", body).width(420)))
-        .center(iced::Length::Fill)
-        .into()
+    iced::widget::container(icara::shield(icara::dialog::modal(
+        icara::panel("Delete", body).width(420),
+    )))
+    .center(iced::Length::Fill)
+    .into()
 }

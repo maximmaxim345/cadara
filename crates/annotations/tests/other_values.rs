@@ -89,6 +89,7 @@ fn along(source: PatternSource, count: u32, spacing: f64) -> Pattern {
         direction: Axis {
             reference: AxisRef::World(WorldAxis::X),
             flip: false,
+            oriented: false,
         },
         count,
         spacing,
@@ -208,6 +209,7 @@ fn rows(left: (u32, f64), right: (u32, f64)) -> PersistentData {
                     },
                     second: None,
                 },
+                mixed_ids: false,
             },
         });
         let copy = |index| copy_id(Uuid::from_u128(row), Uuid::from_u128(center), index);

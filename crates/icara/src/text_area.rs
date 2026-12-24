@@ -4,6 +4,7 @@
 //! field sends. While the field has focus no command key reaches the app, so Ctrl+Z undoes
 //! typing and nothing else.
 
+use crate::one_line::{ends_paragraph, lines, lines_range};
 use crate::theme::{ACCENT, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_SM, TEXT_SMALL};
 use iced::keyboard::key::Named;
 use iced::keyboard::Key;
@@ -66,7 +67,8 @@ impl TextAreaContent {
     /// `text` with the caret at its end.
     #[must_use]
     pub fn new(text: &str) -> Self {
-        Self::selected(text, &(text.len()..text.len()))
+        let text = lines(text);
+        Self::selected(&text, &(text.len()..text.len()))
     }
 
     fn selected(text: &str, selection: &Range<usize>) -> Self {
@@ -109,6 +111,8 @@ impl TextAreaContent {
         match change {
             TextAreaChange::Action(action) => self.act(action),
             TextAreaChange::Keyboard { value, selection } => {
+                let selection = lines_range(&value, &selection);
+                let value = lines(&value);
                 if value != self.text() {
                     self.remember(Some(Run::Keyboard));
                 }
@@ -143,9 +147,10 @@ impl TextAreaContent {
             _ => self.run = None,
         }
         self.content.perform(match action {
-            Action::Edit(Edit::Paste(text)) if text.contains('\r') => Action::Edit(Edit::Paste(
-                Arc::new(text.replace("\r\n", "\n").replace('\r', "\n")),
-            )),
+            Action::Edit(Edit::Paste(text)) => {
+                Action::Edit(Edit::Paste(Arc::new(lines(&text).into_owned())))
+            }
+            Action::Edit(Edit::Insert(c)) if ends_paragraph(c) => Action::Edit(Edit::Enter),
             action => action,
         });
     }

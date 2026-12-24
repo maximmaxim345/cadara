@@ -2,6 +2,7 @@
 //! workspace of the tab on screen.
 
 use crate::project_io::ErrorOn;
+use crate::tabs::Tab;
 use crate::{home, App, Message};
 use assembly_workspace::AssemblyWorkspace;
 use part_workspace::PartWorkspace;
@@ -37,7 +38,7 @@ pub fn kind_of(module: ModuleId) -> Option<Kind> {
 pub fn shell_drafts(
     view: &project::ProjectView,
     branch: project::BranchId,
-) -> Result<Vec<storage::recovery::KeptDraft>, serde_json::Error> {
+) -> Result<Vec<storage::recovery::OpenDraft>, serde_json::Error> {
     workspace_kit::ui::recovery::kept_drafts(&kinds(), view, branch)
 }
 
@@ -54,16 +55,31 @@ impl App {
         &mut self,
         call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R,
     ) -> Option<R> {
-        let index = self.active_doc?;
+        self.with_workspace_at(self.active_doc?, call)
+    }
+
+    /// Runs `call` on the workspace of the tab at `index`, on screen or not, then handles its requests.
+    fn with_workspace_at<R>(
+        &mut self,
+        index: usize,
+        call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R,
+    ) -> Option<R> {
         let layout = self.page().layout();
-        let stamp = self.export_stamp();
+        let on_top = self.active_doc == Some(index);
+        let stamp = self.export_stamp().filter(|_| on_top);
         let mut requests = Vec::new();
         let result = {
-            let tab = &mut self.tabs[index];
+            let tab = self.tabs.get_mut(index)?;
             let in_place = tab.in_place();
-            let (project, view) = match tab.history.as_deref_mut() {
-                Some(history) => (&mut history.project, &mut history.view),
-                None => (&mut self.project, &mut self.project_view),
+            let edited = self.autosave.as_ref().map(storage::files::Autosave::path);
+            let (project, view) = if let Some(history) = tab.history.as_deref_mut() {
+                (&mut history.project, &mut history.view)
+            } else if on_top || edited == Some(tab.path.as_path()) {
+                (&mut self.project, &mut self.project_view)
+            } else {
+                let mut open = self.open_projects.iter_mut();
+                let open = open.find(|open| open.autosave.path() == tab.path)?;
+                (&mut open.project, &mut open.view)
             };
             let lend = Lend {
                 path: &tab.path,
@@ -77,9 +93,9 @@ impl App {
                     .shared
                     .get_mut(&tab.workspace.kind().module())
                     .expect("every kind of an open tab has its shared state"),
-                thumbnails: self.thumbnails.handles(),
+                thumbnails: self.thumbnails.handles(&tab.path),
                 loading: !self.loading_attachments.is_empty(),
-                shown: self.active_tab == home::ActiveTab::Document,
+                shown: on_top && self.active_tab == home::ActiveTab::Document,
                 layout,
                 in_place,
                 requests: &mut requests,
@@ -92,6 +108,19 @@ impl App {
             self.handle_request(request);
         }
         Some(result)
+    }
+
+    /// Lets the workspace of the tab at `index` write what closing it would lose, and redraws the
+    /// thumbnails that changes.
+    pub(crate) fn close_workspace(&mut self, index: usize) {
+        let Some((path, data)) = self.tabs.get(index).map(|t| (t.path.clone(), t.data)) else {
+            return;
+        };
+        let before = self.project_view_of(&path).cloned();
+        self.with_workspace_at(index, WorkspaceState::close);
+        if let Some((before, now)) = before.zip(self.project_view_of(&path).cloned()) {
+            self.refresh_recolored_in(&path, &before, &now, Some(data));
+        }
     }
 
     /// Whether a modal dialog on screen, like Export, lets only Undo and Redo through.
@@ -137,7 +166,7 @@ impl App {
                 .shared
                 .get(&tab.workspace.kind().module())
                 .expect("every kind of an open tab has its shared state"),
-            thumbnails: self.thumbnails.handles(),
+            thumbnails: self.thumbnails.handles(&tab.path),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
             layout: self.page().layout(),
@@ -168,7 +197,7 @@ impl App {
             Request::FileError(error) => {
                 let on = self
                     .tab()
-                    .map_or(ErrorOn::Shell, |tab| ErrorOn::Tab(tab.data));
+                    .map_or(ErrorOn::Shell, |tab| ErrorOn::Tab(tab.shown()));
                 self.report_error_on(error, on);
             }
             Request::Thumbnails => {
@@ -178,18 +207,21 @@ impl App {
             }
             Request::ForceTouchDensity(forced) => self.force_touch_density(forced),
             Request::Notice(text) => {
-                let tab = self.tab().map(|tab| tab.data);
-                if matches!(self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab) {
+                let tab = self.tab().map(Tab::shown);
+                if matches!(&self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab.as_ref())
+                {
                     self.file_error = None;
                 }
                 self.show_notice(text);
             }
-            Request::ShowDialogInputs if self.sheet.collapsed => {
+            Request::ShowDialogInputs if !self.sheet.collapsed => {}
+            Request::ShowDialogInputs | Request::ShortenDialog => {
                 self.sheet
                     .update(self.page(), crate::layout::SheetMessage::Set(false));
             }
             Request::ShowView if self.page().small() => self.show_panels(false),
-            Request::ShowDialogInputs | Request::ShowView => {}
+            Request::ShowPanels => self.show_panels(true),
+            Request::ShowView => {}
             Request::HideDialogPopover => self.sheet.chip_open = false,
             Request::EditInPlace { instance } => self.edit_in_place(instance),
         }

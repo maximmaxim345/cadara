@@ -331,6 +331,12 @@ impl Camera {
         );
     }
 
+    /// Shifts the picture so the target shows at `at` in a window of `size`.
+    pub fn aim_at(&mut self, at: iced::Point, size: iced::Size) {
+        let at = iced::Point::new(at.x / size.width, at.y / size.height);
+        self.center_in(iced::Rectangle::new(at, iced::Size::ZERO));
+    }
+
     /// Keeps the clip planes around the target, the scene and, in orthographic, the ground grid.
     pub fn clip_to(&mut self, scene: Option<(Vec3, Vec3)>) {
         match self.projection {
@@ -442,13 +448,19 @@ impl Camera {
     /// Screen position of a world point inside the widget bounds, `None`
     /// when it falls outside the camera's depth range.
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub fn world_to_screen(&self, world: [f64; 3], bounds: iced::Rectangle) -> Option<iced::Point> {
         let world = Vec3::from_array(world.map(|n| n as f32));
         self.to_screen(bounds).at(world)
     }
 
-    /// [`Self::world_to_screen`] for many points, working the camera out once.
+    /// [`Self::world_to_screen`] for many points, working out the view only once.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn projector(&self, bounds: iced::Rectangle) -> impl Fn([f64; 3]) -> Option<iced::Point> {
+        let to_screen = self.to_screen(bounds);
+        move |world| to_screen.at(Vec3::from_array(world.map(|n| n as f32)))
+    }
+
+    /// The camera's view in `bounds`, worked out once for many points.
     #[must_use]
     pub fn to_screen(&self, bounds: iced::Rectangle) -> ToScreen {
         let mut camera = self.clone();

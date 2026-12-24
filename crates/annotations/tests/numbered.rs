@@ -246,10 +246,7 @@ const PATTERN: u128 = 20;
 
 fn world(axis: WorldAxis) -> Axis {
     let reference = AxisRef::World(axis);
-    Axis {
-        reference,
-        flip: false,
-    }
+    Axis::picked(reference)
 }
 
 /// Copies of the Hole step around Z, `count` with the hole itself.

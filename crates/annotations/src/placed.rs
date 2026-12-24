@@ -148,6 +148,23 @@ pub fn pin_on_part(
     Some(on_placed(pin, &path))
 }
 
+/// Whether the face or edge `on` of `built` lies on a copy a pattern of placed parts makes, also
+/// inside a placed assembly. No pin goes there.
+#[must_use]
+pub fn on_pattern_copy(built: &BuiltModel, on: &TopoRef) -> bool {
+    let mut within = built;
+    for id in levels(&on.name).0 {
+        let Some(placed) = within.occurrences.iter().find(|o| o.id == id) else {
+            return false;
+        };
+        if placed.copy.is_some() {
+            return true;
+        }
+        within = &placed.source;
+    }
+    false
+}
+
 /// `pin` of `assembly` with the reference and the point of what it sits on now, as `Looks right`
 /// stores it. `None` when it sits on nothing.
 #[must_use]

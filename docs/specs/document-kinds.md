@@ -17,8 +17,8 @@ views, `modeling-module` inserts and joints as they are today, drafts
 manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
-`edit-in-place.md`. Not in 0.1: flexible sub-assemblies,
-drawings, parameters in assemblies (see question 2), importing STEP
+`edit-in-place.md`, the data of a Drawing in `drawings.md`. Not in 0.1:
+flexible sub-assemblies, drawings, parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
 ## Before this spec
@@ -498,6 +498,8 @@ pub trait Workspace {
     fn escape(&mut self, cx: &mut Context<'_, Self::Shared>) -> bool;
     /// Closes an open row menu of the side panels, `false` when none was open.
     fn close_menu(&mut self) -> bool;
+    /// Whether a question that waits for an answer shows over the page, like the one before a delete.
+    fn asks(&self) -> bool { false }
     /// The side panels went off screen, so no row of them stays under the pointer.
     fn side_panels_hidden(&mut self) {}
     /// The tab comes to the front, newly opened or from the background.
@@ -506,6 +508,9 @@ pub trait Workspace {
     fn point_changed(&mut self, cx: &mut Context<'_, Self::Shared>) {}
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// Default: nothing. The tab closes for good, on screen or not: write what an open
+    /// dialog would lose and the recovery file does not keep.
+    fn close(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, for the pencil mark.
     fn has_draft(view: &ProjectView, data: DataId) -> bool;
     /// The data's open draft for the recovery file, read without an open tab.
@@ -631,6 +636,13 @@ pub struct History<M> {
 - Section and Measure are shared analysis tools that both workspaces offer,
   since both show a `BuiltModel` (`crates/workspace-kit/src/analysis.rs`,
   `section-measure.md`).
+- Named views are shared the same way (`crates/workspace-kit/src/views.rs`,
+  `named-views.md`): the views live in the document's render setup, and a
+  kind's core module says what of its user data a view keeps and how a
+  recall writes it back by implementing `render_setup::ViewKind`
+  (`crates/modeling-module/src/view_state.rs`,
+  `crates/assembly-module/src/view_state.rs`). A new kind gets views by
+  implementing it, with no change in `render-setup`.
 
 What stays in `cadara` (the shell): the window, the Projects page and its
 explorer, search and recents, tabs and the tab strip, the header frame and
