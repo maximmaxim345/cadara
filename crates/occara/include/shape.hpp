@@ -36,6 +36,8 @@ struct Vertex;
 struct FilletBuilder;
 struct ChamferBuilder;
 struct ShellBuilder;
+struct Growth;    // how a solid grows, defined by the bridge
+struct StopCheck; // from Rust
 struct Shape;
 struct Edge;
 struct EdgeIterator;
@@ -117,6 +119,10 @@ struct Shape {
 
   Shape clone() const;
   Shape deep_copy() const;
+  // The distance between the shells of two solids, also when one lies inside the other.
+  double shell_distance(const Shape &other) const;
+  // Whether growing by `distance` closes round holes or inner roundings.
+  bool closes_by(double distance) const;
   // A solid as its outer shell alone, any other shape as it is.
   Shape without_hollows() const;
 
@@ -332,9 +338,8 @@ struct ShapeOperation {
   static ShapeOperation intersect_all(const Shape &a, const ShapeList &tools,
                                       double fuzzy = 0.0);
   static ShapeOperation split(const Shape &a, const ShapeList &tools);
-  // `solid` with all its faces moved out by `distance`, sharp edges staying sharp. `cross_all` cuts every new
-  // face with every other, not only with its neighbors.
-  static ShapeOperation grow(const Shape &solid, double distance, bool cross_all);
+  // `solid` with all its faces moved out by `distance`, sharp edges staying sharp.
+  static ShapeOperation grow(const Shape &solid, double distance, const Growth &how, const StopCheck &stop);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,

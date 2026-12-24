@@ -84,9 +84,14 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
    wedge moves out by 23 times the gap. Rounded edges stay rounded with a
    larger radius, inner rounded edges get a smaller one.
 5. A slot in a tool gets narrower by twice the gap. One between flat faces
-   that is no wider closes.
+   that is narrower than that closes. At exactly that width the kernel can
+   fail, and then the tool can't grow. A round hole closes when its radius is
+   no larger than the gap, and an inner edge rounded by no more than the gap
+   gets sharp.
 6. A closed hollow inside a tool counts as full, so no loose piece of the
-   Target stays inside it. Without a gap such a piece stays.
+   Target stays inside it. Without a gap such a piece stays. A Target that
+   lies whole in the hollow would be gone, so the step fails with "This cut
+   would remove the whole target", while a Gap of 0 leaves it alone.
 7. The preview shows the cut with the gap, like the cut itself.
 8. Join and Intersect have no gap. A step switched from Cut to one of them
    and back has the gap it had, but no longer an expression typed for it.
@@ -101,13 +106,18 @@ name of the tool, so a Cut with several tools says which one it is. The
 dialog offers Pick again on Tools.
 
 - "This gap is too large for the tool. A gap of 0.2 mm works." when a smaller
-  gap works, for example when a round hole or an inner fillet of the tool is
-  smaller than the gap. The app tries a half, a quarter and a tenth of the gap
+  gap works, for example when the mouth of an open ring would close and leave
+  its inside behind. The app tries a half, a quarter and a tenth of the gap
   for about a second and names one only after the tool grew by it.
 - "The app can't grow this tool. Set Gap to 0, or cut with a simpler body."
   when none of the smaller gaps works either.
 - "The app can't grow this tool by this gap. Try a smaller gap, or cut with a
-  simpler body." when the second was over before all of them were tried.
+  simpler body." when the second was over before all of them were tried, or
+  the kernel reached its limit of tries on one of them.
+- "Growing this tool took more than a minute on this device, so it was stopped.
+  Change this step to try again, set Gap to 0, or cut with a simpler body."
+  when the clock ended it, which takes a device about ten times slower than a
+  laptop.
 
 What grows was measured on 83 made bodies and 61 bodies of saved projects:
 
@@ -122,7 +132,7 @@ What grows was measured on 83 made bodies and 61 bodies of saved projects:
   halved, with holes, pockets, bosses, fillets and chamfers, open shells,
   revolved profiles, lofts between alike profiles, round springs, simple
   sweeps, screws without a thread and simple imported parts.
-- These mostly don't: holes and inner fillets smaller than the gap, a round body met by another round one at the line where its face
+- These mostly don't: a round body met by another round one at the line where its face
   closes (two crossed rods), threads, a loft from a square to a circle, a
   sweep whose profile doesn't stand square to its path, and faces that meet
   at a few degrees without being tangent, above a gap of 0.1 mm.
@@ -237,6 +247,28 @@ bodies, so the Design tree refuses to move it above them, like a Move.
   the gap away from the tool. So the room is there, which is what a print
   needs, but the corner isn't exact: it can lie too far out by up to that
   error, and a later Fillet or Chamfer on an edge that ends there can fail.
+- Round holes and inner roundings the gap closes are removed before the tool
+  grows, a hole with its floor or its drilled tip. They would close anyway, and
+  the kernel turns them inside out or takes minutes over them. A bump or a post
+  whose foot is rounded stays, and so does the bottom of a wider pocket.
+- What comes out of these has to pass the checks above against the tool as it
+  was. After every way but the first, also the one that closes slots, the shell
+  has to lie at least 0.99 of the gap away from the tool's everywhere. The
+  kernel moves the faces beside one that is gone on past where it was, which
+  could open the room again: the wall of a shallow hole whose tip is cut off
+  flat would leave 0.19 of 0.4 mm. Measuring takes at most 0.4 seconds on the
+  bodies in the table above.
+- Removing and splitting may ask the kernel to go on 250,000 times together for each tool. The
+  kernel asks between its steps, equally often in the preview, on accepting and
+  in a browser, so a tool that grows on one device grows on all. The bodies
+  measured need at most 3,500 and a plate with 36 small holes 230,000, while one
+  with 64 can't grow. All 250,000 took a laptop 6 seconds at most, and a clock
+  of 60 seconds ends them on a device that is far slower. Changing the step
+  then tries again, while Undo to the same step shows the failure again.
+- A newer change waits for them like for the rest of the build, and Stop lets go
+  of them with it.
+- A face or edge that vanishes, like the wall of a hole that closes, leaves
+  its name unused.
 - With Keep tools on, the boolean takes copies of the Tools, whose faces,
   edges and vertices are named as copies of the tool's
   (`NameTag::CombineTool`, the first parent the tool subshape's name), so

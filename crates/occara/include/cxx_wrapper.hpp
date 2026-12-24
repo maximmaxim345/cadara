@@ -529,6 +529,14 @@ inline bool Shape_meets(const Shape& a, const Shape& b) {
     return section.IsDone() && TopExp_Explorer(section.Shape(), TopAbs_VERTEX).More();
 }
 
+inline double Shape_shell_distance(const Shape& s, const Shape& other) {
+    return s.shell_distance(other);
+}
+
+inline bool Shape_closes_by(const Shape& s, double distance) {
+    return s.closes_by(distance);
+}
+
 inline std::unique_ptr<Shape> Shape_without_hollows(const Shape& s) {
     return std::make_unique<Shape>(s.without_hollows());
 }
@@ -775,8 +783,8 @@ inline std::unique_ptr<ShapeOperation> Shape_split_op(const Shape& a, const Shap
     return std::make_unique<ShapeOperation>(ShapeOperation::split(a, tools));
 }
 
-inline std::unique_ptr<ShapeOperation> Shape_grow_op(const Shape& solid, double distance, bool cross_all) {
-    return std::make_unique<ShapeOperation>(ShapeOperation::grow(solid, distance, cross_all));
+inline std::unique_ptr<ShapeOperation> Shape_grow_op(const Shape& solid, double distance, const Growth& how, const StopCheck& stop) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::grow(solid, distance, how, stop));
 }
 
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {

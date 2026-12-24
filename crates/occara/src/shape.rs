@@ -16,6 +16,17 @@ use std::fmt;
 use std::io::Write;
 use std::{fs::File, path::Path, pin::Pin};
 
+pub use crate::ffi::ffi::Growth;
+
+/// Asked by the kernel whether to give up.
+pub(crate) struct StopCheck<'a>(&'a dyn Fn() -> bool);
+
+impl StopCheck<'_> {
+    pub(crate) fn stops(&self) -> bool {
+        self.0()
+    }
+}
+
 pub struct Vertex(pub(crate) cxx::UniquePtr<ffi::Vertex>);
 
 impl Vertex {
@@ -608,13 +619,30 @@ impl Shape {
     /// This solid with all its faces moved out by `distance`, sharp edges staying sharp.
     /// Every face, edge and corner counts as modified into the one it became.
     ///
-    /// `cross_all` cuts every new face with every other instead of only with its neighbors, so a slot that
-    /// closes disappears. The kernel does that right for solids of flat faces only.
-    ///
+    /// It fails once `stop` says so, which the kernel asks now and then.
     /// The kernel hands out some broken solids as sound ones, so check what comes back.
     #[must_use]
-    pub fn grow_op(&self, distance: f64, cross_all: bool) -> ShapeOperation {
-        ShapeOperation::from(ffi::Shape_grow_op(&self.0, distance, cross_all))
+    pub fn grow_op(&self, distance: f64, how: Growth, stop: &dyn Fn() -> bool) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_grow_op(
+            &self.0,
+            distance,
+            &how,
+            &StopCheck(stop),
+        ))
+    }
+
+    /// The distance between the shells of this solid and `other`, also when one lies inside the other,
+    /// `None` when the kernel can't tell.
+    #[must_use]
+    pub fn shell_distance(&self, other: &Self) -> Option<f64> {
+        logged(ffi::Shape_shell_distance(&self.0, &other.0))
+    }
+
+    /// Whether growing by `distance` closes round holes or inner roundings of this solid, `None` when the kernel fails.
+    /// The kernel then needs [`Growth::without_closing`].
+    #[must_use]
+    pub fn closes_by(&self, distance: f64) -> Option<bool> {
+        logged(ffi::Shape_closes_by(&self.0, distance))
     }
 
     /// This solid with its closed hollows filled, any other shape as it is.

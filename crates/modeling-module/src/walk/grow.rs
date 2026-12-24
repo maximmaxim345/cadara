@@ -4,9 +4,11 @@ use super::edge_feature::round_down;
 use super::preview::nearest_on;
 use super::WalkState;
 use crate::body::Body;
+use crate::inputs::ProjectInputs;
 use crate::step_error::{CombineError, Length};
 use occara::geom::Point;
-use occara::shape::{Face, PointState, Shape, ShapeOperation, SurfaceType, Vertex};
+use occara::shape::{Face, Growth, PointState, Shape, ShapeOperation, SurfaceType, Vertex};
+use std::cell::Cell;
 use std::time::Duration;
 
 /// The least distance in mm, below which the kernel's tolerance hides what it did.
@@ -18,25 +20,124 @@ const LEAST_ON_FACE: usize = 3;
 const BESIDE: f64 = 0.1;
 /// At most one in so many points may lie inside when moved out too far, as some do at inner corners.
 const ONE_BEYOND_IN: usize = 4;
+/// The least distance every way but the first has to leave between the shells of a tool and what it grew to, as a share
+/// of the gap. They remove, split or drop faces, and the neighbors of a face that is gone can open into the room.
+const LEAST_KEPT: f64 = 0.99;
 /// The smaller gaps tried to name one that works, as shares of the gap.
 const TRIALS: [f64; 3] = [0.5, 0.25, 0.1];
 
+/// How much the other ways to grow a tool may take together when the kernel can't at once.
+#[derive(Clone, Copy)]
+pub(super) struct Limit {
+    /// How often the kernel may ask whether to go on. That is the same in the preview, on Accept and on every device,
+    /// so a tool grows everywhere or nowhere.
+    asks: u32,
+    /// A net for a device on which even that takes too long.
+    time: Duration,
+}
+
+impl Limit {
+    /// The bodies of the saved projects that grow need 3500 asks at most, and a plate with 36 small holes 230,000.
+    /// A laptop takes 6 s at most for all of them.
+    pub(super) const FULL: Self = Self {
+        asks: 250_000,
+        time: Duration::from_secs(60),
+    };
+    /// Only what the kernel can do at once.
+    const NONE: Self = Self {
+        asks: 0,
+        time: Duration::ZERO,
+    };
+}
+
+/// What ended the other ways before the kernel had an answer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum EndedBy {
+    Asks,
+    Clock,
+}
+
+/// A solid that didn't grow.
+pub(super) struct Ungrown {
+    /// How long the kernel took to say that it can't at once.
+    spent: Duration,
+    ended_by: Option<EndedBy>,
+}
+
 /// `solid` with every face moved out by `distance` and its sharp edges still sharp, with the history from it.
-/// Closed hollows count as full. `None` when the kernel can't make it.
-pub(super) fn grown(solid: &Shape, distance: f64) -> Option<(ShapeOperation, Shape)> {
-    let solid = solid.without_hollows()?;
+/// Closed hollows count as full.
+///
+/// What the kernel can't do at once it is asked again in other ways, up to `limit`.
+pub(super) fn grown(
+    solid: &Shape,
+    distance: f64,
+    sources: &dyn ProjectInputs,
+    limit: Limit,
+) -> Result<(ShapeOperation, Shape), Ungrown> {
+    let started = sources.now();
+    let since = |start| sources.now().duration_since(start);
+    let ungrown = |spent, ended_by| Ungrown { spent, ended_by };
+    let Some(solid) = solid.without_hollows() else {
+        return Err(ungrown(since(started), None));
+    };
+    let attempt = |how: Growth, stop: &dyn Fn() -> bool| {
+        let growth = solid.grow_op(distance, how, stop);
+        let made = growth.shape().ok()?;
+        let first = how == Growth::default();
+        (is_grown(&solid, &made, distance) && (first || keeps_room(&solid, &made, distance)))
+            .then_some((growth, made))
+    };
+    // What closes comes out inside out, or keeps the kernel busy for minutes, unless it is removed first.
+    let closes = solid.closes_by(distance).unwrap_or_default();
     let flat = solid
         .faces()
         .all(|face| matches!(face.surface_type(), Some(SurfaceType::Plane { .. })));
     // Only the second way closes a slot narrower than the growth, and only between flat faces.
-    [false, true]
+    let at_once = [false, true]
         .into_iter()
-        .filter(|cross_all| !cross_all || flat)
+        .filter(|cross_all| !closes && (!cross_all || flat))
         .find_map(|cross_all| {
-            let growth = solid.grow_op(distance, cross_all);
-            let made = growth.shape().ok()?;
-            is_grown(&solid, &made, distance).then_some((growth, made))
+            let how = Growth {
+                cross_all,
+                ..Growth::default()
+            };
+            attempt(how, &|| false)
+        });
+    if let Some(grown) = at_once {
+        return Ok(grown);
+    }
+    let spent = since(started);
+    if limit.asks == 0 {
+        return Err(ungrown(spent, None));
+    }
+    let started = sources.now();
+    let asks = Cell::new(0);
+    let ended_by = Cell::new(None);
+    let over = || {
+        asks.set(asks.get() + 1);
+        if asks.get() > limit.asks {
+            ended_by.set(Some(EndedBy::Asks));
+        } else if since(started) >= limit.time {
+            ended_by.set(Some(EndedBy::Clock));
+        }
+        ended_by.get().is_some()
+    };
+    closes
+        .then(|| {
+            let how = Growth {
+                without_closing: true,
+                ..Growth::default()
+            };
+            attempt(how, &over)
         })
+        .flatten()
+        .ok_or_else(|| ungrown(spent, ended_by.get()))
+}
+
+/// Whether the shell of `made` lies nowhere much nearer to `solid` than `distance`.
+fn keeps_room(solid: &Shape, made: &Shape, distance: f64) -> bool {
+    made.shell_distance(solid)
+        .is_some_and(|room| room >= distance * LEAST_KEPT)
 }
 
 /// Whether `made` is one sound solid holding everything nearer to `solid` than `distance`.
@@ -117,30 +218,60 @@ fn covers(solid: &Shape, made: &Shape, distance: f64) -> bool {
 }
 
 impl WalkState<'_> {
-    /// Why `tool` can't grow by `gap`, which took `spent` to find out, with a smaller gap that works when one is found in time.
-    pub(super) fn growth_error(&mut self, tool: &Body, gap: f64, spent: Duration) -> CombineError {
+    /// Why `tool` can't grow by `gap`, with a smaller gap that works when one is found in time.
+    pub(super) fn growth_error(
+        &mut self,
+        tool: &Body,
+        gap: f64,
+        ungrown: &Ungrown,
+    ) -> CombineError {
         let id = Box::new(tool.id.clone());
+        if ungrown.ended_by == Some(EndedBy::Clock) {
+            self.ended_by_clock = true;
+            return CombineError::GapClock { tool: id };
+        }
         let sources = self.sources;
         let started = sources.now();
         let budget = self.diagnosis_left;
-        let mut trials = TRIALS
-            .iter()
+        let trials = TRIALS
             .map(|share| round_down(gap * share))
+            .into_iter()
             .filter(|trial| *trial >= SMALLEST);
-        let error = loop {
-            let Some(trial) = trials.next() else {
-                break CombineError::GapKernel { tool: id };
-            };
-            // A smaller gap takes about as long as the one that failed.
-            if sources.now().duration_since(started) + spent >= budget {
-                break CombineError::GapUntried { tool: id };
-            }
-            if grown(&tool.shape, trial).is_some() {
-                break CombineError::GapTooLarge {
-                    tool: id,
-                    works: Length::mm(trial),
+        let mut works = None;
+        let mut untried = false;
+        // The ways that take longer come second, for the gaps larger than one that works at once.
+        for other_ways in [false, true] {
+            for trial in trials.clone() {
+                if works >= Some(trial) {
+                    break;
+                }
+                let taken = sources.now().duration_since(started);
+                // A smaller gap takes about as long as the one that failed.
+                if taken + ungrown.spent >= budget {
+                    untried = true;
+                    break;
+                }
+                let limit = if other_ways {
+                    Limit {
+                        time: budget.saturating_sub(taken),
+                        ..Limit::FULL
+                    }
+                } else {
+                    Limit::NONE
                 };
+                match grown(&tool.shape, trial, sources, limit) {
+                    Ok(_) => works = Some(trial),
+                    Err(smaller) => untried |= smaller.ended_by.is_some(),
+                }
             }
+        }
+        let error = match works {
+            Some(works) => CombineError::GapTooLarge {
+                tool: id,
+                works: Length::mm(works),
+            },
+            None if untried => CombineError::GapUntried { tool: id },
+            None => CombineError::GapKernel { tool: id },
         };
         self.diagnosis_left = budget.saturating_sub(sources.now().duration_since(started));
         error

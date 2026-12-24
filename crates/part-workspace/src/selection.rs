@@ -216,7 +216,8 @@ impl PickField {
                 | CombineError::NoCommonPart
                 | CombineError::GapTooLarge { .. }
                 | CombineError::GapKernel { .. }
-                | CombineError::GapUntried { .. },
+                | CombineError::GapUntried { .. }
+                | CombineError::GapClock { .. },
             ) => Self::Tools,
             _ => return None,
         })

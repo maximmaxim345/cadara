@@ -141,12 +141,13 @@ impl WalkState<'_> {
         let mut grown = Vec::new();
         let mut growths = Vec::new();
         for (tool, operand) in tools.iter().zip(&operands) {
-            let started = self.sources.now();
-            let Some((growth, shape)) = grow::grown(operand, gap) else {
-                let spent = self.sources.now().duration_since(started);
-                let error = self.growth_error(tool, gap, spent);
-                self.fail(step, error);
-                return None;
+            let (growth, shape) = match grow::grown(operand, gap, self.sources, grow::Limit::FULL) {
+                Ok(grown) => grown,
+                Err(ungrown) => {
+                    let error = self.growth_error(tool, gap, &ungrown);
+                    self.fail(step, error);
+                    return None;
+                }
             };
             grown.push(shape);
             growths.push(growth);

@@ -45,6 +45,8 @@ struct Chain {
     /// The part numbers of the walk's steps, which bodies the walk numbers itself skip.
     reserved: BTreeSet<u32>,
     links: Vec<Link>,
+    /// Whether an earlier walk went on past these links, so a model already shown has shapes of later steps too.
+    went_on: bool,
     /// The solid pairs the walk tested for overlap, which the next walk reuses for the solids it shares.
     overlaps: Overlaps,
 }
@@ -159,8 +161,8 @@ impl WalkCache {
             .count();
         let links = chain.links[..shared].to_vec();
         let overlaps = chain.overlaps.clone();
-        // A walk ending inside the chain shares edges with later models already shown, which meshing this one would write into.
-        let copy = shared < planned.len() || shared < chain.links.len();
+        // A walk ending inside the last one shares edges with later models already shown, which meshing this one would write into.
+        let copy = shared < planned.len() || shared < chain.links.len() || chain.went_on;
         drop(chain);
         if let Some(last) = links.last() {
             let fresh = state.clone();
@@ -176,10 +178,18 @@ impl WalkCache {
 
     /// Keeps the links of the walk that ended in `state`.
     pub(super) fn keep(&self, state: &WalkState<'_>, links: Vec<Link>) {
-        *self.lock() = Chain {
+        let mut chain = self.lock();
+        let same_end = links
+            .last()
+            .zip(links.len().checked_sub(1).and_then(|i| chain.links.get(i)))
+            .is_some_and(|(new, old)| Arc::ptr_eq(&new.after, &old.after));
+        let went_on = state.ended_by_clock
+            || (same_end && (chain.went_on || links.len() < chain.links.len()));
+        *chain = Chain {
             suppressed: state.suppressed.clone(),
             reserved: state.bodies.reserved().clone(),
             links,
+            went_on,
             overlaps: state.overlaps.clone(),
         };
     }

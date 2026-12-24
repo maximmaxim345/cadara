@@ -7,37 +7,39 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::ModelingModule;
 
-/// A plate and a pin through it, drafted as the Target and the Tools of a Cut keeping the pin.
-fn drafted() -> WorkspaceHarness {
-    drafted_with(|_| {})
+/// Draws a shape with `tool` between two points on the ground and extrudes it by `height`.
+fn extrude(part: &mut WorkspaceHarness, tool: &str, points: [[f64; 2]; 2], mode: &str, height: u8) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg(tool);
+    for [x, y] in points {
+        part.click_sketch(x, y);
+    }
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg(&format!("emode:{mode}"));
+    part.msg(&format!("value:{height}"));
+    part.msg("accept");
 }
 
-/// Like [`drafted`], with `more` drawn into the sketch of the pin.
-fn drafted_with(more: impl Fn(&mut WorkspaceHarness)) -> WorkspaceHarness {
-    let mut part = WorkspaceHarness::part();
-    for (from, to, height) in [
-        ([0.0, 0.0], [40.0, 25.0], 10),
-        ([10.0, 10.0], [15.0, 15.0], 30),
-    ] {
-        part.msg("add:sketch");
-        part.msg("plane:xy");
-        part.msg("tool:rect");
-        part.click_sketch(from[0], from[1]);
-        part.click_sketch(to[0], to[1]);
-        if height == 30 {
-            more(&mut part);
-        }
-        part.msg("finish");
-        part.msg("add:extrude");
-        part.msg("emode:newbody");
-        part.msg(&format!("value:{height}"));
-        part.msg("accept");
-    }
+const PLATE: [[f64; 2]; 2] = [[0.0, 0.0], [40.0, 25.0]];
+
+/// A Combine cutting `tool` out of `target` and keeping it.
+fn cut(part: &mut WorkspaceHarness, target: &str, tool: &str) {
     part.msg("add:combine");
-    part.msg("part:0");
-    part.msg("part:1");
+    part.msg(target);
+    part.msg(tool);
     part.msg("cmode:cut");
     part.msg("keeptools");
+}
+
+/// A plate and a pin through it, drafted as the Target and the Tools of a Cut keeping the pin.
+fn drafted() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    extrude(&mut part, "tool:rect", PLATE, "newbody", 10);
+    let pin = [[10.0, 10.0], [15.0, 15.0]];
+    extrude(&mut part, "tool:rect", pin, "newbody", 30);
+    cut(&mut part, "part:0", "part:1");
     part
 }
 
@@ -121,24 +123,29 @@ fn the_gap_is_offered_for_a_cut_only() {
 
 #[test]
 fn a_tool_that_can_not_grow_is_named() {
-    let mut part = drafted_with(|part| {
-        part.msg("tool:circle");
-        part.click_sketch(12.5, 12.5);
-        part.click_sketch(12.8, 12.5);
-    });
+    let mut part = WorkspaceHarness::part();
+    // An open ring, whose mouth closes before its inside does.
+    let middle = [12.5, 12.5];
+    let (outside, inside) = ([middle, [17.5, 12.5]], [middle, [15.5, 12.5]]);
+    extrude(&mut part, "tool:circle", outside, "newbody", 30);
+    extrude(&mut part, "tool:circle", inside, "subtract", 30);
+    let mouth = [[14.0, 12.25], [19.0, 12.75]];
+    extrude(&mut part, "tool:rect", mouth, "subtract", 30);
+    extrude(&mut part, "tool:rect", PLATE, "newbody", 10);
+    cut(&mut part, "part:1", "part:0");
     part.msg("gap:loose");
     let line = status(&part).expect("the cut fails");
     assert!(
-        line.starts_with("debug dump status: error: Part 2: "),
+        line.starts_with("debug dump status: error: Part 1: "),
         "{line}"
     );
     assert!(
         part.dump().iter().any(|line| {
             line.starts_with("debug dump step: ")
-                && line.contains(" Combine 1 error: Part 2: This gap is too large")
+                && line.contains(" Combine 1 error: Part 1: This gap is too large")
         }),
         "the Design tree names the tool too"
     );
-    part.msg("gap:sliding");
+    part.msg("value:gap=0.04");
     assert_eq!(status(&part), None);
 }

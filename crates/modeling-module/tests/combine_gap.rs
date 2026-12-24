@@ -13,8 +13,10 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::import::Import;
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
-use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::persistent_data::{
+    BuiltModel, ModelingTransaction, PersistentData, Step, WalkCache,
+};
+use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionData};
 use modeling_module::step_error::{CombineError, FilletError, Length, WalkError};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -587,6 +589,26 @@ fn a_slot_narrower_than_twice_the_gap_closes() {
     assert!((taken - 20.8f64.powi(3)).abs() < 1e-6, "{taken}");
 }
 
+/// How far from the middle of a 20 mm rod the flat lies that meets its round side at `degrees`.
+fn flat_at(degrees: f64) -> f64 {
+    5.0 * degrees.to_radians().cos()
+}
+
+/// A 20 mm rod with a flat that meets its round side at `degrees`.
+fn flattened_rod(degrees: f64) -> Shape {
+    cylinder([0.0, 0.0, -10.0], &Direction::z(), 5.0, 20.0)
+        .subtract(&cuboid([flat_at(degrees), -6.0, -11.0], [6.0, 6.0, 11.0]))
+        .unwrap()
+}
+
+/// The part of a circle of `radius` farther than `from` to one side and within `half` of the middle to both others.
+fn segment(radius: f64, from: f64, half: f64) -> f64 {
+    half.mul_add(
+        (radius * radius - half * half).sqrt(),
+        radius * radius * (half / radius).asin(),
+    ) - 2.0 * half * from
+}
+
 fn target_of(built: &BuiltModel) -> &Shape {
     &built
         .bodies
@@ -613,24 +635,216 @@ fn a_closed_hollow_in_a_tool_counts_as_full() {
     assert_eq!(built.shape.solids().len(), 3);
 }
 
-/// How far from the middle of a 20 mm rod the flat lies that meets its round side at `degrees`.
-fn flat_at(degrees: f64) -> f64 {
-    5.0 * degrees.to_radians().cos()
-}
-
-/// A 20 mm rod with a flat that meets its round side at `degrees`.
-fn flattened_rod(degrees: f64) -> Shape {
-    cylinder([0.0, 0.0, -10.0], &Direction::z(), 5.0, 20.0)
-        .subtract(&cuboid([flat_at(degrees), -6.0, -11.0], [6.0, 6.0, 11.0]))
+/// A 20 mm cube with a hole of `radius` drilled `depth` into its top, down to a tip of 118 degrees that is whole or cut
+/// off at a radius of `flat`.
+fn drilled(radius: f64, depth: f64, flat: f64) -> Shape {
+    let down = Direction::new(0.0, 0.0, -1.0).unwrap();
+    let tip = Shape::cone(
+        &Point::new(0.0, 0.0, 10.0 - depth).plane_axis_with(&down),
+        radius,
+        flat,
+        (radius - flat) / 59.0f64.to_radians().tan(),
+    )
+    .unwrap();
+    cuboid([-10.0; 3], [10.0; 3])
+        .subtract(&cylinder(
+            [0.0, 0.0, 10.0 - depth],
+            &Direction::z(),
+            radius,
+            depth + 1.0,
+        ))
+        .unwrap()
+        .subtract(&tip)
         .unwrap()
 }
 
-/// The part of a circle of `radius` farther than `from` to one side and within `half` of the middle to both others.
-fn segment(radius: f64, from: f64, half: f64) -> f64 {
-    half.mul_add(
-        (radius * radius - half * half).sqrt(),
-        radius * radius * (half / radius).asin(),
-    ) - 2.0 * half * from
+#[test]
+fn a_tool_that_would_leave_less_than_the_gap_does_not_grow() {
+    // The kernel moves the cut off tip on past the wall, and 0.19 mm would be left at the rim.
+    let tool = drilled(0.4, 0.25, 0.1);
+    let (built, id, taken) = cut_out(&tool, 0.4);
+    assert!(taken.abs() < 1e-6, "a failed cut leaves the target alone");
+    let [error] = combine_errors(&built).try_into().expect("one error");
+    assert_eq!(error.ungrown(), Some(&id));
+    assert!(tool.closes_by(0.4).unwrap_or_default());
+}
+
+#[test]
+fn a_hole_or_inner_rounding_that_closes_is_left_out() {
+    let cube = cuboid([-10.0; 3], [10.0; 3]);
+    let through = cube
+        .subtract(&cylinder([0.0, 0.0, -11.0], &Direction::z(), 0.3, 22.0))
+        .unwrap();
+    let with_floor = cube
+        .subtract(&cylinder([0.0, 0.0, 2.0], &Direction::z(), 0.3, 22.0))
+        .unwrap();
+    for (name, tool) in [("through", &through), ("with a floor", &with_floor)] {
+        for gap in [0.4, 1.0] {
+            let (built, _, taken) = cut_out(tool, gap);
+            assert!(built.errors.is_empty(), "{name} {gap}: {:?}", built.errors);
+            let expected = 2.0f64.mul_add(gap, 20.0).powi(3);
+            assert!((taken - expected).abs() < 1e-6, "{name} {gap}: {taken}");
+        }
+    }
+    // A hole of the drill size asked for, one deeper than its tip, and shallow ones.
+    for (radius, depth, gap) in [
+        (0.4, 0.25, 0.4),
+        (0.4, 2.0, 0.4),
+        (0.4, 2.0, 1.0),
+        (0.3, 0.2, 0.4),
+        (1.0, 0.5, 1.0),
+    ] {
+        let (built, _, taken) = cut_out(&drilled(radius, depth, 0.0), gap);
+        assert!(
+            built.errors.is_empty(),
+            "{radius} {depth} {gap}: {:?}",
+            built.errors
+        );
+        let expected = 2.0f64.mul_add(gap, 20.0).powi(3);
+        assert!(
+            (taken - expected).abs() < 1e-6,
+            "{radius} {depth} {gap}: {taken}"
+        );
+    }
+    // An L with its inner corner rounded by 0.3 mm leaves the same as a sharp one.
+    let sharp = cube
+        .subtract(&cuboid([0.0, 0.0, -11.0], [11.0; 3]))
+        .unwrap();
+    let mut fillet = sharp.fillet().unwrap();
+    let inner = sharp
+        .edges()
+        .find(|e| {
+            let at = NameRegistry::fingerprint(&Shape::from_edge(e)).centroid;
+            at.iter().all(|c| c.abs() < 1e-6)
+        })
+        .expect("the L has an inner edge");
+    fillet.add(0.3, &inner).unwrap();
+    let rounded = fillet.build().unwrap();
+    for gap in [0.4, 1.0] {
+        let (built, _, taken) = cut_out(&rounded, gap);
+        assert!(built.errors.is_empty(), "{gap}: {:?}", built.errors);
+        let side = 2.0f64.mul_add(gap, 20.0);
+        let expected = side * (side * side - 100.0);
+        assert!((taken - expected).abs() < 1e-6, "{gap}: {taken}");
+    }
+}
+
+/// `solid` with the edges rounded by `radius` whose middle `picked` takes.
+fn rounded_at(solid: &Shape, radius: f64, picked: impl Fn([f64; 3]) -> bool) -> Shape {
+    let mut fillet = solid.fillet().unwrap();
+    for edge in solid
+        .edges()
+        .filter(|e| picked(NameRegistry::fingerprint(&Shape::from_edge(e)).centroid))
+    {
+        fillet.add(radius, &edge).unwrap();
+    }
+    fillet.build().unwrap()
+}
+
+#[test]
+fn what_stands_or_stays_open_beside_a_closing_rounding_is_no_floor() {
+    let up = Direction::z();
+    let middle = |at: [f64; 3]| at[0].abs() < 1e-6 && at[1].abs() < 1e-6;
+    // A half ball of radius 0.3 on a cube, turned in one piece with the 0.1 mm rounding of its foot.
+    let bump = {
+        let at = |x: f64, z: f64| Point::new(x, 0.0, z);
+        let foot = 0.15f64.sqrt();
+        let along =
+            |radius: f64, angle: f64| (radius * angle.cos(), radius.mul_add(angle.sin(), 10.0));
+        let meet = 0.25f64.asin();
+        let (rim, half) = (along(0.3, meet), along(0.3, (meet + PI / 2.0) / 2.0));
+        // Halfway from the lowest point of the rounding to where it meets the ball.
+        let turn = 1.5f64.mul_add(-PI, meet) / 2.0;
+        let hollow = (
+            0.1f64.mul_add(turn.cos(), foot),
+            0.1f64.mul_add(turn.sin(), 10.1),
+        );
+        let outline = [
+            Edge::line(&at(0.0, 9.0), &at(foot, 9.0)).unwrap(),
+            Edge::line(&at(foot, 9.0), &at(foot, 10.0)).unwrap(),
+            Edge::arc_of_circle(&at(foot, 10.0), &at(hollow.0, hollow.1), &at(rim.0, rim.1))
+                .unwrap(),
+            Edge::arc_of_circle(&at(rim.0, rim.1), &at(half.0, half.1), &at(0.0, 10.3)).unwrap(),
+            Edge::line(&at(0.0, 10.3), &at(0.0, 9.0)).unwrap(),
+        ];
+        let outline: Vec<&dyn AddableToWire> =
+            outline.iter().map(|e| e as &dyn AddableToWire).collect();
+        let turned = Wire::new(&outline)
+            .unwrap()
+            .face()
+            .unwrap()
+            .revolve_op(&Point::new(0.0, 0.0, 0.0).axis_with(&up), 2.0 * PI)
+            .shape()
+            .unwrap();
+        cuboid([-10.0; 3], [10.0; 3]).fuse(&turned).unwrap()
+    };
+    let post = {
+        let plain = cuboid([-10.0, -10.0, 0.0], [10.0, 10.0, 3.0])
+            .fuse(&cylinder([0.0, 0.0, 2.0], &up, 0.8, 7.0))
+            .unwrap()
+            .fuse(&cuboid([-10.0, -10.0, 8.0], [10.0, 10.0, 11.0]))
+            .unwrap();
+        rounded_at(&plain, 0.3, middle)
+    };
+    let pocket = {
+        let plain = cuboid([-10.0; 3], [10.0; 3])
+            .subtract(&cylinder([0.0, 0.0, 6.0], &up, 1.5, 5.0))
+            .unwrap();
+        rounded_at(&plain, 0.6, |at| middle(at) && at[2] < 7.0)
+    };
+    // The bump leaves the cap of a ball of 0.7 mm around its middle that stands out of the grown cube.
+    let cap = PI * 0.3 * 0.3 * 1.8 / 3.0;
+    let between = PI * 1.8 * 1.8 * 3.0;
+    for (name, tool, gap, expected) in [
+        ("bump", &bump, 0.4, 20.8f64.powi(3) + cap),
+        ("post", &post, 1.0, 22.0 * 22.0 * 10.0 + between),
+        ("pocket", &pocket, 1.0, 22.0f64.powi(3) - PI * 0.25 * 4.0),
+    ] {
+        let (built, _, taken) = cut_out(tool, gap);
+        assert!(built.errors.is_empty(), "{name}: {:?}", built.errors);
+        assert!((taken - expected).abs() < 1e-5, "{name}: {taken}");
+    }
+}
+
+/// A 20 mm cube with a groove `width` wide along its top, its sides 0.25 mm deep and a V of 118 degrees below.
+fn grooved(width: f64) -> Shape {
+    let half = width / 2.0;
+    let at = |x: f64, z: f64| Point::new(x, -11.0, z);
+    let corners = [
+        at(-half, 11.0),
+        at(half, 11.0),
+        at(half, 9.75),
+        at(0.0, 9.75 - half / 59.0f64.to_radians().tan()),
+        at(-half, 9.75),
+    ];
+    let edges: Vec<Edge> = (0..5)
+        .map(|i| Edge::line(&corners[i], &corners[(i + 1) % 5]).unwrap())
+        .collect();
+    let edges: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as &dyn AddableToWire).collect();
+    let groove = Wire::new(&edges)
+        .unwrap()
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 22.0, 0.0))
+        .unwrap();
+    cuboid([-10.0; 3], [10.0; 3]).subtract(&groove).unwrap()
+}
+
+#[test]
+fn a_groove_with_a_v_closes_with_the_full_gap() {
+    for width in [0.79, 0.6, 0.4] {
+        let (built, _, taken) = cut_out(&grooved(width), 0.4);
+        assert!(built.errors.is_empty(), "{width}: {:?}", built.errors);
+        assert!((taken - 20.8f64.powi(3)).abs() < 1e-6, "{width}: {taken}");
+    }
+    // The sides of this one just meet, on which the kernel can fail.
+    let (built, _, taken) = cut_out(&grooved(0.8), 0.4);
+    let expected = if built.errors.is_empty() {
+        20.8f64.powi(3)
+    } else {
+        0.0
+    };
+    assert!((taken - expected).abs() < 1e-6, "{taken}");
 }
 
 #[test]
@@ -745,12 +959,44 @@ fn a_fillet_that_fails_at_a_loose_corner_does_not_blame_its_radius() {
 }
 
 #[test]
-fn a_tool_that_can_not_grow_fails_the_cut_with_its_cause() {
+fn a_fillet_on_the_rim_of_a_cut_survives_every_way_a_tool_grows() {
+    let up = Direction::z();
     let drilled = cuboid([-10.0; 3], [10.0; 3])
-        .subtract(&cylinder([0.0, 0.0, -11.0], &Direction::z(), 0.3, 22.0))
+        .subtract(&cylinder([4.0, 4.0, -11.0], &up, 0.3, 22.0))
         .unwrap();
-    let crossed = cylinder([0.0, 0.0, -10.0], &Direction::z(), 5.0, 20.0)
-        .fuse(&cylinder([-10.0, 0.0, 0.0], &Direction::x(), 3.0, 20.0))
+    let hollow = cuboid([-10.0; 3], [10.0; 3])
+        .subtract(&cuboid([-8.0, -8.0, -8.0], [8.0, 8.0, -5.0]))
+        .unwrap();
+    let straight = [-10.0, 0.0, 30.0];
+    let tools = [
+        ("drilled", raised(&drilled), straight),
+        ("hollow", raised(&hollow), straight),
+    ];
+    for (name, tool, rim_at) in tools {
+        let (mut pd, inputs) = with_filleted_rim(&tool, rim_at);
+        for gap in [0.0, 0.4, 0.2, 0.0] {
+            change(&mut pd, CombineChange::SetGap(gap));
+            let built = pd.build_with(&inputs);
+            assert!(built.errors.is_empty(), "{name} {gap}: {:?}", built.errors);
+            assert!(
+                built.warnings.is_empty(),
+                "{name} {gap}: {:?}",
+                built.warnings
+            );
+        }
+    }
+}
+
+#[test]
+fn a_tool_that_can_not_grow_fails_the_cut_with_its_cause() {
+    // An open ring whose mouth closes by the gap, which leaves its inside closed.
+    let ring = cylinder([0.0, 0.0, -10.0], &Direction::z(), 10.0, 20.0)
+        .subtract(&cylinder([0.0, 0.0, -11.0], &Direction::z(), 7.0, 22.0))
+        .unwrap()
+        .subtract(&cuboid([0.0, -0.25, -11.0], [11.0, 0.25, 11.0]))
+        .unwrap();
+    let cross_drilled = cylinder([0.0, 0.0, -10.0], &Direction::z(), 5.0, 20.0)
+        .subtract(&cylinder([-10.0, 0.0, 0.0], &Direction::x(), 2.0, 20.0))
         .unwrap();
     let failed = |tool: &Shape, gap: f64| {
         let (built, id, taken) = cut_out(tool, gap);
@@ -759,32 +1005,119 @@ fn a_tool_that_can_not_grow_fails_the_cut_with_its_cause() {
         assert_eq!(error.ungrown(), Some(&id));
         (error, Box::new(id))
     };
-    let (error, tool) = failed(&drilled, 0.4);
+    let (error, tool) = failed(&ring, 0.4);
     assert_eq!(
         error,
         CombineError::GapTooLarge {
             tool,
-            works: Length::mm(0.2),
+            works: Length::mm(0.04),
         }
     );
     assert_eq!(
         error.to_string(),
-        "This gap is too large for the tool. A gap of 0.2 mm works."
+        "This gap is too large for the tool. A gap of 0.04 mm works."
     );
-    assert!(cut_out(&drilled, 0.2).0.errors.is_empty());
-    let (error, tool) = failed(&crossed, 0.2);
+    assert!(cut_out(&ring, 0.04).0.errors.is_empty());
+    let (error, tool) = failed(&cross_drilled, 0.2);
     assert_eq!(error, CombineError::GapKernel { tool });
 }
 
 #[test]
-fn a_tool_out_of_time_for_smaller_gaps_is_not_said_to_grow_by_none() {
-    let drilled = cuboid([-10.0; 3], [10.0; 3])
-        .subtract(&cylinder([0.0, 0.0, -11.0], &Direction::z(), 0.3, 22.0))
-        .unwrap();
-    let (built, id, taken) = cut_out_in(&drilled, 0.4, Duration::from_secs(3600));
+fn a_tool_the_clock_ended_is_tried_again() {
+    let (pd, slow, _, id) = to_cut_out(&drilled(0.3, 30.0, 0.0), 0.4, Duration::from_secs(3600));
+    let cache = WalkCache::default();
+    // The first ask comes after an hour, or the kernel is still at it after a minute.
+    for per_read in [Duration::from_secs(3600), Duration::from_secs(1)] {
+        let slow = File {
+            file: Arc::clone(&slow.file),
+            started: slow.started,
+            per_read,
+            reads: Cell::new(0),
+        };
+        let built = pd.build_cached(&slow, &cache.walk());
+        let [error] = combine_errors(&built).try_into().expect("one error");
+        assert_eq!(
+            error,
+            CombineError::GapClock {
+                tool: Box::new(id.clone())
+            }
+        );
+        assert_eq!(
+            error.to_string(),
+            "Growing this tool took more than a minute on this device, so it was stopped. Change this step to try again, set Gap to 0, or cut with a simpler body."
+        );
+    }
+    let in_time = File {
+        per_read: Duration::ZERO,
+        ..slow
+    };
+    let built = pd.build_cached(&in_time, &cache.walk());
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+}
+
+#[test]
+fn a_walk_ending_before_the_step_the_clock_ended_shares_no_edge_with_the_last_model() {
+    let (mut pd, mut inputs, target, _) = to_cut_out(&drilled(0.3, 30.0, 0.0), 0.4, Duration::ZERO);
+    let before = SessionData {
+        rollback: Rollback::After(Uuid::from_u128(1)),
+        ..SessionData::default()
+    };
+    // A later step on the target, which the cut doesn't touch.
+    let first = pd.build_shown(before.shown(), &inputs);
+    let body = first.bodies.iter().find(|b| b.id == target).unwrap();
+    let edge = Shape::from_edge(&body.shape.edges().next().unwrap());
+    let reference = first.names.reference(&edge, &first.shape).expect("named");
+    add(
+        &mut pd,
+        COMBINE + 1,
+        ModelingOperation::Fillet(Fillet {
+            radius: 1.0,
+            target: FilletTarget::Edges(vec![reference]),
+        }),
+    );
+    inputs.per_read = Duration::from_secs(3600);
+    let cache = WalkCache::default();
+    let last = pd.build_cached(&inputs, &cache.walk());
+    let [error] = &last.errors[..] else {
+        panic!("only the cut fails: {:?}", last.errors);
+    };
+    assert!(matches!(
+        error.error,
+        WalkError::Combine(CombineError::GapClock { .. })
+    ));
+    // The second walk takes all its steps from the first.
+    for _ in 0..2 {
+        let rolled_back = pd.build_shown_cached(before.shown(), &inputs, &cache.walk());
+        assert_eq!(rolled_back.bodies.len(), 2);
+        for edge in rolled_back.shape.edges() {
+            let edge = Shape::from_edge(&edge);
+            assert!(last
+                .shape
+                .edges()
+                .all(|old| !Shape::from_edge(&old).is_same(&edge)));
+        }
+    }
+}
+
+#[test]
+fn a_tool_that_needs_too_many_tries_is_not_said_to_grow_by_no_gap() {
+    // Every gap tried closes these holes, and the kernel would ask over 600,000 times to grow the plate without them.
+    let holes: Vec<Shape> = (0..64)
+        .map(|i| {
+            let at = |i: i32| 2.0f64.mul_add(f64::from(i), -7.0);
+            cylinder([at(i % 8), at(i / 8), -11.0], &Direction::z(), 0.03, 3.0)
+        })
+        .collect();
+    let plate = cuboid([-10.0; 3], [10.0, 10.0, -9.0])
+        .subtract_all_op(&holes)
+        .shape()
+        .unwrap()
+        .solids()
+        .remove(0);
+    // Far from a minute for all it may ask, and the smaller gaps have a second as in the app.
+    let (built, id, taken) = cut_out_in(&plate, 0.4, Duration::from_micros(100));
     assert!(taken.abs() < 1e-6, "a failed cut leaves the target alone");
     let [error] = combine_errors(&built).try_into().expect("one error");
-    assert_eq!(error.ungrown(), Some(&id));
     assert_eq!(error, CombineError::GapUntried { tool: Box::new(id) });
     assert_eq!(
         error.to_string(),

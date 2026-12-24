@@ -227,7 +227,8 @@ impl PersistentData {
             match planned.role {
                 Role::Apply => {
                     state.apply(planned.step, planned.walked);
-                    if cache.is_some() {
+                    // What the clock ended is tried again by the next walk, so it and what follows isn't kept.
+                    if cache.is_some() && !state.ended_by_clock {
                         links.push(cache::Link::after(planned, &state, &recorder));
                     }
                 }
@@ -402,6 +403,8 @@ struct WalkState<'a> {
     overlaps: overlaps::Overlaps,
     /// What is left of the time the walk may spend explaining failed fillets and chamfers.
     diagnosis_left: web_time::Duration,
+    /// Whether the clock ended a step the kernel might have built, so another walk may get further.
+    ended_by_clock: bool,
 }
 
 impl<'a> WalkState<'a> {
@@ -435,6 +438,7 @@ impl<'a> WalkState<'a> {
             measured_volume: None,
             overlaps: overlaps::Overlaps::default(),
             diagnosis_left: edge_feature::DIAGNOSIS_TIME,
+            ended_by_clock: false,
         }
     }
 

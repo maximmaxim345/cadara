@@ -687,6 +687,11 @@ pub enum CombineError {
         "The app can't grow this tool by this gap. Try a smaller gap, or cut with a simpler body."
     )]
     GapUntried { tool: Box<BodyId> },
+    /// The clock ended it, so the next walk tries it again.
+    #[error(
+        "Growing this tool took more than a minute on this device, so it was stopped. Change this step to try again, set Gap to 0, or cut with a simpler body."
+    )]
+    GapClock { tool: Box<BodyId> },
 }
 
 impl CombineError {
@@ -696,7 +701,8 @@ impl CombineError {
         match self {
             Self::GapTooLarge { tool, .. }
             | Self::GapKernel { tool }
-            | Self::GapUntried { tool } => Some(tool),
+            | Self::GapUntried { tool }
+            | Self::GapClock { tool } => Some(tool),
             _ => None,
         }
     }

@@ -1,33 +1,160 @@
 #include "shape.hpp"
+#include "occara/src/ffi.rs.h"
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepClass3d.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepGProp.hxx>
+#include <BRepLProp_SLProps.hxx>
 #include <BRepLib.hxx>
 #include <BRepOffset_MakeOffset.hxx>
+#include <BRepTools.hxx>
+#include <BRepTools_History.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <GProp_GProps.hxx>
+#include <Message_ProgressIndicator.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
 #include <Precision.hxx>
 #include <ShapeFix_ShapeTolerance.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <algorithm>
+#include <cmath>
 #include <memory>
+#include <optional>
 
 namespace occara::shape {
 
 namespace {
+// How exactly in mm the kernel joins the faces it moved, which also counts as closed.
+constexpr double TOLERANCE = 1.e-4;
+
 using ShapeMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
 
 ShapeMap subshapes(const TopoDS_Shape &shape, TopAbs_ShapeEnum kind) {
   ShapeMap map;
   TopExp::MapShapes(shape, kind, map);
   return map;
+}
+
+// Lets the kernel ask whether to give up.
+class StopIndicator : public Message_ProgressIndicator {
+public:
+  explicit StopIndicator(const StopCheck &stop) : stop(stop) {}
+  bool UserBreak() override { return stop.stops(); }
+  void Show(const Message_ProgressScope &, const bool) override {}
+
+private:
+  const StopCheck &stop;
+};
+
+double area(const TopoDS_Shape &shape) {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(shape, props);
+  return props.Mass();
+}
+
+double volume(const TopoDS_Shape &shape) {
+  GProp_GProps props;
+  BRepGProp::VolumeProperties(shape, props);
+  return props.Mass();
+}
+
+// The radius of the tightest hollow of `face` where it is widest, nothing when some of the face isn't hollow.
+std::optional<double> hollow_radius(const TopoDS_Face &face) {
+  constexpr int STEPS = 4;
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() == GeomAbs_Plane) {
+    return {};
+  }
+  double u[2], v[2];
+  BRepTools::UVBounds(face, u[0], u[1], v[0], v[1]);
+  std::optional<double> widest;
+  for (int i = 0; i <= STEPS; i++) {
+    for (int j = 0; j <= STEPS; j++) {
+      BRepLProp_SLProps at(surface, u[0] + (u[1] - u[0]) * i / STEPS, v[0] + (v[1] - v[0]) * j / STEPS, 2,
+                           Precision::Confusion());
+      if (!at.IsCurvatureDefined()) {
+        continue; // the tip of a cone
+      }
+      // The normal of a face points out of the solid, and a curvature towards it is positive.
+      const double bend = face.Orientation() == TopAbs_REVERSED ? -at.MinCurvature() : at.MaxCurvature();
+      if (bend <= 1.0 / Precision::Infinite()) {
+        return {};
+      }
+      widest = std::max(widest.value_or(0.0), 1.0 / bend);
+    }
+  }
+  return widest;
+}
+
+// The round holes and inner roundings of `solid` that growing by `distance` closes, with the floors of the holes, flat
+// or the tip of a drill.
+ShapeMap closing_faces(const TopoDS_Shape &solid, double distance) {
+  ShapeMap closing;
+  const ShapeMap faces = subshapes(solid, TopAbs_FACE);
+  for (const TopoDS_Shape &face : faces) {
+    if (hollow_radius(TopoDS::Face(face)).value_or(distance * 2.0) <= distance + TOLERANCE) {
+      closing.Add(face);
+    }
+  }
+  if (closing.IsEmpty()) {
+    return closing;
+  }
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> faces_of;
+  TopExp::MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, faces_of);
+  const auto is_wide = [&](const TopoDS_Shape &edge) {
+    if (BRep_Tool::Degenerated(TopoDS::Edge(edge))) {
+      return false;
+    }
+    const BRepAdaptor_Curve curve(TopoDS::Edge(edge));
+    return curve.GetType() == GeomAbs_Circle && curve.Circle().Radius() > distance + TOLERANCE;
+  };
+  // A bump or the end of a post has such a rim too, but bulges out. A pocket wider than the distance stays open and
+  // keeps its bottom, also when the rounding between bottom and wall closes.
+  const auto is_floor = [&](const TopoDS_Shape &face) {
+    if (BRepAdaptor_Surface(TopoDS::Face(face)).GetType() != GeomAbs_Plane && !hollow_radius(TopoDS::Face(face))) {
+      return false;
+    }
+    for (const TopoDS_Shape &edge : subshapes(face, TopAbs_EDGE)) {
+      // A tip has a point, and a seam where it closes on itself.
+      if (BRep_Tool::Degenerated(TopoDS::Edge(edge)) || BRep_Tool::IsClosed(TopoDS::Edge(edge), TopoDS::Face(face))) {
+        continue;
+      }
+      const BRepAdaptor_Curve curve(TopoDS::Edge(edge));
+      if (curve.GetType() != GeomAbs_Circle || is_wide(edge)) {
+        return false;
+      }
+      for (const TopoDS_Shape &beside : faces_of.FindFromKey(edge)) {
+        if (beside.IsSame(face)) {
+          continue;
+        }
+        const ShapeMap rims = subshapes(beside, TopAbs_EDGE);
+        if (!closing.Contains(beside) || std::any_of(rims.cbegin(), rims.cend(), is_wide)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  ShapeMap floors;
+  for (const TopoDS_Shape &face : faces) {
+    if (!closing.Contains(face) && is_floor(face)) {
+      floors.Add(face);
+    }
+  }
+  for (const TopoDS_Shape &floor : floors) {
+    closing.Add(floor);
+  }
+  return closing;
 }
 
 // The only solid in `shape`, null when it holds none or more.
@@ -49,18 +176,13 @@ class SolidGrowth : public BRepBuilderAPI_MakeShape {
   static constexpr double LEAST_KEPT = 0.99;
 
 public:
-  SolidGrowth(const TopoDS_Shape &solid, double distance, bool cross_all) {
+  SolidGrowth(const TopoDS_Shape &solid, double distance, const Growth &how, const StopCheck &stop)
+      : history(new BRepTools_History), prepared(solid) {
     TopExp::MapShapes(solid, sources);
-    // The kernel raises tolerances of the solid it is given.
-    copy.Perform(solid, true, false);
-    offset.Initialize(copy.Shape(), distance, 1.e-4, BRepOffset_Skin, cross_all, false,
-                      GeomAbs_Intersection);
-    offset.MakeOffsetShape();
-    if (!offset.IsDone() || offset.Shape().IsNull()) {
+    if (how.without_closing && !remove_closing(distance, stop)) {
       return;
     }
-    myShape = offset.Shape();
-    if (keeps_corners(solid, distance)) {
+    if (offset(distance, how.cross_all, stop) && keeps_corners(solid, distance)) {
       Done();
     }
   }
@@ -73,15 +195,8 @@ public:
 
   const NCollection_List<TopoDS_Shape> &
   Modified(const TopoDS_Shape &sub) override {
-    images.Clear();
-    if (sources.Contains(sub)) {
-      for (const TopoDS_Shape &image : offset.Generated(copy.ModifiedShape(sub))) {
-        if (image.ShapeType() == sub.ShapeType()) {
-          images.Append(image);
-        }
-      }
-    }
-    return images;
+    static const NCollection_List<TopoDS_Shape> none;
+    return sources.Contains(sub) && BRepTools_History::IsSupportedType(sub) ? history->Modified(sub) : none;
   }
 
   bool IsDeleted(const TopoDS_Shape &sub) override {
@@ -89,6 +204,69 @@ public:
   }
 
 private:
+  // Fills what closes anyway, which the kernel would turn inside out. `false` when there is nothing or it can't.
+  bool remove_closing(double distance, const StopCheck &stop) {
+    const ShapeMap closing = closing_faces(prepared, distance);
+    if (closing.IsEmpty()) {
+      return false;
+    }
+    double most = 0.0;
+    BRepAlgoAPI_Defeaturing removal;
+    removal.SetShape(prepared);
+    for (const TopoDS_Shape &face : closing) {
+      removal.AddFaceToRemove(face);
+      most += area(face) * distance;
+    }
+    const occ::handle<StopIndicator> indicator = new StopIndicator(stop);
+    removal.Build(indicator->Start());
+    if (!removal.IsDone()) {
+      return false;
+    }
+    for (const TopoDS_Shape &face : closing) {
+      if (!removal.IsDeleted(face)) {
+        return false;
+      }
+    }
+    const TopoDS_Shape filled = only_solid(removal.Shape());
+    // A hole fills and the material in an inner corner goes, neither farther from the removed faces than the distance.
+    // Where a face beside them opens outward more goes than that, so the room it leaves is measured in the end.
+    if (filled.IsNull() || std::abs(volume(filled) - volume(prepared)) > most) {
+      return false;
+    }
+    history->Merge(removal.History());
+    prepared = filled;
+    return true;
+  }
+
+  bool offset(double distance, bool cross_all, const StopCheck &stop) {
+    // The kernel raises tolerances of the solid it is given.
+    BRepBuilderAPI_Copy copy(prepared, true, false);
+    BRepOffset_MakeOffset maker;
+    maker.Initialize(copy.Shape(), distance, TOLERANCE, BRepOffset_Skin, cross_all, false,
+                     GeomAbs_Intersection);
+    const occ::handle<StopIndicator> indicator = new StopIndicator(stop);
+    maker.MakeOffsetShape(indicator->Start());
+    if (!maker.IsDone() || maker.Shape().IsNull()) {
+      return false;
+    }
+    myShape = maker.Shape();
+    const occ::handle<BRepTools_History> moved = new BRepTools_History;
+    for (const TopoDS_Shape &sub : subshapes_of_all_kinds(prepared)) {
+      bool kept = false;
+      for (const TopoDS_Shape &image : maker.Generated(copy.ModifiedShape(sub))) {
+        if (image.ShapeType() == sub.ShapeType()) {
+          moved->AddModified(sub, image);
+          kept = true;
+        }
+      }
+      if (!kept) {
+        moved->Remove(sub);
+      }
+    }
+    history->Merge(moved);
+    return true;
+  }
+
   // Whether the corners and edges lie close enough to their faces.
   bool keeps_corners(const TopoDS_Shape &solid, double distance) {
     // The kernel leaves some corners with tolerances of a tenth of a millimetre they don't need.
@@ -148,17 +326,44 @@ private:
     return true;
   }
 
-  BRepBuilderAPI_Copy copy;
-  BRepOffset_MakeOffset offset;
+  static ShapeMap subshapes_of_all_kinds(const TopoDS_Shape &shape) {
+    ShapeMap map;
+    for (const TopAbs_ShapeEnum kind : {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX}) {
+      TopExp::MapShapes(shape, kind, map);
+    }
+    return map;
+  }
+
+  occ::handle<BRepTools_History> history;
+  TopoDS_Shape prepared;
   ShapeMap sources;
-  NCollection_List<TopoDS_Shape> images;
 };
 } // namespace
 
-ShapeOperation ShapeOperation::grow(const Shape &solid, double distance, bool cross_all) {
+ShapeOperation ShapeOperation::grow(const Shape &solid, double distance, const Growth &how, const StopCheck &stop) {
   ShapeOperation op;
-  op.maker = std::make_unique<SolidGrowth>(solid.shape, distance, cross_all);
+  op.maker = std::make_unique<SolidGrowth>(solid.shape, distance, how, stop);
   return op;
+}
+
+double Shape::shell_distance(const Shape &other) const {
+  const auto shells = [](const TopoDS_Shape &shape) {
+    TopoDS_Compound all;
+    BRep_Builder().MakeCompound(all);
+    for (const TopoDS_Shape &shell : subshapes(shape, TopAbs_SHELL)) {
+      BRep_Builder().Add(all, shell);
+    }
+    return all;
+  };
+  const BRepExtrema_DistShapeShape between(shells(shape), shells(other.shape));
+  if (!between.IsDone()) {
+    throw Standard_Failure("no distance between the shells");
+  }
+  return between.Value();
+}
+
+bool Shape::closes_by(double distance) const {
+  return !closing_faces(shape, distance).IsEmpty();
 }
 
 Shape Shape::without_hollows() const {
