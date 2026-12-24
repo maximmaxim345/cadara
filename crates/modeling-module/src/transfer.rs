@@ -7,7 +7,7 @@
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{
-    BuiltModel, Derived, HandleAnchor, NextSide, PlacedImage, ToolPreview, WallThread,
+    BuiltModel, Derived, HandleAnchor, Lookups, NextSide, PlacedImage, ToolPreview, WallThread,
 };
 use crate::number::Number;
 use crate::occurrence::Occurrence;
@@ -334,6 +334,7 @@ impl Reader {
             origins: model.origins,
             preview,
             derived: Derived::default(),
+            lookups: Lookups::default(),
         })
     }
 }

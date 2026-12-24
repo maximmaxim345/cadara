@@ -340,7 +340,9 @@ fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::loft::Loft;
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::{Revolve, RevolveExtent};
-    use modeling_module::operation::sweep::{CurveChain, Sweep, SweepGuide, SweepOrientation};
+    use modeling_module::operation::sweep::{
+        CurveChain, PathCurve, Sweep, SweepGuide, SweepOrientation,
+    };
     use modeling_module::placement::Placement;
     let pairs = [
         (
@@ -418,6 +420,10 @@ fn changes_to_reproduce_every_changed_field() {
                     },
                     scale: true,
                 }),
+                along: vec![PathCurve::Sketch {
+                    sketch: Uuid::from_u128(8),
+                    curve: Uuid::from_u128(11),
+                }],
             }),
         ),
         (

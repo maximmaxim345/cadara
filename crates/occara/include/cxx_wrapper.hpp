@@ -1058,6 +1058,13 @@ inline bool Edge_circle_radius(const Edge& e, double& radius) {
     return e.circle_radius(radius);
 }
 
+inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
+    if (out.size() != 14) {
+        throw std::invalid_argument("Edge_ends takes fourteen numbers");
+    }
+    return e.ends(out.data());
+}
+
 inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {
     Vertex first, last;
     e.endpoints(first, last);

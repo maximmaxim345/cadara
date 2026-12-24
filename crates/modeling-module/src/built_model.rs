@@ -15,9 +15,9 @@ use crate::persistent_data::Step;
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{GeometryKey, TopoName, TopoRef};
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{NameRegistry, Neighbors, Surroundings};
 use crate::walk::{
-    axis_line, face_frame, face_normal_line, point_at, project_edge, project_vertex,
+    axis_line, face_frame, face_normal_line, point_at, project_edge, project_vertex, ChainEdges,
 };
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
@@ -70,6 +70,8 @@ pub struct BuiltModel {
     pub preview: Option<ToolPreview>,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
+    /// What picks look up in `shape`, made on first use.
+    pub lookups: Lookups,
 }
 
 /// The side of the profile a To next extrude landed on, in a build where all its profiles run
@@ -213,6 +215,27 @@ impl std::fmt::Debug for Derived {
             Some(Kept::Made(_)) => "Derived(made)",
             Some(Kept::Read(_)) => "Derived(read)",
         })
+    }
+}
+
+/// Tables of a model's faces, edges and corners, which picks read, each made once.
+///
+/// A clone starts empty, since a model copied to change it has another shape.
+#[derive(Default)]
+pub struct Lookups {
+    surroundings: OnceLock<Arc<Surroundings>>,
+    edges: OnceLock<ChainEdges>,
+}
+
+impl Clone for Lookups {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for Lookups {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lookups").finish_non_exhaustive()
     }
 }
 
@@ -655,10 +678,65 @@ impl BuiltModel {
         else {
             return Vec::new();
         };
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         face.edges()
             .filter_map(|edge| around.reference(&Shape::from_edge(&edge)))
             .collect()
+    }
+
+    /// The named faces around each subshape of the model.
+    #[must_use]
+    pub fn neighbors(&self) -> Neighbors<'_> {
+        let surroundings =
+            (self.lookups.surroundings).get_or_init(|| Arc::new(Surroundings::of(&self.shape)));
+        self.names.around(Arc::clone(surroundings))
+    }
+
+    /// Whether `edge` is in the model in one piece, as it was picked.
+    #[must_use]
+    pub fn holds_edge(&self, edge: &TopoRef) -> bool {
+        self.names
+            .pieces(edge, |sub| self.neighbors().of(sub))
+            .len()
+            == 1
+    }
+
+    /// The identity hashes of the seams, where a closed face meets itself.
+    fn seams(&self) -> std::collections::HashSet<u64> {
+        self.shape
+            .faces()
+            .flat_map(|face| {
+                face.edges()
+                    .filter(|edge| face.is_seam(edge))
+                    .map(|edge| Shape::from_edge(&edge).identity_hash())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// `edge` and the edges carrying on from it smoothly at both ends, in order along the chain,
+    /// `edge` alone when it is not in the model. A chain stops at a corner, at a vertex where
+    /// more than one other edge carries on, and where it closes.
+    #[must_use]
+    pub fn edge_chain(&self, edge: &TopoRef) -> Vec<TopoRef> {
+        let Some(start) = self.names.resolve_single(edge) else {
+            return vec![edge.clone()];
+        };
+        let around = self.neighbors();
+        self.lookups
+            .edges
+            .get_or_init(|| ChainEdges::of(&self.shape, &self.seams()))
+            .smooth_chain(start)
+            .iter()
+            .map(|sub| {
+                if sub.is_same(start) {
+                    Some(edge.clone())
+                } else {
+                    around.reference(sub)
+                }
+            })
+            .collect::<Option<_>>()
+            .unwrap_or_else(|| vec![edge.clone()])
     }
 
     /// The named vertices and edges of the model projected into sketch
@@ -670,7 +748,7 @@ impl BuiltModel {
         let Some((_, frame)) = self.sketch_frames.iter().find(|(id, _)| *id == sketch) else {
             return vec![];
         };
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         let depth = |p: occara::geom::Point| {
             (Point3::new(p.x(), p.y(), p.z()) - frame.origin)
                 .dot(&frame.normal)
@@ -706,16 +784,7 @@ impl BuiltModel {
                 },
             ));
         }
-        let seams: std::collections::HashSet<u64> = self
-            .shape
-            .faces()
-            .flat_map(|face| {
-                face.edges()
-                    .filter(|edge| face.is_seam(edge))
-                    .map(|edge| Shape::from_edge(&edge).identity_hash())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
+        let seams = self.seams();
         for edge in self.shape.edges() {
             let sub = Shape::from_edge(&edge);
             if seams.contains(&sub.identity_hash()) || !seen.insert(sub.identity_hash()) {
@@ -811,7 +880,7 @@ impl BuiltModel {
         let edge = self.names.resolve_single(edge)?;
         let center = edge.as_edge()?.circle_axis()?.location();
         let id = edge.identity_hash();
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         let face = self.shape.faces().find(|face| {
             face.surface().as_plane().is_some()
                 && face
@@ -925,7 +994,7 @@ impl BuiltModel {
     /// Semantic references to the boundary edges of the given faces, without the smooth ones of a face that has sharp ones.
     #[must_use]
     pub fn face_boundary_edges(&self, faces: &[crate::topo::name::Fingerprint]) -> Vec<TopoRef> {
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         let smooth: std::collections::HashSet<u64> = self
             .shape
             .smooth_edges()

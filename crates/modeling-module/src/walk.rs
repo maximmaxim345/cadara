@@ -54,10 +54,12 @@ mod rib;
 mod shell;
 mod sketch;
 mod sweep;
+mod sweep_path;
 
 pub use cache::{WalkCache, Walking};
 pub use references::{axis_line, face_frame, face_normal_line, point_at};
 pub use sketch::{project_edge, project_vertex};
+pub use sweep_path::ChainEdges;
 
 impl PersistentData {
     #[must_use]
@@ -546,6 +548,7 @@ impl<'a> WalkState<'a> {
         };
         BuiltModel {
             derived: crate::built_model::Derived::default(),
+            lookups: crate::built_model::Lookups::default(),
             shape: self.body,
             occurrences: Vec::new(),
             names: self.names,

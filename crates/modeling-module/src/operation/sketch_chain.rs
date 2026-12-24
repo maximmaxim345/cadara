@@ -244,6 +244,64 @@ fn meets(a: End, b: End) -> bool {
     a.0.distance(b.0) <= JOIN_DISTANCE
 }
 
+/// Why curves form no path without a corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinError {
+    /// The curves leave a gap or branch.
+    Gap,
+    /// The two curves, by their places, meet at a corner.
+    Corner(usize, usize),
+}
+
+/// The places of `curves`, each given by its two ends, in the order they join end to end into one open or closed path.
+pub fn join<E>(
+    curves: &[[E; 2]],
+    meets: impl Fn(&E, &E) -> bool,
+    continues: impl Fn(&E, &E) -> bool,
+) -> Result<Vec<usize>, JoinError> {
+    if curves.len() < 2 {
+        return Ok((0..curves.len()).collect());
+    }
+    let meeting = |p: &E| curves.iter().flatten().filter(|q| meets(p, q)).count();
+    if curves.iter().flatten().any(|p| meeting(p) > 2) {
+        return Err(JoinError::Gap);
+    }
+    let (first, start, mut at) = curves
+        .iter()
+        .enumerate()
+        .find_map(|(i, [a, b])| match (meeting(a), meeting(b)) {
+            (1, _) => Some((i, None, b)),
+            (_, 1) => Some((i, None, a)),
+            _ => None,
+        })
+        .unwrap_or((0, Some(&curves[0][0]), &curves[0][1]));
+    let mut path = vec![first];
+    while let Some((i, near, far)) = curves.iter().enumerate().find_map(|(i, [a, b])| {
+        if path.contains(&i) {
+            None
+        } else if meets(a, at) {
+            Some((i, a, b))
+        } else if meets(b, at) {
+            Some((i, b, a))
+        } else {
+            None
+        }
+    }) {
+        if !continues(at, near) {
+            return Err(JoinError::Corner(path[path.len() - 1], i));
+        }
+        path.push(i);
+        at = far;
+    }
+    if path.len() < curves.len() {
+        return Err(JoinError::Gap);
+    }
+    match start {
+        Some(start) if !continues(at, start) => Err(JoinError::Corner(path[path.len() - 1], first)),
+        _ => Ok(path),
+    }
+}
+
 /// Whether a curve starting at `next` carries on from `end` without a corner.
 fn continues(end: End, next: End) -> bool {
     let ((p, (ax, ay)), (q, (bx, by))) = (end, next);

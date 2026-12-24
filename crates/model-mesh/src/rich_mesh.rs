@@ -750,7 +750,7 @@ impl SourceMesh {
             .iter()
             .map(|i| *i as u32)
             .collect();
-        let around = built.names.neighbors(&built.shape);
+        let around = built.neighbors();
         let mut unnamed = 0;
         let mut faces = Vec::new();
         let spans = mapped.map_or_else(Vec::new, MappedMesh::face_spans);

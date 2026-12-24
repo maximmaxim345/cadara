@@ -184,6 +184,8 @@ struct Edge {
   // Centroid then length in `out`, from one integration.
   void centroid_and_length(double *out) const;
   void endpoints(Vertex &first, Vertex &last) const;
+  // Per end the point, the unit direction the curve runs in there and the vertex tolerance.
+  bool ends(double *out) const;
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
   bool circle_radius(double &radius) const;

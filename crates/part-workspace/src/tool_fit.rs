@@ -43,7 +43,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Sketch => "Sketch takes one flat face or plane",
         StepKind::Extrude => "Extrude takes sketch regions or flat faces",
         StepKind::Revolve => "Revolve takes sketch regions and an axis",
-        StepKind::Sweep => "Sweep takes sketch regions and a sketch curve",
+        StepKind::Sweep => "Sweep takes sketch regions and sketch curves or edges",
         StepKind::Loft => "Loft takes sketch regions",
         StepKind::Coil => "Coil takes an axis: an edge, a face, a plane or a sketch line",
         StepKind::Fillet => "Fillet takes edges or faces",

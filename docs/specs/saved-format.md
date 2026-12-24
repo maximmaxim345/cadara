@@ -165,6 +165,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 18 of the Part module: the round edge a Hole follows (`hole.md`).
   - 19 of the Part module: datum axes and points and the axis and point
     fields holding them.
+  - 20 of the Part module: sweep paths along edges and through several
+    sketches (`along`).
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

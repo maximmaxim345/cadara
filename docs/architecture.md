@@ -404,7 +404,9 @@ Step by step, with the code that does it:
    cache triangulates a part the same way, meshes it and sends the mesh with the model as
    bytes (`Derived`, `rich_mesh::mesh_with`), and the page decodes it
    (`rich_mesh::mesh_of`). Only for an older assembly whose sent mesh was
-   dropped (section 3.13) does the page place the meshes of the parts itself. `RenderNode` wraps
+   dropped (section 3.13) does the page place the meshes of the parts itself. A model also keeps
+   the tables picks look its faces and edges up in (`Lookups` in
+   `modeling-module`), made on first use. `RenderNode` wraps
    state and mesh into an erased primitive, which `viewport/rendering.rs`
    prepares and draws with wgpu.
 
