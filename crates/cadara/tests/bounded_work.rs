@@ -64,6 +64,7 @@ fn images(sketch: &mut Sketch, first: u128, x: f64) -> Uuid {
             pattern: SketchPattern {
                 sources: vec![part(PolygonPart::Side(1))],
                 kind: PatternKind::Mirror { axis },
+                mixed_ids: false,
             },
         });
         center = copy_id(pattern, part(PolygonPart::Corner(1)), 1);
@@ -108,6 +109,7 @@ fn part_with(sketch: Sketch) -> WorkspaceHarness {
             name: "Sketch".into(),
             operation: ModelingOperation::Sketch(sketch),
             part_number: None,
+            folder: None,
         }),
         &mut cb,
     );
@@ -221,6 +223,7 @@ fn a_pattern_past_the_copies_of_a_sketch_says_why_it_cannot_be_accepted() {
             angle: std::f64::consts::TAU,
             spread: AngleSpread::Total,
         },
+        mixed_ids: false,
     };
     sketch.patterns.push((Uuid::from_u128(4), pattern));
     let mut part = part_with(sketch);

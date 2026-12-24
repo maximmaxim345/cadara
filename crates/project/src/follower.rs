@@ -253,7 +253,7 @@ fn attempt(
     catch_unwind(AssertUnwindSafe(|| {
         project.receive_again(arrived, reg);
         let replay = project.replayed(reg, project.branch, u64::MAX)?;
-        let parts = replay.state.to_view(reg);
+        let parts = replay.state.clone().into_view(reg);
         Ok((replay, parts))
     }))
     .ok()

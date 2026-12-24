@@ -24,7 +24,7 @@ fn copies(source: &BuiltModel, count: usize) -> Arc<BuiltModel> {
     }
     Arc::new(BuiltModel {
         shape: shape.build(),
-        names: NameRegistry::default(),
+        names: NameRegistry::default().into(),
         ..source.clone()
     })
 }

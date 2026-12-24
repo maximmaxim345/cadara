@@ -405,6 +405,7 @@ fn pattern(count: u32) -> SketchChange {
                 angle: 1.0,
                 spread: AngleSpread::Step,
             },
+            mixed_ids: false,
         },
     }
 }
@@ -507,6 +508,7 @@ fn a_step_put_before_one_deleted_or_moved_apart_takes_its_place() {
     let to_end = ModelingTransaction::Reorder(Reorder {
         id: FILLET,
         before: None,
+        folder: None,
     });
     for (gone, args) in [(true, delete_step(FILLET)), (false, to_end)] {
         both_orders(&base, &reg, |mut alex, mut robin| {
@@ -530,6 +532,7 @@ fn a_step_put_before_one_deleted_or_moved_apart_takes_its_place() {
             ModelingTransaction::Reorder(Reorder {
                 id: tail,
                 before: Some(FILLET),
+                folder: None,
             }),
         );
         sync(&mut [&mut alex, &mut robin], &reg);
@@ -573,7 +576,13 @@ fn a_step_moved_and_built_on_in_one_entry_stays_where_that_entry_put_it() {
     let reg = modules::registry();
     let new = Uuid::from_u128(30);
     let (base, tail) = with_tail(&reg);
-    let last = |id| ModelingTransaction::Reorder(Reorder { id, before: None });
+    let last = |id| {
+        ModelingTransaction::Reorder(Reorder {
+            id,
+            before: None,
+            folder: None,
+        })
+    };
     both_orders(&base, &reg, |mut alex, mut robin| {
         let step = create(new, "Sketch", plain_rectangle());
         let ModelingTransaction::Create(mut step) = step else {
@@ -601,6 +610,7 @@ fn a_step_moved_away_goes_back_before_one_deleted_apart() {
         ModelingTransaction::Reorder(Reorder {
             id: tail,
             before: Some(step),
+            folder: None,
         })
     };
     both_orders(&base, &reg, |mut alex, mut robin| {
@@ -1169,6 +1179,7 @@ fn a_step_moved_once_it_is_gone_shows_alike_however_it_arrives() {
             ModelingTransaction::Reorder(Reorder {
                 id: FILLET,
                 before: Some(EXTRUDE),
+                folder: None,
             }),
         );
         robin.commit(&reg, ModelingTransaction::Create(new.clone()));
