@@ -38,6 +38,7 @@ fn add(part: &mut PersistentData, id: u128, operation: ModelingOperation) {
         before: None,
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 

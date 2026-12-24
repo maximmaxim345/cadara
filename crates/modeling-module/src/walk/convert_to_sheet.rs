@@ -130,7 +130,13 @@ impl WalkState<'_> {
         };
         let (edges, picks, unresolved) = resolve_picks(&self.names, &convert.bends);
         if unresolved {
-            self.report_lost_edges(step, &convert.bends, &picks, ConvertError::MissingEdge);
+            self.report_lost_edges(
+                step,
+                &convert.bends,
+                &picks,
+                None,
+                ConvertError::MissingEdge.into(),
+            );
             if edges.is_empty() {
                 return;
             }
@@ -225,7 +231,7 @@ impl WalkState<'_> {
                     "A hole reaches into the bend at {}, so the bend is open there. Move the hole, or enter a smaller inside radius.",
                     sheet.picked(edge)
                 ),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }
