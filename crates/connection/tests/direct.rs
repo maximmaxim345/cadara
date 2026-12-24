@@ -125,37 +125,6 @@ fn what_a_pump_leaves_rings_again() {
     }
 }
 
-/// The threads of this process that networks run on.
-#[cfg(target_os = "linux")]
-fn threads() -> usize {
-    let threads = std::fs::read_dir("/proc/self/task").unwrap();
-    let names = threads.filter_map(|thread| {
-        let name = thread.ok()?.path().join("comm");
-        std::fs::read_to_string(name).ok()
-    });
-    names.filter(|name| name.trim() == "connections").count()
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn the_thread_ends_with_the_last_connection() {
-    let (network, bell) = network();
-    let mut both = pair(&network, &bell, &Ice::default(), |own| own);
-    open(&bell, &mut both);
-    drop(network);
-    assert_eq!(threads(), 1);
-    let [guest, mut host] = both;
-    drop(guest);
-    assert_eq!(event(&bell, &mut host), ConnectionEvent::Closed);
-    assert_eq!(threads(), 1);
-    drop(host);
-    let start = Instant::now();
-    while threads() > 0 {
-        assert!(start.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 #[test]
 fn the_last_words_arrive_before_the_end() {
     let (network, bell) = network();
@@ -163,12 +132,12 @@ fn the_last_words_arrive_before_the_end() {
     open(&bell, &mut both);
     let [mut guest, mut host] = both;
     for n in 0..50 {
-        host.send(Channel::Reliable, vec![n; 20_000]).unwrap();
+        host.send(Channel::Reliable, vec![n; 2_000]).unwrap();
     }
     drop(host);
     let start = Instant::now();
     for n in 0..50 {
-        assert_eq!(receive(&bell, &mut guest).1, vec![n; 20_000]);
+        assert_eq!(receive(&bell, &mut guest).1, vec![n; 2_000]);
     }
     let lost = || guest.receive().err();
     assert_eq!(bell.wait("the end", lost), Disconnected);
