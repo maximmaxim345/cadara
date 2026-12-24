@@ -212,7 +212,7 @@ impl PartWorkspace {
         if let Some(preset @ Preset::Datum(_)) = preset {
             preset.apply(operation);
         }
-        Self::tool(cx).seed_only_region(operation);
+        Self::tool(cx).seed_only_region(operation, &**cx.view);
         filled
     }
 
