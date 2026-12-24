@@ -374,6 +374,40 @@ public:
   TopoDS_Shape copied(const TopoDS_Shape &sub) const;
 };
 
+// Volumes of shapes summed from what each of their faces adds, which is measured once per face.
+class FaceVolumes {
+  // An edge of a face with the curves the face is measured along.
+  struct Side {
+    TopoDS_Shape edge;
+    Handle(Standard_Transient) curve, other;
+    double first, last;
+
+    bool operator==(const Side &side) const;
+  };
+  // What a face adds to a volume measured from `origin`. It changes linearly with that point, by `area`,
+  // the sum of the face's normals, so it holds for shapes measured from other points.
+  struct Share {
+    Handle(Geom_Surface) surface;
+    TopLoc_Location location;
+    std::vector<Side> sides;
+    gp_XYZ origin;
+    double volume;
+    gp_XYZ area;
+    // The sum of the vertices the kernel takes the point it measures from from.
+    gp_XYZ vertices;
+    int vertex_count;
+  };
+  NCollection_DataMap<TopoDS_Shape, Share, TopTools_ShapeMapHasher> shares;
+
+  static std::vector<Side> sides_of(const TopoDS_Face &face);
+  static bool measure(const TopoDS_Face &face, Share &share);
+  const Share *share_of(const TopoDS_Face &face);
+
+public:
+  // The volume `Shape::volume` gives, up to the rounding of its sum.
+  double volume(const TopoDS_Shape &shape);
+};
+
 // A shape with neighboring faces and edges on one surface or curve merged.
 // create() throws when the merge gives no shape.
 struct SameDomainUnion {
@@ -402,7 +436,7 @@ struct SameDomainUnion {
   static SameDomainUnion create(const Shape &shape);
 
   // Whether the kernel's checks pass the shape and refuse what the merge made of it.
-  bool is_refused() const;
+  bool is_refused(FaceVolumes &volumes) const;
   // Takes back what the merge wrote into the shape's edges and vertices, or writes it again.
   void put(bool merged) const;
 

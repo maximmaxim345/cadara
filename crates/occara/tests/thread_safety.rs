@@ -4,7 +4,7 @@ use occara::{
     draft::FaceDraft,
     geom::{Direction, Point},
     pipe_shell::PipeShell,
-    shape::{SameDomainUnion, Shape, ShapeOperation},
+    shape::{FaceVolumes, SameDomainUnion, Shape, ShapeOperation},
 };
 
 fn assert_send<T: Send>() {}
@@ -13,6 +13,7 @@ fn assert_send<T: Send>() {}
 fn shape_history_types_are_send() {
     assert_send::<ShapeOperation>();
     assert_send::<SameDomainUnion>();
+    assert_send::<FaceVolumes>();
     assert_send::<PipeShell>();
     assert_send::<FaceDraft>();
 }

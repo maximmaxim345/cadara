@@ -13,7 +13,9 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData, WalkCache};
+use occara::shape::Compound;
 use std::f64::consts::{PI, TAU};
+use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
 
 mod common;
@@ -250,4 +252,51 @@ fn a_ring_a_hair_off_a_wall_builds_right_or_fails() {
         }
     }
     assert!(built_right >= 10, "{built_right} of 12");
+}
+
+/// Tells the reader to end when dropped, so a step that panics fails the test instead of hanging it.
+struct Finish<'a>(&'a AtomicBool);
+
+impl Drop for Finish<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Merging faces writes into the edges the merge keeps, and other threads read those of a model once it is
+/// built, so the steps after it have to merge on copies.
+#[test]
+fn steps_built_on_a_model_other_threads_read_leave_it_as_it_was() {
+    let cache = WalkCache::default();
+    let shown = grooved_shaft()
+        .build_cached(&NoProject, &cache.walk())
+        .shape;
+    // Copying it for the next walk adds it to a compound, which clears one flag of it.
+    Compound::builder().add(&shown).build();
+    let saved = shown.write_binary().unwrap();
+    let done = AtomicBool::new(false);
+    let mut errors = Vec::new();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                assert!(shown.deep_copy().unwrap().meshes_whole(0.1));
+            }
+        });
+        let _finish = Finish(&done);
+        // The first slot ends flush with the block's top.
+        for (id, depth) in [(11, HEIGHT / 2.0), (21, -4.5), (31, HEIGHT)] {
+            let mut pd = grooved_shaft();
+            let plane = SketchPlane::World(Plane::XY);
+            let slot = rect_sketch(plane, id * 100, (7.0, 3.0), (14.0, 4.0));
+            add(&mut pd, id, ModelingOperation::Sketch(slot));
+            let extent = ExtrudeExtent::Blind { depth };
+            add(&mut pd, id + 1, extrude(id, extent, ExtrudeMode::Add));
+            errors.extend(pd.build_cached(&NoProject, &cache.walk()).errors);
+        }
+    });
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(
+        shown.write_binary().unwrap() == saved,
+        "a later step wrote into the model"
+    );
 }

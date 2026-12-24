@@ -859,6 +859,19 @@ walks waiting for it go on from the chain. The running walk waits for a walk
 beside it only while that one copies shapes of the chain it replaces, so
 they can't deadlock.
 
+**Volumes in the walk.** Every boolean is judged by the volume of what it
+made, and most faces of a body stay the same from step to step. So one walk
+measures each face once (`FaceVolumes` of `occara`, in `WalkState::volumes`)
+and sums the shares of a body's faces anew each time it asks for a volume,
+which keeps rounding from adding up over steps. A share holds the face's
+volume and area vector from a point of its own, so it moves without error to
+the point the kernel would measure the body from, and the sum is the kernel's
+volume up to its last digits. A face whose edges got other curves is measured
+again. Where the sum is only rounding, a face can't be measured alone or a
+solid lies in the shape twice, the kernel measures the whole shape. The
+shares end with the walk, and a walk that goes past steps it reuses works on
+copies, so it measures every face of the body once more.
+
 **Inputs from outside.** `ProjectInputs` (`src/inputs.rs`) is a trait: the
 project's attachments, the clock, a hook naming the step being walked, and
 the halt list that lets the cache leave out a stopped step. The clock

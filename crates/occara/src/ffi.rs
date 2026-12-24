@@ -266,6 +266,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type SameDomainUnion;
         #[namespace = "occara::shape"]
+        type FaceVolumes;
+        #[namespace = "occara::shape"]
         type MappedMesh;
 
         // Vertex functions
@@ -458,7 +460,14 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn SameDomainUnion_shape(unified: &SameDomainUnion) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
-        fn SameDomainUnion_is_refused(unified: &SameDomainUnion) -> Result<bool>;
+        fn SameDomainUnion_is_refused(
+            unified: &SameDomainUnion,
+            volumes: Pin<&mut FaceVolumes>,
+        ) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn FaceVolumes_create() -> UniquePtr<FaceVolumes>;
+        #[namespace = "occara::shape"]
+        fn FaceVolumes_volume(volumes: Pin<&mut FaceVolumes>, shape: &Shape) -> Result<f64>;
         #[namespace = "occara::shape"]
         fn SameDomainUnion_put(unified: &SameDomainUnion, merged: bool) -> Result<()>;
         #[namespace = "occara::shape"]

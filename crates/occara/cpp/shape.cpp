@@ -11,6 +11,8 @@
 #include "BRepPrimAPI_MakeCylinder.hxx"
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
+#include <BRepGProp_Domain.hxx>
+#include <BRepGProp_Face.hxx>
 #include <BRepTools.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <gp_Pnt2d.hxx>
@@ -38,6 +40,7 @@
 #include <Geom_TrimmedCurve.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_CurveRepresentation.hxx>
+#include <BRep_GCurve.hxx>
 #include <BRep_PointRepresentation.hxx>
 #include <BRep_TEdge.hxx>
 #include <BRep_TFace.hxx>
@@ -52,6 +55,8 @@
 #include <Standard_Failure.hxx>
 #include <Standard_NullObject.hxx>
 #include <StdFail_NotDone.hxx>
+#include <math.hxx>
+#include <math_Vector.hxx>
 #include <NCollection_Array1.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <NCollection_DataMap.hxx>
@@ -1594,12 +1599,161 @@ TopoDS_Shape TopologyCopy::copied(const TopoDS_Shape &sub) const {
   return copy ? copy->Located(sub.Location()).Oriented(sub.Orientation()) : TopoDS_Shape();
 }
 
-// Whether every solid has volume and passes the kernel's checks, which can crash on one without.
-static bool solids_are_valid(const TopoDS_Shape &shape) {
+// FaceVolumes
+
+bool FaceVolumes::Side::operator==(const Side &side) const {
+  return edge.IsEqual(side.edge) && curve == side.curve && other == side.other && first == side.first &&
+         last == side.last;
+}
+
+std::vector<FaceVolumes::Side> FaceVolumes::sides_of(const TopoDS_Face &face) {
+  TopLoc_Location location;
+  const occ::handle<Geom_Surface> &surface = BRep_Tool::Surface(face, location);
+  std::vector<Side> sides;
+  for (BRepGProp_Domain domain(face); domain.More(); domain.Next()) {
+    const TopoDS_Edge &edge = domain.Value();
+    Side side{edge, nullptr, nullptr, 0.0, 0.0};
+    const TopLoc_Location placed = location.Predivided(edge.Location());
+    for (const auto &curve : occ::down_cast<BRep_TEdge>(edge.TShape())->Curves()) {
+      const bool on_face = curve->IsCurveOnSurface(surface, placed);
+      // Only an edge without a curve on its plane is measured along its curve in space.
+      if (!on_face && !curve->IsCurve3D()) {
+        continue;
+      }
+      if (on_face) {
+        side.curve = curve->PCurve();
+        side.other = curve->IsCurveOnClosedSurface() ? curve->PCurve2() : nullptr;
+      } else {
+        side.curve = curve->Curve3D();
+      }
+      if (const auto range = occ::down_cast<BRep_GCurve>(curve)) {
+        range->Range(side.first, side.last);
+      }
+      if (on_face) {
+        break;
+      }
+    }
+    sides.push_back(std::move(side));
+  }
+  return sides;
+}
+
+// Takes the points and weights of `BRepGProp::VolumeProperties`, so the shares add up to its volume.
+bool FaceVolumes::measure(const TopoDS_Face &face, Share &share) {
+  BRepGProp_Face surface;
+  surface.Load(TopoDS::Face(face.Oriented(TopAbs_FORWARD)));
+  double u1, u2, v1, v2;
+  surface.Bounds(u1, u2, v1, v2);
+  if (Precision::IsInfinite(u1) || Precision::IsInfinite(u2) || Precision::IsInfinite(v1) ||
+      Precision::IsInfinite(v2)) {
+    return false;
+  }
+  for (BRepGProp_Domain domain(face); domain.More(); domain.Next()) {
+    if (!surface.Load(domain.Value())) {
+      return false;
+    }
+    const int order =
+        std::min(std::max(surface.IntegrationOrder(), surface.VIntegrationOrder()), math::GaussPointsMax());
+    math_Vector points(1, order), weights(1, order);
+    math::GaussPoints(order, points);
+    math::GaussWeights(order, weights);
+    const double middle = 0.5 * (surface.LastParameter() + surface.FirstParameter());
+    const double half = 0.5 * (surface.LastParameter() - surface.FirstParameter());
+    double volume = 0.0;
+    gp_XYZ area(0.0, 0.0, 0.0);
+    for (int i = 1; i <= order; ++i) {
+      gp_Pnt2d at;
+      gp_Vec2d along;
+      surface.D12d(middle + half * points(i), at, along);
+      const double u = std::min(std::max(u1, at.X()), u2);
+      const double v = std::min(std::max(at.Y(), v1), v2);
+      const double u_middle = 0.5 * (u + u1), u_half = 0.5 * (u - u1);
+      double strip = 0.0;
+      gp_XYZ strip_area(0.0, 0.0, 0.0);
+      for (int j = 1; j <= order; ++j) {
+        gp_Pnt point;
+        gp_Vec normal;
+        surface.Normal(u_middle + u_half * points(j), v, point, normal);
+        const gp_XYZ weighted = normal.XYZ() * weights(j);
+        strip += (point.XYZ() - share.origin).Dot(weighted);
+        strip_area += weighted;
+      }
+      const double width = u_half * along.Y() * weights(i);
+      volume += strip * width;
+      area += strip_area * width;
+    }
+    share.volume += volume * half / 3.0;
+    share.area += area * half;
+  }
+  return std::isfinite(share.volume) && std::isfinite(share.area.SquareModulus());
+}
+
+const FaceVolumes::Share *FaceVolumes::share_of(const TopoDS_Face &face) {
+  Share share{};
+  share.surface = BRep_Tool::Surface(face, share.location);
+  if (share.surface.IsNull() || face.NbChildren() == 0) {
+    return nullptr;
+  }
+  share.sides = sides_of(face);
+  // An operation of the kernel may give the edges of a face it keeps other curves. No call of `occara`
+  // is known to give one that changes the volume, so no test covers this.
+  if (const Share *known = shares.Seek(face); known && known->surface == share.surface &&
+                                              known->location == share.location && known->sides == share.sides) {
+    return known;
+  }
+  for (TopExp_Explorer ex(face, TopAbs_VERTEX); ex.More(); ex.Next()) {
+    share.origin = BRep_Tool::Pnt(TopoDS::Vertex(ex.Current())).XYZ();
+    share.vertices += share.origin;
+    ++share.vertex_count;
+  }
+  if (!measure(face, share)) {
+    return nullptr;
+  }
+  shares.Bind(face, share);
+  return shares.Seek(face);
+}
+
+double FaceVolumes::volume(const TopoDS_Shape &shape) {
+  NCollection_Map<occ::handle<TopoDS_TShape>> solids;
   for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
-    GProp_GProps props;
-    BRepGProp::VolumeProperties(ex.Current(), props);
-    if (!(props.Mass() > 0.0) || !BRepCheck_Analyzer(ex.Current()).IsValid()) {
+    // The kernel measures a solid once and takes that for its other places in the shape.
+    if (!solids.Add(ex.Current().TShape())) {
+      return Shape{shape}.volume();
+    }
+  }
+  std::vector<std::pair<const Share *, bool>> found;
+  gp_XYZ center(0.0, 0.0, 0.0);
+  int vertex_count = 0;
+  for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+    const TopoDS_Face &face = TopoDS::Face(ex.Current());
+    const Share *share = share_of(face);
+    if (!share) {
+      return Shape{shape}.volume();
+    }
+    center += share->vertices;
+    vertex_count += share->vertex_count;
+    if (face.Orientation() == TopAbs_FORWARD || face.Orientation() == TopAbs_REVERSED) {
+      found.emplace_back(share, face.Orientation() == TopAbs_REVERSED);
+    }
+  }
+  if (vertex_count == 0) {
+    return Shape{shape}.volume();
+  }
+  center /= vertex_count;
+  double volume = 0.0, size = 0.0;
+  for (const auto &[share, reversed] : found) {
+    const double moved = (share->origin - center).Dot(share->area) / 3.0;
+    volume += reversed ? -(share->volume + moved) : share->volume + moved;
+    size += std::abs(share->volume) + std::abs(moved);
+  }
+  // Rounding decides the sign of so small a sum, so the kernel's own sum gives it.
+  return std::abs(volume) <= 1e-12 * size ? Shape{shape}.volume() : volume;
+}
+
+// Whether every solid has volume and passes the kernel's checks, which can crash on one without.
+static bool solids_are_valid(const TopoDS_Shape &shape, FaceVolumes &volumes) {
+  for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
+    if (!(volumes.volume(ex.Current()) > 0.0) || !BRepCheck_Analyzer(ex.Current()).IsValid()) {
       return false;
     }
   }
@@ -1748,8 +1902,8 @@ SameDomainUnion SameDomainUnion::create(const Shape &shape) {
   return SameDomainUnion{shape.shape, result, std::move(copy), unify.History(), std::move(back), std::move(shared)};
 }
 
-bool SameDomainUnion::is_refused() const {
-  return copy && !solids_are_valid(result) && solids_are_valid(input);
+bool SameDomainUnion::is_refused(FaceVolumes &volumes) const {
+  return copy && !solids_are_valid(result, volumes) && solids_are_valid(input, volumes);
 }
 
 ShapeList SameDomainUnion::made(const NCollection_List<TopoDS_Shape> &merged) const {

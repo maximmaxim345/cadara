@@ -443,7 +443,8 @@ impl WalkState<'_> {
                         let fused = op.shape()?;
                         Ok((op, fused))
                     };
-                    let Ok(fused) = sound_boolean(fuse, vec![acc.clone(), solid.clone()]) else {
+                    let inputs = vec![acc.clone(), solid.clone()];
+                    let Ok(fused) = sound_boolean(fuse, inputs, &self.volumes) else {
                         self.fail(step, ProfileError::Boolean(feature));
                         return;
                     };
@@ -512,7 +513,7 @@ impl WalkState<'_> {
                         };
                         let (before, after) = (changed(&solids, &after), changed(&after, &solids));
                         let united_volume =
-                            |solids: &[Shape]| united(solids).as_ref().and_then(solid_volume);
+                            |solids: &[Shape]| solid_volume(&self.volumes, &united(solids)?);
                         before.len() > 1
                             && united_volume(&before)
                                 .zip(united_volume(&after))
