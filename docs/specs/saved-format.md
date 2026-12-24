@@ -611,7 +611,9 @@ promise covers more than the bytes:
   subshape or to none. Names numbered by fingerprint order tie numbers
   while each gap between them in sorted order is under 1e-6, and a pick of
   one whose subshape no longer matches its stored fingerprint takes the one
-  subshape numbered alike that does, warning that it was repaired.
+  subshape numbered alike that does, warning that it was repaired. A pick of
+  a piece of a cut subshape (`SplitPiece`) or of a twin does the same, unless
+  its neighbors speak for the named one (`naming.md` section 10).
 - Face normals: a face plane, a face extrude, a joint snap and the axis
   of a Revolve, Coil, Pattern or Angle datum saved without
   `PlaneFrame::oriented`, `Extrude::faces_oriented`, `Snap::oriented` or

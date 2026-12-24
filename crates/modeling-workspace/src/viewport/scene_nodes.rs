@@ -493,6 +493,10 @@ pub fn run(
         .as_ref()
         .is_none_or(|drawn| drawn == model && model.1);
     apply_session_transitions(&mut state, session, mesh, &model.0, settled);
+    let before = before_draft.as_ref().and_then(|mesh| mesh.model.as_ref());
+    if state.view.before_draft.as_ref() != before {
+        state.view.before_draft = before.cloned();
+    }
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
         model.0.errors.iter().any(|e| {
             session
