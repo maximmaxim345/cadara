@@ -65,6 +65,24 @@ impl Fixture {
         part
     }
 
+    pub fn delete(&mut self, document: DocumentId) {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        view.open_document(document).unwrap().delete(&mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// The project as it was right after the entry at `position` of its log.
+    pub fn copy_at(&self, position: usize) -> Arc<ProjectView> {
+        let history = self.project.history(&self.reg).unwrap();
+        let key = history.entry(position).unwrap().key;
+        let copy = self
+            .project
+            .read_only_at(&self.reg, Some(key), project::UserStateAt::Present)
+            .unwrap();
+        Arc::new(copy.create_view(&self.reg).unwrap())
+    }
+
     /// A new part inside `document`, beside its primary data.
     pub fn inline_part(&mut self, document: DocumentId) -> DataId {
         let view = self.view();
@@ -94,6 +112,7 @@ impl Fixture {
                 name: format!("Step {id}"),
                 operation,
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
@@ -102,13 +121,29 @@ impl Fixture {
 
     /// Adds a unit cube with its corner at (`x0`, 0, 0) as steps `step` and `step + 1`.
     pub fn cube(&mut self, data: DataId, x0: f64, step: u128) {
-        self.bar(data, [x0, x0 + 1.0], step, ExtrudeMode::Add);
+        self.block(data, [x0, x0 + 1.0], [0.0, 1.0], ExtrudeMode::Add, step);
+    }
+
+    /// Cuts a slot from `x0` to `x1` along Y through the unit cubes as steps `step` and `step + 1`.
+    pub fn slot(&mut self, data: DataId, [x0, x1]: [f64; 2], step: u128) {
+        self.block(data, [x0, x1], [-1.0, 2.0], ExtrudeMode::Subtract, step);
     }
 
     /// Extrudes a bar 1 mm wide and high from `x0` to `x1` as steps `step` and `step + 1`.
-    pub fn bar(&mut self, data: DataId, [x0, x1]: [f64; 2], step: u128, mode: ExtrudeMode) {
+    pub fn bar(&mut self, data: DataId, x: [f64; 2], step: u128, mode: ExtrudeMode) {
+        self.block(data, x, [0.0, 1.0], mode, step);
+    }
+
+    fn block(
+        &mut self,
+        data: DataId,
+        [x0, x1]: [f64; 2],
+        [y0, y1]: [f64; 2],
+        mode: ExtrudeMode,
+        step: u128,
+    ) {
         let ids = step * 100;
-        let corners = [(x0, 0.0), (x1, 0.0), (x1, 1.0), (x0, 1.0)];
+        let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
         let sketch = Sketch {
             plane: SketchPlane::World(Plane::XY),
             points: (0..4)
@@ -143,10 +178,12 @@ impl Fixture {
                 sketch_id: Uuid::from_u128(step),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(mode),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }
@@ -198,15 +235,13 @@ impl Fixture {
             step + 1,
             ModelingOperation::Revolve(Revolve {
                 sketch_id: Uuid::from_u128(step),
-                axis: Some(Axis {
-                    reference: AxisRef::SketchLine {
-                        sketch: Uuid::from_u128(step),
-                        entity: Uuid::from_u128(ids + 11),
-                    },
-                    flip: false,
-                }),
+                axis: Some(Axis::picked(AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(step),
+                    entity: Uuid::from_u128(ids + 11),
+                })),
                 angle: std::f64::consts::PI,
                 mode: ExtrudeMode::Add,
+                owns_faces: false,
                 regions: RegionSelection::All,
                 extent: RevolveExtent::OneSide,
             }),
@@ -219,6 +254,17 @@ impl Fixture {
         let mut cb = ChangeBuilder::from(&part);
         part.apply_persistent(change, &mut cb);
         self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// Writes what `plan` plans for the project's material library, in the library's scope.
+    pub fn library(&mut self, plan: impl FnOnce(&ProjectView, DataId, &mut ChangeBuilder)) {
+        let library = materials::library_id(&self.project);
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        plan(&view, library, &mut cb);
+        self.project
+            .apply_changes_in(cb, library, &self.reg)
+            .unwrap();
     }
 
     pub fn change(&mut self, assembly: DataId, change: AssemblyTransaction) {

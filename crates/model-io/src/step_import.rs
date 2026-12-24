@@ -56,6 +56,7 @@ pub fn add_document(
             file_name,
         }),
         part_number: None,
+        folder: None,
     }));
     Ok(id)
 }

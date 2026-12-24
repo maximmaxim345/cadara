@@ -3,7 +3,7 @@
 use crate::dialogs::{axis_index, edit_joint_unbinding, edit_placement, Number};
 use crate::overlay::OFFSET_FROM_PX;
 use crate::placed::{MovingPart, PlacedAssembly};
-use crate::{AssemblyWorkspace, Cx, ViewCx};
+use crate::{AssemblyWorkspace, Cx, Message, ViewCx};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::build::{BallFrame, BuiltAssembly};
 use assembly_module::freedom::Freedom;
@@ -401,10 +401,11 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Takes a released drag of the open joint's offset arrow into the draft as one undo step.
-    pub(crate) fn apply_offset_drop(&mut self, cx: &mut Cx<'_>) {
+    /// Takes a released drag of the open joint's offset arrow into the draft as one undo step,
+    /// moving typing to the Offset, also away from a number field that kept the focus.
+    pub(crate) fn apply_offset_drop(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         let Some(joint) = Self::draft_joint(&cx.read()).map(|j| j.id) else {
-            return;
+            return iced::Task::none();
         };
         let Some(drag) = cx
             .viewport
@@ -422,14 +423,23 @@ impl AssemblyWorkspace {
             })
             .flatten()
         else {
-            return;
+            return iced::Task::none();
         };
         let edits = self.drag_edits(&cx.read(), &drag);
         if !Self::session(&cx.read()).drag.is_empty() {
             Self::commit_session(cx, SessionChange::Drag(Vec::new()));
         }
         self.numbers.remove(&Number::Offset);
+        self.number_target = Some(Number::Offset);
+        self.override_target = None;
+        self.typed_number = None;
         self.edit_draft(cx, None, edits);
+        if self.focused_number.take().is_some() {
+            return iced::advanced::widget::operate(
+                iced::advanced::widget::operation::focusable::unfocus(),
+            );
+        }
+        iced::Task::none()
     }
 
     /// Drops the live part drag, like Esc, once its part no longer moves the way the drag started.
@@ -475,7 +485,8 @@ impl AssemblyWorkspace {
         cancelled
     }
 
-    /// Whether presses in the view reach the parts: no dialog, field, menu, Measure, Section or animation takes them.
+    /// Whether presses in the view reach the parts: no dialog, field, menu, Measure, Section or animation takes them,
+    /// and no exploded view shows them away from where they stand.
     pub(crate) fn parts_take_presses(&self, cx: &ViewCx<'_>) -> bool {
         Self::draft(cx).is_none()
             && self.field.is_none()
@@ -485,6 +496,7 @@ impl AssemblyWorkspace {
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && self.animation.is_none()
+            && Self::session(cx).exploded.is_none()
     }
 
     /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.

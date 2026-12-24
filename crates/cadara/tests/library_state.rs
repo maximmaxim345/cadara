@@ -111,3 +111,25 @@ fn fields_of_a_newer_build_survive_a_save() {
     assert_eq!(saved["grid"]["step"], 5);
     assert_eq!(saved["show_constraints"], true);
 }
+
+#[test]
+fn a_lesson_of_a_newer_build_survives_a_save_and_a_bad_value_resets_only_the_lessons() {
+    let root = fresh_root();
+    write_state(
+        &root,
+        r#"{ "show_constraints": true, "lessons": { "offer": true, "done": { "gear": 7 } } }"#,
+    );
+    workspace_kit::ui::library::change_lessons(&root, |lessons| lessons.offer = false).unwrap();
+    let state = load_state(&root);
+    assert!(!state.lessons.offer);
+    assert_eq!(state.lessons.done["gear"], 7);
+
+    write_state(
+        &root,
+        r#"{ "show_constraints": true, "lessons": { "offer": "maybe" } }"#,
+    );
+    let (state, reset) = open_state(&root);
+    assert!(reset.is_some());
+    assert_eq!(state.lessons, Default::default());
+    assert!(state.show_constraints);
+}

@@ -227,6 +227,58 @@ fn a_joint_shows_and_takes_its_sizes_in_the_unit_of_the_assembly() {
 }
 
 #[test]
+fn a_pattern_shows_and_takes_its_numbers_in_the_unit_of_the_assembly() {
+    use assembly_module::number::{Number, Numbered};
+    let mut assembly = joint();
+    assembly.msg("cancel");
+    assembly.msg("part:0");
+    assembly.msg("pattern");
+    assembly.msg("value:spacing=25.4");
+    assembly.msg("units:in");
+    assert_eq!(field(&mut assembly, "assembly-number-Spacing"), "1");
+    assembly.msg("value:spacing=2");
+    assembly.msg("value:count=4");
+    assembly.msg("accept");
+    let pattern = saved(&assembly, assembly.data()).patterns()[0].clone();
+    assert_close(pattern.value(Number::Spacing).unwrap(), 50.8);
+    assert_close(pattern.value(Number::Count).unwrap(), 4.0);
+
+    // A parameter without a unit reads in the unit the spacing's formula is typed in.
+    assembly.msg("editpattern:0");
+    assembly.msg("value:spacing=gap");
+    assert_shows(&mut assembly, &["= 4 in"]);
+}
+
+#[test]
+fn an_exploded_view_shows_and_takes_its_distance_in_the_unit_of_the_assembly() {
+    let mut assembly = joint();
+    assembly.msg("cancel");
+    assembly.msg("units:in");
+    assembly.msg("part:0");
+    assembly.msg("explode");
+    assembly.msg("along:z");
+    assembly.msg("value:distance=2");
+    assert_shows(&mut assembly, &["2 in"]);
+    assembly.msg("accept");
+    let explosion = saved(&assembly, assembly.data()).explosions()[0].clone();
+    assert_close(explosion.steps[0].distance, 50.8);
+}
+
+#[test]
+fn a_ball_joint_shows_and_takes_its_tilt_in_the_unit_of_the_assembly() {
+    let mut assembly = joint();
+    assembly.msg("jtype:ball");
+    assembly.msg("value:tilt=45");
+    assembly.msg("units:rad");
+    assert_eq!(field(&mut assembly, "assembly-number-Tilt"), "0.7854");
+    assembly.msg("value:tilt=1");
+    assert_close(
+        drafted(&assembly).swing.tilt_deg,
+        180.0 / std::f64::consts::PI,
+    );
+}
+
+#[test]
 fn text_typed_before_a_switch_keeps_its_size() {
     let mut assembly = joint();
     assembly.msg("value:offset=7");

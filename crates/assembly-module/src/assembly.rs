@@ -1,10 +1,12 @@
-//! The persistent data of an assembly: its instances, joints and inline parts.
+//! The persistent data of an assembly: its instances, joints, patterns, inline parts and exploded views.
 
 use crate::build::BuiltAssembly;
+use crate::explosion::{Explosion, ExplosionChange};
 use crate::flexible::{Flexible, Position};
 use crate::joint::{Joint, JointChange};
 use crate::motion_link::{MotionLink, MotionLinkChange};
 use crate::number::{Expressions, Number, Numbered};
+use crate::pattern::{InstancePattern, InstancePatternChange};
 use crate::session::DraftItem;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{
@@ -26,6 +28,10 @@ pub struct Assembly {
     parts: Vec<InlinePart>,
     #[serde(default, skip_serializing_if = "Parameters::is_empty")]
     parameters: Parameters,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    patterns: Vec<InstancePattern>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    explosions: Vec<Explosion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     motion_links: Vec<MotionLink>,
     /// What plain numbers are in and values show in, also in the inline parts.
@@ -138,7 +144,8 @@ pub enum AssemblyTransaction {
         id: Uuid,
         change: InstanceChange,
     },
-    /// Also removes every joint with a snap on it, and the motion links of those.
+    /// Also removes every joint with a snap on it and the motion links of those, and takes it out
+    /// of the patterns copying it.
     RemoveInstance(Uuid),
     AddJoint(Joint),
     EditJoint {
@@ -175,6 +182,19 @@ pub enum AssemblyTransaction {
     SetLengthUnit(LengthUnit),
     /// Sets the unit of angles, like [`Self::SetLengthUnit`].
     SetAngleUnit(AngleUnit),
+    AddPattern(InstancePattern),
+    EditPattern {
+        id: Uuid,
+        change: InstancePatternChange,
+    },
+    /// Also takes it out of the patterns copying it.
+    RemovePattern(Uuid),
+    AddExplosion(Explosion),
+    EditExplosion {
+        id: Uuid,
+        change: ExplosionChange,
+    },
+    RemoveExplosion(Uuid),
 }
 
 impl AssemblyTransaction {
@@ -203,6 +223,13 @@ impl AssemblyTransaction {
                 },
             ) => id == earlier_id && change.same_field(earlier_change),
             (
+                Self::EditPattern { id, change },
+                Self::EditPattern {
+                    id: earlier_id,
+                    change: earlier_change,
+                },
+            ) => id == earlier_id && change.same_field(earlier_change),
+            (
                 Self::EditMotionLink { id, change },
                 Self::EditMotionLink {
                     id: earlier_id,
@@ -220,6 +247,16 @@ impl AssemblyTransaction {
             ) => data == earlier_data,
             (Self::SetLengthUnit(_), Self::SetLengthUnit(_))
             | (Self::SetAngleUnit(_), Self::SetAngleUnit(_)) => true,
+            (
+                Self::EditExplosion { id, change },
+                Self::EditExplosion {
+                    id: earlier_id,
+                    change: earlier_change,
+                },
+            ) => {
+                id == earlier_id
+                    && std::mem::discriminant(change) == std::mem::discriminant(earlier_change)
+            }
             _ => false,
         }
     }
@@ -235,6 +272,12 @@ impl Assembly {
     #[must_use]
     pub fn joints(&self) -> &[Joint] {
         &self.joints
+    }
+
+    /// In creation order. A pattern copies only patterns before it.
+    #[must_use]
+    pub fn patterns(&self) -> &[InstancePattern] {
+        &self.patterns
     }
 
     /// In creation order, which is the order they apply in.
@@ -271,6 +314,11 @@ impl Assembly {
     }
 
     #[must_use]
+    pub fn explosions(&self) -> &[Explosion] {
+        &self.explosions
+    }
+
+    #[must_use]
     pub const fn parameters(&self) -> &Parameters {
         &self.parameters
     }
@@ -295,12 +343,15 @@ impl Assembly {
     #[must_use]
     pub fn formulas<'a>(&'a self, draft: Option<&'a DraftItem>) -> Formulas<'a> {
         let drafted = draft.map(|draft| (draft.id(), draft.expressions()));
-        let new =
-            drafted.filter(|(id, _)| self.instance(*id).is_none() && self.joint(*id).is_none());
+        let new = drafted.filter(|(id, _)| {
+            self.instance(*id).is_none() && self.joint(*id).is_none() && self.pattern(*id).is_none()
+        });
         let instances = self.instances.iter().map(|i| (i.id, Some(&i.expressions)));
         let joints = self.joints.iter().map(|j| (j.id, Some(&j.expressions)));
+        let patterns = self.patterns.iter().map(|p| (p.id, Some(&p.expressions)));
         let inputs = instances
             .chain(joints)
+            .chain(patterns)
             .map(|(id, own)| match drafted {
                 Some((drafted, expressions)) if drafted == id => expressions,
                 _ => own,
@@ -318,7 +369,7 @@ impl Assembly {
         }
     }
 
-    /// Instances, then joints, that read parameter `name`, directly or through other parameters.
+    /// Instances, then joints, then patterns, that read parameter `name`, directly or through other parameters.
     #[must_use]
     pub fn parameter_uses(&self, name: &str) -> Vec<Uuid> {
         let using = self.parameters.readers(name);
@@ -332,6 +383,12 @@ impl Assembly {
                     .filter(|j| j.expressions.reads_any(&using))
                     .map(|j| j.id),
             )
+            .chain(
+                self.patterns
+                    .iter()
+                    .filter(|p| p.expressions.reads_any(&using))
+                    .map(|p| p.id),
+            )
             .collect()
     }
 
@@ -340,6 +397,7 @@ impl Assembly {
             .iter_mut()
             .map(|i| &mut i.expressions)
             .chain(self.joints.iter_mut().map(|j| &mut j.expressions))
+            .chain(self.patterns.iter_mut().map(|p| &mut p.expressions))
     }
 
     #[must_use]
@@ -352,12 +410,50 @@ impl Assembly {
         self.joints.iter().find(|j| j.id == id)
     }
 
+    /// Points the placements and inline parts naming data of `map` at their copies.
+    pub fn remap(&mut self, map: &std::collections::HashMap<DataId, DataId>) {
+        for instance in &mut self.instances {
+            if let Some(copy) = map.get(&instance.source) {
+                instance.source = *copy;
+            }
+        }
+        for part in &mut self.parts {
+            if let Some(copy) = map.get(&part.data) {
+                part.data = *copy;
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn pattern(&self, id: Uuid) -> Option<&InstancePattern> {
+        self.patterns.iter().find(|p| p.id == id)
+    }
+
+    /// The patterns that go with `ids`, instances or patterns: those copying nothing else,
+    /// directly or through another one of them, and the ones among `ids` themselves.
+    #[must_use]
+    pub fn patterns_going_with(&self, ids: &[Uuid]) -> Vec<Uuid> {
+        let mut gone = ids.to_vec();
+        for pattern in &self.patterns {
+            if pattern.parts.iter().all(|p| gone.contains(p)) {
+                gone.push(pattern.id);
+            }
+        }
+        gone.retain(|p| self.pattern(*p).is_some());
+        gone
+    }
+
     pub(crate) fn instance_mut(&mut self, id: Uuid) -> Option<&mut Instance> {
         self.instances.iter_mut().find(|i| i.id == id)
     }
 
     pub(crate) fn joint_mut(&mut self, id: Uuid) -> Option<&mut Joint> {
         self.joints.iter_mut().find(|j| j.id == id)
+    }
+
+    #[must_use]
+    pub fn explosion(&self, id: Uuid) -> Option<&Explosion> {
+        self.explosions.iter().find(|e| e.id == id)
     }
 
     /// The number a new placement of `source` takes: one past the highest placed.
@@ -379,21 +475,17 @@ impl Assembly {
         AssemblyTransaction::AddInstance(instance)
     }
 
-    /// Grounds or ungrounds `id`, grounding it where `built` shows it so the joints placing it keep holding.
+    /// Grounds or ungrounds `id`, grounding it where `built` places it so the joints placing it keep holding.
     #[must_use]
     pub fn toggle_ground(&self, id: Uuid, built: &BuiltAssembly) -> Vec<AssemblyTransaction> {
         let Some(instance) = self.instance(id) else {
             return Vec::new();
         };
-        let shown = built
-            .model
-            .occurrences
-            .iter()
-            .find(|o| o.id == id)
-            .map(|o| o.placement)
-            .filter(|shown| !instance.grounded && *shown != isometry(&instance.placement));
-        shown
-            .map_or_default(|shown| instance.moved_to(placement(&shown)))
+        let placed = built
+            .placement(id)
+            .filter(|placed| !instance.grounded && *placed != isometry(&instance.placement));
+        placed
+            .map_or_default(|placed| instance.moved_to(placement(&placed)))
             .into_iter()
             .map(|change| AssemblyTransaction::EditInstance { id, change })
             .chain([AssemblyTransaction::EditInstance {
@@ -405,6 +497,15 @@ impl Assembly {
 }
 
 impl Assembly {
+    /// Takes `id`, an instance or a pattern, out of every pattern copying it, with the patterns that then copy nothing.
+    fn take_from_patterns(&mut self, id: Uuid) {
+        let gone = self.patterns_going_with(&[id]);
+        self.patterns.retain(|p| !gone.contains(&p.id));
+        for pattern in &mut self.patterns {
+            pattern.parts.retain(|p| *p != id && !gone.contains(p));
+        }
+    }
+
     /// Removes the motion links with a joint that is gone.
     fn drop_loose_links(&mut self) {
         let joints = &self.joints;
@@ -429,10 +530,22 @@ impl Assembly {
                 }
             }
             AssemblyTransaction::RemoveInstance(id) => {
+                self.take_from_patterns(id);
                 self.instances.retain(|i| i.id != id);
                 self.joints.retain(|j| !j.uses(id));
                 self.drop_loose_links();
             }
+            AssemblyTransaction::AddPattern(pattern) => {
+                if self.pattern(pattern.id).is_none() {
+                    self.patterns.push(pattern);
+                }
+            }
+            AssemblyTransaction::EditPattern { id, change } => {
+                if let Some(pattern) = self.patterns.iter_mut().find(|p| p.id == id) {
+                    pattern.apply_change(change);
+                }
+            }
+            AssemblyTransaction::RemovePattern(id) => self.take_from_patterns(id),
             AssemblyTransaction::AddJoint(joint) => {
                 if self.joint(joint.id).is_none() {
                     self.joints.push(joint);
@@ -485,8 +598,20 @@ impl Assembly {
                     }
                     self.instances.iter_mut().for_each(Numbered::settle);
                     self.joints.iter_mut().for_each(Numbered::settle);
+                    self.patterns.iter_mut().for_each(Numbered::settle);
                 }
             }
+            AssemblyTransaction::AddExplosion(explosion) => {
+                if self.explosion(explosion.id).is_none() {
+                    self.explosions.push(explosion);
+                }
+            }
+            AssemblyTransaction::EditExplosion { id, change } => {
+                if let Some(explosion) = self.explosions.iter_mut().find(|e| e.id == id) {
+                    explosion.apply_change(change);
+                }
+            }
+            AssemblyTransaction::RemoveExplosion(id) => self.explosions.retain(|e| e.id != id),
         }
     }
 }
@@ -503,6 +628,9 @@ impl DataSection for Assembly {
         }
         for joint in &mut self.joints {
             joint.sync(parameters);
+        }
+        for pattern in &mut self.patterns {
+            pattern.sync(parameters);
         }
     }
     fn undo_history_name(args: &Self::Args) -> String {
@@ -554,6 +682,20 @@ impl DataSection for Assembly {
             AssemblyTransaction::SetAngleUnit(unit) => {
                 return format!("Angle unit: {}", unit.name());
             }
+            AssemblyTransaction::AddPattern(_) => "Add pattern",
+            AssemblyTransaction::EditPattern {
+                change: InstancePatternChange::Rename(_),
+                ..
+            } => "Rename pattern",
+            AssemblyTransaction::EditPattern { .. } => "Edit pattern",
+            AssemblyTransaction::RemovePattern(_) => "Delete pattern",
+            AssemblyTransaction::AddExplosion(_) => "Add exploded view",
+            AssemblyTransaction::EditExplosion {
+                change: ExplosionChange::Rename(_),
+                ..
+            } => "Rename exploded view",
+            AssemblyTransaction::EditExplosion { .. } => "Edit exploded view",
+            AssemblyTransaction::RemoveExplosion(_) => "Delete exploded view",
         }
         .into()
     }

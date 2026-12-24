@@ -18,7 +18,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-use common::{assembly_of, data_id, face_at, source_cube, Fixed};
+use common::{assembly_of, data_id, exploded, face_at, source_cube, Fixed};
 
 const GROUND: u128 = 900;
 const CRANK: u128 = 901;
@@ -859,6 +859,12 @@ fn every_number_the_others_stop_is_named() {
         };
         assert_eq!((held.joint, held.number), (Uuid::from_u128(joint), number));
         assert!((held.at - expected).abs() < 0.01, "{held:?} {expected}");
+        // Shown apart the joints hold the same.
+        let steps = vec![exploded::step(1, &[ROCKER, COUPLER], exploded::X, 30.0)];
+        let view = AssemblyTransaction::AddExplosion(exploded::explosion(steps));
+        assembly.apply(view);
+        let apart = assembly.build(Some(&exploded::apart(None)), &sources);
+        assert_eq!(apart.held_numbers(), built.held_numbers());
     }
 }
 

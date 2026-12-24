@@ -61,7 +61,7 @@ instance's source, in the source's frame (`modeling-module/src/snap.rs`,
 turn open. On a placed assembly it is the X axis of that assembly, unless
 the instance is flexible: then it is that of the part inside that the snap
 lies on, however deep, so the frame moves with that part (`assembly.md`
-section 12).
+section 14).
 
 | Snap | Origin | Z | X |
 |---|---|---|---|

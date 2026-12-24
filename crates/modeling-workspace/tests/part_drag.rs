@@ -183,6 +183,53 @@ fn a_drag_back_to_its_start_keeps_the_stored_values() {
     assert_eq!((drag.angle_deg, drag.offset), (45.0, 0.3));
 }
 
+/// A Cylindrical joint about world X with typed numbers, within limits when `limited`.
+fn typed(limited: bool) -> PartMotion {
+    let mut motion = joint(Vector3::x(), true, true);
+    if let PartMotion::Joint {
+        angle_deg,
+        offset,
+        angle_range,
+        offset_range,
+        ..
+    } = &mut motion
+    {
+        (*angle_deg, *offset) = (12.34, 5.67);
+        if limited {
+            (*angle_range, *offset_range) = ([-20.0, 20.0], [0.0, 9.0]);
+        }
+    }
+    motion
+}
+
+#[test]
+fn a_drag_along_the_axis_keeps_the_typed_angle() {
+    let grab = Vec3::new(0.0, -10.0, 0.0);
+    // The cursor wanders a little off the line.
+    for aside in [0.0, 0.02, -0.02] {
+        for (limited, offset) in [(false, 9.7), (true, 9.0)] {
+            let to = grab + Vec3::new(4.0, aside, 0.0);
+            let moved = drag(StandardView::Top, typed(limited), grab, to, false);
+            assert!((moved.offset - offset).abs() < 0.5, "{}", moved.offset);
+            assert_eq!(moved.angle_deg, 12.34, "{aside} {limited}");
+        }
+    }
+}
+
+#[test]
+fn a_turn_keeps_the_typed_offset() {
+    let grab = Vec3::new(0.0, -10.0, 0.0);
+    for along in [0.0, 0.02, -0.02] {
+        for limited in [false, true] {
+            let to = Vec3::new(along, -7.0, 0.0);
+            let moved = drag(StandardView::Top, typed(limited), grab, to, false);
+            let turned = (moved.angle_deg - 12.34).abs();
+            assert!(turned > 5.0, "{}", moved.angle_deg);
+            assert_eq!(moved.offset, 5.67, "{along} {limited}");
+        }
+    }
+}
+
 #[test]
 fn a_free_part_follows_the_cursor_in_the_view_plane() {
     let grab = Vec3::new(1.0, 2.0, 3.0);

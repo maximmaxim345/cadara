@@ -1405,28 +1405,46 @@ fn an_angle_the_loop_of_a_flexible_instance_stops_says_where() {
 }
 
 #[test]
-fn the_dialog_names_the_joint_that_fails_and_the_way_to_it() {
+fn an_angle_stored_beyond_what_the_loop_allows_goes_as_near_as_its_limits_let_it() {
     let mut harness = cabinet(parallelogram_with(|harness| {
         harness.msg("editjoint:2");
         harness.msg("jlimit:minimum_angle");
         harness.msg("value:minimum_angle=-125");
+        harness.msg("jlimit:maximum_angle");
+        harness.msg("value:maximum_angle=-110");
         harness.msg("accept");
     }));
-    harness.msg("partflexible:0");
     harness.msg("partflexible:1");
     let crank = assembly_inside(&harness, 1).joints()[0].id;
+    // The third joint stands at the crank's angle less 180 degrees.
+    for (stored, stands) in [(150.0, 70.0), (0.0, 55.0), (60.0, 60.0)] {
+        turn_alone(&mut harness, 1, Vec::new(), crank, stored);
+        let note = lines(&harness, "debug dump positions:");
+        assert!(note[0].contains("fails=None"), "{note:?}");
+        let at = [0, 2].map(|index| stands_inside(&harness, index));
+        let near = (at[0] - stands).abs() < 1e-4 && (at[1] - (stands - 180.0)).abs() < 1e-4;
+        assert!(near, "{stored} stands at {at:?}");
+    }
+}
+
+#[test]
+fn the_dialog_names_the_motion_link_that_fails_and_the_way_to_it() {
+    let mut harness = cabinet(geared());
+    harness.msg("partflexible:0");
+    harness.msg("partflexible:1");
+    let inside = assembly_inside(&harness, 1);
     let second = assembly(&harness).instances()[1].id;
     harness.create_tab(ASSEMBLY, "/Kitchen");
-    // The cabinet, after the bars and the loop.
+    // The cabinet, after the bars and the linked doors.
     harness.msg("insertsrc:1");
     harness.msg("accept");
     harness.msg("partflexible:0");
+    turn_alone(&mut harness, 0, vec![second], inside.joints()[0].id, 90.0);
     let note = lines(&harness, "debug dump positions:");
     assert!(note[0].contains("fails=None"), "{note:?}");
-    // Far from where the third joint lets the loop close.
-    turn_alone(&mut harness, 0, vec![second], crank, 300.0);
+    turn_alone(&mut harness, 0, vec![second], inside.joints()[1].id, 10.0);
     let note = lines(&harness, "debug dump positions:");
-    let fails = "fails=Some(\"Assembly 2, Revolute 4 fails with these positions. It can't hold within the limits of Revolute 3. Give it another value or Reset it.\")";
+    let fails = "fails=Some(\"Assembly 2, Motion link 1 keeps a joint off its position. Give one of them another value or Reset it.\")";
     assert!(note[0].contains(fails), "{note:?}");
 }
 

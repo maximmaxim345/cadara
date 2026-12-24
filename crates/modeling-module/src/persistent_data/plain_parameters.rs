@@ -658,7 +658,7 @@ fn places_in(
 const fn whole(unit: Unit, expression: &Expression) -> Taken {
     match unit {
         Unit::Millimeter | Unit::Degree => Taken::In(expression.units.suffix(unit)),
-        Unit::Count | Unit::Percent | Unit::Turns => Taken::Count,
+        Unit::Count | Unit::Percent | Unit::Turns | Unit::Factor => Taken::Count,
     }
 }
 

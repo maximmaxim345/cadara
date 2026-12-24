@@ -2,6 +2,7 @@
 
 use crate::assembly::{Instance, InstanceChange};
 use crate::joint::{Joint, JointAxis, JointChange};
+use crate::pattern::{InstancePattern, InstancePatternKind, MAX_COPIES};
 use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::number::Unit;
 use modeling_module::placement::Placement;
@@ -17,7 +18,7 @@ pub enum Number {
     Rotation(usize),
     /// Shift along the joint axis.
     Offset,
-    /// Turn about the joint axis.
+    /// Turn about the joint axis, or the whole sweep of a circular pattern.
     Angle,
     /// Shift of a Planar joint along one of the two axes across the joint axis, see [`JointAxis::across`].
     Across(usize),
@@ -25,6 +26,10 @@ pub enum Number {
     Tilt,
     /// Which way about the joint axis a Ball joint tilts its part.
     Direction,
+    /// Places of a pattern, with the one its parts lie at.
+    Count,
+    /// Distance from one place of a linear pattern to the next.
+    Spacing,
 }
 
 impl Number {
@@ -65,14 +70,17 @@ impl Number {
                 JointAxis::Y => "Y offset",
                 JointAxis::Z => "Z offset",
             },
+            Self::Count => "Count",
+            Self::Spacing => "Spacing",
         }
     }
 
     #[must_use]
     pub const fn unit(self) -> Unit {
         match self {
-            Self::Position(_) | Self::Offset | Self::Across(_) => Unit::Millimeter,
+            Self::Position(_) | Self::Offset | Self::Across(_) | Self::Spacing => Unit::Millimeter,
             Self::Rotation(_) | Self::Angle | Self::Tilt | Self::Direction => Unit::Degree,
+            Self::Count => Unit::Count,
         }
     }
 }
@@ -86,7 +94,7 @@ pub const fn axis_index(axis: JointAxis) -> usize {
     }
 }
 
-/// The numbers of an instance or joint typed as expressions.
+/// The numbers of an instance, joint or pattern typed as expressions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Expressions(Vec<(Number, Expression)>);
@@ -106,6 +114,10 @@ impl Expressions {
         self.0.iter()
     }
 
+    pub fn remove(&mut self, number: Number) {
+        self.0.retain(|(n, _)| *n != number);
+    }
+
     /// Puts `to` in place of parameter `from` in every expression.
     pub fn replace_name(&mut self, from: &str, to: &str) {
         for (_, expression) in &mut self.0 {
@@ -122,7 +134,7 @@ impl Expressions {
     }
 }
 
-/// An instance or joint whose numbers can be typed as expressions.
+/// An instance, joint or pattern whose numbers can be typed as expressions.
 pub trait Numbered: Clone {
     fn value(&self, number: Number) -> Option<f64>;
 
@@ -137,14 +149,26 @@ pub trait Numbered: Clone {
 
     fn expressions_mut(&mut self) -> &mut Expressions;
 
+    /// Why `number` does not take `value`, `None` when it does.
+    fn refusal(&self, number: Number, value: f64) -> Option<&'static str> {
+        let _ = (number, value);
+        None
+    }
+
     /// Types `number` as `expression`, storing the value of a plain one, `None` keeping the value.
+    /// A number the item has not takes none, but loses the one it had, as after a change of the kind.
     fn set_expression(&mut self, number: Number, expression: Option<Expression>) {
-        self.expressions_mut().0.retain(|(n, _)| *n != number);
+        self.expressions_mut().remove(number);
+        if self.value(number).is_none() {
+            return;
+        }
         let Some(expression) = expression else {
             return;
         };
         match expression.evaluate(number.unit(), &[]) {
-            Ok(value) if expression.is_plain() => self.set_value(number, value),
+            Ok(value) if expression.is_plain() && self.refusal(number, value).is_none() => {
+                self.set_value(number, value);
+            }
             _ => self.expressions_mut().0.push((number, expression)),
         }
     }
@@ -178,17 +202,18 @@ pub trait Numbered: Clone {
         let mut resolved = self.clone();
         let mut error = None;
         for (number, expression) in &self.expressions().0 {
-            match expression.evaluate(number.unit(), parameters) {
-                Ok(value) => resolved.set_value(*number, value),
-                Err(e) => {
-                    if error.is_none() {
-                        error = Some(InputError::Expression {
-                            label: self.label(*number),
-                            error: e,
-                        });
-                    }
+            let label = self.label(*number);
+            let refused = match expression.evaluate(number.unit(), parameters) {
+                Ok(value) => {
+                    let Some(hint) = self.refusal(*number, value) else {
+                        resolved.set_value(*number, value);
+                        continue;
+                    };
+                    InputError::OutOfRange { label, hint }
                 }
-            }
+                Err(error) => InputError::Expression { label, error },
+            };
+            error.get_or_insert(refused);
         }
         (Cow::Owned(resolved), error)
     }
@@ -232,7 +257,7 @@ impl Numbered for Joint {
                 .filter(|_| self.kind.slides_across()),
             Number::Tilt => self.kind.swings().then_some(self.swing.tilt_deg),
             Number::Direction => self.kind.swings().then_some(self.swing.direction_deg),
-            Number::Position(_) | Number::Rotation(_) => None,
+            Number::Position(_) | Number::Rotation(_) | Number::Count | Number::Spacing => None,
         }
     }
 
@@ -262,6 +287,69 @@ impl Numbered for Joint {
 
     fn expressions_mut(&mut self) -> &mut Expressions {
         &mut self.expressions
+    }
+}
+
+impl Numbered for InstancePattern {
+    fn value(&self, number: Number) -> Option<f64> {
+        match (number, &self.kind) {
+            (Number::Count, kind) => Some(f64::from(kind.count())),
+            (Number::Spacing, InstancePatternKind::Linear { spacing, .. }) => Some(*spacing),
+            (Number::Angle, InstancePatternKind::Circular { angle_deg, .. }) => Some(*angle_deg),
+            _ => None,
+        }
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "refused values never get here and the build clamps a count to its range"
+    )]
+    fn set_value(&mut self, number: Number, value: f64) {
+        match (number, &mut self.kind) {
+            (
+                Number::Count,
+                InstancePatternKind::Linear { count, .. }
+                | InstancePatternKind::Circular { count, .. },
+            ) => *count = value as u32,
+            (Number::Spacing, InstancePatternKind::Linear { spacing, .. }) => *spacing = value,
+            (Number::Angle, InstancePatternKind::Circular { angle_deg, .. }) => *angle_deg = value,
+            _ => {}
+        }
+    }
+
+    fn expressions(&self) -> &Expressions {
+        &self.expressions
+    }
+
+    fn expressions_mut(&mut self) -> &mut Expressions {
+        &mut self.expressions
+    }
+
+    fn refusal(&self, number: Number, value: f64) -> Option<&'static str> {
+        number.pattern_refusal(value)
+    }
+}
+
+impl Number {
+    /// Why this number of a pattern does not take `value`, `None` when it does.
+    #[must_use]
+    pub fn pattern_refusal(self, value: f64) -> Option<&'static str> {
+        let as_in_a_part = match self {
+            Self::Count if value > f64::from(MAX_COPIES) => {
+                return Some("Enter a whole number from 2 to 500, like 3.");
+            }
+            Self::Count => modeling_module::number::Number::Count,
+            Self::Spacing => modeling_module::number::Number::Spacing,
+            Self::Angle => modeling_module::number::Number::Angle,
+            Self::Position(_)
+            | Self::Rotation(_)
+            | Self::Offset
+            | Self::Across(_)
+            | Self::Tilt
+            | Self::Direction => return None,
+        };
+        (!as_in_a_part.accepts(value)).then(|| as_in_a_part.hint())
     }
 }
 
