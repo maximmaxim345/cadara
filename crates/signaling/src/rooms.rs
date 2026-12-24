@@ -1,0 +1,408 @@
+//! Who waits where, and which two peers talk, without a network or a clock.
+
+use crate::message::{Claim, FromService, LinkId, Room, Sealed, ToService};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::net::{IpAddr, Ipv6Addr};
+
+const MINUTE: u64 = 60_000;
+
+/// What one address, host or guest may use. Counts per address hold for the first 64 bits of an
+/// IPv6 address, which one household or server has for itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Connections of all addresses together.
+    pub connections: usize,
+    /// Rooms of all hosts together.
+    pub rooms: usize,
+    pub connections_per_address: usize,
+    /// Times an address may join a room or meet one that is taken in a minute, which keeps anyone
+    /// from trying all codes to see which are in use.
+    pub joins_per_minute: u32,
+    /// Times an address may open a room in a minute.
+    pub opens_per_minute: u32,
+    /// Bytes an address may send in a minute.
+    pub bytes_per_minute: u64,
+    pub rooms_per_host: usize,
+    /// Guests a room introduces at the same time.
+    pub guests_per_room: usize,
+    /// Messages a link passes in both directions together. Two peers need four.
+    pub messages_per_link: u32,
+    /// Milliseconds a link stays.
+    pub link_time: u64,
+    /// Milliseconds a room stays taken for a host that lost its connection.
+    pub absence: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            connections: 20_000,
+            rooms: 200_000,
+            connections_per_address: 40,
+            joins_per_minute: 30,
+            opens_per_minute: 300,
+            bytes_per_minute: 4 * 1024 * 1024,
+            rooms_per_host: 100,
+            guests_per_room: 8,
+            messages_per_link: 16,
+            link_time: 2 * MINUTE,
+            absence: 10 * MINUTE,
+        }
+    }
+}
+
+/// One connection of a peer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Conn(u64);
+
+/// What the caller does next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    Send(Conn, FromService),
+    /// Ends the connection, whose peer broke a rule. [`Rooms::disconnect`] follows as always.
+    Close(Conn),
+}
+
+struct Peer {
+    address: IpAddr,
+    rooms: HashSet<Room>,
+    links: BTreeSet<LinkId>,
+}
+
+struct Place {
+    claim: Claim,
+    /// The connection of the host, or when it was lost.
+    host: Result<Conn, u64>,
+    guests: usize,
+}
+
+struct Link {
+    room: Room,
+    host: Conn,
+    guest: Conn,
+    since: u64,
+    passed: u32,
+}
+
+#[derive(Default)]
+struct Usage {
+    connections: usize,
+    minute: u64,
+    joins: u32,
+    opens: u32,
+    bytes: u64,
+}
+
+/// The rooms of a service and the peers it introduces. `now` is a clock in milliseconds that
+/// never goes back.
+pub struct Rooms {
+    limits: Limits,
+    next: u64,
+    peers: HashMap<Conn, Peer>,
+    places: HashMap<Room, Place>,
+    links: HashMap<LinkId, Link>,
+    usage: HashMap<IpAddr, Usage>,
+}
+
+/// What the limits count an address as.
+const fn counted(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V6(ip) => IpAddr::V6(Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64)),
+        v4 @ IpAddr::V4(_) => v4,
+    }
+}
+
+impl Rooms {
+    #[must_use]
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            next: 0,
+            peers: HashMap::new(),
+            places: HashMap::new(),
+            links: HashMap::new(),
+            usage: HashMap::new(),
+        }
+    }
+
+    /// How many peers are connected.
+    #[must_use]
+    pub fn peers(&self) -> usize {
+        self.peers.len()
+    }
+
+    /// How many rooms are open, also those kept for a host that lost its connection.
+    #[must_use]
+    pub fn rooms(&self) -> usize {
+        self.places.len()
+    }
+
+    /// Takes a new peer from `address`, or `None` when there are too many.
+    pub fn connect(&mut self, address: IpAddr, now: u64) -> Option<Conn> {
+        let address = counted(address);
+        if self.peers.len() >= self.limits.connections
+            || self.usage(address, now).connections >= self.limits.connections_per_address
+        {
+            return None;
+        }
+        self.usage(address, now).connections += 1;
+        let conn = Conn(self.number());
+        let (rooms, links) = (HashSet::new(), BTreeSet::new());
+        let peer = Peer {
+            address,
+            rooms,
+            links,
+        };
+        self.peers.insert(conn, peer);
+        Some(conn)
+    }
+
+    /// Takes the text of a message `conn` sent. Nothing of it is read above the limits.
+    pub fn receive(&mut self, conn: Conn, text: &str, now: u64) -> Vec<Action> {
+        let Some(address) = self.peers.get(&conn).map(|peer| peer.address) else {
+            return Vec::new();
+        };
+        let most = self.limits.bytes_per_minute;
+        let usage = self.usage(address, now);
+        usage.bytes = usage.bytes.saturating_add(text.len() as u64);
+        if usage.bytes > most {
+            return vec![Action::Close(conn)];
+        }
+        match ToService::parse(text) {
+            Ok(ToService::Open { room, claim }) => self.open(conn, address, room, claim, now),
+            Ok(ToService::Close { room }) => self.close(conn, &room),
+            Ok(ToService::Join { room }) => self.join(conn, address, room, now),
+            Ok(ToService::Pass { link, data }) => self.pass(conn, link, data),
+            Ok(ToService::Leave { link }) if self.is_on(conn, link) => {
+                self.end(link, conn).into_iter().collect()
+            }
+            Ok(ToService::Leave { .. }) => Vec::new(),
+            Err(_) => vec![Action::Close(conn)],
+        }
+    }
+
+    /// The connection `conn` ended. Its rooms stay taken for a while.
+    pub fn disconnect(&mut self, conn: Conn, now: u64) -> Vec<Action> {
+        let Some(peer) = self.peers.remove(&conn) else {
+            return Vec::new();
+        };
+        self.usage(peer.address, now).connections -= 1;
+        for room in &peer.rooms {
+            if let Some(place) = self.places.get_mut(room) {
+                place.host = Err(now);
+            }
+        }
+        let links = peer.links.into_iter();
+        links.filter_map(|link| self.end(link, conn)).collect()
+    }
+
+    /// Lets go of what ran out. The caller does this every few seconds.
+    pub fn tick(&mut self, now: u64) -> Vec<Action> {
+        let Limits {
+            absence, link_time, ..
+        } = self.limits;
+        self.places
+            .retain(|_, place| !matches!(place.host, Err(lost) if now - lost >= absence));
+        self.usage
+            .retain(|_, usage| usage.connections > 0 || now - usage.minute < MINUTE);
+        let links = self.links.iter();
+        let mut over: Vec<LinkId> = links
+            .filter(|(_, link)| now - link.since >= link_time)
+            .map(|(id, _)| *id)
+            .collect();
+        over.sort_unstable();
+        over.into_iter()
+            .flat_map(|link| self.end_for_both(link))
+            .collect()
+    }
+
+    const fn number(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+
+    /// What `address` used in this minute.
+    fn usage(&mut self, address: IpAddr, now: u64) -> &mut Usage {
+        let usage = self.usage.entry(address).or_default();
+        if now - usage.minute >= MINUTE {
+            let connections = usage.connections;
+            *usage = Usage {
+                connections,
+                minute: now,
+                ..Usage::default()
+            };
+        }
+        usage
+    }
+
+    /// Counts a join, or a room met that is in use. Returns whether that was one too many.
+    fn joined_too_often(&mut self, address: IpAddr, now: u64) -> bool {
+        let most = self.limits.joins_per_minute;
+        let usage = self.usage(address, now);
+        usage.joins = usage.joins.saturating_add(1);
+        usage.joins > most
+    }
+
+    fn open(
+        &mut self,
+        conn: Conn,
+        address: IpAddr,
+        room: Room,
+        claim: Claim,
+        now: u64,
+    ) -> Vec<Action> {
+        let Limits {
+            rooms,
+            rooms_per_host,
+            opens_per_minute,
+            ..
+        } = self.limits;
+        let usage = self.usage(address, now);
+        usage.opens = usage.opens.saturating_add(1);
+        let often = usage.opens > opens_per_minute;
+        let held = self.peers[&conn].rooms.len();
+        if often || held >= rooms_per_host || self.places.len() >= rooms {
+            return vec![Action::Send(conn, FromService::Busy { room })];
+        }
+        let mut out = Vec::new();
+        match self.places.entry(room.clone()) {
+            Entry::Occupied(place) if place.get().claim != claim => {
+                let full = self.joined_too_often(address, now);
+                let answer = if full {
+                    FromService::Busy { room }
+                } else {
+                    FromService::Taken { room }
+                };
+                return vec![Action::Send(conn, answer)];
+            }
+            Entry::Occupied(mut place) => {
+                let before = std::mem::replace(&mut place.get_mut().host, Ok(conn));
+                if let Some(old) = before.ok().filter(|old| *old != conn) {
+                    self.peers
+                        .get_mut(&old)
+                        .map(|peer| peer.rooms.remove(&room));
+                    out.push(Action::Send(
+                        old,
+                        FromService::Replaced { room: room.clone() },
+                    ));
+                }
+            }
+            Entry::Vacant(place) => {
+                place.insert(Place {
+                    claim,
+                    host: Ok(conn),
+                    guests: 0,
+                });
+            }
+        }
+        let peer = self
+            .peers
+            .get_mut(&conn)
+            .expect("its message is being read");
+        peer.rooms.insert(room.clone());
+        out.push(Action::Send(conn, FromService::Opened { room }));
+        out
+    }
+
+    /// Guests already introduced in the room finish.
+    fn close(&mut self, conn: Conn, room: &Room) -> Vec<Action> {
+        let peer = self
+            .peers
+            .get_mut(&conn)
+            .expect("its message is being read");
+        if peer.rooms.remove(room) {
+            self.places.remove(room);
+        }
+        Vec::new()
+    }
+
+    fn join(&mut self, conn: Conn, address: IpAddr, room: Room, now: u64) -> Vec<Action> {
+        if self.joined_too_often(address, now) {
+            return vec![Action::Send(conn, FromService::Busy { room })];
+        }
+        let most = self.limits.guests_per_room;
+        let place = self.places.get_mut(&room);
+        let Some((host, place)) = place.and_then(|place| Some((place.host.ok()?, place))) else {
+            return vec![Action::Send(conn, FromService::Absent { room })];
+        };
+        if place.guests >= most || host == conn {
+            return vec![Action::Send(conn, FromService::Busy { room })];
+        }
+        place.guests += 1;
+        let link = LinkId(self.number());
+        let (since, passed) = (now, 0);
+        self.links.insert(
+            link,
+            Link {
+                room: room.clone(),
+                host,
+                guest: conn,
+                since,
+                passed,
+            },
+        );
+        for end in [host, conn] {
+            self.peers.get_mut(&end).map(|peer| peer.links.insert(link));
+        }
+        vec![
+            Action::Send(
+                host,
+                FromService::Guest {
+                    room: room.clone(),
+                    link,
+                },
+            ),
+            Action::Send(conn, FromService::Joined { room, link }),
+        ]
+    }
+
+    fn is_on(&self, conn: Conn, link: LinkId) -> bool {
+        self.peers
+            .get(&conn)
+            .is_some_and(|peer| peer.links.contains(&link))
+    }
+
+    fn pass(&mut self, conn: Conn, id: LinkId, data: Sealed) -> Vec<Action> {
+        // One that just ended may still be on its way, so this breaks no rule.
+        if !self.is_on(conn, id) {
+            return vec![Action::Send(conn, FromService::Gone { link: id })];
+        }
+        let link = self.links.get_mut(&id).expect("a peer on it lists it");
+        link.passed += 1;
+        if link.passed > self.limits.messages_per_link {
+            return self.end_for_both(id);
+        }
+        let other = if link.host == conn {
+            link.guest
+        } else {
+            link.host
+        };
+        vec![Action::Send(other, FromService::Pass { link: id, data })]
+    }
+
+    /// Ends the link `id` and tells the peer that did not end it.
+    fn end(&mut self, id: LinkId, by: Conn) -> Option<Action> {
+        let link = self.links.remove(&id)?;
+        if let Some(place) = self.places.get_mut(&link.room) {
+            place.guests = place.guests.saturating_sub(1);
+        }
+        for end in [link.host, link.guest] {
+            self.peers.get_mut(&end).map(|peer| peer.links.remove(&id));
+        }
+        let other = if by == link.host {
+            link.guest
+        } else {
+            link.host
+        };
+        Some(Action::Send(other, FromService::Gone { link: id }))
+    }
+
+    fn end_for_both(&mut self, id: LinkId) -> Vec<Action> {
+        let Some(guest) = self.links.get(&id).map(|link| link.guest) else {
+            return Vec::new();
+        };
+        let to_guest = Action::Send(guest, FromService::Gone { link: id });
+        self.end(id, guest).into_iter().chain([to_guest]).collect()
+    }
+}
