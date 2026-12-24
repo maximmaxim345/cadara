@@ -4,6 +4,7 @@ use super::extrude::{ExtrudeMode, RegionSelection};
 use super::pattern::Axis;
 use nalgebra::{Point3, Vector3};
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -109,18 +110,22 @@ impl Coil {
         let pitch = self.pitch();
         (1..=count)
             .filter_map(|n| {
-                let [turns, away, up] = STEPS.map(|step| f64::from(n).mul_add(step, 0.5).fract());
+                let [turns, away, up] =
+                    STEPS.map(|step| math::mul_add(f64::from(n), step, 0.5).fract());
                 let (away, up) = (
                     (away - 0.5) * self.section_size,
                     (up - 0.5) * self.section_size,
                 );
-                if self.section == CoilSection::Circle && away.hypot(up) > self.section_size / 2.0 {
+                if self.section == CoilSection::Circle
+                    && math::hypot(away, up) > self.section_size / 2.0
+                {
                     return None;
                 }
                 let turns = turns * self.revolutions;
-                let (sin, cos) = (turns * TAU).sin_cos();
+                let (sin, cos) = math::sin_cos(turns * TAU);
                 let radial = out * cos + side * sin;
-                let point = origin + along * pitch.mul_add(turns, up) + radial * (radius + away);
+                let point =
+                    origin + along * math::mul_add(pitch, turns, up) + radial * (radius + away);
                 // A helical sweep stands for volume in proportion to the distance from its axis.
                 Some((point, radius + away))
             })
@@ -265,6 +270,18 @@ impl CoilChange {
             Self::SetSectionSize(_) => "Set section size",
             Self::SetMode(_) => "Set mode",
             Self::SetProfile(_) => "Set profile",
+        }
+    }
+
+    /// Whether this edit replaces the value `earlier` set.
+    /// Switching what sizes the coil or its section drops typed expressions, so switching back does not replace it.
+    #[must_use]
+    pub fn sets_same_field(&self, earlier: &Self) -> bool {
+        use std::mem::discriminant as kind;
+        match (self, earlier) {
+            (Self::SetSize(a), Self::SetSize(b)) => kind(a) == kind(b),
+            (Self::SetSection(a), Self::SetSection(b)) => a == b,
+            _ => kind(self) == kind(earlier),
         }
     }
 }

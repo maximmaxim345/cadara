@@ -1,0 +1,862 @@
+//! Patterns of placed parts: the Pattern dialog and its picks, and the rows of patterns and their
+//! copies in the Parts panel.
+
+use crate::boundary::{DraftMessage, Message, RowMessage};
+use crate::dialogs::Number;
+use crate::panels::{with_tip, RowTarget};
+use crate::{AssemblyWorkspace, Cx, ViewCx};
+use workspace::Read;
+use workspace_kit::documents::{and_list, occurrence_name};
+use workspace_kit::kinds::Kind;
+
+use assembly_module::assembly::{AssemblyTransaction, Instance};
+use assembly_module::build::BuiltAssembly;
+use assembly_module::number::Numbered;
+use assembly_module::pattern::{InstancePattern, PatternAxis, PlacedCopy};
+use assembly_module::session::DraftItem;
+use assembly_module::tool::pattern::{
+    selected_pattern, PatternDialog, PatternField, PatternRefusal, PatternType,
+};
+use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+use modeling_workspace::viewport::outbox::ViewRequest;
+use modeling_workspace::viewport::shared::Shared;
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, ShownAxis};
+use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
+
+/// How far the rows of copies sit in from the row of their pattern.
+const COPY_INDENT: f32 = 14.0;
+
+const fn icon(ty: PatternType) -> icara::Icon {
+    match ty {
+        PatternType::Linear => icara::Icon::LinearPattern,
+        PatternType::Circular => icara::Icon::CircularPattern,
+    }
+}
+
+/// The dialog's button of an origin axis.
+const fn axis_name(axis: WorldAxis) -> &'static str {
+    match axis {
+        WorldAxis::X => "X",
+        WorldAxis::Y => "Y",
+        WorldAxis::Z => "Z",
+    }
+}
+
+impl AssemblyWorkspace {
+    /// The drafted pattern, `None` while no Pattern dialog is open.
+    pub(crate) fn draft_pattern<'v>(cx: &ViewCx<'v>) -> Option<&'v InstancePattern> {
+        match &Self::draft(cx)?.draft.item {
+            DraftItem::Pattern(pattern) => Some(pattern),
+            DraftItem::Instance(_) | DraftItem::Joint(_) | DraftItem::Explosion(_) => None,
+        }
+    }
+
+    /// The patterns as the view shows them, the drafted one in its place.
+    pub(crate) fn patterns(cx: &ViewCx<'_>) -> Vec<InstancePattern> {
+        let mut patterns = Self::assembly(cx).patterns().to_vec();
+        if let Some(draft) = Self::draft(cx) {
+            draft.splice_into(&mut Vec::new(), &mut Vec::new(), &mut patterns);
+        }
+        patterns
+    }
+
+    /// The copy selected alone as a whole part or by one of its faces.
+    pub(crate) fn selected_copy(&self, cx: &ViewCx<'_>) -> Option<PlacedCopy> {
+        let part = Self::selected_part(cx)?;
+        let built = self.built(cx)?;
+        built.copies.iter().find(|c| c.id == part).cloned()
+    }
+
+    /// The pattern whose copies are selected, all of them and nothing else.
+    pub(crate) fn selected_pattern(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let pattern = selected_pattern(&state.view.selected_parts, &*self.built(cx)?)?;
+        Self::assembly(cx).pattern(pattern).map(|p| p.id)
+    }
+
+    /// The first pattern copying the instance `id` itself.
+    pub(crate) fn pattern_of(cx: &ViewCx<'_>, id: Uuid) -> Option<Uuid> {
+        let patterns = Self::assembly(cx).patterns();
+        patterns
+            .iter()
+            .find(|p| p.parts.contains(&id))
+            .map(|p| p.id)
+    }
+
+    /// The name of the pattern `id`, empty while there is none.
+    pub(crate) fn pattern_name(cx: &ViewCx<'_>, id: Uuid) -> String {
+        let named = Self::draft_pattern(cx).filter(|p| p.id == id);
+        named
+            .or_else(|| Self::assembly(cx).pattern(id))
+            .map_or_default(|p| p.name.clone())
+    }
+
+    /// Selects every copy of the pattern `id`.
+    fn select_copies(&self, cx: &ViewCx<'_>, id: Uuid) {
+        let copies = self.copies_of(cx, id);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.inbox.pick_mode == PickMode::Normal {
+                    s.view.selected = Shared::default();
+                    s.view.selected_parts = copies;
+                }
+            });
+    }
+
+    /// The copies the pattern `id` places now.
+    fn copies_of(&self, cx: &ViewCx<'_>, id: Uuid) -> Vec<Uuid> {
+        self.built(cx).map_or_default(|built| {
+            let copies = built.copies.iter().filter(|c| c.pattern == id);
+            copies.map(|c| c.id).collect()
+        })
+    }
+
+    /// Whether every copy the pattern `id` places is hidden.
+    pub(crate) fn copies_hidden(&self, cx: &ViewCx<'_>, id: Uuid) -> bool {
+        let hidden = &Self::session(cx).hidden;
+        let copies = self.copies_of(cx, id);
+        !copies.is_empty() && copies.iter().all(|c| hidden.contains(c))
+    }
+
+    /// Forgets selected parts the newest build no longer places, as copies go without an edit of
+    /// their own.
+    pub(crate) fn drop_gone_selection(&self, cx: &ViewCx<'_>) {
+        let Some(built) = self.built(cx) else {
+            return;
+        };
+        let assembly = Self::assembly(cx);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.inbox.pick_mode != PickMode::Normal || s.view.selected_parts.is_empty() {
+                    return;
+                }
+                let occurrences: HashSet<Uuid> =
+                    built.model.occurrences.iter().map(|o| o.id).collect();
+                (s.view.selected_parts)
+                    .retain(|id| occurrences.contains(id) || assembly.instance(*id).is_some());
+            });
+    }
+
+    /// Opens a new pattern of the selected parts, waiting for the parts while none is selected and
+    /// else for its direction.
+    pub(crate) fn add_pattern(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let selected = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.view.selected_parts.clone());
+        let selected = if selected.is_empty() {
+            Self::selected_part(&read).into_iter().collect()
+        } else {
+            selected
+        };
+        let Some(pattern) = self
+            .built(&read)
+            .and_then(|built| Self::tool(&read).new_pattern(&selected, &built))
+        else {
+            return;
+        };
+        self.picker = None;
+        self.close_analysis(&read);
+        let field = if pattern.parts.is_empty() {
+            PatternField::Parts
+        } else {
+            PatternField::Axis
+        };
+        self.open_draft(cx, DraftItem::Pattern(pattern), true, false);
+        self.activate_pattern_field(&cx.read(), field);
+    }
+
+    /// Opens the dialog of a committed pattern.
+    pub(crate) fn edit_pattern(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        let Some(pattern) = Self::tool(&cx.read()).pattern_to_edit(id) else {
+            return;
+        };
+        self.picker = None;
+        self.close_analysis(&cx.read());
+        self.open_draft(cx, DraftItem::Pattern(pattern), false, false);
+    }
+
+    /// The copied parts as the view marks them, a copied pattern by all it places.
+    fn pattern_marks(pattern: &InstancePattern, built: &BuiltAssembly) -> Vec<Uuid> {
+        let mut marks = Vec::new();
+        for part in &pattern.parts {
+            let copies: Vec<Uuid> = built
+                .copies
+                .iter()
+                .filter(|c| c.pattern == *part)
+                .map(|c| c.id)
+                .collect();
+            if copies.is_empty() {
+                marks.push(*part);
+            } else {
+                marks.extend(copies);
+            }
+        }
+        marks
+    }
+
+    /// What the dialog keeps beside its draft, read off a draft that came back from the recovery
+    /// file or in a reopened tab.
+    fn kept_pattern_dialog(&mut self, cx: &ViewCx<'_>, built: &BuiltAssembly) -> &PatternDialog {
+        self.pattern_dialog
+            .get_or_insert_with(|| Self::tool(cx).kept_pattern_dialog(built))
+    }
+
+    /// Sends clicks in the view to `field` of the Pattern dialog.
+    pub(crate) fn activate_pattern_field(&mut self, cx: &ViewCx<'_>, field: PatternField) {
+        let Some(pattern) = Self::draft_pattern(cx) else {
+            return;
+        };
+        self.pattern_field = Some(field);
+        self.shown_parts = match self.built(cx) {
+            Some(built) if field == PatternField::Parts => Self::pattern_marks(pattern, &built),
+            _ => Vec::new(),
+        };
+        let marks = self.shown_parts.clone();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.view.selected = Shared::default();
+                s.view.selected_parts = marks;
+                s.inbox.pick_mode = match field {
+                    PatternField::Parts => PickMode::Parts,
+                    PatternField::Axis => PickMode::Axis,
+                };
+                s.inbox.axis_on_parts = field == PatternField::Axis;
+                s.view.axis_hover = None;
+                s.outbox
+                    .withdraw(|r| matches!(r, ViewRequest::AxisPicked(_)));
+            });
+    }
+
+    pub(crate) fn deactivate_pattern_field(&mut self, cx: &ViewCx<'_>) {
+        if self.pattern_field.take().is_none() {
+            return;
+        }
+        self.shown_parts.clear();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.pick_mode = PickMode::Normal;
+                s.inbox.axis_on_parts = false;
+                s.view.selected_parts.clear();
+                s.view.axis_hover = None;
+                s.view.hovered = None;
+                s.view.hovered_piece = None;
+            });
+    }
+
+    /// Turns `field` on, or off while it is on.
+    pub(crate) fn toggle_pattern_field(&mut self, cx: &ViewCx<'_>, field: PatternField) {
+        if self.pattern_field == Some(field) {
+            self.deactivate_pattern_field(cx);
+        } else {
+            self.activate_pattern_field(cx, field);
+        }
+    }
+
+    /// Takes what was clicked in the view into the active field of the Pattern dialog.
+    pub(crate) fn sync_pattern_field(&mut self, cx: &mut Cx<'_>) {
+        let Some(field) = self.pattern_field else {
+            return;
+        };
+        if Self::draft_pattern(&cx.read()).is_none() {
+            self.deactivate_pattern_field(&cx.read());
+            return;
+        }
+        match field {
+            PatternField::Parts => self.sync_pattern_parts(cx),
+            PatternField::Axis => self.sync_pattern_axis(cx),
+        }
+    }
+
+    fn sync_pattern_parts(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let Some(picks) = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| s.view.selected_parts.clone())
+        else {
+            return;
+        };
+        let (Some(built), Some(pattern)) = (self.built(&read), Self::draft_pattern(&read)) else {
+            return;
+        };
+        let shown = &self.shown_parts;
+        let clicked: Vec<Uuid> = picks
+            .iter()
+            .filter(|p| !shown.contains(p))
+            .chain(shown.iter().filter(|p| !picks.contains(p)))
+            .copied()
+            .collect();
+        if clicked.is_empty() {
+            // Undo in the dialog or a build that landed changed what the parts mark.
+            if Self::pattern_marks(pattern, &built) != *shown {
+                self.activate_pattern_field(&read, PatternField::Parts);
+            }
+            return;
+        }
+        let dialog = self.kept_pattern_dialog(&read, &built);
+        let edits = Self::tool(&read).toggle_parts(dialog, &clicked, &built);
+        self.take_pattern_pick(cx, edits);
+        self.activate_pattern_field(&cx.read(), PatternField::Parts);
+    }
+
+    fn sync_pattern_axis(&mut self, cx: &mut Cx<'_>) {
+        let picked = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::AxisPicked(axis) => Some(axis.clone()),
+                        _ => None,
+                    })
+                    .pop()
+            })
+            .flatten();
+        let read = cx.read();
+        let Some(axis) = picked
+            .zip(Self::shown_model(&read))
+            .and_then(|(candidate, model)| candidate.pattern_axis(&model))
+        else {
+            return;
+        };
+        self.set_pattern_axis(cx, axis);
+    }
+
+    /// Runs the drafted pattern along or about `axis`, which ends picking it.
+    fn set_pattern_axis(&mut self, cx: &mut Cx<'_>, axis: PatternAxis) {
+        let read = cx.read();
+        let Some(built) = self.built(&read) else {
+            return;
+        };
+        let dialog = self.kept_pattern_dialog(&read, &built);
+        let edits = Self::tool(&read).with_pattern_axis(dialog, axis, &built);
+        if self.take_pattern_pick(cx, edits) && self.pattern_field == Some(PatternField::Axis) {
+            self.deactivate_pattern_field(&cx.read());
+        }
+    }
+
+    /// Commits the edits of a pick, or says why the dialog refuses it. Whether it was taken.
+    fn take_pattern_pick(
+        &mut self,
+        cx: &mut Cx<'_>,
+        edits: Result<Vec<AssemblyTransaction>, PatternRefusal>,
+    ) -> bool {
+        match edits {
+            Ok(edits) => {
+                self.edit_draft(cx, None, edits);
+                true
+            }
+            Err(refusal) => {
+                let message = icara::pointer::tap_word(refusal.message());
+                cx.request(workspace::Request::Notice(message.into()));
+                false
+            }
+        }
+    }
+
+    pub(crate) fn set_pattern_world_axis(&mut self, cx: &mut Cx<'_>, axis: WorldAxis) {
+        self.set_pattern_axis(cx, PatternAxis::world(axis));
+    }
+
+    /// Empties `field` and picks into it.
+    pub(crate) fn clear_pattern_field(&mut self, cx: &mut Cx<'_>, field: PatternField) {
+        let read = cx.read();
+        let edits = match (field, self.built(&read)) {
+            (PatternField::Parts, _) => Self::tool(&read).clear_parts(),
+            (PatternField::Axis, Some(built)) => {
+                let dialog = self.kept_pattern_dialog(&read, &built);
+                Self::tool(&read).clear_pattern_axis(dialog, &built)
+            }
+            (PatternField::Axis, None) => return,
+        };
+        self.edit_draft(cx, None, edits);
+        self.activate_pattern_field(&cx.read(), field);
+    }
+
+    /// Switches the drafted pattern to `ty`, picking its axis while that is an origin axis.
+    pub(crate) fn set_pattern_type(&mut self, cx: &mut Cx<'_>, ty: PatternType) {
+        let read = cx.read();
+        let Some(built) = self.built(&read) else {
+            return;
+        };
+        let dialog = self.kept_pattern_dialog(&read, &built);
+        let edits = Self::tool(&read).with_pattern_type(dialog, ty, &built);
+        self.numbers.clear();
+        self.number_target = None;
+        self.edit_draft(cx, None, edits);
+        let read = cx.read();
+        let waits = Self::draft_pattern(&read)
+            .is_some_and(|p| !p.parts.is_empty() && p.kind.axis().on.is_none());
+        if waits {
+            self.activate_pattern_field(&read, PatternField::Axis);
+        }
+    }
+
+    pub(crate) fn toggle_pattern_flip(&mut self, cx: &mut Cx<'_>) {
+        let edits = Self::tool(&cx.read()).flipped_pattern();
+        self.edit_draft(cx, None, edits);
+    }
+
+    /// Shows the axis of the drafted pattern in the view, and outlines the parts it copies while
+    /// clicks go elsewhere.
+    pub(crate) fn sync_pattern_view(&self, cx: &ViewCx<'_>) {
+        #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+        let vector = |v: [f64; 3]| glam::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
+        let shown: Vec<ShownAxis> = Self::draft_pattern(cx)
+            .zip(self.built(cx))
+            .and_then(|(pattern, built)| pattern.kind.axis().line(&built.model.occurrences).ok())
+            .map(|(origin, direction)| ShownAxis {
+                origin: vector(origin.coords.into()),
+                direction: vector(direction.into_inner().into()),
+            })
+            .into_iter()
+            .collect();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.inbox.shown_axes != shown {
+                    s.inbox.shown_axes = shown;
+                }
+            });
+    }
+
+    /// The parts outlined for the open Pattern dialog, `None` while none is open.
+    pub(crate) fn pattern_outlined(&self, cx: &ViewCx<'_>) -> Option<Vec<Uuid>> {
+        let pattern = Self::draft_pattern(cx)?;
+        let marks = self.pattern_field != Some(PatternField::Parts);
+        Some(
+            self.built(cx)
+                .filter(|_| marks)
+                .map_or_default(|built| Self::pattern_marks(pattern, &built)),
+        )
+    }
+
+    /// The names of what `pattern` copies: instances, and patterns by their own name.
+    pub(crate) fn copied_names(cx: &ViewCx<'_>, pattern: &InstancePattern) -> Vec<String> {
+        let assembly = Self::assembly(cx);
+        pattern
+            .parts
+            .iter()
+            .map(|part| {
+                assembly.pattern(*part).map_or_else(
+                    || Self::instance_name(cx, *part),
+                    |copied| copied.name.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// What the axis field shows: an origin axis, or the part holding the edge or face.
+    fn axis_summary(cx: &ViewCx<'_>, axis: &PatternAxis) -> String {
+        let what = match &axis.reference {
+            AxisRef::World(axis) => return format!("{} axis", axis_name(*axis)),
+            AxisRef::Edge(_) => "edge",
+            AxisRef::Face(_) => "face",
+            AxisRef::Datum(_) | AxisRef::DatumAxis(_) => "datum",
+            AxisRef::SketchLine { .. } => "line",
+        };
+        axis.on.map_or_else(
+            || what.to_owned(),
+            |on| format!("{}, {what}", Self::instance_name(cx, on)),
+        )
+    }
+
+    /// The line under the dialog naming what the active field waits for.
+    pub(crate) fn pattern_prompt(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        let pattern = Self::draft_pattern(cx)?;
+        Some(
+            match (self.pattern_field?, PatternType::of(&pattern.kind)) {
+                (PatternField::Parts, _) => "Click the parts to copy.",
+                (PatternField::Axis, PatternType::Linear) => {
+                    "Click a straight edge, a flat face or an origin axis."
+                }
+                (PatternField::Axis, PatternType::Circular) => {
+                    "Click a round edge, a round face or an origin axis."
+                }
+            },
+        )
+    }
+
+    pub(crate) fn pattern_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        pattern: &InstancePattern,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row};
+        let current = PatternType::of(&pattern.kind);
+        let mut types = row![];
+        for ty in PatternType::ALL {
+            types = types.push(icara::segment_button(
+                ty.label(),
+                current == ty,
+                Some(Message::Draft(DraftMessage::SetPatternType(ty))),
+            ));
+        }
+        let field = |field, label, summary, placeholder| {
+            icara::selection_field(label, summary, placeholder)
+                .active(self.pattern_field == Some(field))
+                .on_activate(Message::Draft(DraftMessage::ActivatePattern(field)))
+                .on_clear(Message::Draft(DraftMessage::ClearPattern(field)))
+        };
+        let parts = (!pattern.parts.is_empty()).then(|| Self::copied_names(cx, pattern).join(", "));
+        let axis = pattern.kind.axis();
+        let mut origin = row![];
+        for world in [WorldAxis::X, WorldAxis::Y, WorldAxis::Z] {
+            origin = origin.push(icara::segment_button(
+                axis_name(world),
+                axis.reference == AxisRef::World(world),
+                Some(Message::Draft(DraftMessage::SetPatternAxis(world))),
+            ));
+        }
+        let mut fields = column![
+            icara::caption("Type", types),
+            field(PatternField::Parts, "Parts", parts, "Pick a part"),
+            column![
+                field(
+                    PatternField::Axis,
+                    current.axis_label(),
+                    Some(Self::axis_summary(cx, axis)),
+                    "Pick an edge or face",
+                ),
+                icara::caption(
+                    "Origin axis",
+                    row![
+                        origin,
+                        icara::segment_button(
+                            "Flip",
+                            axis.flip,
+                            Some(Message::Draft(DraftMessage::ToggleFlip)),
+                        ),
+                    ]
+                    .spacing(8),
+                ),
+            ]
+            .spacing(3),
+        ]
+        .spacing(6);
+        for number in pattern.kind.numbers().into_iter().map(Number::from) {
+            let input = self.number_field(cx, number);
+            fields = fields.push(if number == Number::Count {
+                icara::short_end(input)
+            } else {
+                input
+            });
+        }
+        fields.into()
+    }
+
+    /// Why the pattern `id` places no copies or which of its expressions does not evaluate.
+    pub(crate) fn pattern_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+        let built = self.built(cx)?;
+        let placing = built.pattern_errors.iter().filter(|(p, _)| *p == id);
+        let typed = built.input_errors.iter().filter(|(p, _)| *p == id);
+        let lines: Vec<String> = placing
+            .map(|(_, e)| e.to_string())
+            .chain(typed.map(|(_, e)| e.to_string()))
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    /// That the axis of `pattern` was found by its position, `None` while it was not.
+    pub(crate) fn pattern_warning(
+        &self,
+        cx: &ViewCx<'_>,
+        pattern: &InstancePattern,
+    ) -> Option<String> {
+        self.built(cx)?
+            .pattern_warnings
+            .contains(&pattern.id)
+            .then(|| PatternType::of(&pattern.kind).found_by_position())
+    }
+
+    /// What the row of `pattern` notes beside its name, "6 x Leg", `None` without parts.
+    pub(crate) fn pattern_note(cx: &ViewCx<'_>, pattern: &InstancePattern) -> Option<String> {
+        let (counted, _) = pattern.resolved(Self::assembly(cx).parameters());
+        let names = and_list(&Self::copied_names(cx, pattern));
+        (!pattern.parts.is_empty()).then(|| format!("{} x {names}", counted.kind.count()))
+    }
+
+    /// The patterns whose rows go below the row of `part`, an instance or a pattern: those whose
+    /// first part still there it is.
+    fn patterns_below<'p>(
+        patterns: &'p [InstancePattern],
+        instances: &[Instance],
+        part: Uuid,
+    ) -> Vec<&'p InstancePattern> {
+        let there = |id: &Uuid| {
+            instances.iter().any(|i| i.id == *id) || patterns.iter().any(|p| p.id == *id)
+        };
+        patterns
+            .iter()
+            .filter(|p| p.id != part && p.parts.iter().find(|id| there(id)) == Some(&part))
+            .collect()
+    }
+
+    /// The patterns of `patterns` in the order of their rows, each with the instance whose row
+    /// they follow, `None` for one without a part.
+    pub(crate) fn pattern_places(
+        patterns: &[InstancePattern],
+        instances: &[Instance],
+    ) -> Vec<(Option<Uuid>, Uuid)> {
+        let mut rows = Vec::new();
+        for instance in instances {
+            let mut below: Vec<Uuid> = Self::patterns_below(patterns, instances, instance.id)
+                .iter()
+                .map(|p| p.id)
+                .rev()
+                .collect();
+            while let Some(id) = below.pop() {
+                if rows.iter().any(|(_, row)| *row == id) {
+                    continue;
+                }
+                rows.push((Some(instance.id), id));
+                let nested = Self::patterns_below(patterns, instances, id);
+                below.extend(nested.iter().map(|p| p.id).rev());
+            }
+        }
+        for pattern in patterns {
+            if rows.iter().all(|(_, row)| *row != pattern.id) {
+                rows.push((None, pattern.id));
+            }
+        }
+        rows
+    }
+
+    /// The row of `pattern`, with those of its copies while it is open.
+    pub(crate) fn pattern_rows<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        pattern: &InstancePattern,
+        instances: &[Instance],
+        selected: &HashSet<Uuid>,
+    ) -> Vec<iced::Element<'a, Message>> {
+        use iced::widget::{container, row, text};
+        let id = pattern.id;
+        let target = RowTarget::Pattern(id);
+        let open = self.open_patterns.contains(&id);
+        let built = self.built(cx);
+        let copies: Vec<&PlacedCopy> = built
+            .iter()
+            .flat_map(|b| b.copies.iter())
+            .filter(|c| c.pattern == id)
+            .collect();
+        let whole = !copies.is_empty() && copies.iter().all(|c| selected.contains(&c.id));
+        let note = Self::pattern_note(cx, pattern);
+        let name = self.name_cell(target, pattern.name.clone(), note);
+        let eye = icara::eye_toggle(
+            self.copies_hidden(cx, id),
+            (!copies.is_empty()).then_some(Message::Row(RowMessage::ToggleCopies(id))),
+        );
+        let error = self.pattern_error(cx, id);
+        let warning = self.pattern_warning(cx, pattern);
+        let line = icara::tree_row(
+            icara::RowIcon::Icon(icon(PatternType::of(&pattern.kind))),
+            name,
+        )
+        .trailing(eye)
+        .error(error.is_some())
+        .warning(error.is_none() && warning.is_some())
+        .state(if Self::draft_pattern(cx).is_some_and(|p| p.id == id) {
+            icara::RowState::Draft
+        } else {
+            icara::RowState::Normal
+        })
+        .selected(whole || self.params.shown_uses.contains(&id))
+        .on_press(Message::Row(RowMessage::SelectPattern(id)))
+        .on_double_click(Message::Row(RowMessage::EditPattern(id)))
+        .on_right_press(move |at| Message::OpenMenu(target, at));
+        let mut rows: Vec<iced::Element<'a, Message>> = vec![row![
+            icara::gutter_chevron(open, Message::Row(RowMessage::TogglePattern(id))),
+            with_tip(line, error.or(warning)),
+        ]
+        .align_y(iced::Alignment::Center)
+        .into()];
+        if !open {
+            return rows;
+        }
+        let Some(built) = &built else {
+            return rows;
+        };
+        let hidden = &Self::session(cx).hidden;
+        let placed: HashMap<Uuid, _> = (built.model.occurrences.iter())
+            .map(|o| (o.id, o))
+            .collect();
+        for copy in copies {
+            let Some(occurrence) = placed.get(&copy.id) else {
+                continue;
+            };
+            let glyph = instances
+                .iter()
+                .find(|i| i.id == copy.of)
+                .and_then(|i| cx.shared.kinds.of(cx.view.module_of(i.source)?));
+            let of = copy.of;
+            let target = RowTarget::Copy(copy.id);
+            let eye = icara::eye_toggle(
+                hidden.contains(&copy.id),
+                Some(Message::Row(RowMessage::ToggleHidden(copy.id))),
+            );
+            let line = icara::tree_row(
+                icara::RowIcon::Icon(Kind::placeholder(glyph)),
+                icara::NameCell::Label(occurrence_name(cx.view, instances, occurrence)),
+            )
+            .trailing(eye)
+            .selected(selected.contains(&copy.id))
+            .on_press(Message::Row(RowMessage::Select(copy.id)))
+            .on_double_click(Message::Row(RowMessage::Open(of)))
+            .on_right_press(move |at| Message::OpenMenu(target, at));
+            rows.push(
+                container(line)
+                    .padding(iced::Padding {
+                        left: icara::timeline::GUTTER + COPY_INDENT,
+                        ..iced::Padding::ZERO
+                    })
+                    .into(),
+            );
+        }
+        if rows.len() == 1 && self.pattern_error(cx, id).is_none() {
+            rows.push(
+                container(
+                    text("No copies")
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DISABLED_INK),
+                )
+                .padding(iced::Padding {
+                    left: icara::timeline::GUTTER + COPY_INDENT + 6.0,
+                    ..iced::Padding::ZERO
+                })
+                .into(),
+            );
+        }
+        rows
+    }
+
+    /// What goes with the instance or pattern `id` that a delete has to ask about: a pattern goes
+    /// with the last part it copies.
+    pub(crate) fn going_patterns(cx: &ViewCx<'_>, id: Uuid) -> Vec<Uuid> {
+        let mut going = Self::assembly(cx).patterns_going_with(&[id]);
+        going.retain(|p| *p != id);
+        going
+    }
+
+    /// "Pattern 1 copies it and will be deleted with its 7 copies.", one sentence per pattern of
+    /// `going`.
+    pub(crate) fn going_sentences(&self, cx: &ViewCx<'_>, going: &[Uuid]) -> Vec<String> {
+        going
+            .iter()
+            .map(|pattern| {
+                let name = Self::pattern_name(cx, *pattern);
+                let with = match self.copies_of(cx, *pattern).len() {
+                    0 => "with it".to_owned(),
+                    1 => "with its copy".to_owned(),
+                    n => format!("with its {n} copies"),
+                };
+                format!("{name} copies it and will be deleted {with}.")
+            })
+            .collect()
+    }
+
+    /// Row actions of patterns.
+    pub(crate) fn update_pattern_row(&mut self, cx: &mut Cx<'_>, message: &RowMessage) {
+        let editable = Self::draft(&cx.read()).is_none();
+        match *message {
+            RowMessage::SelectPattern(id) if self.pattern_field == Some(PatternField::Parts) => {
+                Self::click_part_row(cx, self.copies_of(&cx.read(), id).first().copied());
+            }
+            RowMessage::SelectPattern(id) if !self.analysis.measuring() => {
+                self.selected_joint = None;
+                self.select_copies(&cx.read(), id);
+            }
+            RowMessage::TogglePattern(id) => {
+                if !self.open_patterns.remove(&id) {
+                    self.open_patterns.insert(id);
+                }
+            }
+            RowMessage::ToggleCopies(id) => {
+                let hidden = !self.copies_hidden(&cx.read(), id);
+                let copies = self.copies_of(&cx.read(), id);
+                Self::set_hidden(cx, &copies, hidden);
+            }
+            RowMessage::EditPattern(id) => self.edit_pattern(cx, id),
+            RowMessage::DeletePattern(id) if editable => {
+                if Self::going_patterns(&cx.read(), id).is_empty() {
+                    self.commit_delete(cx, AssemblyTransaction::RemovePattern(id));
+                } else {
+                    self.confirm_delete = Some(RowTarget::Pattern(id));
+                    cx.request(workspace::Request::ShowView);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A press on the row of a part while the Parts field picks, taken like a click on the part.
+    pub(crate) fn click_part_row(cx: &Cx<'_>, part: Option<Uuid>) {
+        let Some(part) = part else {
+            return;
+        };
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                let parts = &mut s.view.selected_parts;
+                if let Some(index) = parts.iter().position(|p| *p == part) {
+                    parts.remove(index);
+                } else {
+                    parts.push(part);
+                }
+            });
+    }
+
+    /// Entries of the menu of a pattern's row.
+    pub(crate) fn pattern_menu(&self, cx: &ViewCx<'_>, id: Uuid) -> Vec<icara::MenuItem<Message>> {
+        use icara::menu_item;
+        let free = Self::draft(cx).is_none();
+        let when = |message| free.then_some(Message::Row(message));
+        let hidden = self.copies_hidden(cx, id);
+        vec![
+            menu_item(
+                "Rename",
+                when(RowMessage::StartRename(RowTarget::Pattern(id))),
+            ),
+            menu_item("Edit", when(RowMessage::EditPattern(id))),
+            menu_item(
+                if hidden { "Show copies" } else { "Hide copies" },
+                (!self.copies_of(cx, id).is_empty())
+                    .then_some(Message::Row(RowMessage::ToggleCopies(id))),
+            ),
+            menu_item("Delete", when(RowMessage::DeletePattern(id))),
+        ]
+    }
+
+    /// Entries of the menu of a copy's row.
+    pub(crate) fn copy_menu(&self, cx: &ViewCx<'_>, id: Uuid) -> Vec<icara::MenuItem<Message>> {
+        use icara::menu_item;
+        let Some(copy) = self
+            .built(cx)
+            .and_then(|b| b.copies.iter().find(|c| c.id == id).cloned())
+        else {
+            return Vec::new();
+        };
+        let free = Self::draft(cx).is_none();
+        let hidden = Self::session(cx).hidden.contains(&id);
+        vec![
+            menu_item(
+                if hidden { "Show" } else { "Hide" },
+                Some(Message::Row(RowMessage::ToggleHidden(id))),
+            ),
+            menu_item(
+                "Edit pattern",
+                free.then_some(Message::Row(RowMessage::EditPattern(copy.pattern))),
+            ),
+            menu_item("Open", Some(Message::Row(RowMessage::Open(copy.of)))),
+        ]
+    }
+}

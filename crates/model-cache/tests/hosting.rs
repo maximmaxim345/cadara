@@ -25,6 +25,7 @@ fn table_with_a_leg() -> (Fixture, DataId, DataId) {
             step_id: EXTRUDE,
             input: Input::Number(Number::Depth),
             expression: Some(Expression::new("depth", Units::default())),
+            settled: None,
         },
     );
     let table = f.assembly();
@@ -146,6 +147,7 @@ fn a_host_built_before_the_draft_opens_follows_the_draft_from_then_on() {
             step_id: EXTRUDE,
             input: Input::Number(Number::Depth),
             expression: Some(Expression::new("6 mm", Units::default())),
+            settled: None,
         },
     );
     assert_eq!(other(&f)[1], Some(6.0), "the draft accepted");
@@ -191,6 +193,7 @@ fn type_depth_expression(f: &mut Fixture, leg: DataId, expression: &str) {
             step_id: EXTRUDE,
             input: Input::Number(Number::Depth),
             expression: Some(Expression::new(expression, Units::default())),
+            settled: None,
         }),
     );
 }

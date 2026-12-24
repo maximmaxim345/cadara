@@ -1,31 +1,32 @@
 //! The baseline projects of `crates/cadara/tests/data/baselines` replay to the
-//! saved data recorded natively, on every platform and on the web. Replaying
-//! runs the sketch solver for some changes (`settle_plain_expressions`) and
-//! recomputes pattern copies, both with the platform's math, so every `f64`
-//! compares within [`TOLERANCE`] and everything else exactly.
+//! saved data recorded natively, bit for bit on every platform and on the web.
+//! Replaying runs the sketch solver for some changes (`settle_plain_expressions`)
+//! and recomputes pattern copies, both with `sketch_solver::math`, which gives
+//! the same bits everywhere (`docs/specs/saved-format.md` section 13).
 //!
 //! Each baseline has its record `data/replay/<name>.json`: per data, every
 //! field of its persistent data, every item of a list field on its own, and
 //! its user data, each as a hash of its JSON with the numbers left out and
-//! the list of its `f64` numbers. A native run with `CADARA_RECORD=1`
+//! the list of its `f64` numbers, and the same for the persistent data of
+//! each data without a document (the material library, the branch list). A
+//! native run with `CADARA_RECORD=1`
 //! (`CADARA_RECORD=1 cargo nextest run -p replay-check --test replay`) writes
 //! them and then fails, so a recording run never passes. A new baseline needs
-//! its record file to exist before it compiles, `{}` will do.
-//!
-//! `CADARA_EXACT_REPLAY=1` compares the numbers bit for bit instead, which
-//! holds only on the machine that recorded them, since the math library
-//! comes with the operating system.
+//! its record file to exist before it compiles, `{}` will do. The copy of a baseline
+//! that `tests/upgrade.rs` upgraded is checked the same way.
 
 use assembly_module::AssemblyModule;
+use materials::MaterialsModule;
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
+use render_setup::RenderSetupModule;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::io::Read;
 use wasm_bindgen_test::wasm_bindgen_test;
 
-/// Relative to the number and absolute below 1, like `crates/cadara/tests/baselines.rs`, since replay math differs by platform.
-const TOLERANCE: f64 = 1e-6;
+mod solves;
 
 /// The replayed data as recorded, and the path of every number it holds by record path.
 struct Replay {
@@ -109,16 +110,140 @@ fn hash(value: &Value) -> Value {
     hash.to_string().into()
 }
 
-fn replay(archive: &[u8]) -> Replay {
+/// The project log of a `.cadara` archive, or the log itself.
+fn log_of(archive: &[u8]) -> Vec<u8> {
     wasm_libc::init();
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).expect("a zip archive");
     let mut log = Vec::new();
-    zip.by_name("project.log")
-        .expect("the archive holds a project")
-        .read_to_end(&mut log)
-        .expect("the project unpacks");
+    if archive.starts_with(b"CADARA") {
+        log.extend_from_slice(archive);
+    } else {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).expect("a zip archive");
+        zip.by_name("project.log")
+            .expect("the archive holds a project")
+            .read_to_end(&mut log)
+            .expect("the project unpacks");
+    }
+    log
+}
+
+/// `log` with each change that solves a sketch on replay storing what the solve settles on,
+/// as this build writes it when the change is made, and how many changes it stored a solve in.
+fn with_stored_solves(log: &[u8]) -> (Vec<u8>, usize) {
     let reg = modules::registry();
-    let project = project::Project::from_bytes(&log, &reg).expect("the baseline loads");
+    let project = project::Project::from_bytes(log, &reg).expect("the baseline loads");
+    let body = String::from_utf8(project::format::decode(log).expect("a CADara file"))
+        .expect("the body is UTF-8");
+    let saved: Value = serde_json::from_str(&body).expect("the body is JSON");
+    let modeling =
+        serde_json::to_value(<ModelingModule as module::Module>::uuid()).expect("a module id");
+    // The loader reads `module` before `data`, so the changes are put in place as text.
+    let (mut out, mut rest, mut stored) = (String::new(), body.as_str(), 0);
+    for entry in saved["log"].as_array().expect("a log") {
+        let Some(changes) = entry["payload"]["Changes"].as_array() else {
+            continue;
+        };
+        let mut transactions: BTreeMap<&str, Vec<ModelingTransaction>> = BTreeMap::new();
+        let mut order = Vec::new();
+        for transaction in changes.iter().filter_map(|c| c.get("Transaction")) {
+            if transaction["args"]["module"] == modeling {
+                let data = transaction["id"].as_str().expect("a data id");
+                let tx = serde_json::from_value(transaction["args"]["data"].clone())
+                    .expect("a modeling transaction");
+                transactions.entry(data).or_default().push(tx);
+                order.push(data);
+            }
+        }
+        let solves = |tx: &ModelingTransaction| {
+            matches!(
+                tx,
+                ModelingTransaction::SetExpression {
+                    expression: Some(_),
+                    ..
+                } | ModelingTransaction::DeleteParameter { value: Some(_), .. }
+            )
+        };
+        if !transactions.values().flatten().any(solves) {
+            continue;
+        }
+        let lamport = entry["lamport"].as_u64().expect("a Lamport time");
+        let before = lamport.checked_sub(1).map(|as_of| {
+            project
+                .create_view_at(&reg, project.current_branch(), as_of)
+                .expect("the baseline replays")
+        });
+        let mut settled: BTreeMap<&str, std::vec::IntoIter<ModelingTransaction>> = transactions
+            .iter()
+            .map(|(data, txs)| {
+                let id: project::DataId =
+                    serde_json::from_value((*data).into()).expect("a data id");
+                let part = before
+                    .as_ref()
+                    .and_then(|view| view.open_data_by_id::<ModelingModule>(id))
+                    .map_or_else(PersistentData::default, |part| part.persistent.clone());
+                (*data, part.settled(txs.clone()).into_iter())
+            })
+            .collect();
+        let mut olds: BTreeMap<&str, std::vec::IntoIter<ModelingTransaction>> = transactions
+            .into_iter()
+            .map(|(data, txs)| (data, txs.into_iter()))
+            .collect();
+        let session = entry["session"].as_str().expect("a session");
+        let start = format!(r#""lamport":{lamport},"session":"{session}""#);
+        let at = rest.find(&start).expect("the entry is saved");
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        for data in order {
+            let old = olds
+                .get_mut(data)
+                .and_then(Iterator::next)
+                .expect("one per change");
+            let new = settled
+                .get_mut(data)
+                .and_then(Iterator::next)
+                .expect("one per change");
+            if old == new {
+                continue;
+            }
+            stored += 1;
+            let text = serde_json::to_string(&old).expect("a transaction serializes");
+            let at = rest
+                .find(&text)
+                .expect("the change is saved as this build writes it");
+            out.push_str(&rest[..at]);
+            out.push_str(&serde_json::to_string(&new).expect("a transaction serializes"));
+            rest = &rest[at + text.len()..];
+        }
+    }
+    out.push_str(rest);
+    (project::format::encode(out.as_bytes()), stored)
+}
+
+/// `log` as autosave writes it when its entries come in groups of up to `group`.
+fn saved_in_pieces(log: &[u8], group: usize) -> Vec<u8> {
+    let reg = modules::registry();
+    let whole = project::Project::from_bytes(log, &reg).expect("the baseline loads");
+    let body: Value = serde_json::from_slice(&project::format::decode(log).expect("a CADara file"))
+        .expect("the body is JSON");
+    let id = serde_json::from_value(body["uuid"].clone()).expect("a project id");
+    let mut project = project::Project::for_guest(id, whole.root(), project::UserId::local());
+    let mut growing = project::GrowingLog::default();
+    let mut file = Vec::new();
+    for entries in whole.log().chunks(group) {
+        for entry in entries {
+            project.write_unchecked(entry.clone());
+        }
+        growing
+            .take(&project, &reg)
+            .expect("the baseline serializes");
+        file = growing.file();
+    }
+    file
+}
+
+/// Replays a project log.
+fn replay(log: &[u8]) -> Replay {
+    let reg = modules::registry();
+    let project = project::Project::from_bytes(log, &reg).expect("the baseline loads");
     let view = project.create_view(&reg).expect("the baseline replays");
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
@@ -151,8 +276,13 @@ fn replay(archive: &[u8]) -> Replay {
                                 .expect("saved data serializes to JSON"),
                         ),
                     )
+                } else if let Some(setup) = view.open_data_by_id::<RenderSetupModule>(*data) {
+                    (
+                        replay.fields(&persistent, setup.persistent),
+                        replay.part(&user, Value::Null),
+                    )
                 } else {
-                    panic!("{name} is neither a part nor an assembly");
+                    panic!("{name} is neither a part, an assembly nor a render setup");
                 };
             let entry = serde_json::json!({
                 "data": data.uuid(),
@@ -165,28 +295,32 @@ fn replay(archive: &[u8]) -> Replay {
             );
         }
     }
+    let mut outside: Vec<project::DataId> = view
+        .data_ids()
+        .filter(|id| view.owner_of(*id).is_none())
+        .collect();
+    outside.sort();
+    for data in outside {
+        let name = format!("outside {}", data.uuid());
+        let persistent = format!("{name}.persistent");
+        let persistent = if let Some(library) = view.open_data_by_id::<MaterialsModule>(data) {
+            replay.fields(&persistent, library.persistent)
+        } else if let Some(list) = view.open_data_by_id::<project::BranchesModule>(data) {
+            replay.fields(&persistent, list.persistent)
+        } else {
+            panic!("{name} is neither a material library nor a branch list");
+        };
+        out.insert(
+            name,
+            serde_json::json!({ "data": data.uuid(), "persistent": persistent }),
+        );
+    }
     replay.record = out.into();
     replay
 }
 
-/// Whether `a` and `b` agree, within [`TOLERANCE`] or bit for bit when `exact`.
-fn close(a: f64, b: f64, exact: bool) -> bool {
-    if exact {
-        a.to_bits() == b.to_bits()
-    } else {
-        (a - b).abs() <= TOLERANCE * a.abs().max(b.abs()).max(1.0)
-    }
-}
-
 /// Where `now` differs from `recorded`, numbers named by their path in the replayed data.
-fn differences(
-    at: &str,
-    recorded: &Value,
-    now: &Value,
-    replay: &Replay,
-    exact: bool,
-    out: &mut Vec<String>,
-) {
+fn differences(at: &str, recorded: &Value, now: &Value, replay: &Replay, out: &mut Vec<String>) {
     match (recorded, now) {
         (Value::Object(a), Value::Object(b)) if b.contains_key("numbers") => {
             if a.get("shape") != b.get("shape") {
@@ -203,7 +337,7 @@ fn differences(
             };
             let paths = &replay.paths[at];
             for (index, (a, b)) in numbers(a).into_iter().zip(numbers(b)).enumerate() {
-                if !close(a, b, exact) {
+                if a.to_bits() != b.to_bits() {
                     let diff = b - a;
                     out.push(format!(
                         "{at}{}: recorded {a:?}, now {b:?}, off by {diff:e}",
@@ -224,14 +358,13 @@ fn differences(
                     a.get(key).unwrap_or(&Value::Null),
                     b.get(key).unwrap_or(&Value::Null),
                     replay,
-                    exact,
                     out,
                 );
             }
         }
         (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
             for (index, (a, b)) in a.iter().zip(b).enumerate() {
-                differences(&format!("{at}[{index}]"), a, b, replay, exact, out);
+                differences(&format!("{at}[{index}]"), a, b, replay, out);
             }
         }
         (a, b) if a != b => out.push(format!("{at}: recorded {a}, now {b}")),
@@ -239,12 +372,11 @@ fn differences(
     }
 }
 
+/// Checks that `archive` replays to its record, again saved in pieces, and again with every solve
+/// stored as this build writes it, which replays without the solver.
 fn check(name: &str, archive: &[u8], recorded: &str) {
-    let now = replay(archive);
-    #[cfg(target_arch = "wasm32")]
-    let exact = false;
-    #[cfg(not(target_arch = "wasm32"))]
-    let exact = std::env::var_os("CADARA_EXACT_REPLAY").is_some_and(|v| v == "1");
+    let log = log_of(archive);
+    let now = replay(&log);
     #[cfg(not(target_arch = "wasm32"))]
     if std::env::var_os("CADARA_RECORD").is_some_and(|v| v == "1") {
         let path = format!(
@@ -257,10 +389,27 @@ fn check(name: &str, archive: &[u8], recorded: &str) {
     }
     let recorded: Value = serde_json::from_str(recorded).expect("the record is JSON");
     let mut out = Vec::new();
-    differences("", &recorded, &now.record, &now, exact, &mut out);
+    differences("", &recorded, &now.record, &now, &mut out);
     assert!(
         out.is_empty(),
         "{name} replays differently, {} differences:\n{}",
+        out.len(),
+        out.join("\n")
+    );
+
+    let pieces = replay(&saved_in_pieces(&log, 3));
+    assert!(
+        pieces.record == now.record,
+        "{name} saved in pieces replays differently"
+    );
+
+    let (stored, _) = with_stored_solves(&log);
+    let now = replay(&stored);
+    let mut out = Vec::new();
+    differences("", &recorded, &now.record, &now, &mut out);
+    assert!(
+        out.is_empty(),
+        "{name} with its solves stored replays differently, {} differences:\n{}",
         out.len(),
         out.join("\n")
     );
@@ -307,20 +456,77 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
+    body_materials: "body-materials",
     coil: "coil",
+    datum_axes: "datum-axes",
+    draft: "draft",
+    taper: "taper",
+    datum_planes: "datum-planes",
+    delete_face: "delete-face",
+    copies_of_copies: "copies-of-copies",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
+    door_on_two_hinges: "door-on-two-hinges",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    exploded_views: "exploded-views",
+    four_bar: "four-bar",
+    four_bar_together: "four-bar-together",
     holes: "holes",
+    joint_conflict: "joint-conflict",
+    materials: "materials",
+    named_views: "named-views",
+    offset_face: "offset-face",
+    thicken: "thicken",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
+    settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
+    shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
+    slider_crank: "slider-crank",
     sweep_chain: "sweep-chain",
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+    rib: "rib",
+}
+
+/// The copy of `settled-sketch` that `tests/upgrade.rs` upgraded natively, whose new changes
+/// store what their solves settled on, so it replays without the solver.
+#[wasm_bindgen_test(unsupported = test)]
+fn upgraded_settled_sketch() {
+    check(
+        "upgraded-settled-sketch",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/upgraded/settled-sketch.log"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/replay/upgraded-settled-sketch.json"
+        )),
+    );
+}
+
+/// The two baselines made to solve on replay each hold one change whose solve gets stored.
+#[wasm_bindgen_test(unsupported = test)]
+fn the_settled_baselines_each_store_one_solve() {
+    for archive in [
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../cadara/tests/data/baselines/settled-angle.cadara"
+        ))
+        .as_slice(),
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../cadara/tests/data/baselines/settled-sketch.cadara"
+        )),
+    ] {
+        assert_eq!(with_stored_solves(&log_of(archive)).1, 1);
+    }
 }

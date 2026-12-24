@@ -6,6 +6,11 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "build"
+    ignore:
+      # Replay of old sketch changes computes with libm, so an update is a saved format change.
+      - dependency-name: "libm"
+      # The Metal calls of the viewport share their types with wgpu-hal, so both need the same version.
+      - dependency-name: "metal"
     groups:
       cargo-dependencies:
         patterns:

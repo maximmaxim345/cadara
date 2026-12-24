@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -41,10 +44,12 @@ fn wedge(from: f64, to: f64, slope: [(f64, f64); 2]) -> PersistentData {
             sketch_id: Uuid::from_u128(WEDGE_SKETCH),
             extent: ExtrudeExtent::Blind { depth: 10.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -88,10 +93,12 @@ fn post_to_the_top_as(pd: &mut PersistentData, sketch: Sketch, top: [f64; 3], en
             sketch_id: Uuid::from_u128(POST_SKETCH),
             extent: ExtrudeExtent::UpToFace(Box::new(slope)),
             picked_mode: Some(ExtrudeMode::NewBody),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane,
+            taper: 0.0,
         }),
     );
 }

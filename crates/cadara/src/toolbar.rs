@@ -4,6 +4,7 @@ use crate::layout::{Gallery, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
+use icara::focus::Part;
 use icara::{Tool, ToolGroup};
 use iced::widget::{container, row};
 use workspace_kit::view_frame::FLOAT_MARGIN;
@@ -47,17 +48,38 @@ impl App {
             row![search, all_tools].spacing(TOOLBAR_SPACING).into()
         };
         let band = icara::scrolling_toolbar(&groups, inert_unless_free(end), on_open);
+        let band = self.page_part(Part::Toolbar, band);
         let band = container(band)
             .width(iced::Length::Fill)
             .padding(8)
             .style(icara::theme::header_band_style);
+        let tabs = || container(self.tab_bar()).id(icara::NO_CONTROL);
         if page.tabs() && history_only {
-            icara::tab_strip(icara::inert(self.tab_bar()), band)
+            icara::tab_strip(icara::inert(tabs()), band)
         } else if page.tabs() {
-            icara::tab_strip(self.tab_bar(), band)
+            icara::tab_strip(self.page_part(Part::Tabs, tabs()), band)
         } else {
             band.into()
         }
+    }
+
+    /// The groups the gallery and the tool search list: all of them, in History only the
+    /// tools and search entries it allows.
+    pub(crate) fn listed_groups(&self) -> Vec<ToolGroup<Message>> {
+        let groups = self.toolbar_groups(true);
+        if self.shown_history().is_none() {
+            return groups;
+        }
+        groups
+            .into_iter()
+            .filter_map(|mut group| {
+                group.tools.retain(|tool| tool.on_press.is_some());
+                for tool in &mut group.tools {
+                    (tool.search_entries).retain(|entry| entry.on_press.is_some());
+                }
+                (!group.tools.is_empty()).then_some(group)
+            })
+            .collect()
     }
 
     /// The history group, then the groups of the workspace on screen.
@@ -116,7 +138,7 @@ impl App {
                 .tip(history.export_tip),
             );
         }
-        std::iter::once(ToolGroup::new(history.label, tools).pinned())
+        std::iter::once(ToolGroup::new(history.label, tools).narrows_last())
             .chain(
                 workspace
                     .toolbar(show)

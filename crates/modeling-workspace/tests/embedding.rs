@@ -224,6 +224,7 @@ fn the_part_edited_in_place_draws_with_the_overrides_of_its_instance() {
             step_id: Uuid::from_u128(2),
             input: Input::Number(Number::Depth),
             expression: Some(Expression::new("depth", Units::default())),
+            settled: None,
         },
     );
     let mut viewport = embedded(&f, leg, table, placement);

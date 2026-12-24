@@ -68,7 +68,7 @@ const SIDE_SHEET: f32 = 320.0;
 /// Part of the window a bottom sheet takes at most.
 const FULL_SHEET: f32 = 0.6;
 /// Height of a bottom sheet's grab bar, title and footer around its inputs.
-const SHEET_FRAME: f32 = 120.0;
+pub const SHEET_FRAME: f32 = 120.0;
 /// Travel of a drag on the grab bar below which it counts as a tap.
 const SHEET_TAP: f32 = 4.0;
 
@@ -94,8 +94,9 @@ pub enum SheetMessage {
     Release(f32),
     /// Opens the sheet at the full height, or the short one.
     Set(bool),
-    /// The inputs measured this tall without a cap, and this tall down to the first number field.
-    Measured { full: f32, short: f32 },
+    /// The inputs of the dialog `key` measured this tall without a cap, and this tall down to the
+    /// first number field.
+    Measured { key: u64, full: f32, short: f32 },
     /// Opens or closes the popover of a dialog shown as a chip.
     Chip(bool),
 }
@@ -108,8 +109,10 @@ pub struct Sheet {
     pub collapsed: bool,
     /// How far the grab bar moved down while held.
     drag: Option<f32>,
-    /// Height of every input of the open dialog and of those down to its first number field.
+    /// Height of every input of the last measured dialog and of those down to its first number field.
     content: Option<(f32, f32)>,
+    /// The last measured dialog.
+    measured: Option<u64>,
     /// A dialog shown as a chip shows its popover.
     pub chip_open: bool,
 }
@@ -122,7 +125,10 @@ impl Sheet {
             SheetMessage::Collapse => self.collapsed = true,
             SheetMessage::Set(full) => self.set(full),
             SheetMessage::Drag(dy) => self.drag = Some(dy),
-            SheetMessage::Measured { full, short } => self.content = Some((full, short)),
+            SheetMessage::Measured { key, full, short } => {
+                self.content = Some((full, short));
+                self.measured = Some(key);
+            }
             SheetMessage::Chip(open) => self.chip_open = open,
             SheetMessage::Release(dy) => {
                 self.drag = None;
@@ -143,6 +149,11 @@ impl Sheet {
     const fn set(&mut self, full: bool) {
         self.full = full;
         self.collapsed = false;
+    }
+
+    /// The sheet has the height of the dialog `key`, not still the one of the dialog before it.
+    pub fn sized_for(&self, key: u64) -> bool {
+        self.collapsed || self.measured == Some(key)
     }
 
     /// Most height of the inputs, following the grab bar while it drags.
@@ -203,6 +214,10 @@ pub struct Page {
     pub sheet_full: bool,
     /// The edges of the window the pages keep clear, `window` being the size inside them.
     pub safe_area: iced::Padding,
+    /// The tab on screen shows an earlier state in History.
+    pub history: bool,
+    /// The size of the lesson card the view is framed beside.
+    pub card: Option<iced::Size>,
 }
 
 impl Page {
@@ -284,11 +299,17 @@ impl Page {
                 full: self.sheet_full,
             }
         };
-        let bar_size = |sheet| {
+        // In History the timeline takes the suggestion bar's place.
+        let bar_size = |sheet: f32| {
+            if self.history {
+                let width = crate::history_mode::span(self).1 - sheet;
+                return iced::Size::new(width, crate::history_mode::height(self));
+            }
             let shape = self.bar_place(sheet, false).0;
             iced::Size::new(shape.width(), shape.height())
         };
-        let between = |sheet, finish| self.small() && !self.bar_place(sheet, finish).1;
+        let between =
+            |sheet, finish| !self.history && self.small() && !self.bar_place(sheet, finish).1;
         let sheet = match dialog {
             workspace::DialogPlace::Side { width, .. } => width,
             _ => 0.0,
@@ -300,6 +321,7 @@ impl Page {
                 left: workspace_kit::view_frame::COLUMN_MARGIN,
                 width: crate::SIDE_PANEL_WIDTH,
             }),
+            drawer: (self.panels && self.small()).then(|| self.drawer_width()),
             dialog,
             chip: (self.class == SizeClass::Phone)
                 .then(|| iced::Point::new(FLOAT_MARGIN, self.top())),
@@ -313,6 +335,7 @@ impl Page {
             } else {
                 VIEW_CUBE_SIZE
             },
+            card: self.card,
             bar: bar_size(0.0),
             bar_beside_sheet: bar_size(sheet),
             strip: if self.class == SizeClass::Phone {
@@ -380,15 +403,18 @@ impl App {
     /// The layout of the pages at the window's size.
     pub(crate) fn page(&self) -> Page {
         let window = self.window;
+        let class = SizeClass::of(window);
         Page {
-            class: SizeClass::of(window),
+            class,
             landscape: window.width > window.height,
             window,
-            panels: self.panels_shown,
+            panels: self.panels_shown(),
             toolbar: self.toolbar_height,
             sheet_collapsed: self.sheet.collapsed,
             sheet_full: self.sheet.full,
             safe_area: self.safe_area,
+            history: self.shown_history().is_some(),
+            card: self.lessons.cover().filter(|_| class != SizeClass::Phone),
         }
     }
 
@@ -416,7 +442,7 @@ impl App {
             self.dialog_shown = Some(key);
         }
         if self.page().small() {
-            self.panels_shown = false;
+            self.show_panels(false);
         }
     }
 
@@ -463,6 +489,11 @@ impl App {
         let small = self.page().small();
         if was_small != Some(small) {
             self.panels_shown = !small;
+            for tab in &mut self.tabs {
+                if let Some(history) = &mut tab.history {
+                    history.panels = false;
+                }
+            }
             self.tab_strip.switcher &= small;
         }
     }

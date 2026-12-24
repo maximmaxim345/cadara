@@ -92,3 +92,21 @@ fn the_ruler_of_a_selected_circle_or_arc_sits_outside_its_rim() {
         );
     }
 }
+
+#[test]
+fn the_view_lifts_values_onto_the_suggestion_bar_only_while_the_bar_shows() {
+    let mut part = sketch(Point2D::new(0.0, 0.0));
+    part.msg("tool:rect");
+    part.click_sketch(-20.0, -10.0);
+    part.click_sketch(20.0, 15.0);
+    part.key("Escape");
+    assert!(part.view_state().inbox.value_floor.is_some());
+
+    part.msg("sfillet:chamfer");
+
+    assert_eq!(
+        part.view_state().inbox.value_floor,
+        None,
+        "the chamfer's dialog hides the bar"
+    );
+}
