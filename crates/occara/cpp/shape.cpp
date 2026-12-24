@@ -2240,6 +2240,21 @@ bool Edge::sample(double *out, size_t count) const {
   return true;
 }
 
+bool Edge::ends(double *out) const {
+  TopoDS_Vertex start, end;
+  TopExp::Vertices(edge, start, end, true);
+  if (start.IsNull() || end.IsNull()) {
+    return false;
+  }
+  const gp_Pnt points[2] = {BRep_Tool::Pnt(start), BRep_Tool::Pnt(end)};
+  for (int i = 0; i < 2; ++i) {
+    out[3 * i] = points[i].X();
+    out[3 * i + 1] = points[i].Y();
+    out[3 * i + 2] = points[i].Z();
+  }
+  return true;
+}
+
 void Edge::endpoints(Vertex &first, Vertex &last) const {
   TopoDS_Vertex v1, v2;
   TopExp::Vertices(edge, v1, v2);
@@ -2250,7 +2265,7 @@ void Edge::endpoints(Vertex &first, Vertex &last) const {
   last.vertex = v2;
 }
 
-bool Edge::ends(double *out) const {
+bool Edge::curve_ends(double *out) const {
   if (edge.IsNull() || BRep_Tool::Degenerated(edge)) {
     return false;
   }
@@ -2587,18 +2602,7 @@ bool Face::edge_ends(const Edge &edge, double *out) const {
     if (!it.Current().IsSame(edge.edge)) {
       continue;
     }
-    TopoDS_Vertex start, end;
-    TopExp::Vertices(TopoDS::Edge(it.Current()), start, end, true);
-    if (start.IsNull() || end.IsNull()) {
-      return false;
-    }
-    const gp_Pnt points[2] = {BRep_Tool::Pnt(start), BRep_Tool::Pnt(end)};
-    for (int i = 0; i < 2; ++i) {
-      out[3 * i] = points[i].X();
-      out[3 * i + 1] = points[i].Y();
-      out[3 * i + 2] = points[i].Z();
-    }
-    return true;
+    return Edge{TopoDS::Edge(it.Current())}.ends(out);
   }
   return false;
 }

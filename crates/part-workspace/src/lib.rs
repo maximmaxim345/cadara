@@ -17,9 +17,11 @@ mod document;
 mod draft;
 mod draw_size;
 mod draw_tools;
+mod drawing_import;
 mod export;
 mod facts;
 mod fillet_sets;
+mod flat_pattern;
 mod folders;
 mod glyph_rows;
 mod glyphs;
@@ -64,6 +66,8 @@ mod refresh;
 #[cfg(debug_driver)]
 pub use boundary::event;
 pub use boundary::Message;
+#[cfg(debug_driver)]
+pub use flat_pattern::laying_flat;
 
 use std::sync::Arc;
 use uuid::Uuid;
@@ -89,6 +93,10 @@ pub struct PartWorkspace {
     body_materials: std::cell::RefCell<material_dialog::BodyMaterials>,
     /// The open Export dialog.
     export: Option<export::ExportDialog>,
+    /// The outline the Export dialog shows of the picked face or sketch.
+    outlines: workspace_kit::export::OutlineCache,
+    /// The open Flat pattern dialog.
+    flat_pattern: Option<flat_pattern::FlatTool>,
     /// Constraint selected via its viewport glyph.
     selected_constraint: Option<Uuid>,
     /// Step whose dialog is open.
@@ -249,6 +257,8 @@ pub struct PartWorkspace {
     pattern_target: Option<modeling_module::operation::sketch_pattern::PatternValue>,
     /// The polygon dialog's Sides field has the focus.
     polygon_focused: bool,
+    /// A DXF drawing being imported.
+    drawing: Option<crate::drawing_import::DrawingImport>,
     /// What the polygon dialog's Sides held when typing into it started.
     polygon_typing: Option<(u32, Option<String>)>,
     /// The drag on the selection's handle in progress.
@@ -261,6 +271,8 @@ pub struct PartWorkspace {
     typed_fit_pending: bool,
     /// A pick or the end of a handle drag changed the sketch pattern, which frames its copies into the free view.
     pattern_fit_pending: bool,
+    /// The preview of a drawing changed, which frames it into the free view, also when it shows small.
+    drawing_fit_pending: bool,
     draw_size: crate::draw_size::DrawSize,
 }
 
@@ -275,6 +287,8 @@ impl PartWorkspace {
             material: None,
             body_materials: std::cell::RefCell::default(),
             export: None,
+            outlines: workspace_kit::export::OutlineCache::default(),
+            flat_pattern: None,
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
@@ -348,11 +362,13 @@ impl PartWorkspace {
             pattern_drag_start: None,
             pattern_target: None,
             polygon_focused: false,
+            drawing: None,
             polygon_typing: None,
             selection_drag: None,
             zero_rest: None,
             typed_fit_pending: false,
             pattern_fit_pending: false,
+            drawing_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
             value_drag_history: None,
         }
@@ -386,6 +402,8 @@ pub struct PartSession {
     pub sketch_slice: bool,
     /// Drawing and point drags snap to nothing, for this session.
     pub snap_off: bool,
+    /// The DXF file of a flat pattern has the bend lines, for this session.
+    pub bend_lines: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
 }
@@ -414,6 +432,7 @@ impl PartSession {
             }),
             sketch_slice: true,
             snap_off: false,
+            bend_lines: true,
             preview_guards,
         }
     }

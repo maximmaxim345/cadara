@@ -296,6 +296,21 @@ pub enum HomeMessage {
     Escape,
 }
 
+impl HomeMessage {
+    /// Whether [`event_message`] sends it for a key besides Esc or a press, wherever that lands.
+    pub(crate) const fn is_input(&self) -> bool {
+        use crate::search::SearchMessage as Search;
+        matches!(
+            self,
+            Self::Back
+                | Self::Forward
+                | Self::Press
+                | Self::Key(_)
+                | Self::Search(Search::Move(_) | Search::Focus)
+        )
+    }
+}
+
 /// Keys the Projects tab reacts to when no field takes them.
 #[derive(Debug, Clone, Copy)]
 pub enum Key {
@@ -1384,11 +1399,11 @@ impl App {
         let above_buttons =
             workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0;
         let banner_bottom = if page.small() { above_buttons } else { 16.0 };
-        if let Some(banner) = self.notice_and_file_error(None, 0.0) {
+        let notice =
+            crate::undo::above_each_other(self.page_notice(), self.export_notice(true, true));
+        if let Some(banner) = self.notice_and_file_error(notice, 0.0) {
             let banner = crate::document_page::at_bottom(banner, banner_bottom);
             layers = layers.push(self.in_safe_area(self.home_part(Part::View, banner)));
-        } else if let Some(notice) = self.page_notice() {
-            layers = layers.push(self.in_safe_area(notice));
         }
         if let Some(list) =
             self.switcher_list(workspace_kit::view_frame::FLOAT_MARGIN, above_buttons)

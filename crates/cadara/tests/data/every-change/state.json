@@ -296,6 +296,92 @@
                 "777957995f1c6e6817e48e2f566086f233828f595666b457b2c90bb01fd0b5ac"
               ]
             ],
+            "flat_patterns": [
+              [
+                {
+                  "index": 1,
+                  "seed": {
+                    "kind": "Edge",
+                    "parents": [
+                      {
+                        "kind": "Vertex",
+                        "parents": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "9bae1dd5-5c16-5325-66d2-ed8714d816c3",
+                            "tag": {
+                              "SplitPiece": {
+                                "index": 3
+                              }
+                            }
+                          }
+                        ],
+                        "step": "974e4f49-9455-b0f6-386b-7b276821e617",
+                        "tag": "CombineTool"
+                      }
+                    ],
+                    "step": "97f20998-fa4f-f7c4-fe95-d98094e8192b",
+                    "tag": "Inserted"
+                  },
+                  "step": "1432d2a1-48e8-6d28-226c-4dc4d223f7f2"
+                },
+                {
+                  "base": {
+                    "adjacency": [
+                      {
+                        "kind": "Edge",
+                        "parents": [],
+                        "step": "2d3c99fb-3f75-3305-4cac-9da6c261b823",
+                        "tag": "Inserted"
+                      }
+                    ],
+                    "fingerprint": {
+                      "centroid": [
+                        1.75,
+                        0.5,
+                        7.5
+                      ],
+                      "geometry": {
+                        "Sphere": {
+                          "radius": 5.25
+                        }
+                      },
+                      "size": 9.0
+                    },
+                    "name": {
+                      "kind": "Face",
+                      "parents": [
+                        {
+                          "kind": "Vertex",
+                          "parents": [],
+                          "step": "4ed6954f-3c0b-b019-8510-2112d4ee8139",
+                          "tag": {
+                            "CoilCap": {
+                              "side": "Start"
+                            }
+                          }
+                        }
+                      ],
+                      "step": "6d1885b0-5a34-b89e-da83-92914c63366f",
+                      "tag": {
+                        "FaceExtrudeSide": {
+                          "index": 1
+                        }
+                      }
+                    },
+                    "selector": {
+                      "Fragment": {
+                        "index": 1
+                      }
+                    }
+                  },
+                  "bend": {
+                    "KFactor": 3.75
+                  }
+                }
+              ]
+            ],
             "folders": [
               {
                 "id": "f01de700-0000-4000-8000-000000000001",
@@ -14336,6 +14422,168 @@
       "id": "d0c00000-0000-4000-8000-000000000003",
       "path": "/Bracket copy",
       "primary": "da7a0000-0000-4000-8000-000000000003"
+    },
+    {
+      "data": [
+        {
+          "drawing": {
+            "angle": "First",
+            "length": "Millimeters",
+            "sheets": [
+              {
+                "id": "d7a30000-0000-4000-8000-000000000001",
+                "landscape": true,
+                "name": "Bracket",
+                "paper": "A3",
+                "scale": {
+                  "model": 5,
+                  "paper": 2
+                },
+                "title": {
+                  "author": "Robin",
+                  "date": "2027-01-15",
+                  "material": "Steel",
+                  "number": "BR-01",
+                  "title": "Bracket"
+                },
+                "views": [
+                  {
+                    "hidden": true,
+                    "id": "d7a30000-0000-4000-8000-000000000010",
+                    "scale": null,
+                    "shows": {
+                      "Model": {
+                        "at": [
+                          90.25,
+                          140.0
+                        ],
+                        "direction": "Back",
+                        "source": "da7a0000-0000-4000-8000-000000000001"
+                      }
+                    },
+                    "smooth": true
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000012",
+                    "scale": {
+                      "model": 1,
+                      "paper": 1
+                    },
+                    "shows": {
+                      "Side": {
+                        "gap": 30.0,
+                        "of": "d7a30000-0000-4000-8000-000000000010",
+                        "side": "Right"
+                      }
+                    },
+                    "smooth": false
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000013",
+                    "scale": null,
+                    "shows": {
+                      "Side": {
+                        "gap": 20.0,
+                        "of": "d7a30000-0000-4000-8000-000000000010",
+                        "side": "Above"
+                      }
+                    },
+                    "smooth": false
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000014",
+                    "scale": null,
+                    "shows": {
+                      "Side": {
+                        "gap": 20.0,
+                        "of": "d7a30000-0000-4000-8000-000000000010",
+                        "side": "Below"
+                      }
+                    },
+                    "smooth": false
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000015",
+                    "scale": null,
+                    "shows": {
+                      "Model": {
+                        "at": [
+                          160.0,
+                          240.0
+                        ],
+                        "direction": "Iso",
+                        "source": "da7a0000-0000-4000-8000-000000000001"
+                      }
+                    },
+                    "smooth": true
+                  }
+                ]
+              },
+              {
+                "id": "d7a30000-0000-4000-8000-000000000002",
+                "landscape": true,
+                "name": "Sheet 2",
+                "paper": {
+                  "Custom": {
+                    "height": 320.0,
+                    "width": 500.0
+                  }
+                },
+                "scale": {
+                  "model": 1,
+                  "paper": 2
+                },
+                "title": {
+                  "author": "",
+                  "date": "",
+                  "material": "",
+                  "number": "",
+                  "title": ""
+                },
+                "views": [
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000020",
+                    "scale": null,
+                    "shows": {
+                      "Model": {
+                        "at": [
+                          100.0,
+                          100.0
+                        ],
+                        "direction": "Back",
+                        "source": "da7a0000-0000-4000-8000-000000000003"
+                      }
+                    },
+                    "smooth": false
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000021",
+                    "scale": null,
+                    "shows": {
+                      "Side": {
+                        "gap": 20.0,
+                        "of": "d7a30000-0000-4000-8000-000000000020",
+                        "side": "Left"
+                      }
+                    },
+                    "smooth": false
+                  }
+                ]
+              }
+            ]
+          },
+          "id": "da7a0000-0000-4000-8000-000000000005"
+        }
+      ],
+      "id": "d0c00000-0000-4000-8000-000000000005",
+      "path": "/Bracket drawing",
+      "primary": "da7a0000-0000-4000-8000-000000000005"
     }
   ],
   "folders": [

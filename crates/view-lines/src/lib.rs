@@ -52,12 +52,14 @@ pub use frame::{Direction, Frame, Placed};
 pub use solid::Solid;
 pub use work::Work;
 
+use serde::{Deserialize, Serialize};
+
 /// How far, in millimeters, the triangles are asked to lie from their faces at most. They don't
 /// always, so every face and edge carries what was measured on it.
 pub const DEFLECTION: f64 = 0.01;
 
 /// What a line is, in the order a line on top of another wins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum LineKind {
     Edge,
     /// Where a curved face turns away from the viewer.
@@ -68,13 +70,13 @@ pub enum LineKind {
 
 /// The edge or face a line shows, by its place in `Shape::edges` or `Shape::faces` of its solid,
 /// not of the shape [`Solid::read_all`] took the solid out of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Item {
     Edge(u32),
     Face(u32),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Source {
     /// The place of the solid among those the view was made of, a shape read with
     /// [`Solid::read_all`] giving one for each of its solids.
@@ -83,7 +85,7 @@ pub struct Source {
 }
 
 /// A stretch of one edge or of the outline of one face. A rim made of two edges is two lines.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ViewLine {
     pub curve: Curve2,
     pub kind: LineKind,

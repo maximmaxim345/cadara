@@ -155,6 +155,8 @@ impl PartWorkspace {
         }
         self.cancelled = None;
         self.reopened = None;
+        // Before the step arms what clicks in the view pick.
+        self.close_flat_pattern(&cx.read());
         workspace_kit::box_select::end_box_next(cx.viewport);
         Self::commit_writes(cx, StepTool::open(draft));
         self.show_draft_dialog(cx);
@@ -535,7 +537,10 @@ impl PartWorkspace {
     /// The draft Cancel closed, while Undo opens it again.
     pub(crate) fn reopenable(&self, cx: &ViewCx<'_>) -> Option<&Draft> {
         let cancelled = self.cancelled.as_ref()?;
-        let moved_on = Self::draft(cx).is_some() || self.analysis.armed() || self.export.is_some();
+        let moved_on = Self::draft(cx).is_some()
+            || self.analysis.armed()
+            || self.export.is_some()
+            || self.flat_pattern.is_some();
         (!moved_on && cancelled.holds(cx.project)).then_some(&cancelled.draft.draft)
     }
 

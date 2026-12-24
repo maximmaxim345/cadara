@@ -2,9 +2,10 @@
 
 use crate::math::{acos, sin_cos};
 use crate::vector::{dot2, length2, V2};
+use serde::{Deserialize, Serialize};
 
 /// A curve on the sheet, in millimeters.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Curve2 {
     Line([[f64; 2]; 2]),
     /// Counterclockwise from the angle `start` through `sweep`, both in radians. A full circle sweeps 2 pi.

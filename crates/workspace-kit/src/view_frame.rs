@@ -7,6 +7,7 @@ use modeling_module::persistent_user_data::SavedView;
 use modeling_workspace::viewport::manipulator::Handle;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
+use viewport::gesture::Pointer;
 use workspace::DialogPlace;
 
 /// Gap between the floating panels and the window edge.
@@ -175,6 +176,18 @@ pub fn sync_free_frame(
             s.inbox.top_inset = layout.top + layout.safe_area.top;
             s.inbox.right_inset = layout.safe_area.right;
             s.inbox.small_view_cube = layout.cube < VIEW_CUBE_SIZE;
+        });
+}
+
+/// Hands `read` how the 3D view of `viewport` reads the pointer, once it drew.
+pub fn pointer(viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>)) {
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            read(Pointer {
+                free_at: s.view.pointer_free.then_some(s.view.cursor_position),
+                recognizer: &mut s.view.recognizer,
+            });
         });
 }
 

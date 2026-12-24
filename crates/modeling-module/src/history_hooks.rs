@@ -557,6 +557,7 @@ impl EditsObjects for ModelingModule {
             | ModelingTransaction::RenameParameter { .. }
             | ModelingTransaction::DeleteParameter { .. }
             | ModelingTransaction::SetUnits(_)
+            | ModelingTransaction::SetFlatPattern { .. }
             // The folder rules say what comes of one gone or changed
             // (`docs/specs/saved-format.md` section 18).
             | ModelingTransaction::Group { .. }

@@ -2,7 +2,10 @@
 
 mod common;
 
-use model_io::mesh_export::{stl, three_mf, Base, Object, Refinement, Triangles};
+use model_io::mesh_export::{
+    obj, stl, three_mf, Base, Body, Object, Refinement, ShadedTriangles, Triangles,
+};
+use std::collections::HashMap;
 
 #[test]
 fn cube_stl_encloses_its_volume() {
@@ -85,7 +88,7 @@ fn triangles_too_small_for_f32_are_dropped() {
 }
 
 /// Two parts whose names need escaping in XML, the second placed by a turn and a shift, with one degenerate triangle.
-fn two_parts() -> Vec<Object> {
+fn two_parts() -> Vec<Body> {
     let wedge = Triangles {
         vertices: vec![
             [0.0, 0.0, 0.0],
@@ -104,15 +107,15 @@ fn two_parts() -> Vec<Object> {
         [1.0, 0.0, 0.0, -0.5],
         [0.0, 0.0, 1.0, 1.0 / 3.0],
     ];
-    let object = |name: &str, triangles| Object {
+    let body = |name: &str, triangles| Body {
         name: name.into(),
         base: None,
         triangles,
     };
     vec![
-        object("Wedge <A> & \"B\"", wedge.clone()),
-        object("Sliver", sliver),
-        object("Wedge turned", wedge.placed(&turned)),
+        body("Wedge <A> & \"B\"", wedge.clone()),
+        body("Sliver", sliver),
+        body("Wedge turned", wedge.placed(&turned)),
     ]
 }
 
@@ -137,8 +140,192 @@ fn stl_bytes_stay_as_recorded() {
 
 #[test]
 fn three_mf_bytes_stay_as_recorded() {
-    let bytes = three_mf(&two_parts());
+    let objects: Vec<Object> = two_parts().into_iter().map(Object::from).collect();
+    let bytes = three_mf(&objects);
     assert!(bytes == recorded("two-parts.3mf", &bytes));
+}
+
+/// One object of an OBJ file.
+#[derive(Default)]
+struct ObjObject {
+    name: String,
+    /// The place and normal of each corner of each triangle.
+    triangles: Vec<[([f64; 3], [f64; 3]); 3]>,
+    /// The vertex numbers of each triangle.
+    vertices: Vec<[usize; 3]>,
+}
+
+fn read_obj(bytes: &[u8]) -> Vec<ObjObject> {
+    let (mut vertices, mut normals) = (Vec::new(), Vec::new());
+    let mut objects: Vec<ObjObject> = Vec::new();
+    for line in std::str::from_utf8(bytes).unwrap().lines() {
+        let (key, rest) = line.split_once(' ').unwrap();
+        let numbers = || -> [f64; 3] {
+            let numbers: Vec<f64> = rest.split(' ').map(|n| n.parse().unwrap()).collect();
+            numbers.try_into().unwrap()
+        };
+        match key {
+            "#" => {}
+            "o" => objects.push(ObjObject {
+                name: rest.into(),
+                ..ObjObject::default()
+            }),
+            "v" => vertices.push(numbers()),
+            "vn" => normals.push(numbers()),
+            "f" => {
+                let corners: Vec<(usize, usize)> = rest
+                    .split(' ')
+                    .map(|corner| {
+                        let (vertex, normal) = corner.split_once("//").unwrap();
+                        (vertex.parse().unwrap(), normal.parse().unwrap())
+                    })
+                    .collect();
+                let corners: [(usize, usize); 3] = corners.try_into().unwrap();
+                let object = objects.last_mut().unwrap();
+                object.vertices.push(corners.map(|(vertex, _)| vertex));
+                object.triangles.push(
+                    corners.map(|(vertex, normal)| (vertices[vertex - 1], normals[normal - 1])),
+                );
+            }
+            _ => panic!("unknown line {line}"),
+        }
+    }
+    objects
+}
+
+/// Panics unless every edge runs once each way, as in the mesh of a solid.
+fn assert_closed(object: &ObjObject) {
+    let mut edges: HashMap<(usize, usize), usize> = HashMap::new();
+    for [a, b, c] in &object.vertices {
+        for edge in [(*a, *b), (*b, *c), (*c, *a)] {
+            *edges.entry(edge).or_default() += 1;
+        }
+    }
+    for ((from, to), count) in &edges {
+        assert_eq!(*count, 1, "{} {from} {to}", object.name);
+        assert_eq!(
+            edges.get(&(*to, *from)),
+            Some(&1),
+            "{} is open",
+            object.name
+        );
+    }
+}
+
+fn assert_near(actual: [f64; 3], wanted: [f64; 3]) {
+    for (a, b) in actual.into_iter().zip(wanted) {
+        assert!((a - b).abs() < 1e-3, "{actual:?} vs {wanted:?}");
+    }
+}
+
+/// A cylinder with radius 5 and height 20 on the origin.
+fn cylinder() -> occara::shape::Shape {
+    use occara::geom::{Direction, Point};
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    occara::shape::Shape::cylinder(&base, 5.0, 20.0).unwrap()
+}
+
+fn shaded(shape: &occara::shape::Shape) -> ShadedTriangles {
+    ShadedTriangles::of(shape, Refinement::Medium).unwrap()
+}
+
+#[test]
+fn an_obj_cylinder_is_smooth_around_and_sharp_at_its_rims_where_it_is_placed() {
+    // Turned so that its axis runs along X, then moved.
+    let lying = [
+        [0.0, 0.0, 1.0, 100.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, -7.0],
+    ];
+    let file = obj(&[
+        ("Upright".into(), shaded(&cylinder())),
+        ("Lying".into(), shaded(&cylinder()).placed(&lying)),
+    ]);
+    let objects = read_obj(&file);
+    let [upright, lying] = objects.as_slice() else {
+        panic!("{} objects", objects.len());
+    };
+    let mut walls = 0;
+    for (up, lie) in upright.triangles.iter().zip(&lying.triangles) {
+        let cap = up.iter().all(|(at, _)| (at[2] - up[0].0[2]).abs() < 1e-6);
+        walls += usize::from(!cap);
+        for ((at, normal), (lie_at, lie_normal)) in up.iter().zip(lie) {
+            let [x, y, z] = *at;
+            assert_near(*lie_at, [z + 100.0, x, y - 7.0]);
+            let wanted = if cap {
+                [0.0, 0.0, (z - 10.0).signum()]
+            } else {
+                [x / 5.0, y / 5.0, 0.0]
+            };
+            assert_near(*normal, wanted);
+            assert_near(*lie_normal, [wanted[2], wanted[0], wanted[1]]);
+        }
+    }
+    assert!(walls > 20 && walls < upright.triangles.len());
+    assert_closed(upright);
+    assert_closed(lying);
+}
+
+#[test]
+fn an_obj_box_shares_its_corners_and_keeps_its_edges_sharp() {
+    let file = obj(&[("Box".into(), shaded(&common::cube(10.0)))]);
+    let lines = |start: &str| {
+        let text = std::str::from_utf8(&file).unwrap();
+        text.lines().filter(|l| l.starts_with(start)).count()
+    };
+    assert_eq!((lines("v "), lines("vn "), lines("f ")), (8, 6, 12));
+    let [cube] = &read_obj(&file)[..] else {
+        panic!("one object");
+    };
+    assert_closed(cube);
+    for corners in &cube.triangles {
+        let [a, b, c] = corners.map(|(at, _)| nalgebra::Vector3::from(at));
+        let flat = (b - a).cross(&(c - a)).normalize();
+        for (_, normal) in corners {
+            assert_near(*normal, flat.into());
+        }
+    }
+}
+
+#[test]
+fn an_obj_cone_has_a_normal_at_its_tip() {
+    use occara::geom::{Direction, Point};
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let cone = occara::shape::Shape::cone(&base, 5.0, 0.0, 5.0).unwrap();
+    let file = obj(&[("Cone".into(), shaded(&cone))]);
+    for corners in &read_obj(&file)[0].triangles {
+        for (_, normal) in corners {
+            let length = nalgebra::Vector3::from(*normal).norm();
+            assert!((length - 1.0).abs() < 1e-3, "{normal:?}");
+        }
+    }
+}
+
+#[test]
+fn obj_names_stay_whole_and_apart_in_readers_that_cut_at_a_space_or_a_number_sign() {
+    let names = [
+        "Bolt #4",
+        "Lid",
+        "Lid 2",
+        "Lid",
+        "F\u{fc}\u{df}e",
+        "Back\\",
+        "a\nb",
+    ];
+    let parts = names.map(|name| (name.to_owned(), shaded(&common::cube(1.0))));
+    let read: Vec<String> = read_obj(&obj(&parts)).into_iter().map(|o| o.name).collect();
+    assert_eq!(
+        read,
+        [
+            "Bolt__4",
+            "Lid",
+            "Lid_2",
+            "Lid_3",
+            "F\u{fc}\u{df}e",
+            "Back_",
+            "a_b"
+        ]
+    );
 }
 
 /// The model of a 3MF package.
@@ -148,24 +335,33 @@ fn model(package: Vec<u8>) -> String {
 }
 
 #[test]
-fn three_mf_objects_name_the_material_they_share() {
+fn three_mf_bodies_name_the_material_they_share() {
     let base = |name: &str, color| {
         Some(Base {
             name: name.into(),
             color,
         })
     };
-    let mut objects = two_parts();
-    objects.push(objects[0].clone());
-    objects[0].base = base("Red & \"hot\"", [255, 10, 0]);
-    objects[2].base = base("St\u{1}ee\u{ffff}l\n", [0x8a, 0x8d, 0x91]);
-    objects[3].base = objects[0].base.clone();
+    let mut bodies = two_parts();
+    bodies.push(bodies[0].clone());
+    bodies[0].base = base("Red & \"hot\"", [255, 10, 0]);
+    bodies[2].base = base("St\u{1}ee\u{ffff}l\n", [0x8a, 0x8d, 0x91]);
+    bodies[3].base = bodies[0].base.clone();
+    let mut objects: Vec<Object> = bodies.into_iter().map(Object::from).collect();
+    let nested = objects.split_off(2);
+    objects.push(Object {
+        name: "Both".into(),
+        bodies: nested
+            .into_iter()
+            .flat_map(|object| object.bodies)
+            .collect(),
+    });
     let model = model(three_mf(&objects));
 
     let (resources, _) = model.split_once("<object ").unwrap();
     let group = concat!(
         "<resources>\n",
-        r#"<basematerials id="5">"#,
+        r#"<basematerials id="6">"#,
         "\n",
         r##"<base name="Red &amp; &quot;hot&quot;" displaycolor="#FF0A00"/>"##,
         "\n",
@@ -182,10 +378,11 @@ fn three_mf_objects_name_the_material_they_share() {
     assert_eq!(
         opened,
         [
-            r#" pid="5" pindex="0""#,
+            r#" pid="6" pindex="0""#,
             "",
-            r#" pid="5" pindex="1""#,
-            r#" pid="5" pindex="0""#
+            r#" pid="6" pindex="1""#,
+            r#" pid="6" pindex="0""#,
+            "",
         ]
     );
 }

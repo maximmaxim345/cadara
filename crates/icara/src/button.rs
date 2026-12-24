@@ -146,7 +146,7 @@ impl<'a, Message> Button<'a, Message> {
     }
 
     /// Makes the button one choice of a row, `active` while it is the chosen one.
-    const fn choice(mut self, active: bool) -> Self {
+    pub(crate) const fn choice(mut self, active: bool) -> Self {
         self.role = Role::Choice;
         self.active = active;
         self

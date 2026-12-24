@@ -117,6 +117,7 @@ pub enum Message {
     SketchPattern(sketch_patterns::PatternMessage),
     SketchPolygon(crate::sketch_polygons::PolygonMessage),
     SketchFillet(sketch_fillets::FilletMessage),
+    Drawing(crate::drawing_import::DrawingMessage),
     SketchTransform(TransformMessage),
     Panel(parts_panel::PanelMessage),
     Step(design_panel::StepMessage),
@@ -145,6 +146,7 @@ pub enum Message {
     HoverNamed(Option<modeling_module::topo::name::TopoName>),
     DialogResized(iced::Size),
     Export(export::ExportMessage),
+    FlatPattern(crate::flat_pattern::FlatMessage),
     Material(crate::material_dialog::MaterialMessage),
     ValueBox(crate::value_box::ValueBoxMessage),
     DrawSize(crate::draw_size::DrawSizeMessage),
@@ -259,6 +261,7 @@ impl PartWorkspace {
                 self.escape_material(&cx.read());
             }
             Message::Select => {
+                self.close_flat_pattern(&cx.read());
                 let measured = self.analysis.measuring();
                 if !self.analysis.disarm(cx.viewport) {
                     self.notify(workspace_kit::history::KEEPS_CHANGES.into());
@@ -289,6 +292,7 @@ impl PartWorkspace {
             Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
             Message::SketchPolygon(message) => self.update_sketch_polygon(cx, message),
             Message::SketchFillet(message) => self.update_sketch_fillet(cx, message),
+            Message::Drawing(message) => return self.update_drawing(cx, message),
             Message::SketchTransform(message) => self.update_sketch_transform(cx, message),
             Message::Step(message) => return self.update_tree(cx, &message),
             Message::OpenMenu(target, position) => self.open_menu(&cx.read(), &target, position),
@@ -314,6 +318,7 @@ impl PartWorkspace {
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),
+            Message::FlatPattern(message) => self.update_flat_pattern(cx, message),
             Message::Material(message) => self.update_material(cx, message),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
@@ -341,7 +346,11 @@ impl PartWorkspace {
         };
         self.export_dialog(cx)
             .or_else(|| {
-                let side = || section().or_else(|| self.material_dialog(cx));
+                let side = || {
+                    section()
+                        .or_else(|| self.flat_pattern_dialog(cx))
+                        .or_else(|| self.material_dialog(cx))
+                };
                 self.param_dialog(cx).or_else(side).map(|content| {
                     workspace::Dialog::measured(
                         content,
@@ -363,15 +372,17 @@ impl PartWorkspace {
     }
 
     /// The document page's layers of the part on screen.
+    #[allow(clippy::too_many_lines)]
     fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
         use iced::widget::{container, stack};
         use iced::Length::Fill;
 
         let bar = self.suggestion_bar(cx);
         let dialog = self.dialog(cx);
+        let exporting = self.export.is_some();
         let overlays: [Option<iced::Element<'a, Message>>; 12] = [
             self.ruler_overlay(cx),
-            self.pick_tip(cx),
+            self.pick_tip(cx).filter(|_| !exporting),
             self.inference_tip(cx),
             self.menu_layer(cx),
             Self::pick_list_layer(cx),
@@ -380,7 +391,9 @@ impl PartWorkspace {
             self.delete_step_dialog(cx),
             self.delete_material_dialog(cx),
             Self::drag_label(cx),
-            self.value_box(cx).or_else(|| self.pattern_boxes(cx)),
+            self.value_box(cx)
+                .or_else(|| self.pattern_boxes(cx))
+                .filter(|_| !exporting),
             self.draw_size_overlay(cx),
         ];
         Panels {
@@ -393,6 +406,7 @@ impl PartWorkspace {
                 container(
                     self.analysis
                         .measure_overlay(cx.viewport, Self::units(cx))
+                        .filter(|_| !exporting)
                         .map(|overlay| overlay.map(Message::Analysis)),
                 )
                 .into(),
@@ -400,17 +414,20 @@ impl PartWorkspace {
             ],
             empty_state: None,
             side: [
-                Some(self.design_panel(cx)),
-                self.analysis.sections_panel(
-                    &Self::user(cx).sections,
-                    Self::draft(cx).is_some(),
-                    cx.shared.sections_collapsed,
-                    Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
-                    Message::Analysis,
-                ),
-                self.views_panel(cx),
+                Some(icara::waiting_panel(self.design_panel(cx), exporting)),
+                self.analysis
+                    .sections_panel(
+                        &Self::user(cx).sections,
+                        Self::draft(cx).is_some(),
+                        cx.shared.sections_collapsed,
+                        Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
+                        Message::Analysis,
+                    )
+                    .map(|panel| icara::waiting_panel(panel, exporting)),
+                self.views_panel(cx)
+                    .map(|panel| icara::waiting_panel(panel, exporting)),
                 Some(self.parts_panel(cx)),
-                Some(self.parameters_panel(cx)),
+                Some(icara::waiting_panel(self.parameters_panel(cx), exporting)),
             ]
             .into_iter()
             .flatten()
@@ -418,7 +435,7 @@ impl PartWorkspace {
             side_folded: (!cx.shared.params_collapsed
                 && !cx.shared.params_opened
                 && self.params.edit.is_none())
-            .then(|| Self::folded_parameters_panel(cx)),
+            .then(|| icara::waiting_panel(Self::folded_parameters_panel(cx), exporting)),
             view_controls: Some(Self::view_controls(cx)),
             dialog,
             overlays: overlays
@@ -450,6 +467,10 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
         guards: &workspace_kit::ui::recovery::PreviewGuards,
     ) -> PartSession {
         PartSession::new(library, guards.clone())
+    }
+
+    fn take_export(&mut self, now: bool) -> Option<workspace_kit::export::Job> {
+        crate::export::ExportDialog::take_export(&mut self.export, now)
     }
 
     fn user_changes(
@@ -510,13 +531,21 @@ impl Workspace for PartWorkspace {
         let mut subscriptions = vec![iced::event::listen_with(|e, status, _window| {
             event(&e, status)
         })];
-        if self.sketch_notice.is_some() || self.prompt_blink.is_some() {
+        if self.sketch_notice.is_some() || self.prompt_blink.is_some() || self.typing_k_factor() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
         if cx.shown && workspace_kit::view_frame::animating(cx.viewport) {
             subscriptions.push(iced::window::frames().map(|_| Message::Poll));
         }
         iced::Subscription::batch(subscriptions)
+    }
+
+    fn pointer(
+        &self,
+        viewport: &viewport::Viewport,
+        read: &mut dyn FnMut(viewport::gesture::Pointer<'_>),
+    ) {
+        workspace_kit::view_frame::pointer(viewport, read);
     }
 
     fn facts(&self, cx: &ViewCx<'_>) -> workspace::Facts {
@@ -545,6 +574,12 @@ impl Workspace for PartWorkspace {
             }
             self.update_sketch_fillet(cx, FilletMessage::Cancel);
             Some("Undid the sketch fillet".into())
+        } else if self.open_drawing().is_some() {
+            if redo {
+                return None;
+            }
+            let _ = self.update_drawing(cx, crate::drawing_import::DrawingMessage::Cancel);
+            Some("Undid the import".into())
         } else if Self::transform_draft(&cx.read()).is_some() {
             if redo {
                 return None;

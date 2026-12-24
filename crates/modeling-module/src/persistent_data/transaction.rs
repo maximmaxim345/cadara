@@ -1,5 +1,6 @@
 use crate::body::{BodyId, PieceMark};
 use crate::expression::{Expression, Parameter, Units};
+use crate::flat_pattern::FlatPattern;
 use crate::number::Input;
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{Settled, SettledStep};
@@ -56,6 +57,11 @@ pub enum ModelingTransaction {
     ReplaceReferences {
         step_id: Uuid,
         replacements: Vec<(TopoRef, TopoRef)>,
+    },
+    /// Lays a body flat this way from now on, `None` for the default way.
+    SetFlatPattern {
+        body: BodyId,
+        pattern: Option<Box<FlatPattern>>,
     },
     /// Sets what tells the picked pieces of cut bodies from the pieces beside them.
     MarkPieces {
@@ -159,6 +165,7 @@ impl ModelingTransaction {
             | Self::RenameParameter { .. }
             | Self::DeleteParameter { .. }
             | Self::SetUnits(_)
+            | Self::SetFlatPattern { .. }
             | Self::Group { .. }
             | Self::RenameFolder { .. }
             | Self::Ungroup { .. }
@@ -237,6 +244,7 @@ impl ModelingTransaction {
             Self::RenameFolder { .. } => "Rename folder",
             Self::Ungroup { .. } => "Ungroup",
             Self::MoveFolder { .. } => "Move folder",
+            Self::SetFlatPattern { .. } => "Set flat pattern",
         }
         .into()
     }

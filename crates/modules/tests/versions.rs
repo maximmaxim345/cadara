@@ -114,3 +114,27 @@ fn a_project_saved_at_version_1_opens_and_saves_at_today_s_versions() {
     assert_eq!(modules_of(&resaved)[&modeling], ModelingModule::version());
     assert_eq!(modules_of(&resaved)[&assembly], AssemblyModule::version());
 }
+
+#[test]
+fn a_project_without_a_drawing_opens_in_a_build_without_drawings() {
+    let modules = modules_of(&saved_project());
+    let drawing = drawing_module::DrawingModule::uuid().to_string();
+    assert!(modules.get(&drawing).is_none(), "{modules}");
+}
+
+#[test]
+fn a_build_without_drawings_refuses_a_project_with_one() {
+    let with_drawing = baseline("drawing");
+    let drawing = drawing_module::DrawingModule::uuid().to_string();
+    assert_eq!(modules_of(&with_drawing)[&drawing], 1);
+
+    let mut reg = ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register::<AssemblyModule>();
+    let versions = serde_json::from_value(modules_of(&with_drawing)).expect("module versions");
+    assert!(matches!(
+        reg.check_versions(&versions),
+        Err(project::VersionError::Unknown(_))
+    ));
+    assert!(Project::from_bytes(&with_drawing, &reg).is_err());
+}

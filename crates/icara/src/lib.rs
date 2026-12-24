@@ -14,7 +14,9 @@ pub mod button;
 pub mod card;
 pub mod card_row;
 pub mod choice_field;
+mod choice_row;
 pub mod color_picker;
+mod covered;
 pub mod density;
 pub mod dialog;
 pub mod dimension_line;
@@ -86,13 +88,15 @@ pub use button::{
 pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
 pub use choice_field::{choice_field, choice_offset, Choice};
+pub use choice_row::{choice_row, menu_row, RowChoice};
 pub use color_picker::{color_picker, Hsv};
+pub use covered::covered;
 pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
 pub use ellipsized::{
-    cut_line, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle, text_width,
-    TEXT_FONT,
+    cut_line, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle, ellipsized_name,
+    text_width, TEXT_FONT,
 };
 pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,
@@ -132,7 +136,7 @@ pub use search::{
 pub use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, SelectionField};
 pub use share_column::share_column;
-pub use shield::{backdrop, inert, shield};
+pub use shield::{backdrop, inert, shield, waiting_button, waiting_panel};
 pub use show_field::{show_field, show_field_operation};
 pub use slider::slider;
 pub use status::{status_block, StatusLevel, StatusLine};

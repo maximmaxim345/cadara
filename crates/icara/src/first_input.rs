@@ -34,7 +34,8 @@ pub fn body<'a, Message: 'a>(inputs: impl Into<Element<'a, Message>>) -> Element
 
 /// Wraps the inputs of the dialog `key`, sending `on_measure` of their height down to the end of
 /// their [`body`] and of their height down to the end of what [`short_end`] marks, else of the
-/// first number, else of the first input, plus `bottom`.
+/// first number, else of the first input, plus `bottom`, which is the whole height when no more
+/// than another `bottom` is left.
 pub fn measure<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     key: u64,
@@ -186,6 +187,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SheetBody<'_, Mes
                 .map_or(height, |mark| {
                     (mark.y + mark.height - bounds.y + self.bottom).min(height)
                 });
+            let short = if height - short < self.bottom + 1.0 {
+                height
+            } else {
+                short
+            };
             // Whole pixels rounded up, so a body never scrolls by a fraction and marks a rounding error off stay put.
             let short = short.ceil();
             let height = height.ceil();

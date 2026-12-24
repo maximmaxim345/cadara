@@ -11,8 +11,6 @@
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopExp_Explorer.hxx>
-#include <NCollection_Map.hxx>
-#include <TopTools_ShapeMapHasher.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
 #include <XCAFApp_Application.hxx>
 #include <XCAFDoc_ColorTool.hxx>
@@ -145,7 +143,6 @@ std::vector<std::uint8_t> write(const StepWriter &writer) {
       TDataStd_Name::Set(label, TCollection_ExtendedString(text.c_str(), true));
     };
     std::vector<TDF_Label> labels;
-    NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> added;
     for (const StepProduct &product : writer.products) {
       if (product.shape.IsNull()) {
         labels.push_back(tool->NewShape());
@@ -156,8 +153,9 @@ std::vector<std::uint8_t> write(const StepWriter &writer) {
           shape = BRepBuilderAPI_Transform(shape.Located(TopLoc_Location()),
                                            shape.Location().Transformation(), true)
                       .Shape();
-        } else if (!added.Add(shape)) {
-          // The translator writes one product per shape, so a repeated shape is copied to keep its name.
+        } else {
+          // The translator writes into the shape, which other threads may read, and writes one
+          // product per shape, so a repeated one keeps its name only as a copy.
           shape = BRepBuilderAPI_Copy(shape).Shape();
         }
         labels.push_back(tool->AddShape(shape, false, false));

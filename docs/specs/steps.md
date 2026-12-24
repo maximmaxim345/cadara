@@ -684,6 +684,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   values and picks, an Assembly Insert, Move or Joint dialog, and undo
   inside it steps its history as before. The tip of Undo reads "Undo
   cancelling Sketch 2 (Cmd+Z)", its notice "Undid cancelling Sketch 2".
+  The dialogs of a Drawing are the exception, a cancelled one is gone
+  (`drawings.md`).
 - Cancel keeps a draft only when it has something to undo inside it. So
   Esc on a tool opened by mistake, or Cancel on a draft undone back to
   where it opened, leaves Undo as it was.
@@ -696,7 +698,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   hiding and showing don't count), the tab opens another draft or the tab
   closes. After that Undo undoes the last change as before. A draft that
   edited a step, joint or placement opens again as that edit.
-- While Section, Measure, Export or an Assembly's Insert picker is open,
+- While Section, Measure, Flat pattern, Export or an Assembly's Insert picker is open,
   Undo undoes the last change as before.
 - Redo after it is the reopened draft's own Redo, so it doesn't cancel the
   draft again: Cancel does.

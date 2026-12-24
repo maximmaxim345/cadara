@@ -15,8 +15,7 @@ use crate::{ffi, geom, KernelError};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::Write;
-use std::{fs::File, path::Path, pin::Pin};
+use std::pin::Pin;
 
 pub struct Vertex(pub(crate) cxx::UniquePtr<ffi::Vertex>);
 
@@ -901,40 +900,6 @@ impl Mesh {
             vertices.push(geom::Point(ffi::Mesh_vertices_at(mesh, i)));
         }
         vertices
-    }
-
-    /// Export the mesh to an OBJ file
-    ///
-    /// This function will write the mesh to a file in the Wavefront OBJ format.
-    ///
-    /// # Arguments
-    /// * `path` - The path to the file to write to
-    ///
-    /// # Errors
-    /// This function will return an error if the file cannot be created or written to.
-    pub fn export_obj(&self, path: impl AsRef<Path>) -> Result<(), std::io::Error> {
-        let indices = self.indices();
-        let vertices = self.vertices();
-
-        let path = path.as_ref();
-        let mut file = File::create(path)?;
-
-        // Write vertices
-        for vertex in vertices {
-            writeln!(file, "v {} {} {}", vertex.x(), vertex.y(), vertex.z())?;
-        }
-
-        // Write faces (indices)
-        for i in (0..indices.len()).step_by(3) {
-            writeln!(
-                file,
-                "f {} {} {}",
-                indices[i] + 1,
-                indices[i + 1] + 1,
-                indices[i + 2] + 1
-            )?;
-        }
-        Ok(())
     }
 }
 
@@ -1966,12 +1931,21 @@ impl Edge {
         ))
     }
 
+    /// Start and end the way this edge is oriented, `None` when it has no vertex at an end. An
+    /// edge out of [`Face::edges`] runs as [`Face::edge_ends`] says, without searching the face.
+    #[must_use]
+    pub fn ends(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        logged(ffi::Edge_ends(&self.0, &mut out))?
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
     /// The first and the last end of the edge's curve, `None` when it has no vertex or no
     /// direction there.
     #[must_use]
-    pub fn ends(&self) -> Option<[EdgeEnd; 2]> {
+    pub fn curve_ends(&self) -> Option<[EdgeEnd; 2]> {
         let mut out = [0.0; 14];
-        logged(ffi::Edge_ends(&self.0, &mut out))?.then(|| {
+        logged(ffi::Edge_curve_ends(&self.0, &mut out))?.then(|| {
             [0, 7].map(|i| EdgeEnd {
                 point: [out[i], out[i + 1], out[i + 2]],
                 direction: [out[i + 3], out[i + 4], out[i + 5]],

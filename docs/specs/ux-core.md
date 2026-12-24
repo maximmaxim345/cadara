@@ -40,7 +40,7 @@ on every size.
 
 ## 1. Gestures
 
-One recognizer (`viewport/gesture.rs`) turns mouse, touch and touchpad
+One recognizer (`crates/viewport/src/gesture.rs`) turns mouse, touch and touchpad
 input into gestures, and the viewport, the view cube and the handles read
 gestures, never raw events. The same physical
 idea maps to every input: the primary pointer pans and picks, the secondary
@@ -206,7 +206,7 @@ only navigate once a pen was seen".
 
 ### 1.6 Recognizer
 
-- `modeling-workspace` gets `gesture.rs` with a `Recognizer` that eats
+- `viewport` has `gesture.rs` with a `Recognizer` that eats
   `mouse::Event`, `touch::Event` and the keyboard modifiers and emits
   `Gesture { Tap, DoubleTap, LongPress, DragStart, Drag, DragEnd, Orbit,
   Pan, Zoom, Cancel }`, each with position, pointer kind (mouse or touch)
@@ -469,7 +469,7 @@ suggestion bar can never disagree with the toolbar.
   too). Slots without a tile draw dashed. On Phone the label is a line
   above four equal tiles.
 - It is drawn in every document while no dialog (a step's, the sketch
-  pattern's, Section, Insert, Move, Joint) and no Measure is open. It never
+  pattern's, Section, Flat pattern, Insert, Move, Joint) and no Measure is open. It never
   hides for a selection, a drag, a menu or the pick list. During a drag it
   is greyed and takes no presses.
 - The label names the selection (`1 face`, `2 points`, `Extrude 1`), or the
@@ -514,16 +514,16 @@ constraints) have their own checks.
 | Nothing, empty part | Sketch (opens the plane picker) |
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Delete face, Measure, Fillet its edges |
-| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Delete face, Measure, Fillet its edges |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Delete face, Measure, Fillet its edges, Export DXF |
+| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Delete face, Measure, Fillet its edges, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Delete faces, Measure (two faces), Fillet their edges |
 | A curved face | Fillet its edges, Offset face, Thicken, Delete face, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
 | Several edges | Fillet, Chamfer |
-| A body (Parts row) | Move, Pattern, Hide |
-| Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch |
-| Sketch curves or points (outside sketch mode) | Hole, Edit sketch (when all are in one sketch) |
+| A body (Parts row) | Move, Pattern, Flat pattern, Hide |
+| Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
+| Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |
 | A step row | Edit, Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
 | Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses, regions shown), Finish |
@@ -698,7 +698,7 @@ What changes per class:
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
-| History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
+| History group | Undo, Redo, Export, Print | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
 | Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Right above the floating buttons | Between the floating buttons |
 | View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
@@ -706,9 +706,11 @@ What changes per class:
 
 Export is in the document menu (5.4) on every size and in the tool
 gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
-While the document has nothing shown to export (no body, no placed part or
-none with a body, or every one hidden) Export is greyed with what to do as
-its tip.
+While the document has nothing to export (no body and no selected sketch, no
+placed part or none with a body) Export is greyed with what to do as its
+tip. Hidden parts count, since its dialog offers them (`export.md`). Print
+(`print.md`) stands beside Export in all these places and is greyed while
+there is no body.
 
 A window moving between Wide or Medium and Compact or Phone shows the
 panels by its default. The shell places the workspace's dialog
@@ -863,7 +865,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   the selection or the width.
 - `All tools` in the toolbar and the suggestion bar's `More` open the
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
-  (Undo, Redo, Export), so a desktop user finds Export where the toolbar
+  (Undo, Redo, Export, Print), so a desktop user finds Export where the toolbar
   has it. Every tile has one size.
   `Invalid` tools are greyed with their reason under them, on up to two
   lines, and the whole reason on a press, the armed tool's tile draws armed
@@ -889,8 +891,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   before it has the focus. The Projects page keeps both keys for its own
   search fields. While the keyboard's ring shows in a dialog, Space presses
   its control instead (`steps.md`, Keyboard), and S still opens the search
-  and takes the ring away. While the Export dialog lets only Undo and Redo through
-  (export.md), neither opens a search, so no tool starts beside it.
+  and takes the ring away. While the Export dialog lets only Undo, Redo and the
+  view's F through (export.md), neither opens a search, so no tool starts
+  beside it.
 - A Search button with a magnifier opens it too: on Medium and Compact
   right before `All tools`, on Wide at the right end of the toolbar,
   where `All tools` would be. Its tip says `Find a tool (Space)`. Phone
@@ -909,7 +912,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   close the gallery with its field, a right or middle press leaves it
   open.
 - It searches what the tool gallery lists, in the same order: the
-  history group (Undo, Redo and, outside a sketch, Export) and every
+  history group (Undo, Redo and, outside a sketch, Export and Print) and every
   toolbar group of the workspace on screen, so the Part's tools in a
   Part, the sketch tools in a sketch and the Assembly's tools in an
   Assembly. A tool with variants
@@ -944,7 +947,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     connect. Move by transform, translate, rotate. Ground by fix, anchor,
     lock.
   - Part and Assembly: Section by cross section, clipping. Measure by
-    distance, ruler. Export by step, stl, 3mf, save as, download.
+    distance, ruler. Export by step, stl, 3mf, obj, save as,
+    download. Print by 3d print, printer, slicer, 3mf, plate.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
   way, found by their own names and search names, here those of the tool,
   each right after the tool: `Offset datum` (offset plane, parallel plane),
@@ -1016,7 +1020,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 ### 5.4 Document menu and switcher
 
 - The title box keeps its document menu on every size (Rename, the
-  workspace's entries, Show in project) and gets Export and History
+  workspace's entries, Show in project) and gets Export, Print and History
   (`history.md`). In History the timeline takes the suggestion bar's place,
   which hides, floating at the bottom on Wide and Medium and as a bottom
   sheet carrying the floating buttons on Compact and Phone, collapsed to

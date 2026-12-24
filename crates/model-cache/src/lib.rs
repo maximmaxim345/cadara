@@ -15,8 +15,10 @@ mod assembly;
 mod background;
 mod building;
 mod copies;
+mod drawing;
 mod inputs;
 mod kind;
+mod lines;
 mod notes;
 mod part;
 mod reads;
@@ -26,7 +28,9 @@ pub use assembly::AssemblyKind;
 pub use assembly_module::build::SourceError;
 pub use background::{Background, Progress};
 pub use copies::{Copies, Held};
+pub use drawing::DrawingKind;
 pub use kind::{Kind, KindBuild, Kinds};
+pub use lines::{AskedLines, Lines, LinesError, LinesTask, ViewParts};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use notes::Notes;
 pub use part::PartKind;
@@ -48,7 +52,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use uuid::Uuid;
 
 thread_local! {
@@ -146,6 +150,8 @@ enum Build {
     Shown,
     /// The steps of a part before the open draft of its session.
     BeforeDraft,
+    /// As its session shows it, leaving out its open draft.
+    RolledBack,
     /// To its end with overrides of its parameters, by the id [`source_build`] gives them.
     Overridden(Uuid),
     /// A part to its end with the open draft of its session spliced in, as if accepted.
@@ -171,6 +177,7 @@ impl Build {
         matches!(
             self,
             Self::Shown
+                | Self::RolledBack
                 | Self::Hosting { .. }
                 | Self::InPlace {
                     before_draft: false,
@@ -184,6 +191,7 @@ impl Build {
         matches!(
             self,
             Self::Shown
+                | Self::RolledBack
                 | Self::Hosting { .. }
                 | Self::Drafted
                 | Self::DraftedOverridden(_)
@@ -302,6 +310,8 @@ pub struct ModelCache {
     /// and keeps no more builds for read only copies than for the project, since the page does.
     for_page: bool,
     running: Mutex<HashMap<(DataId, Build), background::Running>>,
+    /// The lines of views asked of the replica, by request.
+    asked_lines: Mutex<HashMap<u64, Weak<lines::Answer>>>,
     /// Signalled whenever a background build lands.
     landed: Condvar,
     /// The builds that panicked, by what they built.
@@ -348,6 +358,7 @@ impl ModelCache {
             for_page: false,
             older_bytes: OLDER_BYTES,
             running: Mutex::default(),
+            asked_lines: Mutex::default(),
             landed: Condvar::default(),
             failed: Mutex::default(),
             closed: Mutex::default(),
@@ -639,7 +650,7 @@ impl ModelCache {
         let shown = |key: &(DataId, Build)| match key.1 {
             Build::Built => plain_session(&self.kinds, view, key.0).is_some(),
             Build::Shown => plain_session(&self.kinds, view, key.0) == Some(false),
-            Build::BeforeDraft => before_draft(view, key.0).is_some(),
+            Build::BeforeDraft | Build::RolledBack => before_draft(view, key.0).is_some(),
             Build::Overridden(_) => {
                 plain_session(&self.kinds, view, key.0).is_some() && placed.contains(key)
             }
@@ -1186,6 +1197,7 @@ fn holds_alone(
                 before_draft: true, ..
             } => before_draft(built, key.0) == before_draft(view, key.0),
             Build::Shown
+            | Build::RolledBack
             | Build::Hosting { .. }
             | Build::Drafted
             | Build::DraftedOverridden(_)
@@ -1217,6 +1229,20 @@ fn shown_build(kinds: &Kinds, view: &ProjectView, data: DataId) -> Option<Build>
     } else {
         Build::Shown
     })
+}
+
+/// How the part `data` builds up to the rollback bar of its session without its open draft.
+fn rolled_back_build(view: &ProjectView, data: DataId) -> Build {
+    use modeling_module::session_data::Rollback;
+    view.open_data_by_id::<ModelingModule>(data)
+        .filter(|part| part.session_data.rollback != Rollback::End)
+        .map_or(Build::Built, |part| {
+            if part.session_data.draft.is_some() {
+                Build::RolledBack
+            } else {
+                Build::Shown
+            }
+        })
 }
 
 /// How a part placed behind it edited in place builds: [`Build::Drafted`] while its session

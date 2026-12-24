@@ -125,7 +125,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
 - Module versions so far, 1 and 2 the same for the Modeling and Assembly
-  modules, later ones naming theirs (Materials starts at 1, section 15):
+  modules, later ones naming theirs (Materials starts at 1, section 15). The
+  Drawing module is at version 1 (`drawings.md`), and a project lists only
+  the modules whose data it holds, so one without a drawing still opens in
+  builds without that module:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -192,9 +195,12 @@ Builds on: the CRDT log of the `project` crate, attachments
     drafts read unchanged.
   - 30 of the Part module: a Chamfer of two distances or of a distance and
     an angle. Older args and drafts read unchanged.
-  - 31 of the Part module: the Lid step (`lid.md`). Older args and drafts read
+  - 31 of the Part module: how a body is laid flat (`flat_patterns`, set by
+    `SetFlatPattern`, `flat-pattern.md`). The changes of a Part without any
+    are saved as before. Older args and drafts read unchanged.
+  - 32 of the Part module: the Lid step (`lid.md`). Older args and drafts read
     unchanged.
-  - 32 of the Part module: the snap of a Lid with the names of its faces
+  - 33 of the Part module: the snap of a Lid with the names of its faces
     (`lid.md`). Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
@@ -558,8 +564,9 @@ deterministic across native and wasm, which one math library gives
 - `.library/state.json` in the projects folder holds what belongs to the
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
-  controls, the Joint intro), and the guided lessons (`lessons.md`
-  section 6). It is JSON written whole on each change.
+  controls, the Joint intro, the printer's size and the slicer of Print), and
+  the guided lessons (`lessons.md` section 6). It is JSON written whole on
+  each change.
 - A description of Personal is stored like any collection's. Without one,
   or with an empty one, Personal shows its first text ("Your private project
   space.").
@@ -837,12 +844,14 @@ message:
   parameter (`rib`), an imported plate with faces deleted
   (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
   named views each (`named-views`) and an Assembly with three exploded
-  views, one with steps whose part was deleted (`exploded-views`), both
+  views, one with steps whose part was deleted (`exploded-views`), and
+  drawings of a part with holes and of an assembly (`drawing`), these three
   saved as format version 2, all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
-  assembly's placements and joint errors and warnings as recorded, and the
+  assembly's placements and joint errors and warnings as recorded, hold every
+  sheet and view as recorded, and the
   Jar of `tester-a` gives the names it numbers by fingerprint order to the
   subshapes recorded.
 - `crates/replay-check/tests/replay.rs`: every baseline replays to the

@@ -1,9 +1,9 @@
 //! Work after every message: polls background work and lets the workspace catch up.
 
 use crate::{App, Message};
-#[cfg(target_os = "macos")]
-use modeling_workspace::viewport::gesture;
 use modeling_workspace::viewport::state::ModelingViewportState;
+#[cfg(any(target_os = "macos", debug_driver))]
+use viewport::gesture;
 use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::ui;
 
@@ -24,6 +24,7 @@ impl App {
         self.undo_for_tap();
         // The workspace on screen retains the cache itself, between its syncs.
         let refreshed = self.with_workspace(WorkspaceState::refresh);
+        self.poll_export();
         self.sync_lesson();
         let Some(task) = refreshed else {
             self.model_cache.retain(&self.project_view);
@@ -75,20 +76,19 @@ impl App {
         };
         let (input, touchpad_seen, scale_factor) =
             (self.scroll_input, self.touchpad_seen, self.scale_factor);
-        let Some((chosen, seen)) =
-            tab.viewport
-                .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    let chosen = s.outbox.scroll_input_chosen.take();
-                    s.view
-                        .recognizer
-                        .set_scroll_input(chosen.unwrap_or(input), touchpad_seen);
-                    if let Some(scale_factor) = scale_factor {
-                        s.view.recognizer.set_scale_factor(scale_factor);
-                    }
-                    (chosen, s.view.recognizer.touchpad_seen())
-                })
-        else {
+        let chosen = (tab.viewport.state)
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox.scroll_input_chosen.take()
+            })
+            .flatten();
+        let Some(seen) = tab.workspace.pointer(&tab.viewport, |pointer| {
+            let recognizer = pointer.recognizer;
+            recognizer.set_scroll_input(chosen.unwrap_or(input), touchpad_seen);
+            if let Some(scale_factor) = scale_factor {
+                recognizer.set_scale_factor(scale_factor);
+            }
+            recognizer.touchpad_seen()
+        }) else {
             return;
         };
         self.touchpad_seen = seen;
@@ -103,7 +103,7 @@ impl App {
 
     /// Zooms the view on screen by a touchpad pinch, as the ctrl + pixel scroll a browser sends,
     /// while the pointer rests on the free part of the viewport.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", debug_driver))]
     pub(crate) fn pinch(&self, magnification: f32) {
         use iced::keyboard::{Event, Modifiers};
         if self.active_tab != crate::home::ActiveTab::Document {
@@ -113,12 +113,9 @@ impl App {
             return;
         };
         let Some((cursor, modifiers)) = tab
-            .viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.view
-                    .pointer_free
-                    .then_some((s.view.cursor_position, s.view.recognizer.modifiers()))
+            .workspace
+            .pointer(&tab.viewport, |pointer| {
+                Some((pointer.free_at?, pointer.recognizer.modifiers()))
             })
             .flatten()
         else {

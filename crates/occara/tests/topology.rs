@@ -76,6 +76,31 @@ fn edge_length_and_endpoints_match_unit_box() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn an_edge_out_of_a_face_runs_the_way_the_face_s_boundary_does() {
+    wasm_libc::init();
+    let b = unit_box();
+    let up = Direction::z();
+    let mirror = Transformation::plane_mirror(&Point::new(0.0, 0.0, 0.0).plane_axis_with(&up));
+    let mirrored = b.transform_op(&mirror).shape().unwrap();
+    for face in b.faces().chain(mirrored.faces()) {
+        let wires = Shape::from_face(&face).children();
+        let edges = face.edges().chain(wires.iter().flat_map(Shape::edges));
+        let ends: Vec<_> = edges
+            .map(|edge| {
+                let ends = edge.ends().unwrap();
+                assert_eq!(Some(ends), face.edge_ends(&edge));
+                ends
+            })
+            .collect();
+        assert_eq!(ends.len(), 8);
+        // Each corner is the start of one edge and the end of another.
+        for (start, _) in &ends[..4] {
+            assert_eq!(ends[..4].iter().filter(|(_, end)| end == start).count(), 1);
+        }
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn mapped_mesh_spans_align_with_iterators() {
     wasm_libc::init();
     let b = unit_box();

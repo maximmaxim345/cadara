@@ -22,6 +22,7 @@ use scene::clip::Clip;
 
 mod axes;
 mod colors;
+mod flat_pattern;
 mod ghosts;
 mod grid;
 mod idle_sketches;
@@ -46,6 +47,7 @@ mod view_cube;
 use axes::axis_strokes;
 use colors::Colors;
 pub use colors::AXIS_COLORS;
+use flat_pattern::FlatStrokes;
 use ghosts::GhostBuffers;
 use grid::{grid_lines, GridLine};
 use idle_sketches::Fill;
@@ -143,6 +145,8 @@ pub(super) struct OverlayLayer {
     snap_markers: Option<StrokeBuffer>,
     /// The shown axis and the offered origin axes.
     axes: Option<StrokeBuffer>,
+    /// The part laid flat.
+    flat_pattern: FlatStrokes,
     /// The ways the parts of an exploded view took, which parts in front hide.
     trails: Option<StrokeBuffer>,
     /// Calibration points of a reference image, drawn over the model.
@@ -342,6 +346,7 @@ impl OverlayLayer {
             sketch: SketchMemo::default(),
             snap_markers: None,
             axes: None,
+            flat_pattern: FlatStrokes::default(),
             trails: None,
             calibration_marks: None,
             strokes,
@@ -443,11 +448,12 @@ impl OverlayLayer {
             );
             color_buffer(device, &cube, "view cube")
         });
+        let part_picks = content.state.inbox.part_picks.is_some();
         self.manipulator = content
             .state
             .inbox
             .manipulator
-            .filter(|_| content.state.inbox.pick_mode != PickMode::Calibrate)
+            .filter(|_| !part_picks && content.state.inbox.pick_mode != PickMode::Calibrate)
             .and_then(|m| {
                 let triangles = manipulator_triangles(&camera, bounds, &m, &content.state);
                 color_buffer(device, &triangles, "manipulator")
@@ -465,7 +471,9 @@ impl OverlayLayer {
         });
         let one_handle =
             content.sketch.sketch.is_none() && content.state.tools.pattern_handles.is_empty();
-        self.value_handle = if one_handle || offset_handle {
+        self.value_handle = if part_picks {
+            None
+        } else if one_handle || offset_handle {
             color_buffer(
                 device,
                 &value_handle_triangles(&camera, bounds, &content.state),
@@ -572,6 +580,8 @@ impl OverlayLayer {
         );
         self.snap_markers = snap_markers(device, &content.state, &camera, bounds);
         self.axes = axis_strokes(device, &content.state, &camera, bounds);
+        self.flat_pattern
+            .update(device, content.state.inbox.flat_pattern.as_ref());
         self.trails = trail_strokes(device, &content.state, &camera, bounds);
         self.calibration_marks = calibration_marks(device, &content.state, &camera, bounds);
         self.images.update(
@@ -780,11 +790,14 @@ impl OverlayLayer {
                     &self.camera_bind_group,
                 );
             }
-            if let Some(axes) = &self.axes {
+            for lines in [&self.axes, &self.flat_pattern.strokes]
+                .into_iter()
+                .flatten()
+            {
                 for depth in [StrokeDepth::Hidden, StrokeDepth::Tested] {
                     self.strokes.draw(
                         render_pass,
-                        axes,
+                        lines,
                         depth,
                         false,
                         |s| self.colors.stroke(s),

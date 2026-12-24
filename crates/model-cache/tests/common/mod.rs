@@ -2,7 +2,9 @@
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
+use model_cache::{PartStep, WalkedStep};
 use modeling_module::expression::{Expression, ParameterOverrides, Units};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef};
@@ -16,8 +18,34 @@ use modeling_module::placement::Placement;
 use modeling_module::session_data;
 use modeling_module::ModelingModule;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use uuid::Uuid;
+
+/// Notes the steps a walk names to its project.
+#[derive(Default)]
+struct Walked(Mutex<Vec<WalkedStep>>);
+
+impl ProjectInputs for Walked {
+    fn walking(&self, step: WalkedStep) {
+        self.0.lock().unwrap().push(step);
+    }
+}
+
+/// Step `id` of `data` as a walk names it to its project.
+pub fn walked(f: &Fixture, data: DataId, id: u128) -> PartStep {
+    let view = f.view();
+    let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+    let walked = Walked::default();
+    let _ = part.persistent.build_with(&walked);
+    let step = walked
+        .0
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .find(|walked| walked.step == uuid::Uuid::from_u128(id))
+        .unwrap();
+    PartStep { part: data, step }
+}
 
 pub struct Fixture {
     reg: ModuleRegistry,

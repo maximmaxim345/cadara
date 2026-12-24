@@ -106,7 +106,7 @@ impl AssemblyWorkspace {
     }
 
     /// The copies the pattern `id` places now.
-    fn copies_of(&self, cx: &ViewCx<'_>, id: Uuid) -> Vec<Uuid> {
+    pub(crate) fn copies_of(&self, cx: &ViewCx<'_>, id: Uuid) -> Vec<Uuid> {
         self.built(cx).map_or_default(|built| {
             let copies = built.copies.iter().filter(|c| c.pattern == id);
             copies.map(|c| c.id).collect()
@@ -632,6 +632,7 @@ impl AssemblyWorkspace {
     }
 
     /// The row of `pattern`, with those of its copies while it is open.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn pattern_rows<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -641,6 +642,7 @@ impl AssemblyWorkspace {
     ) -> Vec<iced::Element<'a, Message>> {
         use iced::widget::{container, row, text};
         let id = pattern.id;
+        let exporting = self.export.is_some();
         let target = RowTarget::Pattern(id);
         let open = self.open_patterns.contains(&id);
         let built = self.built(cx);
@@ -670,8 +672,9 @@ impl AssemblyWorkspace {
         } else {
             icara::RowState::Normal
         })
-        .selected(whole || self.params.shown_uses.contains(&id))
+        .selected(whole || (!exporting && self.params.shown_uses.contains(&id)))
         .on_press(Message::Row(RowMessage::SelectPattern(id)))
+        .toggles(exporting)
         .on_double_click(Message::Row(RowMessage::EditPattern(id)))
         .on_right_press(move |at| Message::OpenMenu(target, at));
         let mut rows: Vec<iced::Element<'a, Message>> = vec![row![
@@ -711,6 +714,7 @@ impl AssemblyWorkspace {
             .trailing(eye)
             .selected(selected.contains(&copy.id))
             .on_press(Message::Row(RowMessage::Select(copy.id)))
+            .toggles(exporting)
             .on_double_click(Message::Row(RowMessage::Open(of)))
             .on_right_press(move |at| Message::OpenMenu(target, at));
             rows.push(

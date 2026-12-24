@@ -184,6 +184,7 @@ fn a_copy_of_an_imported_step_file_names_the_same_file() {
     plate(&mut part, "10");
     let step = folder.join("plate.step");
     part.msg(&format!("export:step:{}", step.display()));
+    part.finish_export();
 
     let mut shell = ShellHarness::new();
     shell.resize(1440.0, 900.0);

@@ -122,6 +122,8 @@ those lines drawn):
   it took (`debug wait: settled after 0.29 s`) or what still runs
   (`debug: wait waited 2.00 s, still running: model builds of Untitled 1`).
   Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
+  It also waits for a running export, which `shot` and `dump` do not, so
+  they show the dialog or the notice while it runs.
 - `tick [N]`: run the lines after it N ticks later (1 without N, at once
   with 0), so the
   lines of one file spread over frames like a gesture of a hand
@@ -175,7 +177,8 @@ sleep 0.6
 printf 'shot %s/shot.raw\n' "$S" > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 ```
 
-`msg newdoc` creates and opens a Part, `msg newassembly` an Assembly.
+`msg newdoc` creates and opens a Part, `msg newassembly` an Assembly and
+`msg newdrawing` a drawing of the Part or Assembly on screen.
 Sketches are drafts: `msg add:sketch` asks for a plane, and `msg finish`
 accepts the sketch and leaves sketch editing, so draw before it. The
 rectangle tool takes two clicks (or one drag), one per corner.
@@ -725,7 +728,9 @@ or `msg edit:<n>` opens its step like Edit in its menu (a sketch in sketch
 mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:<text>` and
 `msg renamecommit` rename it, and
 `msg treekey:<up|down|shiftup|shiftdown|left|right|enter|f2|delete|h|group|ungroup>`
-sends a tree key. `msg delete` deletes the selected rows. `msg suppress:<n>`
+sends a tree key. `msg delete` deletes the selected rows. `msg rollback:<n>`
+puts the rollback marker below step `n` and `msg rollback:end` at the end.
+`msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
 and `dump` lists the suppressed steps.
 
@@ -773,7 +778,8 @@ name).
 `msg newproject:<collection>` (creates and shows an empty project),
 `msg newdoc` (new Part in the shown project, opened in a tab,
 `msg newdoc:<folder>` inside that folder), `msg newassembly` and
-`msg newassembly:<folder>` (the same for a new Assembly), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
+`msg newassembly:<folder>` (the same for a new Assembly), `msg newemptydrawing`
+and `msg newemptydrawing:<folder>` (the same for a new Drawing without a sheet), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
 `+ New document` menu at the cursor, Enter then picks Part), `msg openproject:<n>` (n-th listed
 project, a fresh projects folder lists the example project `Examples`), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg projectmenu:<n>` (opens the
@@ -1145,6 +1151,39 @@ dump in place parameter: length: Leg 2 (this one) uses 80 mm`). Back in
 the Assembly, `dump` logs each instance whose part keeps a draft
 (`debug dump kept draft: Leg 2 under Leg`).
 
+## Drawings
+
+`msg newdrawing` makes a drawing of the Part or Assembly on screen like `New
+drawing` in its title menu. In a Drawing: `msg baseview` (opens the View dialog
+for a new view), `msg viewsource` (toggles its list of what the view can show),
+`msg viewsource:<n>` (picks the n-th by name), `msg viewfrom:<direction>`
+(`front`, `back`, `top`, `bottom`, `left`, `right`, `iso`), `msg accept`,
+`msg cancel`, `msg selectview:<n>`, `msg editview:<n>`, `msg deleteview:<n>`,
+`msg opensource:<n>` (opens what the n-th view shows, views count from 0 over
+all sheets) and `msg fit`. Mouse and touch lines drag views and pan the sheet.
+
+`dump` prints the number of sheets, the size of the one on screen in
+millimeters, the zoom in pixels per millimeter and how often the tab asked for
+lines, which dragging a view must not raise:
+
+    sheets=1 shown=[297.0, 210.0] zoom=3.271 line asks=1
+
+and a line per view of that sheet with its scale, its middle and size in
+millimeters of paper, its number of strokes, where its middle shows in the
+window, and `selected` or `trouble=` where they apply:
+
+    view Front scale=2:1 at=(148.50, 105.00) size=(80.00, 40.00) strokes=14 screen=(800.0, 450.0)
+
+## DXF import
+
+`msg dxf:<path>` imports the DXF file at `path` into the open sketch, without
+the file picker, or into a new one that then takes `msg plane:<xy|yz|xz>`.
+`msg drawingunit:<mm|cm|m|in|ft>` (or the name of the unit the file is in) and
+`msg drawingplace:<file|centered>` set the dialog's unit and position,
+`msg drawinglayer:<name>` checks or unchecks a layer, and `msg accept` and
+`msg cancel` close it. `dump` logs its choices, how many points, curves and
+loose ends come in, and what stops Accept (`debug dump drawing:`).
+
 ## Reference images
 
 `msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,
@@ -1236,11 +1275,70 @@ and what the user sees now in the same terms (`debug dump view user:
 camera={...} shown={...}`). An inline part's tab logs `owns=false`.
 
 `msg export` opens the Export dialog and `msg cancel` closes it like its
-Cancel, `msg export:<step|stl|3mf>:<path>`
-writes that file right away with the open dialog's refinement and part,
-then a notice names the file ("Exported Untitled 1.stl").
-They work the same in an Assembly tab, which exports its shown instances in
-place.
+Cancel, `msg export:<step|stl|3mf|obj|dxf>:<path>`
+starts to write that file right away with the open dialog's other choices,
+without a dialog the shown parts in one file, and a `wait` after it waits
+for the file. Then a notice names it ("Exported Untitled 1.stl"). `dxf`
+writes the selected flat face or sketch, with neither the view from the top,
+for whose lines it waits up to 5 s. `msg cancel` stops an export in its
+first half second. One that takes longer leaves the dialog and goes on in a
+notice, on every page, and `msg export:stop` presses its Stop. While it runs
+no other export starts, and `msg quit` asks before it closes the window:
+`msg closing:keep` presses `Keep open` and `msg closing:close` `Close now`.
+In the open dialog `msg exportformat:<step|stl|3mf|obj|dxf>` picks the
+format, `msg exportformats` opens or closes its list of formats,
+`msg exportcontents:<selection|view>`,
+`msg exportview:<top|bottom|front|back|left|right>` and
+`msg exporthidden:<on|off>` pick what a DXF file holds (`shot` and `wait`
+wait for the lines of the view), `msg exportviews` opens or closes the list
+of sides, `msg
+exportpart:<n>` adds or removes the n-th part, counted from 0 as the Parts
+panel lists them, `msg exportparts:<all|none>` picks every part, hidden
+ones too, or none, and `msg exportfiles:<one|each>` picks `One file` or
+`One per part`. A click in the view or `msg part:<n>` adds or removes a
+part as well.
+With one file per part `msg export:<format>:<path>` takes the folder to
+write into. When that has files of these names the dialog asks, and
+`msg exportreplace` presses its `Replace`.
+They work the same in an Assembly tab, which exports its instances in place.
+
+`msg flatpattern` presses the Flat pattern tool of a Part and `msg accept` and
+`msg cancel` its buttons. In the open dialog `msg flatpattern:base` presses
+the Base face field, which a face click or `msg part:<n>` then answers,
+`msg flatpattern:largest` its `x`, `msg flatpattern:k:<text>` sets the
+K factor, which counts at once, `msg flatpattern:bendlines:<on|off>` sets
+Bend lines and `msg flatpattern:dxf:<path>` writes the file there without
+asking.
+`msg flatpattern:hover:<n>` rests on the n-th bend and
+`msg flatpattern:hoverline:<n>` on the n-th warning or reason, counted from
+0, `msg flatpattern:unhover` on neither, and `msg flatpattern:select:<n>`
+presses the row of a bend. `dump` logs the part, the choices, whether the
+sheet is `ready` to be saved and exported, its size and bends and the lines
+the dialog shows (`debug dump flat pattern: part="Part 1" base=largest
+picking=false k="0.44" bendlines=true file="Bracket flat pattern" ready=true
+lit=None size="96.52 x 30 mm" thickness=2.000 bends=[90° down radius 2.000]
+lines=[]`), with `file` the name the file picker offers. `shot` and `dump`
+wait for the sheet to be laid flat, but not for a K factor typed into the
+field to count.
+
+`msg print` opens the Print dialog and `msg cancel` closes it. In it
+`msg printface:<body>:<face>` puts a face down like a click in the picture,
+`msg printflat` presses `Lay flat`, `msg printapart:<bodies>` and
+`msg printtogether:<bodies>` lay bodies that hold each other side by side or
+as one again (`printapart:0,1`), `msg printsize:<width|depth|height>:<text>`
+types a size and `msg printtyped` leaves the field, `msg printsizes` and
+`msg printsizes:hide` show and hide the common sizes, `msg exportpart:<n>`
+and `msg exportparts:<all|none>` pick parts, and `msg printopen` presses
+`Open in slicer`. `msg printbreak:<body>` has the kernel make no triangles
+of a body, like a broken one. `msg printslicer:<path>` chooses a slicer
+without the file picker, without a path like `Forget`. Under the driver the
+system's program is never started: there is none until
+`msg printsystem:<path>` names a program that stands in for it. `dump` logs the printer, how each body lies
+(`debug dump print body: "Part 1" down=Some(4) chosen=false size=60 x 40 x 8
+at=72.5, 87.5 ...`, `flat` its flat faces, and `in` the piece of a body that
+others hold, whose size and place the line then gives), what holds each other
+(`debug dump print held: Kept together: Pin, Leaf bodies=[0, 1]`) and every
+warning.
 
 ## History
 

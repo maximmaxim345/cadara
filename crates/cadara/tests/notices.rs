@@ -82,6 +82,7 @@ fn after_a_failed_export(width: f32, height: f32) -> (ShellHarness, String) {
     shell.settle();
     let missing = shell.projects_dir().join("missing").join("part.stl");
     shell.workspace_msg(&format!("export:stl:{}", missing.display()));
+    shell.finish_export();
     let banner = shell
         .file_banner()
         .expect("the failed export shows")

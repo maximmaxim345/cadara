@@ -22,10 +22,8 @@ pub fn ellipsized<'a, Message: 'a>(
     Element::new(Ellipsized {
         content: content.into(),
         size,
-        font: None,
         max_width,
-        cut: Cut::End,
-        lines: 1,
+        ..Ellipsized::default()
     })
 }
 
@@ -38,10 +36,8 @@ pub fn ellipsized_lines<'a, Message: 'a>(
     Element::new(Ellipsized {
         content: content.into(),
         size,
-        font: None,
-        max_width: f32::INFINITY,
-        cut: Cut::End,
         lines,
+        ..Ellipsized::default()
     })
 }
 
@@ -53,10 +49,27 @@ pub fn ellipsized_middle<'a, Message: 'a>(
     Element::new(Ellipsized {
         content: content.into(),
         size,
-        font: None,
-        max_width: f32::INFINITY,
         cut: Cut::Middle,
-        lines: 1,
+        ..Ellipsized::default()
+    })
+}
+
+/// A sentence of `before`, `name` and `after` on one line, only the middle of `name` cut to fit.
+///
+/// It leaves a width of `beside` free in a row for what comes after it.
+#[must_use]
+pub fn ellipsized_name<'a, Message: 'a>(
+    [before, name, after]: [String; 3],
+    size: f32,
+    beside: f32,
+) -> Element<'a, Message> {
+    Element::new(Ellipsized {
+        content: name,
+        around: [before, after],
+        size,
+        beside,
+        cut: Cut::Middle,
+        ..Ellipsized::default()
     })
 }
 
@@ -78,10 +91,8 @@ pub fn ellipsized_before<'a, Message: 'a>(
     Element::new(Ellipsized {
         content,
         size,
-        font: None,
-        max_width: f32::INFINITY,
         cut,
-        lines: 1,
+        ..Ellipsized::default()
     })
 }
 
@@ -98,8 +109,7 @@ pub fn cut_line<'a, Message: 'a>(
         size,
         font: Some(font),
         max_width,
-        cut: Cut::End,
-        lines: 1,
+        ..Ellipsized::default()
     });
     if width_in(content, size, font) > max_width {
         crate::tooltip(line, content.to_owned())
@@ -167,12 +177,31 @@ fn width_in(content: &str, size: f32, font: iced::Font) -> f32 {
 
 struct Ellipsized {
     content: String,
+    /// What stands before and after the content and is never cut.
+    around: [String; 2],
     size: f32,
     /// The renderer's own font when `None`.
     font: Option<iced::Font>,
     max_width: f32,
+    /// Width of the room it leaves free.
+    beside: f32,
     cut: Cut,
     lines: u16,
+}
+
+impl Default for Ellipsized {
+    fn default() -> Self {
+        Self {
+            content: String::new(),
+            around: [String::new(), String::new()],
+            size: crate::theme::TEXT_BODY,
+            max_width: f32::INFINITY,
+            beside: 0.0,
+            cut: Cut::End,
+            lines: 1,
+            font: None,
+        }
+    }
 }
 
 /// Where an [`Ellipsized`] cuts its content.
@@ -194,6 +223,11 @@ struct State {
 }
 
 impl Ellipsized {
+    fn whole(&self) -> String {
+        let [before, after] = &self.around;
+        format!("{before}{}{after}", self.content)
+    }
+
     fn paragraph(&self, renderer: &iced::Renderer, content: &str, max_width: f32) -> Paragraph {
         let (width, wrapping) = if self.lines > 1 {
             (max_width, text::Wrapping::WordOrGlyph)
@@ -225,9 +259,11 @@ impl Ellipsized {
     /// The most of the content that fits its lines of `max_width` with an ellipsis after its start,
     /// in its middle or before the bytes it keeps.
     fn fitted(&self, renderer: &iced::Renderer, max_width: f32) -> (Paragraph, String) {
-        let whole = self.paragraph(renderer, &self.content, max_width);
+        let [before, after] = &self.around;
+        let text = self.whole();
+        let whole = self.paragraph(renderer, &text, max_width);
         if self.fits(&whole, max_width) {
-            return (whole, self.content.clone());
+            return (whole, text);
         }
         let ends: Vec<usize> = self.content.char_indices().map(|(at, _)| at).collect();
         let at = |char: usize| ends.get(char).copied().unwrap_or(self.content.len());
@@ -249,12 +285,13 @@ impl Ellipsized {
             };
             let start = self.content[..at(head)].trim_end();
             let end = kept.unwrap_or_else(|| self.content[at(ends.len() - tail)..].trim_start());
-            let shown = format!("{start}\u{2026}{end}");
+            let shown = format!("{before}{start}\u{2026}{end}{after}");
             (self.paragraph(renderer, &shown, max_width), shown)
         };
         if kept.is_some() && cut(0).0.min_width() > max_width {
             let middle = Self {
                 content: self.content.clone(),
+                around: self.around.clone(),
                 cut: Cut::Middle,
                 ..*self
             };
@@ -292,9 +329,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        let max_width = self.max_width.min(limits.max().width);
+        let max_width = self.max_width.min(limits.max().width - self.beside);
         let state = tree.state.downcast_mut::<State>();
-        let shaped_for = Some((self.content.clone(), self.size, max_width, self.lines));
+        let shaped_for = Some((self.whole(), self.size, max_width, self.lines));
         if state.shaped_for != shaped_for {
             (state.paragraph, state.shown) = self.fitted(renderer, max_width);
             state.shaped_for = shaped_for;
@@ -316,14 +353,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
         // The whole text too, which names also what the ellipsis stands for. A screen reader is
         // told only that one.
         let shown = &tree.state.downcast_ref::<State>().shown;
-        if *shown != self.content {
+        let whole = self.whole();
+        if *shown != whole {
             let quiet = &mut crate::focus::Unreachable { told: false };
             operation.custom(None, layout.bounds(), quiet);
             operation.text(None, layout.bounds(), shown);
             let quiet = &mut crate::focus::EndOfUnreachable { told: false };
             operation.custom(None, layout.bounds(), quiet);
         }
-        operation.text(None, layout.bounds(), &self.content);
+        operation.text(None, layout.bounds(), &whole);
     }
 
     fn draw(

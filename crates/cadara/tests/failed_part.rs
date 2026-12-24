@@ -49,6 +49,8 @@ fn placed() -> Placed {
     // By name: Arm, Base, Main, Zero.
     insert(&mut tabs, 1);
     insert(&mut tabs, 0);
+    // Export starts with what is selected, here the last one placed.
+    tabs.msg("escape");
     let errors = errors(&tabs);
     assert_eq!(errors, ["errors=[]", "errors=[]"]);
     Placed { tabs, base, main }

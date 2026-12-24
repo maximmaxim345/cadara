@@ -48,6 +48,10 @@ pub enum ViewRequest {
     FaceEdgesPicked(SelectedPick, Vec<SelectedPick>),
     /// A face whose body the pick list chose, for the application to select.
     BodyPicked(TopoName),
+    /// A face or edge of the part clicked while [`Inbox::part_picks`] takes the clicks.
+    ///
+    /// [`Inbox::part_picks`]: super::state::Inbox::part_picks
+    PartClicked(TopoName),
     /// A click of plain selection without Shift or Ctrl/Cmd, on something or on nothing, so the
     /// application drops what it selected itself and the view's selection stays alone. The
     /// Assembly workspace selects nothing of its own and leaves it unread, the outbox keeps one.
@@ -120,6 +124,14 @@ impl Outbox {
         self.requests
             .retain(|request| pick(request).map(|value| taken.push(value)).is_none());
         taken
+    }
+
+    /// The parts clicked since, each by a face or edge of it.
+    pub fn take_clicked_parts(&mut self) -> Vec<TopoName> {
+        self.take(|request| match request {
+            ViewRequest::PartClicked(name) => Some(name.clone()),
+            _ => None,
+        })
     }
 
     /// The waiting requests, oldest first.

@@ -245,7 +245,8 @@ impl PartWorkspace {
             && self.plane_pick.is_none()
             && self.active_field.is_none()
             && !self.analysis.measuring()
-            && !self.side_dialog_open();
+            && !self.side_dialog_open()
+            && self.flat_pattern.is_none();
         // Esc drops the selection with the view back in its plain mode, while the part still asks for a plane.
         let lost = offer
             && cx

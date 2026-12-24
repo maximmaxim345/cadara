@@ -290,11 +290,25 @@ fn tab_visits_every_control_of_the_dialogs_that_look_and_export() {
 }
 
 #[test]
+fn up_and_down_step_through_the_formats_of_export() {
+    let mut part = part_with_a_box();
+    part.ui_msg("export");
+    assert!(part.ui_text("Quality").is_none(), "STEP has no quality");
+    ring_to(&mut part, "Format");
+    part.ui_key("ArrowDown");
+    assert!(part.ui_text("Quality").is_some(), "the next format has one");
+    part.ui_key("ArrowUp");
+    assert!(part.ui_text("Quality").is_none());
+    part.ui_key("ArrowUp");
+    assert_eq!(part.ui_ring().as_deref(), Some("Format"));
+}
+
+#[test]
 fn export_and_insert_come_before_cancel() {
     let mut part = part_with_a_box();
     part.ui_msg("export");
     let visited = walk(&mut part, "export");
-    assert!(visited.ends_with(&["Export".into(), "Cancel".into()]));
+    assert!(visited.ends_with(&["Export 1 file".into(), "Cancel".into()]));
     let mut picker = assembly();
     picker.ui_msg("add:insert");
     let visited = walk(&mut picker, "insert with nothing chosen");

@@ -14,6 +14,7 @@ publish = false
 [dependencies]
 occara.workspace = true
 libm.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 model-cache.workspace = true

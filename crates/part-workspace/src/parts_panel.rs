@@ -4,6 +4,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
+use crate::flat_pattern::FlatMessage;
 use crate::material_dialog::MaterialMessage;
 use crate::selection::PickField;
 
@@ -217,6 +218,7 @@ impl PartWorkspace {
         });
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, scrollable, text};
 
@@ -237,10 +239,18 @@ impl PartWorkspace {
             );
         }
         let picked = Self::picked_bodies(cx);
+        let exported = self
+            .export
+            .as_ref()
+            .map(|dialog| dialog.picked_parts(&self.listed(cx)));
         let library = self.material_library(cx);
         let unit = materials::DensityUnit::for_length(Self::units(cx).length);
         let picks = self.picks_bodies() || self.analysis.measuring();
         for (part, _) in parts {
+            let selected = exported.as_ref().map_or_else(
+                || self.part_row_selected(cx, &part, &picked),
+                |exported| exported.contains(&part),
+            );
             let name: icara::NameCell<'_, Message> = match &self.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
                     icara::NameCell::Editor(icara::commit_outside(
@@ -277,9 +287,10 @@ impl PartWorkspace {
             let tip = body.map(|b| workspace_kit::materials::material_tip(library, &b, unit));
             let row = icara::tree_row(glyph, name)
                 .trailing(iced::Element::from(eye))
-                .selected(self.part_row_selected(cx, &part, &picked))
+                .selected(selected)
                 .picks(picks)
                 .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
+                .toggles(exported.is_some())
                 .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
                     part.clone(),
                 ))))
@@ -366,7 +377,7 @@ impl PartWorkspace {
             .position(|(PartId::Body(part), _)| part == body)
     }
 
-    /// Highlights in the view the part whose row is selected and the one whose row is hovered,
+    /// Highlights in the view the part whose row is selected and the one whose row is hovered, also in the Export dialog,
     /// while no draft is open. A hovered row whose part went away or moved under the pointer is
     /// forgotten: its widget then sends no exit, or the exit of another part.
     pub(crate) fn sync_part_highlight(&mut self, cx: &ViewCx<'_>) {
@@ -378,7 +389,7 @@ impl PartWorkspace {
             .hovered_part
             .as_ref()
             .map(|(body, _)| body)
-            .filter(|_| shown);
+            .filter(|_| shown || self.export.is_some());
         if cx
             .viewport
             .state
@@ -399,7 +410,7 @@ impl PartWorkspace {
     }
 
     /// Whether `part` shows selected, `picked` holding the bodies of the faces and edges selected in the view.
-    fn part_row_selected(
+    pub(crate) fn part_row_selected(
         &self,
         cx: &ViewCx<'_>,
         part: &PartId,
@@ -462,6 +473,15 @@ impl PartWorkspace {
                 (Self::parts(cx).len() > 1)
                     .then(|| Message::Panel(PanelMessage::IsolatePart(part.clone()))),
             ),
+            if Self::draft(cx).is_some() {
+                menu_item("Flat pattern", None).detail("Close the open dialog first")
+            } else {
+                let PartId::Body(body) = part.clone();
+                menu_item(
+                    "Flat pattern",
+                    Some(Message::FlatPattern(FlatMessage::Open(body))),
+                )
+            },
             menu_item(
                 "Export\u{2026}",
                 Some(Message::Export(crate::export::ExportMessage::Open(Some(
@@ -519,6 +539,11 @@ impl PartWorkspace {
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                         s.toggle_measured_body(body);
                     });
+            }
+            PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
+                if self.flat_pattern.is_some() =>
+            {
+                self.lay_out(&cx.read(), body);
             }
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body)) => {
                 self.blur_tree();

@@ -94,14 +94,18 @@ fn timelines(history: &History, view: &ProjectView) -> String {
     let start = history.entries().first().map_or(0, |e| millis(e.time));
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.name().into_owned(), d.id));
-    let assembly = project::ModuleId::from_module::<assembly_module::AssemblyModule>();
-    let mut out = String::new();
-    for document in documents {
-        let kind = if view.module_of(document.primary()) == Some(assembly) {
+    let kind = |module| {
+        if module == project::ModuleId::from_module::<assembly_module::AssemblyModule>() {
             "Assembly"
+        } else if module == project::ModuleId::from_module::<drawing_module::DrawingModule>() {
+            "Drawing"
         } else {
             "Part"
-        };
+        }
+    };
+    let mut out = String::new();
+    for document in documents {
+        let kind = view.module_of(document.primary()).map_or("Part", kind);
         writeln!(out, "{} ({kind})", document.name()).expect("writes to a string");
         for mark in history.marks(document.primary()) {
             let entry = history.entry(mark.position).expect("marks are positions");
@@ -251,6 +255,7 @@ baselines! {
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
+    drawing: "drawing",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
     exploded_views: "exploded-views",

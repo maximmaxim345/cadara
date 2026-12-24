@@ -175,6 +175,14 @@ struct TwoFingers {
     tap_since: Option<Instant>,
 }
 
+/// How a view reads the pointer: what the shell sets of it and where the pointer rests.
+#[derive(Debug)]
+pub struct Pointer<'a> {
+    pub recognizer: &'a mut Recognizer,
+    /// Where the pointer rests on the view, `None` while a panel, menu or dialog covers it.
+    pub free_at: Option<Point>,
+}
+
 /// Raw input in, gestures out.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Recognizer {

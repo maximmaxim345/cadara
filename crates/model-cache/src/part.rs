@@ -26,11 +26,14 @@ impl Kind for PartKind {
             .view
             .open_data_by_id::<ModelingModule>(data)
             .ok_or(SourceError::Missing)?;
-        let session = if cx.shown() {
+        let mut session = if cx.shown() {
             session(cx.view.untracked(), data)
         } else {
             None
         };
+        if let Some(session) = session.as_mut().filter(|_| cx.build == Build::RolledBack) {
+            session.draft = None;
+        }
         let placed;
         let overrides = match cx.build {
             Build::InPlace { host, instance, .. } => {

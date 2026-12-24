@@ -288,14 +288,18 @@ impl AssemblyWorkspace {
             .into()
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, scrollable, text};
         let hidden = &Self::session(cx).hidden;
-        let selected: HashSet<Uuid> = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.view.selected_parts.iter().copied().collect());
+        let exporting = self.export.is_some();
+        let selected: HashSet<Uuid> = self.export.as_ref().map_or_else(
+            || {
+                let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+                state.map_or_default(|s| s.view.selected_parts.iter().copied().collect())
+            },
+            |dialog| dialog.picked_parts(&self.listed(cx)).into_iter().collect(),
+        );
         let mut rows = column![];
         let instances = Self::instances(cx);
         let patterns = Self::patterns(cx);
@@ -342,9 +346,12 @@ impl AssemblyWorkspace {
             )
             .trailing(trailing)
             .error(error.is_some())
-            .selected(selected.contains(&id) || self.params.shown_uses.contains(&id))
+            .selected(
+                selected.contains(&id) || (!exporting && self.params.shown_uses.contains(&id)),
+            )
             .picks(self.analysis.measuring())
             .on_press(Message::Row(RowMessage::Select(id)))
+            .toggles(exporting)
             .on_double_click(Message::Row(RowMessage::Open(id)))
             .on_key(move |key| row_key(target, key))
             .on_right_press(move |at| Message::OpenMenu(target, at));
@@ -359,8 +366,7 @@ impl AssemblyWorkspace {
         let mut below = column![];
         below = below.push(icara::link_button(
             "+ Insert",
-            Self::draft(cx)
-                .is_none()
+            (Self::draft(cx).is_none() && self.export.is_none())
                 .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
         ));
         if Self::assembly(cx).instances().len() == 1 && Self::draft(cx).is_none() {
@@ -390,7 +396,7 @@ impl AssemblyWorkspace {
     /// Greyed rows of the inline parts no instance places, each offering Place.
     fn unplaced_part_rows<'a>(&'a self, cx: &ViewCx<'a>) -> Vec<iced::Element<'a, Message>> {
         let mut rows = Vec::new();
-        let free = Self::draft(cx).is_none();
+        let free = Self::draft(cx).is_none() && self.export.is_none();
         for part in Self::assembly(cx).parts() {
             if Self::instances(cx).iter().any(|i| i.source == part.data) {
                 continue;

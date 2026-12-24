@@ -1098,15 +1098,19 @@ inline bool Edge_sample(const Edge& e, rust::Slice<double> out) {
     return e.sample(out.data(), out.size() / 3);
 }
 
+inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
+    return out.size() == 6 && e.ends(out.data());
+}
+
 inline bool Edge_circle_radius(const Edge& e, double& radius) {
     return e.circle_radius(radius);
 }
 
-inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
+inline bool Edge_curve_ends(const Edge& e, rust::Slice<double> out) {
     if (out.size() != 14) {
-        throw std::invalid_argument("Edge_ends takes fourteen numbers");
+        throw std::invalid_argument("Edge_curve_ends takes fourteen numbers");
     }
-    return e.ends(out.data());
+    return e.curve_ends(out.data());
 }
 
 inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {

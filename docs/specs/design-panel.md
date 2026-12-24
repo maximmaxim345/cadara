@@ -195,6 +195,7 @@ greyed with no tooltip needed:
 1. `Edit` (Enter)
 2. `Rename` (F2)
 3. `Show` / `Hide` (only for eye rows) (H)
+   On a sketch's row `Export DXF…` follows (`export.md`), greyed while suppressed
 4. `Roll back to here` (moves the cursor to just after this row) and `Roll to
    end` when the cursor is not at the end
 5. `Select more` (only at touch density, and not while it is on)
@@ -498,8 +499,8 @@ Rules:
   black one a little lighter so its lines stay readable, and stays an
   outline on a part without a material. The tip of the row names the
   material and its density ("PLA, 1.24 g/cm³", "No material").
-- Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate` and
-  `Export…`. A right click or a long press also selects the row, so F2 and H
+- Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate`,
+  `Flat pattern` (`flat-pattern.md`) and `Export…`. A right click or a long press also selects the row, so F2 and H
   act on it. `Material…` opens the Material dialog (`materials.md` section
   1) for the parts picked with this one, or for this one alone when it is
   not among the picked ones. It is greyed while a step or sketch is open.

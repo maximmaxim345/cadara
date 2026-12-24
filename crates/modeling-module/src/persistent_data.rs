@@ -1,5 +1,6 @@
 use crate::body::{BodyId, PieceMark};
 use crate::expression::{Expression, Units};
+use crate::flat_pattern::FlatPattern;
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::{ChamferChange, ChamferTarget},
@@ -64,8 +65,23 @@ pub struct PersistentData {
     body_materials: Vec<(BodyId, Option<Uuid>)>,
     parameters: Parameters,
     units: Units,
+    /// How bodies are laid flat, those laid flat in some other way than by default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    flat_patterns: Vec<(BodyId, FlatPattern)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     folders: Vec<Folder>,
+}
+
+/// The entry of `entries` for the body `id` of `model`, also under an id a reorder changed.
+fn entry_of<'a, T>(
+    entries: &'a [(BodyId, T)],
+    model: &BuiltModel,
+    id: &BodyId,
+) -> Option<&'a (BodyId, T)> {
+    entries.iter().find(|(named, _)| named == id).or_else(|| {
+        let stored_as = |named| model.body(named).is_some_and(|body| body.id == *id);
+        entries.iter().find(|(named, _)| stored_as(named))
+    })
 }
 
 /// Where the material of a body comes from (`docs/specs/materials.md` section 3).
@@ -273,15 +289,17 @@ impl PersistentData {
     /// The id the body `id` of `model` is named under, with that name.
     #[must_use]
     pub fn named_as(&self, model: &BuiltModel, id: &BodyId) -> Option<(&BodyId, &str)> {
-        self.body_names
-            .iter()
-            .find(|(named, _)| named == id)
-            .or_else(|| {
-                self.body_names
-                    .iter()
-                    .find(|(named, _)| model.body(named).is_some_and(|body| body.id == *id))
-            })
-            .map(|(named, name)| (named, name.as_str()))
+        entry_of(&self.body_names, model, id).map(|(named, name)| (named, name.as_str()))
+    }
+
+    /// The id the flat pattern of the body `id` of `model` is stored under, with that pattern.
+    #[must_use]
+    pub fn flat_pattern_in(
+        &self,
+        model: &BuiltModel,
+        id: &BodyId,
+    ) -> Option<(&BodyId, &FlatPattern)> {
+        entry_of(&self.flat_patterns, model, id).map(|(body, pattern)| (body, pattern))
     }
 
     /// The id the body `id` of `model` has its material entry under, with that entry, also when
@@ -629,6 +647,11 @@ impl DataSection for PersistentData {
                 self.delete_parameter(&name, value.as_deref(), settled.as_deref());
             }
             ModelingTransaction::SetUnits(units) => self.units = units,
+            ModelingTransaction::SetFlatPattern { body, pattern } => {
+                self.flat_patterns.retain(|(stored, _)| *stored != body);
+                self.flat_patterns
+                    .extend(pattern.map(|pattern| (body, *pattern)));
+            }
             edit => {
                 if let Some(step) = self.steps.iter_mut().find(|s| Some(s.id) == edit.step_id()) {
                     step.apply_edit(edit);
@@ -649,6 +672,7 @@ impl DataSection for PersistentData {
             steps,
             body_names: _,
             body_materials: _,
+            flat_patterns: _,
             parameters,
             units,
             folders: _,

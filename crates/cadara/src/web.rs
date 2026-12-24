@@ -51,6 +51,24 @@ pub fn install() {
     }
 }
 
+/// Has the browser ask before it leaves the page while `ask`, since an export ends with the page.
+/// Only then, as some browsers keep no page for Back that listens to this.
+pub fn ask_before_leaving(ask: bool) {
+    thread_local! {
+        static ASKS: Cell<bool> = const { Cell::new(false) };
+        static LEAVING: Closure<dyn FnMut(web_sys::Event)> =
+            Closure::new(|event: web_sys::Event| event.prevent_default());
+    }
+    if ASKS.replace(ask) == ask {
+        return;
+    }
+    if let Some(window) = web_sys::window() {
+        LEAVING.with(|leaving| {
+            window.set_onbeforeunload(ask.then(|| leaving.as_ref().unchecked_ref()));
+        });
+    }
+}
+
 /// Wakes the app after the system keyboard edited a field, so the field takes the edit.
 pub fn keyboard_edits() -> iced::Subscription<Message> {
     iced::Subscription::run(|| {

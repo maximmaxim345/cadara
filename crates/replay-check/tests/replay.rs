@@ -16,6 +16,7 @@
 //! that `tests/upgrade.rs` upgraded is checked the same way.
 
 use assembly_module::AssemblyModule;
+use drawing_module::DrawingModule;
 use materials::MaterialsModule;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
@@ -276,13 +277,22 @@ fn replay(log: &[u8]) -> Replay {
                                 .expect("saved data serializes to JSON"),
                         ),
                     )
+                } else if let Some(drawing) = view.open_data_by_id::<DrawingModule>(*data) {
+                    (
+                        replay.fields(&persistent, drawing.persistent),
+                        replay.part(
+                            &user,
+                            serde_json::to_value(drawing.persistent_user)
+                                .expect("saved data serializes to JSON"),
+                        ),
+                    )
                 } else if let Some(setup) = view.open_data_by_id::<RenderSetupModule>(*data) {
                     (
                         replay.fields(&persistent, setup.persistent),
                         replay.part(&user, Value::Null),
                     )
                 } else {
-                    panic!("{name} is neither a part, an assembly nor a render setup");
+                    panic!("{name} is neither a part, an assembly, a drawing nor a render setup");
                 };
             let entry = serde_json::json!({
                 "data": data.uuid(),
@@ -468,6 +478,7 @@ baselines! {
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
+    drawing: "drawing",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
     exploded_views: "exploded-views",

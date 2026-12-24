@@ -18,6 +18,7 @@ debug-driver = [
   "workspace-kit/debug-driver",
   "part-workspace/debug-driver",
   "assembly-workspace/debug-driver",
+  "drawing-workspace/debug-driver",
 ]
 
 [dependencies]
@@ -31,8 +32,10 @@ workspace.workspace = true
 workspace-kit.workspace = true
 part-workspace.workspace = true
 assembly-workspace.workspace = true
+drawing-workspace.workspace = true
 module.workspace = true
 modeling-workspace.workspace = true
+drawing-module.workspace = true
 modeling-module.workspace = true
 model-cache.workspace = true
 model-io.workspace = true

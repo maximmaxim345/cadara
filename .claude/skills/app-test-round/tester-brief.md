@@ -33,7 +33,7 @@ How to drive:
 - Real clicks and keys first. Use `msg` only where a user action has no driver form, and say so in the report.
 - Take a shot after every meaningful step, convert it to PNG as `docs/debug-driver.md` says and look at it before the next step. Read coordinates in window-logical pixels. Use `dump` to confirm state.
 - Touch density stays on after the first finger lifts: do mouse checks first, or send `msg density:off`.
-- Never open the native Export dialog or drive the OS. Export with `msg export:<step|stl|3mf>:<path in your folder>`, the project with `msg exportproject:<n>:<path>`.
+- Never open the native Export dialog or drive the OS. Export with `msg export:<step|stl|3mf|obj>:<path in your folder>`, the project with `msg exportproject:<n>:<path>`.
 - Once in the run, `msg save`, `msg quit` with a draft open, relaunch on the same projects folder and check the draft comes back.
 
 Coverage floor, binding: try every flow of your block at least once and take
@@ -104,7 +104,7 @@ Esc in every dialog and state against the Esc ladder of the spec.
 Projects page, documents, tabs and Export (Wide): collections, projects,
 folders, parts and assemblies, creating and renaming from every place a user
 would try, moving rows by drag, deleting, search, recent documents, tabs,
-the title box menu, Undo of a rename, Export to STEP, STL and 3MF (files
+the title box menu, Undo of a rename, Export to STEP, STL, 3MF and OBJ (files
 written and named well).
 
 Section, Measure and the view (Wide): a part with an inner pocket, Section on
