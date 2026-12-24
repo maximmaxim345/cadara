@@ -40,11 +40,13 @@ pub enum Quantity {
 }
 
 /// What a body measured alone lists, for a uniform density.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BodyProperties {
     pub area: f64,
     /// The volume and its centroid, `None` for a body that is not a closed solid.
     pub solid: Option<(f64, [f64; 3])>,
+    /// The volume and centroid of each solid of a closed body, in the order of its shape.
+    pub solids: Vec<(f64, [f64; 3])>,
 }
 
 impl BodyProperties {
@@ -58,21 +60,49 @@ impl BodyProperties {
             .flatten()
             .filter(|(_, volume)| *volume > 0.0)
             .map(|(centroid, volume)| (volume, centroid));
+        let solids = match (solid, shape.solids()) {
+            (None, _) => Vec::new(),
+            (Some(whole), solids) if solids.len() == 1 => vec![whole],
+            (Some(_), solids) => solids
+                .iter()
+                .filter_map(Shape::centroid_and_volume)
+                .map(|(centroid, volume)| (volume, centroid))
+                .collect(),
+        };
         Some(Self {
             area: shape.area()?,
             solid,
+            solids,
         })
     }
 
     /// The properties of the body moved by `placement`.
     #[must_use]
-    pub fn placed(self, placement: &Isometry3<f64>) -> Self {
+    pub fn placed(&self, placement: &Isometry3<f64>) -> Self {
+        let moved = |(volume, center)| (volume, (placement * Point3::<f64>::from(center)).into());
         Self {
-            solid: self
-                .solid
-                .map(|(volume, center)| (volume, (placement * Point3::from(center)).into())),
-            ..self
+            area: self.area,
+            solid: self.solid.map(moved),
+            solids: self.solids.iter().copied().map(moved).collect(),
         }
+    }
+
+    /// The mass in grams with one density in kg/m³ per solid, and its center. `None` for a body
+    /// that is not closed or has another number of solids.
+    #[must_use]
+    pub fn mass(&self, densities: &[f64]) -> Option<(f64, [f64; 3])> {
+        const GRAMS: f64 = 1e-6;
+        if self.solids.is_empty() || self.solids.len() != densities.len() {
+            return None;
+        }
+        let solids = || self.solids.iter().zip(densities);
+        let mass: f64 = solids().map(|((volume, _), d)| volume * d * GRAMS).sum();
+        let along = |axis: usize| {
+            let moment =
+                |((volume, center), d): (&(f64, [f64; 3]), &f64)| volume * d * GRAMS * center[axis];
+            solids().map(moment).sum::<f64>() / mass
+        };
+        Some((mass, [along(0), along(1), along(2)]))
     }
 
     #[must_use]

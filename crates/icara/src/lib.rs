@@ -13,6 +13,7 @@ pub mod button;
 pub mod card;
 pub mod card_row;
 pub mod choice_field;
+pub mod color_picker;
 pub mod density;
 pub mod dialog;
 pub mod dimension_line;
@@ -73,7 +74,8 @@ pub use button::{
 pub use card::{card, card_title, display_heading};
 pub use card_row::card_row;
 pub use choice_field::{choice_field, choice_offset, Choice};
-pub use dialog::{Dialog, DialogChip, SheetHeight};
+pub use color_picker::{color_picker, Hsv};
+pub use dialog::{Dialog, DialogChip, SheetHeight, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
 pub use ellipsized::{ellipsized, ellipsized_before, ellipsized_middle, text_width};
@@ -89,7 +91,7 @@ pub use grab::{grab, under_grabs};
 pub use guide::{guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
 pub use held_height::held_height_top;
 pub use hit_area::hit_area;
-pub use icon::{eye_toggle, icon, icon_mark, icon_toggle, inline_icon, Icon};
+pub use icon::{eye_toggle, filled_icon, icon, icon_mark, icon_toggle, inline_icon, Icon};
 pub use inline_text::{commit_outside, inline_text, inline_text_hint, on_escape, press_outside};
 pub use keep_focus::keep_focus;
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
@@ -117,8 +119,8 @@ pub use tap_area::{tap_area, TapArea};
 pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{
-    captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, Tool, ToolGroup,
-    TOOL_STRIP_HEIGHT,
+    captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, SearchEntry,
+    Tool, ToolGroup, TOOL_STRIP_HEIGHT,
 };
 pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip, TipOf};
 pub use touch_hover::touch_hover;

@@ -4,10 +4,10 @@ Status: decided (step 37 of the foundations plan, the open questions as
 picked, by the lead with the owner's delegation on 2026-12-20). The library
 of section 2 and the built in list of section 4 are built (step 38,
 `crates/materials`), and so are the assignment in the Part and the rules of
-section 3 (step 39, `crates/modeling-module`, through debug driver messages
-only). The view and the thumbnails draw the materials (step 40). The Parts
-panel's `Material…`, mass and export colors are not built yet: each open question left in section 8 names the step that
-builds it.
+section 3 (step 39, `crates/modeling-module`). The view and the thumbnails draw the
+materials (step 40). The Parts panel's `Material…`, the Material dialog and
+the mass in Measure are built (step 41). Export colors are not built yet:
+each open question left in section 8 names the step that builds it.
 
 Scope: what a body is made of and how it looks. The material library of a
 project, the built in materials, assigning a material to a body of a Part,
@@ -72,12 +72,35 @@ names the material and its density.
   `Show`/`Hide`, `Isolate` and `Export…`. It replaces the "later
   `Appearance`, `Properties`" entries of `design-panel.md`.
 - `Material…` with several rows selected opens the dialog for all of them,
-  like every tool takes the selection.
+  like every tool takes the selection. On a row that is not selected it
+  opens for that one alone. It is greyed while a step or sketch is open.
+- The fill of a near black material is lightened, so the lines of the cube
+  stay readable.
+- In an Assembly the tip of a part's row lists the materials of its
+  bodies, at most four and then "and 2 more", and where to set them: "Set
+  it in Leg", or "Set them in its parts" on a placed Assembly.
 
 ### The Material dialog
 
-A dialog like Section's: it previews while open, Accept writes, Cancel and
-Esc drop what it changed. The shell places it like every workspace dialog.
+A dialog like a step's: it previews while open, Accept or Enter writes, Cancel
+drops what it changed. Esc closes it while nothing changed, else the dialog
+stays and a notice says so, as in a step's dialog. When the project takes no
+change, like a viewer's (`sessions.md`), Accept says why and the dialog stays
+with what it changed. Starting another tool (a step, a sketch, Section or
+Measure) writes what is valid and closes it, and so does closing the tab or
+the window, or going back to the Assembly from a part edited in place
+(`edit-in-place.md`). Closing the page of the web app drops what the dialog
+changed, like closing a tab of the browser on any open dialog. The shell
+places it like every workspace dialog.
+
+In a sheet only one thing scrolls. Bodies, the search field and the buttons
+`New material` and `Edit PLA` stay in view under the title, and below them the
+sheet scrolls the whole list, `No material` first. The fields show in place of
+the list, and a search lists what it finds over them again. A bottom sheet
+opens at its full height.
+
+The tool search (`ux-core.md` 5.3.1) finds it as `Material`, also while
+nothing is selected, once the part has a body.
 
 ```
  Material                                        
@@ -97,8 +120,12 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 
 - Bodies is a pick field of whole bodies, seeded by the selection: Parts
   rows, or faces of bodies. With nothing selected it picks first, like
-  Combine's Target. A click on a body in the view or on its Parts row adds
-  or removes it.
+  Combine's Target. The field picks as long as the dialog is open: a click
+  on a body in the view or on its Parts row adds or removes it, a box adds
+  every body in it. Only the edges of the picked bodies draw selected, so
+  the previewed color stays visible. Bodies of different materials mark no
+  row of the list, and the dialog says "These bodies have different
+  materials."
 - A click on a material row chooses it for every picked body, and the
   view previews the bodies in it at once. `No material` gives them no
   material on purpose, also a body that would take one from the body it
@@ -106,34 +133,50 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 - "In this project" lists the project's materials that are not deleted,
   "Built in" the app's list without those the project holds and has not
   deleted. A deleted material a picked body still uses lists in "In this
-  project" as "PLA (deleted)". Both sort by name. The search field
-  filters both by name.
+  project" as "PLA (deleted)". Both sort by name, with the materials added
+  in the open dialog first, the newest on top. The search field filters
+  both by name, and Enter in it chooses the first one found. The list opens
+  scrolled to the material the bodies have.
 - Every row shows a swatch, the name, and the density with its unit, or
   "No density" for a material without one. The unit follows the same
   rule as the Density field below.
-- `Edit PLA` opens the chosen material's fields under the list:
+- `Edit PLA` opens the chosen material's fields under the list, which
+  shortens for them, and reads `Hide fields` while they show:
 
 ```
- Name        [ PLA                ]
- Density     [ 1.24        ] [ g/cm³ ▾ ]
- Color       [ ■ #E6E2D8          ]
- Metalness   [ 0           ]  0 to 1
- Roughness   [ 0.45        ]  0 to 1
+ Name                 [ PLA       ]
+ Density              [ 1.24 g/cm³ ]
+              [ g/cm³ | kg/m³ | lb/in³ ]
+ For a solid part. Printed parts with infill weigh less.
+ Color            [ #E6E2D8 ] [ ■ ]
+ Metalness            [ 0  0 to 1 ]
+ Roughness          [ 0.45 0 to 1 ]
 ```
 
-  - Density is a number with a unit picker (plan decision 35): g/cm³,
-    kg/m³ and lb/in³. It opens on g/cm³ in a document in mm or cm, kg/m³
-    in m and lb/in³ in in (open question 4). Switching the unit converts
-    the shown number, the stored value stays. 1 g/cm³ is 1,000 kg/m³,
+  - A material that something besides the picked bodies has says so above
+    the fields, since an edit changes it everywhere: "Also used by Lid and
+    Leg. Duplicate it to change only the picked bodies.", with a
+    `Duplicate` button that does what the row menu does. It names the
+    other bodies of this part and then the other documents, past three the
+    first two "and 4 others". With no body picked it only says who uses
+    it.
+  - A value a field does not take outlines the field, says why above the
+    footer, like a step's numbers (`steps.md`, "The status block"), and
+    greys Accept. The material keeps the last value the field took.
+  - Density is a number with its three units as segments (plan decision
+    35): g/cm³, kg/m³ and lb/in³. It opens on g/cm³ in a document in mm
+    or cm, kg/m³ in m and lb/in³ in in (open question 4). Switching the
+    unit converts the shown number, the stored value stays. 1 g/cm³ is 1,000 kg/m³,
     and 1 lb/in³ is 0.45359237 / 0.0254³ = 27,679.904710... kg/m³, the
     factor conversions use exactly. An empty field means no density. A
     density must be above 0 and at most 50,000 kg/m³, else the field says
-    so in the picker's unit ("A density is above 0 and at most 50 g/cm³.",
-    "… at most 50,000 kg/m³.", "… at most 1.806 lb/in³.") and Accept is
-    greyed.
-  - Color takes a color picker and a hex code, in sRGB as every color
-    picker shows it, and stores it linear (section 2). Within a drag of the
-    picker the view previews, and only the color on release is kept.
+    so in the unit shown ("A density is above 0 and at most 50 g/cm³.",
+    "… at most 50,000 kg/m³.", "… at most 1.806 lb/in³."). A text that is
+    no number asks for one: "Density: Enter a number like 1.24."
+  - Color takes a hex code, and the square beside it opens a color picker
+    of saturation and value over a strip of hues, in sRGB as every color
+    picker shows it. It is stored linear (section 2). The view previews
+    each color a drag passes, and Accept writes the last one alone.
   - Metalness and Roughness are plain numbers from 0 to 1, labeled with
     their range, since they have no unit.
   - Editing a built in material that is not in the project yet copies it
@@ -141,15 +184,18 @@ Esc drop what it changed. The shell places it like every workspace dialog.
     so the built in list never changes.
 - `New material` adds "Material 1" (then 2 and on) with no density and
   the default look of section 2 (light gray, not metal, roughness 0.3),
-  and opens its fields.
-- The row menu of a project material offers `Duplicate` and `Delete`. A
-  duplicate is named "PLA copy". Delete of a material that Parts name in
+  chooses it for the bodies and opens its fields.
+- The row menu of a project material offers `Edit`, `Duplicate` and
+  `Delete`, that of a built in one `Edit` and `Duplicate`. A duplicate is
+  named "PLA copy", chosen for the bodies and opened. `Delete` of a material
+  no body uses waits for Accept like every change, and choosing the material
+  again in the same dialog keeps it. Delete of a material that Parts name in
   their assignments asks, naming the documents: "Delete PLA? Bodies in
-  Bracket and Lid use it and will have no material." Its Delete sets
-  every stored assignment naming it to no material, also those of bodies
-  not in the model now, in the same change.
-- A name already taken by a material that is not deleted is refused: "A
-  material named PLA exists." Where two materials still end with one name
+  Bracket and Lid use it and will have no material." After its Delete,
+  Accept sets every stored assignment naming it to no material, also those
+  of bodies not in the model now, in the same change.
+- A name already taken by a material that is not deleted, or by one the
+  "Built in" list shows, is refused: "A material named PLA exists." Where two materials still end with one name
   (after a merge, or an Undo of a Delete after another material took the
   name), the one added with the higher log key shows "PLA (2)". Only the
   shown name changes.
@@ -160,16 +206,18 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 ### What Accept writes, and how it undoes
 
 - Assigning is a change of the Part. Editing a definition is a change of
-  the library. Both undo from the tab where they were made: Accept writes one entry, scoped to the Part's data, holding the
-  assignments, the edits and the deletes, and the tab's Undo reads "Undo
-  setting the material of Bracket" or "Undo editing PLA".
+  the library. Both undo from the tab where they were made: Accept writes
+  one entry, scoped to the Part's data, holding the assignments, the edits
+  and the deletes, and the tab's Undo reads "Undo setting the material of
+  Bracket" or "Undo editing PLA".
 - Adding a material to the library is written as its own entry before
   it, scoped to the library's data, which no tab undoes. A built in
   material, copied on first use or brought back after a Delete, is added
   with its built in values only. Whatever the user changed on it in the
   same Accept is an `Edit` in the Part's entry, so two peers adding the
-  same built in agree, and their edits merge field by field. A material with a fresh id (`New material`, `Duplicate`) is added
-  with the values it was accepted with, since no other peer can add it.
+  same built in agree, and their edits merge field by field. A material
+  with a fresh id (`New material`, `Duplicate`) is added with the values it
+  was accepted with, since no other peer can add it.
   So an Undo anywhere never removes a definition a body might use (plan
   Concept, "Materials, mass and saved views"). After Ctrl+Z of an
   assignment the copied PLA stays in "In this project".
@@ -387,9 +435,9 @@ pub enum MaterialChange {
   library holds. An edit of a built in material the library lacks is
   checked before it is copied in, so a refused edit writes nothing
   (`check_edit`).
-- Until the Material dialog names the material in them (step 41), the
-  undo names of the changes are "Add PLA", "Rename material to PLA white",
-  "Edit material" and "Delete material".
+- The undo names of an Accept are "setting the material of Bracket and
+  Lid", from four bodies on "setting the material of 4 bodies", else
+  "editing PLA", and "deleting PLA" when it deleted a material.
 - The reading API (`crates/materials`): `library_id` derives the id from
   the project, `library` finds the library in a view (none before the
   first use), `Library::get` finds a material by id, deleted ones too,
@@ -556,8 +604,8 @@ the review come from plan step 21 and 22):
 - Glass, Acrylic and Polycarbonate ship opaque, since the first look has
   no transmission. Their density counts for mass now. Projects that copy
   them keep the opaque look when transmission arrives, until an update
-  from the built in list. The dialog's tip on them says
-  "Draws opaque for now".
+  from the built in list. The tip of their rows says
+  "Transparent in reality, draws opaque for now".
 - Densities are handbook and datasheet values for a solid part at room
   temperature. A 3D printed part with infill weighs less, and the dialog
   says so under the density: "For a solid part. Printed parts with infill
@@ -734,6 +782,16 @@ placed body (`crates/model-cache/tests/resolved_materials.rs`), and that a
 body without a material draws as before
 (`crates/modeling-workspace/tests/ray_tracing.rs`).
 
+Built with the dialog and Measure (step 41): tests check items 1 to 4, 9
+and 14 to 16 and that the view previews what Accept writes
+(`crates/cadara/tests/material_dialog.rs`), what the two entries of an
+Accept hold and item 17 for the dialog (`crates/modules/tests/material_draft.rs`),
+the mass of a mirrored, a placed and an open body and of two densities
+(`crates/model-io/tests/measure.rs`), and that a preview draws on the model
+it was made for alone (`crates/modeling-workspace/tests/slow_build.rs`).
+STEP import leaves open shells out, so no imported body shows the sentence
+of an open shell yet.
+
 Messages of the dialog: `msg material` opens the Material dialog on the
 selection, `msg material:<name>` chooses a material in it (a built in or a
 project material by name, `none` for No material), `msg materialedit`
@@ -742,8 +800,11 @@ name (`_` types a space), `msg materialcolor:<#RRGGBB>` sets its color,
 `msg value:density=<number>`, `msg value:metalness=<number>` and
 `msg value:roughness=<number>` type the numbers,
 `msg densityunit:<g/cm3|kg/m3|lb/in3>` picks the unit,
-`msg materialnew` adds a new material, `msg materialduplicate:<name>` and
-`msg materialdelete:<name>` act on a project material, and
+`msg materialsearch:<text>` types in the search field, `msg
+materialmenu:<name>` opens a row's menu, `msg materialpicker` opens the
+color picker, `msg materialnew` adds a new material, `msg
+materialduplicate:<name>` and `msg materialdelete:<name>` act on a material,
+and
 `msg confirmdelete` confirms the Delete. `dump` lists the library (id,
 name, density, look, deleted) and per body its resolved material and where
 it came from (own, own none, inherited from which body, none).

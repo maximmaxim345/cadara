@@ -757,6 +757,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   tap on the title, `Inputs` or the grab bar opens it short again, as does
   typing into a dialog number. The draft stays open, since it closes only with Cancel or
   Accept.
+- Inputs a dialog pins (`icara::Dialog::pinned`, the Material dialog's Bodies,
+  search field and buttons) stay under the title of a sheet while the rest
+  scrolls. Such a bottom sheet has only its full height.
 - A side sheet runs from under the header (the window's top on Phone) to
   the bottom and is at most 320 px or 42 % of the width wide. It shows
   every input and scrolls, so it needs no heights. It collapses from
@@ -909,15 +912,18 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Part and Assembly: Section by cross section, clipping. Measure by
     distance, ruler. Export by step, stl, 3mf, save as, download.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
-  way, found by their own names and the tool's search names, each right
-  after the tool: `Offset datum` (offset plane, parallel plane), `Angle
-  datum` (plane at angle, angle plane), `Midway datum` (midplane, mid
-  plane), `Three point datum` (plane through three points, 3 point plane),
-  `Edge and point datum` (plane through an edge and a point, line and point
-  plane) and `Tangent datum` (tangent plane) open
+  way, found by their own names and search names, here those of the tool,
+  each right after the tool: `Offset datum` (offset plane, parallel plane),
+  `Angle datum` (plane at angle, angle plane), `Midway datum` (midplane,
+  mid plane), `Three point datum` (plane through three points, 3 point
+  plane), `Edge and point datum` (plane through an edge and a point, line
+  and point plane) and `Tangent datum` (tangent plane) open
   Datum with that Type, which the selection doesn't change (`steps.md`,
   Datum planes), and `Circular pattern` opens Pattern as a circular one. Such a row
-  is greyed with the tool's reason while the tool can't run.
+  is greyed with the tool's reason while the tool can't run. `Material`,
+  after Measure in a Part, opens the Material dialog (`materials.md`), which
+  no toolbar button does. It has search names of its own, color, appearance,
+  density, mass and weight, and is greyed while the part has no body.
 - Field and list are one panel. An empty field lists nothing. The list
   under it shows at most eight tools, each a row with the tool's glyph,
   its name and its group, or, for a tool that can't run, greyed with its

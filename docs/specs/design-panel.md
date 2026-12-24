@@ -310,11 +310,17 @@ Rules:
   a Move finds the body it picked: a copy made by a body Pattern keeps them
   when a step on its source moves above the Pattern. Export names the part
   the same way.
-- Context menu: `Rename`, `Show`/`Hide`, `Isolate` and `Export…`.
+- The cube glyph is filled with the color of the part's material, a near
+  black one a little lighter so its lines stay readable, and stays an
+  outline on a part without a material. The tip of the row names the
+  material and its density ("PLA, 1.24 g/cm³", "No material").
+- Context menu: `Rename`, `Material…`, `Show`/`Hide`, `Isolate` and
+  `Export…`. `Material…` opens the Material dialog (`materials.md` section
+  1) for the parts picked with this one, or for this one alone when it is
+  not among the picked ones. It is greyed while a step or sketch is open.
   `Isolate` hides every other part and shows this one, kept like the eye.
   While this part is the only one shown it reads `Show all` and shows every
-  part again. It is greyed while the panel lists one part. Later:
-  `Appearance`, `Properties`.
+  part again. It is greyed while the panel lists one part.
 - Empty state: "No parts yet" in `DISABLED_INK`.
 - Parts of rolled-back geometry are not listed (they do not exist at the
   cursor).
@@ -399,8 +405,7 @@ Phase 2: drag to reorder with dependency check, multi-select operations,
 Units submenu, Description, Duplicate, `Hide others`, panel resize handle,
 horizontal timeline option (Notes.md).
 
-Out of scope: feature groups/folders in the timeline, part
-appearance and materials.
+Out of scope: feature groups/folders in the timeline.
 
 ## Acceptance criteria
 

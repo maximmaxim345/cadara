@@ -9,6 +9,7 @@ use occara::shape::Shape;
 use project::{fixed, DataId, ProjectView, TrackedProjectView};
 use std::collections::HashMap;
 use std::sync::Arc;
+use uuid::Uuid;
 
 /// Where the materials of bodies are read, so a tracked view records what they depend on.
 pub trait Source {
@@ -44,6 +45,82 @@ impl Source for TrackedProjectView {
         let _ = self.open_data_by_id::<MaterialsModule>(id)?.persistent();
         self.untracked().library()
     }
+}
+
+/// A part and the library as an open Material dialog would leave them.
+#[derive(Clone, Debug)]
+pub struct Preview(Arc<(DataId, PersistentData, Library)>);
+
+impl Preview {
+    #[must_use]
+    pub fn new(data: DataId, part: PersistentData, library: Library) -> Self {
+        Self(Arc::new((data, part, library)))
+    }
+
+    #[must_use]
+    pub fn library(&self) -> &Library {
+        &self.0 .2
+    }
+}
+
+/// Two previews are the same when they come from the same change.
+impl PartialEq for Preview {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// `source` as it is after `preview`.
+pub struct Previewed<'a, S> {
+    pub source: &'a S,
+    pub preview: Option<&'a Preview>,
+}
+
+impl<S: Source> Source for Previewed<'_, S> {
+    fn part(&self, data: DataId) -> Option<&PersistentData> {
+        let stored = self.source.part(data);
+        self.preview
+            .filter(|preview| preview.0 .0 == data)
+            .map(|preview| &preview.0 .1)
+            .or(stored)
+    }
+
+    fn library(&self) -> Option<&Library> {
+        let stored = self.source.library();
+        self.preview.map(Preview::library).or(stored)
+    }
+}
+
+/// Why the mass of bodies is not known.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unweighed {
+    /// A body has no material. The part to set one in.
+    NoMaterial(DataId),
+    /// The material of a body has no density.
+    NoDensity(Arc<Material>),
+    /// No part of the project owns a solid, or there is none.
+    Unowned,
+}
+
+/// The density in kg/m³ of each of `bodies`.
+///
+/// # Errors
+/// Returns why the first body without one has none.
+pub fn densities(bodies: &[Option<Arc<Resolved>>]) -> Result<Vec<f64>, Unweighed> {
+    if bodies.is_empty() {
+        return Err(Unweighed::Unowned);
+    }
+    let density = |body: &Option<Arc<Resolved>>| {
+        let body = body.as_ref().ok_or(Unweighed::Unowned)?;
+        let material = body
+            .material
+            .as_ref()
+            .ok_or(Unweighed::NoMaterial(body.part))?;
+        material
+            .valid_density()
+            .ok_or_else(|| Unweighed::NoDensity(Arc::clone(material)))
+    };
+    bodies.iter().map(density).collect()
 }
 
 /// The id of the library `view` holds, `None` before the project used a material.
@@ -136,7 +213,7 @@ type Bodies = Vec<Option<Arc<Resolved>>>;
 
 struct Resolver<'a, S> {
     source: &'a S,
-    library: HashMap<uuid::Uuid, Arc<Material>>,
+    library: HashMap<Uuid, Arc<Material>>,
     /// The bodies of each placed model by its data and address, in the order a mesh numbers them.
     sources: HashMap<(DataId, usize), Arc<Bodies>>,
 }

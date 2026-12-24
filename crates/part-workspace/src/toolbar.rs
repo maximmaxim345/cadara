@@ -6,6 +6,7 @@ use workspace_kit::analysis::AnalysisMessage;
 use crate::design_panel::StepMessage;
 use crate::export;
 use crate::history::SKETCH_UNDO_TIP;
+use crate::material_dialog::MaterialMessage;
 use crate::params::{DatumType, DraftMessage};
 use crate::step_kind::{step_icon, StepKind};
 use crate::suggestions::{Preset, Suggest};
@@ -76,9 +77,10 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
 }
 
 /// The ways the tool search lists to open the tool of `kind` with a preset.
-fn search_entries(kind: StepKind) -> Vec<icara::MenuItem<Message>> {
+fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
     let entry = |label, preset| {
-        icara::menu_item(label, Some(Message::Suggest(Suggest::Step(kind, preset))))
+        let open = Message::Suggest(Suggest::Step(kind, preset));
+        icara::SearchEntry::new(label, search_names(kind), Some(open))
     };
     match kind {
         StepKind::Datum => vec![
@@ -169,6 +171,19 @@ impl PartWorkspace {
         self.create_toolbar(cx).into()
     }
 
+    /// The Material dialog in the tool search, which nothing in the toolbar opens.
+    fn material_entry(&self, cx: &ViewCx<'_>) -> icara::SearchEntry<Message> {
+        let blocker = self.body_blocker(cx);
+        let open = Message::Material(MaterialMessage::Open(None));
+        icara::SearchEntry::new(
+            "Material",
+            &["color", "appearance", "density", "mass", "weight"],
+            blocker.is_none().then_some(open),
+        )
+        .icon(icara::Icon::Part)
+        .tip(blocker)
+    }
+
     /// The step-creation groups shown in model mode. Tools the document lacks
     /// something for render disabled, with why as their tip.
     fn create_toolbar(&self, cx: &ViewCx<'_>) -> [ToolGroup<Message>; 2] {
@@ -220,14 +235,16 @@ impl PartWorkspace {
                 )
                 .collect(),
         );
-        let inspect = ToolGroup::new(
-            "Inspect",
-            self.analysis
-                .tools(open_tip)
-                .into_iter()
-                .map(|tool| tool.map(Message::Analysis))
-                .collect(),
-        );
+        let mut inspecting: Vec<_> = self
+            .analysis
+            .tools(open_tip)
+            .into_iter()
+            .map(|tool| tool.map(Message::Analysis))
+            .collect();
+        if let Some(measure) = inspecting.last_mut() {
+            measure.search_entries.push(self.material_entry(cx));
+        }
+        let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]
     }
 }

@@ -233,6 +233,24 @@ impl PartialEq for SceneGeometry {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneMaterials(pub std::sync::Arc<[Option<scene::Material>]>);
 
+impl SceneMaterials {
+    /// The slots to draw `mesh` with, those of `preview` when it is of the model shown.
+    #[must_use]
+    pub fn previewing<'a>(
+        &'a self,
+        preview: Option<&'a MaterialPreview>,
+        mesh: &RichMesh,
+    ) -> &'a std::sync::Arc<[Option<scene::Material>]> {
+        preview
+            .filter(|preview| {
+                let drawn = mesh.model.as_ref();
+                drawn.is_some_and(|m| std::sync::Arc::ptr_eq(&m.0, &preview.model.0))
+                    && preview.slots.len() == self.0.len()
+            })
+            .map_or(&self.0, |preview| &preview.slots)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SceneGeometryNode {}
 
@@ -258,10 +276,21 @@ pub fn run(
     mesh: &std::sync::Arc<RichMesh>,
     geometry: &SceneGeometry,
 ) -> SceneMaterials {
-    let resolved = mesh.model.as_ref().map_or_else(Vec::new, |model| {
-        materials::of_bodies(&**project, self.data_uuid, &model.0)
+    let mut slots = mesh.model.as_ref().map_or_else(Vec::new, |model| {
+        material_slots(&**project, self.data_uuid, model)
     });
-    let mut slots: Vec<Option<scene::Material>> = resolved
+    slots.resize(geometry.0.body_count() as usize, None);
+    SceneMaterials(slots.into())
+}
+
+/// The material slot of each body of `model`, the shown model of `data`, in the order its mesh
+/// numbers them.
+fn material_slots(
+    source: &impl materials::Source,
+    data: project::DataId,
+    model: &SharedModel,
+) -> Vec<Option<scene::Material>> {
+    materials::of_bodies(source, data, &model.0)
         .into_iter()
         .map(|body| {
             let material = body?.material.clone()?;
@@ -276,9 +305,25 @@ pub fn run(
                 },
             })
         })
-        .collect();
-    slots.resize(geometry.0.body_count() as usize, None);
-    SceneMaterials(slots.into())
+        .collect()
+}
+
+/// The materials an open dialog previews on the bodies of one model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaterialPreview {
+    model: SharedModel,
+    slots: std::sync::Arc<[Option<scene::Material>]>,
+}
+
+impl MaterialPreview {
+    /// The materials `source` gives the bodies of `model`, the shown model of `data`.
+    #[must_use]
+    pub fn of(source: &impl materials::Source, data: project::DataId, model: &SharedModel) -> Self {
+        Self {
+            model: model.clone(),
+            slots: material_slots(source, data, model).into(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -340,13 +385,14 @@ pub fn run(
     backdrop: &Option<scene::Backdrop>,
 ) -> Box<dyn ErasedPrimitive> {
     let mut appearance = state.view.appearance.clone();
+    let materials = materials.previewing(state.inbox.material_preview.as_ref(), mesh);
     // Give the sketch plane a clear background without changing the tab's preference.
     appearance.studio &= sketch.sketch.is_none();
     Box::new(RenderPrimitive {
         appearance,
         scene: scene::Scene {
             geometry: std::sync::Arc::clone(&geometry.0),
-            materials: std::sync::Arc::clone(&materials.0),
+            materials: std::sync::Arc::clone(materials),
             clip: state.clip(mesh),
             view: state.view.camera.view(),
             backdrop: backdrop.clone(),

@@ -60,6 +60,17 @@ pub fn and_list(names: &[String]) -> String {
     }
 }
 
+/// Like [`and_list`], past three names the first two and how many others follow.
+#[must_use]
+pub fn few_list(names: &[String]) -> String {
+    match names {
+        [first, second, rest @ ..] if rest.len() > 1 => {
+            format!("{first}, {second} and {} others", rest.len())
+        }
+        _ => and_list(names),
+    }
+}
+
 /// The confirm before the inline part `part` of `assembly` goes, naming the instances and joints that go with it.
 pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) -> String {
     let name = inline_host(view, part).map_or_else(String::new, |(_, n)| n);

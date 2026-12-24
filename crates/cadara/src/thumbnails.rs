@@ -661,19 +661,35 @@ impl App {
         else {
             return;
         };
-        if path != *now_path || Arc::ptr_eq(&before, now) {
+        if path != *now_path {
+            return;
+        }
+        let now = Arc::clone(now);
+        let shown = self.active_doc.map(|index| self.tabs[index].data);
+        self.refresh_recolored_in(&path, &before, &now, shown);
+    }
+
+    /// Renders every data of the project at `path` but `except` showing a body whose color changed
+    /// from `before` to `now`.
+    pub(crate) fn refresh_recolored_in(
+        &mut self,
+        path: &std::path::Path,
+        before: &Arc<project::ProjectView>,
+        now: &Arc<project::ProjectView>,
+        except: Option<project::DataId>,
+    ) {
+        if Arc::ptr_eq(before, now) {
             return;
         }
         let mut stale = std::collections::BTreeSet::new();
-        for part in materials::recolored(&before, now) {
+        for part in materials::recolored(before, now) {
             stale.insert(part);
             stale.extend(now.users(part));
         }
-        if let Some(index) = self.active_doc {
-            stale.remove(&self.tabs[index].data);
-        }
         for data in stale {
-            self.refresh_thumbnail(&path, data);
+            if Some(data) != except {
+                self.refresh_thumbnail(path, data);
+            }
         }
     }
 

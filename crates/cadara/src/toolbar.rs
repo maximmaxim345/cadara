@@ -72,7 +72,7 @@ impl App {
             .filter_map(|mut group| {
                 group.tools.retain(|tool| tool.on_press.is_some());
                 for tool in &mut group.tools {
-                    tool.search_entries.retain(icara::MenuItem::is_enabled);
+                    (tool.search_entries).retain(|entry| entry.on_press.is_some());
                 }
                 (!group.tools.is_empty()).then_some(group)
             })

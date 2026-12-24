@@ -39,6 +39,10 @@ pub enum MeasuredPart<'a> {
     Body(&'a BodyId),
 }
 
+/// The density in kg/m³ of each solid of a measured body, or the sentence why its mass is not
+/// known, empty for nothing to say.
+pub type Densities = Result<Vec<f64>, String>;
+
 /// Body properties computing away from the drawing thread.
 static COMPUTING: AtomicUsize = AtomicUsize::new(0);
 
@@ -73,7 +77,7 @@ impl BodyJob {
 
     /// The properties where the body is placed, `None` while they compute or when the kernel failed.
     fn placed(&self) -> Option<BodyProperties> {
-        Some(self.properties.get().copied()??.placed(&self.placement))
+        Some(self.properties.get()?.as_ref()?.placed(&self.placement))
     }
 }
 
@@ -108,15 +112,38 @@ pub struct MeasureTool {
     /// The model `measurement` was taken on, so edits and undo measure again.
     measured: Option<SharedModel>,
     body: Option<BodyJob>,
+    /// The densities of the body measured alone.
+    densities: Option<Densities>,
 }
 
 impl MeasureTool {
+    /// The properties of the body measured alone, its center weighed by the densities of its solids.
+    fn properties(&self) -> Option<BodyProperties> {
+        let mut properties = self.body.as_ref()?.placed()?;
+        let mass = self.densities.as_ref().and_then(|d| d.as_ref().ok());
+        let mass = mass.filter(|densities| densities.len() > 1);
+        if let Some((_, center)) = mass.and_then(|densities| properties.mass(densities)) {
+            properties.solid = properties.solid.map(|(volume, _)| (volume, center));
+        }
+        Some(properties)
+    }
+
     /// The measured quantities, those of a body measured alone once they are computed.
     fn quantities(&self) -> Vec<Quantity> {
         let mut quantities = self.measurement.quantities.clone();
-        let properties = self.body.as_ref().and_then(BodyJob::placed);
-        quantities.extend(properties.map_or_default(|p| p.quantities()));
+        quantities.extend(self.properties().map_or_default(|p| p.quantities()));
         quantities
+    }
+
+    /// The mass of the closed body measured alone as the panel shows it, or why it is not known.
+    fn mass(&self) -> Option<Result<String, &str>> {
+        let properties = self.properties().filter(|p| p.solid.is_some())?;
+        match self.densities.as_ref()? {
+            Ok(densities) => properties
+                .mass(densities)
+                .map(|(grams, _)| Ok(crate::materials::mass_text(grams))),
+            Err(why) => (!why.is_empty()).then_some(Err(why)),
+        }
     }
 }
 
@@ -279,7 +306,20 @@ impl Analysis {
             measurement,
             measured: model,
             body,
+            densities: None,
         });
+    }
+
+    /// Reads the densities of the body measured alone, which follow a change of its material.
+    pub fn sync_densities(&mut self, densities: impl Fn(MeasuredPart<'_>) -> Densities) {
+        let Some(tool) = &mut self.measure else {
+            return;
+        };
+        tool.densities = match tool.picks.as_slice() {
+            [Pick::Part(part)] => Some(densities(MeasuredPart::Instance(*part))),
+            [Pick::Body(body)] => Some(densities(MeasuredPart::Body(body))),
+            _ => None,
+        };
     }
 }
 
@@ -317,13 +357,13 @@ impl Analysis {
     #[must_use]
     pub fn measure_dump(&self) -> Option<String> {
         let tool = self.measure.as_ref()?;
+        // Read first, since the properties can land while the line is put together.
+        let computing = (tool.body.as_ref()).is_some_and(|job| job.properties.get().is_none());
         Some(format!(
-            "debug dump measure: picks={} quantities={:?} computing={}",
+            "debug dump measure: picks={} quantities={:?} mass={:?} computing={computing}",
             tool.picks.len(),
             tool.quantities(),
-            tool.body
-                .as_ref()
-                .is_some_and(|job| job.properties.get().is_none()),
+            tool.mass(),
         ))
     }
 }
@@ -403,7 +443,9 @@ impl Analysis {
             Quantity::Distance(v) => Some(length(*v)),
             _ => None,
         });
+        let mass = tool.mass();
         for quantity in quantities {
+            let weighs = matches!(quantity, Quantity::Volume(_));
             let (label, value) = match quantity {
                 Quantity::Distance(v) => ("Distance", format!("{} {suffix}", length(v))),
                 Quantity::Components(_) if distance == Some(length(0.0)) => continue,
@@ -433,6 +475,9 @@ impl Analysis {
                 Quantity::CenterOfMass(at) => ("Center of mass", position(at)),
             };
             body = body.push(result_row(label, value));
+            if let Some(Ok(mass)) = mass.as_ref().filter(|_| weighs) {
+                body = body.push(result_row("Mass", mass.clone()));
+            }
         }
         let notice = tool
             .body
@@ -441,10 +486,11 @@ impl Analysis {
                 None => Some("Computing the volume."),
                 Some(None) => Some("This body can't be measured."),
                 Some(Some(p)) if p.solid.is_none() => {
-                    Some("Not a closed solid, so it has no volume.")
+                    Some("Not a closed solid, so it has no volume or mass.")
                 }
                 Some(Some(_)) => None,
             });
+        let notice = notice.or_else(|| mass?.err());
         if let Some(notice) = notice {
             body = body.push(
                 text(notice)
@@ -461,17 +507,14 @@ impl Analysis {
     }
 
     /// The minimum distance line with its value, or the center of mass of a body measured alone.
+    #[must_use]
     pub fn measure_overlay<'a>(
         &'a self,
         viewport: &viewport::Viewport,
         units: Units,
     ) -> Option<iced::Element<'a, AnalysisMessage>> {
         let tool = self.measure.as_ref()?;
-        let center = tool
-            .body
-            .as_ref()
-            .and_then(BodyJob::placed)
-            .and_then(|p| p.solid);
+        let center = tool.properties().and_then(|p| p.solid);
         if let Some((_, center)) = center {
             return center_mark(viewport, center);
         }

@@ -455,6 +455,7 @@ trait Dispatch {
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
     fn leave(&mut self, lend: Lend<'_>);
+    fn close(&mut self, lend: Lend<'_>);
     #[cfg(debug_driver)]
     fn debug_message(
         &mut self,
@@ -562,6 +563,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn leave(&mut self, mut lend: Lend<'_>) {
         Workspace::leave(self, &mut lend.context());
+    }
+
+    fn close(&mut self, mut lend: Lend<'_>) {
+        Workspace::close(self, &mut lend.context());
     }
 
     #[cfg(debug_driver)]
@@ -690,7 +695,7 @@ impl WorkspaceState {
                     .collect();
                 tool.search_entries = std::mem::take(&mut tool.search_entries)
                     .into_iter()
-                    .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                    .map(|entry| entry.greyed_unless(&keep, workspace::READ_ONLY))
                     .collect();
             }
         }
@@ -797,6 +802,10 @@ impl WorkspaceState {
 
     pub fn leave(&mut self, lend: Lend<'_>) {
         self.workspace.leave(lend);
+    }
+
+    pub fn close(&mut self, lend: Lend<'_>) {
+        self.workspace.close(lend);
     }
 
     #[cfg(debug_driver)]

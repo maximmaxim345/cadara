@@ -41,6 +41,8 @@ pub enum MenuTarget {
     Step(Uuid),
     Part(PartId),
     Parameter(String),
+    /// A material in the list of the Material dialog.
+    Material(Uuid),
 }
 
 /// Keys the Design panel handles while it has focus.
@@ -617,6 +619,10 @@ impl PartWorkspace {
             MenuTarget::Step(id) => id,
             MenuTarget::Part(part) => {
                 return Some(self.context_menu(cx, position, &Self::part_menu_items(cx, part)));
+            }
+            MenuTarget::Material(id) => {
+                let items = self.material_menu_items(id);
+                return (!items.is_empty()).then(|| self.context_menu(cx, position, &items));
             }
             MenuTarget::Parameter(name) => {
                 return Some(self.context_menu(cx, position, &Self::parameter_menu_items(&name)));

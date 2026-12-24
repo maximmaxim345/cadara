@@ -225,7 +225,7 @@ impl PartWorkspace {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
         };
-        !dialog && !self.analysis.measuring() && !self.analysis.section_shown()
+        !dialog && !self.analysis.measuring() && !self.side_dialog_open()
     }
 
     /// The armed tool's name, its prompt, the message that ends it and its picks.

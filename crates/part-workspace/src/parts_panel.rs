@@ -4,6 +4,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
+use crate::material_dialog::MaterialMessage;
 use crate::selection::PickField;
 
 use icara::menu_item;
@@ -226,6 +227,8 @@ impl PartWorkspace {
             );
         }
         let picked = Self::picked_bodies(cx);
+        let library = self.material_library(cx);
+        let unit = materials::DensityUnit::for_length(Self::units(cx).length);
         for (part, _) in parts {
             let name: icara::NameCell<'_, Message> = match &self.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
@@ -251,7 +254,17 @@ impl PartWorkspace {
                     part.clone(),
                 ))),
             );
-            let row = icara::tree_row(icara::RowIcon::Icon(icara::Icon::Part), name)
+            let PartId::Body(id) = &part;
+            let body = self.body_material(cx, id);
+            let glyph = body.as_ref().and_then(|b| b.material.as_ref()).map_or(
+                icara::RowIcon::Icon(icara::Icon::Part),
+                |material| {
+                    let fill = workspace_kit::materials::glyph_fill(&material.look);
+                    icara::RowIcon::Filled(icara::Icon::Part, fill)
+                },
+            );
+            let tip = body.map(|b| workspace_kit::materials::material_tip(library, &b, unit));
+            let row = icara::tree_row(glyph, name)
                 .trailing(iced::Element::from(eye))
                 .selected(self.part_row_selected(cx, &part, &picked))
                 .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
@@ -262,6 +275,10 @@ impl PartWorkspace {
                     let part = part.clone();
                     move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)
                 });
+            let row = match tip {
+                Some(tip) => icara::tooltip(row, tip),
+                None => row.into(),
+            };
             rows = rows.push(
                 iced::widget::mouse_area(row)
                     .on_enter(Message::Panel(PanelMessage::HoverPart(part.clone(), true)))
@@ -285,7 +302,7 @@ impl PartWorkspace {
     }
 
     /// The bodies of the faces and edges selected in the view, in Measure the bodies it picked.
-    fn picked_bodies(cx: &ViewCx<'_>) -> Vec<modeling_module::body::BodyId> {
+    pub(crate) fn picked_bodies(cx: &ViewCx<'_>) -> Vec<modeling_module::body::BodyId> {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
@@ -365,6 +382,10 @@ impl PartWorkspace {
         picked: &[modeling_module::body::BodyId],
     ) -> bool {
         match part {
+            PartId::Body(body) if self.material.is_some() => self
+                .material
+                .as_ref()
+                .is_some_and(|dialog| dialog.bodies().contains(body)),
             PartId::Body(body)
                 if matches!(
                     self.active_field,
@@ -398,6 +419,12 @@ impl PartWorkspace {
                 Some(Message::Step(StepMessage::StartRename(RenameTarget::Part(
                     part.clone(),
                 )))),
+            ),
+            menu_item(
+                "Material\u{2026}",
+                Self::draft(cx)
+                    .is_none()
+                    .then(|| Message::Material(MaterialMessage::Open(Some(part.clone())))),
             ),
             menu_item(
                 if hidden { "Show" } else { "Hide" },
@@ -460,6 +487,11 @@ impl PartWorkspace {
                 ) =>
             {
                 self.pick_body_row(cx, &body);
+            }
+            PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
+                if self.material.is_some() =>
+            {
+                self.toggle_material_body(body);
             }
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
                 if self.analysis.measuring() =>

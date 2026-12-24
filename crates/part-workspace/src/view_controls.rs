@@ -12,7 +12,9 @@ use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use workspace_kit::analysis::AnalysisMessage;
 
-/// Which dialog shows: the step's, the sketch's or its pattern's, or the Section panel's.
+/// Which dialog shows: the step's, the sketch's or its pattern's, the Section panel's or the Material dialog.
+// The dialogs are independent of each other.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct DialogKey {
     step: Option<uuid::Uuid>,
@@ -20,6 +22,7 @@ pub struct DialogKey {
     pattern: bool,
     polygon: bool,
     section: Option<uuid::Uuid>,
+    material: bool,
 }
 
 impl PartWorkspace {
@@ -27,7 +30,7 @@ impl PartWorkspace {
     /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
-        if self.selected_step.is_none() && !self.analysis.section_shown() {
+        if self.selected_step.is_none() && !self.side_dialog_open() {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
                 iced::Padding {
@@ -215,13 +218,14 @@ impl PartWorkspace {
             pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some(),
             section: self.analysis.section_edited(),
+            material: self.material.is_some(),
         }
     }
 
     /// Syncs the free view frame and frames the scene beside a newly shown dialog once it has its size.
     pub(crate) fn sync_dialog_frame(&mut self, cx: &mut Cx<'_>) {
         let key = self.dialog_key(&cx.read());
-        let frames = key.step.is_some() || key.section.is_some();
+        let frames = key.step.is_some() || key.section.is_some() || key.material;
         let layout = Self::dialog_layout(&cx.read());
         self.dialog_frame
             .show(key, &layout, frames, &mut cx.shared.dialog_height);

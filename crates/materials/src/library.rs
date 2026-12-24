@@ -128,7 +128,7 @@ impl MaterialChange {
         }
     }
 
-    fn apply(self, material: &mut Material) {
+    pub(crate) fn apply(self, material: &mut Material) {
         match self {
             Self::SetName(name) => material.name = name,
             Self::SetDensity(density) => material.density = density,

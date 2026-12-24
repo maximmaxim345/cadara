@@ -1,7 +1,9 @@
 //! A build slower than a frame keeps the mesh the view shows until it lands.
 
 use computegraph::{ComputationCache, ComputationContext, ComputationOptions, ComputeGraph};
+use materials::{Choice, MaterialDraft, Previewed};
 use model_cache::{Background, ModelCache};
+use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -10,7 +12,8 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, SetBodyMaterial};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::scene_nodes::{
-    MeshingNode, ModelNode, SceneGeometry, SceneGeometryNode, SceneMaterials, SceneMaterialsNode,
+    rich_mesh, MaterialPreview, MeshingNode, ModelNode, RichMesh, SceneGeometry, SceneGeometryNode,
+    SceneMaterials, SceneMaterialsNode,
 };
 use modeling_workspace::viewport::SharedCache;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView, TrackedProjectView};
@@ -147,7 +150,7 @@ struct View {
     graph: ComputeGraph,
     geometry: computegraph::OutputPort<SceneGeometry>,
     materials: computegraph::OutputPort<SceneMaterials>,
-    settled: computegraph::OutputPort<model_mesh::mesh_cache::SharedModel>,
+    settled: computegraph::OutputPort<SharedModel>,
     cache: ComputationCache,
 }
 
@@ -350,4 +353,41 @@ fn a_material_changes_the_colors_at_once_and_meshes_nothing() {
     queue.run();
     let (landed, _) = view.frame(&edited, 5);
     assert_eq!(landed.colors, [Some(red), None]);
+}
+
+#[test]
+fn a_previewed_material_draws_on_the_model_it_was_made_for_alone() {
+    let mut part = Part::new();
+    part.cube(0.0, 1);
+    let models = ModelCache::new(modules::kinds());
+    let shown = SharedModel(models.built(&part.view(), part.data).unwrap(), true);
+    let mut draft = MaterialDraft::of(vec![shown.0.bodies[0].id.clone()]);
+    let pla = materials::built_in_named("PLA").unwrap();
+    draft.choose(Choice::Material(pla.id));
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data).unwrap();
+    let preview = draft.preview(None, part.data, data.persistent, &shown.0);
+    let source = Previewed {
+        source: &*view,
+        preview: Some(&preview),
+    };
+    let preview = MaterialPreview::of(&source, part.data, &shown);
+    let mesh_of = |model: &SharedModel| RichMesh {
+        model: Some(model.clone()),
+        ..rich_mesh(&model.0)
+    };
+    let stored = SceneMaterials(vec![None].into());
+    let drawn = stored.previewing(Some(&preview), &mesh_of(&shown));
+    let colors: Vec<_> = drawn
+        .iter()
+        .map(|slot| slot.as_ref().map(|m| m.look.base_color))
+        .collect();
+    assert_eq!(colors, [Some(pla.base_color)]);
+    assert_eq!(stored.previewing(None, &mesh_of(&shown)), &stored.0);
+
+    part.cube(3.0, 3);
+    let rebuilt = SharedModel(models.built(&part.view(), part.data).unwrap(), true);
+    let stored = SceneMaterials(vec![None, None].into());
+    let drawn = stored.previewing(Some(&preview), &mesh_of(&rebuilt));
+    assert_eq!(drawn, &stored.0);
 }

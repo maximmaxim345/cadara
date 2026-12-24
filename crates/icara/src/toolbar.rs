@@ -72,10 +72,86 @@ pub struct Tool<Message> {
     pub variants: Vec<MenuItem<Message>>,
     /// Other names the tool search finds the tool by.
     pub search_names: &'static [&'static str],
-    /// Ways to run the tool only the tool search lists, found by their label or the tool's search names.
-    pub search_entries: Vec<MenuItem<Message>>,
+    /// Ways to run the tool, or what belongs beside it, only the tool search lists.
+    pub search_entries: Vec<SearchEntry<Message>>,
     /// Drawn as it is but taking no press or hover, like a tool under a dialog.
     pub inert: bool,
+}
+
+/// A row only the tool search lists, right after its tool and only running while that can.
+#[derive(Debug, Clone)]
+pub struct SearchEntry<Message> {
+    /// The icon of the tool unless set.
+    pub icon: Option<Icon>,
+    pub label: String,
+    /// Other names the tool search finds the row by.
+    pub names: &'static [&'static str],
+    /// More names that find only this row, beside `names` it shares with its tool.
+    pub own_names: &'static [&'static str],
+    /// Disabled when `None`.
+    pub on_press: Option<Message>,
+    /// Why the row is disabled while its tool can run.
+    pub tip: Option<String>,
+}
+
+impl<Message> SearchEntry<Message> {
+    pub fn new(
+        label: impl Into<String>,
+        names: &'static [&'static str],
+        on_press: Option<Message>,
+    ) -> Self {
+        Self {
+            icon: None,
+            label: label.into(),
+            names,
+            own_names: &[],
+            on_press,
+            tip: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    #[must_use]
+    pub fn tip(mut self, tip: Option<impl Into<String>>) -> Self {
+        self.tip = tip.map(Into::into);
+        self
+    }
+
+    /// Names that find this row and no other of its tool.
+    #[must_use]
+    pub const fn search_names(mut self, names: &'static [&'static str]) -> Self {
+        self.own_names = names;
+        self
+    }
+
+    /// The same row greyed with `reason` unless `keep` takes its message.
+    #[must_use]
+    pub fn greyed_unless(self, keep: &impl Fn(&Message) -> bool, reason: &str) -> Self {
+        if self.on_press.as_ref().is_none_or(keep) {
+            return self;
+        }
+        Self {
+            on_press: None,
+            tip: Some(reason.to_owned()),
+            ..self
+        }
+    }
+
+    fn map<B>(self, f: impl Fn(Message) -> B) -> SearchEntry<B> {
+        SearchEntry {
+            icon: self.icon,
+            label: self.label,
+            names: self.names,
+            own_names: self.own_names,
+            on_press: self.on_press.map(f),
+            tip: self.tip,
+        }
+    }
 }
 
 impl<Message> Tool<Message> {
@@ -155,7 +231,7 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
-    pub fn search_entries(mut self, entries: Vec<MenuItem<Message>>) -> Self {
+    pub fn search_entries(mut self, entries: Vec<SearchEntry<Message>>) -> Self {
         self.search_entries = entries;
         self
     }

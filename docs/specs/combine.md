@@ -52,7 +52,7 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 - Cut removes from the Target what any Tool covers.
 - Intersect keeps only what the Target and every Tool share.
 - The result is the Target body: it keeps the Target's body id, its part
-  name and number, its hidden state and its color, as a body keeps them
+  name and number, its hidden state and its material, as a body keeps them
   when an Extrude joins onto it. A Cut that splits the Target leaves its
   piece with the oldest faces as the Target and the others as new parts,
   as a cut Extrude does.

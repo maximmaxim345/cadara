@@ -280,6 +280,28 @@ impl Icon {
         (outline, matches!(self, Self::ChevronUp))
     }
 
+    /// The area inside the outer line of the icon in a square of side `side`.
+    fn silhouette(self, side: f32) -> Path {
+        let extent = |contour: &&&[[f32; 2]]| {
+            let span = |axis: usize| {
+                let values = contour.iter().map(|p| p[axis]);
+                values.clone().fold(f32::MIN, f32::max) - values.fold(f32::MAX, f32::min)
+            };
+            span(0) * span(1)
+        };
+        let contours = self.outline().0.regular.iter();
+        let outer = contours.max_by(|a, b| extent(a).total_cmp(&extent(b)));
+        let scale = side / GRID;
+        Path::new(|b| {
+            let mut points = outer.into_iter().copied().flatten();
+            if let Some([x, y]) = points.next() {
+                b.move_to(Point::new(x * scale, y * scale));
+                points.for_each(|[x, y]| b.line_to(Point::new(x * scale, y * scale)));
+                b.close();
+            }
+        })
+    }
+
     /// The icon filling a square of side `side`.
     fn path(self, side: f32) -> Path {
         let (outline, flipped) = self.outline();
@@ -312,13 +334,14 @@ struct IconView {
     icon: Icon,
     size: f32,
     color: Option<Color>,
+    fill: Option<Color>,
 }
 
-/// The tessellated icon and the icon and color it shows.
+/// The tessellated icon and the icon and colors it shows.
 #[derive(Default)]
 struct IconState {
     cache: canvas::Cache,
-    drawn: Cell<Option<(Icon, Color)>>,
+    drawn: Cell<Option<(Icon, Color, Option<Color>)>>,
 }
 
 /// A square icon of `size` logical pixels in `color`.
@@ -328,6 +351,23 @@ pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a,
         icon,
         size,
         color: Some(color),
+        fill: None,
+    })
+}
+
+/// An [`icon`] whose outline is filled with `fill`.
+#[must_use]
+pub fn filled_icon<'a, Message: 'a>(
+    icon: Icon,
+    size: f32,
+    color: Color,
+    fill: Color,
+) -> Element<'a, Message> {
+    Element::new(IconView {
+        icon,
+        size,
+        color: Some(color),
+        fill: Some(fill),
     })
 }
 
@@ -339,6 +379,7 @@ pub fn inline_icon<'a, Message: 'a>(icon: Icon, size: f32) -> Element<'a, Messag
         icon,
         size,
         color: None,
+        fill: None,
     })
 }
 
@@ -394,11 +435,16 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
         }
         let color = self.color.unwrap_or(style.text_color);
         let state = tree.state.downcast_ref::<IconState>();
-        if state.drawn.get() != Some((self.icon, color)) {
+        let shown = Some((self.icon, color, self.fill));
+        if state.drawn.get() != shown {
             state.cache.clear();
-            state.drawn.set(Some((self.icon, color)));
+            state.drawn.set(shown);
         }
         let geometry = state.cache.draw(renderer, bounds.size(), |frame| {
+            if let Some(fill) = self.fill {
+                let side = bounds.width.min(bounds.height);
+                frame.fill(&self.icon.silhouette(side), fill);
+            }
             frame.fill(
                 &self.icon.path(bounds.width.min(bounds.height)),
                 Fill {

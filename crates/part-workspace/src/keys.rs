@@ -8,6 +8,7 @@ use workspace_kit::ui::numbers::starts_number;
 
 use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
+use crate::material_dialog::MaterialMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
@@ -49,6 +50,9 @@ impl PartWorkspace {
             return Some(task);
         }
         let confirming_delete = self.confirm_delete_step.is_some();
+        if !confirming_delete && self.material_key(cx, message) {
+            return Some(iced::Task::none());
+        }
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
@@ -175,6 +179,23 @@ impl PartWorkspace {
                 });
         }
         None
+    }
+
+    /// Enter, Accept and Cancel for the open Material dialog, `false` for the rest.
+    fn material_key(&mut self, cx: &mut Cx<'_>, message: &Message) -> bool {
+        let Some(dialog) = &self.material else {
+            return false;
+        };
+        let deleting = dialog.deleting().is_some();
+        let message = match message {
+            Message::Confirm if deleting => MaterialMessage::ConfirmDelete,
+            Message::Confirm if self.overlay_open(&cx.read()) => return true,
+            Message::Confirm | Message::Step(StepMessage::AcceptStep) => MaterialMessage::Accept,
+            Message::Step(StepMessage::CancelStep) => MaterialMessage::Cancel,
+            _ => return false,
+        };
+        self.update_material(cx, message);
+        true
     }
 
     /// Typing in sketch mode that no value takes: says what to do.
@@ -322,7 +343,10 @@ impl PartWorkspace {
                 SectionEscape::KeptChanges => self.notify(KEEPS_CHANGES.into()),
                 SectionEscape::BackedOut => {}
                 SectionEscape::NotOpen => {
-                    if self.menu.take().is_none() && self.renaming.take().is_none() {
+                    if self.menu.take().is_none()
+                        && self.renaming.take().is_none()
+                        && !self.escape_material(&cx.read())
+                    {
                         return self.back_out(cx);
                     }
                 }

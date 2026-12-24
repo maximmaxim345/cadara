@@ -98,6 +98,9 @@ impl PartWorkspace {
         let data_before = Self::persistent(&cx.read()).clone();
         let view_before = std::sync::Arc::clone(cx.view);
         let reached = Self::history_name(&cx.read(), !undo);
+        let of_material =
+            Self::material_change_name(&cx.read(), cx.project.history_changes_in(cx.data, !undo))
+                .is_some();
         cx.step_history(!undo);
         let after = Self::steps(&cx.read());
         // Only a step that makes a body counts, so the flag never waits for one the user makes next.
@@ -129,7 +132,7 @@ impl PartWorkspace {
         });
         let notice = reached
             .clone()
-            .filter(|_| suppressed)
+            .filter(|_| suppressed || of_material)
             .map(|name| workspace_kit::history::reached_notice(undo, &name))
             .or_else(|| workspace_kit::history::change_notice(undo, &was, &now))
             .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
@@ -172,9 +175,11 @@ impl PartWorkspace {
     pub(crate) fn changes_name(cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
         use modeling_module::persistent_data::{
             Delete, ModelingTransaction as T, PersistentData, Rename, RenameBody, Reorder,
-            SetBodyMaterial,
         };
         use module::DataSection;
+        if let Some(name) = Self::material_change_name(cx, changes) {
+            return Some(name);
+        }
         let steps = Self::steps(cx);
         changes
             .iter()
@@ -215,15 +220,7 @@ impl PartWorkspace {
                     T::Edit { step_id: id, .. }
                     | T::SetExpression { step_id: id, .. }
                     | T::ReplaceReferences { step_id: id, .. } => Some(*id),
-                    T::SetBodyMaterial(SetBodyMaterial { id, .. }) => {
-                        let part = modeling_module::body::PartId::Body(id.clone());
-                        let name = Self::part_title(cx, &part);
-                        if !name.is_empty() {
-                            return format!("setting the material of {name}");
-                        }
-                        None
-                    }
-                    T::SetUnits(_) => None,
+                    T::SetBodyMaterial(_) | T::SetUnits(_) => None,
                 };
                 step.and_then(|id| steps.iter().find(|s| s.id == id))
                     .map_or_else(

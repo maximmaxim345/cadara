@@ -36,7 +36,6 @@ pub struct MenuItem<Message> {
     highlighted: bool,
     pub(crate) checked: Option<bool>,
     pub(crate) icon: Option<Icon>,
-    pub(crate) search_names: &'static [&'static str],
     on_enter: Option<Message>,
 }
 
@@ -55,7 +54,6 @@ pub fn menu_item<Message>(
         highlighted: false,
         checked: None,
         icon: None,
-        search_names: &[],
         on_enter: None,
     }
 }
@@ -70,13 +68,6 @@ pub fn menu_separator<Message>() -> MenuItem<Message> {
 }
 
 impl<Message> MenuItem<Message> {
-    /// Other names a tool search finds the entry by besides its label and its tool's names.
-    #[must_use]
-    pub const fn search_names(mut self, names: &'static [&'static str]) -> Self {
-        self.search_names = names;
-        self
-    }
-
     /// Shows a keyboard shortcut hint at the right edge.
     #[must_use]
     pub fn shortcut(mut self, hint: impl Into<String>) -> Self {
@@ -139,7 +130,6 @@ impl<Message> MenuItem<Message> {
             highlighted: self.highlighted,
             checked: self.checked,
             icon: self.icon,
-            search_names: self.search_names,
             on_enter: self.on_enter.map(f),
         }
     }

@@ -404,7 +404,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
 - `lessons.md`: the guided first lesson, who is offered it, its card and when a step is done
-- `materials.md`: materials and mass of bodies: the material library, its built in list, assigning through debug driver messages and drawing are built, the dialog and mass are not yet
+- `materials.md`: materials and mass of bodies: the material library, the Material dialog, drawing and mass
 - `named-views.md`: views saved under a name in a document, recalled on any screen shape, and the render setup that holds them
 - `naming.md`: stable names for faces and edges and how picks are repaired
 - `pending-nodes.md`: values computed away from the drawing thread and stopping a build

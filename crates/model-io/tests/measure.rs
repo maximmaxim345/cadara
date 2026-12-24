@@ -5,8 +5,8 @@ mod common;
 use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
 use modeling_module::operation::sketch::{Plane, ResolvedFrame};
 use nalgebra::{Isometry3, Vector3};
-use occara::geom::{Direction, Point, Vector};
-use occara::shape::{Edge, Shape, Wire};
+use occara::geom::{Direction, Point, Transformation, Vector};
+use occara::shape::{Compound, Edge, Shape, Wire};
 use std::f64::consts::{FRAC_PI_2, PI};
 
 fn face_at_height(shape: &Shape, z: f64) -> Target {
@@ -246,7 +246,9 @@ fn open_body_lists_only_its_surface_area() {
         .find(|f| f.cylinder_radius().is_some())
         .map(|wall| Shape::from_face(&wall))
         .unwrap();
-    let quantities = BodyProperties::of(&tube).unwrap().quantities();
+    let properties = BodyProperties::of(&tube).unwrap();
+    assert_eq!(properties.mass(&[1000.0]), None, "nothing to weigh");
+    let quantities = properties.quantities();
     assert!(
         matches!(quantities.as_slice(), [Quantity::SurfaceArea(a)] if close(*a, 40.0 * PI)),
         "{quantities:?}"
@@ -266,6 +268,55 @@ fn placed_body_centers_where_it_is_placed() {
         center.iter().zip(expected).all(|(a, b)| close(*a, b)),
         "{center:?} != {expected:?}"
     );
+}
+
+/// Whether each number of `a` is that of `b`.
+fn close_to(a: [f64; 3], b: [f64; 3]) -> bool {
+    a.iter().zip(b).all(|(a, b)| close(*a, b))
+}
+
+#[test]
+fn a_ten_millimeter_cube_of_a_thousand_kilograms_per_cubic_meter_weighs_one_gram() {
+    let properties = BodyProperties::of(&common::cube(10.0)).unwrap();
+    let (grams, center) = properties.mass(&[1000.0]).unwrap();
+    assert!(close(grams, 1.0), "{grams}");
+    assert!(close_to(center, [5.0; 3]), "{center:?}");
+}
+
+#[test]
+fn a_mirrored_body_weighs_the_same_and_centers_on_the_other_side() {
+    let body = drilled_cube();
+    let (grams, [x, y, z]) = BodyProperties::of(&body).unwrap().mass(&[7850.0]).unwrap();
+    let plane = Point::origin().plane_axis_with(&Direction::x());
+    let mirrored = body
+        .transform_op(&Transformation::plane_mirror(&plane))
+        .shape()
+        .unwrap();
+    let (mirrored, center) = BodyProperties::of(&mirrored)
+        .unwrap()
+        .mass(&[7850.0])
+        .unwrap();
+    assert!(grams > 0.0 && close(mirrored, grams), "{mirrored} {grams}");
+    assert!(close_to(center, [-x, y, z]), "{center:?}");
+}
+
+#[test]
+fn solids_of_two_densities_center_by_their_mass_where_they_are_placed() {
+    let light = common::cube(10.0);
+    let beside = Transformation::translation(&Vector::new(30.0, 0.0, 0.0));
+    let heavy = light.moved_op(&beside).shape().unwrap();
+    let both = Compound::builder().add(&light).add(&heavy).build();
+    let properties = BodyProperties::of(&both).unwrap();
+    assert_eq!(properties.mass(&[1000.0]), None, "a density for each solid");
+    let (grams, center) = properties.mass(&[1000.0, 3000.0]).unwrap();
+    assert!(close(grams, 4.0), "{grams}");
+    assert!(close_to(center, [27.5, 5.0, 5.0]), "{center:?}");
+
+    let placement = Isometry3::new(Vector3::new(100.0, 0.0, 0.0), Vector3::z() * FRAC_PI_2);
+    let placed = properties.placed(&placement);
+    let (grams, center) = placed.mass(&[1000.0, 3000.0]).unwrap();
+    assert!(close(grams, 4.0), "{grams}");
+    assert!(close_to(center, [95.0, 27.5, 5.0]), "{center:?}");
 }
 
 #[test]
