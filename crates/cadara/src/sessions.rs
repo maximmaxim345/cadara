@@ -831,11 +831,12 @@ impl App {
             .map_err(|e| e.to_string())?;
         let view = made.create_view(&self.reg).map_err(|e| e.to_string())?;
         let autosave =
-            storage::files::Autosave::new(path.clone(), &made, crate::workspaces::shell_drafts);
+            storage::files::Autosave::new(path.clone(), &made, crate::workspaces::shell_drafts)
+                .on_threads();
         self.open_projects.push(crate::project_io::OpenProject {
             project: made,
             view: std::sync::Arc::new(view),
-            cache: crate::builds::model_cache(),
+            cache: self.builds.model_cache(),
             autosave,
         });
         self.rescan();

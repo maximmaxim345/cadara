@@ -12,10 +12,11 @@ use workspace_kit::parameters::{
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::number::Expressions;
 use assembly_module::session::{DraftItem, SessionChange};
+use assembly_module::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::ModelingModule;
-use project::DataId;
+use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use uuid::Uuid;
 
 /// Per-tab state of the Parameters panel and of typing names into dialog numbers.
@@ -23,13 +24,46 @@ use uuid::Uuid;
 pub struct ParamsUi {
     pub edit: Option<ParamEdit>,
     pub selected: Option<String>,
-    /// Instances and joints highlighted by Show uses.
+    /// Instances, joints and patterns highlighted by Show uses.
     pub shown_uses: Vec<Uuid>,
     pub confirm_delete: Option<String>,
     /// The open row menu and where it opens.
     pub menu: Option<(String, iced::Point)>,
     /// The dialog number last typed into, which shows completions.
     pub typing: Option<Number>,
+}
+
+/// Records `changes`, and in the inline parts what lets the copies in their sketches follow the
+/// parameters these set.
+fn record_with_parts(
+    view: &ProjectView,
+    data: &DataView<AssemblyModule>,
+    cb: &mut ChangeBuilder,
+    changes: Vec<AssemblyTransaction>,
+) {
+    let mut parameters = data.persistent.parameters().clone();
+    let mut set = Vec::new();
+    for change in &changes {
+        if let AssemblyTransaction::SetParameter(parameter) = change {
+            parameters.set(parameter.clone());
+            set.push(parameter.name.clone());
+        }
+    }
+    for change in changes {
+        data.apply_persistent(change, cb);
+    }
+    let read: Vec<String> = set
+        .iter()
+        .flat_map(|name| parameters.readers(name))
+        .collect();
+    for part in data.persistent.parts() {
+        let Some(part) = view.open_data_by_id::<ModelingModule>(part.data) else {
+            continue;
+        };
+        for tx in part.persistent.settled_for_outer(&read) {
+            part.apply_persistent(tx, cb);
+        }
+    }
 }
 
 impl AssemblyWorkspace {
@@ -55,8 +89,10 @@ impl AssemblyWorkspace {
                 return self.edit_parameter(cx, name, EXPRESSION_FIELD);
             }
             ParamMessage::Select(name) => {
-                self.params.selected = Some(name);
-                self.params.shown_uses.clear();
+                if self.params.selected.as_ref() != Some(&name) {
+                    self.params.shown_uses.clear();
+                }
+                self.select_parameter(&cx.read(), name);
             }
             ParamMessage::NameInput(text) => {
                 if let Some(edit) = &mut self.params.edit {
@@ -87,10 +123,23 @@ impl AssemblyWorkspace {
             ParamMessage::ShowUses(name) => {
                 self.params.menu = None;
                 self.params.shown_uses = Self::assembly_uses(&cx.read(), &name);
-                self.params.selected = Some(name);
+                self.select_parameter(&cx.read(), name);
             }
         }
         iced::Task::none()
+    }
+
+    /// Selects the row of parameter `name` instead of a part or joint.
+    fn select_parameter(&mut self, cx: &ViewCx<'_>, name: String) {
+        self.params.selected = Some(name);
+        self.selected_joint = None;
+        self.hovered_joint = None;
+        Self::select_instance(cx, None);
+    }
+
+    pub(crate) fn clear_parameter_selection(&mut self) {
+        self.params.selected = None;
+        self.params.shown_uses.clear();
     }
 
     /// While the question before deleting a parameter shows, it takes every message but its answers and Esc, Enter answering Delete.
@@ -161,7 +210,7 @@ impl AssemblyWorkspace {
                 .is_some_and(|part| part.persistent.parameters().iter().all(|p| p.name != name))
     }
 
-    /// The instances and joints reading parameter `name`, by their numbers or overrides.
+    /// The instances, joints and patterns reading parameter `name`, by their numbers or overrides.
     fn assembly_uses(cx: &ViewCx<'_>, name: &str) -> Vec<Uuid> {
         let assembly = Self::assembly(cx);
         let mut uses = assembly.parameter_uses(name);
@@ -173,15 +222,16 @@ impl AssemblyWorkspace {
         uses
     }
 
-    /// What reads parameter `name`: instances, joints, then steps of inline parts, by name.
+    /// What reads parameter `name`: instances, joints, patterns, then steps of inline parts, by name.
     fn parameter_users(cx: &ViewCx<'_>, name: &str) -> Vec<String> {
         let assembly = Self::assembly(cx);
         let mut users: Vec<String> = Self::assembly_uses(cx, name)
             .into_iter()
             .map(|id| {
-                assembly
-                    .joint(id)
-                    .map_or_else(|| Self::instance_name(cx, id), |joint| joint.name.clone())
+                let joint = assembly.joint(id).map(|joint| joint.name.clone());
+                joint
+                    .or_else(|| assembly.pattern(id).map(|pattern| pattern.name.clone()))
+                    .unwrap_or_else(|| Self::instance_name(cx, id))
             })
             .collect();
         for data in Self::reading_parts(cx, name) {
@@ -230,9 +280,7 @@ impl AssemblyWorkspace {
             .iter()
             .any(|c| matches!(c, AssemblyTransaction::RenameParameter { .. }));
         Self::commit(cx, |data, cb| {
-            for change in changes {
-                data.apply_persistent(change, cb);
-            }
+            record_with_parts(&view, data, cb, changes);
             let Some(to) = to else {
                 return;
             };
@@ -344,7 +392,8 @@ impl AssemblyWorkspace {
         let (drafted, numbers) = match Self::draft(cx).map(|d| &d.draft.item) {
             Some(DraftItem::Instance(instance)) => (Some(instance), Some(&instance.expressions)),
             Some(DraftItem::Joint(joint)) => (None, Some(&joint.expressions)),
-            None => (None, None),
+            Some(DraftItem::Pattern(pattern)) => (None, Some(&pattern.expressions)),
+            Some(DraftItem::Explosion(_)) | None => (None, None),
         };
         let overrides = (assembly.instances().iter().chain(drafted))
             .filter(|instance| Self::override_reads(cx, instance, from))
@@ -380,8 +429,7 @@ impl AssemblyWorkspace {
             value: value.clone(),
         };
         self.rewrite_uses(cx, vec![delete], name, value.as_deref());
-        self.params.selected = None;
-        self.params.shown_uses.clear();
+        self.clear_parameter_selection();
     }
 
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {
@@ -410,11 +458,8 @@ impl AssemblyWorkspace {
             });
             self.rewrite_uses(cx, changes, &from, Some(&saved.name));
         } else if !changes.is_empty() {
-            Self::commit(cx, |data, cb| {
-                for change in changes {
-                    data.apply_persistent(change, cb);
-                }
-            });
+            let view = cx.view.clone();
+            Self::commit(cx, |data, cb| record_with_parts(&view, data, cb, changes));
         }
         self.apply_typed_numbers(cx);
         self.params.selected = Some(saved.name);

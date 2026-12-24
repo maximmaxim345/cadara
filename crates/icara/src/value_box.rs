@@ -81,12 +81,13 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
         on_submit: Message,
         on_escape: Message,
     ) -> Self {
-        let text = text.into();
+        let text = crate::one_line(&text.into()).into_owned();
         Self {
             label,
             unit,
             note: "",
             state: State::Typing(Box::new(Typing {
+                // The padding a finger needs would leave the text no room in the box.
                 field: crate::inline_text_hint(
                     "",
                     crate::MAX_INPUT,
@@ -94,7 +95,8 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
                     &text,
                     on_input,
                     on_submit.clone(),
-                ),
+                )
+                .padding([2, 6]),
                 text,
                 on_outside: on_submit,
                 on_escape,
@@ -200,7 +202,11 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                 } else {
                     editor
                 };
-                crate::commit_outside(editor, on_outside, on_escape)
+                crate::commit_outside(
+                    crate::focus::field(label, typed, editor),
+                    on_outside,
+                    on_escape,
+                )
             }
         }
     }
@@ -234,11 +240,9 @@ fn reading<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let line = row![
         text(label).size(TEXT_SMALL).color(DISABLED_INK),
-        text(value).size(TEXT_BODY).font(iced::Font {
-            family: crate::theme::SANS,
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::default()
-        }),
+        text(value)
+            .size(TEXT_BODY)
+            .font(crate::fonts::SANS_SEMIBOLD),
         text(unit).size(TEXT_SMALL),
     ]
     .spacing(GAP)

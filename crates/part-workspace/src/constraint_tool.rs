@@ -3,6 +3,7 @@
 use crate::glyphs::{element_name, glyph_icon};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::Icon;
+use modeling_module::operation::sketch_spline::named_by_curves;
 use workspace::Read;
 
 use iced::time::{Duration, Instant};
@@ -22,7 +23,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Toolbar order of the Constrain group.
-pub const KINDS: [ConstraintKind; 11] = [
+pub const KINDS: [ConstraintKind; 13] = [
     ConstraintKind::Dimension,
     ConstraintKind::Coincident,
     ConstraintKind::Concentric,
@@ -34,6 +35,8 @@ pub const KINDS: [ConstraintKind; 11] = [
     ConstraintKind::Equal,
     ConstraintKind::Midpoint,
     ConstraintKind::Symmetric,
+    ConstraintKind::Collinear,
+    ConstraintKind::Fix,
 ];
 
 /// How long a notice stays in the sketch dialog.
@@ -69,11 +72,13 @@ pub const fn constraint_icon(kind: ConstraintKind) -> Icon {
         ConstraintKind::Horizontal => Icon::Horizontal,
         ConstraintKind::Vertical => Icon::Vertical,
         ConstraintKind::Parallel => Icon::Parallel,
+        ConstraintKind::Collinear => Icon::Collinear,
         ConstraintKind::Perpendicular => Icon::Perpendicular,
         ConstraintKind::Tangent => Icon::Tangent,
         ConstraintKind::Equal => Icon::Equal,
         ConstraintKind::Midpoint => Icon::Midpoint,
         ConstraintKind::Symmetric => Icon::Symmetric,
+        ConstraintKind::Fix => Icon::Lock,
     }
 }
 
@@ -82,6 +87,7 @@ fn already(kind: ConstraintKind) -> String {
     match kind {
         ConstraintKind::Dimension => "Already dimensioned".into(),
         ConstraintKind::Midpoint => "Already at the midpoint".into(),
+        ConstraintKind::Fix => "Already fixed".into(),
         _ => format!("Already {}", constrain::name(kind).to_ascii_lowercase()),
     }
 }
@@ -99,6 +105,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         }
         SketchConstraint::Radius { .. } => "Radius",
         SketchConstraint::Parallel { .. } => "Parallel",
+        SketchConstraint::Collinear { .. } => "Collinear",
         SketchConstraint::Perpendicular { .. } => "Perpendicular",
         SketchConstraint::Angle { .. } => "Angle",
         SketchConstraint::EqualLength { .. } | SketchConstraint::EqualRadius { .. } => "Equal",
@@ -108,6 +115,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         SketchConstraint::Symmetric { .. } => "Symmetric",
         SketchConstraint::Midpoint { .. } | SketchConstraint::MidpointBetween { .. } => "Midpoint",
         SketchConstraint::Concentric { .. } => "Concentric",
+        SketchConstraint::Fix { .. } => "Fix",
     }
 }
 
@@ -116,12 +124,13 @@ fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
     let Some((_, constraint)) = sketch.constraints.iter().find(|(i, _)| *i == id) else {
         return String::new();
     };
-    let name = constraint_label(constraint);
+    let label = |c: &SketchConstraint| constraint_label(&named_by_curves(sketch, c));
+    let name = label(constraint);
     let number = sketch
         .constraints
         .iter()
         .take_while(|(i, _)| *i != id)
-        .filter(|(_, c)| constraint_label(c) == name)
+        .filter(|(_, c)| label(c) == name)
         .count()
         + 1;
     format!("{name} {number}")
@@ -164,6 +173,7 @@ impl PartWorkspace {
         id: Uuid,
     ) -> String {
         let step = Self::step(cx, step_id);
+        let sketch = &*sketch.with_anchors_as_fixes();
         sketch
             .constraints
             .iter()
@@ -339,6 +349,10 @@ impl PartWorkspace {
                 }
                 return added.map_or(Added::Changes, Added::Constraint);
             }
+            Ok(Adding::Releases(changes)) => {
+                Self::edit_sketch(cx, step_id, changes);
+                return Added::Changes;
+            }
             Ok(Adding::Keeps(kept)) => return self.keep_implied(cx, step_id, kind, &sketch, kept),
             Err(AddError::OnMirrorLine(point)) => {
                 let name = element_name(&sketch, SketchPick::Point(point));
@@ -383,7 +397,7 @@ impl PartWorkspace {
         for change in &kept {
             let label = sketch.constraints.iter().find_map(|(id, constraint)| {
                 matches!(change, SketchChange::SetAutomatic { id: kept, .. } if kept == id)
-                    .then(|| constraint_label(constraint))
+                    .then(|| constraint_label(&named_by_curves(sketch, constraint)))
             });
             if let Some(label) = label.filter(|label| !names.contains(label)) {
                 names.push(label);
@@ -417,7 +431,8 @@ impl PartWorkspace {
         else {
             return;
         };
-        self.notify(format!("{} kept", constraint_label(constraint)));
+        let constraint = named_by_curves(&sketch, constraint);
+        self.notify(format!("{} kept", constraint_label(&constraint)));
         Self::edit_sketch(
             cx,
             step_id,
@@ -563,8 +578,10 @@ impl PartWorkspace {
                     ConstraintKind::Dimension => {
                         &["distance", "length", "radius", "diameter", "angle"]
                     }
+                    ConstraintKind::Collinear => &["align", "in line"],
                     ConstraintKind::Midpoint => &["middle"],
                     ConstraintKind::Symmetric => &["symmetry"],
+                    ConstraintKind::Fix => &["unfix", "lock", "anchor", "ground"],
                     _ => &[],
                 })
                 .tip(tip)
@@ -583,8 +600,9 @@ impl PartWorkspace {
         icara::ToolGroup::new("Constrain", tools)
     }
 
-    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover, like the constraint glyphs.
-    fn below_pills(cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
+    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover,
+    /// those of the shape being drawn too, like the constraint glyphs.
+    fn below_pills(&self, cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
         let pills: Vec<iced::Rectangle> = Self::dimension_labels(cx)
             .into_iter()
             .map(|(_, label, pos, _)| {
@@ -595,29 +613,40 @@ impl PartWorkspace {
                     iced::Size::new(width, 24.0),
                 )
             })
+            .chain(self.live_size_boxes(cx))
             .collect();
-        while let Some(pill) = pills.iter().find(|pill| {
-            pill.intersects(&iced::Rectangle::new(
-                at + iced::Vector::new(14.0, 18.0),
-                size,
-            ))
-        }) {
+        while let Some(pill) = pills
+            .iter()
+            .find(|pill| pill.intersects(&iced::Rectangle::new(at + TIP_OFFSET, size)))
+        {
             at.y = pill.y + pill.height - 16.0;
         }
         at
     }
 
+    /// Where the glyphs of what the next drawing click adds show in the window, for the debug driver.
+    #[cfg(debug_driver)]
+    pub(crate) fn hint_tip_bounds(&self, cx: &ViewCx<'_>) -> Option<iced::Rectangle> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let hints = state
+            .tools
+            .tool_state
+            .hints
+            .iter()
+            .filter(|c| glyph_icon(c, true).is_some())
+            .count();
+        let size = (hints > 0).then(|| tip_size(hints))?;
+        let at = self.below_pills(cx, state.view.cursor_position, size);
+        Some(iced::Rectangle::new(at + TIP_OFFSET, size))
+    }
+
     /// Glyphs of what the next drawing click or the point drag adds, and of the automatic constraint holding the dragged point or curve.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "places every glyph of the tip in one place"
-    )]
-    pub(crate) fn inference_tip<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+    pub(crate) fn inference_tip<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         Self::session(cx).active_sketch?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let at_screen = |at: iced::Point| iced::Padding {
-            top: at.y + 18.0,
-            left: at.x + 14.0,
+            top: at.y + TIP_OFFSET.y,
+            left: at.x + TIP_OFFSET.x,
             right: 0.0,
             bottom: 0.0,
         };
@@ -645,9 +674,8 @@ impl PartWorkspace {
         );
         let mut tips: Vec<iced::Element<'a, Message>> = vec![];
         if !hints.is_empty() {
-            #[allow(clippy::cast_precision_loss)]
-            let size = iced::Size::new(20.0f32.mul_add(hints.len() as f32, 8.0), 22.0);
-            let at = Self::below_pills(cx, state.view.cursor_position, size);
+            let size = tip_size(hints.len());
+            let at = self.below_pills(cx, state.view.cursor_position, size);
             tips.push(
                 iced::widget::container(icara::icon_tip(hints))
                     .padding(at_screen(at))
@@ -717,4 +745,13 @@ impl PartWorkspace {
         }
         (!tips.is_empty()).then(|| iced::widget::Stack::with_children(tips).into())
     }
+}
+
+/// Where a cursor tip sits from the cursor.
+const TIP_OFFSET: iced::Vector = iced::Vector::new(14.0, 18.0);
+
+/// The size of a cursor tip of `glyphs` glyphs.
+#[allow(clippy::cast_precision_loss)]
+const fn tip_size(glyphs: usize) -> iced::Size {
+    iced::Size::new(20.0f32.mul_add(glyphs as f32, 8.0), 22.0)
 }
