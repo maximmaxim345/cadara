@@ -960,6 +960,10 @@ switcher next to the panel button, on the Projects page too (5.6).
 - In sketch mode the bottom row holds `Finish` between the document
   switcher and Undo (`History::finish`, filled in ink), the switcher's name
   cut short with an ellipsis to make room.
+- While a part is edited in place, `‹ Table` sits right of the switcher, which
+  then shows no name, since both would name the assembly. A phone held upright
+  leaves the switcher out while `Finish` shows. Undo and Redo keep their size
+  and place, and a long name in `‹ Table` ends in an ellipsis.
 - Phone has no `All tools` button. `More` in the suggestion bar opens the
   tool gallery, whose field finds a tool by name (5.3.1).
 - The suggestion bar sits between the floating buttons when it fits there
