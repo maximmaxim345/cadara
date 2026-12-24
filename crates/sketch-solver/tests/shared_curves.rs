@@ -3,9 +3,11 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+mod common;
+
+use common::eggs::Egg;
 use sketch_solver::{Constraint, Contact, Curve, PlacedCurve, SolveStatus, System, Touched};
 use std::collections::HashSet;
-use std::f64::consts::TAU;
 use std::sync::{Arc, Mutex};
 
 type Vec2 = (f64, f64);
@@ -77,54 +79,6 @@ fn points_on_one_curve_share_its_placements() {
         calls.len(),
         different.len()
     );
-}
-
-/// An egg around its first point, `wide` and `high`.
-#[derive(Debug)]
-struct Egg {
-    wide: f64,
-    high: f64,
-}
-
-struct PlacedEgg {
-    center: Vec2,
-    size: Vec2,
-}
-
-impl Curve for Egg {
-    fn placed(&self, points: &[Vec2], _: &[f64]) -> Option<Box<dyn PlacedCurve>> {
-        Some(Box::new(PlacedEgg {
-            center: points[0],
-            size: (self.wide, self.high),
-        }))
-    }
-}
-
-impl PlacedCurve for PlacedEgg {
-    fn end(&self) -> f64 {
-        TAU
-    }
-
-    fn is_closed(&self) -> bool {
-        true
-    }
-
-    fn at(&self, param: f64) -> [Vec2; 3] {
-        let ((sin, cos), (wide, high)) = (param.sin_cos(), self.size);
-        let blunt = 1.0 + 0.2 * cos;
-        [
-            (
-                self.center.0 + wide * cos,
-                self.center.1 + high * sin * blunt,
-            ),
-            (-wide * sin, high * (cos * blunt - 0.2 * sin * sin)),
-            (-wide * cos, -high * sin * (1.0 + 0.8 * cos)),
-        ]
-    }
-
-    fn nearest(&self, _: Vec2) -> f64 {
-        0.0
-    }
 }
 
 #[test]

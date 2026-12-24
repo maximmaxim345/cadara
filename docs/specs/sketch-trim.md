@@ -9,8 +9,10 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   snap radius). Clicks on empty space do nothing. A text says to work on the
   line below it.
 - Trim removes the piece between the crossings around the click (a circle
-  becomes an arc, an ellipse an elliptical arc), keeps the id on the piece at the start and holds each
-  new end on the curve that cut it.
+  becomes an arc, an ellipse an elliptical arc), keeps the id on the piece at
+  the start and holds each new end on the curve that cut it. A new end takes a
+  point already there, but not one that moves with a pattern measured from the
+  trimmed curve (`sketch-patterns.md` section 1).
 - Construction curves cut and get trimmed too.
 - What is left of a spline runs exactly where it ran. Points held on it and
   Tangents along it go with the part they lie on, and those on the removed
@@ -22,8 +24,9 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   and a removed end hands its constraints and dimensions to the point it
   was coincident with, each keeping its place in the list and so its
   name (`SketchChange::SetConstraint`), else they go and a notice names the user ones
-  ("Trim removed Distance 12 mm", `sketch_edit::dropped`), in the same undo
-  step.
+  ("Trim removed Distance 12 mm"), in the same undo step. The notice also
+  names the patterns, polygons and fillets that go with the trimmed curve
+  (`sketch.md`, What an edit takes along).
 - A circle's diameter dimension stays on the arc as its radius, so an
   expression is halved in the same undo step (`pipe+2*wall` becomes
   `(pipe+2*wall)/2`, `Step::halved_by`) and the arc keeps the circle's size.

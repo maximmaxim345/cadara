@@ -717,3 +717,32 @@ fn a_cut_hands_what_is_held_to_the_part_it_lies_on() {
     assert_eq!(of(0x75), Some(on(id(0x74), second)));
     assert_eq!(of(0x90), Some(tangent(OTHER, second)));
 }
+
+#[test]
+fn both_parts_of_a_cut_fixed_spline_stay_fixed() {
+    let mut sketch = wave();
+    let fix = |geometry| SketchConstraint::Fix { geometry };
+    hold(&mut sketch, 0x40, fix(CURVE));
+    for (n, x) in [(0x50, 16.0), (0x60, 24.0)] {
+        add_line(&mut sketch, id(n), n + 1, (x, -40.0), (x, 40.0));
+    }
+    let chain = Chain::of_spline(&sketch, CURVE).expect("it has a shape");
+    let mut next = 0x1000;
+    let changes = trim_changes(&sketch, CURVE, chain.at(0.5 * chain.end()), || {
+        next += 1;
+        id(next)
+    });
+    for change in changes.expect("the lines cut it") {
+        sketch.apply_change(change);
+    }
+    let parts: Vec<Uuid> = sketch
+        .entities
+        .iter()
+        .filter(|(_, e)| matches!(e, SketchEntity::Spline { .. }))
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(parts.len(), 2);
+    for part in parts {
+        assert!(sketch.has_equivalent(&fix(part)), "{part} is free");
+    }
+}

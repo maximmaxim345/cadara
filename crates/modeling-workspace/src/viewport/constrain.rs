@@ -36,11 +36,13 @@ pub const fn name(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Horizontal => "Horizontal",
         ConstraintKind::Vertical => "Vertical",
         ConstraintKind::Parallel => "Parallel",
+        ConstraintKind::Collinear => "Collinear",
         ConstraintKind::Perpendicular => "Perpendicular",
         ConstraintKind::Tangent => "Tangent",
         ConstraintKind::Equal => "Equal",
         ConstraintKind::Midpoint => "Midpoint",
         ConstraintKind::Symmetric => "Symmetric",
+        ConstraintKind::Fix => "Fix",
     }
 }
 
@@ -56,6 +58,7 @@ const fn needs(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Horizontal => "Horizontal needs lines only, or two points",
         ConstraintKind::Vertical => "Vertical needs lines only, or two points",
         ConstraintKind::Parallel => "Parallel needs two lines",
+        ConstraintKind::Collinear => "Collinear needs two lines",
         ConstraintKind::Perpendicular => "Perpendicular needs two lines",
         ConstraintKind::Tangent => {
             "Tangent needs a line and a curve, or two curves"
@@ -63,6 +66,7 @@ const fn needs(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Equal => "Equal needs lines only, or circles and arcs only",
         ConstraintKind::Midpoint => "Midpoint needs a point and a line, or three points",
         ConstraintKind::Symmetric => "Symmetric needs two points or two lines, and a mirror line",
+        ConstraintKind::Fix => "Fix needs points or curves drawn in the sketch",
     }
 }
 
@@ -377,11 +381,15 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
             a: lines[0],
             b: lines[1],
         }]),
+        (K::Collinear, (0, 2, 0)) => Fit::Complete(vec![C::Collinear {
+            a: lines[0],
+            b: lines[1],
+        }]),
         (K::Perpendicular, (0, 2, 0)) => Fit::Complete(vec![C::Perpendicular {
             a: lines[0],
             b: lines[1],
         }]),
-        (K::Parallel | K::Perpendicular, (0, 1, 0))
+        (K::Parallel | K::Collinear | K::Perpendicular, (0, 1, 0))
         | (K::Coincident, (1, 0, 0) | (0, 1, 0) | (0, 0, 1))
         | (K::Tangent | K::Equal, (0, 1, 0) | (0, 0, 1))
         | (K::Concentric, (0, 0, 1))
@@ -441,9 +449,34 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         {
             Fit::Invalid("Dimension needs a point off the ends of the line")
         }
+        (K::Fix, _) => fixes(sketch, picks).map_or(invalid, Fit::Complete),
         (K::Dimension, _) => dimension(sketch, &roles).map_or(invalid, |c| Fit::Complete(vec![c])),
         _ => invalid,
     }
+}
+
+/// A Fix for each pick, the points of picked curves left to theirs, `None` when the model or the origin already holds one.
+fn fixes(sketch: &Sketch, picks: &[SketchPick]) -> Option<Vec<SketchConstraint>> {
+    let mut of_curves = vec![];
+    for pick in picks {
+        let held = match *pick {
+            SketchPick::Point(id) => id == ORIGIN || sketch.is_projected_point(id),
+            SketchPick::Entity(id) => {
+                of_curves.extend(sketch.entity(id)?.points());
+                axis_line(id).is_some() || sketch.is_projected(id)
+            }
+        };
+        if held {
+            return None;
+        }
+    }
+    let fixes = picks.iter().filter_map(|pick| match *pick {
+        SketchPick::Point(id) if of_curves.contains(&id) => None,
+        SketchPick::Point(id) | SketchPick::Entity(id) => {
+            Some(SketchConstraint::Fix { geometry: id })
+        }
+    });
+    Some(fixes.collect())
 }
 
 /// Two lines mirrored about a third: the one axis or construction line among them, else the last pick.
@@ -633,7 +666,9 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         (K::Midpoint, (0, 0, 0)) => "pick a point or a line",
         (K::Midpoint, (1, 0, 0)) => "pick a line or a second point",
         (K::Midpoint, (2, 0, 0)) => "pick the point between them",
-        (K::Parallel | K::Perpendicular | K::Equal, (0, 1, 0)) => "pick a second line",
+        (K::Parallel | K::Collinear | K::Perpendicular | K::Equal, (0, 1, 0)) => {
+            "pick a second line"
+        }
         (K::Tangent | K::Equal, (0, 0, 0)) | (K::Tangent, (0, 0, 1)) => {
             "pick a line, circle, or arc"
         }
@@ -648,6 +683,7 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         (K::Horizontal | K::Vertical, (1, 0, 0)) | (K::Symmetric, (1, 1, 0)) => {
             "pick a second point"
         }
+        (K::Fix, _) => "pick a point or curve, or a fixed one to unfix it",
         _ => "pick a line",
     };
     format!("{}: {next}", name(kind))
@@ -667,10 +703,10 @@ pub fn next_picks(
         (K::Dimension, (0, 0, 0)) => &["Curve or point"],
         (K::Dimension, (1, 0, 0)) => &["Point or line"],
         (K::Coincident, (0, 0, 0)) => &["Point or curve", "Point or curve"],
-        (K::Coincident, (1, 0, 0)) => &["Point or curve"],
+        (K::Coincident, (1, 0, 0)) | (K::Fix, _) => &["Point or curve"],
         (K::Coincident, (0, 0, 1)) => &["Point or circle"],
         (K::Midpoint, (0, 0, 0)) => &["Point or line", "Point or line"],
-        (K::Parallel | K::Perpendicular, (0, 0, 0)) => &["Line", "Line"],
+        (K::Parallel | K::Collinear | K::Perpendicular, (0, 0, 0)) => &["Line", "Line"],
         (K::Equal, (0, 0, 0)) => &["Line or circle", "Line or circle"],
         (K::Tangent, (0, 0, 0)) => &["Curve", "Circle or arc"],
         (K::Concentric, (0, 0, 0)) => &["Circle or arc", "Circle or arc"],
@@ -681,7 +717,7 @@ pub fn next_picks(
         (K::Horizontal | K::Vertical, (0, 0, 0)) | (K::Midpoint, (1, 0, 0)) => &["Line or point"],
         (K::Tangent, (0, 0, 1)) => &["Curve"],
         (K::Midpoint, (2, 0, 0)) => &["Point between"],
-        (K::Parallel | K::Perpendicular | K::Equal, (0, 1, 0)) => &["Line"],
+        (K::Parallel | K::Collinear | K::Perpendicular | K::Equal, (0, 1, 0)) => &["Line"],
         (K::Equal | K::Concentric, (0, 0, 1)) | (K::Tangent, (0, 1, 0)) => &["Circle or arc"],
         (K::Coincident | K::Midpoint, (0, 1, 0))
         | (K::Symmetric, (1, 1, 0))

@@ -5,6 +5,7 @@ flate2 = "flate2"
 
 [default.extend-words]
 metalness = "metalness"
+smove = "smove"
 
 [files]
 extend-exclude = [
