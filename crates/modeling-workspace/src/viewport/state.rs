@@ -400,6 +400,8 @@ pub struct Inbox {
     pub hovered_body: Option<modeling_module::body::BodyId>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
+    /// An axis field also takes edges and faces of instances, set by the application.
+    pub axis_on_parts: bool,
     /// The instance whose faces snap picks pass over, the part of a joint's other snap.
     pub snaps_skip: Option<Uuid>,
     /// An image file picked for a draft, drawn until the project stores it.
@@ -1011,10 +1013,13 @@ impl ModelingViewportState {
         }
     }
 
-    /// The instance a plain click on `name` selects as a whole, before its faces and edges.
+    /// The instance a click on `name` takes as a whole, in plain selection before its faces and edges.
     #[must_use]
     pub fn part_click_target(&self, name: &TopoName) -> Option<Uuid> {
         let step = name.step;
+        if self.inbox.pick_mode == PickMode::Parts {
+            return (name.tag == NameTag::Inserted).then_some(step);
+        }
         (self.inbox.pick_mode == PickMode::Normal
             && self.view.last_active_sketch.is_none()
             && name.tag == NameTag::Inserted
@@ -1447,6 +1452,8 @@ pub enum PickMode {
     Plane,
     /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.
     Axis,
+    /// Whole instances, each click adding one to `selected_parts` or taking it out.
+    Parts,
     /// Snap points of faces and edges, on own parts and instances.
     Snaps,
     /// Faces and edges of own parts and instances, or a snap point once the cursor is near it.
@@ -1466,7 +1473,10 @@ pub struct SnapPick {
 
 /// The instance `pick` lies on, `None` on the model's own geometry, and its
 /// reference in the names of the part it lies on.
-fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uuid>, TopoRef)> {
+pub(super) fn part_reference(
+    pick: &SelectedPick,
+    built: &BuiltModel,
+) -> Option<(Option<Uuid>, TopoRef)> {
     let name = &pick.name;
     if name.tag != NameTag::Inserted {
         return Some((None, pick.reference()));

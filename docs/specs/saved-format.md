@@ -172,6 +172,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
     Older args and drafts read unchanged.
+  - 5 of the Assembly module: patterns of placed parts (`AddPattern`,
+    `EditPattern`, `RemovePattern` and the drafted pattern). Older args and
+    drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -668,6 +671,19 @@ promise covers more than the bytes:
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
   that shows as much as the orthographic view.
+- The ids of copies: a copy a pattern of placed parts places is a UUID v5
+  of the pattern, its place and the copied part (`copy_id` in
+  `assembly-module`), by which hidden copies are saved. An Assembly that
+  places one with a pattern saves the id too, in the names of a joint's
+  snap, a pattern's axis or a section on a copy's face or edge.
+- Patterns of placed parts (`InstancePattern::apply_change`): a switched
+  type (`SetKind`) sets only the number of the new type. The pattern keeps
+  the count, the count's expression and the axis it has then, whatever the
+  change holds for them, and always loses its left out places and the
+  expressions of `Spacing` and `Angle`, also when the type stays the same.
+  A dialog that wants another axis or count with the switch writes
+  `SetAxis` or `SetCount` after it. A value or an expression for a number
+  the type lacks changes nothing.
 - The turn of a Ball joint (`Joint::angle_deg` and `Joint::swing`): the
   Angle about the joint axis first, then the Tilt off it. Direction 0° leans
   toward the next axis of the second snap's frame in the order X, Y, Z, X,
@@ -761,6 +777,9 @@ message:
   without one still solves. A test in `crates/cadara/tests/part_workspace.rs`
   deletes a parameter through the app and finds the stored solve in the
   saved log.
+- `crates/assembly-module/tests/patterns.rs` and `pattern_tool.rs`: the
+  ids of copies, what a switched pattern type keeps and drops, also through
+  an edit in the dialog, a kept draft and two merges in both orders.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and

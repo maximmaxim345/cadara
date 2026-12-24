@@ -9,9 +9,11 @@ use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
+use assembly_module::tool::pattern::{PatternField, PatternType};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_module::occurrence::isometry;
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::placement::Placement;
 use modeling_workspace::viewport::manipulator::{Manipulator, Moved};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -48,6 +50,8 @@ pub enum Message {
     /// Makes a new part of this assembly and opens it.
     NewPart,
     AddJoint,
+    /// Opens the dialog of a new pattern of the selected parts.
+    AddPattern,
     /// Grounds or ungrounds the selected instance.
     Ground,
     /// Opens the Move dialog of the selected instance.
@@ -119,6 +123,11 @@ pub enum DraftMessage {
     Clear(SnapField),
     /// Puts an edge snap on the other face along its edge.
     OtherFace(SnapField),
+    SetPatternType(PatternType),
+    /// Runs the drafted pattern along or about an axis of the assembly.
+    SetPatternAxis(WorldAxis),
+    ActivatePattern(PatternField),
+    ClearPattern(PatternField),
     /// Text typed into the field of a part parameter, by its id.
     Override(Uuid, String),
     /// A part parameter field took the focus, by its parameter's id.
@@ -159,6 +168,14 @@ pub enum RowMessage {
     PressOutsideJoints(iced::Point),
     DeleteJoint(Uuid),
     HoverJoint(Option<Uuid>),
+    /// Selects every copy of a pattern.
+    SelectPattern(Uuid),
+    /// Shows or hides the rows of the copies of a pattern.
+    TogglePattern(Uuid),
+    /// Shows or hides every copy of a pattern in the view.
+    ToggleCopies(Uuid),
+    EditPattern(Uuid),
+    DeletePattern(Uuid),
     StartRename(RowTarget),
     RenameInput(String),
     CommitRename,
@@ -272,6 +289,9 @@ impl AssemblyWorkspace {
                     | Row::SelectJoint(_)
                     | Row::PressOutsideJoints(_)
                     | Row::HoverJoint(_)
+                    | Row::SelectPattern(_)
+                    | Row::TogglePattern(_)
+                    | Row::ToggleCopies(_)
                     | Row::CancelDelete
             ),
             Message::Params(param) => {
@@ -364,15 +384,20 @@ impl AssemblyWorkspace {
             }
             Message::NewPart => self.new_part(cx),
             Message::AddJoint => self.add_joint(cx),
+            Message::AddPattern => self.add_pattern(cx),
             Message::Ground => {
-                if let Some(id) = Self::selected_instance(&cx.read()) {
-                    if Self::draft(&cx.read()).is_none() {
+                let read = cx.read();
+                let part = Self::selected_part(&read).filter(|_| Self::draft(&read).is_none());
+                if let Some(id) = part {
+                    if Self::assembly(&read).instance(id).is_some() {
                         self.toggle_ground(cx, id);
+                    } else if let Some(placed_by) = self.move_blocker(&read, id) {
+                        cx.request(workspace::Request::Notice(placed_by));
                     }
                 }
             }
             Message::Move => {
-                if let Some(id) = Self::selected_instance(&cx.read()) {
+                if let Some(id) = Self::selected_part(&cx.read()) {
                     self.move_instance(cx, id);
                 }
             }
@@ -381,15 +406,7 @@ impl AssemblyWorkspace {
             Message::ToggleSectionsPanel => {
                 cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
             }
-            Message::DismissJointIntro => {
-                cx.shared.joint_intro_dismissed = true;
-                let root = storage::layout::projects_root();
-                if let Err(e) = workspace_kit::ui::library::dismiss_joint_intro(&root) {
-                    cx.request(workspace::Request::FileError(format!(
-                        "Saving the dismissed hint failed. {e}"
-                    )));
-                }
-            }
+            Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
             Message::Confirm => {
                 if let Some(source) = self.picker.as_ref().and_then(|p| p.selected) {
                     self.insert(cx, source);
@@ -411,6 +428,16 @@ impl AssemblyWorkspace {
             }
         }
         iced::Task::none()
+    }
+
+    fn dismiss_joint_intro(cx: &mut Cx<'_>) {
+        cx.shared.joint_intro_dismissed = true;
+        let root = storage::layout::projects_root();
+        if let Err(e) = workspace_kit::ui::library::dismiss_joint_intro(&root) {
+            cx.request(workspace::Request::FileError(format!(
+                "Saving the dismissed hint failed. {e}"
+            )));
+        }
     }
 
     fn update_draft(&mut self, cx: &mut Cx<'_>, message: DraftMessage) -> iced::Task<Message> {
@@ -485,7 +512,14 @@ impl AssemblyWorkspace {
             }
             DraftMessage::SetKind(kind) => self.set_joint_kind(cx, kind),
             DraftMessage::SetAxis(axis) => self.set_joint_axis(cx, axis),
+            DraftMessage::ToggleFlip if Self::draft_pattern(&cx.read()).is_some() => {
+                self.toggle_pattern_flip(cx);
+            }
             DraftMessage::ToggleFlip => self.toggle_joint_flip(cx),
+            DraftMessage::SetPatternType(ty) => self.set_pattern_type(cx, ty),
+            DraftMessage::SetPatternAxis(axis) => self.set_pattern_world_axis(cx, axis),
+            DraftMessage::ActivatePattern(field) => self.toggle_pattern_field(&cx.read(), field),
+            DraftMessage::ClearPattern(field) => self.clear_pattern_field(cx, field),
             DraftMessage::ToggleLimit(number) => self.toggle_joint_limit(cx, number),
             DraftMessage::Activate(field) if self.field == Some(field) => {
                 self.deactivate_field(&cx.read());
@@ -566,7 +600,7 @@ impl AssemblyWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| !s.view.selected_parts.is_empty());
-        if drafting.is_none() && (parts || Self::selected_instance(&cx.read()).is_some()) {
+        if drafting.is_none() && (parts || Self::selected_part(&cx.read()).is_some()) {
             Self::select_instance(&cx.read(), None);
             return true;
         }
@@ -580,6 +614,8 @@ impl AssemblyWorkspace {
         }
         if self.field.is_some() {
             self.deactivate_field(&cx.read());
+        } else if self.pattern_field.is_some() {
+            self.deactivate_pattern_field(&cx.read());
         } else if let Some(draft) = drafting {
             if draft.draft.has_changes() {
                 cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
@@ -855,11 +891,13 @@ impl AssemblyWorkspace {
         let free = Self::draft(cx).is_none();
         let busy_tip = (!free).then_some(OPEN_DIALOG_TIP);
         let instances = Self::assembly(cx).instances();
-        let selected = Self::selected_instance(cx);
+        let placed = self
+            .built(cx)
+            .map_or(instances.len(), |b| instances.len() + b.copies.len());
+        let selected = Self::selected_part(cx);
         let several = Self::several_selected(cx);
-        let grounded = selected
-            .and_then(|id| Self::assembly(cx).instance(id))
-            .is_some_and(|i| i.grounded);
+        let instance = selected.and_then(|id| Self::assembly(cx).instance(id));
+        let grounded = instance.is_some_and(|i| i.grounded);
         let move_blocker = selected.and_then(|id| self.move_blocker(cx, id));
         let moving = Self::draft(cx).is_some_and(|d| {
             !d.parameters_only
@@ -934,22 +972,38 @@ impl AssemblyWorkspace {
                     icara::Icon::Ground,
                     "Ground",
                     false,
-                    (free && selected.is_some()).then_some(Message::Ground),
+                    (free && instance.is_some()).then_some(Message::Ground),
                 )
                 .pressed(free && grounded)
                 .key("G")
                 .search_names(&["fix", "anchor", "lock"])
                 .tip(if !free {
-                    busy_tip
+                    busy_tip.map(String::from)
                 } else if several {
-                    Some("Select one part to ground it")
+                    Some("Select one part to ground it".into())
+                } else if selected.is_none() {
+                    Some("Select a part to ground it".into())
                 } else {
-                    selected.is_none().then_some("Select a part to ground it")
+                    move_blocker.clone().filter(|_| instance.is_none())
                 })
                 .fit(if free {
                     icara::Fit::Partial
                 } else {
                     icara::Fit::Invalid
+                }),
+                Tool::new(
+                    icara::Icon::Pattern,
+                    "Pattern",
+                    Self::draft_pattern(cx).is_some(),
+                    (free && !instances.is_empty()).then_some(Message::AddPattern),
+                )
+                .search_names(&["replicate", "array", "duplicate", "copies", "fasteners"])
+                .tip(if free {
+                    instances.is_empty().then_some("Insert a part to copy it")
+                } else if Self::draft_pattern(cx).is_some() {
+                    None
+                } else {
+                    busy_tip
                 }),
             ],
         );
@@ -958,7 +1012,7 @@ impl AssemblyWorkspace {
             self.analysis
                 .tools(busy_tip)
                 .into_iter()
-                .chain([self.analysis.interference_tool(instances.len(), busy_tip)])
+                .chain([self.analysis.interference_tool(placed, busy_tip)])
                 .map(|tool| tool.map(Message::Analysis))
                 .collect(),
         );
@@ -1130,7 +1184,10 @@ impl AssemblyWorkspace {
         }
         self.frame_history_step(cx);
         self.sync_field(cx);
+        self.sync_pattern_field(cx);
         self.sync_joint_draft(cx);
+        self.sync_pattern_view(&cx.read());
+        self.drop_gone_selection(&cx.read());
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
         let drafting = Self::draft(&cx.read()).is_some();
@@ -1275,6 +1332,8 @@ impl AssemblyWorkspace {
         match target {
             RowTarget::Instance(id) => assembly.instance(id).is_some(),
             RowTarget::Joint(id) => assembly.joint(id).is_some(),
+            RowTarget::Pattern(id) => assembly.pattern(id).is_some(),
+            RowTarget::Copy(_) => false,
             RowTarget::Part(data) => assembly.parts().iter().any(|p| p.data == data),
         }
     }

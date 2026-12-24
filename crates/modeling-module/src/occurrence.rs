@@ -9,6 +9,7 @@ use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Shape, ShapeHistory};
 use project::DataId;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -24,6 +25,16 @@ pub struct Occurrence {
     pub grounded: bool,
     /// Whether the shape of the model placing it holds it, false while hidden or when the kernel can't place it.
     pub shown: bool,
+    /// The instance this is a copy of, `None` for an instance itself.
+    pub copy: Option<CopyOf>,
+}
+
+/// What a pattern of placed parts copied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CopyOf {
+    pub instance: Uuid,
+    /// Which placement of the instance this is, the instance itself counting as 1.
+    pub number: u32,
 }
 
 /// A part a model places, itself or through the assemblies it places.

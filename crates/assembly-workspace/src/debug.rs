@@ -15,6 +15,8 @@ use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointKind, JointLimits, Snap};
 use assembly_module::number::Numbered;
 use assembly_module::swing::Swing;
+use assembly_module::tool::pattern::{PatternField, PatternType};
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Vector3};
@@ -103,6 +105,8 @@ impl AssemblyWorkspace {
         let nth = |n: &str| n.parse::<usize>().ok();
         let nth_instance = |n: &str| Some(Self::instances(cx).get(nth(n)?)?.id);
         let nth_joint = |n: &str| Some(Self::assembly(cx).joints().get(nth(n)?)?.id);
+        let nth_pattern = |n: &str| Some(Self::assembly(cx).patterns().get(nth(n)?)?.id);
+        let nth_copy = |n: &str| Some(self.built(cx)?.copies.get(nth(n)?)?.id);
         let nth_part = |n: &str| Some(Self::assembly(cx).parts().get(nth(n)?)?.data);
         let nth_document = |n: &str| {
             let mut docs: Vec<(String, project::DataId)> = cx
@@ -121,6 +125,11 @@ impl AssemblyWorkspace {
             _ => None,
         };
         let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
+        let pattern_field = |name: &str| match name {
+            "parts" => Some(PatternField::Parts),
+            "axis" => Some(PatternField::Axis),
+            _ => None,
+        };
         Some(match head {
             "interference" => Message::Analysis(self.analysis.interference_debug(arg)?),
             "add" if arg == "insert" => Message::Picker(PickerMessage::Open(None)),
@@ -134,6 +143,38 @@ impl AssemblyWorkspace {
                 ),
             }),
             "joint" => Message::AddJoint,
+            "pattern" => Message::AddPattern,
+            "ptype" => Message::Draft(DraftMessage::SetPatternType(
+                PatternType::ALL
+                    .into_iter()
+                    .find(|ty| ty.label().eq_ignore_ascii_case(arg))?,
+            )),
+            "paxis" => Message::Draft(DraftMessage::SetPatternAxis(match arg {
+                "x" => WorldAxis::X,
+                "y" => WorldAxis::Y,
+                "z" => WorldAxis::Z,
+                _ => return None,
+            })),
+            "pfield" => Message::Draft(DraftMessage::ActivatePattern(pattern_field(arg)?)),
+            "pclear" => Message::Draft(DraftMessage::ClearPattern(pattern_field(arg)?)),
+            "patternrow" => Message::Row(RowMessage::SelectPattern(nth_pattern(arg)?)),
+            "patternopen" => Message::Row(RowMessage::TogglePattern(nth_pattern(arg)?)),
+            "patternhide" => Message::Row(RowMessage::ToggleCopies(nth_pattern(arg)?)),
+            "editpattern" => Message::Row(RowMessage::EditPattern(nth_pattern(arg)?)),
+            "delpattern" => Message::Row(RowMessage::DeletePattern(nth_pattern(arg)?)),
+            "patternrename" => Message::Row(RowMessage::StartRename(RowTarget::Pattern(
+                nth_pattern(arg)?,
+            ))),
+            "patternmenu" => Message::OpenMenu(
+                RowTarget::Pattern(nth_pattern(arg)?),
+                iced::Point::new(200.0, 300.0),
+            ),
+            "copy" => Message::Row(RowMessage::Select(nth_copy(arg)?)),
+            "copyhide" => Message::Row(RowMessage::ToggleHidden(nth_copy(arg)?)),
+            "copymenu" => Message::OpenMenu(
+                RowTarget::Copy(nth_copy(arg)?),
+                iced::Point::new(200.0, 300.0),
+            ),
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),
             "jtype" => Message::Draft(DraftMessage::SetKind(match arg {
@@ -393,6 +434,31 @@ impl AssemblyWorkspace {
                 expressions(&joint),
             ));
         }
+        for pattern in Self::patterns(cx) {
+            lines.push(format!(
+                "debug dump pattern: {} parts={:?} kind={:?} skipped={:?} expressions={:?} error={:?} warning={:?} note={:?}",
+                pattern.name,
+                Self::copied_names(cx, &pattern),
+                pattern.kind,
+                pattern.skipped,
+                expressions(&pattern.expressions),
+                self.pattern_error(cx, pattern.id),
+                self.pattern_warning(cx, &pattern),
+                Self::pattern_note(cx, &pattern),
+            ));
+        }
+        for copy in built.iter().flat_map(|b| b.copies.iter()) {
+            let placed = model.as_ref().and_then(|m| {
+                let occurrence = m.0.occurrences.iter().find(|o| o.id == copy.id)?;
+                Some(frame_text(&occurrence.placement))
+            });
+            lines.push(format!(
+                "debug dump copy: {} of {} {}",
+                Self::instance_name(cx, copy.id),
+                Self::pattern_name(cx, copy.pattern),
+                placed.unwrap_or_else(|| "gone".into()),
+            ));
+        }
         if let Some(state) = &state {
             if let Some(pick) = &state.view.hovered_snap_pick {
                 let frame = model
@@ -487,6 +553,10 @@ impl AssemblyWorkspace {
         for gap in self.export.iter().flat_map(|_| self.export_gaps(cx)) {
             lines.push(format!("debug dump export gap: {gap}"));
         }
+        lines.push(format!(
+            "debug dump pattern field: {:?}",
+            self.pattern_field
+        ));
         if Self::draft(cx).is_some() {
             for line in self.status_lines(cx) {
                 let level = match line.level() {

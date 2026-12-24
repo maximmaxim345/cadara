@@ -101,6 +101,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   and a face never stands for its edges (`sweep-path.md`).
 - While `Edges` picks the nearest edge within the edge zone wins, a face
   standing for its edges only where no edge is near or from the pick list.
+- While `Parts` picks (the Parts field of an Assembly's Pattern) a click or
+  a box takes whole placed parts, and a second click takes one out again.
 - While `Faces` picks the face under the cursor wins also inside its
   edges' zones, so both rims and the face of a ring under 1 mm wide take
   clicks.
@@ -216,6 +218,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - A selected Design tree row of a datum axis fills the Axis field of a tool
   opened with it. For Datum that is one with a Line or Axis field, so of
   the methods the tool search opens.
+- In an Assembly's Pattern it takes the edges and faces of placed parts and
+  the origin axes.
 - The axis under the cursor names itself, one pick fills the field and
   ends picking, and Flip runs the axis the other way until another axis is
   picked. A Datum keeps the way its line ran for the next one instead

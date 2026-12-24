@@ -1,9 +1,11 @@
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use assembly_module::AssemblyModule;
 use materials::{built_in_named, library_id, plan_use, srgb8, srgb_hex};
 use model_cache::ModelCache;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -228,10 +230,7 @@ fn export((f, assembly): &(Fixture, DataId), format: Format) -> Vec<u8> {
         assembly,
     )
     .unwrap();
-    let path = std::env::temp_dir().join(format!(
-        "cadara-export-{}-{assembly:?}-{format:?}",
-        std::process::id()
-    ));
+    let path = std::env::temp_dir().join(format!("cadara-export-{}-{format:?}", Uuid::new_v4()));
     let choices = Choices {
         format,
         ..Choices::default()
@@ -274,38 +273,142 @@ fn the_offered_file_name_holds_no_character_a_system_refuses() {
 #[test]
 fn a_step_export_names_each_instance_where_it_is_placed() {
     let file = export(&table(), Format::Step);
-    assert_placed(
-        occara::step::read(&file)
-            .unwrap()
-            .solids
-            .iter()
-            .map(|solid| {
-                (
-                    solid.name.clone().unwrap_or_default(),
-                    solid.shape.bounding_box().unwrap().0,
-                )
-            })
-            .collect(),
-    );
+    assert_placed(step_solids(&file));
     let text = String::from_utf8_lossy(&file);
     assert!(text.contains("'table'") && text.contains("'sub'"), "{text}");
 }
 
 #[test]
 fn a_three_mf_export_names_each_instance_where_it_is_placed() {
-    let model = three_mf_model(export(&table(), Format::ThreeMf));
-    assert_placed(
-        model
-            .split("<object ")
-            .skip(1)
-            .map(|object| {
-                (
-                    attribute(object, "name").unwrap().to_owned(),
-                    corner(object),
-                )
-            })
-            .collect(),
+    assert_placed(three_mf_solids(export(&table(), Format::ThreeMf)));
+}
+
+/// A leg at x 3 patterned to six places around the world Z axis.
+fn stool() -> (Fixture, DataId) {
+    let mut f = Fixture {
+        reg: modules::registry(),
+        project: Project::new(),
+    };
+    let cube = f.cube("/cube");
+    let stool = f.document::<AssemblyModule>("/stool");
+    let at = Placement {
+        translation: [3.0, 0.0, 0.0],
+        rotation_deg: [0.0; 3],
+    };
+    f.place(stool, 1, cube, "Leg", at);
+    let view = f.view();
+    let data = view.open_data_by_id::<AssemblyModule>(stool).unwrap();
+    let mut cb = ChangeBuilder::from(&data);
+    data.apply_persistent(
+        AssemblyTransaction::AddPattern(InstancePattern {
+            id: Uuid::from_u128(9),
+            name: "Pattern 1".into(),
+            parts: vec![Uuid::from_u128(1)],
+            kind: InstancePatternKind::Circular {
+                axis: PatternAxis::world(WorldAxis::Z),
+                count: 6,
+                angle_deg: 360.0,
+            },
+            skipped: Vec::new(),
+            expressions: Default::default(),
+        }),
+        &mut cb,
     );
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    (f, stool)
+}
+
+/// Asserts the legs of [`stool`] by name, each where its turn about the axis `x` puts it.
+fn assert_legs(solids: Vec<(String, [f64; 3])>, x: f64) {
+    let mut named: Vec<_> = solids.into_iter().collect();
+    named.sort_by(|a, b| a.0.cmp(&b.0));
+    let names: Vec<&str> = named.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Leg", "Leg #2", "Leg #3", "Leg #4", "Leg #5", "Leg #6"]
+    );
+    for (index, (name, min)) in named.iter().enumerate() {
+        let (sin, cos) = (60.0 * index as f64).to_radians().sin_cos();
+        // The least corner of the unit cube at x 3, turned about the axis.
+        let corners = [(3.0, 0.0), (4.0, 0.0), (4.0, 1.0), (3.0, 1.0)];
+        let turned = corners.map(|(a, b)| (a * cos - b * sin, a * sin + b * cos));
+        let expected = turned.iter().fold([f64::MAX; 2], |least, c| {
+            [least[0].min(c.0 + x), least[1].min(c.1)]
+        });
+        for axis in 0..2 {
+            assert!(
+                (min[axis] - expected[axis]).abs() < 1e-3,
+                "{name}: {min:?}, not {expected:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn exports_name_the_copies_of_a_pattern_after_their_part() {
+    assert_legs(step_solids(&export(&stool(), Format::Step)), 0.0);
+    assert_legs(three_mf_solids(export(&stool(), Format::ThreeMf)), 0.0);
+}
+
+#[test]
+fn exports_of_an_assembly_placing_a_patterned_one_name_its_copies() {
+    let room = || {
+        let (mut f, stool) = stool();
+        let room = f.document::<AssemblyModule>("/room");
+        let at = Placement {
+            translation: [20.0, 0.0, 0.0],
+            rotation_deg: [0.0; 3],
+        };
+        f.place(room, 1, stool, "", at);
+        (f, room)
+    };
+    assert_legs(step_solids(&export(&room(), Format::Step)), 20.0);
+    assert_legs(three_mf_solids(export(&room(), Format::ThreeMf)), 20.0);
+}
+
+/// The name and least corner of each solid of the STEP `file`.
+fn step_solids(file: &[u8]) -> Vec<(String, [f64; 3])> {
+    occara::step::read(file)
+        .unwrap()
+        .solids
+        .iter()
+        .map(|solid| {
+            (
+                solid.name.clone().unwrap_or_default(),
+                solid.shape.bounding_box().unwrap().0,
+            )
+        })
+        .collect()
+}
+
+/// The name and least corner of each object of the 3MF `file`.
+fn three_mf_solids(file: Vec<u8>) -> Vec<(String, [f64; 3])> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    let mut model = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("3D/3dmodel.model").unwrap(),
+        &mut model,
+    )
+    .unwrap();
+    let attribute = |tag: &str, name: &str| -> f64 {
+        let start = tag.find(&format!("{name}=\"")).unwrap() + name.len() + 2;
+        tag[start..].split('"').next().unwrap().parse().unwrap()
+    };
+    model
+        .split("<object ")
+        .skip(1)
+        .map(|object| {
+            let name = object.split("name=\"").nth(1).unwrap().split('"').next();
+            let min = object
+                .split("<vertex ")
+                .skip(1)
+                .fold([f64::MAX; 3], |min, v| {
+                    let at = [attribute(v, "x"), attribute(v, "y"), attribute(v, "z")];
+                    std::array::from_fn(|axis| min[axis].min(at[axis]))
+                });
+            (name.unwrap().to_owned(), min)
+        })
+        .collect()
 }
 
 #[test]
