@@ -15,10 +15,13 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   cancels a box being dragged, then puts back the number being typed into
   (its value box or dialog field), then cancels a handle drag (a drafted
   value returns to where the drag found it, a draft the drag opened
-  closes), then cancels a point or curve drag, then ends a running Line
-  chain, then ends the active tool, then Box select chosen for the next
-  drag, then clears the selection, then stops showing the free sketch
-  geometry, then stops the active pick field, then closes the open dialog.
+  closes), then a drag of the arrows, rings or dot of a Move, an Image or
+  a 3D path point (all of it returns, what a path point was measured from
+  and its expressions too), then cancels a point or curve drag, then ends
+  a running Line chain, then ends the active tool, then Box select chosen
+  for the next drag, then clears the selection, then stops showing the
+  free sketch geometry, then stops the active pick field, then closes the
+  open dialog.
 - A click on a pick field that is already picking (a step's, the sketch
   pattern's or the sketch Fillet and Chamfer's Corners) stops it once the
   field holds a pick, and keeps it picking while the field is empty.

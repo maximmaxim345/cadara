@@ -212,7 +212,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
 - A two-finger tap is two fingers lifting within 0.5 s without orbit, zoom
   or roll.
 - A second finger during a one-finger drag drops what the drag drew or
-  moved (`GestureKind::DragCancel`) and the two fingers take over.
+  moved (`GestureKind::DragCancel`) and the two fingers take over. A
+  dragged value, Move, Image or path point returns to where it was.
 - A third finger cancels the gesture in progress and restores the camera
   from its start, as an escape hatch.
 - In sketch mode with a drawing tool active, one finger draws (tap places a

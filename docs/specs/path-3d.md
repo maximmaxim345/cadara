@@ -15,8 +15,8 @@ the Sweep path (`sweep-path.md`) and round sweep profiles (`sweep-loft.md`).
    greyed and has no key.
 2. A new path has two points, the part's origin and one 20 mm above it, and
    a Bend radius of 5 mm. The view frames it beside the dialog, numbers its
-   points and draws it through the model. Points selected before the tool
-   make the path instead, see Points of the model.
+   points and draws it through the model. Round edges and circles selected
+   before the tool make the path instead, see Points of the model.
 3. The dialog has a row per point, which says where it lies ("Y 60, Z 10
    mm"), and shows the numbers of one point, the open one, under its row:
    - X, Y and Z, the distances along the part's axes.
@@ -63,6 +63,8 @@ names the point of a number it is about ("Point 3, ...").
   a finger drags it sits above the finger. An arrow that points at the
   viewer hides and its box sits beside the dot.
 - Points measured from `Previous` come along with the one before them.
+- Esc and a second finger during a drag put the point back to where the
+  drag found it, with what it was measured from and its expressions.
 - A dragged distance becomes a plain number. The distances the drag leaves
   alone keep their expressions.
 - Under touch density the dot and the arrows take a press from as far as
@@ -84,12 +86,14 @@ names the point of a number it is about ("Point 3, ...").
   Z 5. A field under the From row names it. Its cross goes back to
   `Previous`, for the first point to `Origin`, and leaves the point there.
 - Only points the steps before the path made can be picked or snapped to.
-- Points, round edges and circles selected before `3D path` make the path:
-  one starts it, with the second point 20 mm above, several become its
-  points in the order they were picked.
+- Round edges and circles selected before `3D path` make the path: one
+  starts it, with the second point 20 mm above, several become its points
+  in the order they were clicked.
 - When a picked point is gone the path fails with "Point 2: A picked corner
   is no longer in the model. Pick another point." Its action picks again. The
-  path still shows, with that point measured from the one before it.
+  path still shows, with that point measured from the one before it. The
+  point picked in place of the lost one keeps X, Y and Z with their
+  expressions, so "5 above this corner" stays 5 above the new one.
 - Hiding: a sketch the path only reads a point of stays shown.
 
 ## The path
