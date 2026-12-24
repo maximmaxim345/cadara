@@ -94,6 +94,8 @@ pub struct PartWorkspace {
     value_input: String,
     /// Draft input that viewport picks go to.
     active_field: Option<crate::selection::PickField>,
+    /// The active field was opened by Pick again, so a click on a body it holds may confirm it.
+    picks_again: bool,
     /// Viewport picks the active field last read.
     read_picks: Option<crate::selection::PickSnapshot>,
     /// Text typed into the draft dialog's number fields.
@@ -255,6 +257,7 @@ impl PartWorkspace {
             rename_draft: String::new(),
             value_input: String::new(),
             active_field: None,
+            picks_again: false,
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,

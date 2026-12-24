@@ -209,13 +209,16 @@ impl WalkState<'_> {
                 || message.into(),
                 |set| format!("In set {}, {}", set + 1, lowercased(message)),
             ),
-            accept: kept.map(|start| ModelingTransaction::Edit {
-                step_id: step,
-                change: ModelingChange::Fillet(FilletChange::SetEnd {
-                    set: at.id,
-                    end: Some(Box::new(EndRadius { radius, start })),
-                }),
-            }),
+            accept: kept
+                .map(|start| ModelingTransaction::Edit {
+                    step_id: step,
+                    change: ModelingChange::Fillet(FilletChange::SetEnd {
+                        set: at.id,
+                        end: Some(Box::new(EndRadius { radius, start })),
+                    }),
+                })
+                .into_iter()
+                .collect(),
             pick_again: Some(in_set(at.place, FilletError::UnclearStart.into())),
         });
     }
@@ -252,7 +255,7 @@ impl WalkState<'_> {
                 self.warnings.push(StepWarning {
                     step,
                     message: set.message(message),
-                    accept: None,
+                    accept: vec![],
                     pick_again: Some(in_set(set.place, FilletError::MissingTarget.into())),
                 });
             }

@@ -359,6 +359,7 @@ fn a_closed_draft_stands_in_without_its_preview() {
             part_number: None,
             expressions: Vec::new(),
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,

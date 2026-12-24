@@ -518,7 +518,7 @@ impl WalkState<'_> {
                 || message.clone(),
                 |set| format!("In set {}, {message}", set + 1),
             ),
-            accept: None,
+            accept: vec![],
             pick_again: Some(error),
         });
     }
@@ -549,7 +549,7 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message: set.message(message),
-                accept: None,
+                accept: vec![],
                 pick_again: Some(in_set(set.place, set.feature.smooth_edge_error())),
             });
         }
@@ -567,7 +567,7 @@ impl WalkState<'_> {
         self.warnings.push(StepWarning {
             step,
             message: message.into(),
-            accept: None,
+            accept: vec![],
             pick_again: None,
         });
     }

@@ -68,7 +68,8 @@ fn a_cut_through_the_open_face_warns_of_the_half_left_out() {
         warning.message,
         "An earlier step split a picked face, and its piece on Part 2 stays closed. Pick that piece to open it too."
     );
-    pd.apply(warning.accept.expect("Looks right keeps the half"));
+    assert!(!warning.accept.is_empty(), "Looks right keeps the half");
+    warning.accept.into_iter().for_each(|tx| pd.apply(tx));
     let built = pd.build();
     assert_silent(&built);
     assert_volumes(&built, &[7608.0, 41250.0]);
@@ -115,7 +116,8 @@ fn a_slot_through_the_open_face_opens_both_pieces() {
         warning.message,
         "An earlier step split a picked face, so its 2 pieces are open. Check them."
     );
-    pd.apply(warning.accept.expect("Looks right keeps both pieces"));
+    assert!(!warning.accept.is_empty(), "Looks right keeps both pieces");
+    warning.accept.into_iter().for_each(|tx| pd.apply(tx));
     assert_eq!(shell_faces(&pd).len(), 2);
     let built = pd.build();
     assert_silent(&built);
@@ -135,7 +137,8 @@ fn a_slot_near_the_end_warns_of_the_strip_left_closed() {
         warning.message,
         "An earlier step split a picked face, and its other piece stays closed. Pick that piece to open it too."
     );
-    pd.apply(warning.accept.expect("Looks right keeps the piece"));
+    assert!(!warning.accept.is_empty(), "Looks right keeps the piece");
+    warning.accept.into_iter().for_each(|tx| pd.apply(tx));
     let built = pd.build();
     assert_silent(&built);
     assert!((built.shape.volume() - volume).abs() < 1e-6);
@@ -166,7 +169,8 @@ fn two_cuts_name_both_parts_left_out() {
         warning.message,
         "An earlier step split a picked face, and its pieces on Part 2 and Part 3 stay closed. Pick those pieces to open them too."
     );
-    pd.apply(warning.accept.expect("Looks right keeps the piece"));
+    assert!(!warning.accept.is_empty(), "Looks right keeps the piece");
+    warning.accept.into_iter().for_each(|tx| pd.apply(tx));
     assert_silent(&pd.build());
 }
 
@@ -190,7 +194,8 @@ fn a_disc_cut_in_two_warns_although_both_halves_touch_its_one_wall() {
         let mut pd = shelled(disc());
         cut(&mut pd, CUT, (-1.0, 3.0), depth);
         let warning = only_warning(&pd.build());
-        pd.apply(warning.accept.expect("Looks right keeps the picks"));
+        assert!(!warning.accept.is_empty(), "Looks right keeps the picks");
+        warning.accept.into_iter().for_each(|tx| pd.apply(tx));
         assert_silent(&pd.build());
     }
 }
@@ -262,7 +267,8 @@ fn a_hole_the_kept_piece_touches_does_not_hide_the_piece_left_closed() {
     corner_slot(&mut pd);
     let warning = only_warning(&pd.build());
     assert_eq!(warning.message, OTHER_PIECE);
-    pd.apply(warning.accept.expect("Looks right keeps the piece"));
+    assert!(!warning.accept.is_empty(), "Looks right keeps the piece");
+    warning.accept.into_iter().for_each(|tx| pd.apply(tx));
     assert_silent(&pd.build());
 }
 
@@ -294,7 +300,8 @@ fn a_chamfer_around_the_whole_face_does_not_hide_the_piece_left_closed() {
     corner_slot(&mut pd);
     let warning = only_warning(&pd.build());
     assert_eq!(warning.message, OTHER_PIECE);
-    pd.apply(warning.accept.expect("Looks right keeps the piece"));
+    assert!(!warning.accept.is_empty(), "Looks right keeps the piece");
+    warning.accept.into_iter().for_each(|tx| pd.apply(tx));
     assert_silent(&pd.build());
 }
 
@@ -306,7 +313,8 @@ fn a_chamfered_disc_cut_in_two_warns() {
         let mut pd = shelled(pd);
         cut(&mut pd, CUT, (-1.0, 3.0), depth);
         let warning = only_warning(&pd.build());
-        pd.apply(warning.accept.expect("Looks right keeps the picks"));
+        assert!(!warning.accept.is_empty(), "Looks right keeps the picks");
+        warning.accept.into_iter().for_each(|tx| pd.apply(tx));
         assert_silent(&pd.build());
     }
 }
@@ -349,7 +357,8 @@ fn a_combine_that_splits_the_face_warns_of_the_piece_left_out() {
             combine_cut(&mut pd, depth);
             let warning = only_warning(&pd.build());
             assert!(warning.message.contains(message), "{warning:?}");
-            pd.apply(warning.accept.expect("Looks right keeps the picks"));
+            assert!(!warning.accept.is_empty(), "Looks right keeps the picks");
+            warning.accept.into_iter().for_each(|tx| pd.apply(tx));
             assert_silent(&pd.build());
         }
     }

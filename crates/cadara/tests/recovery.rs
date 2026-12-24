@@ -1,3 +1,4 @@
+use assembly_module::AssemblyModule;
 use cadara_lib::workspaces::kinds;
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
@@ -50,6 +51,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -114,6 +116,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -177,7 +180,6 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     use assembly_module::session::{
         AssemblyDraft, DraftItem, DraftOrigin, ItemDraft, SessionChange,
     };
-    use assembly_module::AssemblyModule;
     let reg = modules::registry();
     let mut project = project::Project::new();
     let view = project.create_view(&reg).unwrap();
@@ -260,6 +262,7 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -660,6 +663,7 @@ fn assert_kept_and_reopened(operation: ModelingOperation) {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -698,6 +702,7 @@ fn sketch_draft(name: &str) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,

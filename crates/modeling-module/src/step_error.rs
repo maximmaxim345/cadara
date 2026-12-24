@@ -34,8 +34,8 @@ pub struct StepNote {
 pub struct StepWarning {
     pub step: Uuid,
     pub message: String,
-    /// Keeps what the walk did so it no longer warns, when that is possible.
-    pub accept: Option<ModelingTransaction>,
+    /// Keeps what the walk did so it no longer warns, empty when that is not possible.
+    pub accept: Vec<ModelingTransaction>,
     /// A failure naming the input that picking again repairs.
     pub pick_again: Option<WalkError>,
 }

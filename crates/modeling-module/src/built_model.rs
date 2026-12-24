@@ -1,3 +1,4 @@
+use crate::body::Marked;
 use crate::occurrence::{Leaf, Occurrence};
 use crate::operation::coil::Coil;
 use crate::operation::datum_axis::WorldLine;
@@ -429,6 +430,39 @@ impl BuiltModel {
         self.origins.came_from(id)
     }
 
+    /// The body a step holding `marks` picked as `id`.
+    #[must_use]
+    pub fn picked_body(
+        &self,
+        id: &crate::body::BodyId,
+        marks: &[crate::body::PieceMark],
+    ) -> Option<&crate::body::Body> {
+        self.marked_body(id, marks).or_else(|| self.body(id))
+    }
+
+    /// The one piece the mark of `id` in `marks` is on, `None` when it doesn't tell.
+    #[must_use]
+    pub fn marked_body(
+        &self,
+        id: &crate::body::BodyId,
+        marks: &[crate::body::PieceMark],
+    ) -> Option<&crate::body::Body> {
+        if marks.is_empty() {
+            return None;
+        }
+        match self.origins.pieces(self.shape_bodies()).marked(id, marks) {
+            Marked::On(piece) => self.body(&piece.id),
+            Marked::ById | Marked::Unclear => None,
+        }
+    }
+
+    /// What tells the body `id` from the other pieces of the body it was cut from, `None` for a
+    /// whole body.
+    #[must_use]
+    pub fn piece_mark(&self, id: &crate::body::BodyId) -> Option<crate::body::PieceMark> {
+        self.origins.pieces(self.shape_bodies()).mark(id)
+    }
+
     /// The entries of `parts` that are the body `id`, also under ids it no longer has.
     pub fn parts_of<'a>(
         &'a self,
@@ -674,7 +708,17 @@ impl BuiltModel {
     /// References to the named faces of the body `id`.
     #[must_use]
     pub fn body_faces(&self, id: &crate::body::BodyId) -> Vec<TopoRef> {
-        self.body(id).map_or_default(|body| {
+        self.picked_body_faces(id, &[])
+    }
+
+    /// References to the named faces of the body a step holding `marks` picked as `id`.
+    #[must_use]
+    pub fn picked_body_faces(
+        &self,
+        id: &crate::body::BodyId,
+        marks: &[crate::body::PieceMark],
+    ) -> Vec<TopoRef> {
+        self.picked_body(id, marks).map_or_default(|body| {
             body.shape
                 .faces()
                 .filter_map(|f| self.names.reference(&Shape::from_face(&f), &body.shape))

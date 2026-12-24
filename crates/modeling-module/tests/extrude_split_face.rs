@@ -39,7 +39,8 @@ fn raised() -> PersistentData {
 }
 
 fn accept(pd: &mut PersistentData, warning: StepWarning) {
-    pd.apply(warning.accept.expect("Looks right ends the warning"));
+    assert!(!warning.accept.is_empty(), "Looks right ends the warning");
+    warning.accept.into_iter().for_each(|tx| pd.apply(tx));
 }
 
 /// The round side faces of the model.
@@ -358,7 +359,7 @@ fn faces_that_end_on_different_pieces_get_one_warning_without_looks_right() {
             warning.message,
             "An earlier step split the end face, so this ends on 2 of its pieces. Check it."
         );
-        assert_eq!(warning.accept, None);
+        assert_eq!(warning.accept, []);
     }
 }
 

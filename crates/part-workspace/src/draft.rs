@@ -7,6 +7,7 @@ use crate::boundary::KeptDraft;
 use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
+use modeling_module::body::BodyId;
 use modeling_module::operation::{
     extrude::RegionSelection,
     hole::Hole,
@@ -99,12 +100,25 @@ impl PartWorkspace {
         batch: Option<DraftBatch>,
         edit: impl FnOnce(&mut ModelingOperation),
     ) {
+        self.edit_draft_picking(cx, batch, &[], edit);
+    }
+
+    /// Edits the draft like [`Self::edit_draft_in`], `picked` naming the bodies just picked, whose
+    /// piece is marked again also when the draft held them.
+    pub(crate) fn edit_draft_picking(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: Option<DraftBatch>,
+        picked: &[BodyId],
+        edit: impl FnOnce(&mut ModelingOperation),
+    ) {
         let Some(draft) = Self::draft(&cx.read()) else {
             return;
         };
         let mut operation = draft.item.operation.clone();
         edit(&mut operation);
-        let edits = Self::tool(&cx.read()).edits(&operation);
+        let model = Self::model_in_view(&cx.read());
+        let edits = Self::tool(&cx.read()).marked_edits(&operation, &model, picked);
         self.write_draft_edits(cx, batch, edits);
     }
 
@@ -215,10 +229,11 @@ impl PartWorkspace {
             .into_iter()
             .map(|(_, number)| number);
         let part_number = Self::tool(&cx.read()).part_number(&operation, before, shown);
-        self.open_draft(
-            cx,
-            StepTool::new_draft(id, name, operation, before, part_number),
-        );
+        let mut draft = StepTool::new_draft(id, name, operation, before, part_number);
+        let model = Self::model_in_view(&cx.read());
+        let marks = draft.item.operation.bodies();
+        draft.item.piece_marks = marks.iter().filter_map(|id| model.piece_mark(id)).collect();
+        self.open_draft(cx, draft);
         if is_sketch {
             if preselected_plane {
                 Self::commit_session(cx, SessionChange::EnterSketch(id));

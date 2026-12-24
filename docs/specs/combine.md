@@ -117,9 +117,10 @@ pub enum CombineChange {
 
 Bodies are stored by `BodyId` and found like a Move finds its body
 (`Origins::find`), also after a line of its profile was drawn again,
-with a warning (`naming.md` section 16). The Combine references the
-steps that created its bodies, so the Design tree refuses to move it
-above them, like a Move.
+with a warning (`naming.md` section 16). A piece of a cut body is stored
+with a mark that tells it from the other pieces (section 16 there).
+The Combine references the steps that created its bodies, so the Design
+tree refuses to move it above them, like a Move.
 
 ## How it builds
 

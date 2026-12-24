@@ -111,6 +111,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -248,6 +249,7 @@ fn session_build_walks_up_to_the_draft() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::Edit { edits: vec![] },
             preview: true,
@@ -310,6 +312,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -958,6 +961,7 @@ fn a_draft_reads_only_the_steps_before_where_it_goes() {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        piece_marks: vec![],
     };
     let steps = [step(1), step(2), step(3)];
     let ids = |ns: &[u128]| ns.iter().map(|n| Uuid::from_u128(*n)).collect();

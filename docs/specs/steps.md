@@ -187,6 +187,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   off. Each Looks right keeps the picks of its own warning, and further
   picks into the field leave them as confirmed. On an Extrude that turned to the other side of its profile it stores that side
   (`sketch.md` section 7).
+- A step that picked one piece of a cut body keeps to it when a line of the
+  body or of the cut is drawn again, and warns when it had to find it under
+  another id or can't tell it from the others (`naming.md` section 16).
+  Looks right or picking the body again ends the warning.
 - Hovering an error that names a picked edge ("Edge 2") draws that edge
   hovered, also over the field's picks (`Inbox::named`),
   until the pointer leaves the line, the line goes, the dialog closes, an

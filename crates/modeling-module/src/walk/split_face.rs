@@ -122,7 +122,7 @@ impl WalkState<'_> {
             warnings.push(StepWarning {
                 step,
                 message,
-                accept: Some(accept(now)),
+                accept: vec![accept(now)],
                 pick_again: Some(words.pick_again.clone()),
             });
         };

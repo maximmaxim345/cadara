@@ -244,7 +244,9 @@ fn a_pick_numbered_like_its_sibling_warns_until_it_looks_right() {
         warning.pick_again,
         Some(WalkError::Fillet(FilletError::MissingTarget))
     );
-    pd.apply(warning.accept.clone().expect("Looks right keeps the pick"));
+    let accept = warning.accept.clone();
+    assert!(!accept.is_empty(), "Looks right keeps the pick");
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let built = pd.build();
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     assert!((built.shape.volume() - volume).abs() < 1e-9);

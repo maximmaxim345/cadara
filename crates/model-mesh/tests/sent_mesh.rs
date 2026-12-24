@@ -64,6 +64,7 @@ fn previewed_block() -> Arc<modeling_module::persistent_data::BuiltModel> {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        piece_marks: vec![],
     };
     let session = SessionData {
         draft: Some(Draft {

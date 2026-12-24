@@ -44,7 +44,7 @@ impl PartWorkspace {
             return;
         };
         let read = cx.read();
-        let Some(tx) = read
+        let Some(txs) = read
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -52,24 +52,27 @@ impl PartWorkspace {
                 s.outbox
                     .step_warnings
                     .iter()
-                    .filter(|w| w.step == step_id && !self.hides_warning(&read, w))
-                    .filter_map(|w| w.accept.clone())
+                    .filter(|w| {
+                        w.step == step_id && !w.accept.is_empty() && !self.hides_warning(&read, w)
+                    })
                     .nth(n)
+                    .map(|w| w.accept.clone())
             })
         else {
             return;
         };
-        if Self::drafting(&cx.read(), step_id) {
+        let drafting = Self::drafting(&cx.read(), step_id);
+        if drafting || Self::draft(&cx.read()).is_none() {
             Self::commit(cx, |data, cb| {
-                data.apply_session(SessionChange::CheckpointDraft, cb);
-                data.apply_session(SessionChange::EditDraft(tx), cb);
+                if drafting {
+                    data.apply_session(SessionChange::CheckpointDraft, cb);
+                }
+                crate::draft::record_edits(data, cb, drafting, txs);
             });
             // The view still holds the old pick, which the next click would write back.
-            if let Some(field) = self.active_field {
+            if let Some(field) = self.active_field.filter(|_| drafting) {
                 self.activate_field(cx, field);
             }
-        } else if Self::draft(&cx.read()).is_none() {
-            Self::commit_tx(cx, tx);
         }
     }
 
@@ -168,10 +171,9 @@ impl PartWorkspace {
             .into_iter()
             .filter(|w| !self.hides_warning(cx, w))
         {
-            let accept = warning
-                .accept
-                .as_ref()
-                .and_then(|_| accepts.next())
+            let accept = (!warning.accept.is_empty())
+                .then(|| accepts.next())
+                .flatten()
                 .map(Message::AcceptRepair);
             let line = match warning
                 .pick_again
@@ -306,7 +308,7 @@ impl PartWorkspace {
         let pick = drafting && self.active_field != Some(field);
         Some((
             field.label(&step.operation),
-            pick.then_some(Message::Draft(DraftMessage::ActivateField(field))),
+            pick.then_some(Message::Draft(DraftMessage::PickAgain(field))),
         ))
     }
 

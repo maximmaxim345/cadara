@@ -1278,7 +1278,7 @@ impl PartWorkspace {
                         },
                     )
             }
-            "field" | "clear" => {
+            "field" | "clear" | "pickagain" => {
                 let field = match arg {
                     "profiles" => PickField::Profiles,
                     "endface" => PickField::EndFace,
@@ -1311,11 +1311,11 @@ impl PartWorkspace {
                         _ => return None,
                     },
                 };
-                if head == "field" {
-                    Message::Draft(DraftMessage::ActivateField(field))
-                } else {
-                    Message::Draft(DraftMessage::ClearField(field))
-                }
+                Message::Draft(match head {
+                    "field" => DraftMessage::ActivateField(field),
+                    "clear" => DraftMessage::ClearField(field),
+                    _ => DraftMessage::PickAgain(field),
+                })
             }
             "addradius" => Message::Draft(DraftMessage::AddRadius),
             "removeradius" => {

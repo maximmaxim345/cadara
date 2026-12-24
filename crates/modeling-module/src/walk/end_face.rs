@@ -217,12 +217,15 @@ impl WalkState<'_> {
         Some(StepWarning {
             step,
             message: format!("An earlier step split the end face, {message}"),
-            accept: now.map(|now| ModelingTransaction::Edit {
-                step_id: step,
-                change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::UpToFace(
-                    Box::new(now),
-                ))),
-            }),
+            accept: now
+                .map(|now| ModelingTransaction::Edit {
+                    step_id: step,
+                    change: ModelingChange::Extrude(ExtrudeChange::SetExtent(
+                        ExtrudeExtent::UpToFace(Box::new(now)),
+                    )),
+                })
+                .into_iter()
+                .collect(),
             pick_again: Some(ProfileError::Extent(ExtentError::MissingEndFace).into()),
         })
     }

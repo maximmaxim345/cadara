@@ -1,7 +1,7 @@
 // Builds run this, replay never does, so it may use the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
-use crate::body::{Body, BodyId, PartId};
+use crate::body::{Body, BodyId, Marked, PartId, PieceMark, Pieces};
 use crate::built_model::{BuiltModel, ToolPreview, WallThread};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
 use crate::operation::combine::CombineChange;
@@ -924,13 +924,84 @@ impl<'a> WalkState<'a> {
             self.warnings.push(StepWarning {
                 step: step.id,
                 message: "A picked body was repaired from its profile, check it.".into(),
-                accept: Some(ModelingTransaction::Edit {
+                accept: vec![ModelingTransaction::Edit {
                     step_id: step.id,
                     change,
-                }),
+                }],
                 pick_again: Some(pick_again),
             });
         }
+    }
+
+    /// `step` with each picked piece of a cut body under the id it has now, by its mark. Warns
+    /// about each field holding one that has another id now, or that may be another piece than the
+    /// one picked. Looks right stores the pieces the step takes now, with their marks.
+    fn take_pieces<'s>(&mut self, step: &'s Step) -> Cow<'s, Step> {
+        let fields = step.operation.body_fields();
+        if fields.iter().all(|(ids, _)| ids.is_empty()) {
+            return Cow::Borrowed(step);
+        }
+        let pieces = self.bodies.pieces();
+        let marks = &step.piece_marks;
+        // What each picked id leads to, and the id of the body the step takes for it.
+        let led: HashMap<&BodyId, (Marked, Option<BodyId>)> = fields
+            .iter()
+            .flat_map(|(ids, _)| *ids)
+            .map(|id| {
+                let marked = pieces.marked(id, marks);
+                let taken = match marked {
+                    Marked::On(piece) => Some(piece),
+                    Marked::ById | Marked::Unclear => self.bodies.body(id),
+                };
+                (id, (marked, taken.map(|body| body.id.clone())))
+            })
+            .collect();
+        let taken = |id: &BodyId| led.get(id).and_then(|(_, taken)| taken.clone());
+        let mut warnings = Vec::new();
+        for (ids, pick_again) in &fields {
+            let now: Vec<BodyId> = ids.iter().filter_map(taken).collect();
+            let moved = |id: &BodyId| {
+                let by_id = self.bodies.body(id).map(|body| &body.id);
+                matches!(led[id].0, Marked::On(piece) if by_id.is_some_and(|by_id| {
+                    *by_id != piece.id && !now.contains(by_id)
+                }))
+            };
+            let left_out = |id: &BodyId| taken(id).is_some_and(|id| pieces.leaves_out(&id, &now));
+            let unclear = |id: &BodyId| matches!(led[id].0, Marked::Unclear) && left_out(id);
+            let unsure = |id: &BodyId| {
+                let by_id = matches!(led[id].0, Marked::ById) && left_out(id);
+                by_id
+                    .then(|| self.bodies.unsure_piece(&taken(id)?))
+                    .flatten()
+            };
+            let message = if ids.iter().any(moved) {
+                "A picked body was repaired from its faces, check it.".into()
+            } else if ids.iter().any(unclear) {
+                "A picked body may be another piece of a cut, check it.".into()
+            } else if let Some(maker) = ids.iter().find_map(unsure) {
+                let name = self.step_names.get(&maker).cloned().unwrap_or_default();
+                format!("A region of {name} changed, so a picked body may be the other half of a cut, check it.")
+            } else {
+                continue;
+            };
+            warnings.push(StepWarning {
+                step: step.id,
+                message,
+                accept: keep_pieces(step, ids, taken, &pieces),
+                pick_again: Some(pick_again.clone()),
+            });
+        }
+        let on_piece = |id: &BodyId| match led.get(id)?.0 {
+            Marked::On(piece) => Some(piece.id.clone()),
+            Marked::ById | Marked::Unclear => None,
+        };
+        let on_pieces = (!marks.is_empty()).then(|| {
+            let mut step = step.clone();
+            step.operation.replace_bodies(on_piece);
+            step
+        });
+        self.warnings.extend(warnings);
+        on_pieces.map_or(Cow::Borrowed(step), Cow::Owned)
     }
 
     /// Warns that `step` resolved `repaired` from their `by`, with Looks right storing what they resolve to now.
@@ -951,10 +1022,13 @@ impl<'a> WalkState<'a> {
         self.warnings.push(StepWarning {
             step: step.id,
             message: format!("A pick was repaired from its {by}, check it."),
-            accept: (!replacements.is_empty()).then_some(ModelingTransaction::ReplaceReferences {
-                step_id: step.id,
-                replacements,
-            }),
+            accept: (!replacements.is_empty())
+                .then_some(ModelingTransaction::ReplaceReferences {
+                    step_id: step.id,
+                    replacements,
+                })
+                .into_iter()
+                .collect(),
             pick_again,
         });
     }
@@ -990,7 +1064,7 @@ impl<'a> WalkState<'a> {
             self.warnings.push(StepWarning {
                 step: step.id,
                 message: format!("{name} has errors, so {} may be wrong.", step.name),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }
@@ -1003,6 +1077,7 @@ impl<'a> WalkState<'a> {
             self.snapshots.push((step.id, self.body.clone()));
             return;
         }
+        let step = &self.take_pieces(step);
         if let Some(halt) = self.sources.halted(walked) {
             self.fail(step.id, halt);
             self.snapshots.push((step.id, self.body.clone()));
@@ -1888,4 +1963,47 @@ pub mod internal {
         let volumes = FaceVolumes::default();
         super::merge_is_sound(result, unified, before, &volumes, agrees, || false)
     }
+}
+
+/// Stores the bodies `taken` gives for the `ids` of one field of `step`, with their marks.
+///
+/// A field holding an id that `ids` lead to changes along with it, since that id then stands for
+/// the body `ids` picked: two halves that traded ids, one the Target of a Combine and one a Tool.
+fn keep_pieces(
+    step: &Step,
+    ids: &[BodyId],
+    taken: impl Fn(&BodyId) -> Option<BodyId>,
+    pieces: &Pieces,
+) -> Vec<ModelingTransaction> {
+    let mut ids = ids.to_vec();
+    let mut now_taken: Vec<BodyId> = ids.iter().filter_map(&taken).collect();
+    let mut others = step.operation.body_fields();
+    while let Some(next) = others.iter().position(|(held, _)| {
+        held.iter().any(|id| now_taken.contains(id)) && held.iter().any(|id| !ids.contains(id))
+    }) {
+        let (held, _) = others.remove(next);
+        now_taken.extend(held.iter().filter_map(&taken));
+        ids.extend_from_slice(held);
+    }
+    let mut now = step.operation.clone();
+    now.replace_bodies(|id| ids.contains(id).then(|| taken(id)).flatten());
+    // Of the marks of the fields left alone, and the pieces taken now marked anew.
+    let mut marks: Vec<PieceMark> = Vec::new();
+    for id in now.bodies() {
+        let mark = if now_taken.contains(id) {
+            pieces.mark(id)
+        } else {
+            step.piece_marks
+                .iter()
+                .find(|mark| mark.body == *id)
+                .cloned()
+        };
+        marks.extend(mark.filter(|mark| marks.iter().all(|m| m.body != mark.body)));
+    }
+    let step_id = step.id;
+    let edits = step.operation.changes_to(&now).into_iter();
+    edits
+        .map(|change| ModelingTransaction::Edit { step_id, change })
+        .chain([ModelingTransaction::MarkPieces { step_id, marks }])
+        .collect()
 }

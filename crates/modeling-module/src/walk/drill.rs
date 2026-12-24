@@ -64,7 +64,7 @@ impl WalkState<'_> {
         self.warnings.extend(misfit.map(|message| StepWarning {
             step,
             message,
-            accept: None,
+            accept: vec![],
             pick_again: None,
         }));
         let Ok(tool_and_names) =
@@ -107,7 +107,7 @@ impl WalkState<'_> {
         self.warnings.push(StepWarning {
             step,
             message: message.into(),
-            accept: None,
+            accept: vec![],
             pick_again: None,
         });
     }
@@ -130,7 +130,7 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message,
-                accept: None,
+                accept: vec![],
                 pick_again: Some(HoleError::MissingPoint.into()),
             });
         }
@@ -147,13 +147,13 @@ impl WalkState<'_> {
                     step_id: step,
                     change: ModelingChange::Hole(HoleChange::SetConcentric(None)),
                 };
-                (error.to_string(), Some(let_go))
+                (error.to_string(), vec![let_go])
             },
             |name| {
                 let message = format!(
                     "The round edge the hole follows is on {name}, which is suppressed, so the hole stays where it was placed."
                 );
-                (message, None)
+                (message, vec![])
             },
         );
         self.warnings.push(StepWarning {

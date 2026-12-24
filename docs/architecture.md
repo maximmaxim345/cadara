@@ -915,7 +915,11 @@ neighbors. Names never hold B-Rep indices or coordinates. `NameRegistry`
 follows kernel history (`apply_history`), names what no rule names
 (`name_unnamed`) and resolves stored refs, repairing by neighbors or
 fingerprint and reporting when it did (`repaired_by_neighbors`,
-`found_by_fingerprint`). Spec: `docs/specs/naming.md`.
+`found_by_fingerprint`). A picked body is stored as a `BodyId`, and a piece
+of a cut body with a `PieceMark` on its step (`src/body.rs`), which tells it
+from the other pieces. A front end gets the marks with the edits of a draft
+from `StepTool::marked_edits` and for a new step from
+`BuiltModel::piece_mark`. Spec: `docs/specs/naming.md`.
 
 **Sketches and the solver.** A `Sketch` (`src/operation/sketch.rs`) stores
 points with solved positions, entities, constraints, construction ids,

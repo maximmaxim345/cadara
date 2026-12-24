@@ -757,9 +757,10 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     let accept = split
         .warnings
         .iter()
-        .find_map(|w| w.accept.clone())
+        .map(|w| w.accept.clone())
+        .find(|accept| !accept.is_empty())
         .expect("the pick can be kept");
-    pd.apply(accept);
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let kept = pd.build();
     assert!(kept.errors.is_empty(), "{:?}", kept.errors);
     assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);

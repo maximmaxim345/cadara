@@ -171,6 +171,15 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 22 of the Part module: the Delete face step (`delete-face.md`).
   - 23 of the Part module: the Offset face step (`offset-face.md`).
   - 24 of the Part module: the Thicken step (`thicken.md`).
+  - 25 of the Part module: the marks of picked pieces of cut bodies (`Step::piece_marks` and the
+    change `ModelingTransaction::MarkPieces`, which replaces all marks of a
+    step, `naming.md` section 16). A mark holds the id of the piece, faces
+    and its center, and the piece is found by the faces first, then by the
+    center, then by the stored id with a warning. When two users pick into
+    the Target and the Tools of a Combine at once, the marks of the later
+    change stay, and the other body counts as unmarked. Older args and
+    drafts read unchanged. A step without marks builds the same shape as
+    before.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

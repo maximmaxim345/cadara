@@ -260,6 +260,7 @@ pub fn drafting(operation: ModelingOperation) -> SessionData {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

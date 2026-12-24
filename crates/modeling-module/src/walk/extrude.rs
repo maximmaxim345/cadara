@@ -340,10 +340,13 @@ impl WalkState<'_> {
         self.warnings.push(StepWarning {
             step,
             message,
-            accept: whole.then_some(ModelingTransaction::Edit {
-                step_id: step,
-                change: ModelingChange::Extrude(ExtrudeChange::SetExtent(other.extent)),
-            }),
+            accept: whole
+                .then_some(ModelingTransaction::Edit {
+                    step_id: step,
+                    change: ModelingChange::Extrude(ExtrudeChange::SetExtent(other.extent)),
+                })
+                .into_iter()
+                .collect(),
             pick_again: None,
         });
     }
@@ -524,7 +527,7 @@ impl WalkState<'_> {
             warnings.push(StepWarning {
                 step,
                 message,
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         };
@@ -833,9 +836,9 @@ impl WalkState<'_> {
             missing,
             found_again,
         } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
-        let picked: Vec<RegionKey> = chosen
+        let picked: Vec<(RegionKey, RegionKey)> = chosen
             .iter()
-            .map(|(region, _)| region.key.clone())
+            .map(|(region, stored)| (region.key.clone(), stored.clone()))
             .collect();
         // Adjacent picks union into one profile: no interior seams to
         // split faces and hinder later fillets/chamfers.
@@ -867,10 +870,13 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message: message.into(),
-                accept: change.map(|change| ModelingTransaction::Edit {
-                    step_id: step,
-                    change,
-                }),
+                accept: change
+                    .map(|change| ModelingTransaction::Edit {
+                        step_id: step,
+                        change,
+                    })
+                    .into_iter()
+                    .collect(),
                 pick_again: (!hidden).then(|| ProfileError::MissingRegion(feature).into()),
             });
         }

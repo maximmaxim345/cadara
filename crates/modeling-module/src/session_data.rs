@@ -93,6 +93,7 @@ pub struct StepSnapshot {
     pub operation: crate::operation::ModelingOperation,
     pub name: String,
     pub expressions: Vec<(crate::number::Input, crate::expression::Expression)>,
+    pub piece_marks: Vec<crate::body::PieceMark>,
 }
 
 impl Drafted for Step {
@@ -116,6 +117,7 @@ impl Drafted for Step {
             operation: self.operation.clone(),
             name: self.name.clone(),
             expressions: self.expressions.clone(),
+            piece_marks: self.piece_marks.clone(),
         }
     }
 
@@ -123,12 +125,14 @@ impl Drafted for Step {
         self.operation = snapshot.operation;
         self.name = snapshot.name;
         self.expressions = snapshot.expressions;
+        self.piece_marks = snapshot.piece_marks;
     }
 
     /// Keeps the name typed in the dialog.
     fn rebase(snapshot: &mut StepSnapshot, replayed: Self) {
         snapshot.operation = replayed.operation;
         snapshot.expressions = replayed.expressions;
+        snapshot.piece_marks = replayed.piece_marks;
     }
 }
 
@@ -294,11 +298,18 @@ impl StepDraft for Draft {
                             settled: None,
                         }
                     }))
+                    .chain((!self.item.piece_marks.is_empty()).then(|| {
+                        ModelingTransaction::MarkPieces {
+                            step_id: self.item.id,
+                            marks: self.item.piece_marks.clone(),
+                        }
+                    }))
                     .collect()
             }
             DraftOrigin::Edit { edits } => committed.map_or_else(Vec::new, |step| {
                 let mut txs = if step.operation == self.item.operation
                     && step.expressions == self.item.expressions
+                    && step.piece_marks == self.item.piece_marks
                 {
                     vec![]
                 } else {

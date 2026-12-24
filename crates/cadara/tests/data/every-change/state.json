@@ -631,6 +631,70 @@
                   }
                 },
                 "part_number": 1,
+                "piece_marks": [
+                  {
+                    "body": {
+                      "index": 3,
+                      "seed": {
+                        "kind": "Edge",
+                        "parents": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "7d39a6fc-1edd-5f5b-9bae-1dd55c165325",
+                            "tag": {
+                              "ExtrudeSpineEdge": {
+                                "incident": [
+                                  {
+                                    "entity": "cf91f2d3-5fa8-dd42-ec00-1f0530789c78",
+                                    "start": "Own"
+                                  },
+                                  {
+                                    "entity": "579d10e9-25aa-c3a6-9c02-be7fba67bfa1",
+                                    "start": "Own"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ],
+                        "step": "4439d94e-6b50-e3d9-17f6-4b871779945e",
+                        "tag": {
+                          "CoilCap": {
+                            "side": "End"
+                          }
+                        }
+                      },
+                      "step": "56dc2527-b4be-0c9d-97f2-0998fa4ff7c4"
+                    },
+                    "center": null,
+                    "faces": [
+                      {
+                        "kind": "Face",
+                        "parents": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "8c019167-84b7-a0df-c934-1fa8a2f1185e",
+                            "tag": {
+                              "Imported": {
+                                "body": 2,
+                                "index": 3
+                              }
+                            }
+                          }
+                        ],
+                        "step": "9956399c-077d-8bc3-badb-d0d29141e014",
+                        "tag": {
+                          "Imported": {
+                            "body": 3,
+                            "index": 3
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ],
                 "suppressed": true
               },
               {
