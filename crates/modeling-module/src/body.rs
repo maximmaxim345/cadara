@@ -37,9 +37,9 @@ pub struct PieceMark {
 
 /// The center of `solid` as the fingerprint of a point.
 fn center(solid: &Shape) -> Option<Fingerprint> {
-    let (centroid, _) = solid.centroid_and_volume()?;
+    let measured = solid.measures()?;
     Some(Fingerprint {
-        centroid,
+        centroid: measured.center,
         size: 0.0,
         geometry: GeometryKey::Point,
     })

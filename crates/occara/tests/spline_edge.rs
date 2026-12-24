@@ -47,7 +47,7 @@ fn a_closed_curve_makes_a_solid_with_one_side() {
         "{} {volume}",
         solid.volume()
     );
-    let (centroid, _) = solid.centroid_and_volume().unwrap();
+    let centroid = solid.measures().unwrap().center;
     assert!(centroid[0].abs() < 1e-9 && (centroid[2] - 1.0).abs() < 1e-9);
 }
 

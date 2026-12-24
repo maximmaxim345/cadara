@@ -5,7 +5,7 @@ use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::{Isometry3, Point3};
-use occara::shape::Shape;
+use occara::shape::{Measures, Shape};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use uuid::Uuid;
@@ -38,7 +38,7 @@ pub fn compare(a: &Occurrence, b: &Occurrence) -> Overlap {
         let Ok(solid) = a.common(&b) else {
             return Overlap::Failed;
         };
-        let (Some((_, volume)), Some(area)) = (solid.centroid_and_volume(), solid.area()) else {
+        let Some(Measures { area, volume, .. }) = solid.measures() else {
             return Overlap::Failed;
         };
         let volume = volume.abs();

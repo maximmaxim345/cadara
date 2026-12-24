@@ -982,8 +982,6 @@ double Shape::accurate_volume(double relative) const {
   return props.Mass();
 }
 
-void Shape::centroid_and_volume(double *out) const { measure_volume(shape, out); }
-
 double Shape::area() const {
   GProp_GProps props;
   BRepGProp::SurfaceProperties(shape, props);
