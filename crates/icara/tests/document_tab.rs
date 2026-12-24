@@ -3,14 +3,11 @@
 use iced::advanced::layout::{self, Node};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
-use iced::{Element, Font, Pixels, Rectangle, Size};
+use iced::{Element, Pixels, Rectangle, Size};
 
 fn renderer() -> iced::Renderer {
     iced::futures::executor::block_on(iced::Renderer::new(
-        Font {
-            family: icara::theme::SANS,
-            ..Font::DEFAULT
-        },
+        icara::fonts::SANS,
         Pixels(16.0),
         Some("tiny-skia"),
     ))
@@ -66,7 +63,7 @@ fn a_name_that_does_not_fit_reaches_to_the_close_button() {
 
 #[test]
 fn the_narrowest_tab_shows_a_new_documents_name_whole() {
-    let (parts, text, close) = laid_out("Untitled 12", icara::tab::TAB_MIN_WIDTH);
+    let (parts, text, close) = laid_out("Untitled 12", icara::tab::min_width());
     let whole = icara::text_width("Untitled 12", icara::theme::TEXT_ROW);
 
     assert_eq!(parts, 2, "the lead makes room for the name");

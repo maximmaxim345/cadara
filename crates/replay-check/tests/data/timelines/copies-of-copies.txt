@@ -1,0 +1,12 @@
+Untitled 1 (Part)
+     1  +  0:00:00  local  ● Create Untitled 1
+     2  +  0:00:00  local  ● Set parameter
+     3  +  0:00:00  local  ● Set parameter
+     4  +  0:00:37  local  ● Create
+     5  +  0:00:49  local  ● Create
+     6  +  0:01:02  local  ● Create
+     7  +  0:01:04  local  ● Set parameter
+     8  +  0:01:21  local  ● Move point
+    10  +  0:09:57  local  ● Set parameter
+    11  +  0:10:01  local  ● Move point
+    12  +  0:10:02  local  ● Set parameter
