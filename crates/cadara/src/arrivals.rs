@@ -125,6 +125,16 @@ impl App {
         })
     }
 
+    /// Whether something others wrote into the project at `path` is replayed or waits for it.
+    pub(crate) fn arrives_at(&self, path: &Path) -> bool {
+        let Some((project, _)) = self.project_of(path) else {
+            return false;
+        };
+        let none = Arrivals::default();
+        let arrivals = self.arrivals.get(path).unwrap_or(&none);
+        arrivals.replaying.is_some() || arrivals.wants(project)
+    }
+
     fn any_arrival(&self, is: impl Fn(&Arrivals, &Project) -> bool) -> bool {
         let none = Arrivals::default();
         self.shared_projects().iter().any(|path| {

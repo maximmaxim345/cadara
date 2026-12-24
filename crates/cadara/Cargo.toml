@@ -52,6 +52,8 @@ glam.workspace = true
 nalgebra.workspace = true
 zip.workspace = true
 storage.workspace = true
+session.workspace = true
+sync.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
@@ -61,6 +63,12 @@ tracing-subscriber.workspace = true
 iced_runtime.workspace = true             # The test harness drives widget trees headless
 rfd.workspace = true
 shots.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+connection.workspace = true
+joining.workspace = true
+signaling.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation.workspace = true

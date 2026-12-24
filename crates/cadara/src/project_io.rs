@@ -147,6 +147,8 @@ impl App {
         let failed = self.flush_autosave().is_err();
         // Changes autosave could not store go to a copy, so closing loses none.
         if failed && self.keep_unsaved_as_copies() == Some(true) {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.leave_sessions();
             return iced::window::close(window);
         }
         if failed && !self.close_refused {
@@ -157,6 +159,8 @@ impl App {
             self.with_workspace(WorkspaceState::enter);
             return iced::Task::none();
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.leave_sessions();
         iced::window::close(window)
     }
 
@@ -211,6 +215,15 @@ impl App {
         if !self.user.stored() {
             return;
         }
+        self.write_as_user();
+        if matches!(self.file_error, Some((_, _, ErrorOn::User))) {
+            self.file_error = None;
+        }
+        self.tell_user_reset();
+    }
+
+    /// Has every open project write as the user of the install.
+    pub(crate) fn write_as_user(&mut self) {
         let open = self
             .open_projects
             .iter_mut()
@@ -225,10 +238,6 @@ impl App {
                     .expect("modules of a loaded project are registered"),
             );
         }
-        if matches!(self.file_error, Some((_, _, ErrorOn::User))) {
-            self.file_error = None;
-        }
-        self.tell_user_reset();
     }
 
     /// Autosaves every open project once its changes settle.
@@ -635,6 +644,7 @@ impl App {
                     autosave,
                 });
                 self.receive_attachments();
+                self.join_again(path);
                 if let Some(full) = full {
                     self.report_file_error(full.to_string());
                 }
@@ -807,7 +817,8 @@ impl App {
             let path = self.open_projects[index].autosave.path().to_path_buf();
             let used = shown.as_ref() == Some(&path)
                 || self.tabs.iter().any(|t| t.path == path)
-                || self.open_projects[index].project.holds_user_state();
+                || self.open_projects[index].project.holds_user_state()
+                || self.sessions.holds(&path);
             if used {
                 index += 1;
                 continue;

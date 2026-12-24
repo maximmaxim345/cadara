@@ -28,7 +28,7 @@ pub enum BranchMessage {
 }
 
 /// The project, view and autosave of the open project at `path`.
-fn parts<'a>(
+pub fn parts<'a>(
     project: &'a mut project::Project,
     view: &'a mut Arc<project::ProjectView>,
     autosave: &'a mut Option<storage::files::Autosave>,
@@ -115,7 +115,7 @@ impl App {
     }
 
     /// Moves every tab of the project at `path` to `branch`.
-    fn switch_branch_of(&mut self, path: &Path, branch: project::BranchId) {
+    pub(crate) fn switch_branch_of(&mut self, path: &Path, branch: project::BranchId) {
         if self
             .project_of(path)
             .is_some_and(|(project, _)| project.current_branch() == branch)

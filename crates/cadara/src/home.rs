@@ -908,6 +908,7 @@ impl App {
                 open.autosave.move_to(to.clone());
             }
         }
+        self.sessions.move_to(from, &to);
         self.follow_tabs(from, &to);
     }
 
@@ -915,6 +916,8 @@ impl App {
     /// to the log another window saved there.
     pub(crate) fn follow_project_copy(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
+        // The files of a session stay with the log they belong to.
+        self.sessions.leave(from);
         let reg = &self.reg;
         if let Some(autosave) = self.autosave.as_mut().filter(|a| a.path() == from) {
             *autosave = autosave.copy_at(to.clone(), &self.project);

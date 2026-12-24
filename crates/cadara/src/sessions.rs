@@ -1,0 +1,726 @@
+//! The live sessions of the open projects (`docs/specs/sessions.md`), which only the debug driver
+//! reaches until the boxes and lists for them exist.
+//!
+//! A project this device hosts stays open while its session runs and hosts again when the app
+//! starts. A project from the session of somebody else connects when it opens and goes with it.
+
+use crate::branch_switch::parts;
+use crate::{App, Message};
+use project::{Access, BranchId, ParticipantId, Project};
+use session::{
+    Caller, Code, Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession, Name,
+    Person, Settings, Stage,
+};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use sync::Local;
+
+/// What somebody in a session may do (`docs/specs/sessions.md` section 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(debug_driver), allow(dead_code))]
+pub enum Role {
+    ViewOnly,
+    OwnBranch,
+    SharedBranches,
+}
+
+/// Actions on the sessions of this device.
+#[derive(Clone, Debug)]
+#[cfg_attr(not(debug_driver), allow(dead_code))]
+pub enum SessionMessage {
+    /// Uses these settings for every session that starts or connects from now on.
+    Settings(Settings),
+    /// Has the project at this path host a session, under this name of the user.
+    Start(PathBuf, Name),
+    End(PathBuf),
+    ReplaceCode(PathBuf),
+    /// Asks to join the session with this code under this name.
+    Join(Code, Name),
+    /// Gives up joining, or forgets why it failed.
+    CancelJoin,
+    /// Lets a person in, as the one with the same user id from before when told so.
+    Admit(PathBuf, Caller, Role, bool),
+    Decline(PathBuf, Caller),
+    SetRole(PathBuf, ParticipantId, Role),
+    Remove(PathBuf, ParticipantId),
+    /// Ends the connection to the host of the project at this path until `Connect`.
+    Disconnect(PathBuf),
+    /// Connects to the host, or takes the session back from another window.
+    Connect(PathBuf),
+}
+
+/// The sessions of this device.
+#[derive(Default)]
+pub struct Sessions {
+    /// There from the first session on.
+    device: Option<Device>,
+    settings: Option<Settings>,
+    /// By project folder, also those that ended while somebody may still come to hear so.
+    hosts: BTreeMap<PathBuf, HostSession>,
+    guests: BTreeMap<PathBuf, GuestSession>,
+    /// The one that has no project yet.
+    joining: Option<GuestSession>,
+    /// The project of a session just joined, which shows once all of it arrived.
+    arriving: Option<PathBuf>,
+}
+
+impl Sessions {
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
+    pub fn host(&self, path: &Path) -> Option<&HostSession> {
+        self.hosts.get(path)
+    }
+
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
+    pub fn guest(&self, path: &Path) -> Option<&GuestSession> {
+        self.guests.get(path)
+    }
+
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
+    pub const fn joining(&self) -> Option<&GuestSession> {
+        self.joining.as_ref()
+    }
+
+    /// Whether any session has something to do as time passes.
+    pub fn any(&self) -> bool {
+        self.joining.is_some() || !self.hosts.is_empty() || !self.guests.is_empty()
+    }
+
+    /// Whether the project at `path` stays open for its session.
+    pub fn holds(&self, path: &Path) -> bool {
+        let runs = |host: &HostSession| host.runs() && !host.is_elsewhere();
+        self.hosts.get(path).is_some_and(runs)
+            || self.arriving.as_deref() == Some(path)
+            || self
+                .guests
+                .get(path)
+                .is_some_and(|guest| matches!(guest.stage(), Stage::In))
+    }
+
+    /// Drops the sessions of the project at `path`, which come back when it opens again.
+    pub fn leave(&mut self, path: &Path) {
+        self.hosts.remove(path);
+        self.guests.remove(path);
+        self.arriving.take_if(|arriving| arriving == path);
+    }
+
+    /// Follows the project folder at `from` to `to`.
+    pub fn move_to(&mut self, from: &Path, to: &Path) {
+        if let Some(mut host) = self.hosts.remove(from) {
+            host.move_to(to.to_path_buf());
+            self.hosts.insert(to.to_path_buf(), host);
+        }
+        if let Some(mut guest) = self.guests.remove(from) {
+            guest.move_to(to.to_path_buf());
+            self.guests.insert(to.to_path_buf(), guest);
+        }
+        if self.arriving.as_deref() == Some(from) {
+            self.arriving = Some(to.to_path_buf());
+        }
+    }
+
+    pub fn settings(&self) -> Settings {
+        let settings = self.settings.clone();
+        settings.unwrap_or_else(|| Settings {
+            local_network: !stays_here(),
+            ..Settings::of_this_build()
+        })
+    }
+
+    /// What all sessions share, made for the first one.
+    fn device(&mut self) -> std::io::Result<&mut Device> {
+        if self.device.is_none() {
+            let settings = self.settings();
+            let wake = std::sync::Arc::new(workspace_kit::background::wake);
+            #[cfg(not(target_arch = "wasm32"))]
+            let device = if stays_here() {
+                Device::within_this_device(wake, settings)
+            } else {
+                Device::new(wake, settings)
+            };
+            #[cfg(target_arch = "wasm32")]
+            let device = Device::new(wake, settings);
+            self.device = Some(device?);
+        }
+        Ok(self.device.as_mut().expect("it was just made"))
+    }
+
+    /// Says goodbye to everybody as the window closes, which takes a few seconds at most.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn finish(&mut self) {
+        self.hosts.clear();
+        self.guests.clear();
+        self.joining = None;
+        if let Some(device) = self.device.take() {
+            device.finish();
+        }
+    }
+}
+
+/// Whether a test or debug session keeps every connection within this device.
+fn stays_here() -> bool {
+    cfg!(debug_driver) && std::env::var_os("CADARA_SESSIONS_HERE").is_some()
+}
+
+/// A name for the folder of a project its host calls `title`.
+fn folder_name(title: &str) -> String {
+    let kept = title.chars().map(|c| match c {
+        '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*' => ' ',
+        c if c.is_control() => ' ',
+        c => c,
+    });
+    let kept: String = kept.collect();
+    let kept = kept.trim_matches(|c: char| c.is_whitespace() || c == '.');
+    if storage::layout::valid_name(kept) {
+        kept.to_owned()
+    } else {
+        "Project".to_owned()
+    }
+}
+
+/// `name`, numbered when a branch of `taken` has it.
+fn free_branch_name(name: &str, taken: &[project::Branch]) -> String {
+    let is_taken = |name: &str| {
+        let name = name.to_lowercase();
+        taken
+            .iter()
+            .any(|branch| branch.name.to_lowercase() == name)
+    };
+    let mut free = name.to_owned();
+    let mut n = 2;
+    while is_taken(&free) {
+        free = format!("{name} ({n})");
+        n += 1;
+    }
+    free
+}
+
+impl App {
+    pub(crate) fn update_sessions(&mut self, message: SessionMessage) {
+        let result = match message {
+            SessionMessage::Settings(settings) => {
+                self.set_session_settings(settings);
+                Ok(())
+            }
+            SessionMessage::Start(path, name) => self.start_session(&path, name),
+            SessionMessage::End(path) => {
+                self.end_session(&path);
+                Ok(())
+            }
+            SessionMessage::ReplaceCode(path) => {
+                if let Some(host) = self.sessions.hosts.get_mut(&path) {
+                    host.replace_code();
+                }
+                Ok(())
+            }
+            SessionMessage::Join(code, name) => self.join_session(code, name),
+            SessionMessage::CancelJoin => {
+                self.sessions.joining = None;
+                Ok(())
+            }
+            SessionMessage::Admit(path, caller, role, the_same) => {
+                self.admit(&path, caller, role, the_same)
+            }
+            SessionMessage::Decline(path, caller) => {
+                if let Some(host) = self.sessions.hosts.get_mut(&path) {
+                    host.decline(caller);
+                }
+                Ok(())
+            }
+            SessionMessage::SetRole(path, who, role) => self.set_role(&path, who, role),
+            SessionMessage::Remove(path, who) => {
+                self.remove_from_session(&path, who);
+                Ok(())
+            }
+            SessionMessage::Disconnect(path) => {
+                if let Some(guest) = self.sessions.guests.get_mut(&path) {
+                    guest.disconnect();
+                }
+                Ok(())
+            }
+            SessionMessage::Connect(path) => {
+                if let Some(guest) = self.sessions.guests.get_mut(&path) {
+                    guest.connect();
+                }
+                // Back from the window that took it over.
+                let host = self.sessions.hosts.get(&path);
+                if host.is_some_and(HostSession::is_elsewhere) {
+                    self.sessions.hosts.remove(&path);
+                    self.host_again(&path);
+                }
+                Ok(())
+            }
+        };
+        if let Err(e) = result {
+            self.report_file_error(e);
+        }
+    }
+
+    fn set_session_settings(&mut self, settings: Settings) {
+        self.sessions.settings = Some(settings.clone());
+        let Sessions { device, hosts, .. } = &mut self.sessions;
+        if let Some(device) = device {
+            device.settings = settings;
+            for host in hosts.values_mut() {
+                host.listen(device);
+            }
+        }
+    }
+
+    /// The person this device is in a session, called `name` from now on.
+    fn person(&mut self, name: Name) -> Result<Person, String> {
+        let root = storage::layout::projects_root();
+        let renamed = self.user.user().name.as_deref() != Some(name.as_str());
+        if let Err(e) = self.user.set_name(&root, name.as_str().to_owned()) {
+            log::error!("storing the name of the user failed: {e}");
+        }
+        // The next start would be somebody else, who can't come back.
+        if !self.user.stored() {
+            return Err("A session needs to know you again later, but the user of this install could not be stored.".into());
+        }
+        if renamed {
+            self.write_as_user();
+        }
+        Ok(Person {
+            user: self.user.user().id.uuid(),
+            name,
+        })
+    }
+
+    /// The person this device was in its last session.
+    fn known_person(&self) -> Person {
+        let user = self.user.user();
+        let name = user.name.clone().and_then(|name| Name::try_from(name).ok());
+        Person {
+            user: user.id.uuid(),
+            name: name.unwrap_or_else(|| {
+                Name::try_from("Somebody".to_owned()).expect("the word is a name")
+            }),
+        }
+    }
+
+    fn start_session(&mut self, path: &Path, name: Name) -> Result<(), String> {
+        if !self.ensure_open(path) {
+            return Ok(());
+        }
+        let joined = self.sessions.guests.get(path);
+        if joined.is_some_and(|guest| !matches!(guest.stage(), Stage::Over(_))) {
+            return Err("This project is part of the session of somebody else. Only its host can invite people.".into());
+        }
+        let refusal = self.project_of(path).and_then(|(p, _)| p.write_refusal());
+        if let Some(refusal) = refusal {
+            return Err(refusal.to_string());
+        }
+        self.person(name.clone())?;
+        if let Some(host) = self.sessions.hosts.get_mut(path) {
+            if !host.runs() {
+                host.replace_code();
+            }
+            return Ok(());
+        }
+        let device = self.sessions.device().map_err(|e| e.to_string())?;
+        let project = if self.autosave.as_ref().is_some_and(|a| a.path() == path) {
+            &self.project
+        } else {
+            let mut open = self.open_projects.iter();
+            &open
+                .find(|open| open.autosave.path() == path)
+                .expect("it was opened above")
+                .project
+        };
+        let host = HostSession::start(device, path, name, project).map_err(|e| e.to_string())?;
+        self.sessions.hosts.insert(path.to_path_buf(), host);
+        Ok(())
+    }
+
+    /// Goes on with the sessions this device hosts, as the app starts.
+    pub(crate) fn resume_hosting(&mut self) {
+        let store = storage::fs::store();
+        let listed = self.home_listing.projects.iter();
+        let hosted: Vec<PathBuf> = listed
+            .map(|project| project.path.clone())
+            .filter(|path| store.exists(&storage::layout::host_state_path(path)))
+            .collect();
+        for path in hosted {
+            self.host_again(&path);
+        }
+    }
+
+    /// Goes on with the session the project at `path` hosts, if it does.
+    fn host_again(&mut self, path: &Path) {
+        let name = self.known_person().name;
+        let resumed = match self.sessions.device() {
+            Ok(device) => HostSession::resume(device, path, name).map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        match resumed {
+            Ok(Some(host)) if !host.is_needed() => host.forget(),
+            // Its people can only work with it once it opens.
+            Ok(Some(host)) if host.runs() && !self.ensure_open(path) => drop(host),
+            Ok(Some(host)) => {
+                self.sessions.hosts.insert(path.to_path_buf(), host);
+            }
+            Ok(None) => {}
+            Err(e) => self.say_session_unreadable(path, &e),
+        }
+    }
+
+    /// Goes back to the session the open project at `path` is from, if it is from one.
+    pub(crate) fn join_again(&mut self, path: &Path) {
+        if self.sessions.guests.contains_key(path) {
+            return;
+        }
+        match GuestSession::resume(path, self.known_person(), &self.reg) {
+            Ok(Some(guest)) => {
+                self.sessions.guests.insert(path.to_path_buf(), guest);
+            }
+            Ok(None) => {}
+            Err(e) => self.say_session_unreadable(path, &e.to_string()),
+        }
+    }
+
+    fn say_session_unreadable(&mut self, path: &Path, error: &str) {
+        log::error!("going on with a session failed: {error}");
+        let name = workspace_kit::ui::library::project_name(path);
+        self.report_file_error(format!(
+            "The session of {name} could not go on. The project is as it was. {error}"
+        ));
+    }
+
+    fn join_session(&mut self, code: Code, name: Name) -> Result<(), String> {
+        let me = self.person(name)?;
+        let device = self.sessions.device().map_err(|e| e.to_string())?;
+        let guest = GuestSession::join(device, code, me, &self.reg);
+        self.sessions.joining = Some(guest);
+        Ok(())
+    }
+
+    /// Lends the open project at `path` to `call`, `None` when it is not open.
+    fn lend<T>(&mut self, path: &Path, call: impl FnOnce(&mut Local) -> T) -> Option<T> {
+        let root = storage::layout::projects_root();
+        let mut files = DeviceFiles::new(&root, &self.loading_attachments);
+        let (project, _, autosave) = parts(
+            &mut self.project,
+            &mut self.project_view,
+            &mut self.autosave,
+            &mut self.open_projects,
+            path,
+        )?;
+        let stored = autosave.stored(project);
+        Some(call(&mut Local {
+            project,
+            reg: &self.reg,
+            files: &mut files,
+            stored,
+        }))
+    }
+
+    /// Hands every session what the project changed and takes what arrived, without waiting for a
+    /// network. The app calls it after every message.
+    pub(crate) fn pump_sessions(&mut self) {
+        if !self.sessions.any() {
+            return;
+        }
+        let hosts: Vec<_> = self.sessions.hosts.keys().cloned().collect();
+        for path in hosts {
+            self.pump_host(&path);
+        }
+        let guests: Vec<_> = self.sessions.guests.keys().cloned().collect();
+        for path in guests {
+            self.pump_guest(&path);
+        }
+        self.pump_joining();
+        self.show_arrived();
+    }
+
+    fn pump_host(&mut self, path: &Path) {
+        let Some(mut host) = self.sessions.hosts.remove(path) else {
+            return;
+        };
+        let pumped = self.lend(path, |local| host.pump(Some(local)));
+        let pumped = pumped.unwrap_or_else(|| {
+            host.release();
+            host.pump(None)
+        });
+        match pumped {
+            Ok(news) => {
+                for news in news {
+                    self.take_host_news(path, news);
+                }
+            }
+            Err(e) => {
+                self.say_session_unreadable(path, &e.to_string());
+                return;
+            }
+        }
+        if host.is_needed() {
+            self.sessions.hosts.insert(path.to_path_buf(), host);
+        } else {
+            host.forget();
+        }
+    }
+
+    fn take_host_news(&mut self, path: &Path, news: HostNews) {
+        let name = workspace_kit::ui::library::project_name(path);
+        match news {
+            HostNews::FileNotStored(error) => self.say_file_not_stored(&error),
+            HostNews::Ended(who, error) => {
+                log::warn!("the exchange with {who:?} over {name} ended: {error}");
+            }
+            HostNews::CodeChanged => log::warn!("the session of {name} has a new code"),
+            HostNews::CodeClosed => log::warn!("the code of the session of {name} was closed"),
+            // The replay of what arrives and the drafts of others look for themselves.
+            HostNews::Received | HostNews::UnsavedChanged => {}
+        }
+    }
+
+    fn say_file_not_stored(&mut self, error: &std::io::Error) {
+        self.report_file_error(format!(
+            "A file from the session could not be stored, retrying. {error}."
+        ));
+    }
+
+    fn pump_guest(&mut self, path: &Path) {
+        // Its project closed, so it goes too.
+        if self.project_of(path).is_none() {
+            self.sessions.leave(path);
+            return;
+        }
+        if self.sessions.device().is_err() {
+            return;
+        }
+        let (Some(mut guest), Some(device)) = (
+            self.sessions.guests.remove(path),
+            self.sessions.device.take(),
+        ) else {
+            return;
+        };
+        let news = self.lend(path, |local| guest.pump(&device, Some(local)));
+        self.sessions.device = Some(device);
+        self.sessions.guests.insert(path.to_path_buf(), guest);
+        for news in news.into_iter().flatten() {
+            self.take_guest_news(&news);
+        }
+    }
+
+    fn take_guest_news(&mut self, news: &GuestNews) {
+        if let GuestNews::FileNotStored(error) = news {
+            self.say_file_not_stored(error);
+        }
+    }
+
+    fn pump_joining(&mut self) {
+        let Sessions {
+            device: Some(device),
+            joining: Some(guest),
+            ..
+        } = &mut self.sessions
+        else {
+            return;
+        };
+        let news = guest.pump(device, None);
+        let shared = news.into_iter().find_map(|news| match news {
+            GuestNews::Shared { project, root } => Some((project, root)),
+            _ => None,
+        });
+        let Some((project, root)) = shared else {
+            return;
+        };
+        let guest = self.sessions.joining.take();
+        let mut guest = guest.expect("it was just pumped");
+        let title = guest.title().map_or("", Name::as_str).to_owned();
+        match self.folder_for(project, root, &title) {
+            Ok(path) => {
+                guest.keep_in(path.clone());
+                self.sessions.guests.insert(path.clone(), guest);
+                self.sessions.arriving = Some(path);
+            }
+            Err(e) => self.report_file_error(format!("Joining {title} failed. {e}")),
+        }
+    }
+
+    /// The open project of a session just joined: the one this device has from that session, else
+    /// a new one called `title`.
+    fn folder_for(
+        &mut self,
+        project: uuid::Uuid,
+        root: uuid::Uuid,
+        title: &str,
+    ) -> Result<PathBuf, String> {
+        let mut listed = self.home_listing.projects.iter();
+        let same = listed.find(|listed| GuestSession::project_in(&listed.path) == Some(project));
+        if let Some(path) = same.map(|same| same.path.clone()) {
+            if !self.ensure_open(&path) {
+                return Err("The copy this device has of it does not open.".into());
+            }
+            return Ok(path);
+        }
+        let mut made = Project::for_guest(project, root, self.user.user().id);
+        self.user.write_as(&mut made);
+        made.defer_arrivals(true);
+        let path = storage::layout::free_project_path(
+            &storage::layout::projects_root(),
+            &folder_name(title),
+        );
+        storage::files::create_project_folder(&path, &made, &self.reg)
+            .map_err(|e| e.to_string())?;
+        let view = made.create_view(&self.reg).map_err(|e| e.to_string())?;
+        let autosave =
+            storage::files::Autosave::new(path.clone(), &made, crate::workspaces::shell_drafts);
+        self.open_projects.push(crate::project_io::OpenProject {
+            project: made,
+            view: std::sync::Arc::new(view),
+            cache: crate::builds::model_cache(),
+            autosave,
+        });
+        self.rescan();
+        Ok(path)
+    }
+
+    /// Shows the project of a session just joined once all of it arrived, on the branch the guest
+    /// may edit.
+    fn show_arrived(&mut self) {
+        let Some(path) = self.sessions.arriving.clone() else {
+            return;
+        };
+        let Some(guest) = self.sessions.guests.get(&path) else {
+            self.sessions.arriving = None;
+            return;
+        };
+        if !guest.has_arrived() || self.arrives_at(&path) {
+            return;
+        }
+        let project = self.project_of(&path).map(|(project, _)| project);
+        let own = project.and_then(|project| match project.access() {
+            Access::OwnBranch(own) => Some((own, project.branches(&self.reg).ok()?)),
+            _ => None,
+        });
+        if let Some((own, branches)) = own {
+            // The host passes a branch on once it is stored, shortly after it let the guest in.
+            if !branches.iter().any(|branch| branch.id == own) {
+                return;
+            }
+            self.switch_branch_of(&path, own);
+        }
+        self.sessions.arriving = None;
+        self.open_project_file(&path);
+    }
+
+    fn admit(
+        &mut self,
+        path: &Path,
+        caller: Caller,
+        role: Role,
+        the_same: bool,
+    ) -> Result<(), String> {
+        let Some(mut host) = self.sessions.hosts.remove(path) else {
+            return Ok(());
+        };
+        let title = workspace_kit::ui::library::project_name(path);
+        // Not on a branch of their own before it exists, which is made only for who got in.
+        let access = match role {
+            Role::SharedBranches => Access::Edit,
+            Role::ViewOnly | Role::OwnBranch => Access::View,
+        };
+        let admitted = self.lend(path, |local| {
+            host.admit(caller, access, the_same, &title, local)
+        });
+        self.sessions.hosts.insert(path.to_path_buf(), host);
+        let who = match admitted {
+            Some(Ok(who)) => who,
+            Some(Err(e)) => return Err(e.to_string()),
+            None => return Err("The project is not open.".into()),
+        };
+        if role == Role::OwnBranch {
+            self.set_role(path, who, role)?;
+        }
+        Ok(())
+    }
+
+    fn set_role(&mut self, path: &Path, who: ParticipantId, role: Role) -> Result<(), String> {
+        let host = self.sessions.hosts.get(path);
+        let people = host.map_or_default(HostSession::participants);
+        let Some(person) = people.into_iter().find(|person| person.id == who) else {
+            return Ok(());
+        };
+        let access = match role {
+            Role::ViewOnly => Access::View,
+            Role::SharedBranches => Access::Edit,
+            Role::OwnBranch if matches!(person.access, Access::OwnBranch(_)) => return Ok(()),
+            Role::OwnBranch => Access::OwnBranch(self.branch_for(path, &person.name)?),
+        };
+        if let Some(host) = self.sessions.hosts.get_mut(path) {
+            host.set_access(who, access);
+        }
+        Ok(())
+    }
+
+    /// Makes a branch called `name` from the open one of the project at `path`, which stays open.
+    fn branch_for(&mut self, path: &Path, name: &str) -> Result<BranchId, String> {
+        let (project, view, _) = parts(
+            &mut self.project,
+            &mut self.project_view,
+            &mut self.autosave,
+            &mut self.open_projects,
+            path,
+        )
+        .ok_or("The project is not open.")?;
+        let taken = project.branches(&self.reg).map_err(|e| e.to_string())?;
+        let (branch, open) = (BranchId::new(), project.current_branch());
+        let made = project.create_branch(branch, &free_branch_name(name, &taken), &self.reg);
+        project.open_branch(open);
+        let changed = project.create_view(&self.reg).map_err(|e| e.to_string())?;
+        *view = std::sync::Arc::new(changed);
+        made.map(|()| branch).map_err(|e| e.to_string())
+    }
+
+    /// Has everybody hear that all they sent is stored, before the session ends for them.
+    fn take_rest(&mut self, path: &Path) {
+        let Some(mut host) = self.sessions.hosts.remove(path) else {
+            return;
+        };
+        let news = self.lend(path, |local| host.take_rest(local));
+        self.sessions.hosts.insert(path.to_path_buf(), host);
+        for news in news.into_iter().flatten() {
+            self.take_host_news(path, news);
+        }
+        let _ = self.flush_autosave();
+    }
+
+    fn remove_from_session(&mut self, path: &Path, who: ParticipantId) {
+        self.take_rest(path);
+        if let Some(mut host) = self.sessions.hosts.remove(path) {
+            self.lend(path, |local| host.remove(who, local));
+            self.sessions.hosts.insert(path.to_path_buf(), host);
+        }
+    }
+
+    fn end_session(&mut self, path: &Path) {
+        self.take_rest(path);
+        if let Some(mut host) = self.sessions.hosts.remove(path) {
+            self.lend(path, |local| host.end(local));
+            self.sessions.hosts.insert(path.to_path_buf(), host);
+        }
+    }
+
+    /// Ends what a project that was just deleted from `path` had to do with sessions.
+    pub(crate) fn end_deleted_session(&mut self, path: &Path) {
+        if let Some(mut host) = self.sessions.hosts.remove(path) {
+            // Who is connected hears it at once. Its file went with the folder.
+            self.lend(path, |local| host.end(local));
+        }
+        self.sessions.leave(path);
+    }
+
+    /// Tells everybody what the last write stored and leaves, as the window closes.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn leave_sessions(&mut self) {
+        self.pump_sessions();
+        self.sessions.finish();
+    }
+
+    /// Runs `Poll` as long as sessions have something to do as time passes.
+    pub(crate) fn session_ticks(&self) -> Option<iced::Subscription<Message>> {
+        let every = iced::time::every(iced::time::Duration::from_secs(1));
+        self.sessions.any().then(|| every.map(|_| Message::Poll))
+    }
+}

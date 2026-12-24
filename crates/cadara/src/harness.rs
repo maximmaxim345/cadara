@@ -1330,6 +1330,7 @@ impl ShellHarness {
         let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).expect("the temporary folder is writable");
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        std::env::set_var("CADARA_SESSIONS_HERE", "1");
         Self {
             root,
             app: crate::App::new(),
@@ -1347,6 +1348,7 @@ impl ShellHarness {
         let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
         copy_folder(projects, &root);
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        std::env::set_var("CADARA_SESSIONS_HERE", "1");
         Self {
             root,
             app: crate::App::new(),
@@ -2129,6 +2131,18 @@ impl ShellHarness {
     #[must_use]
     pub const fn log_len(&self) -> usize {
         self.app.project.log_len()
+    }
+
+    /// The lines the debug driver's `dump` logs of the sessions of the shown project.
+    #[must_use]
+    pub fn session_dump(&self) -> Vec<String> {
+        self.app.debug_session_dump()
+    }
+
+    /// The code of the session the shown project hosts.
+    #[must_use]
+    pub fn session_code(&self) -> Option<String> {
+        self.app.debug_session_code()
     }
 
     /// The lines the debug driver's `dump` logs for the tab on screen in History, none in the

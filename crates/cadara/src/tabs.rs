@@ -315,6 +315,7 @@ impl App {
 
     /// Closes the tabs of the project at `path` and drops it without writing, since its folder is gone.
     pub(crate) fn drop_deleted_project(&mut self, path: &Path) {
+        self.end_deleted_session(path);
         if self.project_path() == Some(path) {
             self.leave_tab();
             self.show_no_document();

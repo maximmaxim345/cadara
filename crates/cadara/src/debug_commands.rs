@@ -492,6 +492,9 @@ impl App {
                 self.debug_dump_tool_search();
                 self.debug_dump_layout();
                 self.debug_dump_row_drag();
+                for line in self.debug_session_dump() {
+                    log::error!("{line}");
+                }
                 for line in self.debug_history_dump() {
                     log::error!("{line}");
                 }
@@ -507,6 +510,11 @@ impl App {
                     match std::fs::read(file) {
                         Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
                         Err(e) => log::error!("debug importproject: {e}"),
+                    }
+                } else if let Some(file) = name.strip_prefix("sessioncode:") {
+                    let code = self.debug_session_code().unwrap_or_default();
+                    if let Err(e) = std::fs::write(file, code) {
+                        log::error!("debug sessioncode: {e}");
                     }
                 } else if let Some(text) = name.strip_prefix("kbtype:") {
                     debug_driver::DebugKeyboard::type_text(text.replace('_', " "));
@@ -1036,7 +1044,8 @@ impl App {
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
         let found = self.debug_layout_message(head, arg);
-        if let Some(message) = found.or_else(|| self.debug_history_message(head, arg)) {
+        let found = found.or_else(|| self.debug_history_message(head, arg));
+        if let Some(message) = found.or_else(|| self.debug_session_message(head, arg)) {
             return Some(message);
         }
         Some(match head {
