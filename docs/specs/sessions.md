@@ -2,10 +2,9 @@
 
 Status: draft for the owner's review (step 31 of the foundations plan).
 Built: inviting, joining, the request box, roles, the list of people and
-the connection settings (sections 1 to 3), and coming back after a lost
-connection. Not built yet: other people's drafts (section 4), the sync
-status (section 5) and the offline copy of refused work (section 6), of which
-only the host's check and the `project` crate's part exist.
+the connection settings (sections 1 to 3), coming back after a lost
+connection, the sync status (section 5) and the offline copy of refused
+work (section 6). Not built yet: other people's drafts (section 4).
 
 Scope: a host inviting people into a project with a session code, guests
 joining with it, the three roles, what every guest receives and shares,
@@ -302,15 +301,25 @@ connected, with `Disconnect` and `Connect`.
 
 ## 5. Sync status
 
-- While a project is in a session, its card and the title box of each of
-  its documents (open point 17) show where its changes stand, in three
-  states: `Up to date`, `Saved on this device, 2 changes waiting`
-  (written locally, not yet accepted by the host) and `Offline` (no
-  connection to the host).
-- Its tip names the host: "Connected to Robin".
-- `Up to date` means this device holds every change the host accepted
-  and the host accepted every change of this device. Syncing again adds
-  nothing to the project.
+- While a project is open and in a session, its card and the title box of
+  each of its documents (open point 17) show where its changes stand:
+  - `Up to date`: this device holds every change the host accepted and the
+    host accepted every change of this device. Syncing again adds nothing
+    to the project. The host always reads this.
+  - `Syncing`: something is on its way, for 3 seconds at most while changes
+    of this device wait, so that an edit does not flash a count.
+  - `Saved on this device, 2 changes waiting`: written locally, not yet
+    accepted by the host, with or without a connection. What only the user
+    sees (camera, sections, hidden parts) and what the host refused are not
+    counted.
+  - `Offline`: no connection to the host, and nothing waits.
+- Its tip names the host, "Connected to Robin", "Not connected to Robin" or
+  "Another window of CADara is connected to Robin", and then the first five
+  waiting changes in the words of the History timeline ("Leg · Length 650 to
+  680 mm"). The host's tip says how many people are connected.
+- A project that is closed shows no status, also when changes wait in it,
+  since its log is not read for its card. Nothing shows once the session is
+  over.
 - Two people changing the same thing at once follow the merge rules of
   the log. A conflict is listed for review and never stops anyone from
   working on (the plan's "History, branches and merge").
@@ -322,8 +331,8 @@ connected, with `Disconnect` and `Connect`.
 - A viewer stays read only on the shared project.
 - An editor keeps working on the branches their role allows (5.4A). Each
   change is saved on the device at once, survives a restart and shows as
-  waiting: "Saved on this device, 1 change waiting", with the list of
-  waiting changes ("Leg, Length 720 to 760 mm") in the status's tip.
+  waiting, with the first of the waiting changes in the status's tip
+  (section 5).
 - A change counts as accepted once the host has stored it with the files
   it needs (section 2, "Receiving the project"). The host's
   acknowledgement only tells the writer. A connection that drops partway
@@ -338,8 +347,7 @@ connected, with `Disconnect` and `Connect`.
      waiting change the host already holds was accepted before the
      connection dropped: it is not sent or checked again, it counts as
      accepted whatever the guest's role is now, since a changed role
-     takes effect for the next write (section 3), and the guest sees
-     "Robin accepted your change.".
+     takes effect for the next write (section 3).
   3. Only the changes the host doesn't hold are then submitted and
      checked against the guest's current role, like any write (section
      3), in the order they were written.
@@ -366,15 +374,19 @@ connected, with `Disconnect` and `Connect`.
   guest's device, "Workshop (offline copy)", that holds the guest's whole
   local copy with them (open point 13), in the collection of the
   session's project (open point 6). It opens like any project and can be
-  edited freely. The app reveals it and says why: "Your offline edit was
-  saved in a separate project because Robin withdrew your editing
-  access. It did not change the shared design.", naming the reason
-  (access withdrawn, removed from the session, a merge into a branch the
-  role doesn't allow) and, for a change refused with another, "It builds
-  on an edit that was refused.". The host passes on none of them.
+  edited freely. The app adds it to the recent projects and says why:
+  "Your offline work was saved in the separate project Workshop (offline
+  copy), because Robin withdrew your editing access. It did not change the
+  shared design.", naming the reason (access withdrawn, removed from the
+  session, another branch than their own, a merge into a branch the role
+  doesn't allow, the session ended before the work arrived). The host passes
+  on none of them.
+- Refused work that only the user sees (camera, sections, hidden parts)
+  makes no copy.
 - Waiting changes are dropped only after that copy is written. When
-  writing fails, they stay waiting and the notice offers `Try again`. A
-  further copy of the same project is "Workshop (offline copy 2)".
+  writing fails, they stay in the project, a notice says so and the app tries
+  again every 5 seconds. A further copy of the same project is
+  "Workshop (offline copy 2)".
 - Refused changes that were not dropped yet are checked again after the next
   reconnect, and accepted if the role allows them by then.
 - When the host goes offline, everyone keeps their local copy and works
@@ -385,8 +397,8 @@ connected, with `Disconnect` and `Connect`.
   the session is over: it lies in the host's project folder and joins the
   log later. So it goes into no offline copy.
 - `End session` and `Remove` never delete anything on a guest's device.
-  What becomes of an editor's waiting changes after `End session` is
-  open point 11.
+  An editor's changes that never arrived become an offline copy at once,
+  like refused work (open point 11).
 
 ## 7. Screen sizes, touch and the web
 
@@ -506,7 +518,7 @@ person of the session list, from 0. `msg disconnect` and `msg reconnect`
 cut and restore the connection, `msg hidedraft:<n>` toggles the n-th
 draft's label. `dump` logs the waiting requests and the session list
 with their request codes, roles and connection, the sync status, the
-waiting changes and the drafts shown.
+first waiting changes and the drafts shown.
 
 ## Left to the implementation
 

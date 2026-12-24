@@ -5,6 +5,7 @@
 //! starts. A project from the session of somebody else connects when it opens and goes with it.
 
 use crate::branch_switch::parts;
+use crate::sync_status::SyncStatus;
 use crate::{App, Message};
 use project::{Access, AdmitError, BranchId, ParticipantId, Project, ProjectSource, WriteRefusal};
 use session::{
@@ -116,6 +117,7 @@ pub struct Sessions {
     unfit: HashSet<ParticipantId>,
     /// When to write the copy of work a shared project can't keep, after that failed.
     pub keep_again: BTreeMap<PathBuf, iced::time::Instant>,
+    pub statuses: BTreeMap<PathBuf, SyncStatus>,
 }
 
 impl Sessions {
@@ -131,6 +133,21 @@ impl Sessions {
 
     pub fn guest(&self, path: &Path) -> Option<&GuestSession> {
         self.guests.get(path)
+    }
+
+    /// The projects whose session runs in this window.
+    pub fn hosted(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        let hosts = self.hosts.iter();
+        let running = hosts.filter(|(_, host)| host.runs() && !host.is_elsewhere());
+        running.map(|(path, _)| path.clone())
+    }
+
+    /// The projects from a session of somebody else that goes on.
+    pub fn taking_part(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        let guests = self.guests.iter();
+        let still = guests
+            .filter(|(_, guest)| !matches!(guest.stage(), Stage::Over(_) | Stage::NotJoined(_)));
+        still.map(|(path, _)| path.clone())
     }
 
     pub const fn joining(&self) -> Option<&GuestSession> {
@@ -220,6 +237,7 @@ impl Sessions {
         self.guests.remove(path);
         self.returning.remove(path);
         self.keep_again.remove(path);
+        self.statuses.remove(path);
         self.own_branches.retain(|own| own.path != path);
         self.arriving.take_if(|arriving| arriving == path);
     }
@@ -749,6 +767,7 @@ impl App {
         }
         self.pump_joining();
         self.show_arrived();
+        self.update_sync_status();
     }
 
     fn pump_host(&mut self, path: &Path) {

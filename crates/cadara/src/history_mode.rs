@@ -306,7 +306,7 @@ fn describe(
 }
 
 /// The data the first transaction of `changes` changes.
-fn changed_data(changes: &[Change]) -> Option<DataId> {
+pub fn changed_data(changes: &[Change]) -> Option<DataId> {
     changes.iter().find_map(|change| match change {
         Change::Transaction { id, .. } | Change::UserTransaction { id, .. } => Some(*id),
         _ => None,
@@ -315,7 +315,7 @@ fn changed_data(changes: &[Change]) -> Option<DataId> {
 
 /// What the Undo tip words `name` as the change to take back, such as "renaming to Bracket",
 /// or the project's history as a command, such as "Create Bracket", as a change done.
-fn done(name: &str) -> String {
+pub fn done(name: &str) -> String {
     const VERBS: [(&str, &str); 16] = [
         ("Create ", "Created "),
         ("Delete ", "Deleted "),
@@ -341,7 +341,7 @@ fn done(name: &str) -> String {
 }
 
 /// `label` starting with a capital letter, as a line of its own.
-fn capitalized(label: &str) -> String {
+pub fn capitalized(label: &str) -> String {
     let mut chars = label.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()

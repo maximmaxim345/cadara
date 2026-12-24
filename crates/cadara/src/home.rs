@@ -1974,12 +1974,17 @@ impl App {
         // The ones the page is filtered by come first, so the card shows why it is there.
         let mut tags: Vec<&String> = p.tags.iter().collect();
         tags.sort_by_key(|tag| !self.home.tag_filter.contains(&tag.to_lowercase()));
-        let footer = iced::widget::row![
+        let sync = self.sync_status(&p.path).map(|status| {
+            let text = iced::widget::text(status.text()).size(icara::theme::TEXT_SMALL);
+            icara::tooltip(text, status.tip().to_owned())
+        });
+        let place = iced::widget::row![
             iced::widget::container(icara::tag_labels(&tags, CARD_TAGS)).width(iced::Length::Fill),
             iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL),
         ]
         .spacing(8)
         .align_y(iced::Alignment::End);
+        let footer = iced::widget::column![].push(sync).push(place).spacing(4);
         let card = if let Some(name) = renaming {
             icara::card(
                 described_title(

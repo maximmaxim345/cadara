@@ -2,6 +2,7 @@
 
 use crate::explorer::{Item, DOC_TITLE_ID};
 use crate::history_mode::HistoryMessage;
+use crate::sync_status::SyncStatus;
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
@@ -174,6 +175,11 @@ impl App {
             (None, true) => Some("Read only".into()),
             (under, false) => under,
         };
+        let sync = self.tab().and_then(|tab| self.sync_status(&tab.path));
+        let under = match (under, sync.map(SyncStatus::text)) {
+            (Some(under), Some(sync)) => Some(format!("{under} · {sync}")),
+            (under, sync) => under.or(sync),
+        };
         let page = self.page();
         let lead = (!page.small())
             .then(|| icara::panel_button(true, icara::PanelButton::Inline, Message::TogglePanels));
@@ -182,7 +188,7 @@ impl App {
         });
         iced::widget::sensor(title_box(
             self.document_name(),
-            under,
+            (under, sync.map(|sync| sync.tip().to_owned())),
             Message::OpenMenu(ShellMenu::Title, below),
             lead,
             back,
@@ -321,10 +327,10 @@ impl App {
 
 /// The document title box: plain wrapping text in a translucent panel,
 /// with a hover fill and a chevron hinting at the menu a press opens.
-/// `kind` shows in small type below the name, `lead` before it, `back` above it.
+/// `kind` shows in small type below the name with `tip` while the box is hovered, `lead` before it, `back` above it.
 fn title_box<'a>(
     label: String,
-    kind: Option<String>,
+    (kind, tip): (Option<String>, Option<String>),
     on_press: Message,
     lead: Option<iced::Element<'a, Message>>,
     back: Option<iced::Element<'a, Message>>,
@@ -368,6 +374,10 @@ fn title_box<'a>(
             (*key == Key::Named(Named::F2)).then_some(Message::Title(TitleMessage::StartDocRename))
         })
         .radius(|_theme| icara::theme::RADIUS_MD.into());
+    let name = match tip {
+        Some(tip) => icara::side_tooltip(name, tip),
+        None => name.into(),
+    };
     let row = iced::widget::row![]
         .push(lead)
         .push(name)

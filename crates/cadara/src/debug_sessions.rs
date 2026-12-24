@@ -161,6 +161,10 @@ impl App {
                 ));
             }
         }
+        if let Some(status) = self.sync_status(&path) {
+            let tip = status.tip().replace('\n', " | ");
+            lines.push(format!("status {:?}: {tip}", status.text()));
+        }
         if let Some((project, _)) = self.project_of(&path) {
             if !lines.is_empty() {
                 lines.push(format!("access {:?}", project.access()));

@@ -778,6 +778,14 @@ the file format.
   opens. Before a session ends or a guest is removed, `take_rest` reads,
   replays (`finish_arrivals`) and stores what they had already sent, so they
   hear that it is stored.
+  A guest's `Peer` tells what waits (`Peer::waited`) from what the host said
+  to hold (`Told`), which `join.state` keeps over a restart.
+  `sync_status.rs` turns that into the line on the card and in the title
+  box after every pump, read anew when the log or the connection changed and
+  else at most once a second. `offline_copy.rs` moves what a host refused, or
+  what never arrived before a session ended, into a project of its own: it
+  writes the copy first and only then has the shared project let go of the
+  work.
   One window hosts a project. It has the `Hold` of the project while the
   session runs, and
   `host.state` is written against the revision it last read or wrote, so it

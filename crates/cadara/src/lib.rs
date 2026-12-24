@@ -47,6 +47,7 @@ mod search;
 mod session_boxes;
 mod sessions;
 mod step_import;
+mod sync_status;
 mod tabs;
 mod thumbnails;
 mod title;

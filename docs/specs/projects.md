@@ -69,7 +69,8 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   description (2 lines, ellipsis, no line without one), how many documents
   it holds, its tags bottom left (three, then how many more, such as `+2`, those
   the page is filtered by first),
-  `in <Collection>` bottom right. The card
+  `in <Collection>` bottom right, and above these where its changes stand
+  while it is in a session (`sessions.md` section 5). The card
   follows each change of the project at once: a document created, deleted,
   restored by Undo, renamed or moved on the project page changes its count
   and thumbnail on the way back home, a description or tag written there its
