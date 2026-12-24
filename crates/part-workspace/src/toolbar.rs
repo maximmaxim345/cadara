@@ -42,6 +42,14 @@ pub const CREATE_TOOLS: [(&str, StepKind); 17] = [
     ("Image", StepKind::Image),
 ];
 
+/// The key that opens the tool of `kind` outside a sketch.
+pub const fn step_key(kind: StepKind) -> Option<&'static str> {
+    match kind {
+        StepKind::Extrude => Some("E"),
+        _ => None,
+    }
+}
+
 /// Other names the tool search finds the tool of `kind` by.
 const fn search_names(kind: StepKind) -> &'static [&'static str] {
     match kind {
@@ -204,7 +212,7 @@ impl PartWorkspace {
                     .tip(open_tip)
                     .fit(icara::Fit::Partial);
             };
-            Tool::new(
+            let tool = Tool::new(
                 step_icon(kind),
                 label,
                 false,
@@ -219,7 +227,11 @@ impl PartWorkspace {
                 ToolFit::Invalid(_) => icara::Fit::Invalid,
                 ToolFit::Partial { .. } => icara::Fit::Partial,
                 ToolFit::Complete { .. } => icara::Fit::Complete,
-            })
+            });
+            match step_key(kind) {
+                Some(key) => tool.key(key),
+                None => tool,
+            }
         };
         let select = workspace_kit::box_select::select_tool(
             no_draft && !self.analysis.armed(),

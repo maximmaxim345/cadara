@@ -100,6 +100,8 @@ pub enum Message {
     Confirm,
     /// D: converts the ruler, else arms the Dimension constraint.
     DimensionKey,
+    /// The key of a step's tool, pressed outside a sketch.
+    StepKey(StepKind),
     Constraint(constraint_tool::ConstraintMessage),
     SketchPattern(sketch_patterns::PatternMessage),
     SketchPolygon(crate::sketch_polygons::PolygonMessage),
@@ -218,6 +220,7 @@ impl PartWorkspace {
             Message::Number(message) => return self.update_numbers(cx, message),
             Message::Confirm => return self.confirm(cx),
             Message::DimensionKey => return self.dimension_key(cx),
+            Message::StepKey(kind) => return self.step_key(cx, kind),
             Message::Escape => {
                 self.escape_key(cx);
             }
@@ -459,11 +462,12 @@ impl Workspace for PartWorkspace {
 
     fn shortcut(
         &self,
-        _cx: &ViewCx<'_>,
+        cx: &ViewCx<'_>,
         key: &iced::keyboard::Key,
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Message> {
-        crate::keys::shortcut(key, modifiers)
+        let sketching = Self::session(cx).active_sketch.is_some();
+        crate::keys::shortcut(key, modifiers, sketching)
     }
 
     fn subscription(&self, cx: &ViewCx<'_>) -> iced::Subscription<Message> {

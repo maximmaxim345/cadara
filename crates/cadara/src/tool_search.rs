@@ -233,7 +233,13 @@ impl App {
             } else {
                 String::new()
             };
-            log::error!("debug dump tool search row: {mark} {}{greyed}", tool.label);
+            let key = tool
+                .key
+                .map_or_else(String::new, |key| format!(" key: {key}"));
+            log::error!(
+                "debug dump tool search row: {mark} {}{greyed}{key}",
+                tool.label
+            );
         }
     }
 
@@ -269,6 +275,7 @@ impl App {
                 name: tool.label,
                 kept: false,
                 location: tool.reason.unwrap_or(tool.group),
+                key: tool.key,
                 highlighted: row == search.highlight,
                 on_press: tool
                     .on_press

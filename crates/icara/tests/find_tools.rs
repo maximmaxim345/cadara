@@ -138,3 +138,37 @@ fn a_search_entry_is_found_by_its_own_names_and_says_why_it_can_not_run() {
     assert_eq!(rulers.len(), 1, "the names of the tool are not the row's");
     assert_eq!(rulers[0].1, "Measure");
 }
+
+#[test]
+fn a_tool_is_found_with_its_key_while_it_can_run() {
+    let tool = |label: &str, on_press| Tool::new(Icon::Check, label, false, on_press).key("E");
+    let rect = tool("Rect", Some(())).variants(vec![
+        icara::menu_item("Corner rectangle", Some(())).checked(true),
+        icara::menu_item("Center rectangle", Some(())).checked(false),
+    ]);
+    let groups = [ToolGroup::new(
+        "Create",
+        vec![tool("Extrude", Some(())), tool("Extend", None), rect],
+    )];
+    let keys = |query| {
+        icara::find_tools(&groups, query)
+            .into_iter()
+            .map(|tool| (tool.label, tool.key))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        keys("ext"),
+        [
+            ("Extrude".to_owned(), Some("E")),
+            ("Extend".to_owned(), None)
+        ]
+    );
+    assert_eq!(
+        keys("rectangle"),
+        [
+            ("Corner rectangle".to_owned(), Some("E")),
+            ("Center rectangle".to_owned(), None),
+        ],
+        "the key runs the checked variant"
+    );
+}
