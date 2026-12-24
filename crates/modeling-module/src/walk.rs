@@ -633,6 +633,7 @@ impl<'a> WalkState<'a> {
     /// Fuses `tool` with its `names` into the body, or makes it the body when there is none.
     /// Returns the fused body, which the previewed draft keeps apart from the body.
     /// Given a [`Check`] of the tool, the fuse goes through [`checked_boolean`].
+    #[allow(clippy::too_many_lines)]
     fn fuse_into_body(
         &mut self,
         step: Uuid,
@@ -721,6 +722,7 @@ impl<'a> WalkState<'a> {
                     reached: &reached,
                     untouched: &untouched,
                     expected: touching::Expected::new(&reached, arguments.is_some(), &pieces),
+                    refuses_walls: false,
                 };
                 let (checked, is_sound) = touching::Ways {
                     plain: || sound.checked(fuse, Some(&body), OperationError::Invalid),
@@ -828,6 +830,7 @@ impl<'a> WalkState<'a> {
     /// Cuts every one of `tools`, which may overlap each other, out of the body in one boolean,
     /// or out of each argument on its own when reached solids overlap each other.
     /// Given a [`Check`] of the tools, the cut goes through [`checked_boolean`].
+    #[allow(clippy::too_many_lines)]
     fn subtract_from_body(
         &mut self,
         step: Uuid,
@@ -862,26 +865,8 @@ impl<'a> WalkState<'a> {
             let volume = arguments.as_ref().and_then(once).unwrap_or(body_volume);
             volume <= tool_volume * (1.0 + 1e-6)
         };
-        let cut = |fuzzy: Option<f64>| -> Result<_, CutError> {
-            let subtract = |target: &Shape| {
-                fuzzy.map_or_else(
-                    || target.subtract_all_op(tools),
-                    |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
-                )
-            };
-            let (ops, cut) = if let Some(arguments) = &arguments {
-                let ops: Vec<ShapeOperation> = arguments.shapes.iter().map(subtract).collect();
-                let mut pieces = Vec::new();
-                for op in &ops {
-                    pieces.extend(op.shape()?.solids());
-                }
-                (ops, compound_of(&pieces))
-            } else {
-                let op = subtract(&target);
-                let cut = op.shape()?;
-                (vec![op], cut)
-            };
-            let op = Booleans(ops);
+        let cut_from = |targets: &[Shape], tools: &[Shape], fuzzy| -> Result<_, CutError> {
+            let (op, cut) = cut_solids(targets, tools, fuzzy)?;
             let result = with_untouched(cut, &untouched);
             if result.solids().is_empty() {
                 return Err(if can_remove_all() {
@@ -892,6 +877,11 @@ impl<'a> WalkState<'a> {
             }
             Ok((op, result))
         };
+        let targets = arguments.as_ref().map_or_else(
+            || std::slice::from_ref(&target),
+            |arguments| arguments.shapes.as_slice(),
+        );
+        let cut = |fuzzy| cut_from(targets, tools, fuzzy);
         let checked = if let Some(check) = check {
             let (union, body_volume) = self
                 .judged_body(arguments.as_ref(), &untouched)
@@ -932,7 +922,34 @@ impl<'a> WalkState<'a> {
             });
             let inputs = [std::slice::from_ref(&target), tools].concat();
             let sound = Sound::new(inputs, &untouched, balance, &volumes);
-            sound.checked(cut, Some(&body), CutError::Kernel)?
+            let pieces = touching::pieces_apart(tools);
+            if pieces.is_some()
+                || targets
+                    .iter()
+                    .any(|target| touching::may_touch(&target.solids()))
+            {
+                let judge = touching::Judge {
+                    reached: &reached,
+                    untouched: &untouched,
+                    expected: touching::Expected::after_cut(&reached, tools),
+                    refuses_walls: pieces.is_some(),
+                };
+                let (checked, is_sound) = touching::Ways {
+                    plain: || sound.checked(cut, Some(&body), CutError::Kernel),
+                    alone: || {
+                        cut_from(&reached, pieces.as_deref().unwrap_or(tools), None)
+                            .map(|made| Checked::merged(made, Some(&body)))
+                    },
+                    alone_first: false,
+                }
+                .sound(&judge)?;
+                if !is_sound {
+                    self.warn_of_unsound(step);
+                }
+                checked
+            } else {
+                sound.checked(cut, Some(&body), CutError::Kernel)?
+            }
         };
         self.preview_cuts(step, tools);
         self.take_checked(names, checked);
@@ -1856,6 +1873,30 @@ impl From<OperationError> for CutError {
     }
 }
 
+/// Every one of `targets` with the `tools` cut out, each in a boolean of its own.
+fn cut_solids(
+    targets: &[Shape],
+    tools: &[Shape],
+    fuzzy: Option<f64>,
+) -> Result<(Booleans, Shape), OperationError> {
+    let subtract = |target: &Shape| {
+        fuzzy.map_or_else(
+            || target.subtract_all_op(tools),
+            |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
+        )
+    };
+    let ops = Booleans(targets.iter().map(subtract).collect());
+    if let [op] = ops.0.as_slice() {
+        let cut = op.shape()?;
+        return Ok((ops, cut));
+    }
+    let mut pieces = Vec::new();
+    for op in &ops.0 {
+        pieces.extend(op.shape()?.solids());
+    }
+    Ok((ops, compound_of(&pieces)))
+}
+
 /// `result` with neighboring faces and edges on one surface or curve merged in
 /// the solids `before` didn't hold, and `names` remapped. Keeps `result` when the merge fails or breaks it.
 /// `agrees` is [`merge_is_sound`]'s.
@@ -2010,10 +2051,17 @@ fn with_untouched(made: Shape, untouched: &[Shape]) -> Shape {
 
 /// Whether `tool` overlaps `solid`, counting a failed test as overlapping so the boolean reports it.
 fn overlaps(solid: &Shape, tool: &Shape) -> bool {
-    solid
-        .intersect_op(tool)
-        .shape()
-        .map_or(true, |common| common.volume() > 1e-9)
+    let shares_volume = |tool: &Shape| {
+        solid
+            .intersect_op(tool)
+            .shape()
+            .map_or(true, |common| common.volume() > 1e-9)
+    };
+    // The kernel can miss what a tool of touching pieces shares with the solid.
+    shares_volume(tool) || {
+        let pieces = tool.solids();
+        touching::may_touch(&pieces) && pieces.iter().any(shares_volume)
+    }
 }
 
 /// Whether two solids touch or one lies inside the other, which the kernel finds only between solids, not compounds.

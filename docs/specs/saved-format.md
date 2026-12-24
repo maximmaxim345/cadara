@@ -688,7 +688,10 @@ promise covers more than the bytes:
   left in the recovery file, and one from an open edit of such a step whose
   step was deleted meanwhile. It belongs to the step for good: editing the
   step leaves it as it was saved, and only making the step again sets it. A
-  build from before the flag refuses the file (modeling version 31).
+  saved Pattern keeps its way of copying, and the names it gave, only where
+  that gives the same body as copying without the wall, so a copied cut can
+  now cut a body it left whole before. A build from before the flag refuses
+  the file (modeling version 31).
 - Bodies sharing a face: an Extrude with New body from a flat face or up to
   a side with its own outline, and an Extrude, a Revolve short of a full
   turn or a Loft with New body from a sketch region another body was made

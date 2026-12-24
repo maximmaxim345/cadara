@@ -1,3 +1,4 @@
+use super::touching::{self, Changes};
 use super::{body_is_empty, kernel_point, touches, united, WalkState};
 use crate::body::{Body, BodyId};
 use crate::operation::pattern::{Pattern, PatternSource};
@@ -14,6 +15,16 @@ struct PatternDeltas {
     add: Shape,
     sub: Shape,
     sub_mass: f64,
+}
+
+impl PatternDeltas {
+    fn new((add, sub): (Shape, Shape)) -> Self {
+        Self {
+            sub_mass: sub.volume(),
+            add,
+            sub,
+        }
+    }
 }
 
 /// Measures of the body kept between pattern copies, `None` once stale.
@@ -189,7 +200,7 @@ impl WalkState<'_> {
     ///
     /// A feature that failed changed nothing: the failure names it, and with others that did
     /// change something a warning does.
-    fn feature_deltas(&mut self, step: Uuid, indices: &[usize]) -> Option<PatternDeltas> {
+    fn feature_deltas(&mut self, step: Uuid, indices: &[usize]) -> Option<Changes> {
         let first = *indices.iter().min().expect("a pattern has a source");
         let last = *indices.iter().max().expect("a pattern has a source");
         let before = if first == 0 {
@@ -206,25 +217,17 @@ impl WalkState<'_> {
             return None;
         };
         let empty = || Compound::builder().build();
-        let delta_add = if body_is_empty(&before) {
-            after.clone()
+        let whole = |sides| Some(Changes { sides, plain: None });
+        let changes = if body_is_empty(&before) {
+            whole((after, empty()))
+        } else if body_is_empty(&after) {
+            whole((empty(), empty()))
         } else {
-            let op = after.subtract_op(&before);
-            let Ok(delta) = op.shape() else {
-                self.fail(step, PatternError::Boolean);
-                return None;
-            };
-            delta
+            touching::changes(&before, &after)
         };
-        let delta_sub = if body_is_empty(&before) || body_is_empty(&after) {
-            empty()
-        } else {
-            let op = before.subtract_op(&after);
-            let Ok(delta) = op.shape() else {
-                self.fail(step, PatternError::Boolean);
-                return None;
-            };
-            delta
+        let Some(changes) = changes else {
+            self.fail(step, PatternError::Boolean);
+            return None;
         };
         let failed = indices
             .iter()
@@ -232,7 +235,8 @@ impl WalkState<'_> {
             .find(|source| self.errors.iter().any(|e| e.step == *source));
         let name = |id: Uuid| self.step_names.get(&id).cloned().unwrap_or_default();
         let named = failed.map(|feature| (name(feature), name(step)));
-        if body_is_empty(&delta_add) && body_is_empty(&delta_sub) {
+        let (add, sub) = &changes.sides;
+        if body_is_empty(add) && body_is_empty(sub) {
             match named {
                 Some((feature, name)) => {
                     self.fail(
@@ -255,11 +259,7 @@ impl WalkState<'_> {
                 pick_again: None,
             });
         }
-        Some(PatternDeltas {
-            sub_mass: delta_sub.volume(),
-            add: delta_add,
-            sub: delta_sub,
-        })
+        Some(changes)
     }
 
     fn apply_feature_pattern(&mut self, step: Uuid, sources: &[Uuid], p: &Pattern) {
@@ -279,26 +279,64 @@ impl WalkState<'_> {
             };
             indices.push(i);
         }
-        let Some(deltas) = self.feature_deltas(step, &indices) else {
+        let Some(changes) = self.feature_deltas(step, &indices) else {
             return;
         };
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
+        // A saved pattern named its faces after the plain cuts.
+        let keeps_names = !self.joins_touching && self.preview_step != Some(step);
+        let plain = changes.plain.filter(|_| keeps_names).map(|plain| {
+            let mut walk = self.clone();
+            walk.copy_deltas(step, p, &PatternDeltas::new(plain), &transforms);
+            walk
+        });
+        self.copy_deltas(step, p, &PatternDeltas::new(changes.sides), &transforms);
+        if let Some(plain) = plain.filter(|plain| plain.holds_up_to(self)) {
+            *self = plain;
+        }
+    }
+
+    /// Whether the body of this walk is as sound as the one of `other` and fills the same space, or only `other` failed.
+    fn holds_up_to(&self, other: &Self) -> bool {
+        if self.errors.len() != other.errors.len() {
+            return self.errors.len() < other.errors.len();
+        }
+        let (solids, wanted) = (self.body.solids(), other.body.solids());
+        let volume =
+            |solids: &[Shape]| touching::volumes(solids).map(|volumes| volumes.iter().sum::<f64>());
+        let (Some(filled), Some(expected)) = (volume(&solids), volume(&wanted)) else {
+            return false;
+        };
+        let walled = |solids: &[Shape]| solids.iter().any(touching::walled);
+        solids.len() == wanted.len()
+            && (filled - expected).abs() <= expected * touching::ROUNDING
+            && (self.body.is_valid() || !other.body.is_valid())
+            && (!walled(&solids) || walled(&wanted))
+    }
+
+    /// Applies the copies of `deltas` the `transforms` give to the body.
+    fn copy_deltas(
+        &mut self,
+        step: Uuid,
+        p: &Pattern,
+        deltas: &PatternDeltas,
+        transforms: &[geom::Transformation],
+    ) {
         let (mut short_cuts, mut loose_joins, mut landed) = (Vec::new(), Vec::new(), Vec::new());
         // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
         let on_spline = deltas.sub.faces().any(|face| face.is_spline());
         if body_is_empty(&deltas.add) && !on_spline {
-            let Some(short) = self.cut_pattern_copies(step, &transforms, &deltas, &mut landed)
-            else {
+            let Some(short) = self.cut_pattern_copies(step, transforms, deltas, &mut landed) else {
                 return;
             };
             short_cuts = short;
         } else {
             let mut body = BodyMeasure::default();
-            for (index, transformation) in (1..).zip(&transforms) {
+            for (index, transformation) in (1..).zip(transforms) {
                 let Some(fit) =
-                    self.apply_pattern_instance(step, index, transformation, &deltas, &mut body)
+                    self.apply_pattern_instance(step, index, transformation, deltas, &mut body)
                 else {
                     return;
                 };
