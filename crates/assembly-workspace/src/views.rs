@@ -69,18 +69,43 @@ impl AssemblyWorkspace {
         if matches!(message, ViewsMessage::Save | ViewsMessage::Recall(_)) {
             self.analysis.close_view_menu();
         }
+        let mut session = Vec::new();
         let focus = self.views.update::<AssemblyModule, _>(
             cx,
             &self.analysis,
             message,
             false,
-            Self::recall_user_state,
+            |cx, recalled| {
+                Self::recall_user_state(cx, recalled.user);
+                session = recalled.session;
+            },
         );
+        for change in session {
+            self.recall_exploded(cx, &change);
+        }
         if focus {
             cx.shared.look_ups.open(LookUp::Views);
             views::focus_name()
         } else {
             iced::Task::none()
+        }
+    }
+
+    /// Shows the parts as far apart as a recalled view does. An open dialog keeps what it shows.
+    fn recall_exploded(&mut self, cx: &mut Cx<'_>, change: &SessionChange) {
+        let SessionChange::Explode(exploded) = change else {
+            return;
+        };
+        let read = cx.read();
+        if Self::draft(&read).is_some() || (exploded.is_none() && self.animation.is_some()) {
+            return;
+        }
+        self.stop_animation(cx);
+        if let Some(exploded) = exploded {
+            self.slides.show(*exploded);
+        }
+        if Self::session(&cx.read()).exploded != *exploded {
+            Self::commit_session(cx, SessionChange::Explode(*exploded));
         }
     }
 

@@ -7,8 +7,8 @@ use modeling_workspace::viewport::camera::FOV;
 use modeling_workspace::viewport::state::{ModelingViewportState, ViewPlace};
 use project::{Change, DataId, ProjectView};
 use render_setup::{
-    kind_view, recall_changes, NotFinite, RenderSetup, RenderSetupChange, RenderSetupModule,
-    UserArgs, ViewContent, ViewKind,
+    kind_view, recall_changes, NotFinite, Recalled, RenderSetup, RenderSetupChange,
+    RenderSetupModule, ViewContent, ViewKind,
 };
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -96,22 +96,23 @@ fn content<M: ViewKind + UserSections, S>(
     cx: &workspace::Context<'_, S>,
     analysis: &Analysis,
 ) -> Option<Result<ViewContent, NotFinite>> {
-    let mut user = cx
-        .view
-        .open_data_by_id::<M>(cx.data)?
-        .persistent_user
-        .clone();
+    let data = cx.view.open_data_by_id::<M>(cx.data)?;
+    let mut user = data.persistent_user.clone();
     let sections = analysis.cutting_sections(M::sections(&user));
     M::set_sections(&mut user, sections);
     let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
     let (camera, ViewPlace { frame, aim }) = state.named_view();
-    Some(kind_view::<M>(cx.project, &user).map(|shown| ViewContent {
-        camera,
-        lens: FOV,
-        frame,
-        aim,
-        shown,
-    }))
+    Some(
+        kind_view::<M>(cx.project, data.persistent, &user, data.session_data).map(|shown| {
+            ViewContent {
+                camera,
+                lens: FOV,
+                frame,
+                aim,
+                shown,
+            }
+        }),
+    )
 }
 
 /// The name of a view in its row, cut with an ellipsis and whole in its tip where it doesn't fit.
@@ -198,15 +199,14 @@ impl Views {
 
     /// Handles `message` for the tab of `cx` of the kind `M`, with views greyed while `blocked`.
     /// A view saved or updated keeps the cut of the open Section panel of `analysis`.
-    /// `recalled` writes the user changes of a recall with whatever the workspace keeps beside
-    /// them. Returns whether the name field takes the keys.
+    /// `recalled` writes the changes of a recall with whatever the workspace keeps beside them. Returns whether the name field takes the keys.
     pub fn update<M: ViewKind + UserSections, S>(
         &mut self,
         cx: &mut workspace::Context<'_, S>,
         analysis: &Analysis,
         message: ViewsMessage,
         blocked: bool,
-        recalled: impl FnOnce(&mut workspace::Context<'_, S>, Vec<UserArgs<M>>),
+        recalled: impl FnOnce(&mut workspace::Context<'_, S>, Recalled<M>),
     ) -> bool {
         if !matches!(
             message,
@@ -547,9 +547,14 @@ impl Views {
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| s.view_of(&s.view.camera));
-        let user = view
-            .open_data_by_id::<M>(data)
-            .map(|user| M::view_state(user.persistent_user, &[]));
+        let user = view.open_data_by_id::<M>(data).map(|data| {
+            M::view_state(
+                data.persistent,
+                data.persistent_user,
+                data.session_data,
+                &[],
+            )
+        });
         lines.push(format!(
             "debug dump view user: camera={} shown={}",
             camera.map_or_else(String::new, |c| serde_json::to_string(&c)

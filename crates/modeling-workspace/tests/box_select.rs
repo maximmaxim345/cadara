@@ -190,10 +190,12 @@ fn slab() -> PersistentData {
                 sketch_id: Uuid::from_u128(100),
                 extent: ExtrudeExtent::Blind { depth: 0.3 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -203,6 +205,7 @@ fn slab() -> PersistentData {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
@@ -511,6 +514,7 @@ fn slab_under_a_datum() -> PersistentData {
             ..Default::default()
         }),
         part_number: None,
+        folder: None,
     }));
     pd
 }

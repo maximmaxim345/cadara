@@ -46,9 +46,13 @@ section 4), the camera convention of the compatibility promise
   the same number (Two users below).
 - A view holds the camera (where it looks from, the projection, the lens),
   the shape and free area of the view it was saved in, which steps and
-  parts or instances show, and the sections that cut. While the Section
-  panel is open, that is the section as the panel has it, before Accept,
-  for `Update to this view` too.
+  parts or instances show, the sections that cut, and in an Assembly the
+  exploded view shown and how far apart (`assembly.md` section 12). The view
+  names the exploded view, so editing its steps changes what the view shows.
+  The open Explode dialog counts as all its steps, and a view saved there
+  before the exploded view was ever accepted shows the parts together.
+  While the Section panel is open, that is the section as the panel has it,
+  before Accept, for `Update to this view` too.
 - Saving is a change of the document: one undo step, "Undo saving View 1".
 
 ### The Views panel
@@ -107,6 +111,11 @@ section 4), the camera convention of the compatibility promise
   the section it was saved from: one section of the view `Cut` shows as
   `Cut`, several as `Cut (Section 1)` and `Cut (Section 2)`, after the
   view and the section's own name.
+- An exploded view of the view shows as far apart as it was saved, and a
+  view saved together puts the parts together. An open dialog keeps the
+  parts as they show, Interference closes when the parts go apart, and the
+  slider and Play go on from there. When the exploded view was deleted the
+  parts show together and a notice says so.
 - Hidden parts are found again after a reorder as the eye is
   (`design-panel.md` Parts panel), parts and instances that no longer
   exist are ignored, and a section whose plane is lost shows lost as a
@@ -322,9 +331,10 @@ pub enum ViewField {
   its save adds no view and its update changes nothing.
 - `render-setup` knows no kind (plan decision 8). Each kind's module
   implements `ViewKind` (`crates/render-setup/src/kind.rs`): `view_state`
-  writes `state` from the user's own data of the document and the states
-  views were ever saved with, which tell a recall's copies, `recall` gives
-  the user changes that apply a `state` to it, and `migrate_view_state`
+  writes `state` from the document's data, the user's own data of it, the
+  session and the states views were ever saved with, which tell a recall's
+  copies,
+  `recall` gives the changes of both that apply a `state`, and `migrate_view_state`
   steps a `state` from an older `version` first, as a draft is
   (`Module::migrate_draft`). A newer `version` refuses to recall. A third
   kind implements it in its own crate and edits nothing here
@@ -335,7 +345,7 @@ pub enum ViewField {
 | Kind | `state` holds | Types |
 | --- | --- | --- |
 | Part (`modeling-module`) | the steps shown or hidden, the hidden parts, the sections that cut | `step_visibility: BTreeMap<Uuid, bool>`, `hidden_parts: BTreeSet<PartId>`, `sections: Vec<SectionView>` |
-| Assembly (`assembly-module`) | the hidden instances, the sections that cut | `hidden: BTreeSet<Uuid>`, `sections: Vec<SectionView>` |
+| Assembly (`assembly-module`) | the hidden instances, the sections that cut, the exploded view shown | `hidden: BTreeSet<Uuid>`, `sections: Vec<SectionView>`, `exploded: Option<ViewExploded>` (its id and an amount up to 1000) |
 
 - Sections in a view are copies of the shown sections with their ids, at
   most six, as many as cut at once (`CUTTING_SECTIONS`). A recall gives
@@ -426,8 +436,8 @@ description:
     pitch and roll 0 the camera looks along +X, `right` is -Y and `up` is
     +Z.
   - `up = normalize(right × front)`.
-  - The view matrix is glam's `look_to_rh(eye, front, up)`: the camera
-    looks down its own -Z, +X is `right`, +Y is `up`.
+  - The view matrix is glam's `rh::view::look_to_mat4(eye, front, up)`:
+    the camera looks down its own -Z, +X is `right`, +Y is `up`.
 - Camera position: the eye is at `target - front * distance'`, where
   `distance'` is `distance` turned from a 60 degree lens to `lens`,
   `distance * tan(30°) / tan(lens / 2)` (`SAVED_FOV`, `saved_distance`
@@ -460,10 +470,11 @@ this convention). It matches the rasterizer exactly:
 - Projection: `scene::View::projection_matrix` and
   `scene::Projection::matrix` (`crates/scene/src/view.rs`), which
   `Camera::projection_matrix` uses, with the
-  live near, far, aspect and lens shift. Perspective is glam's
-  `perspective_rh(fov, aspect, near, far)` at the modeling lens `FOV`, 35
-  degrees (`camera.rs:11`). Orthographic is `orthographic_rh` over a width
-  of height times aspect, centered. Both are then moved by the lens shift,
+  live near, far, aspect and lens shift. Perspective is
+  `perspective(fov, aspect, near, far)` of that file at the modeling lens
+  `FOV`, 35 degrees (`camera.rs:11`). Orthographic is glam's
+  `rh::proj::directx::orthographic` over a width of height times aspect,
+  centered. Both are then moved by the lens shift,
   `Mat4::from_translation(lens_shift.extend(0.0)) * projection`, a shift in
   clip x and y.
 - Depth: the z of that projection divided by w, from 0 at the near plane

@@ -4,6 +4,7 @@
 use crate::analysis::{Analysis, AnalysisMessage};
 
 use glam::Vec3;
+use iced::keyboard::{key::Named, Key};
 use modeling_module::expression::Units;
 use modeling_module::number::Unit;
 use modeling_module::operation::sketch::Plane;
@@ -374,13 +375,14 @@ impl Analysis {
     /// Saves the section changes of the data on screen for this user, takes a
     /// plane clicked in the view, and shows the cut, closing the panel while `covered`.
     /// `built` builds the data to its end, the model a new plane cuts through the
-    /// middle of and a lost face or datum is missing from.
+    /// middle of, and `shown` the one the view shows, which a lost face or datum is missing from.
     pub fn sync_sections<M: UserSections, S>(
         &mut self,
         cx: &mut workspace::Context<'_, S>,
         covered: bool,
         units: Units,
         built: impl FnOnce(&Arc<ProjectView>, DataId) -> Option<Arc<BuiltModel>>,
+        shown: impl FnOnce(&Arc<ProjectView>, DataId) -> Option<Arc<BuiltModel>>,
     ) {
         if covered {
             self.hide_section_panel(cx.viewport);
@@ -421,16 +423,8 @@ impl Analysis {
             .view
             .open_data_by_id::<M>(cx.data)
             .map_or_default(|data| M::sections(data.persistent_user).to_vec());
-        let centering = self.section.as_ref().is_some_and(|s| s.centering);
-        let model = (centering
-            || stored
-                .iter()
-                .map(|s| &s.plane)
-                .chain(self.section.as_ref().and_then(|s| s.plane.as_ref()))
-                .any(|plane| !matches!(plane, SectionPlane::World(_))))
-        .then(|| built(cx.view, cx.data))
-        .flatten();
         if let Some(panel) = self.section.as_mut().filter(|s| s.centering) {
+            let model = built(cx.view, cx.data);
             panel.centering = false;
             panel.offset = panel
                 .plane
@@ -441,6 +435,13 @@ impl Analysis {
             panel.offset_input =
                 crate::ui::numbers::value_text(units, Unit::Millimeter, panel.offset);
         }
+        let model = stored
+            .iter()
+            .map(|s| &s.plane)
+            .chain(self.section.as_ref().and_then(|s| s.plane.as_ref()))
+            .any(|plane| !matches!(plane, SectionPlane::World(_)))
+            .then(|| shown(cx.view, cx.data))
+            .flatten();
         let drafted = self.section.as_ref().and_then(SectionPanel::section);
         self.sections_lost = model.map_or_else(Vec::new, |model| {
             stored
@@ -449,7 +450,9 @@ impl Analysis {
                 .filter(|s| match &s.plane {
                     SectionPlane::World(_) => false,
                     SectionPlane::Datum(id) => !model.datum_frames.iter().any(|(d, _)| d == id),
-                    SectionPlane::Face(name) => model.names.resolve_or_twins(name).is_empty(),
+                    SectionPlane::Face(name) => {
+                        model.names.beside(name).resolve_or_twins(name).is_empty()
+                    }
                 })
                 .map(|s| s.id)
                 .collect()
@@ -573,7 +576,14 @@ impl Analysis {
                 row = row
                     .on_press(message(SectionMessage::CloseMenu))
                     .on_double_click(message(SectionMessage::Edit(id)))
-                    .on_right_press(move |at| message(SectionMessage::OpenMenu(id, at)));
+                    .on_right_press(move |at| message(SectionMessage::OpenMenu(id, at)))
+                    .on_key(move |key| match key.as_ref() {
+                        Key::Named(Named::Delete | Named::Backspace) => {
+                            Some(message(SectionMessage::Remove(id)))
+                        }
+                        Key::Character("h") => Some(message(SectionMessage::ToggleShown(id))),
+                        _ => None,
+                    });
             }
             if uncut {
                 icara::tooltip(row, "Only six sections cut at once")

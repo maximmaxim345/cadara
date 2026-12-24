@@ -26,11 +26,7 @@ fn settle(shell: &mut ShellHarness) {
 fn projected(shell: &ShellHarness) -> iced::Rectangle {
     let points: Vec<iced::Point> = PLATE
         .iter()
-        .map(|corner| {
-            shell
-                .on_screen(*corner)
-                .expect("the plate is in front of the camera")
-        })
+        .map(|corner| shell.on_screen(*corner))
         .collect();
     let (left, right) = points
         .iter()
@@ -50,7 +46,7 @@ fn projected(shell: &ShellHarness) -> iced::Rectangle {
 fn picture(shell: &ShellHarness) -> Vec<iced::Point> {
     PLATE
         .iter()
-        .map(|corner| shell.on_screen(*corner).expect("the plate is in view"))
+        .map(|corner| shell.on_screen(*corner))
         .collect()
 }
 

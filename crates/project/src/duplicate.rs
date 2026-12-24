@@ -22,8 +22,8 @@ impl Project {
     /// data fresh ids.
     ///
     /// # Errors
-    /// Returns an error if a module the log uses is not registered, `source` is missing or the
-    /// project takes no change now.
+    /// Returns an error if a module the log uses is not registered, `source` is missing from the
+    /// open branch or the project takes no change now.
     pub fn duplicate_document(
         &mut self,
         source: DocumentId,
