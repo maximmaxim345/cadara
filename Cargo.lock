@@ -5194,6 +5194,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "session"
+version = "0.1.0"
+dependencies = [
+ "connection",
+ "data-encoding",
+ "joining",
+ "log",
+ "modeling-module",
+ "modules",
+ "project",
+ "serde",
+ "serde_json",
+ "signaling",
+ "storage",
+ "sync",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "web-time",
+]
+
+[[package]]
 name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

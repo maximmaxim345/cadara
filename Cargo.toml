@@ -29,6 +29,7 @@ members = [
   "crates/signaling",
   "crates/joining",
   "crates/connection",
+  "crates/session",
   "crates/sync",
 ]
 resolver = "2"
@@ -61,6 +62,8 @@ wasm-libc = { path = "crates/wasm-libc" }
 shots = { path = "crates/shots" }
 signaling = { path = "crates/signaling" }
 joining = { path = "crates/joining" }
+connection = { path = "crates/connection" }
+session = { path = "crates/session" }
 sync = { path = "crates/sync" }
 
 iced = { version = "0.14", features = ["advanced", "webgl", "tokio", "canvas", "image-without-codecs"] }
