@@ -238,7 +238,11 @@ fn record_of(file: &str) -> Record {
             } else if view.open_data_by_id::<AssemblyModule>(*data).is_some() {
                 record.assemblies.push(assembly_record(&view, *data, name));
             } else {
-                panic!("{name} is neither a part nor an assembly");
+                assert_eq!(
+                    view.module_of(*data),
+                    Some(project::fixed::RENDER_SETUP_MODULE),
+                    "{name} is a part, an assembly or the render setup, which builds nothing"
+                );
             }
         }
     }
@@ -387,6 +391,26 @@ fn drilled_holes_build_as_recorded() {
 }
 
 #[test]
+fn part_beside_a_material_library_builds_as_recorded() {
+    check("materials");
+}
+
+#[test]
+fn a_part_and_an_assembly_with_named_views_build_as_recorded() {
+    check("named-views");
+}
+
+#[test]
+fn split_bars_with_assigned_materials_build_as_recorded() {
+    check("body-materials");
+}
+
+#[test]
+fn an_assembly_with_exploded_views_builds_as_recorded() {
+    check("exploded-views");
+}
+
+#[test]
 fn tester_a_jar_keeps_its_numbered_names() {
     compare("tester-a Jar", "tester-a-jar-names", || {
         serde_json::to_value(names_of("tester-a.cadara", "Jar")).expect("a record serializes")
@@ -419,6 +443,11 @@ fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
 }
 
 #[test]
+fn four_bar_solved_together_closes_within_a_limit_as_recorded() {
+    check("four-bar-together");
+}
+
+#[test]
 fn slider_crank_closed_by_its_slider_builds_as_recorded() {
     check("slider-crank");
 }
@@ -429,8 +458,18 @@ fn door_held_by_two_hinges_builds_as_recorded() {
 }
 
 #[test]
+fn arms_on_ball_joints_lean_as_recorded() {
+    check("ball-arms");
+}
+
+#[test]
 fn joint_a_shorter_shelf_breaks_fails_as_recorded() {
     check("joint-conflict");
+}
+
+#[test]
+fn peers_merged_apart_build_as_recorded() {
+    check("merged-peers");
 }
 
 #[test]
@@ -503,6 +542,16 @@ fn coil_project_builds_as_recorded() {
 }
 
 #[test]
+fn datum_axis_project_builds_as_recorded() {
+    check("datum-axes");
+}
+
+#[test]
+fn datum_plane_project_builds_as_recorded() {
+    check("datum-planes");
+}
+
+#[test]
 fn imported_plate_with_deleted_faces_builds_as_recorded() {
     check("delete-face");
 }
@@ -510,6 +559,11 @@ fn imported_plate_with_deleted_faces_builds_as_recorded() {
 #[test]
 fn imported_plate_with_moved_faces_builds_as_recorded() {
     check("offset-face");
+}
+
+#[test]
+fn thickened_faces_build_as_recorded() {
+    check("thicken");
 }
 
 /// The face center and the centroid of the planar face of `document` in `file` whose centroid lies at `at`.
@@ -607,4 +661,34 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
         }
     }
     assert!(changed.is_empty(), "{changed:?}");
+}
+
+#[test]
+fn rib_project_builds_as_recorded() {
+    check("rib");
+}
+
+#[test]
+fn draft_project_builds_as_recorded() {
+    check("draft");
+}
+
+#[test]
+fn taper_project_builds_as_recorded() {
+    check("taper");
+}
+
+#[test]
+fn copies_of_copies_saved_left_behind_build_as_recorded() {
+    check("copies-of-copies");
+}
+
+#[test]
+fn copies_of_copies_sharing_an_id_build_as_recorded() {
+    check("shared-copy-ids");
+}
+
+#[test]
+fn copies_of_copies_that_follow_build_as_recorded() {
+    check("settled-copies");
 }

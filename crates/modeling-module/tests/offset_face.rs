@@ -136,6 +136,7 @@ fn faces_keep_their_names_so_a_later_step_keeps_its_edge() {
         ModelingOperation::Chamfer(Chamfer {
             distance: 1.0,
             target: ChamferTarget::Edges(vec![edge]),
+            uneven: None,
         }),
     );
     assert_volume(&pd.build_with(&files), 63_000.0 - 250.0 * PI - 30.0);
@@ -323,6 +324,7 @@ fn faces_of_two_bodies_move_in_one_step_and_keep_their_names() {
         ModelingOperation::Chamfer(Chamfer {
             distance: 1.0,
             target: ChamferTarget::Edges(vec![edge]),
+            uneven: None,
         }),
     );
     assert_volume(&pd.build_with(&files), volume - 30.0);
@@ -582,6 +584,7 @@ fn names_survive_beside_a_rounded_edge_that_the_kernel_cannot_take() {
     let chamfer = Chamfer {
         distance: 1.0,
         target: ChamferTarget::Edges(edges),
+        uneven: None,
     };
     add(&mut pd, 3, ModelingOperation::Chamfer(chamfer));
     // The ring cut off a rim of radius 4 has its middle at 4 1/3.

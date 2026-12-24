@@ -3,7 +3,7 @@
 use crate::{PartWorkspace, ViewCx};
 
 use crate::selection::{PickField, PickSnapshot, Preselection};
-use crate::step_kind::StepKind;
+use crate::step_kind::{step_kind, StepKind};
 use crate::suggestions::Preset;
 use crate::toolbar::CREATE_TOOLS;
 use modeling_module::body::BodyId;
@@ -43,7 +43,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Sketch => "Sketch takes one flat face or plane",
         StepKind::Extrude => "Extrude takes sketch regions or flat faces",
         StepKind::Revolve => "Revolve takes sketch regions and an axis",
-        StepKind::Sweep => "Sweep takes sketch regions and a sketch curve",
+        StepKind::Sweep => "Sweep takes sketch regions and sketch curves or edges",
         StepKind::Loft => "Loft takes sketch regions",
         StepKind::Coil => "Coil takes an axis: an edge, a face, a plane or a sketch line",
         StepKind::Fillet => "Fillet takes edges or faces",
@@ -56,8 +56,38 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Image => "Image takes a flat face or plane",
         StepKind::Hole => "Hole takes a click on a face or sketch points",
         StepKind::Import => "Import picks a file",
+        StepKind::Rib => "Rib takes a sketch curve",
+        StepKind::Draft => "Draft takes faces and a plane",
         StepKind::DeleteFace => "Delete face takes faces",
         StepKind::OffsetFace => "Offset face takes faces",
+        StepKind::Thicken => "Thicken takes faces",
+    }
+}
+
+/// Whether a step of `kind` can make the first body of a part.
+const fn makes_body(kind: StepKind) -> bool {
+    match kind {
+        StepKind::Extrude
+        | StepKind::Revolve
+        | StepKind::Sweep
+        | StepKind::Loft
+        | StepKind::Coil
+        | StepKind::Import => true,
+        StepKind::Sketch
+        | StepKind::Fillet
+        | StepKind::Chamfer
+        | StepKind::Shell
+        | StepKind::Pattern
+        | StepKind::Move
+        | StepKind::Combine
+        | StepKind::Datum
+        | StepKind::Image
+        | StepKind::Hole
+        | StepKind::Rib
+        | StepKind::Draft
+        | StepKind::DeleteFace
+        | StepKind::OffsetFace
+        | StepKind::Thicken => false,
     }
 }
 
@@ -156,7 +186,7 @@ impl PartWorkspace {
         let complete = filled.took
             && PickField::fields(&operation)
                 .into_iter()
-                .all(|f| f.optional() || f.summary(&operation).is_some());
+                .all(|f| f.optional() || !f.waits(&operation));
         if complete {
             ToolFit::Complete {
                 dropped: filled.dropped,
@@ -168,29 +198,23 @@ impl PartWorkspace {
         }
     }
 
-    /// What the document lacks for a new step of `kind`.
+    /// What the part lacks before the rollback bar for a new step of `kind`.
     fn missing(cx: &ViewCx<'_>, kind: StepKind) -> Option<&'static str> {
-        let steps = Self::steps(cx);
-        let has = |f: fn(&ModelingOperation) -> bool| steps.iter().any(|s| f(&s.operation));
-        let has_sketch = || has(|op| matches!(op, ModelingOperation::Sketch(_)));
-        let has_solid = || {
-            has(|op| {
-                matches!(
-                    op,
-                    ModelingOperation::Extrude(_)
-                        | ModelingOperation::Revolve(_)
-                        | ModelingOperation::Sweep(_)
-                        | ModelingOperation::Loft(_)
-                        | ModelingOperation::Import(_)
-                )
-            })
+        let steps = Self::tool(cx).built_steps();
+        let has_sketch = || {
+            steps
+                .iter()
+                .any(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
         };
+        let has_solid = || steps.iter().any(|s| makes_body(step_kind(&s.operation)));
         match kind {
             StepKind::Combine if Self::model_in_view(cx).bodies.len() < 2 => {
                 Some("Make two bodies first")
             }
             StepKind::Extrude if !has_sketch() && !has_solid() => Some("Draw a sketch first"),
-            StepKind::Revolve | StepKind::Sweep | StepKind::Loft if !has_sketch() => {
+            StepKind::Revolve | StepKind::Sweep | StepKind::Loft | StepKind::Rib
+                if !has_sketch() =>
+            {
                 Some("Draw a sketch first")
             }
             StepKind::Fillet
@@ -199,8 +223,11 @@ impl PartWorkspace {
             | StepKind::Hole
             | StepKind::Pattern
             | StepKind::Move
+            | StepKind::Rib
+            | StepKind::Draft
             | StepKind::DeleteFace
             | StepKind::OffsetFace
+            | StepKind::Thicken
                 if !has_solid() =>
             {
                 Some("Make a body first")

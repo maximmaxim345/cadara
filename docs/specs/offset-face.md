@@ -20,7 +20,8 @@ handles (`ux-core.md`).
    moves the faces out of the body, a negative one into it. So a positive
    offset makes a block larger and a hole smaller. A new step starts with
    about a twentieth of the body's smallest side, and with at most half the
-   smallest radius when round faces are the first ones picked.
+   radius of the tightest bend when the first picked faces curve around a
+   center outside the body, like the wall of a hole.
 3. A click on a face picks it with every face it runs smoothly into, like
    the fillets along its edges, since it can't move without them. A click
    on a picked face drops the same faces. The selection seeds the field the
