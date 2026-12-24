@@ -7,12 +7,14 @@
 #![allow(clippy::non_send_fields_in_send_ty)]
 
 pub mod closed_loft;
+pub mod draft;
 mod error;
 mod ffi;
 pub mod flat_sides;
 
 pub use error::KernelError;
 pub mod geom;
+pub mod hidden_lines;
 mod make_bottle;
 pub mod pipe_shell;
 pub mod shape;

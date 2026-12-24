@@ -102,6 +102,8 @@ fn rounded(mut pd: PersistentData) -> PersistentData {
     let fillet = Fillet {
         radius: 5.0,
         target: FilletTarget::Edges(vec![edge]),
+        end: None,
+        more_sets: Vec::new(),
     };
     add(&mut pd, FILLET, ModelingOperation::Fillet(fillet));
     pd

@@ -245,6 +245,8 @@ fn a_new_loft_keeps_its_names_and_a_fillet_across_80_degrees() {
                 let fillet = Fillet {
                     radius: 1.0,
                     target: FilletTarget::Edges(vec![target.clone()]),
+                    end: None,
+                    more_sets: Vec::new(),
                 };
                 add(&mut pd, FILLET, ModelingOperation::Fillet(fillet));
                 let built = pd.build();
