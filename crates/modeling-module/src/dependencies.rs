@@ -360,6 +360,7 @@ impl ModelingOperation {
     }
 
     /// The picks of [`ModelingOperation::topo_references`] and the other references to topology, mutable.
+    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
     fn topo_references_mut(&mut self) -> Vec<&mut TopoRef> {
         let mut refs = Vec::new();
         match self {

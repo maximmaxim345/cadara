@@ -2044,19 +2044,6 @@ fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Poi
     best.map(|(_, _, p)| p)
 }
 
-/// The lowest and highest coordinates of the corners of `polygon`.
-fn bounds(polygon: &[Point2D]) -> (Point2D, Point2D) {
-    let none = Point2D::new(f64::INFINITY, f64::INFINITY);
-    polygon
-        .iter()
-        .fold((none, Point2D::new(-none.x, -none.y)), |(low, high), p| {
-            (
-                Point2D::new(low.x.min(p.x), low.y.min(p.y)),
-                Point2D::new(high.x.max(p.x), high.y.max(p.y)),
-            )
-        })
-}
-
 fn segment_distance(p: Point2D, a: Point2D, b: Point2D) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let length_sq = dx.mul_add(dx, dy * dy);

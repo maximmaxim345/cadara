@@ -340,8 +340,11 @@ fn error_alone(
     if !time_left() {
         return None;
     }
+    let untouched = body.state();
     let mut alone = builder(body, std::slice::from_ref(&parts[index]))?;
-    if alone.build(body).is_some() {
+    let builds = alone.build(body).is_some();
+    untouched.restore();
+    if builds {
         return None;
     }
     let contours = alone.contours();
