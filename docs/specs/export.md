@@ -33,6 +33,12 @@ export in `attachments-and-step-import.md`.
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
 
+- A file name typed in the save dialog without the ending of the format
+  gets it ("lamp" saves "lamp.stl"), also where the system's dialog leaves
+  it out, as on Linux. When "lamp.stl" exists the file is saved as typed,
+  since the dialog did not ask to replace the other one. The export of a
+  project does the same with `.cadara`.
+
 ## Assemblies
 
 - An Assembly exports its shown instances where they are placed, each

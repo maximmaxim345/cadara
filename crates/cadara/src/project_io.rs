@@ -846,6 +846,7 @@ impl App {
                 .set_file_name(&file_name)
                 .save_file()
             {
+                let target = workspace_kit::export::with_extension(target, &["cadara"]);
                 self.export_project_to(path, &target);
             }
             iced::Task::none()
