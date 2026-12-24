@@ -861,7 +861,7 @@ impl WorkspaceHarness {
         if let Some(column) = self.layout.column.filter(|_| self.side_panels) {
             layers.push(
                 iced::widget::container(
-                    iced::widget::column(panels.side)
+                    iced::widget::column(panels.side.into_iter().map(|side| side.panel))
                         .spacing(workspace_kit::view_frame::COLUMN_MARGIN)
                         .width(column.width),
                 )

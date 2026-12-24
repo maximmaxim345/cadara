@@ -652,7 +652,7 @@ What changes per class:
 
 | Part | Wide | Medium | Compact | Phone | Phone landscape |
 |---|---|---|---|---|---|
-| Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
+| Design, Parts, Views, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
@@ -681,9 +681,15 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ### 5.1 Panels and drawer
 
-- The side panels (the title box, Design, Parts and Parameters) scroll as
-  one list. On Wide they are today's column, on the smaller sizes a drawer
+- The side panels scroll as one list: the title box, then Design, Parts,
+  Views and Parameters in a Part, Parts, Joints, Views and Parameters in an
+  Assembly. On Wide they are today's column, on the smaller sizes a drawer
   over the view. Neither has a close button.
+- Views lists the user's sections (`section-measure.md`), then the
+  document's named views (`named-views.md`), each row with its own icon,
+  eye and menu. It shows once there is one of either.
+- Parameters without a row is only its title with `+ Parameter`, the one
+  way to the first parameter, also where the panels don't fit.
 - One panel button shows and hides them on every size: a sidebar glyph (a
   frame with a left column), not `☰`, since it hides a panel rather than
   opening a menu. It shows pressed while the panels are shown.
@@ -710,19 +716,24 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Selecting a row in the drawer selects in the view as on desktop. Editing
   a step from the drawer (double tap on its row) closes the drawer on
   Compact and Phone.
-- When the panels don't fit the left column or the drawer, a Part's
-  Parameters folds to its title row, which then shows its count (none
-  while it has no parameters), before any panel gives up height
-  (`ShareColumn::folding`). A press on that row, adding a parameter or
-  editing one opens it for the session, and the panels share the height
-  as before.
+- When the panels don't fit the left column or the drawer, Parameters
+  folds to its title row, which then shows its count, and Views too when
+  that is not enough, before any panel gives up height
+  (`ShareColumn::folding`, `workspace_kit::look_up`). While they fit,
+  nothing folds by itself.
+- A press on a folded title opens that panel and lets the other of the two
+  fold, for the session and every tab of the workspace. Adding or editing
+  a parameter opens Parameters the same way, saving or renaming a view
+  opens Views. A panel folded with its chevron stays folded until it is
+  opened.
 - When they still don't fit, the first panel (Design, an Assembly's Parts)
   keeps at least the lower of its content and 40 % of the column, and the
-  others give up height in proportion to their content down to 120 px
-  each (`icara::share_column`). When that doesn't fit either, the first
-  gives up its 40 % down to 120 px, no panel goes below the lower of its
-  content and 120 px, and a column still too short scrolls like the
-  drawer. A panel that gives up height scrolls inside itself.
+  others give up height in proportion to their content down to three rows
+  each (`icara::share_column`, `icara::panel::height_of_rows`). When that
+  doesn't fit either, the first gives up its 40 % down to three rows, no
+  panel goes below the lower of its content and three rows, and a column
+  still too short scrolls like the drawer. A panel that gives up height
+  scrolls inside itself.
 
 ### 5.2 Sheets
 

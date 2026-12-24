@@ -54,11 +54,14 @@ section 4), the camera convention of the compatibility promise
 
 ### The Views panel
 
-- A panel `Views` in the left column, after Sections, shown once the
-  document has a view, like the Sections panel.
+- A panel `Views` in the left column, before Parameters, lists the user's
+  sections (`section-measure.md`) and below them the document's views. It
+  shows once there is one of either and folds as in `ux-core.md` section
+  5.1.
 
 ```
  Views
+   Section 1
    Front assembly
    Hinge detail
    Print bed
@@ -219,8 +222,8 @@ section 4), the camera convention of the compatibility promise
   `crates/cadara/src/tabs.rs:204-205`).
 - The per user camera stays as it is (plan decision 36).
 - An inline part has no views in this version, since it is a data of an
-  Assembly's document, not a document of its own: its tab has no Views
-  panel and its `View ▾` menu no `Save view` or views.
+  Assembly's document, not a document of its own: its tab's Views
+  panel lists only sections and its `View ▾` menu has no `Save view`.
 
 ### Shapes
 
@@ -559,7 +562,8 @@ Taken on 2026-12-20 with the pick of each question of the draft:
    shows them, hiding the user's other sections (2A). Lost: sections that
    cut only while the view is "active" and come back on the next camera
    move.
-3. Inline parts have no views, and their tab has no Views panel (3A).
+3. Inline parts have no views, and their tab's Views panel lists only
+   sections (3A).
    Lost: views per data in the Assembly's render setup.
 4. Pinned views come later, after frozen history and read only history
    (4A). Lost: never pinning.

@@ -349,25 +349,14 @@ impl PartWorkspace {
             ],
             empty_state: None,
             side: [
-                Some(self.design_panel(cx)),
-                self.analysis.sections_panel(
-                    &Self::user(cx).sections,
-                    Self::draft(cx).is_some(),
-                    cx.shared.sections_collapsed,
-                    Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
-                    Message::Analysis,
-                ),
-                self.views_panel(cx),
-                Some(self.parts_panel(cx)),
-                Some(self.parameters_panel(cx)),
+                Some(self.design_panel(cx).into()),
+                Some(self.parts_panel(cx).into()),
+                self.views_side(cx),
+                Some(self.parameters_side(cx)),
             ]
             .into_iter()
             .flatten()
             .collect(),
-            side_folded: (!cx.shared.params_collapsed
-                && !cx.shared.params_opened
-                && self.params.edit.is_none())
-            .then(|| Self::folded_parameters_panel(cx)),
             view_controls: Some(Self::view_controls(cx)),
             dialog,
             overlays: overlays

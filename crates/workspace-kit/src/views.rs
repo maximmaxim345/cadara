@@ -2,6 +2,7 @@
 //! the Views panel and `View` menu entries every workspace shows (`docs/specs/named-views.md`).
 
 use crate::analysis::{Analysis, UserSections};
+use crate::look_up::{LookUp, LookUps};
 use modeling_workspace::viewport::camera::FOV;
 use modeling_workspace::viewport::state::{ModelingViewportState, ViewPlace};
 use project::{Change, DataId, ProjectView};
@@ -39,7 +40,6 @@ pub enum ViewsMessage {
     OpenMenu(Uuid, iced::Point),
     CloseMenu,
     HoverMenu,
-    TogglePanel,
 }
 
 impl ViewsMessage {
@@ -54,17 +54,15 @@ impl ViewsMessage {
                 | Self::OpenMenu(..)
                 | Self::CloseMenu
                 | Self::HoverMenu
-                | Self::TogglePanel
         )
     }
 }
 
-/// The Views panel of one tab: its row menu, the name being typed and whether it is folded.
+/// The views of one tab in the Views panel: the row menu and the name being typed.
 #[derive(Debug, Clone, Default)]
 pub struct Views {
     menu: Option<(Uuid, iced::Point)>,
     renaming: Option<(Uuid, String)>,
-    collapsed: bool,
     /// The view last saved or recalled, which F2 renames.
     selected: Option<Uuid>,
     /// Names of the views this tab deleted, for the tips of Undo and Redo.
@@ -128,6 +126,43 @@ fn name_cell<'a>(name: String) -> iced::Element<'a, ViewsMessage> {
     })
     .height(iced::Length::Shrink)
     .into()
+}
+
+/// The Views panel: the rows of `lists` below each other, `count` in all, `None` without any. It
+/// is only its title row where `look_ups` has it folded, and folds by itself unless a name is
+/// `typing`.
+pub fn panel<'a, M: Clone + 'a, const LISTS: usize>(
+    lists: [Option<iced::Element<'a, M>>; LISTS],
+    count: usize,
+    look_ups: LookUps,
+    typing: bool,
+    [fold, open]: [M; 2],
+) -> Option<workspace::SidePanel<'a, M>> {
+    if count == 0 {
+        return None;
+    }
+    let folded = || -> iced::Element<'a, M> {
+        icara::folded_panel("Views", count, open.clone())
+            .style(icara::theme::panel_translucent_style)
+            .width(iced::Length::Fill)
+            .into()
+    };
+    if look_ups.folded(LookUp::Views) {
+        return Some(folded().into());
+    }
+    let rows = iced::widget::column(lists.into_iter().flatten());
+    let body = iced::widget::scrollable(iced::widget::container(rows).padding(iced::Padding {
+        left: icara::timeline::GUTTER,
+        ..iced::Padding::ZERO
+    }))
+    .id(VIEWS_SCROLL);
+    Some(workspace::SidePanel {
+        panel: icara::collapsible_panel("Views", false, fold, None, body)
+            .style(icara::theme::panel_translucent_style)
+            .width(iced::Length::Fill)
+            .into(),
+        folded: (look_ups.folds(LookUp::Views) && !typing).then(folded),
+    })
 }
 
 /// Hands the keys to the field a view's name is typed into, its text selected and its row
@@ -219,7 +254,6 @@ impl Views {
             },
             ViewsMessage::StartRename(id) => {
                 if let Some(view) = shown(id) {
-                    self.collapsed = false;
                     self.selected = Some(id);
                     self.renaming = Some((id, view.name));
                     cx.request(workspace::Request::ShowPanels);
@@ -261,7 +295,6 @@ impl Views {
                 self.renaming = None;
                 self.menu = Some((id, at));
             }
-            ViewsMessage::TogglePanel => self.collapsed = !self.collapsed,
             ViewsMessage::Save
             | ViewsMessage::Recall(_)
             | ViewsMessage::Update(_)
@@ -301,7 +334,6 @@ impl Views {
                 .expect("the render setup module is registered");
         }
         cx.commit(planned.changes);
-        self.collapsed = false;
         self.selected = Some(planned.view);
         self.renaming = Some((planned.view, planned.name));
         cx.request(workspace::Request::ShowPanels);
@@ -356,14 +388,14 @@ impl Views {
         cx.guard_menu(items, ViewsMessage::reads)
     }
 
-    /// The Views panel with one row per view, `None` while the document has none. Rows recall
-    /// only while `blocker` is unset, which they show as their tip.
-    pub fn panel<'a, M: Clone + 'a>(
+    /// One row per view, `None` while the document has none. Rows recall only while `blocker` is
+    /// unset, which they show as their tip.
+    #[must_use]
+    pub fn rows<'a>(
         &'a self,
         setup: Option<&RenderSetup>,
         blocker: Option<&'static str>,
-        wrap: impl Fn(ViewsMessage) -> M + Clone + 'a,
-    ) -> Option<iced::Element<'a, M>> {
+    ) -> Option<iced::Element<'a, ViewsMessage>> {
         let setup = setup.filter(|s| !s.views().is_empty())?;
         let rows = setup.shown_names().into_iter().map(|(id, name)| {
             let cell: icara::NameCell<'a, ViewsMessage> = match &self.renaming {
@@ -399,26 +431,7 @@ impl Views {
             };
             row
         });
-        let rows: iced::Element<'a, ViewsMessage> = iced::widget::column(rows).into();
-        let body = iced::widget::scrollable(
-            iced::widget::container(rows.map(wrap.clone())).padding(iced::Padding {
-                left: icara::timeline::GUTTER,
-                ..iced::Padding::ZERO
-            }),
-        )
-        .id(VIEWS_SCROLL);
-        Some(
-            icara::collapsible_panel(
-                "Views",
-                self.collapsed,
-                wrap(ViewsMessage::TogglePanel),
-                None,
-                body,
-            )
-            .style(icara::theme::panel_translucent_style)
-            .width(iced::Length::Fill)
-            .into(),
-        )
+        Some(iced::widget::column(rows).into())
     }
 
     /// The open row menu of a view, kept inside the view of `cx`, greyed but for Rename and Delete while

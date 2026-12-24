@@ -33,6 +33,7 @@ use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+use workspace_kit::look_up::LookUp;
 
 impl PartWorkspace {
     /// Adds a parameter from `name=expression` through the panel's own row editing.
@@ -1020,7 +1021,8 @@ impl PartWorkspace {
             "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
-            "openparams" => Message::Panel(PanelMessage::OpenParamsPanel),
+            "openparams" => Message::Panel(PanelMessage::Open(LookUp::Parameters)),
+            "openviews" => Message::Panel(PanelMessage::Open(LookUp::Views)),
             "tabkey" => Message::Number(NumberMessage::TabKey),
             "units" => {
                 let units = Self::units(cx);

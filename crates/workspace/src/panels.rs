@@ -8,11 +8,9 @@ pub struct Panels<'a, M> {
     pub annotations: Vec<Element<'a, M>>,
     /// Centered on the viewport while the data is empty.
     pub empty_state: Option<Element<'a, M>>,
-    /// Under the shell's title box in the left column. When they don't fit,
-    /// the first keeps a share of the column and the others scroll.
-    pub side: Vec<Element<'a, M>>,
-    /// The last side panel folded to its title row, shown in its place while the panels don't fit.
-    pub side_folded: Option<Element<'a, M>>,
+    /// Under the shell's title box in the left column. When they don't fit, those with a folded
+    /// form fold, the last first, then the first keeps a share of the column and the others scroll.
+    pub side: Vec<SidePanel<'a, M>>,
     /// The controls under the view cube, which the shell's drawer covers.
     pub view_controls: Option<Element<'a, M>>,
     /// The open dialog, which the shell places beside the panels or as a sheet.
@@ -27,6 +25,33 @@ pub struct Panels<'a, M> {
     pub strip: Vec<icara::Tool<M>>,
     /// A short notice the shell floats above the suggestion bar.
     pub notice: Option<String>,
+}
+
+/// A panel of the left column.
+pub struct SidePanel<'a, M> {
+    pub panel: Element<'a, M>,
+    /// The panel folded to its title row, shown in its place while the panels don't fit.
+    pub folded: Option<Element<'a, M>>,
+}
+
+impl<'a, M: 'a> SidePanel<'a, M> {
+    /// The same panel sending `f` of its messages.
+    #[must_use]
+    pub fn map<B: 'a>(self, f: impl Fn(M) -> B + Clone + 'a) -> SidePanel<'a, B> {
+        SidePanel {
+            panel: self.panel.map(f.clone()),
+            folded: self.folded.map(|folded| folded.map(f)),
+        }
+    }
+}
+
+impl<'a, M> From<Element<'a, M>> for SidePanel<'a, M> {
+    fn from(panel: Element<'a, M>) -> Self {
+        Self {
+            panel,
+            folded: None,
+        }
+    }
 }
 
 /// A dialog of a workspace and how the shell tells it the size it got.

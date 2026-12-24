@@ -91,7 +91,7 @@ pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, Me
 pub use overflow::{anchored, overflow};
 pub use panel::{
     alert_caption, caption, collapsible_panel, dialog_footer, error_banner, folded_panel,
-    footed_panel, hairline, heading, lone_footer, notice_banner, panel,
+    footed_panel, hairline, heading, lone_footer, notice_banner, panel, title_panel,
 };
 pub use scroll_lock::scroll_lock;
 pub use search::{

@@ -774,8 +774,11 @@ fn map_panels<'a, M: 'a>(
     Panels {
         annotations: panels.annotations.into_iter().map(map).collect(),
         empty_state: panels.empty_state.map(map),
-        side: panels.side.into_iter().map(map).collect(),
-        side_folded: panels.side_folded.map(map),
+        side: panels
+            .side
+            .into_iter()
+            .map(|panel| panel.map(wrap))
+            .collect(),
         view_controls: panels.view_controls.map(map),
         dialog: panels.dialog.map(|dialog| dialog.map(wrap)),
         overlays: panels.overlays.into_iter().map(map).collect(),

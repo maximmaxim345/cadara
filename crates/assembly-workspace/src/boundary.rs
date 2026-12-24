@@ -24,6 +24,7 @@ use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::analysis::{AnalysisMessage, InterferenceMessage, SectionEscape};
 use workspace_kit::history::KEEPS_CHANGES;
+use workspace_kit::look_up::LookUp;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
 
 /// Why the toolbar greys out while a dialog is open.
@@ -56,10 +57,9 @@ pub enum Message {
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
     ToggleJointsPanel,
-    ToggleSectionsPanel,
-    ToggleParamsPanel,
-    /// Opens the Parameters panel folded while the panels don't fit.
-    OpenParamsPanel,
+    /// Folds the Views or the Parameters panel to its title.
+    FoldLookUp(LookUp),
+    OpenLookUp(LookUp),
     DismissJointIntro,
     /// Enter outside text fields: inserts the picked document, else accepts the dialog.
     Confirm,
@@ -294,9 +294,8 @@ impl AssemblyWorkspace {
                     | Message::ParamMenu(..)
                     | Message::TogglePartsPanel
                     | Message::ToggleJointsPanel
-                    | Message::ToggleSectionsPanel
-                    | Message::ToggleParamsPanel
-                    | Message::OpenParamsPanel
+                    | Message::FoldLookUp(_)
+                    | Message::OpenLookUp(_)
                     // The user's hint state in the library, not the project.
                     | Message::DismissJointIntro
                     // What Enter confirms, a picker or a draft, cannot be open in History.
@@ -353,13 +352,8 @@ impl AssemblyWorkspace {
             }
             Message::Params(message) => return self.update_parameters(cx, message),
             Message::ParamMenu(name, at) => self.params.menu = Some((name, at)),
-            Message::ToggleParamsPanel if !cx.shared.params_collapsed => {
-                cx.shared.params_collapsed = true;
-            }
-            Message::ToggleParamsPanel | Message::OpenParamsPanel => {
-                cx.shared.params_collapsed = false;
-                cx.shared.params_opened = true;
-            }
+            Message::FoldLookUp(panel) => cx.shared.look_ups.fold(panel),
+            Message::OpenLookUp(panel) => cx.shared.look_ups.open(panel),
             Message::NewPart => self.new_part(cx),
             Message::AddJoint => self.add_joint(cx),
             Message::Ground => {
@@ -376,9 +370,6 @@ impl AssemblyWorkspace {
             }
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
             Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
-            Message::ToggleSectionsPanel => {
-                cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
-            }
             Message::DismissJointIntro => {
                 cx.shared.joint_intro_dismissed = true;
                 let root = storage::layout::projects_root();
@@ -1048,25 +1039,14 @@ impl AssemblyWorkspace {
                 )
             }),
             side: [
-                Some(self.parts_panel(cx)),
-                Some(self.joints_panel(cx)),
-                self.analysis.sections_panel(
-                    &Self::user(cx).sections,
-                    Self::draft(cx).is_some(),
-                    cx.shared.sections_collapsed,
-                    Message::ToggleSectionsPanel,
-                    Message::Analysis,
-                ),
-                self.views_panel(cx),
-                Some(self.parameters_panel(cx)),
+                Some(self.parts_panel(cx).into()),
+                Some(self.joints_panel(cx).into()),
+                self.views_side(cx),
+                Some(self.parameters_side(cx)),
             ]
             .into_iter()
             .flatten()
             .collect(),
-            side_folded: (!cx.shared.params_collapsed
-                && !cx.shared.params_opened
-                && self.params.edit.is_none())
-            .then(|| Self::folded_parameters_panel(cx)),
             view_controls: Some(
                 workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis),
             ),

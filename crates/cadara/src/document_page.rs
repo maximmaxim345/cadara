@@ -17,8 +17,8 @@ use workspace_kit::view_frame::SUGGESTION_BAR_GAP;
 const TITLE_INSET: f32 = 4.0;
 /// Share of the left column the first side panel keeps when the panels don't fit.
 const SIDE_MAIN_SHARE: f32 = 0.4;
-/// Least height the side panels after the first keep when the panels don't fit.
-const SIDE_PANEL_FLOOR: f32 = 120.0;
+/// How many rows every open side panel shows at least when the panels don't fit.
+const SIDE_ROWS_KEPT: u8 = 3;
 /// Width the button back to the assembly of a part edited in place takes in the bottom row.
 const BACK_WIDTH: f32 = 96.0;
 
@@ -102,8 +102,11 @@ impl App {
         let (column_layer, drawer, lifted_drawer_buttons) = self.side_layers(
             page,
             tab.data,
-            panels.side.into_iter().map(map).collect(),
-            panels.side_folded.map(map),
+            panels
+                .side
+                .into_iter()
+                .map(|panel| panel.map(Message::Workspace))
+                .collect(),
             &history,
             floating_lifted,
         );
@@ -307,21 +310,25 @@ impl App {
         &'a self,
         page: Page,
         data: project::DataId,
-        side: Vec<iced::Element<'a, Message>>,
-        folded: Option<iced::Element<'a, Message>>,
+        side: Vec<workspace::SidePanel<'a, Message>>,
         history: &workspace::History<WorkspaceMessage>,
         lift_buttons: bool,
     ) -> (Layer<'a>, Layer<'a>, Layer<'a>) {
-        let last = side.len();
+        let (panels, folded): (Vec<_>, Vec<_>) = side
+            .into_iter()
+            .map(|side| (side.panel, side.folded))
+            .unzip();
         let mut side = icara::share_column(
-            std::iter::once(self.doc_title()).chain(side).collect(),
+            std::iter::once(self.doc_title()).chain(panels).collect(),
             1,
             SIDE_MAIN_SHARE,
-            SIDE_PANEL_FLOOR,
+            icara::panel::height_of_rows(SIDE_ROWS_KEPT),
             10.0,
         );
-        if let Some(folded) = folded {
-            side = side.folding(last, folded);
+        for (index, folded) in folded.into_iter().enumerate() {
+            if let Some(folded) = folded {
+                side = side.folding(index + 1, folded);
+            }
         }
         if page.small() {
             let top = if page.header() {

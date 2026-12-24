@@ -8,6 +8,7 @@ use assembly_module::AssemblyModule;
 use module::DataSection;
 use render_setup::RenderSetup;
 use workspace::Read;
+use workspace_kit::look_up::LookUp;
 use workspace_kit::views::{self, ViewsMessage};
 
 impl AssemblyWorkspace {
@@ -16,10 +17,30 @@ impl AssemblyWorkspace {
         views::setup_of(cx.view, cx.document, cx.data)
     }
 
-    /// The Views panel, shown once the document has a view.
-    pub(crate) fn views_panel<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        self.views
-            .panel(Self::views_setup(cx), None, Message::Views)
+    /// The Views panel with the user's sections and the document's views, shown once there is one.
+    pub(crate) fn views_side<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<workspace::SidePanel<'a, Message>> {
+        let setup = Self::views_setup(cx);
+        let sections = &Self::user(cx).sections;
+        views::panel(
+            [
+                self.analysis
+                    .section_rows(sections, Self::draft(cx).is_some())
+                    .map(|rows| rows.map(Message::Analysis)),
+                self.views
+                    .rows(setup, None)
+                    .map(|rows| rows.map(Message::Views)),
+            ],
+            sections.len() + setup.map_or(0, |setup| setup.views().len()),
+            cx.shared.look_ups,
+            self.views.renaming(),
+            [
+                Message::FoldLookUp(LookUp::Views),
+                Message::OpenLookUp(LookUp::Views),
+            ],
+        )
     }
 
     /// The open row menu of a view.
@@ -56,6 +77,7 @@ impl AssemblyWorkspace {
             Self::recall_user_state,
         );
         if focus {
+            cx.shared.look_ups.open(LookUp::Views);
             views::focus_name()
         } else {
             iced::Task::none()

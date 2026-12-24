@@ -160,12 +160,8 @@ pub struct Shared {
     pub parts_collapsed: bool,
     /// Joints panel collapsed to its heading.
     pub joints_collapsed: bool,
-    /// Sections panel collapsed to its heading.
-    pub sections_collapsed: bool,
-    /// Parameters panel collapsed to its heading.
-    pub params_collapsed: bool,
-    /// Parameters panel opened or worked in, so it stays open while the panels don't fit.
-    pub params_opened: bool,
+    /// The Views and Parameters panels folded or opened.
+    pub look_ups: workspace_kit::look_up::LookUps,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.

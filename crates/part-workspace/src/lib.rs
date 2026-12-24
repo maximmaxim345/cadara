@@ -296,14 +296,10 @@ impl PartWorkspace {
 pub struct PartSession {
     /// Design tree collapsed to its heading.
     pub design_collapsed: bool,
-    /// Sections panel collapsed to its heading.
-    pub sections_collapsed: bool,
     /// Parts panel collapsed to its heading.
     pub parts_collapsed: bool,
-    /// Parameters panel collapsed to its heading.
-    pub params_collapsed: bool,
-    /// Parameters panel opened or worked in, so it stays open while the panels don't fit.
-    pub params_opened: bool,
+    /// The Views and Parameters panels folded or opened.
+    pub look_ups: workspace_kit::look_up::LookUps,
     /// Height of the open parameter dialog, for the free part of the view.
     pub dialog_height: f32,
     pub last_sizes: crate::draft::LastSizes,
@@ -330,10 +326,8 @@ impl PartSession {
     ) -> Self {
         Self {
             design_collapsed: false,
-            sections_collapsed: false,
             parts_collapsed: false,
-            params_collapsed: false,
-            params_opened: false,
+            look_ups: workspace_kit::look_up::LookUps::default(),
             dialog_height: 0.0,
             last_sizes: draft::LastSizes::default(),
             show_constraints: library.show_constraints,

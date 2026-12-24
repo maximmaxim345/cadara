@@ -2,6 +2,7 @@
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
+use workspace_kit::look_up::LookUp;
 
 use crate::design_panel::MenuTarget;
 use crate::numbers::{Field, Unit};
@@ -43,8 +44,7 @@ impl PartWorkspace {
                     name: String::new(),
                     expression: String::new(),
                 });
-                cx.shared.params_collapsed = false;
-                cx.shared.params_opened = true;
+                cx.shared.look_ups.open(LookUp::Parameters);
                 return icara::system_keyboard::focus(NAME_FIELD);
             }
             ParamMessage::Edit(name) => return self.edit_parameter(cx, name, NAME_FIELD),
@@ -113,7 +113,7 @@ impl PartWorkspace {
             name: parameter.name.clone(),
             expression: parameter.expression.text.clone(),
         });
-        cx.shared.params_opened = true;
+        cx.shared.look_ups.open(LookUp::Parameters);
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
     }
 
@@ -330,18 +330,11 @@ impl PartWorkspace {
         workspace_kit::parameters::value_text(parameter, &parameters, Self::units(cx))
     }
 
-    /// The Parameters panel folded to its title row with the number of parameters.
-    pub(crate) fn folded_parameters_panel<'a>(cx: &ViewCx<'_>) -> iced::Element<'a, Message> {
-        workspace_kit::parameters::folded_panel(
-            Self::persistent(cx).parameters().len(),
-            Message::Panel(PanelMessage::OpenParamsPanel),
-        )
-    }
-
-    pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        if cx.shared.params_collapsed {
-            return Self::folded_parameters_panel(cx);
-        }
+    /// The Parameters panel.
+    pub(crate) fn parameters_side<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> workspace::SidePanel<'a, Message> {
         let edit = self.params.edit.as_ref();
         let own = Self::persistent(cx).parameters();
         let host = assembly_module::host_parameters(cx.view, cx.data);
@@ -398,11 +391,14 @@ impl PartWorkspace {
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
             on_menu: |name, at| Message::OpenMenu(MenuTarget::Parameter(name), at),
-            toggle: Message::Panel(PanelMessage::ToggleParamsPanel),
+            toggle: Message::Panel(PanelMessage::Fold(LookUp::Parameters)),
             escape: Message::Escape,
             read_only: cx.read_only,
         }
-        .view()
+        .side(
+            cx.shared.look_ups,
+            Message::Panel(PanelMessage::Open(LookUp::Parameters)),
+        )
     }
 
     pub(crate) fn parameter_menu_items(name: &str) -> Vec<icara::MenuItem<Message>> {

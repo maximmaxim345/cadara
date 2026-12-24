@@ -1,5 +1,6 @@
 //! The Parameters panel and the parameter completions of number fields, shared by both workspaces.
 
+use crate::look_up::{LookUp, LookUps};
 use icara::menu_item;
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units};
 use modeling_module::number::Unit;
@@ -279,7 +280,7 @@ pub fn delete_dialog<'a, M: Clone + 'a>(
 }
 
 /// The Parameters panel folded to its title row with the number of parameters.
-pub fn folded_panel<'a, M: Clone + 'a>(count: usize, open: M) -> iced::Element<'a, M> {
+fn folded_panel<'a, M: Clone + 'a>(count: usize, open: M) -> iced::Element<'a, M> {
     icara::folded_panel("Parameters", count, open)
         .style(icara::theme::panel_translucent_style)
         .width(iced::Length::Fill)
@@ -503,8 +504,46 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         .into()
     }
 
-    pub fn view(self) -> iced::Element<'a, M> {
+    /// The panel in the side column: only its title with `+ Parameter` while it has no row, only
+    /// its title row where `look_ups` has it folded, which `open` opens. It folds by itself unless
+    /// a parameter is being typed.
+    pub fn side(self, look_ups: LookUps, open: M) -> workspace::SidePanel<'a, M> {
+        let typing = self.edit.is_some();
+        let read = self
+            .outer
+            .as_ref()
+            .is_some_and(|outer| !outer.rows.is_empty());
+        if self.rows.is_empty() && !typing && !read {
+            let title: iced::Element<'a, M> = icara::title_panel("Parameters", self.add())
+                .style(icara::theme::panel_translucent_style)
+                .width(iced::Length::Fill)
+                .into();
+            return title.into();
+        }
+        let count = self.rows.len();
+        let folded = || folded_panel(count, open.clone());
+        if look_ups.folded(LookUp::Parameters) {
+            return folded().into();
+        }
+        workspace::SidePanel {
+            panel: self.view(),
+            folded: (look_ups.folds(LookUp::Parameters) && !typing).then(folded),
+        }
+    }
+
+    /// The action in the panel's title.
+    fn add(&self) -> (&'a str, Option<M>, &'a str) {
+        (
+            "+ Parameter",
+            (!self.read_only).then(|| (self.wrap)(ParamMessage::Add)),
+            workspace::READ_ONLY,
+        )
+    }
+
+    fn view(self) -> iced::Element<'a, M> {
         use iced::widget::{column, container, scrollable, text};
+
+        let add = self.add();
 
         let wrap = self.wrap;
         let on_menu = self.on_menu;
@@ -544,16 +583,6 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         if let Some(edit) = self.edit.filter(|e| e.original.is_none()) {
             rows = rows.push(self.editor(edit));
         }
-        if self.rows.is_empty() && self.edit.is_none() {
-            rows = rows.push(
-                container(
-                    text("No parameters yet")
-                        .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
-                )
-                .padding([6, 6]),
-            );
-        }
         if let Some(outer) = &self.outer {
             rows = rows.push(
                 container(
@@ -574,11 +603,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             "Parameters",
             false,
             self.toggle.clone(),
-            Some((
-                "+ Parameter",
-                (!self.read_only).then(|| wrap(ParamMessage::Add)),
-                workspace::READ_ONLY,
-            )),
+            Some(add),
             scrollable(container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,
                 ..iced::Padding::ZERO
