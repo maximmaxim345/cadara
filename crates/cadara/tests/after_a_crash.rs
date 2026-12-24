@@ -256,7 +256,9 @@ fn a_crash_in_a_build_leaves_its_step_out_of_the_next_start() {
     let closed = left_over(&root);
     assert_eq!(closed.len(), 1, "{closed:?}");
     assert_eq!(closed[0].part, part);
-    let thumbnails = [part, stand].map(|data| storage::layout::thumbnail_path(&root, data));
+    let folder = root.join("Knob");
+    let thumbnails =
+        [part, stand].map(|data| storage::layout::thumbnail_path(&root, &folder, data));
     std::fs::create_dir_all(thumbnails[0].parent().expect("a folder")).unwrap();
     let stored = || {
         thumbnails

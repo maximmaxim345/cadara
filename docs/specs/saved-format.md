@@ -199,13 +199,13 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 5 of the Assembly module: patterns of placed parts (`AddPattern`,
     `EditPattern`, `RemovePattern` and the drafted pattern). Older args and
     drafts read unchanged.
-  - 6, assembly only: exploded views (`Assembly::explosions`,
+  - 6 of the Assembly module: exploded views (`Assembly::explosions`,
     `AddExplosion`, `EditExplosion`, `RemoveExplosion` and the draft of the
     Explode dialog, `assembly.md` section 12). Older args and drafts read
     unchanged.
-  - 7, assembly only: `exploded` in the state of a named view
+  - 7 of the Assembly module: `exploded` in the state of a named view
     (`named-views.md` section 2). Older args and drafts read unchanged.
-  - 8, assembly only: `evenly` of an exploded view's step
+  - 8 of the Assembly module: `evenly` of an exploded view's step
     (`ExplodeStep`, `assembly.md` section 12), left out while false. Older
     args and drafts read unchanged.
   - 9 of the Assembly module: `Joint::together`, left out of the file while

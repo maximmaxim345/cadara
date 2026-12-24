@@ -342,7 +342,7 @@ fn an_open_sketch_move_dialog_is_kept_and_reopened_where_it_opened() {
         SessionChange::SetSketchTransform(Some(dialog.clone())),
     );
 
-    let kept = recovery::kept_drafts(&kinds(), &view).unwrap();
+    let kept = recovery::kept_drafts(&kinds(), &view, project::BranchId::main()).unwrap();
     let stored = storage::recovery::encode(&kept, &p.reg).unwrap();
     std::fs::write(recovery_path(&p.dir), stored).unwrap();
     let kept = storage::recovery::read(&p.dir, &p.reg).unwrap();
@@ -363,6 +363,16 @@ fn an_open_sketch_move_dialog_is_kept_and_reopened_where_it_opened() {
 /// Names `data` in the marker as format version 1 wrote it, a bare data id.
 fn mark_crashed(dir: &std::path::Path, data: project::DataId) {
     std::fs::write(opening_path(dir), serde_json::to_vec(&[data]).unwrap()).unwrap();
+}
+
+fn kept(open: &storage::recovery::OpenDraft) -> storage::recovery::KeptDraft {
+    storage::recovery::KeptDraft {
+        branch: open.branch,
+        document: open.document,
+        data: open.data,
+        module: open.module,
+        draft: serde_json::from_str(&open.draft).unwrap(),
+    }
 }
 
 /// A recovery file as format version 1 wrote it: prefix version 1 and no `branch` on a draft.
@@ -886,7 +896,7 @@ fn a_draft_of_a_branch_that_is_gone_is_reported_and_the_others_open() {
     gone[0].branch = gone_branch;
     let mut reopened = p.project.as_new_project();
     let mut guards = recovery::PreviewGuards::default();
-    let drafts = gone.into_iter().chain(on_main).collect();
+    let drafts = gone.iter().chain(&on_main).map(kept).collect();
     let error = recovery::reopen(&p.dir, &mut reopened, &p.reg, &kinds(), drafts, &mut guards);
     let error = error.expect_err("one of the two is gone");
     assert!(matches!(
