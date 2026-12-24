@@ -43,6 +43,7 @@ use crate::replay::{registered, Registered, State};
 use crate::user::{SessionId, UserId};
 use std::collections::BTreeMap;
 use std::hash::Hash;
+use std::sync::Arc;
 
 /// The key of a log entry, which orders the log.
 pub type Key = (u64, SessionId);
@@ -109,7 +110,7 @@ struct Snapshot {
     /// later leave it short, which only changes which snapshots [`Line::thin`] keeps.
     index: usize,
     fingerprint: Fingerprint,
-    state: State,
+    state: Arc<State>,
 }
 
 /// The snapshots of one branch and viewer.
@@ -150,7 +151,7 @@ impl Line {
             self.kept.remove(&key);
         }
         let (count, key, trail) = base;
-        let state = key.map(|key| self.kept[&key].state.clone());
+        let state = key.map(|key| State::clone(&self.kept[&key].state));
         (count, state.unwrap_or_default(), trail)
     }
 
@@ -187,7 +188,7 @@ impl Line {
             Snapshot {
                 index,
                 fingerprint,
-                state: state.clone(),
+                state: Arc::new(state.clone()),
             },
         );
     }

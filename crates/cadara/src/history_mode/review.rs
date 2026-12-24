@@ -640,7 +640,11 @@ impl App {
                 if let Some(index) = self.active_doc.filter(stays) {
                     self.enter_present(index);
                 }
-                self.show_notice(merged);
+                if self.active_doc.is_some() {
+                    self.show_notice(merged);
+                } else {
+                    self.show_page_notice(merged);
+                }
                 false
             }
             Err(error) => {

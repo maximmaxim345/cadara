@@ -7,32 +7,77 @@
 //! another field, `{"step": .., "field": "Extrude.SetExtent"}`. The sides of a polygon and the
 //! radius of a circle in a sketch are `{"step": .., "sketch": .., "field": "sides"}`.
 
+use crate::body::BodyId;
 use crate::expression::{Expression, Parameter, Units};
 use crate::history_hooks::{in_sketch, read, uuid_at};
 use crate::number::{Input, Number};
 use crate::operation::{
-    chamfer::ChamferChange,
+    chamfer::{ChamferChange, SecondSize},
     coil::{CoilChange, CoilSize},
     datum::{DatumChange, DatumKind},
+    draft::DraftFacesChange,
     extrude::{ExtrudeChange, ExtrudeExtent},
     fillet::FilletChange,
     hole::{HoleChange, HoleKind, HoleTip},
     move_body::MoveBodyChange,
+    offset_face::OffsetFaceChange,
     pattern::{Pattern, PatternChange},
     reference_image::ReferenceImageChange,
     revolve::{RevolveChange, RevolveExtent},
+    rib::RibChange,
     shell::ShellChange,
     sketch::{SketchChange, SketchConstraint, SketchEntity, SketchPlane},
     sketch_pattern::PatternValue,
     sketch_polygon::SketchPolygon,
     sweep::SweepChange,
+    thicken::ThickenChange,
     ModelingChange, ModelingOperation, Operation,
 };
-use crate::persistent_data::{ModelingTransaction, PersistentData, Rename, Step};
+use crate::persistent_data::{ModelingTransaction, PersistentData, Rename, SetBodyMaterial, Step};
 use crate::ModelingModule;
-use project::{FieldWrite, FieldWrites};
+use project::{ChangeBuilder, DataId, FieldWrite, FieldWrites, ProjectView};
 use serde_json::{json, Value};
 use uuid::Uuid;
+
+/// Plans giving every body entry naming `material` no material in every Part of `view`.
+///
+/// Entries of bodies not in the model now are cleared too, as deleting the material does in the
+/// same change. Returns the Parts it changes, which the Delete names before it asks.
+pub fn plan_clear_material(
+    view: &ProjectView,
+    material: Uuid,
+    cb: &mut ChangeBuilder,
+) -> Vec<DataId> {
+    let mut cleared = Vec::new();
+    for part in view.open_data_by_type::<ModelingModule>() {
+        let changes = part.persistent.clear_material(material);
+        if changes.is_empty() {
+            continue;
+        }
+        for change in changes {
+            part.apply_persistent(change, cb);
+        }
+        cleared.push(part.id);
+    }
+    cleared.sort();
+    cleared
+}
+
+/// The target of the material of the body stored under `id`, `["body_material", <id>]`.
+#[must_use]
+pub fn body_material_target(id: &BodyId) -> Value {
+    json!(["body_material", id])
+}
+
+/// The body whose material `target` names.
+pub(crate) fn body_of_target(target: &Value) -> Option<BodyId> {
+    let [kind, id] = target.as_array()?.as_slice() else {
+        return None;
+    };
+    (kind.as_str()? == "body_material")
+        .then(|| serde_json::from_value(id.clone()).ok())
+        .flatten()
+}
 
 /// How far apart two solves leave one radius at most, in millimeters.
 const SAME_RADIUS: f64 = 1e-6;
@@ -99,10 +144,23 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
         ModelingChange::Extrude(ExtrudeChange::SetExtent(
             ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth },
         )) => f(Number::Depth, depth),
+        ModelingChange::Extrude(ExtrudeChange::SetTaper(taper)) => {
+            degrees(Number::Taper, taper, f);
+        }
         ModelingChange::Fillet(FilletChange::SetRadius(radius)) => f(Number::Radius, radius),
+        ModelingChange::Fillet(FilletChange::SetRadiusOf { set, radius }) => {
+            f(Number::RadiusOf(*set), radius);
+        }
+        ModelingChange::Fillet(FilletChange::SetEndRadius { set, radius }) => {
+            f(set.map_or(Number::EndRadius, Number::EndRadiusOf), radius);
+        }
         ModelingChange::Chamfer(ChamferChange::SetDistance(distance)) => {
             f(Number::Distance, distance);
         }
+        ModelingChange::Chamfer(ChamferChange::SetSecondSize(size)) => match size {
+            SecondSize::Distance(distance) => f(Number::SecondDistance, distance),
+            SecondSize::Angle(angle) => degrees(Number::ChamferAngle, angle, f),
+        },
         ModelingChange::Datum(DatumChange::SetOffset(offset)) => f(Number::Offset, offset),
         ModelingChange::Datum(DatumChange::SetKind(kind)) => {
             if let DatumKind::Angle { angle, .. } = &mut **kind {
@@ -110,7 +168,8 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             }
         }
         ModelingChange::Hole(change) => hole_numbers(change, f),
-        ModelingChange::Shell(ShellChange::SetThickness(thickness)) => {
+        ModelingChange::Shell(ShellChange::SetThickness(thickness))
+        | ModelingChange::Thicken(ThickenChange::SetThickness(thickness)) => {
             let mut shown = thickness.abs();
             f(Number::Thickness, &mut shown);
             *thickness = shown.copysign(*thickness);
@@ -150,19 +209,13 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
                 f(number, value);
             }
         }
-        ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement {
-            center: [x, y],
-            rotation_deg,
-        }) => {
-            f(Number::X, x);
-            f(Number::Y, y);
-            f(Number::Rotation, rotation_deg);
+        ModelingChange::ReferenceImage(change) => image_numbers(change, f),
+        ModelingChange::Rib(RibChange::SetThickness(thickness)) => f(Number::Thickness, thickness),
+        ModelingChange::OffsetFace(OffsetFaceChange::SetOffset(offset)) => {
+            f(Number::Offset, offset);
         }
-        ModelingChange::ReferenceImage(ReferenceImageChange::SetWidth(width)) => {
-            f(Number::Width, width);
-        }
-        ModelingChange::ReferenceImage(ReferenceImageChange::SetOpacity(opacity)) => {
-            f(Number::Opacity, opacity);
+        ModelingChange::Draft(DraftFacesChange::SetAngle(angle)) => {
+            degrees(Number::DraftAngle, angle, f);
         }
         ModelingChange::Coil(change) => match change {
             CoilChange::SetDiameter(diameter) => f(Number::Diameter, diameter),
@@ -173,6 +226,22 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             _ => {}
         },
         _ => {}
+    }
+}
+
+fn image_numbers(change: &mut ReferenceImageChange, f: Visit) {
+    match change {
+        ReferenceImageChange::SetPlacement {
+            center: [x, y],
+            rotation_deg,
+        } => {
+            f(Number::X, x);
+            f(Number::Y, y);
+            f(Number::Rotation, rotation_deg);
+        }
+        ReferenceImageChange::SetWidth(width) => f(Number::Width, width),
+        ReferenceImageChange::SetOpacity(opacity) => f(Number::Opacity, opacity),
+        ReferenceImageChange::SetPlane(_) | ReferenceImageChange::SetFlipped(_) => {}
     }
 }
 
@@ -216,11 +285,19 @@ fn hole_numbers(change: &mut HoleChange, f: Visit) {
 const fn is_only_numbers(change: &ModelingChange) -> bool {
     matches!(
         change,
-        ModelingChange::Fillet(FilletChange::SetRadius(_))
+        ModelingChange::Extrude(ExtrudeChange::SetTaper(_))
+            | ModelingChange::Fillet(
+                FilletChange::SetRadius(_)
+                    | FilletChange::SetRadiusOf { .. }
+                    | FilletChange::SetEndRadius { .. }
+            )
             | ModelingChange::Chamfer(ChamferChange::SetDistance(_))
             | ModelingChange::Datum(DatumChange::SetOffset(_))
             | ModelingChange::Revolve(RevolveChange::SetAngle(_))
             | ModelingChange::Sweep(SweepChange::SetTwist(_) | SweepChange::SetTaper(_))
+            | ModelingChange::Rib(RibChange::SetThickness(_))
+            | ModelingChange::OffsetFace(OffsetFaceChange::SetOffset(_))
+            | ModelingChange::Draft(DraftFacesChange::SetAngle(_))
             | ModelingChange::Move(MoveBodyChange::SetPlacement(_))
             | ModelingChange::ReferenceImage(
                 ReferenceImageChange::SetPlacement { .. }
@@ -252,7 +329,7 @@ const fn named(input: Input) -> Input {
 
 /// The input of `operation` that a field of [`named`] stands for, as a hole holds its depth
 /// under another one since it is drilled.
-pub fn held_as(operation: &ModelingOperation, input: Input) -> Input {
+pub(crate) fn held_as(operation: &ModelingOperation, input: Input) -> Input {
     let drilled = Input::Number(Number::HoleDepth);
     if input == named(drilled) && !input.is_in(operation) && drilled.is_in(operation) {
         drilled
@@ -277,7 +354,7 @@ fn plain_number(input: Input, expression: &Expression) -> Option<f64> {
 
 /// The value the field of a dimension shows for the stored `value` of dimension `id`: a
 /// diameter where the sketch shows one, degrees without their sign for an angle.
-pub fn shown_dimension(operation: &ModelingOperation, id: Uuid, value: f64) -> f64 {
+pub(crate) fn shown_dimension(operation: &ModelingOperation, id: Uuid, value: f64) -> f64 {
     let ModelingOperation::Sketch(sketch) = operation else {
         return value;
     };
@@ -480,6 +557,9 @@ impl FieldWrites for ModelingModule {
                 name, expression, ..
             }) => (json!({ "parameter": name }), json!(expression)),
             ModelingTransaction::SetUnits(units) => (json!({ "field": "units" }), json!(units)),
+            ModelingTransaction::SetBodyMaterial(SetBodyMaterial { id, material }) => {
+                (body_material_target(id), json!(material))
+            }
             _ => return Vec::new(),
         };
         vec![FieldWrite { target, value }]
@@ -506,6 +586,12 @@ impl FieldWrites for ModelingModule {
         target: &Value,
         value: &Value,
     ) -> Option<ModelingTransaction> {
+        if let Some(id) = body_of_target(target) {
+            return Some(ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+                id,
+                material: read(value)?,
+            }));
+        }
         if let Some(name) = target.get("parameter") {
             return Some(ModelingTransaction::SetParameter(Parameter {
                 id: Uuid::new_v4(),
@@ -578,6 +664,9 @@ impl FieldWrites for ModelingModule {
     }
 
     fn field_value(data: &PersistentData, target: &Value, written: &Value) -> Option<Value> {
+        if let Some(id) = body_of_target(target) {
+            return data.stored_material(&id).map(|material| json!(material));
+        }
         if let Some(name) = target.get("parameter") {
             return data
                 .parameters()

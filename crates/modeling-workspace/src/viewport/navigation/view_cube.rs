@@ -1,7 +1,7 @@
 //! The view cube in the top-right corner of the view: which of its faces,
 //! edges and corners lies under the cursor, and the view each one stands for.
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 
 use crate::viewport::camera::{Camera, Projection, FOV};
 use crate::viewport::picking::screen_ray;
@@ -104,6 +104,20 @@ pub fn cube_camera(camera: &Camera) -> Camera {
         lens_shift: glam::Vec2::ZERO,
         ..camera.clone()
     }
+}
+
+/// Clip matrix that draws what `cube` sees in its square `rect` at that place of the view
+/// `bounds`, without cutting off what reaches past the square.
+#[must_use]
+pub fn cube_in_view(cube: &Camera, rect: iced::Rectangle, bounds: iced::Rectangle) -> Mat4 {
+    let center = rect.center() - bounds.position();
+    let place = Vec3::new(
+        2.0f32.mul_add(center.x / bounds.width, -1.0),
+        2.0f32.mul_add(-center.y / bounds.height, 1.0),
+        0.0,
+    );
+    let size = Vec3::new(rect.width / bounds.width, rect.height / bounds.height, 1.0);
+    Mat4::from_translation(place) * Mat4::from_scale(size) * cube.view_projection_matrix()
 }
 
 /// The cube region under `cursor`, `None` off the cube.

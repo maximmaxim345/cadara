@@ -17,6 +17,7 @@ mod building;
 mod copies;
 mod inputs;
 mod kind;
+mod notes;
 mod part;
 mod reads;
 mod remote;
@@ -27,6 +28,7 @@ pub use background::{Background, Progress};
 pub use copies::{Copies, Held};
 pub use kind::{Kind, KindBuild, Kinds};
 pub use modeling_module::inputs::{Halt, WalkedStep};
+pub use notes::Notes;
 pub use part::PartKind;
 pub use remote::{Remote, Replica, ServeError, Soon};
 
@@ -42,7 +44,7 @@ use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
 use std::any::{Any, TypeId};
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -230,8 +232,9 @@ struct Entry {
     sources: Vec<inputs::Source>,
     /// What the build and the builds of its sources read.
     reads: Arc<[Read]>,
-    /// Built while placing one of the data being built, which never holds again.
-    looped: bool,
+    /// Never holds again: built while placing one of the data being built, or without a step
+    /// that builds again since.
+    spent: bool,
     /// The parameters of the assembly around it the build read, which must still read the same.
     outer: Option<OuterRead>,
     value: Built,
@@ -263,6 +266,10 @@ struct Found {
 /// How many builds besides the one used last of each data the cache keeps, so undo and redo find theirs.
 const OLDER: usize = 8;
 
+/// How many bytes of meshes kept or sent with older models placing others the cache keeps, since
+/// such a mesh grows with every instance.
+const OLDER_BYTES: usize = 256 << 20;
+
 /// The shown model a view asked for last, with every read it depends on.
 type ShownReads = Option<(Shown, Option<Arc<[Read]>>)>;
 
@@ -289,6 +296,8 @@ pub struct ModelCache {
     background: Option<Arc<dyn Background>>,
     /// Sends builds to a replica of the project instead.
     remote: Option<remote::Link>,
+    /// How many bytes of meshes older models placing others keep.
+    older_bytes: usize,
     /// Builds in a replica for a page, so it keeps the mesh of each model it builds with the model,
     /// and keeps no more builds for read only copies than for the project, since the page does.
     for_page: bool,
@@ -305,6 +314,10 @@ pub struct ModelCache {
     walking_now: Mutex<HashMap<DataId, (PartStep, web_time::Instant)>>,
     /// The steps that crashed a replica once, halted when they crash it again.
     crashed: Mutex<HashSet<PartStep>>,
+    /// Hears the steps in `noted`, `None` where a crash ends no app.
+    notes: Option<Arc<dyn Notes>>,
+    /// The step each build is on, by its outermost claim, and since when.
+    noted: Mutex<BTreeMap<u64, (PartStep, web_time::Instant)>>,
     /// Counts the background builds started, which tells a stopped one from the one replacing it.
     runs: AtomicU64,
     /// Counts the changes to the kept builds and the running ones, which can change a shown model.
@@ -333,6 +346,7 @@ impl ModelCache {
             background: None,
             remote: None,
             for_page: false,
+            older_bytes: OLDER_BYTES,
             running: Mutex::default(),
             landed: Condvar::default(),
             failed: Mutex::default(),
@@ -340,6 +354,8 @@ impl ModelCache {
             halts: Mutex::default(),
             walking_now: Mutex::default(),
             crashed: Mutex::default(),
+            notes: None,
+            noted: Mutex::default(),
             runs: AtomicU64::default(),
             generation: AtomicU64::default(),
             answers: Mutex::default(),
@@ -347,6 +363,13 @@ impl ModelCache {
             #[cfg(not(target_arch = "wasm32"))]
             sources_started: AtomicUsize::default(),
         }
+    }
+
+    /// Keeps at most `bytes` of the meshes kept or sent with older models placing others.
+    #[must_use]
+    pub const fn keeping(mut self, bytes: usize) -> Self {
+        self.older_bytes = bytes;
+        self
     }
 
     /// This cache, still empty, with the builds read only copies use bounded by `copies`.
@@ -494,6 +517,20 @@ impl ModelCache {
         self.ready_shown(view, data, build).map(|(found, _)| found)
     }
 
+    /// Like [`Self::shown_ready`], or [`Self::placed_ready`] with `placed`, but `None` while
+    /// another build stands in.
+    #[must_use]
+    pub fn landed(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        placed: Option<Placed>,
+    ) -> Option<Shown> {
+        let build = placed.and_then(|placed| placed_build(view, data, placed, false));
+        let (found, reads) = self.ready_shown(view, data, build)?;
+        reads.map(|_| found)
+    }
+
     /// The assembly `host` drawn behind its `instance` of `edited` edited in place as it was last
     /// built, `None` before its first build lands. Starts no build.
     #[must_use]
@@ -554,6 +591,7 @@ impl ModelCache {
         Read::Data(data).repeat(view, &self.kinds);
         Read::Session(data).repeat(view, &self.kinds);
         let (shown, reads) = self.ready_shown(view.untracked(), data, build)?;
+        self.track_left_out(view);
         match &reads {
             Some(reads) => {
                 for read in reads.iter() {
@@ -706,9 +744,11 @@ impl ModelCache {
         };
         let inputs =
             Inputs::new(self, data, claim.number(), named, view, &tracked, chain).showing(edited);
-        let value = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.build_data(&tracked, data, build, overrides, &inputs)
-        })) {
+        }));
+        self.note(claim.number(), None);
+        let value = match value {
             Ok(value) => value,
             Err(panic) => {
                 if named && claim.number().is_none_or(|n| self.building.holds(n)) {
@@ -727,7 +767,7 @@ impl ModelCache {
             validator: recorder.freeze(),
             sources,
             reads: Arc::clone(&reads),
-            looped: looped.is_some(),
+            spent: looped.is_some() || self.builds_again(&value),
             outer,
             size: Arc::new(Size::of(&value)),
             value: value.clone(),
@@ -784,6 +824,7 @@ impl ModelCache {
     fn stored(&self) {
         let mut entries = self.lock();
         let mut dropped = drop_oldest(&mut entries);
+        drop_older_meshes(&entries, self.older_bytes);
         let copied = entries.values().flatten().any(|e| e.copy_used.is_some());
         drop(entries);
         if copied {
@@ -1058,6 +1099,32 @@ fn drop_oldest(entries: &mut Entries) -> Vec<Entry> {
     dropped
 }
 
+/// The models placing others that are not the one used last of their data, each with when it was.
+fn older_placing(
+    entries: &HashMap<(DataId, Build), Vec<Entry>>,
+) -> impl Iterator<Item = (u64, &Arc<BuiltModel>)> {
+    entries
+        .values()
+        .flat_map(|kept| kept.iter().skip(1))
+        .filter_map(|entry| Some((entry.used, entry.value.as_ref().ok()?.model())))
+        .filter(|(_, model)| !model.occurrences.is_empty())
+}
+
+/// Lets the older models placing others go of the meshes kept or sent with them, those used
+/// longest ago first, until at most `bytes` are left. Their sources' meshes make them again.
+fn drop_older_meshes(entries: &HashMap<(DataId, Build), Vec<Entry>>, mut bytes: usize) {
+    let mut older: Vec<(u64, &Arc<BuiltModel>)> = older_placing(entries).collect();
+    older.sort_unstable_by_key(|(used, _)| std::cmp::Reverse(*used));
+    for (_, model) in older {
+        if let Some(left) = bytes.checked_sub(model.derived.size()) {
+            bytes = left;
+        } else {
+            bytes = 0;
+            model.derived.clear();
+        }
+    }
+}
+
 /// The index and value of the first entry at `key` that holds on `view`
 /// with its sources, `checked` holding the sources already checked.
 fn valid(
@@ -1082,7 +1149,7 @@ fn holds(
     view: &ProjectView,
     checked: &mut HashMap<(DataId, Build), Option<Built>>,
 ) -> bool {
-    if entry.looped || !holds_alone(kinds, &entry.view, &entry.validator, key, view) {
+    if entry.spent || !holds_alone(kinds, &entry.view, &entry.validator, key, view) {
         return false;
     }
     if entry

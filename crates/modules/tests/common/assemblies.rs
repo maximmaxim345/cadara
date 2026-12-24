@@ -75,6 +75,8 @@ pub fn joint(first: SnapGeometry, second: SnapGeometry) -> Joint {
         flip: false,
         limits: Default::default(),
         expressions: Default::default(),
+        swing: Default::default(),
+        together: false,
     }
 }
 

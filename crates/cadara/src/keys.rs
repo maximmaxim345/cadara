@@ -56,18 +56,23 @@ impl App {
         if self.tool_search.is_some() {
             return self.tool_search_key(key, modifiers);
         }
-        // Modal like the workspace's delete confirm: Enter confirms, Esc cancels, other keys wait.
+        // Modal like the workspace's delete confirm: Enter confirms, Esc cancels, Tab steps through its buttons, other keys wait.
         if self.branch_confirm_open() {
             match key {
                 Key::Named(iced::keyboard::key::Named::Enter) => {
                     return self.update_branch_dialog(crate::branch_dialog::DialogMessage::Accept);
                 }
-                Key::Named(iced::keyboard::key::Named::Escape) => {}
+                Key::Named(
+                    iced::keyboard::key::Named::Escape | iced::keyboard::key::Named::Tab,
+                ) => {}
                 _ => return iced::Task::none(),
             }
         }
         let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
         if let Some(message) = self.history_key(key).filter(|_| !renaming) {
+            return self.handle(message);
+        }
+        if let Some(message) = page_ring_key(key, modifiers) {
             return self.handle(message);
         }
         let works = !renaming
@@ -88,6 +93,21 @@ impl App {
             }
         }
         shortcut(key, modifiers).map_or_else(iced::Task::none, |message| self.handle(message))
+    }
+}
+
+/// F6 at any time, and Tab while a part of the page has the ring, which the workspace's numbers
+/// don't take from it.
+fn page_ring_key(key: &Key, modifiers: Modifiers) -> Option<Message> {
+    use iced::keyboard::key::Named;
+    let direction = workspace_kit::modifiers::tab_direction(modifiers)?;
+    let in_page = || {
+        icara::focus::shown().is_some_and(|ring| matches!(ring.area, icara::focus::Area::Part(_)))
+    };
+    match key {
+        Key::Named(Named::F6) => Some(Message::JumpRing(direction)),
+        Key::Named(Named::Tab) if in_page() => Some(Message::StepRing(direction)),
+        _ => None,
     }
 }
 
@@ -125,6 +145,9 @@ fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
             Some(Message::ToolSearch(ToolSearchMessage::Open))
         }
         Key::Named(Named::Escape) => Some(Message::Escape),
+        Key::Named(Named::Tab) => {
+            workspace_kit::modifiers::tab_direction(modifiers).map(Message::StepRing)
+        }
         _ => None,
     }
 }

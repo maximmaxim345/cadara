@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod samples;
+
 /// A fixed-seed xorshift generator, so failures reproduce.
 pub struct Random(u64);
 
