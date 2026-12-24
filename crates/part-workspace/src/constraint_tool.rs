@@ -21,7 +21,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Toolbar order of the Constrain group.
-pub const KINDS: [ConstraintKind; 11] = [
+pub const KINDS: [ConstraintKind; 12] = [
     ConstraintKind::Dimension,
     ConstraintKind::Coincident,
     ConstraintKind::Concentric,
@@ -33,6 +33,7 @@ pub const KINDS: [ConstraintKind; 11] = [
     ConstraintKind::Equal,
     ConstraintKind::Midpoint,
     ConstraintKind::Symmetric,
+    ConstraintKind::Fix,
 ];
 
 /// How long a notice stays in the sketch dialog.
@@ -73,6 +74,7 @@ pub const fn constraint_icon(kind: ConstraintKind) -> Icon {
         ConstraintKind::Equal => Icon::Equal,
         ConstraintKind::Midpoint => Icon::Midpoint,
         ConstraintKind::Symmetric => Icon::Symmetric,
+        ConstraintKind::Fix => Icon::Lock,
     }
 }
 
@@ -81,6 +83,7 @@ fn already(kind: ConstraintKind) -> String {
     match kind {
         ConstraintKind::Dimension => "Already dimensioned".into(),
         ConstraintKind::Midpoint => "Already at the midpoint".into(),
+        ConstraintKind::Fix => "Already fixed".into(),
         _ => format!("Already {}", constrain::name(kind).to_ascii_lowercase()),
     }
 }
@@ -107,6 +110,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         SketchConstraint::Symmetric { .. } => "Symmetric",
         SketchConstraint::Midpoint { .. } | SketchConstraint::MidpointBetween { .. } => "Midpoint",
         SketchConstraint::Concentric { .. } => "Concentric",
+        SketchConstraint::Fix { .. } => "Fix",
     }
 }
 
@@ -163,6 +167,7 @@ impl PartWorkspace {
         id: Uuid,
     ) -> String {
         let step = Self::step(cx, step_id);
+        let sketch = &*sketch.with_anchors_as_fixes();
         sketch
             .constraints
             .iter()
@@ -337,6 +342,10 @@ impl PartWorkspace {
                     return Added::Nothing;
                 }
                 return added.map_or(Added::Changes, Added::Constraint);
+            }
+            Ok(Adding::Releases(changes)) => {
+                Self::edit_sketch(cx, step_id, changes);
+                return Added::Changes;
             }
             Ok(Adding::Keeps(kept)) => return self.keep_implied(cx, step_id, kind, &sketch, kept),
             Err(AddError::OnMirrorLine(point)) => {
@@ -563,6 +572,7 @@ impl PartWorkspace {
                     }
                     ConstraintKind::Midpoint => &["middle"],
                     ConstraintKind::Symmetric => &["symmetry"],
+                    ConstraintKind::Fix => &["unfix", "lock", "anchor", "ground"],
                     _ => &[],
                 })
                 .tip(tip)

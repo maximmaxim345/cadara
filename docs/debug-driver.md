@@ -747,7 +747,7 @@ one command file lock it), `msg toolmenu:<rect|circle|arc|polygon>` opens that b
 variant menu at the top left of the panels (a real one opens from its
 chevron with `uipress`),
 `msg constraint:<name>` presses a Constrain button (e.g.
-`constraint:parallel`, `constraint:concentric`), `msg dim:<n>` opens the n-th dimension's value,
+`constraint:parallel`, `constraint:concentric`, `constraint:fix`), `msg dim:<n>` opens the n-th dimension's value,
 `msg dimval:<value>` and `msg dimcommit` type and commit it, `msg dimdrag:<n>:<x>:<y>`
 drops the n-th dimension's value at window point `x y` like a drag of its
 pill (one undo step, a real drag is `uipress` on the pill, then `uimove`s in

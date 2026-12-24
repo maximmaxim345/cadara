@@ -2114,3 +2114,18 @@ fn a_drawn_bracket_corner_dragged_moves_alone_and_its_stored_constraints_still_h
     assert!(still(&sketch, &after, &others));
     assert!(holds(&after), "{:?}", after.constraints);
 }
+
+#[test]
+fn an_end_of_a_fixed_line_never_drags() {
+    let mut sketch = line_and_point();
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: id(60),
+        constraint: SketchConstraint::Fix { geometry: id(11) },
+    });
+    let mut drag = PointDrag::new(id(2));
+    let cursor = Cursor {
+        pos: Point2D::new(1.4, 0.9),
+        px_per_world: PX_PER_WORLD,
+    };
+    assert_eq!(drag.update(&sketch, cursor, now(0)), None);
+}

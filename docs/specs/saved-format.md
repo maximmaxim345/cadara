@@ -135,6 +135,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     (section 11).
   - 4 of the Part module: `oriented` of an `Axis` (section 11).
   - 5 of the Part module: `ExtrudeExtent::UpToNextBackward` (section 11).
+  - 6 of the Part module: the Fix constraint (`sketch.md`).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -626,7 +627,8 @@ message:
   saved data recorded natively bit for bit, on every platform and on the
   web under `cargo make test-wasm`, and again with each of its solves
   stored as this build writes it (section 13), as does the copy of
-  `settled-sketch` that `upgrade.rs` upgraded.
+  `settled-sketch` that `upgrade.rs` upgraded. Its `solves` module solves
+  a sketch for each constraint added after version 2 to the same bits.
 - `crates/sketch-solver/tests/recorded_bits.rs`: solves of every
   constraint kind end on their recorded bits, on every platform and on the
   web under `cargo make test-wasm`.

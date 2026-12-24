@@ -93,6 +93,12 @@ pub enum Constraint {
         a: PointHandle,
         b: PointHandle,
     },
+    /// Points and scalars held at given values. Its equations repeat what other constraints
+    /// already hold without over defining the system.
+    Held {
+        points: Vec<(PointHandle, (f64, f64))>,
+        scalars: Vec<(ScalarHandle, f64)>,
+    },
     /// Soft pull of p toward a target with small weight, used for dragging.
     Drag {
         p: PointHandle,
@@ -146,6 +152,13 @@ pub trait Equations {
             [Self::Number; SCALARS],
         ) -> [Self::Number; ROWS],
     ) -> Self::Output;
+
+    /// Takes the points and scalars a [`Constraint::Held`] holds, any number of them, with their values.
+    fn held(
+        self,
+        points: &[(PointHandle, Vec2<f64>)],
+        scalars: &[(ScalarHandle, f64)],
+    ) -> Self::Output;
 }
 
 struct Operands;
@@ -162,6 +175,33 @@ impl Equations for Operands {
     ) -> Self::Output {
         (points.to_vec(), scalars.to_vec())
     }
+
+    fn held(
+        self,
+        points: &[(PointHandle, Vec2<f64>)],
+        scalars: &[(ScalarHandle, f64)],
+    ) -> Self::Output {
+        (
+            points.iter().map(|(p, _)| *p).collect(),
+            scalars.iter().map(|(s, _)| *s).collect(),
+        )
+    }
+}
+
+/// How far `sys` has each held point and scalar from its value.
+pub fn held_gaps(
+    sys: &System,
+    points: &[(PointHandle, Vec2<f64>)],
+    scalars: &[(ScalarHandle, f64)],
+) -> Vec<f64> {
+    points
+        .iter()
+        .flat_map(|&(p, at)| {
+            let p = sys.point(p);
+            [p.0 - at.0, p.1 - at.1]
+        })
+        .chain(scalars.iter().map(|&(s, value)| sys.scalar(s) - value))
+        .collect()
 }
 
 struct Residuals<'a> {
@@ -181,6 +221,10 @@ impl Equations for Residuals<'_> {
     ) {
         let (points, scalars) = self.sys.values(points, scalars);
         self.out.extend_from_slice(&residuals(points, scalars));
+    }
+
+    fn held(self, points: &[(PointHandle, Vec2<f64>)], scalars: &[(ScalarHandle, f64)]) {
+        self.out.extend(held_gaps(self.sys, points, scalars));
     }
 }
 
@@ -292,6 +336,10 @@ impl Constraint {
             Self::Midpoint { p, a, b } => used.of([p, a, b], [], |[p, a, b], []| {
                 [p.0 - a.0.midpoint(b.0), p.1 - a.1.midpoint(b.1)]
             }),
+            Self::Held {
+                ref points,
+                ref scalars,
+            } => used.held(points, scalars),
             Self::Drag { p, target, weight } => used.of([p], [], |[p], []| {
                 let weight = U::Number::from(weight);
                 [

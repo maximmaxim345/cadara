@@ -378,6 +378,7 @@ impl Part<'_> {
             return Some(false);
         }
         let rows = sys.jacobian_rows(&free);
+        let rows = sys.binding_rows(rows);
         Some(Triangular::new(free.len(), &rows, RANK_TOLERANCE).rank() < rows.len())
     }
 
@@ -408,9 +409,11 @@ impl Part<'_> {
             if free.is_empty() || sys.constraints.is_empty() {
                 return None;
             }
+            owners.retain(|&i| !matches!(sys.constraints[i], Constraint::Held { .. }));
             let m = owners.len();
+            let rows = sys.jacobian_rows(&free);
             let mut columns = vec![Vec::new(); free.len()];
-            for (row, entries) in sys.jacobian_rows(&free).into_iter().enumerate() {
+            for (row, entries) in sys.binding_rows(rows).into_iter().enumerate() {
                 for (col, value) in entries {
                     columns[col].push((row, value));
                 }

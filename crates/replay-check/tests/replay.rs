@@ -22,6 +22,8 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use wasm_bindgen_test::wasm_bindgen_test;
 
+mod solves;
+
 /// The replayed data as recorded, and the path of every number it holds by record path.
 struct Replay {
     record: Value,

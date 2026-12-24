@@ -117,6 +117,16 @@ fn a_fixed_point_keeps_the_size() {
     assert_eq!(first_dimension_scale(&sketch, &width(60.0)), None);
 }
 
+#[test]
+fn a_fix_keeps_the_size() {
+    let mut sketch = drawn();
+    let geometry = id(13);
+    sketch
+        .constraints
+        .push((id(31), SketchConstraint::Fix { geometry }));
+    assert_eq!(first_dimension_scale(&sketch, &width(60.0)), None);
+}
+
 /// A face of a step that never built, which no rule here resolves.
 fn face() -> Box<TopoRef> {
     Box::new(TopoRef {

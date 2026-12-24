@@ -480,6 +480,7 @@ impl PartWorkspace {
                 .collect();
             lines.push(format!("debug dump inferred: {inferred:?}"));
             if let Some((_, sketch)) = Self::active_sketch(cx) {
+                let sketch = sketch.with_anchors_as_fixes();
                 let named = |constraint: &SketchConstraint| {
                     let names: Vec<String> = constraint_picks(&sketch, constraint)
                         .into_iter()
@@ -1257,7 +1258,11 @@ impl PartWorkspace {
             "selcon" => {
                 let (_, sketch) = Self::active_sketch(cx)?;
                 Message::Constraint(ConstraintMessage::SelectConstraint(
-                    sketch.constraints.get(arg.parse::<usize>().ok()?)?.0,
+                    sketch
+                        .with_anchors_as_fixes()
+                        .constraints
+                        .get(arg.parse::<usize>().ok()?)?
+                        .0,
                 ))
             }
             "delcon" => Message::Constraint(ConstraintMessage::DeleteConstraint),
@@ -1265,7 +1270,11 @@ impl PartWorkspace {
             "hovercon" => {
                 let (_, sketch) = Self::active_sketch(cx)?;
                 Message::Sketch(SketchMessage::HoverGlyph(
-                    sketch.constraints.get(arg.parse::<usize>().ok()?)?.0,
+                    sketch
+                        .with_anchors_as_fixes()
+                        .constraints
+                        .get(arg.parse::<usize>().ok()?)?
+                        .0,
                 ))
             }
             "dimval" => Message::Number(NumberMessage::NumberText(

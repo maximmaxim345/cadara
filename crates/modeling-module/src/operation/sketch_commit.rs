@@ -8,7 +8,8 @@ use super::sketch_collapse::Collapse;
 use super::sketch_scale::{first_dimension_scale, scaled};
 use super::sketch_solve::{
     classify_addition, classify_typed, converged_moves, defining_driven, driving_changes, implied,
-    implying_automatic, polygon_moves, solve_typed, taking_freedom, typed_moves, Addition,
+    implying_automatic, polygon_moves, solve_sketch, solve_typed, taking_freedom, typed_moves,
+    Addition,
 };
 use super::Operation;
 use crate::session_data::ConstraintKind;
@@ -61,6 +62,8 @@ pub enum Adding {
     },
     /// The automatic constraints that already hold the constraints, kept as user ones.
     Keeps(Vec<SketchChange>),
+    /// What lets go of the geometry when Fix is asked for what is already fixed.
+    Releases(Vec<SketchChange>),
 }
 
 /// The value a dimension holds, in millimeters or radians.
@@ -289,6 +292,9 @@ pub fn add_constraints(
     if let Some(point) = constraints.iter().find_map(|c| on_mirror_line(sketch, c)) {
         return Err(AddError::OnMirrorLine(point));
     }
+    if kind == ConstraintKind::Fix {
+        return add_fixes(sketch, constraints);
+    }
     let kept = keep_changes(sketch, &constraints);
     let added: Vec<SketchChange> = constraints
         .into_iter()
@@ -359,6 +365,48 @@ pub fn add_constraints(
         Addition::Inconsistent => Err(AddError::Inconsistent),
         Addition::Conflicts(conflicts) => Err(AddError::Conflicts(conflicts)),
     }
+}
+
+/// The changes holding what `fixes` name, or letting go of it when each has its own Fix.
+///
+/// Geometry the sketch already defines takes a Fix too, so it stays put when its other constraints go.
+fn add_fixes(sketch: &Sketch, fixes: Vec<SketchConstraint>) -> Result<Adding, AddError> {
+    let own: Vec<Option<Uuid>> = fixes.iter().map(|fix| sketch.equivalent(fix)).collect();
+    if own.iter().all(Option::is_some) {
+        let released = own.into_iter().flatten();
+        return Ok(Adding::Releases(
+            released.map(|id| sketch.constraint_removal(id)).collect(),
+        ));
+    }
+    let changes: Vec<SketchChange> = fixes
+        .into_iter()
+        .zip(own)
+        .filter(|(fix, own)| own.is_none() && !fix.refs().iter().all(|id| held(sketch, *id)))
+        .map(|(constraint, _)| SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint,
+        })
+        .collect();
+    if changes.is_empty() {
+        return Err(AddError::Already);
+    }
+    if solve_sketch(sketch, None).status != SolveStatus::Converged {
+        return Err(AddError::Inconsistent);
+    }
+    let added = match &changes[..] {
+        [SketchChange::AddConstraint { id, .. }] => Some(*id),
+        _ => None,
+    };
+    Ok(Adding::Constrains { changes, added })
+}
+
+/// Whether the Fixes of other geometry already hold all of `geometry`.
+fn held(sketch: &Sketch, geometry: Uuid) -> bool {
+    !matches!(sketch.entity(geometry), Some(SketchEntity::Circle { .. }))
+        && sketch
+            .fixed_points(geometry)
+            .iter()
+            .all(|point| sketch.holds_still(*point))
 }
 
 /// How a typed first length, the only change in `changes`, scales `sketch`: the factor, the changes and the scaled sketch.

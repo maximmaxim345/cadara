@@ -8,6 +8,7 @@ use occara::geom::{Direction, Point, Transformable, Transformation};
 use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
@@ -548,6 +549,10 @@ pub enum SketchConstraint {
         a: [Uuid; 2],
         b: [Uuid; 2],
     },
+    /// A point or curve held where it lies: a line's ends, a circle's center and radius, an arc's center and ends.
+    Fix {
+        geometry: Uuid,
+    },
 }
 
 impl Eq for SketchConstraint {}
@@ -666,6 +671,10 @@ impl Hash for SketchConstraint {
                 19u8.hash(state);
                 a.hash(state);
                 b.hash(state);
+            }
+            Self::Fix { geometry } => {
+                20u8.hash(state);
+                geometry.hash(state);
             }
         }
     }
@@ -996,7 +1005,9 @@ impl Sketch {
     /// Whether `id` is a projected edge or vertex, which the walk resolves onto fixed points.
     #[must_use]
     pub fn is_projected(&self, id: Uuid) -> bool {
-        let fixed = |p: &Uuid| self.points.iter().any(|(i, sp)| i == p && sp.fixed);
+        let fixed = |p: &Uuid| {
+            self.points.iter().any(|(i, sp)| i == p && sp.fixed) && self.is_projected_point(*p)
+        };
         self.entities
             .iter()
             .find(|(i, _)| *i == id)
@@ -1004,6 +1015,14 @@ impl Sketch {
                 SketchEntity::Projected { .. } => true,
                 drawn => drawn.points().iter().all(fixed),
             })
+    }
+
+    /// Whether `id` is a point a projected edge or vertex resolves to.
+    #[must_use]
+    pub fn is_projected_point(&self, id: Uuid) -> bool {
+        self.entities
+            .iter()
+            .any(|(entity, _)| projected_point_ids(*entity).contains(&id))
     }
 
     #[must_use]
@@ -1069,7 +1088,8 @@ impl Sketch {
             ) => axis == axis2 && pair(a, b, a2, b2),
             (C::Horizontal { line }, C::Horizontal { line: l2 })
             | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,
-            (C::Radius { entity, .. }, C::Radius { entity: e2, .. }) => entity == e2,
+            (C::Radius { entity, .. }, C::Radius { entity: e2, .. })
+            | (C::Fix { geometry: entity }, C::Fix { geometry: e2 }) => entity == e2,
             (
                 C::PointOnEntity { point, entity },
                 C::PointOnEntity {
@@ -1114,7 +1134,83 @@ impl Sketch {
             }
             _ => false,
         });
-        found.map(|(id, _)| *id)
+        found.map(|(id, _)| *id).or_else(|| match candidate {
+            C::Fix { geometry } if self.is_anchored(*geometry) => Some(*geometry),
+            _ => None,
+        })
+    }
+
+    /// Whether [`SketchChange::SetPointFixed`] anchored point `id`, which no tool does since [`SketchConstraint::Fix`].
+    #[must_use]
+    pub fn is_anchored(&self, id: Uuid) -> bool {
+        self.points.iter().any(|(i, p)| *i == id && p.fixed) && !self.is_projected_point(id)
+    }
+
+    /// This sketch with a Fix, named by its point, in place of every anchor.
+    #[must_use]
+    pub fn with_anchors_as_fixes(&self) -> Cow<'_, Self> {
+        let anchors: Vec<Uuid> = self
+            .points
+            .iter()
+            .filter(|(id, p)| p.fixed && !self.is_projected_point(*id))
+            .map(|(id, _)| *id)
+            .collect();
+        if anchors.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut out = self.clone();
+        for (id, point) in &mut out.points {
+            point.fixed &= !anchors.contains(id);
+        }
+        out.constraints.extend(
+            anchors
+                .into_iter()
+                .map(|id| (id, SketchConstraint::Fix { geometry: id })),
+        );
+        Cow::Owned(out)
+    }
+
+    /// The change deleting constraint `id`, or the anchor of point `id`.
+    #[must_use]
+    pub fn constraint_removal(&self, id: Uuid) -> SketchChange {
+        if self.is_anchored(id) {
+            SketchChange::SetPointFixed { id, fixed: false }
+        } else {
+            SketchChange::DeleteConstraint { id }
+        }
+    }
+
+    /// The points a Fix of `geometry` holds: the point itself or a curve's own, a fillet's corner point for the end it trimmed.
+    #[must_use]
+    pub fn fixed_points(&self, geometry: Uuid) -> Vec<Uuid> {
+        let Some(entity) = self.entity(geometry) else {
+            return vec![geometry];
+        };
+        let sides = || {
+            self.fillets
+                .iter()
+                .flat_map(|(_, fillet)| &fillet.corners)
+                .flat_map(|corner| &corner.sides)
+        };
+        entity
+            .points()
+            .into_iter()
+            .map(|point| {
+                sides()
+                    .find(|side| side.curve == geometry && side.end == point)
+                    .map_or(point, |side| side.was)
+            })
+            .collect()
+    }
+
+    /// Whether point `id` holds still: anchored, projected or held by a Fix.
+    #[must_use]
+    pub fn holds_still(&self, id: Uuid) -> bool {
+        self.points.iter().any(|(i, p)| *i == id && p.fixed)
+            || self.constraints.iter().any(|(_, c)| {
+                matches!(c, SketchConstraint::Fix { geometry }
+                    if self.fixed_points(*geometry).contains(&id))
+            })
     }
 
     /// Whether dimension `id` is the radius of a circle, which shows as its diameter.
@@ -1309,7 +1405,7 @@ impl SketchConstraint {
             | Self::HorizontalPoints { a, b }
             | Self::VerticalPoints { a, b } => vec![*a, *b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![*line],
-            Self::Radius { entity, .. } => vec![*entity],
+            Self::Radius { entity, .. } | Self::Fix { geometry: entity } => vec![*entity],
             Self::PointOnEntity { point, entity } => vec![*point, *entity],
             Self::Symmetric { a, b, axis } => vec![*a, *b, *axis],
             Self::MidpointBetween { point, a, b } => vec![*point, *a, *b],
@@ -1337,7 +1433,7 @@ impl SketchConstraint {
             | Self::HorizontalPoints { a, b }
             | Self::VerticalPoints { a, b } => vec![a, b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![line],
-            Self::Radius { entity, .. } => vec![entity],
+            Self::Radius { entity, .. } | Self::Fix { geometry: entity } => vec![entity],
             Self::PointOnEntity { point, entity } => vec![point, entity],
             Self::Symmetric { a, b, axis } => vec![a, b, axis],
             Self::MidpointBetween { point, a, b } => vec![point, a, b],
@@ -1607,7 +1703,8 @@ impl SketchChange {
             Self::SetPlane(_) => "Set plane",
             Self::AddPoint { .. } => "Add point",
             Self::MovePoint { .. } => "Move point",
-            Self::SetPointFixed { .. } => "Anchor point",
+            Self::SetPointFixed { fixed: true, .. } => "Fix point",
+            Self::SetPointFixed { fixed: false, .. } => "Unfix point",
             Self::DeletePoint { .. } => "Del point",
             Self::AddEntity { entity, .. } => match entity {
                 SketchEntity::Line { .. } => "Add line",

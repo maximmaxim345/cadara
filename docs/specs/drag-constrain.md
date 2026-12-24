@@ -147,7 +147,8 @@ There is no snap without a constraint any more.
   Cmd, Esc and the one undo step work as for a point drag, each pulled end
   that can't follow the cursor gets a tether and the holding glyph shows at
   the end farthest back. A shift drag from a curve orbits. Projected edges,
-  pattern copies and fixed curves don't drag.
+  pattern copies and curves with a Fix don't drag. A line or arc with one
+  end fixed drags by the ends left.
 
 ## 2. Automatic and user constraints
 
@@ -459,8 +460,8 @@ defines a sketch keeps today's red marking and converts nothing.
   hold `automatic` constraints they didn't get by a snap.
 - Projected points and edges are fixed: they are snap targets
   (`Coincident` with a projected point, `PointOnEntity` on a projected edge)
-  and frozen targets by definition. A drag on a projected or fixed point
-  moves nothing, as today.
+  and frozen targets by definition. A drag on a projected point, or
+  on one a Fix holds itself or through its curve, moves nothing.
 - Model vertices and edges snap with automatic projection, like Fusion's
   "Auto project edges on reference": every named vertex and edge of the
   model shown (`BuiltModel::projectable`, `ModelSnaps`), projected onto

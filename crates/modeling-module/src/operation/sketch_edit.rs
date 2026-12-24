@@ -141,6 +141,7 @@ fn trim_steps(
                     id,
                     entity: piece(resume, *end),
                 });
+                changes.extend(split_fix(sketch, entity, id, &mut next_id));
                 if let SketchEntity::Arc { .. } = definition {
                     changes.push(SketchChange::AddConstraint {
                         id: next_id(),
@@ -180,6 +181,22 @@ fn trim_steps(
     let holds = trim_holds(sketch, entity, &changes, left_behind, removed, &mut next_id);
     changes.extend(holds);
     Some(changes)
+}
+
+/// A Fix for `piece` split off a fixed `entity`.
+fn split_fix(
+    sketch: &Sketch,
+    entity: Uuid,
+    piece: Uuid,
+    mut next_id: impl FnMut() -> Uuid,
+) -> Option<SketchChange> {
+    let fix = |geometry| SketchConstraint::Fix { geometry };
+    sketch
+        .has_equivalent(&fix(entity))
+        .then(|| SketchChange::AddConstraint {
+            id: next_id(),
+            constraint: fix(piece),
+        })
 }
 
 /// The constraints that keep the trimmed `entity` where it was and take freedom.

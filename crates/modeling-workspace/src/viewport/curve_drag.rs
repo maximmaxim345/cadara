@@ -7,7 +7,7 @@ use modeling_module::operation::sketch_solve::{detached, rim_turned, DragSolve, 
 use modeling_module::operation::Operation;
 use uuid::Uuid;
 
-use super::inference::{hold_px, is_fixed, rests_on};
+use super::inference::{hold_px, rests_on};
 use super::point_drag::{judged_frozen, moved_apart, BREAK_CANDIDATES, TETHER_PX};
 use super::sketch_mode::{drag_release_changes, Cursor};
 
@@ -79,7 +79,10 @@ impl CurveDrag {
             return None;
         }
         let (_, entity) = sketch.entities.iter().find(|(id, _)| *id == curve)?;
-        let free = |point: &Uuid| !is_fixed(sketch, *point);
+        if sketch.has_equivalent(&SketchConstraint::Fix { geometry: curve }) {
+            return None;
+        }
+        let free = |point: &Uuid| !sketch.holds_still(*point);
         let rim = match entity {
             SketchEntity::Line { .. } | SketchEntity::Arc { .. }
                 if !entity.points().iter().any(free) =>
@@ -258,7 +261,7 @@ impl CurveDrag {
             .map_or_else(|| self.points(sketch), |rim| vec![rim.point]);
         self.pulls = pulled
             .into_iter()
-            .filter(|point| !is_fixed(&rigged, *point))
+            .filter(|point| !rigged.holds_still(*point))
             .filter_map(|point| {
                 let at = rigged.point_position(point)?;
                 Some((point, Point2D::new(at.x + dx, at.y + dy)))
