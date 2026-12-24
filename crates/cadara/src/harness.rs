@@ -1879,7 +1879,7 @@ impl ShellHarness {
             app: crate::App::new(false),
             held: None,
             held_meshes: None,
-            page: Ui::new(),
+            ui: Ui::new(),
         }
     }
 
@@ -1889,9 +1889,10 @@ impl ShellHarness {
         std::env::set_var("CADARA_PROJECTS_DIR", root);
         Self {
             root: root.to_path_buf(),
-            app: crate::App::new(),
+            app: crate::App::new(false),
             held: None,
-            ui: None,
+            held_meshes: None,
+            ui: Ui::new(),
         }
     }
 
