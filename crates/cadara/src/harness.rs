@@ -3940,9 +3940,12 @@ impl ShellHarness {
     }
 }
 
+/// A renderer that lays texts out in the font of the app, which every platform has.
 fn headless_renderer() -> iced::Renderer {
+    static FONTS: std::sync::Once = std::sync::Once::new();
+    FONTS.call_once(icara::fonts::load);
     iced::futures::executor::block_on(<iced::Renderer as iced::advanced::renderer::Headless>::new(
-        iced::Font::DEFAULT,
+        icara::fonts::SANS,
         iced::Pixels(16.0),
         Some("tiny-skia"),
     ))
