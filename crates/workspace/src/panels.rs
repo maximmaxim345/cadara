@@ -25,8 +25,17 @@ pub struct Panels<'a, M> {
     pub bar: Option<SuggestionBar<M>>,
     /// The tools the shell shows in a strip on the suggestion bar where the window has no toolbar.
     pub strip: Vec<icara::Tool<M>>,
+    /// The controls the shell shows on the suggestion bar, as wide as it.
+    pub controls: Option<Controls<'a, M>>,
     /// A short notice the shell floats above the suggestion bar.
     pub notice: Option<String>,
+}
+
+/// Controls of what the view shows, on the suggestion bar.
+pub struct Controls<'a, M> {
+    pub content: Element<'a, M>,
+    /// The height `content` takes, which the view counts as covered.
+    pub height: f32,
 }
 
 /// A dialog of a workspace and how the shell tells it the size it got.
@@ -38,6 +47,9 @@ pub struct Dialog<'a, M> {
     pub resized: Option<Box<dyn Fn(iced::Size) -> M + 'a>>,
     /// While it shows, only the dialog and Undo and Redo take presses and keys on the page.
     pub modal: bool,
+    /// The view and the workspace's panels take presses beside a modal dialog that picks from
+    /// them, the workspace leaving out what it doesn't pick.
+    pub picks: bool,
     /// What Enter does while the dialog is modal. The workspace's shortcuts get no key then.
     pub enter: Option<M>,
 }
@@ -55,6 +67,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: icara::dialog::key_of(key),
             resized: Some(Box::new(resized)),
             modal: false,
+            picks: false,
             enter: None,
         }
     }
@@ -66,6 +79,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: 0,
             resized: None,
             modal: false,
+            picks: false,
             enter: None,
         }
     }
@@ -73,6 +87,14 @@ impl<'a, M: 'a> Dialog<'a, M> {
     #[must_use]
     pub const fn modal(mut self) -> Self {
         self.modal = true;
+        self
+    }
+
+    /// A [`Self::modal`] dialog with [`Self::picks`].
+    #[must_use]
+    pub const fn picking(mut self) -> Self {
+        self.modal = true;
+        self.picks = true;
         self
     }
 
@@ -95,6 +117,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
             key: self.key,
             resized,
             modal: self.modal,
+            picks: self.picks,
             enter,
         }
     }

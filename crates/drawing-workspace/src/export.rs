@@ -125,6 +125,14 @@ impl DrawingWorkspace {
         views.is_empty().then_some("Add a view first")
     }
 
+    // Only the message the debug driver adds is consumed.
+    #[cfg_attr(
+        not(debug_driver),
+        allow(
+            clippy::needless_pass_by_value,
+            clippy::match_wildcard_for_single_variants
+        )
+    )]
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         let read = cx.read();
         if matches!(message, ExportMessage::Open) {

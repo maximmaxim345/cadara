@@ -706,11 +706,15 @@ cd crates/occara
 rustup run nightly wasm-pack test --node
 cd ../replay-check
 rustup run nightly wasm-pack test --node
+cd ../sketch-solver
+rustup run nightly wasm-pack test --node --test recorded_bits
 cd ../project
 rustup run nightly wasm-pack test --node --test history_semantics
 rustup run nightly wasm-pack test --node --test format_2
 cd ../model-io
 rustup run nightly wasm-pack test --node --test step_import
+cd ../workspace-kit
+rustup run nightly wasm-pack test --node --test export_worker
 cd ../view-lines
 rustup run nightly wasm-pack test --node --test platforms
 cd ../storage
