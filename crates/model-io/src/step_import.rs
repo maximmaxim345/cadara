@@ -60,6 +60,7 @@ pub fn add_document(
                 names: None,
             }),
             part_number: None,
+            folder: None,
         }));
     Ok(id)
 }
@@ -358,6 +359,7 @@ impl Importer<'_> {
                 names: None,
             }),
             part_number: None,
+            folder: None,
         }));
         Ok(data.into())
     }

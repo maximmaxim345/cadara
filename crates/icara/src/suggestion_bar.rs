@@ -142,6 +142,7 @@ fn tile<'a, Message: Clone + 'a>(
     } else {
         inline_icon(glyph, TOOL_ICON)
     };
+    let name = label.clone();
     let content = column![
         glyph,
         text(label)
@@ -156,6 +157,8 @@ fn tile<'a, Message: Clone + 'a>(
         .padding([4, 2])
         .width(width)
         .height(TILE_HEIGHT)
+        .name(name)
+        .explains()
         .on_press_maybe(message.filter(|_| !busy));
     match reason.filter(|_| greyed && !busy) {
         Some(reason) => crate::tooltip(tile, reason),
@@ -213,6 +216,7 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
         };
         column![
             container(text(line).size(TEXT_SMALL).color(dim))
+                .id(crate::NO_CONTROL)
                 .padding([0, 4])
                 .height(LABEL_LINE)
                 .clip(true),
@@ -232,7 +236,11 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
                 .wrapping(text::Wrapping::WordOrGlyph)
         }))
         .spacing(2);
-        row![container(label).padding([0, 6]).width(LABEL_WIDTH), tiles]
+        let label = container(label)
+            .id(crate::NO_CONTROL)
+            .padding([0, 6])
+            .width(LABEL_WIDTH);
+        row![label, tiles]
             .spacing(SPACING)
             .align_y(Alignment::Center)
             .into()

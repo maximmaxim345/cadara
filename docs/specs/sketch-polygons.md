@@ -70,7 +70,9 @@ Afterwards:
   on a remaining side asks for it rather than resizing it. Constraints on
   sides or corners that go away go with them, and while the dialog would
   drop some, a warning names them ("4 sides removes Horizontal 1 with the
-  sides it drops."). Switching Fit keeps the corners and moves the circle
+  sides it drops."), as it does for patterns, other polygons and drawn
+  curves. Accept and Take control show the same words as a notice.
+  Switching Fit keeps the corners and moves the circle
   in or out.
 - `Take control` (Fusion has no name for it) turns the
   polygon into plain lines, points and construction circles with Fusion's
@@ -143,7 +145,11 @@ with such a count changes nothing.
 One invariant, kept in `Sketch::apply_change` after every change: the
 stored geometry of each polygon is exactly what it generates, placed from
 its center and corner 0. A polygon whose center is gone is deleted with its
-geometry. Edits aimed at its geometry (`DeletePoint`, `DeleteEntity`,
+geometry. One exception: a change that drops the pattern copy a polygon is
+centered on takes only its center and circle, and the next change that adds
+or removes geometry takes the rest. Saved projects replay that way, so an
+edit writes the `DeletePolygon` itself, in the same undo step
+(`sketch_commit::with_lost_polygons`). Edits aimed at its geometry (`DeletePoint`, `DeleteEntity`,
 `SetEntity`, `SetPointFixed`, `MovePoint` of a corner after the first,
 Construction on the circle) are ignored.
 

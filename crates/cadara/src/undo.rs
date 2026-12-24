@@ -1,5 +1,6 @@
 //! Undo and redo of the document on screen.
 
+use crate::tabs::Tab;
 use crate::{home, App, Message};
 use iced::time::{Duration, Instant};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -10,6 +11,10 @@ impl App {
     /// Undo or Redo of the project the Projects tab shows, else of the document on screen.
     pub(crate) fn route_undo_redo(&mut self, undo: bool) -> Option<String> {
         if self.active_tab != home::ActiveTab::Document {
+            // Undo belongs to a description or tag while it is being written.
+            if (self.home.draft.as_ref()).is_some_and(home::Draft::is_text) {
+                return None;
+            }
             if let Some(path) = self
                 .home_view
                 .project_path()
@@ -55,7 +60,24 @@ impl App {
 
     pub(crate) fn show_notice(&mut self, text: String) {
         let until = Instant::now() + notice_time(&text, NOTICE_TIME);
-        self.shell_notice = Some((text, until, self.tab().map(|tab| tab.data)));
+        self.shell_notice = Some((text, until, self.tab().map(Tab::shown)));
+    }
+
+    /// Shows `text` at the bottom of the Projects tab for a while.
+    pub(crate) fn show_page_notice(&mut self, text: String) {
+        let until = Instant::now() + notice_time(&text, NOTICE_TIME);
+        self.home.notice = Some((text, until));
+    }
+
+    /// The page's notice until its time runs out.
+    pub(crate) fn page_notice(&self) -> Option<iced::Element<'_, Message>> {
+        let (text, _) = self.home.notice.as_ref()?;
+        Some(notice_box(text.clone(), true))
+    }
+
+    #[cfg(debug_driver)]
+    pub(crate) fn end_notice(&mut self) {
+        self.shell_notice = None;
     }
 
     pub(crate) fn drop_expired_notice(&mut self) {
@@ -65,6 +87,14 @@ impl App {
             .is_some_and(|(_, until, _)| Instant::now() >= *until)
         {
             self.shell_notice = None;
+        }
+        if self
+            .home
+            .notice
+            .as_ref()
+            .is_some_and(|(_, until)| Instant::now() >= *until)
+        {
+            self.home.notice = None;
         }
     }
 
@@ -79,32 +109,44 @@ impl App {
         let text = self
             .shell_notice
             .as_ref()
-            .filter(|(_, _, tab)| *tab == self.tab().map(|tab| tab.data))
+            .filter(|(_, _, tab)| *tab == self.tab().map(Tab::shown))
             .map(|(text, _, _)| text.clone())
             .or(notice)
-            .map(|text| {
-                let text = iced::widget::container(
-                    iced::widget::text(text)
-                        .size(icara::theme::TEXT_BODY)
-                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                )
-                .style(icara::theme::panel_style)
-                .padding([6, 12]);
-                if shielded {
-                    icara::shield(text)
-                } else {
-                    text.into()
-                }
-            });
-        match (text, self.busy_notice(shielded)) {
-            (Some(text), Some(building)) => Some(
-                iced::widget::column![text, building]
-                    .spacing(8)
-                    .align_x(iced::Alignment::Center)
-                    .into(),
-            ),
-            (text, building) => text.or(building),
-        }
+            .map(|text| notice_box(text, shielded));
+        let running = above_each_other(self.read_notice(shielded), self.build_notice(shielded));
+        above_each_other(text, running)
+    }
+}
+
+/// `above` over `below`, or the one there is.
+pub fn above_each_other<'a>(
+    above: Option<iced::Element<'a, Message>>,
+    below: Option<iced::Element<'a, Message>>,
+) -> Option<iced::Element<'a, Message>> {
+    match (above, below) {
+        (Some(above), Some(below)) => Some(
+            iced::widget::column![above, below]
+                .spacing(8)
+                .align_x(iced::Alignment::Center)
+                .into(),
+        ),
+        (above, below) => above.or(below),
+    }
+}
+
+/// A notice reading `text` in its panel. A `shielded` one keeps presses from what lies under it.
+fn notice_box<'a>(text: String, shielded: bool) -> iced::Element<'a, Message> {
+    let notice = iced::widget::container(icara::focus::alert(
+        iced::widget::text(text)
+            .size(icara::theme::TEXT_BODY)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+    ))
+    .style(icara::theme::panel_style)
+    .padding([6, 12]);
+    if shielded {
+        icara::shield(notice)
+    } else {
+        notice.into()
     }
 }
 

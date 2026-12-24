@@ -197,7 +197,9 @@ impl App {
             );
         }
         let sheet = &self.modal_sheet;
+        let key = import.id.as_u64_pair().0;
         let sheet = dialog.bottom_sheet(
+            key,
             icara::SheetHeight {
                 inputs: sheet.inputs(page),
                 full: sheet.full,
@@ -205,7 +207,7 @@ impl App {
                 collapsed: sheet.collapsed,
                 on_toggle: Message::ModalSheet(SheetMessage::Toggle),
             },
-            |full, short| Message::ModalSheet(SheetMessage::Measured { full, short }),
+            move |full, short| Message::ModalSheet(SheetMessage::Measured { key, full, short }),
             |dy| Message::ModalSheet(SheetMessage::Drag(dy)),
             |dy| Message::ModalSheet(SheetMessage::Release(dy)),
         );
