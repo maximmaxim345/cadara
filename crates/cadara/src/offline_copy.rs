@@ -7,7 +7,7 @@
 use crate::branch_switch::parts;
 use crate::App;
 use iced::time::{Duration, Instant};
-use project::{Denial, LogPayload, Project, RefusedWork};
+use project::{Denial, Project, RefusedWork};
 use session::{GuestSession, Name, Over, Stage};
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -38,7 +38,9 @@ impl App {
             return;
         };
         let kept = self.stays_out(path).map(|work| {
-            let copy = holds_changes(&work).then(|| self.write_offline_copy(path, &work));
+            let copy = work
+                .changes_the_design()
+                .then(|| self.write_offline_copy(path, &work));
             let copy = copy.transpose()?;
             let left_out = self.let_go(path, &work);
             Ok::<_, storage::files::SaveError>((work, copy, left_out))
@@ -174,19 +176,9 @@ fn never_arrived(guest: &GuestSession, project: &Project) -> Option<RefusedWork>
     let out = waited.missing.into_iter().chain(waited.refused);
     // The reason isn't told of these.
     let out = out.map(|key| (key, Denial::Removed)).collect();
-    project.refused_work(&out).filter(holds_changes)
-}
-
-/// Whether `work` is more than what its user hid, cut or turned for themselves.
-fn holds_changes(work: &RefusedWork) -> bool {
-    let log = work.copy().log().iter();
-    let mut out = log.filter(|entry| work.refused().contains_key(&entry.key()));
-    out.any(|entry| {
-        !matches!(
-            entry.payload(),
-            LogPayload::UserState(_) | LogPayload::NewSession { .. } | LogPayload::Checkpoint(_)
-        )
-    })
+    project
+        .refused_work(&out)
+        .filter(RefusedWork::changes_the_design)
 }
 
 /// Why `work` stays out of the project of `host`, as the end of a sentence.

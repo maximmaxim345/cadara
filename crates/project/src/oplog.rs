@@ -69,6 +69,21 @@ impl LogEntry {
         crate::saved::with_registry(reg, || serde_json::from_slice(json))
     }
 
+    /// Whether it changes what everybody sees of the project, unlike a session, a checkpoint or
+    /// what a user hid, cut or turned for themselves.
+    #[must_use]
+    pub const fn changes_the_design(&self) -> bool {
+        match self.payload {
+            LogPayload::Changes(_)
+            | LogPayload::Undo
+            | LogPayload::Redo
+            | LogPayload::MergeBranch { .. } => true,
+            LogPayload::UserState(_)
+            | LogPayload::NewSession { .. }
+            | LogPayload::Checkpoint(_) => false,
+        }
+    }
+
     /// The attachments this entry adds to the project, which it needs to show.
     pub fn attachments(&self) -> impl Iterator<Item = AttachmentId> + '_ {
         let changes = match &self.payload {

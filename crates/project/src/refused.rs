@@ -15,6 +15,10 @@ use uuid::Uuid;
 pub struct RefusedWork {
     copy: Project,
     refused: BTreeMap<LogKey, Denial>,
+    /// The keys the refused entries have in the copy, which numbers its log anew when the clocks
+    /// are used up.
+    in_copy: Vec<LogKey>,
+    changes_the_design: bool,
 }
 
 /// What the host refuses is not what the copy was made for any more: newer work builds on it,
@@ -43,7 +47,13 @@ impl RefusedWork {
     #[must_use]
     pub fn is_kept_in(&self, project: &Project) -> bool {
         let held: HashSet<LogKey> = project.log.iter().map(LogEntry::key).collect();
-        project.uuid == self.copy.uuid && self.refused.keys().all(|key| held.contains(key))
+        project.uuid == self.copy.uuid && self.in_copy.iter().all(|key| held.contains(key))
+    }
+
+    /// Whether the work is more than what its author hid, cut or turned for themselves.
+    #[must_use]
+    pub const fn changes_the_design(&self) -> bool {
+        self.changes_the_design
     }
 
     /// The name of the copy of the project `name`, where `taken` tells the names in use.
@@ -80,7 +90,19 @@ impl Project {
             })
             .collect();
         let copy = self.editable_copy_as(Uuid::new_v5(&self.uuid, &name));
-        Some(RefusedWork { copy, refused })
+        let out = || {
+            let log = self.log.iter().enumerate();
+            log.filter(|(_, entry)| refused.contains_key(&entry.key()))
+        };
+        // The copy holds the entries in the same order, with what it wrote itself after them.
+        let in_copy = out().map(|(at, _)| copy.log[at].key()).collect();
+        let changes_the_design = out().any(|(_, entry)| entry.changes_the_design());
+        Some(RefusedWork {
+            copy,
+            refused,
+            in_copy,
+            changes_the_design,
+        })
     }
 
     fn with_what_builds_on(&self, refused: &BTreeMap<LogKey, Denial>) -> BTreeMap<LogKey, Denial> {

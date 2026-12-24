@@ -238,21 +238,11 @@ fn waiting(guest: &GuestSession, project: &Project) -> Option<Vec<LogKey>> {
     }
     let log = project.log().iter();
     let mut shared: Vec<LogKey> = log
-        .filter(|entry| changes_the_design(entry) && keys.contains(&entry.key()))
+        .filter(|entry| entry.changes_the_design() && keys.contains(&entry.key()))
         .map(LogEntry::key)
         .collect();
     shared.sort_unstable();
     Some(shared)
-}
-
-const fn changes_the_design(entry: &LogEntry) -> bool {
-    matches!(
-        entry.payload(),
-        LogPayload::Changes(_)
-            | LogPayload::Undo
-            | LogPayload::Redo
-            | LogPayload::MergeBranch { .. }
-    )
 }
 
 /// Whether everything the host has is here.
