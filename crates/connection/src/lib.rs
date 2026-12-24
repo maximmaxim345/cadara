@@ -1,5 +1,7 @@
 //! Connects the devices of a session: to the signaling service, and through it to each other.
 //!
+//! - [`Hosting`] and [`Visiting`] run the steps of `joining` over real connections. The caller
+//!   pumps them, such as once per frame and whenever they wake it, and never waits for a network.
 //! - [`Connection`] is one direct connection to another device over `WebRTC`, encrypted from one to
 //!   the other. It is the [`sync::Transport`] of a peer, and has a channel of its own for `joining`.
 //! - [`Socket`] is a connection to a signaling service.
@@ -15,9 +17,21 @@ mod settings;
 pub use settings::{BadAddress, Ice, Relay, ServiceAddress};
 
 #[cfg(not(target_arch = "wasm32"))]
+mod hosting;
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{Connection, Network, Socket};
+mod visiting;
+#[cfg(not(target_arch = "wasm32"))]
+pub use {
+    hosting::{HostEvent, Hosting, ServiceState, Store},
+    native::{Connection, Network, Socket},
+    visiting::{GuestEvent, NotJoined, Visiting},
+};
+
+/// Messages one pump takes of a service, so that one that never stops can't hold the app.
+#[cfg(not(target_arch = "wasm32"))]
+const AT_ONCE: usize = 16;
 
 /// What happened on a [`Connection`].
 #[derive(Clone, PartialEq, Eq)]

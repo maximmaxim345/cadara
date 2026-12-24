@@ -2,6 +2,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(dead_code)]
 
+pub mod table;
+
 use connection::{Connection, ConnectionEvent, Ice, Network, ServiceAddress};
 use joining::{Description, Name, Person};
 use signaling::{Limits, Options, Service};
