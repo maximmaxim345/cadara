@@ -16,13 +16,20 @@ const TANGENT_COS: f64 = 1.0 - 1e-6;
 /// A curve end: where it lies and the unit direction pointing out of the curve there.
 type End = (Point2D, (f64, f64));
 
+/// A curve of a path, walked from its `near` end to its `far` end.
+struct Walked {
+    curve: Uuid,
+    near: End,
+    far: End,
+}
+
 impl Sketch {
     /// `entity` and the drawn lines, arcs and splines joined to it end to end tangentially, in order
     /// along the chain. A chain stops at a corner, at an end shared by more than one other
     /// tangent curve, and where it closes.
     #[must_use]
     pub fn tangent_chain(&self, entity: Uuid) -> Vec<Uuid> {
-        self.chain(entity, true)
+        self.chain(entity, true, |_| false)
     }
 
     /// `entity` and the drawn lines, arcs and splines joined to it end to end, corners included, in
@@ -30,10 +37,21 @@ impl Sketch {
     /// and where it closes. A chain from a polygon's side runs along that polygon's sides only.
     #[must_use]
     pub fn connected_chain(&self, entity: Uuid) -> Vec<Uuid> {
-        self.chain(entity, false)
+        self.chain(entity, false, |_| false)
     }
 
-    fn chain(&self, entity: Uuid, tangent: bool) -> Vec<Uuid> {
+    /// The [`Self::connected_chain`] of `entity` in this walk of the sketch `stored` without the
+    /// edges it projects, one of which is taken alone. The walk drew them as lines and arcs.
+    #[must_use]
+    pub fn drawn_chain(&self, stored: &Self, entity: Uuid) -> Vec<Uuid> {
+        let projected = |id| matches!(stored.entity(id), Some(SketchEntity::Projected { .. }));
+        if projected(entity) {
+            return vec![entity];
+        }
+        self.chain(entity, false, projected)
+    }
+
+    fn chain(&self, entity: Uuid, tangent: bool, left_out: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
         let Some(own) = self.curve_ends(entity) else {
             return vec![entity];
         };
@@ -45,6 +63,7 @@ impl Sketch {
             .entities
             .iter()
             .filter(|(id, _)| *id != entity && !self.construction.contains(id))
+            .filter(|(id, _)| !left_out(*id))
             .filter(|(id, _)| sides.as_ref().is_none_or(|sides| sides.contains(id)))
             .filter_map(|(id, _)| Some((*id, self.curve_ends(*id)?)))
             .collect();
@@ -117,12 +136,50 @@ impl Sketch {
         if curves.len() < 2 {
             return Ok(curves.to_vec());
         }
+        let (path, joined) = self.end_to_end(curves).ok_or(PathError::Gap)?;
+        if path
+            .windows(2)
+            .any(|pair| !continues(pair[0].far, pair[1].near))
+        {
+            return Err(PathError::Corner);
+        }
+        if !joined {
+            return Err(PathError::Gap);
+        }
+        let (first, last) = (&path[0], &path[path.len() - 1]);
+        if meets(last.far, first.near) && !continues(last.far, first.near) {
+            return Err(PathError::Corner);
+        }
+        Ok(path.iter().map(|walked| walked.curve).collect())
+    }
+
+    /// `curves` in the order they join end to end, each with whether it is walked from its start,
+    /// and whether they close. `None` when they leave a gap or branch, and without any.
+    pub(super) fn joined_chain(&self, curves: &[Uuid]) -> Option<(Vec<(Uuid, bool)>, bool)> {
+        if curves.is_empty() {
+            return None;
+        }
+        let (path, joined) = self.end_to_end(curves)?;
+        let (first, last) = (path.first()?, path.last()?);
+        let closed = meets(last.far, first.near);
+        let walked = path
+            .iter()
+            .map(|walked| {
+                let [start, _] = self.curve_ends(walked.curve)?;
+                Some((walked.curve, start.0 == walked.near.0))
+            })
+            .collect::<Option<_>>()?;
+        joined.then_some((walked, closed))
+    }
+
+    /// `curves` walked end to end from a free end, or from the first curve's start when they close,
+    /// and whether the walk took all of them. `None` when an end joins more than one other or a
+    /// curve has no ends.
+    fn end_to_end(&self, curves: &[Uuid]) -> Option<(Vec<Walked>, bool)> {
         let ends: Vec<(Uuid, [End; 2])> = curves
             .iter()
             .map(|id| Some((*id, self.curve_ends(*id)?)))
-            .collect::<Option<_>>()
-            .ok_or(PathError::Gap)?;
-        let meets = |a: End, b: End| a.0.distance(b.0) <= JOIN_DISTANCE;
+            .collect::<Option<_>>()?;
         let meeting = |p: End| {
             ends.iter()
                 .flat_map(|(_, e)| e)
@@ -130,41 +187,33 @@ impl Sketch {
                 .count()
         };
         if ends.iter().flat_map(|(_, e)| e).any(|p| meeting(*p) > 2) {
-            return Err(PathError::Gap);
+            return None;
         }
-        let (first, start, mut at) = ends
+        let walked = |curve: Uuid, near: End, far: End| Walked { curve, near, far };
+        let mut path = vec![ends
             .iter()
             .find_map(|(id, [a, b])| match (meeting(*a), meeting(*b)) {
-                (1, _) => Some((*id, None, *b)),
-                (_, 1) => Some((*id, None, *a)),
+                (1, _) => Some(walked(*id, *a, *b)),
+                (_, 1) => Some(walked(*id, *b, *a)),
                 _ => None,
             })
-            .unwrap_or((ends[0].0, Some(ends[0].1[0]), ends[0].1[1]));
-        let mut path = vec![first];
-        while let Some((id, near, far)) = ends.iter().find_map(|(id, [a, b])| {
-            if path.contains(id) {
+            .unwrap_or_else(|| walked(ends[0].0, ends[0].1[0], ends[0].1[1]))];
+        while let Some(next) = ends.iter().find_map(|(id, [a, b])| {
+            let at = path[path.len() - 1].far;
+            if path.iter().any(|walked| walked.curve == *id) {
                 None
             } else if meets(*a, at) {
-                Some((*id, *a, *b))
+                Some(walked(*id, *a, *b))
             } else if meets(*b, at) {
-                Some((*id, *b, *a))
+                Some(walked(*id, *b, *a))
             } else {
                 None
             }
         }) {
-            if !continues(at, near) {
-                return Err(PathError::Corner);
-            }
-            path.push(id);
-            at = far;
+            path.push(next);
         }
-        if path.len() < ends.len() {
-            return Err(PathError::Gap);
-        }
-        match start {
-            Some(start) if !continues(at, start) => Err(PathError::Corner),
-            _ => Ok(path),
-        }
+        let joined = path.len() == ends.len();
+        Some((path, joined))
     }
 
     /// The points an open curve starts and ends at, `None` for closed curves and projections the walk has yet to resolve.
@@ -245,6 +294,68 @@ impl Sketch {
             }
             SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
         }
+    }
+}
+
+fn meets(a: End, b: End) -> bool {
+    a.0.distance(b.0) <= JOIN_DISTANCE
+}
+
+/// Why curves form no path without a corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinError {
+    /// The curves leave a gap or branch.
+    Gap,
+    /// The two curves, by their places, meet at a corner.
+    Corner(usize, usize),
+}
+
+/// The places of `curves`, each given by its two ends, in the order they join end to end into one open or closed path.
+pub fn join<E>(
+    curves: &[[E; 2]],
+    meets: impl Fn(&E, &E) -> bool,
+    continues: impl Fn(&E, &E) -> bool,
+) -> Result<Vec<usize>, JoinError> {
+    if curves.len() < 2 {
+        return Ok((0..curves.len()).collect());
+    }
+    let meeting = |p: &E| curves.iter().flatten().filter(|q| meets(p, q)).count();
+    if curves.iter().flatten().any(|p| meeting(p) > 2) {
+        return Err(JoinError::Gap);
+    }
+    let (first, start, mut at) = curves
+        .iter()
+        .enumerate()
+        .find_map(|(i, [a, b])| match (meeting(a), meeting(b)) {
+            (1, _) => Some((i, None, b)),
+            (_, 1) => Some((i, None, a)),
+            _ => None,
+        })
+        .unwrap_or((0, Some(&curves[0][0]), &curves[0][1]));
+    let mut path = vec![first];
+    while let Some((i, near, far)) = curves.iter().enumerate().find_map(|(i, [a, b])| {
+        if path.contains(&i) {
+            None
+        } else if meets(a, at) {
+            Some((i, a, b))
+        } else if meets(b, at) {
+            Some((i, b, a))
+        } else {
+            None
+        }
+    }) {
+        if !continues(at, near) {
+            return Err(JoinError::Corner(path[path.len() - 1], i));
+        }
+        path.push(i);
+        at = far;
+    }
+    if path.len() < curves.len() {
+        return Err(JoinError::Gap);
+    }
+    match start {
+        Some(start) if !continues(at, start) => Err(JoinError::Corner(path[path.len() - 1], first)),
+        _ => Ok(path),
     }
 }
 

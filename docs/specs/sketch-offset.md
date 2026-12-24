@@ -52,7 +52,10 @@ Cancel.
 - Copies of any pattern and the axes are invalid picks: the prompt blinks,
   and a click on a copy says why in a notice. So is a pick that leaves
   three picked curves sharing one end, since the offset could not tell how
-  to join them there.
+  to join them there, and a curve that moves with the offset's own copies,
+  with the notice "Curves can't move with the copies this pattern makes."
+  for a click, a box and a region (`sketch-patterns.md` section 1). A chain
+  leaves such curves out.
 - A polygon's sides (`docs/specs/sketch-polygons.md`) are picks like any
   curves, unlike in the other patterns: a click on a side takes all of them,
   also where other curves meet its corners (a Mirror about one of its

@@ -1,11 +1,11 @@
 //! Offsets of chains of sketch curves: the side each curve moves to, how the copies join and where they lie.
 
-use super::sketch::{Point2D, Sketch, SketchEntity};
+use super::sketch::{ById, Point2D, Sketch, SketchEntity};
 use super::sketch_projection::ProjectedPoints;
 use sketch_solver::math;
 use sketch_solver::transform::{corner, line_offset, radial_offset, Offset};
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// Farthest apart two curve ends may lie and still join.
@@ -88,7 +88,7 @@ struct Curve {
 }
 
 impl Curve {
-    fn of(sketch: &Sketch, projected: &ProjectedPoints, id: Uuid) -> Option<Self> {
+    fn of(sketch: &ById<'_>, projected: &ProjectedPoints, id: Uuid) -> Option<Self> {
         let pos = |id: Uuid| sketch.point_position(id);
         let unit = |x: f64, y: f64| {
             let length = math::hypot(x, y);
@@ -195,57 +195,88 @@ impl Curve {
     }
 }
 
-/// The source lines and arcs of an offset, and the circles among them.
-fn curves_of(sketch: &Sketch, sources: &[Uuid]) -> (Vec<Curve>, Vec<Uuid>) {
+/// The source lines and arcs of an offset, and the circles among them with whether each is a projected edge.
+fn curves_of(sketch: &Sketch, sources: &[Uuid]) -> (Vec<Curve>, Vec<(Uuid, bool)>) {
     let mut curves = Vec::new();
     let mut circles = Vec::new();
     let projected = sketch.projected_points();
+    let sketch = sketch.by_id();
     for id in sources {
         match sketch.entity(*id) {
-            Some(SketchEntity::Circle { .. }) => circles.push(*id),
-            Some(_) => curves.extend(Curve::of(sketch, &projected, *id)),
+            Some(circle @ SketchEntity::Circle { .. }) => {
+                circles.push((*id, projected.resolves(*id, &circle)));
+            }
+            Some(_) => curves.extend(Curve::of(&sketch, &projected, *id)),
             None => {}
         }
     }
     (curves, circles)
 }
 
-/// The one other curve end that end `end` of curve `curve` joins, `None` at a free end or a branch.
-fn partner(curves: &[Curve], curve: usize, end: usize) -> Option<(usize, usize)> {
-    let at = curves[curve].ends[end].at;
-    let mut found = curves.iter().enumerate().flat_map(|(other, c)| {
-        (0..2)
-            .filter(move |e| other != curve && c.ends[*e].at.distance(at) <= JOIN_DISTANCE)
-            .map(move |e| (other, e))
-    });
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
+/// For both ends of each curve, the curve and its end that joins there.
+type Joins = Vec<[Option<(usize, usize)>; 2]>;
+
+/// The one other curve end that each end of `curves` joins, `None` at a free end or a branch.
+fn joins(curves: &[Curve]) -> Joins {
+    /// Far wider than [`JOIN_DISTANCE`], so rounding never puts joined ends more than one cell apart.
+    const CELL: f64 = 1e-3;
+    #[expect(clippy::cast_possible_truncation)]
+    let cell = |p: Point2D| ((p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64);
+    let mut ends: HashMap<(i64, i64), Vec<(usize, usize)>> = HashMap::new();
+    for (at, curve) in curves.iter().enumerate() {
+        for (end, e) in curve.ends.iter().enumerate() {
+            ends.entry(cell(e.at)).or_default().push((at, end));
+        }
+    }
+    let partner = |curve: usize, at: Point2D| {
+        let (x, y) = cell(at);
+        let around = |c: i64| c.saturating_sub(1)..=c.saturating_add(1);
+        let mut found = around(x)
+            .flat_map(|x| around(y).map(move |y| (x, y)))
+            .filter_map(|cell| ends.get(&cell))
+            .flatten()
+            .filter(|(other, end)| {
+                *other != curve && curves[*other].ends[*end].at.distance(at) <= JOIN_DISTANCE
+            });
+        let first = *found.next()?;
+        found.next().is_none().then_some(first)
+    };
+    curves
+        .iter()
+        .enumerate()
+        .map(|(at, curve)| [0, 1].map(|end| partner(at, curve.ends[end].at)))
+        .collect()
 }
 
 /// The plan of an offset of `sources` by `distance`, each to its left unless listed in `right`.
 pub fn offset_plan(sketch: &Sketch, sources: &[Uuid], distance: f64, right: &[Uuid]) -> OffsetPlan {
     let (curves, circles) = curves_of(sketch, sources);
+    let joins = joins(&curves);
     // A projected circle may have been picked as an arc of it, and keeps the side that had.
-    let inward = |id: Uuid| !right.contains(&id) && sketch.is_projection(id);
+    let inward = |id: Uuid, projected: bool| projected && !right.contains(&id);
     let mut plan = OffsetPlan {
         points: Vec::new(),
         radii: circles
             .into_iter()
-            .map(|id| (id, if inward(id) { -distance } else { distance }))
+            .map(|(id, projected)| {
+                let inward = inward(id, projected);
+                (id, if inward { -distance } else { distance })
+            })
             .collect(),
         lines: Vec::new(),
     };
-    let moved: Vec<f64> = steady_sides(sketch, &curves, right)
+    let moved: Vec<f64> = steady_sides(sketch, &curves, &joins, right)
         .into_iter()
         .map(|right| if right { -distance } else { distance })
         .collect();
+    let mut placed = HashSet::new();
     for (at, curve) in curves.iter().enumerate() {
         if curve.center.is_some() {
             plan.radii.push((curve.id, -moved[at]));
         } else {
             plan.lines.push((curve.id, moved[at]));
         }
-        sides_of(&mut plan, &curves, at, &moved);
+        sides_of(&mut plan, &mut placed, &curves, &joins, at, &moved);
     }
     plan
 }
@@ -264,7 +295,7 @@ impl Chain {
     }
 }
 
-fn chains(curves: &[Curve]) -> Vec<Chain> {
+fn chains(curves: &[Curve], joins: &Joins) -> Vec<Chain> {
     let mut seen = vec![false; curves.len()];
     let mut chains = Vec::new();
     for start in 0..curves.len() {
@@ -276,7 +307,7 @@ fn chains(curves: &[Curve]) -> Vec<Chain> {
         let mut closed = false;
         for ahead in [true, false] {
             let mut at = (start, usize::from(ahead));
-            while let Some((next, entered)) = partner(curves, at.0, at.1) {
+            while let Some((next, entered)) = joins[at.0][at.1] {
                 if next == start {
                     closed = true;
                     break;
@@ -308,12 +339,12 @@ fn chains(curves: &[Curve]) -> Vec<Chain> {
 
 /// Whether each curve moves to its own right: when `right` holds it, but a projected line takes the
 /// side its chain moves to, since a rebuild may turn its direction around.
-fn steady_sides(sketch: &Sketch, curves: &[Curve], right: &[Uuid]) -> Vec<bool> {
+fn steady_sides(sketch: &Sketch, curves: &[Curve], joins: &Joins, right: &[Uuid]) -> Vec<bool> {
     let mut sides: Vec<bool> = curves.iter().map(|c| right.contains(&c.id)).collect();
     if !curves.iter().any(|c| c.projected_line) {
         return sides;
     }
-    for chain in chains(curves) {
+    for chain in chains(curves, joins) {
         let left_of_chain = |(at, forward): &(usize, bool)| *forward != sides[*at];
         let steady = chain
             .curves
@@ -349,8 +380,10 @@ fn steady_sides(sketch: &Sketch, curves: &[Curve], right: &[Uuid]) -> Vec<bool> 
 /// closed chain and to the left of the first curve of each open chain.
 pub fn offset_sides(sketch: &Sketch, sources: &[Uuid]) -> Vec<Uuid> {
     let (curves, circles) = curves_of(sketch, sources);
-    let projected_circles = circles.into_iter().filter(|id| sketch.is_projection(*id));
-    chains(&curves)
+    let projected_circles = circles
+        .into_iter()
+        .filter_map(|(id, projected)| projected.then_some(id));
+    chains(&curves, &joins(&curves))
         .into_iter()
         .flat_map(|chain| {
             let counterclockwise = chain.runs_counterclockwise(sketch, &curves);
@@ -364,15 +397,22 @@ pub fn offset_sides(sketch: &Sketch, sources: &[Uuid]) -> Vec<Uuid> {
         .collect()
 }
 
-/// Adds the copies of the end points of curve `at`, each curve moving `moved` along its own left normal.
-fn sides_of(plan: &mut OffsetPlan, curves: &[Curve], at: usize, moved: &[f64]) {
+/// Adds the copies of the end points of curve `at` that `placed` lacks, each curve moving `moved` along its own left normal.
+fn sides_of(
+    plan: &mut OffsetPlan,
+    placed: &mut HashSet<Uuid>,
+    curves: &[Curve],
+    joins: &Joins,
+    at: usize,
+    moved: &[f64],
+) {
     let curve = &curves[at];
     for end in 0..2 {
         let End { point, key, .. } = curve.ends[end];
-        if plan.points.iter().any(|(p, _)| *p == key) {
+        if !placed.insert(key) {
             continue;
         }
-        let def = match partner(curves, at, end) {
+        let def = match joins[at][end] {
             None => curve.moved_end(end, moved[at]),
             Some((other, other_end)) => {
                 let next = &curves[other];
@@ -398,9 +438,9 @@ fn sides_of(plan: &mut OffsetPlan, curves: &[Curve], at: usize, moved: &[f64]) {
             }
         };
         plan.points.push((key, def));
-        if let Some((other, other_end)) = partner(curves, at, end) {
+        if let Some((other, other_end)) = joins[at][end] {
             let twin = curves[other].ends[other_end].key;
-            if !plan.points.iter().any(|(p, _)| *p == twin) {
+            if placed.insert(twin) {
                 plan.points.push((twin, def));
             }
         }
@@ -436,6 +476,7 @@ fn enclosed_area(sketch: &Sketch, curves: &[Curve], chain: &[(usize, bool)]) -> 
 impl OffsetPlan {
     /// Where each copied end point lies, from the source positions in `sketch`.
     pub fn positions(&self, sketch: &Sketch) -> HashMap<Uuid, Point2D> {
+        let sketch = sketch.by_id();
         let pos = |id: Uuid| sketch.point_position(id).map(|p| (p.x, p.y));
         let curve = |c: OffsetCurve| -> Option<Offset> {
             Some(match c {
@@ -488,12 +529,18 @@ pub fn turned_source(
     copies: &HashMap<Uuid, Point2D>,
     sources: &[Uuid],
 ) -> Option<Uuid> {
+    let by_id = sketch.by_id();
     let copy = |id: Uuid| copies.get(&id).copied();
-    let pos = |id: Uuid| sketch.point_position(id);
-    let find = |list: &[(Uuid, f64)], id: Uuid| {
-        list.iter().find(|(i, _)| *i == id).map_or(0.0, |(_, d)| *d)
+    let pos = |id: Uuid| by_id.point_position(id);
+    let first_of = |list: &[(Uuid, f64)]| {
+        let mut by_source = HashMap::with_capacity(list.len());
+        for (id, moved) in list {
+            by_source.entry(*id).or_insert(*moved);
+        }
+        by_source
     };
-    let delta = |id: Uuid| find(&plan.radii, id);
+    let (radii, lines) = (first_of(&plan.radii), first_of(&plan.lines));
+    let delta = |id: Uuid| radii.get(&id).copied().unwrap_or(0.0);
     let off_curve =
         |gap: f64, moved: f64| gap.abs() > math::mul_add(TANGENT_SLACK, moved.abs(), OFF_CURVE);
     let projected = sketch.projected_points();
@@ -506,7 +553,7 @@ pub fn turned_source(
         | SketchEntity::Curve(_)
         | SketchEntity::Projected { .. } => None,
     };
-    sources.iter().copied().find(|id| match sketch.entity(*id) {
+    sources.iter().copied().find(|id| match by_id.entity(*id) {
         Some(line @ SketchEntity::Line { start, end }) => {
             let (Some(a), Some(b), Some((ca, cb))) = (pos(start), pos(end), copy_ends(*id, line))
             else {
@@ -514,7 +561,7 @@ pub fn turned_source(
             };
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             let length = math::hypot(dx, dy);
-            let moved = find(&plan.lines, *id);
+            let moved = lines.get(id).copied().unwrap_or(0.0);
             let left = |p: Point2D| math::mul_add(p.y - a.y, dx, -(p.x - a.x) * dy) / length;
             math::mul_add(dx, cb.x - ca.x, dy * (cb.y - ca.y)) <= 0.0
                 || length <= SHORTEST_RADIUS

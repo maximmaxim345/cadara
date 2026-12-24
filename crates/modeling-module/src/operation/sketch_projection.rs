@@ -134,9 +134,19 @@ impl Sketch {
 
     /// How the offsets of projected edges join their copies.
     pub(crate) fn projected_offset_plans(&self) -> Vec<OffsetPlan> {
+        if self.patterns.is_empty() {
+            return Vec::new();
+        }
+        let points = self.projected_points();
+        let projected: HashSet<Uuid> = self
+            .entities
+            .iter()
+            .filter(|(id, entity)| points.resolves(*id, entity))
+            .map(|(id, _)| *id)
+            .collect();
         self.patterns
             .iter()
-            .filter(|(_, pattern)| pattern.sources.iter().any(|s| self.is_projection(*s)))
+            .filter(|(_, pattern)| pattern.sources.iter().any(|s| projected.contains(s)))
             .filter_map(|(_, pattern)| pattern.offset_plan(self))
             .collect()
     }
