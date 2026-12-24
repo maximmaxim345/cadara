@@ -12,7 +12,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use storage::fs::{Hold, Revision};
 use storage::layout::now_secs;
-use sync::{Disconnected, Event, LinkError, LinkId, Local, Peer};
+use sync::{Channel, Disconnected, Event, LinkError, LinkId, Local, Peer, Transport};
 use uuid::Uuid;
 use web_time::{Duration, Instant};
 
@@ -250,6 +250,30 @@ enum Elsewhere {
     Outdated,
     /// Another window took it over from this one.
     Taken,
+}
+
+/// What an exchange takes of what arrived.
+#[derive(Clone, Copy)]
+enum Reads {
+    All,
+    Nothing,
+}
+
+/// A connection that leaves what arrived unread.
+struct Unread<'a>(&'a mut dyn Transport);
+
+impl Transport for Unread<'_> {
+    fn ready(&mut self) -> bool {
+        self.0.ready()
+    }
+
+    fn send(&mut self, channel: Channel, frame: Vec<u8>) -> Result<(), Disconnected> {
+        self.0.send(channel, frame)
+    }
+
+    fn receive(&mut self) -> Result<Option<(Channel, Vec<u8>)>, Disconnected> {
+        Ok(None)
+    }
 }
 
 /// The session of a project of this device, running or ended a while ago.
@@ -590,12 +614,12 @@ impl HostSession {
         }
         lock(&self.kept).finish();
         // First, since what follows may end a connection.
-        self.exchange(local.as_deref_mut(), &mut news);
+        self.exchange(local.as_deref_mut(), Reads::All, &mut news);
         for event in self.hosting.pump(now_secs()) {
             self.take(event, &mut news);
         }
         if !self.look_for_another() {
-            self.exchange(local, &mut news);
+            self.exchange(local, Reads::All, &mut news);
         }
         Ok(news)
     }
@@ -664,7 +688,7 @@ impl HostSession {
     }
 
     /// Moves what everybody who is connected wrote, without waiting.
-    fn exchange(&mut self, local: Option<&mut Local>, news: &mut Vec<HostNews>) {
+    fn exchange(&mut self, local: Option<&mut Local>, reads: Reads, news: &mut Vec<HostNews>) {
         let (Some(local), Some(peer)) = (local, &mut self.peer) else {
             return;
         };
@@ -680,6 +704,11 @@ impl HostSession {
                 peer.share_with(link, who);
                 link
             });
+            let mut unread = Unread(connection);
+            let connection: &mut dyn Transport = match reads {
+                Reads::All => unread.0,
+                Reads::Nothing => &mut unread,
+            };
             for event in peer.pump(link, connection, Some(local), now) {
                 news.push(match event {
                     Event::Received(_) => HostNews::Received,
@@ -711,7 +740,7 @@ impl HostSession {
         let mut news = Vec::new();
         let start = Instant::now();
         while start.elapsed() < LAST_PUMPS {
-            self.exchange(Some(local), &mut news);
+            self.exchange(Some(local), Reads::All, &mut news);
             if !self.has_message() {
                 break;
             }
@@ -810,10 +839,11 @@ impl HostSession {
     }
 
     /// Ends the access of `who`, whose changes that arrived stay, best after
-    /// [`HostSession::take_rest`].
+    /// [`HostSession::take_rest`]. It reads nothing more, since what arrives now would be told as
+    /// held before any file has it.
     pub fn remove(&mut self, who: ParticipantId, local: &mut Local) -> Vec<HostNews> {
         let mut news = Vec::new();
-        self.exchange(Some(local), &mut news);
+        self.exchange(Some(local), Reads::Nothing, &mut news);
         self.change_admission(|admission| admission.remove(who));
         self.hosting.change(|host| host.remove(who.uuid()));
         news
@@ -824,11 +854,11 @@ impl HostSession {
         self.hosting.change(Host::new_code);
     }
 
-    /// Ends the session for everyone, best after [`HostSession::take_rest`]. Those who were away
-    /// hear so when they come back.
+    /// Ends the session for everyone, best after [`HostSession::take_rest`], and like
+    /// [`HostSession::remove`] reads nothing more. Those who were away hear so when they come back.
     pub fn end(&mut self, local: &mut Local) -> Vec<HostNews> {
         let mut news = Vec::new();
-        self.exchange(Some(local), &mut news);
+        self.exchange(Some(local), Reads::Nothing, &mut news);
         self.requests.clear();
         self.hosting.change(Host::end);
         news

@@ -207,6 +207,31 @@ fn the_last_changes_of_a_guest_are_in_when_the_session_ends() {
 }
 
 #[test]
+fn what_arrives_as_a_session_ends_is_told_to_nobody() {
+    for removes in [false, true] {
+        let mut table = Table::joined("too-late", Access::Edit);
+        let id = table.host.participants()[0].id;
+        table.send_unread("/Lid");
+        let host = &mut table.host;
+        table.robin.lend(|_, local| {
+            let local = local.unwrap();
+            if removes {
+                host.remove(id, local);
+            } else {
+                host.end(local);
+            }
+        });
+        table.until("the end", |table| {
+            matches!(table.guest.stage(), Stage::Over(_))
+        });
+        assert_eq!(table.robin.parts().len(), 1);
+        // No file of the host has it, so the guest still does.
+        let waited = table.guest.waited().unwrap();
+        assert!(!waited.is_empty(), "{removes}");
+    }
+}
+
+#[test]
 fn who_was_away_hears_later_that_the_session_ended() {
     let mut table = Table::joined("ended-away", Access::Edit);
     table.guest.disconnect();
