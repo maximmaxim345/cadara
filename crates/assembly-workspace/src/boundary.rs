@@ -155,7 +155,7 @@ pub enum RowMessage {
     CancelDelete,
     EditJoint(Uuid),
     SelectJoint(Uuid),
-    EndJointSelection,
+    PressOutsideJoints(iced::Point),
     DeleteJoint(Uuid),
     HoverJoint(Option<Uuid>),
     StartRename(RowTarget),
@@ -268,7 +268,7 @@ impl AssemblyWorkspace {
                     | Row::OpenPart(_)
                     | Row::ToggleHidden(_)
                     | Row::SelectJoint(_)
-                    | Row::EndJointSelection
+                    | Row::PressOutsideJoints(_)
                     | Row::HoverJoint(_)
                     | Row::CancelDelete
             ),

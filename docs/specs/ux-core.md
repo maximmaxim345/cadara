@@ -709,7 +709,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   the dimmed view, a swipe toward the edge, Esc (with the title menu and a
   title rename in it) and opening a dialog close it. Esc closes a row
   menu open in the drawer first, on its own. The tap only
-  closes, it never picks.
+  closes, it never picks, and the selection stays as it was, a row
+  selected in the drawer included.
 - On Compact and Phone every notice shows above the open drawer, the one
   of a long build with its Stop included, so a refusal of one of its rows
   (a step move, `design-panel.md`) is seen. A tap on a notice there

@@ -205,8 +205,11 @@ impl PartWorkspace {
                 self.select_row_sketch(&cx.read());
             }
             StepMessage::PressOutside(at) => {
-                // A press on the toolbar keeps the row selected for the tool it opens.
-                let row = self.tree_selected.filter(|_| at.y < cx.layout.top);
+                // A press on the toolbar keeps the row selected for the tool it opens, one on the
+                // dimmed view beside the drawer only closes the drawer.
+                let row = self
+                    .tree_selected
+                    .filter(|_| at.y < cx.layout.top || cx.layout.beside_drawer(*at));
                 self.blur_tree();
                 self.tree_selected = row;
             }

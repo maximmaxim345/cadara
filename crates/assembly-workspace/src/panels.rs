@@ -68,7 +68,8 @@ impl AssemblyWorkspace {
         part.filter(|id| instances.iter().any(|i| i.id == *id))
     }
 
-    /// The joint whose row a press selected, until a press outside the rows, a view selection or its deletion.
+    /// The joint whose row a press selected, until a press outside the rows other than
+    /// one that closes the drawer, a view selection or its deletion.
     pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let view_selects = !state.view.selected_parts.is_empty() || !state.view.selected.is_empty();
@@ -387,7 +388,7 @@ impl AssemblyWorkspace {
             );
         }
         let rows: iced::Element<'_, Message> = if selected.is_some() {
-            icara::press_outside(rows, Message::Row(RowMessage::EndJointSelection))
+            icara::press_outside(rows, |at| Message::Row(RowMessage::PressOutsideJoints(at)))
         } else {
             rows.into()
         };
@@ -627,7 +628,11 @@ impl AssemblyWorkspace {
                 self.selected_joint = Some(id);
                 Self::select_instance(&cx.read(), None);
             }
-            RowMessage::EndJointSelection => self.selected_joint = None,
+            RowMessage::PressOutsideJoints(at) => {
+                if !cx.layout.beside_drawer(at) {
+                    self.selected_joint = None;
+                }
+            }
             RowMessage::DeleteJoint(id) if editable => {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
