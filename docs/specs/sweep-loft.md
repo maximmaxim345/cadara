@@ -256,6 +256,11 @@ halves of the path are swept on their own there and joined.
   in the status block. A deleted one ("The sketch or a curve of the
   centerline was deleted. Pick the centerline again.") and one whose curves
   don't join name the Centerline field with Pick again.
+- Along a closed centerline the loft closes into a ring on its own, from the
+  last section back to the first. The kernel breaks some rings of six and
+  more sections, depending on where their outlines start. The step then
+  fails with "The loft comes out broken around this closed centerline. Use
+  fewer sections, or pick an open centerline."
 
 ### What is stored
 
@@ -292,5 +297,8 @@ every side face.
   own rules.
 - Profile scaling Stretch for a guide rail sweep (OCCT's pipe shell scales
   uniformly only).
+- A smooth close around a closed centerline. The kernel closes the ring
+  without making its two ends meet smoothly, so sections of different sizes
+  leave a kink at the first section, 5 to 10 degrees in the rings measured.
 - Loft end conditions (tangency or curvature to an adjacent face) and a
   closed loft.

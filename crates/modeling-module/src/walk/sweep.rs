@@ -60,7 +60,7 @@ impl WalkState<'_> {
                         "The path ends after {end}, so the sweep does too. Enter a smaller \
                          {smaller}, or sweep along the whole path."
                     ),
-                    accept: None,
+                    accept: vec![],
                     pick_again: None,
                 });
             }
@@ -186,7 +186,7 @@ impl WalkState<'_> {
                             "The path doesn't reach the profile's plane, so the sweep runs \
                                   along a moved copy of it. Pick a path that starts at the profile."
                                 .into(),
-                        accept: None,
+                        accept: vec![],
                         pick_again: Some(ProfileError::MissingPath.into()),
                     });
                 }

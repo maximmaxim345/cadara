@@ -270,6 +270,8 @@ fn a_fillet_on_the_end_of_a_tube_holds_when_its_sizes_change() {
     let fillet = Fillet {
         radius: 0.5,
         target: FilletTarget::Edges(vec![edge]),
+        end: None,
+        more_sets: Vec::new(),
     };
     for round in [tube(10.0, 2.0), tube(16.0, 1.0), rod(12.0)] {
         let mut pd = along(&path, round);
@@ -329,6 +331,8 @@ fn assert_starts_in_one_place(base: &PersistentData, curves: &[PathCurve]) -> [f
             .names
             .reference(&first[0], &built.shape)
             .expect("every edge has a name")]),
+        end: None,
+        more_sets: Vec::new(),
     };
     let backward = curves.iter().rev().cloned().collect();
     let mut turned = curves.to_vec();
@@ -384,6 +388,8 @@ fn a_rod_along_edges_starts_at_the_same_end_in_every_pick_order() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
     let edges = |pd: &PersistentData, keep: &dyn Fn([f64; 3]) -> bool| -> Vec<TopoRef> {
@@ -406,6 +412,8 @@ fn a_rod_along_edges_starts_at_the_same_end_in_every_pick_order() {
     let rounding = Fillet {
         radius: 5.0,
         target: FilletTarget::Edges(corner),
+        end: None,
+        more_sets: Vec::new(),
     };
     add(&mut pd, 2002, ModelingOperation::Fillet(rounding));
     let front = edges(&pd, &|[_, y, z]| y < 1e-6 && z > 19.999);
@@ -499,6 +507,7 @@ fn handles_sit_at_the_start((mut path, curves): (Sketch, Vec<Uuid>)) {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

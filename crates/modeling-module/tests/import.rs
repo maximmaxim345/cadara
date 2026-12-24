@@ -83,15 +83,15 @@ fn later_steps_reference_imported_edges() {
     add(
         &mut pd,
         2,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 1.0,
-            target: ChamferTarget::Edges(vec![TopoRef {
+        ModelingOperation::Chamfer(Chamfer::new(
+            1.0,
+            ChamferTarget::Edges(vec![TopoRef {
                 name: edge,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     let built = pd.build_with(&files);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -131,7 +131,7 @@ fn split_box_step() -> Vec<u8> {
     assert_eq!(split.faces().count(), 10);
     occara::step::write(&occara::step::Product {
         name: "Split box".into(),
-        content: occara::step::Content::Part(split),
+        content: occara::step::Content::Part(split, None),
     })
     .unwrap()
 }
@@ -210,7 +210,7 @@ fn turned_box_step() -> Vec<u8> {
         .unwrap();
     occara::step::write(&Product {
         name: "Box".into(),
-        content: Content::Part(turned.copy_op().shape().unwrap()),
+        content: Content::Part(turned.copy_op().shape().unwrap(), None),
     })
     .unwrap()
 }
