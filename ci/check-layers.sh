@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ui_crates=(cadara icara viewport workspace workspace-kit part-workspace assembly-workspace modeling-workspace)
+ui_crates=(cadara icara viewport workspace workspace-kit part-workspace assembly-workspace drawing-workspace modeling-workspace)
 ui_pattern="^((iced|wgpu)([-_][a-z_]+)?|naga|winit|$(IFS='|'; echo "${ui_crates[*]}")) v"
 tree=(cargo tree --quiet --all-features --target all --edges normal,build,dev)
 

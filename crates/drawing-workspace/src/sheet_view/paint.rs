@@ -1,0 +1,445 @@
+//! Draws the sheet: every line is one quad on the graphics card, and moving a view, the sheet or
+//! the eye only writes where its strokes start.
+
+use super::{Place, SheetState, BINDING, BORDER};
+use crate::lines::Picture;
+use iced::wgpu::{self, util::DeviceExt};
+use iced::widget::shader;
+use std::sync::Arc;
+use viewport::ErasedPrimitive;
+
+/// Pen widths in millimeters of paper: visible lines and everything else on A4 and A3, and on
+/// larger paper.
+const PENS: [f32; 2] = [0.5, 0.25];
+const LARGE_PENS: [f32; 2] = [0.7, 0.35];
+/// The long side above which the large pens draw, in millimeters: A3 (420) and ANSI B (431.8)
+/// lie below it.
+const LARGE_ABOVE: f64 = 440.0;
+/// Pixels between a view and its frame.
+const FRAME_GAP: f32 = 6.0;
+
+const INK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+const PAPER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
+pub(super) const SHADER: &str = include_str!("sheet.wgsl");
+
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+struct Stroke {
+    a: [f32; 2],
+    b: [f32; 2],
+    color: [f32; 4],
+    /// Millimeters of paper, or pixels below zero.
+    width: f32,
+    /// 1 ends square, 0 round.
+    square: f32,
+}
+
+impl Stroke {
+    const ATTRIBS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+        0 => Float32x2,
+        1 => Float32x2,
+        2 => Float32x4,
+        3 => Float32,
+        4 => Float32,
+    ];
+
+    const fn line([a, b]: [[f32; 2]; 2], width: f32, color: [f32; 4]) -> Self {
+        Self {
+            a,
+            b,
+            color,
+            width,
+            square: 0.0,
+        }
+    }
+
+    /// The rectangle from `low` to `high`, filled.
+    const fn filled(low: [f32; 2], high: [f32; 2], color: [f32; 4]) -> Self {
+        let middle = f32::midpoint(low[1], high[1]);
+        Self {
+            a: [low[0], middle],
+            b: [high[0], middle],
+            color,
+            width: high[1] - low[1],
+            square: 1.0,
+        }
+    }
+
+    /// The outline of the rectangle from `low` to `high`.
+    fn outline(low: [f32; 2], high: [f32; 2], width: f32, color: [f32; 4]) -> [Self; 4] {
+        let corners = [low, [high[0], low[1]], high, [low[0], high[1]]];
+        std::array::from_fn(|i| Self::line([corners[i], corners[(i + 1) % 4]], width, color))
+    }
+}
+
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+struct Layer {
+    origin: [f32; 2],
+    viewport: [f32; 2],
+    paper: f32,
+    screen: f32,
+    padding: [f32; 2],
+}
+
+/// The strokes of one layer.
+#[derive(Debug)]
+enum Strokes {
+    /// The paper and the frames around views, made for one frame.
+    Made(Vec<Stroke>),
+    /// The lines of a view, kept on the graphics card while they show.
+    Kept(Arc<Picture>),
+}
+
+/// The sheet as it looks in one frame.
+#[derive(Debug)]
+pub(super) struct SheetPrimitive {
+    /// Each with where its zero shows in logical pixels.
+    layers: Vec<(iced::Point, Strokes)>,
+    /// Logical pixels of a millimeter of paper.
+    zoom: f32,
+    pen: f32,
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]
+const fn single(place: Place) -> [f32; 2] {
+    [place[0] as f32, place[1] as f32]
+}
+
+impl SheetPrimitive {
+    pub(super) fn of(state: &SheetState) -> Self {
+        let sheet = &state.sheet;
+        let size = single(sheet.size);
+        let [pen, thin] = if sheet.size[0].max(sheet.size[1]) > LARGE_ABOVE {
+            LARGE_PENS
+        } else {
+            PENS
+        };
+        #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+        let zoom = state.looking().zoom as f32;
+        let mut layers = Vec::new();
+        if size[0] > 0.0 {
+            let edge = color(icara::theme::OUTLINE);
+            let mut paper = vec![Stroke::filled([0.0; 2], size, PAPER)];
+            paper.extend(Stroke::outline([0.0; 2], size, -1.0, edge));
+            let inside = sheet.size.map(|side| side - BORDER);
+            paper.extend(Stroke::outline(
+                single([BINDING, BORDER]),
+                single(inside),
+                thin * 2.0,
+                INK,
+            ));
+            layers.push((state.on_screen([0.0; 2]), Strokes::Made(paper)));
+        }
+        for view in &sheet.views {
+            let at = match state.drag {
+                Some(drag) if drag.view == view.id => drag.at,
+                _ => view.at,
+            };
+            let origin = state.on_screen(at);
+            if let Some(picture) = &view.picture.0 {
+                layers.push((origin, Strokes::Kept(Arc::clone(picture))));
+            }
+            let selected = state.selected == Some(view.id);
+            let frame = if view.failed {
+                Some((if selected { -3.0 } else { -1.5 }, icara::theme::DANGER))
+            } else if selected {
+                Some((-2.0, icara::theme::ACCENT))
+            } else if state.hovered == Some(view.id) || view.picture.0.is_none() {
+                Some((-1.0, icara::theme::DISABLED_INK))
+            } else {
+                None
+            };
+            if let Some((width, ink)) = frame {
+                let half = single(view.size()).map(|side| side / 2.0 + FRAME_GAP / zoom);
+                let frame = Stroke::outline(half.map(|h| -h), half, width, color(ink));
+                layers.push((origin, Strokes::Made(frame.to_vec())));
+            }
+        }
+        Self { layers, zoom, pen }
+    }
+}
+
+/// `color` as the overlays of the other views hand it to their shaders.
+const fn color(color: iced::Color) -> [f32; 4] {
+    [color.r, color.g, color.b, color.a]
+}
+
+impl ErasedPrimitive for SheetPrimitive {
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        storage: &mut shader::Storage,
+        bounds: &iced::Rectangle,
+        viewport: &shader::Viewport,
+    ) {
+        if !storage.has::<SheetPainter>() {
+            storage.store::<SheetPainter, _>(SheetPainter::new(device, format));
+        }
+        let painter = storage
+            .get_mut::<SheetPainter>()
+            .expect("stored above")
+            .downcast_mut::<SheetPainter>()
+            .expect("stored under its own type");
+        painter.update(device, queue, self, bounds.size(), viewport.scale_factor());
+    }
+
+    fn render(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        storage: &shader::Storage,
+        target: &wgpu::TextureView,
+        clip_bounds: &iced::Rectangle<u32>,
+    ) {
+        let painter = storage
+            .get::<SheetPainter>()
+            .expect("stored in prepare")
+            .downcast_ref::<SheetPainter>()
+            .expect("stored under its own type");
+        painter.draw(encoder, target, *clip_bounds);
+    }
+}
+
+/// The pipeline and what it draws in this frame.
+#[derive(Debug)]
+struct SheetPainter {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    /// Bytes from one layer to the next.
+    stride: u32,
+    /// The [`Layer`] of every draw and how many it has room for.
+    layers: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
+    kept: Vec<KeptPicture>,
+    draws: Vec<(wgpu::Buffer, u32)>,
+}
+
+#[derive(Debug)]
+struct KeptPicture {
+    picture: Arc<Picture>,
+    pen: f32,
+    strokes: wgpu::Buffer,
+}
+
+// The app draws on one thread in a browser, where wgpu's types hold objects of its page.
+#[cfg(target_arch = "wasm32")]
+unsafe impl Send for SheetPainter {}
+
+#[cfg(target_arch = "wasm32")]
+unsafe impl Sync for SheetPainter {}
+
+impl shader::Pipeline for SheetPainter {
+    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self::new(device, format)
+    }
+}
+
+impl SheetPainter {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sheet"),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(SHADER)),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sheet layer"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(size_of::<Layer>() as u64),
+                },
+                count: None,
+            }],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sheet"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sheet"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_stroke"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: size_of::<Stroke>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &Stroke::ATTRIBS,
+                }],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_stroke"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let size = u32::try_from(size_of::<Layer>()).expect("a few numbers");
+        Self {
+            pipeline,
+            layout,
+            stride: size.next_multiple_of(device.limits().min_uniform_buffer_offset_alignment),
+            layers: None,
+            kept: Vec::new(),
+            draws: Vec::new(),
+        }
+    }
+
+    fn update(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        sheet: &SheetPrimitive,
+        size: iced::Size,
+        scale_factor: f32,
+    ) {
+        let shows = |kept: &KeptPicture| {
+            kept.pen.to_bits() == sheet.pen.to_bits()
+                && (sheet.layers.iter()).any(|(_, strokes)| {
+                    matches!(strokes, Strokes::Kept(picture) if Arc::ptr_eq(picture, &kept.picture))
+                })
+        };
+        self.kept.retain(shows);
+        self.draws.clear();
+        let mut layers = vec![0; self.stride as usize * sheet.layers.len()];
+        for ((origin, strokes), layer) in
+            (sheet.layers.iter()).zip(layers.chunks_exact_mut(self.stride as usize))
+        {
+            let placed = Layer {
+                origin: [origin.x * scale_factor, origin.y * scale_factor],
+                viewport: [
+                    (size.width * scale_factor).max(1.0),
+                    (size.height * scale_factor).max(1.0),
+                ],
+                paper: sheet.zoom * scale_factor,
+                screen: scale_factor,
+                padding: [0.0; 2],
+            };
+            layer[..size_of::<Layer>()].copy_from_slice(bytemuck::bytes_of(&placed));
+            let draw = match strokes {
+                Strokes::Made(strokes) => uploaded(device, strokes),
+                Strokes::Kept(picture) => self.kept(device, picture, sheet.pen),
+            };
+            self.draws.push(draw);
+        }
+        if layers.is_empty() {
+            return;
+        }
+        if (self.layers.as_ref()).is_none_or(|(.., room)| *room < layers.len()) {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("sheet layers"),
+                size: layers.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sheet layers"),
+                layout: &self.layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &buffer,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(size_of::<Layer>() as u64),
+                    }),
+                }],
+            });
+            self.layers = Some((buffer, bind_group, layers.len()));
+        }
+        if let Some((buffer, ..)) = &self.layers {
+            queue.write_buffer(buffer, 0, &layers);
+        }
+    }
+
+    /// The lines of `picture` on the graphics card, sent there the first time.
+    fn kept(
+        &mut self,
+        device: &wgpu::Device,
+        picture: &Arc<Picture>,
+        pen: f32,
+    ) -> (wgpu::Buffer, u32) {
+        let count = u32::try_from(picture.strokes.len()).unwrap_or(u32::MAX);
+        if let Some(kept) = (self.kept.iter()).find(|k| Arc::ptr_eq(&k.picture, picture)) {
+            return (kept.strokes.clone(), count);
+        }
+        let strokes: Vec<_> = (picture.strokes.iter())
+            .map(|&ends| Stroke::line(ends, pen, INK))
+            .collect();
+        let (strokes, _) = uploaded(device, &strokes);
+        self.kept.push(KeptPicture {
+            picture: Arc::clone(picture),
+            pen,
+            strokes: strokes.clone(),
+        });
+        (strokes, count)
+    }
+
+    fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        view: iced::Rectangle<u32>,
+    ) {
+        let Some((_, layers, _)) = &self.layers else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sheet"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        #[expect(clippy::cast_precision_loss, reason = "pixels")]
+        pass.set_viewport(
+            view.x as f32,
+            view.y as f32,
+            view.width as f32,
+            view.height as f32,
+            0.0,
+            1.0,
+        );
+        pass.set_scissor_rect(view.x, view.y, view.width, view.height);
+        pass.set_pipeline(&self.pipeline);
+        for ((strokes, count), offset) in self.draws.iter().zip((0..).step_by(self.stride as usize))
+        {
+            if *count > 0 {
+                pass.set_bind_group(0, layers, &[offset]);
+                pass.set_vertex_buffer(0, strokes.slice(..));
+                pass.draw(0..6, 0..*count);
+            }
+        }
+    }
+}
+
+fn uploaded(device: &wgpu::Device, strokes: &[Stroke]) -> (wgpu::Buffer, u32) {
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("sheet strokes"),
+        contents: bytemuck::cast_slice(strokes),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    (buffer, u32::try_from(strokes.len()).unwrap_or(u32::MAX))
+}

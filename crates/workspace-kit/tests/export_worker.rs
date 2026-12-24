@@ -37,7 +37,7 @@ fn exporting() -> Option<ExportDialog<u8>> {
     let solid = occara::shape::Shape::cylinder(&base, 2.0, 5.0).unwrap();
     let product = occara::step::Product {
         name: "Rod".into(),
-        content: occara::step::Content::Part(solid),
+        content: occara::step::Content::Part(solid, None),
     };
     let mut dialog = ExportDialog::new(Vec::new(), Err(OutlineError::NoCurves), None);
     let name = "Rod".into();

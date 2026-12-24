@@ -268,6 +268,7 @@ impl Workspace for PostWorkspace {
             title_menu: Vec::new(),
             bar: None,
             strip: Vec::new(),
+            controls: None,
             notice: Some(format!("handled {}", cx.shared.handled)),
         }
     }
@@ -307,6 +308,14 @@ impl Workspace for PostWorkspace {
         iced::Subscription::none()
     }
 
+    fn pointer(
+        &self,
+        viewport: &viewport::Viewport,
+        read: &mut dyn FnMut(viewport::gesture::Pointer<'_>),
+    ) {
+        workspace_kit::view_frame::pointer(viewport, read);
+    }
+
     fn undo(&mut self, cx: &mut Context<'_, PostShared>, redo: bool) -> Option<String> {
         cx.step_history(redo);
         None
@@ -329,13 +338,10 @@ impl Workspace for PostWorkspace {
             .is_some_and(|post| post.session_data.draft.is_some())
     }
 
-    fn kept_draft(
-        view: &ProjectView,
-        data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    fn kept_draft(view: &ProjectView, data: DataId) -> Result<Option<String>, serde_json::Error> {
         view.open_data_by_id::<PostModule>(data)
             .and_then(|post| post.session_data.draft)
-            .map(serde_json::to_value)
+            .map(|draft| storage::sorted_json::to_string(&draft))
             .transpose()
     }
 
@@ -421,6 +427,10 @@ impl Remote for Wire {
     fn send(&self, id: u64, request: Vec<u8>) {
         self.0.lock().unwrap().push((id, request));
     }
+
+    fn draw(&self, _id: u64, _request: Vec<u8>) {}
+
+    fn forget(&self, _id: u64) {}
 
     fn restart(&self) {
         self.0.lock().unwrap().clear();

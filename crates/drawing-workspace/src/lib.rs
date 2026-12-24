@@ -1,0 +1,85 @@
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+
+//! The Drawing workspace: lays views of parts and assemblies out on sheets of paper
+//! (`docs/specs/drawings.md`).
+//!
+//! A view follows what it shows. Its lines are worked out off the drawing thread
+//! ([`model_cache::ModelCache::view_lines`]), and the sheet draws the ones it has until newer
+//! ones land.
+
+mod boundary;
+#[cfg(debug_driver)]
+mod debug;
+mod failure;
+pub mod lines;
+mod panels;
+pub mod place;
+pub mod sheet_view;
+mod sizes;
+mod start;
+mod view_dialog;
+
+pub use boundary::{DialogMessage, Message};
+pub use start::{start, NoShape};
+
+use drawing_module::{Drawing, DrawingModule};
+use project::DataId;
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// The Drawing workspace's context while it handles a message.
+pub type Cx<'a> = workspace::Context<'a, Shared>;
+/// The Drawing workspace's context while it is drawn.
+pub type ViewCx<'a> = workspace::ViewContext<'a, Shared>;
+
+/// The Drawing workspace of one tab.
+pub struct DrawingWorkspace {
+    data: DataId,
+    cache: Arc<model_cache::ModelCache>,
+    lines: lines::Lines,
+    /// What is wrong with the views of the sheet on screen, `None` for those that are fine.
+    troubles: Vec<(Uuid, Option<lines::Trouble>)>,
+    /// The sheet on screen, the first one while it is `None` or gone.
+    sheet: Option<Uuid>,
+    dialog: Option<view_dialog::ViewDialog>,
+    dialog_height: f32,
+    /// The open menu of a view's row and where it opens.
+    menu: Option<(Uuid, iced::Point)>,
+}
+
+/// What the tabs of all drawings share.
+#[derive(Debug, Default)]
+pub struct Shared {
+    pub kinds: workspace_kit::kinds::Kinds,
+    pub sheets_collapsed: bool,
+}
+
+impl DrawingWorkspace {
+    #[must_use]
+    pub fn new(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self {
+        Self {
+            data,
+            cache,
+            lines: lines::Lines::default(),
+            troubles: Vec::new(),
+            sheet: None,
+            dialog: None,
+            dialog_height: 0.0,
+            menu: None,
+        }
+    }
+
+    pub(crate) fn drawing(view: &project::ProjectView, data: DataId) -> &Drawing {
+        view.open_data_by_id::<DrawingModule>(data)
+            .expect("the tab closes with its data")
+            .persistent
+    }
+
+    pub(crate) fn sheet<'a>(&self, cx: &ViewCx<'a>) -> Option<&'a drawing_module::Sheet> {
+        let drawing = Self::drawing(cx.view, self.data);
+        (self.sheet.and_then(|id| drawing.sheet(id))).or_else(|| drawing.sheets().first())
+    }
+}
