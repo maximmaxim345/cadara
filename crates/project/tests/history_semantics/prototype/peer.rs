@@ -57,7 +57,7 @@ pub struct Snapshot {
     pub held: usize,
     pub states: BTreeMap<Branch, State>,
     pub items: BTreeMap<Branch, Vec<Item>>,
-    /// What the real project shows on each branch, which converges too.
+    /// What the real project shows and reviews on each branch, which converges too.
     pub real: BTreeMap<Branch, String>,
 }
 
@@ -729,7 +729,32 @@ impl Peer {
     }
 
     pub fn items(&self, branch: &str) -> Vec<Item> {
-        self.log.items(branch, &self.log.full_cut())
+        let items = self.log.items(branch, &self.log.full_cut());
+        if self.to_check("items", branch, "") {
+            self.check_items(branch, &items, &self.real_items(branch));
+        }
+        items
+    }
+
+    fn check_items(&self, branch: &str, items: &[Item], reviewed: &[Item]) {
+        assert_eq!(
+            reviewed, items,
+            "{}: the real review of {branch} differs",
+            self.name
+        );
+    }
+
+    fn real_items(&self, branch: &str) -> Vec<Item> {
+        let mut real: Vec<Item> = self
+            .real
+            .0
+            .review_items(&reg(), mirror::branch(branch))
+            .expect("registered")
+            .iter()
+            .map(mirror::item)
+            .collect();
+        real.sort();
+        real
     }
 
     pub fn entries(&self) -> Vec<Entry> {
@@ -790,12 +815,24 @@ impl Peer {
         self.legacy = false;
         self.sessions.clear();
         let gapped = self.log.gapped_old_sessions();
-        // The real project saves and loads its file.
+        // The real project saves and loads its file, which reports the same sessions.
         let r = reg();
         let user = self.real.0.user();
         let bytes = self.real.0.to_bytes(&r).expect("saves");
         let mut loaded = Project::from_bytes(&bytes, &r).expect("loads");
         loaded.set_user(user, None);
+        let mut real: Vec<String> = loaded
+            .load_reports()
+            .iter()
+            .filter_map(|report| match report {
+                project::LoadReport::GappedSession(s) => Some(mirror::name_of(s.uuid())),
+                _ => None,
+            })
+            .collect();
+        let mut want = gapped.clone();
+        real.sort();
+        want.sort();
+        assert_eq!(real, want, "the real load reports the same gapped sessions");
         self.real = Real(loaded);
         gapped
     }
@@ -880,16 +917,47 @@ impl Peer {
     }
 
     /// Receives entries in the order given. An entry with other content at a key this peer holds,
-    /// with a clock not above every head it names or with a `taken` outside its history is
-    /// refused alone, kept and reported once. Other entries wait aside until
-    /// they are ready. Receiving writes nothing.
+    /// with a clock not one above the highest head it names or with a `taken` outside its history
+    /// is refused alone, kept and reported once. Other entries wait aside until they are ready. Receiving writes nothing.
     pub fn receive(&mut self, entries: &[Entry]) -> Received {
+        // The real stored form refuses some entries the prototype takes, such as an
+        // `EnsureData` of a known purpose with another module: the prototype gets the others.
+        let real: Vec<project::LogEntry> = entries.iter().map(|e| convert(e, None)).collect();
+        let invalid: BTreeSet<Key> = entries
+            .iter()
+            .zip(&real)
+            .filter(|(_, r)| r.invalid().is_some())
+            .map(|(e, _)| e.key.clone())
+            .collect();
+        let out = self.receive_prototype(entries, &invalid);
+        let got = self.real.0.receive(&real, &reg());
+        assert_eq!(
+            (got.exposed, got.duplicates, got.refused),
+            (out.exposed, out.duplicates, out.refused),
+            "{}: the real delivery of {entries:?} differs",
+            self.name
+        );
+        assert_eq!(
+            self.real.0.waiting().count(),
+            self.held.len(),
+            "{}: held aside",
+            self.name
+        );
+        let mut refused: Vec<Key> = self.real.0.refused().iter().map(mirror::unkey).collect();
+        let mut want = self.reports.clone();
+        refused.sort();
+        want.sort();
+        assert_eq!(refused, want, "{}: the real refused keys differ", self.name);
+        out
+    }
+
+    /// Receives `entries` by the prototype's rules, refusing those of `invalid` on arrival.
+    fn receive_prototype(&mut self, entries: &[Entry], invalid: &BTreeSet<Key>) -> Received {
         let mut out = Received::default();
         for e in entries {
-            let below_history = e
-                .seen
-                .as_ref()
-                .is_some_and(|heads| heads.iter().any(|h| h.clock >= e.key.clock));
+            let not_next = e.seen.as_ref().is_some_and(|heads| {
+                e.key.clock != heads.iter().map(|h| h.clock + 1).max().unwrap_or(0)
+            });
             let held = self
                 .log
                 .get(&e.key)
@@ -901,7 +969,7 @@ impl Peer {
                     out.refused += 1;
                     self.report(&e.key);
                 }
-                None if below_history => {
+                None if not_next || invalid.contains(&e.key) => {
                     out.refused += 1;
                     self.refuse(e);
                 }
@@ -926,7 +994,7 @@ impl Peer {
                     out.refused += 1;
                     self.refuse(&e);
                 } else {
-                    self.write_unchecked(e);
+                    self.expose(e);
                     out.exposed += 1;
                 }
             }
@@ -938,7 +1006,7 @@ impl Peer {
         mirror::in_snapshot(|| self.snapshot_checked())
     }
 
-    /// Computes what the real project shows anew for each peer, since peers with the same
+    /// Computes what the real project shows and reviews anew for each peer, since peers with the same
     /// entries received them in different orders.
     fn snapshot_checked(&self) -> Snapshot {
         let mut snapshot = Snapshot {
@@ -953,15 +1021,20 @@ impl Peer {
             let state = self.log.state(&b, &cut);
             let items = self.log.items(&b, &cut);
             let shown = self.history_view(&b);
+            let reviewed = self.real_items(&b);
             if !self.faulty() {
                 self.check_history_view(&b, &state, &shown);
                 self.check_view(&b, &state);
+                self.check_items(&b, &items, &reviewed);
             }
-            // Checked above, so `state` needs not.
+            // Checked above, so `state` and `items` need not.
             self.to_check("state", &b, &self.viewer());
+            self.to_check("items", &b, "");
             // The user state differs by viewer.
             let shown = (shown.documents, shown.data, shown.reports);
-            snapshot.real.insert(b.clone(), format!("{shown:?}"));
+            snapshot
+                .real
+                .insert(b.clone(), format!("{shown:?} {reviewed:?}"));
             snapshot.states.insert(b.clone(), (*state).clone());
             snapshot.items.insert(b, items);
         }

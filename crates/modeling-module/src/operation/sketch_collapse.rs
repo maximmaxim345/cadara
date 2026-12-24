@@ -37,6 +37,11 @@ impl Sketch {
                     SketchEntity::Line { start, end } => gap(start, end),
                     SketchEntity::Circle { radius, .. } => Some(radius),
                     SketchEntity::Arc { center, start, .. } => gap(center, start),
+                    // The curve runs from one end to the other, so its points on one spot leave nothing.
+                    SketchEntity::Spline { ref through, .. } => through
+                        .iter()
+                        .map(|p| gap(through[0].point, p.point))
+                        .try_fold(0.0, |size: f64, gap| Some(size.max(gap?))),
                     SketchEntity::Projected { .. } => None,
                 };
                 size.is_some_and(|size| size < COLLAPSE_TOLERANCE)
@@ -87,7 +92,9 @@ impl Sketch {
                             }
                             sweep(from, to) / span
                         }
-                        SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => {
+                        SketchEntity::Circle { .. }
+                        | SketchEntity::Spline { .. }
+                        | SketchEntity::Projected { .. } => {
                             return None;
                         }
                     };
@@ -131,11 +138,9 @@ impl Sketch {
             .map(|(id, entity)| (*id, entity))
             .collect();
         let mut degree: HashMap<Uuid, usize> = HashMap::new();
-        for (_, entity) in &drawn {
-            if let SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } =
-                **entity
-            {
-                for point in [start, end] {
+        for (id, _) in &drawn {
+            if let Some(ends) = self.end_points(*id) {
+                for point in ends {
                     *degree.entry(root(&joint, point)).or_default() += 1;
                 }
             }

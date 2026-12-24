@@ -109,8 +109,11 @@ impl App {
         let part_left = self
             .project_view_of(&tab.path)
             .is_some_and(|view| view.module_of(tab.data).is_some());
-        if shown && part_left {
-            self.with_workspace(WorkspaceState::leave);
+        if part_left {
+            self.close_workspace(index);
+            if shown {
+                self.with_workspace(WorkspaceState::leave);
+            }
         }
         let tab = &mut self.tabs[index];
         let host = *tab.host.take().expect("checked above");
