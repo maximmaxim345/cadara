@@ -157,6 +157,69 @@ fn sides_follow_the_view_they_belong_to() {
     }
 }
 
+/// Where the views of [`drawing`] lie on the sheet of 210 x 297 mm with the Front view at `front`,
+/// `wide` by `high`, and each other view 30 x 20 mm.
+fn laid_out(front: [f64; 2], [wide, high]: [f64; 2], angle: ProjectionAngle) -> Vec<[f64; 2]> {
+    let mut drawing = drawing();
+    drawing.apply(DrawingTransaction::SetAngle(angle));
+    drawing.apply(DrawingTransaction::EditView {
+        id: Uuid::from_u128(10),
+        change: ViewChange::SetPlace(front.map(finite)),
+    });
+    let size = |view: &drawing_module::View| match view.id.as_u128() {
+        10 => [wide, high],
+        _ => [30.0, 20.0],
+    };
+    let places = drawing.places(SHEET, size);
+    places.into_iter().map(|(_, at)| at).collect()
+}
+
+#[test]
+fn a_side_view_comes_closer_before_it_would_leave_the_paper() {
+    let angle = ProjectionAngle::Third;
+    // 105 mm from the middle to either edge, of which half the front view and a side view take 80.
+    let [_, left, right, ..] = laid_out([105.0, 150.0], [100.0, 40.0], angle)[..] else {
+        panic!("all views are there");
+    };
+    assert_eq!([left, right], [[20.0, 150.0], [190.0, 150.0]], "20 mm away");
+    let [_, left, right, ..] = laid_out([105.0, 150.0], [130.0, 40.0], angle)[..] else {
+        panic!("all views are there");
+    };
+    assert_eq!([left, right], [[15.0, 150.0], [195.0, 150.0]], "10 mm away");
+    // Without room for both the two touch, as long as its middle stays on the paper.
+    let [_, left, right, ..] = laid_out([105.0, 150.0], [190.0, 40.0], angle)[..] else {
+        panic!("all views are there");
+    };
+    assert_eq!([left, right], [[0.0, 150.0], [210.0, 150.0]]);
+    let [_, left, ..] = laid_out([105.0, 150.0], [170.0, 40.0], angle)[..] else {
+        panic!("all views are there");
+    };
+    assert_eq!(left, [5.0, 150.0], "the edges of the two touch");
+}
+
+#[test]
+fn the_middle_of_every_view_stays_on_the_sheet_in_line_with_its_view() {
+    // The view each of the others belongs to and the axis the two share, by their place in the list.
+    let line = [(1, 0, 1), (2, 0, 1), (3, 0, 0), (4, 0, 0), (5, 3, 1)];
+    for angle in [ProjectionAngle::First, ProjectionAngle::Third] {
+        for front in [[105.0, 150.0], [0.0, 297.0], [210.0, 0.0], [900.0, -40.0]] {
+            for size in [[1.0, 1.0], [150.0, 200.0], [209.0, 40.0], [1e6, 1e6]] {
+                let places = laid_out(front, size, angle);
+                for at in &places {
+                    let on_sheet = (0.0..=210.0).contains(&at[0]) && (0.0..=297.0).contains(&at[1]);
+                    assert!(on_sheet, "{at:?} of {size:?} at {front:?}");
+                }
+                for (view, of, axis) in line {
+                    assert!(
+                        (places[view][axis] - places[of][axis]).abs() < 1e-9,
+                        "{view} left the line of {of}: {places:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn the_title_block_lies_in_the_lower_right_corner_of_every_paper() {
     let own = |width: f64, height: f64| Paper::Custom {

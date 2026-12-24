@@ -4,13 +4,13 @@
 use crate::dialog::{Dialog, List};
 use crate::export::{ExportDialog, ExportMessage};
 use crate::lines::{Picture, Trouble};
-use crate::place::fine;
+use crate::place::{fine, misfit};
 use crate::sheet_dialog::SheetMessage;
-use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
+use crate::sheet_view::{PlacedView, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::{
-    Drawing, DrawingModule, DrawingTransaction, Scale, Shows, TitleField, View, ViewChange,
+    Drawing, DrawingModule, DrawingTransaction, Scale, TitleField, View, ViewChange,
 };
 use iced::keyboard::{key::Named, Key, Modifiers};
 use model_io::sheet::{scale_below, Frame};
@@ -171,11 +171,15 @@ impl DrawingWorkspace {
 
     /// Puts the view `id` where a drag dropped it.
     fn place(&mut self, cx: &mut Cx<'_>, id: Uuid, at: [f64; 2]) {
-        let rail = Self::state(&cx.read())
-            .and_then(|state| state.sheet.views.iter().find(|view| view.id == id)?.rail);
-        let change = rail.map_or_else(
+        let gap = Self::state(&cx.read()).and_then(|state| {
+            let views = &state.sheet.views;
+            let rail = views.iter().find(|view| view.id == id)?.rail?;
+            let parent = views.iter().find(|view| view.id == rail.of)?;
+            Some(rail.gap_at(parent.at, at))
+        });
+        let change = gap.map_or_else(
             || ViewChange::SetPlace(at.map(fine)),
-            |rail| ViewChange::SetGap(fine((at[rail.axis] - rail.least) * rail.way)),
+            |gap| ViewChange::SetGap(fine(gap)),
         );
         if let Some(dialog) = &mut self.dialog {
             if let Dialog::View(dialog) = dialog {
@@ -211,21 +215,10 @@ impl DrawingWorkspace {
                 continue;
             };
             let size = self.size_of(drawing, view);
-            let rail = match view.shows {
-                Shows::Model { .. } => None,
-                Shows::Side { of, side, .. } => {
-                    views.iter().find(|view| view.id == of).map(|parent| {
-                        let (axis, way) = side.toward(drawing.angle());
-                        let beside = f64::midpoint(parent.size[axis], size[axis]);
-                        Rail {
-                            of,
-                            axis,
-                            way,
-                            least: way.mul_add(beside, parent.at[axis]),
-                        }
-                    })
-                }
-            };
+            let rail = view.side_of().and_then(|of| {
+                let parent = views.iter().find(|view| view.id == of)?;
+                drawing.rail(view, size, parent.size)
+            });
             let drawn = self.lines.drawn(view.id, subject, scale, view.hidden);
             self.troubles.push((view.id, drawn.trouble));
             views.push(PlacedView {
@@ -236,7 +229,12 @@ impl DrawingWorkspace {
                 label: (drawn.picture.as_ref()).and_then(|_| scale_below(scale, sheet.scale, size)),
                 picture: Shown(drawn.picture),
                 failed: drawn.trouble.is_some(),
+                misfit: None,
             });
+        }
+        let misfits: Vec<_> = (views.iter()).map(|v| misfit(size, &views, v)).collect();
+        for (view, misfit) in views.iter_mut().zip(misfits) {
+            view.misfit = misfit;
         }
         self.lines.keep_shown();
         let frame = match self.frame.take() {

@@ -3,7 +3,7 @@
 use crate::boundary::DialogMessage;
 use crate::dialog::List;
 use crate::export::{ExportMessage, Format};
-use crate::panels::view_name;
+use crate::panels::{misfit_text, view_name};
 use crate::sheet_dialog::{SheetMessage, PAPERS};
 use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
@@ -150,7 +150,7 @@ impl DrawingWorkspace {
             let middle = state.on_screen(view.at);
             let lines = view.picture.0.as_ref();
             out.push(format!(
-                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}",
+                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}",
                 (saved.view(view.id)).map_or("draft", |(_, view)| view_name(saved, view)),
                 drawing.scale_of(view.id).map_or_else(|| "sheet".into(), scale_name),
                 view.at[0],
@@ -164,6 +164,8 @@ impl DrawingWorkspace {
                     .map_or_else(String::new, |label| format!(" label={}", label.words())),
                 of.map_or_else(String::new, |of| format!(" side of {of}")),
                 if state.selected == Some(view.id) { " selected" } else { "" },
+                misfit_text(&drawing, view)
+                    .map_or_else(String::new, |text| format!(" misfit={text:?}")),
                 self.status(view.id)
                     .map_or_else(String::new, |trouble| format!(" trouble={trouble:?}")),
             ));

@@ -1593,7 +1593,10 @@ place of the saved ones, and puts it into that state.
 What each view looks at and where it lies is worked out in `drawing-module`
 (`layout.rs`): `Drawing::seen` follows a side view to its model and turns it, and
 `Drawing::places` lays sides beside their views by the projection angle, so no
-line depends on the angle. The open dialog (`dialog.rs`) is a list of changes:
+line depends on the angle. It keeps the middle of every view on the sheet
+(`Rail::place`, which a drag on screen uses too), without writing a change, so
+whatever lays out a sheet goes through it. `place::misfit` in the workspace says
+which views the sheet has no room for. The open dialog (`dialog.rs`) is a list of changes:
 the sheet on screen is the saved drawing with them applied, and Accept writes the
 same ones.
 
