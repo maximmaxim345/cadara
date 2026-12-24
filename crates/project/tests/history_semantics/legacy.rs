@@ -323,7 +323,7 @@ macro_rules! recorder {
 
             // At least the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                4
+                5
             }
         }
     };
@@ -386,16 +386,24 @@ baselines!(
     "Drybox-1",
     "Drybox",
     "coil",
+    "datum-axes",
+    "datum-planes",
+    "delete-face",
+    "copies-of-copies",
     "door-on-two-hinges",
+    "draft",
     "example-desk-lamp",
     "example",
     "four-bar",
     "holes",
     "joint-conflict",
+    "offset-face",
+    "thicken",
     "pin-in-hole",
     "polygons",
     "settled-angle",
     "settled-sketch",
+    "shared-copy-ids",
     "sketch-fillets",
     "sketch-offset",
     "slider-crank",
@@ -403,14 +411,16 @@ baselines!(
     "step-import",
     "step-import-mirrored",
     "sweep-chain",
+    "taper",
     "tester-a",
     "tester-b-limits",
     "tester-b",
+    "rib",
 );
 
-/// Baselines written in format version 2, which hold entries the reader of old logs refuses.
-const VERSION_2: &[&str] = &["body-materials", "materials"];
-
+/// Every baseline of format version 1 is read. Those of version 2 replay in `crates/replay-check`,
+/// and `merged-peers` holds entries the prototype reads as new ones, which
+/// `crates/modules/tests/merged_baseline.rs` checks.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_baseline_is_read() {
@@ -420,8 +430,11 @@ fn every_baseline_is_read() {
         .expect("the baselines are listed")
         .map(|e| e.expect("an entry").path())
         .filter(|p| p.extension().is_some_and(|x| x == "cadara"))
+        .filter(|p| {
+            project_log(&std::fs::read(p).expect("the baseline is readable"))
+                .starts_with(b"CADARA\x01\x00")
+        })
         .filter_map(|p| Some(p.file_stem()?.to_str()?.to_owned()))
-        .filter(|name| !VERSION_2.contains(&name.as_str()))
         .collect();
     files.sort();
     let mut listed: Vec<String> = BASELINES.iter().map(|(n, _)| (*n).to_owned()).collect();

@@ -23,11 +23,35 @@ use std::sync::Arc;
 use workspace_kit::kinds::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
 use workspace_kit::ui::install_user::CurrentUser;
 
-/// The window the harness lays the document page out in.
+/// The window the harness lays the document page out in until a test resizes it.
 const WINDOW: iced::Size = iced::Size::new(1280.0, 800.0);
 
 /// The size the open dialog measures, as a floating dialog of a few rows.
 const DIALOG: iced::Size = iced::Size::new(crate::DIALOG_WIDTH, 300.0);
+
+/// The size the closed chip of a dialog on a phone measures.
+const CHIP: iced::Size = iced::Size::new(120.0, icara::floating::FLOATING_HEIGHT);
+
+/// How the document page lays out in a window of `window`, its side panels in the left column
+/// where the size has one.
+fn page_in(window: iced::Size) -> Page {
+    let page = Page {
+        class: SizeClass::of(window),
+        landscape: window.width > window.height,
+        window,
+        panels: true,
+        toolbar: 0.0,
+        sheet_collapsed: false,
+        sheet_full: false,
+        safe_area: iced::Padding::ZERO,
+        history: false,
+        card: None,
+    };
+    Page {
+        panels: !page.small(),
+        ..page
+    }
+}
 
 /// How many frames the view gets to finish a camera move before an action returns.
 const SETTLE_FRAMES: usize = 8;
@@ -77,6 +101,7 @@ pub struct WorkspaceHarness {
     /// What the tabs of each kind share, by the kind's module.
     shared: HashMap<ModuleId, Box<dyn Any>>,
     thumbnails: HashMap<DataId, iced::widget::image::Handle>,
+    window: iced::Size,
     layout: workspace::Layout,
     /// The key of the dialog last measured.
     measured: Option<u64>,
@@ -87,14 +112,19 @@ pub struct WorkspaceHarness {
     ui: Ui,
     /// The mesh work held back for a frame, once [`Self::lag_meshes`] made meshes lag.
     held: Option<Arc<HeldWork>>,
+    /// The builds held back until [`Self::land_builds`], once [`Self::hold_builds`] or
+    /// [`Self::reopen_unbuilt`] asked.
+    held_builds: Option<Arc<HeldWork>>,
     /// The page holds the side panels in the left column, once [`Self::show_side_panels`] asked.
     side_panels: bool,
 }
 
-/// Work of the view's background outputs or of model builds, held until the harness lands it.
+/// Work for other threads, held until the harness lands it.
 #[derive(Default)]
 struct HeldWork {
     work: std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// Whether the first build of a data is held too, an empty model standing in.
+    first_away: bool,
     /// Where the next landing of a build waits for the harness, once to say so and once to go on.
     landing: std::sync::Mutex<Option<Arc<std::sync::Barrier>>>,
 }
@@ -123,9 +153,17 @@ impl model_cache::Background for HeldWork {
             landing.wait();
         }
     }
+
+    fn first_away(&self) -> bool {
+        self.first_away
+    }
 }
 
 impl HeldWork {
+    fn is_empty(&self) -> bool {
+        self.work.lock().expect("no held work panics").is_empty()
+    }
+
     /// Runs what is held, `false` when nothing was.
     fn land(&self) -> bool {
         let held = std::mem::take(&mut *self.work.lock().expect("no held work panics"));
@@ -137,11 +175,81 @@ impl HeldWork {
     }
 }
 
-/// The widget tree of the workspace's layers and dialog between events.
+/// The widget tree of a page between events, empty while one runs on it.
+#[derive(Default)]
 struct Ui {
     cache: Option<iced_runtime::user_interface::Cache>,
     renderer: Option<iced::Renderer>,
     cursor: iced::Point,
+    /// A widget lies under the cursor, so the view sees none.
+    covers: bool,
+}
+
+impl Ui {
+    fn new() -> Self {
+        Self {
+            cache: Some(iced_runtime::user_interface::Cache::default()),
+            renderer: Some(headless_renderer()),
+            cursor: iced::Point::ORIGIN,
+            covers: false,
+        }
+    }
+
+    /// Runs `with` on the widgets of `page` in a window of `size`, their state as the last call
+    /// left it.
+    fn on<'a, M: 'a, R>(
+        &mut self,
+        page: iced::Element<'a, M>,
+        size: iced::Size,
+        with: impl FnOnce(
+            &mut iced_runtime::UserInterface<'a, M, iced::Theme, iced::Renderer>,
+            &mut iced::Renderer,
+        ) -> R,
+    ) -> R {
+        let mut renderer = self.renderer.take().expect("the renderer is back");
+        let cache = self.cache.take().expect("the cache is back");
+        let mut ui = iced_runtime::UserInterface::build(page, size, cache, &mut renderer);
+        let result = with(&mut ui, &mut renderer);
+        self.cache = Some(ui.into_cache());
+        self.renderer = Some(renderer);
+        result
+    }
+
+    /// Hands `events` to the widgets of `page` in one go. Returns the messages they sent and
+    /// whether each event was left for the shortcuts.
+    fn send<'a, M: 'a>(
+        &mut self,
+        page: iced::Element<'a, M>,
+        size: iced::Size,
+        events: &[iced::Event],
+    ) -> (Vec<M>, Vec<iced::event::Status>) {
+        let cursor = iced::mouse::Cursor::Available(self.cursor);
+        self.on(page, size, |ui, renderer| {
+            let mut messages = Vec::new();
+            let (_, status) = ui.update(
+                events,
+                cursor,
+                renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            (messages, status)
+        })
+    }
+}
+
+/// Runs `operation` and those it chains with `run`.
+fn run_operation(
+    mut operation: Box<dyn iced::advanced::widget::Operation>,
+    mut run: impl FnMut(&mut dyn iced::advanced::widget::Operation),
+) {
+    loop {
+        run(operation.as_mut());
+        match operation.finish() {
+            iced::advanced::widget::operation::Outcome::Chain(next) => operation = next,
+            _ => return,
+        }
+    }
 }
 
 impl WorkspaceHarness {
@@ -248,6 +356,7 @@ impl WorkspaceHarness {
                 .expect("the project folder holds a log");
             let mut project = storage::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
+            // Opens on Main, unlike the shell's `ensure_open`, which opens the user's branch.
             user.write_as(&mut project);
             let kept = storage::recovery::read(folder, reg).expect("the kept drafts read");
             workspace_kit::ui::recovery::reopen(
@@ -312,18 +421,6 @@ impl WorkspaceHarness {
             .workspace(&view, &cache, data)
             .expect("the document's kind has a workspace");
         let viewport = workspace.viewport(&view);
-        let layout = Page {
-            class: SizeClass::of(WINDOW),
-            landscape: true,
-            window: WINDOW,
-            panels: true,
-            toolbar: 0.0,
-            sheet_collapsed: false,
-            sheet_full: false,
-            safe_area: iced::Padding::ZERO,
-            history: false,
-        }
-        .layout();
         let shared = workspaces.shared(
             &workspace_kit::ui::library::LibraryState::default(),
             &workspace_kit::ui::recovery::PreviewGuards::default(),
@@ -343,24 +440,13 @@ impl WorkspaceHarness {
             behind: Vec::new(),
             shared,
             thumbnails: HashMap::new(),
-            layout,
+            window: WINDOW,
+            layout: page_in(WINDOW).layout(),
             measured: None,
             held: None,
+            held_builds: None,
             side_panels: false,
-            ui: Ui {
-                cache: Some(iced_runtime::user_interface::Cache::default()),
-                renderer: Some(
-                    iced::futures::executor::block_on(
-                        <iced::Renderer as iced::advanced::renderer::Headless>::new(
-                            iced::Font::DEFAULT,
-                            iced::Pixels(16.0),
-                            Some("tiny-skia"),
-                        ),
-                    )
-                    .expect("tiny-skia renders headless"),
-                ),
-                cursor: iced::Point::ORIGIN,
-            },
+            ui: Ui::new(),
             now: iced::time::Instant::now(),
             notices: Vec::new(),
         };
@@ -381,6 +467,37 @@ impl WorkspaceHarness {
         self.viewport = self.workspace.viewport(&self.view);
         self.measured = None;
         self.show_tab();
+    }
+
+    /// Like [`Self::reopen`], but with nothing built yet and every build of the app's kinds held
+    /// back until [`Self::land_builds`], an empty model standing in.
+    ///
+    /// # Panics
+    /// Panics when the document's kind has no workspace.
+    pub fn reopen_unbuilt(&mut self) {
+        let held = Arc::new(HeldWork {
+            first_away: true,
+            ..HeldWork::default()
+        });
+        self.cache = Arc::new(model_cache::ModelCache::in_background(
+            Kinds::default().builds,
+            Arc::clone(&held) as Arc<dyn model_cache::Background>,
+        ));
+        self.held_builds = Some(held);
+        self.reopen();
+    }
+
+    /// Lands the builds held back and those their models ask for, refreshing after each like the
+    /// shell once a build lands.
+    pub fn land_builds(&mut self) {
+        let Some(held) = self.held_builds.clone() else {
+            return;
+        };
+        while !held.is_empty() {
+            held.land();
+            self.refresh();
+            self.settle();
+        }
     }
 
     /// Adds a new document of `kind` at `path` and opens it in a tab on screen, before the
@@ -459,7 +576,7 @@ impl WorkspaceHarness {
     fn show_tab(&mut self) {
         self.with_workspace(WorkspaceState::enter);
         self.viewport.update(Arc::clone(&self.view));
-        let center = iced::Point::new(WINDOW.width / 2.0, WINDOW.height / 2.0);
+        let center = iced::Point::new(self.window.width / 2.0, self.window.height / 2.0);
         self.pointer(iced::mouse::Event::CursorMoved { position: center }, center);
         self.settle();
     }
@@ -495,12 +612,43 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Applies `change` to the assembly on screen outside the workspace, as another person's
+    /// change arrives.
+    ///
+    /// # Panics
+    /// Panics when the data on screen is no assembly or the change does not apply.
+    pub fn change_assembly(&mut self, change: assembly_module::assembly::AssemblyTransaction) {
+        let assembly = self
+            .view
+            .open_data_by_id::<assembly_module::AssemblyModule>(self.data)
+            .expect("the data on screen is an assembly");
+        let mut cb = project::ChangeBuilder::from(&assembly);
+        assembly.apply_persistent(change, &mut cb);
+        self.project
+            .apply_changes(cb, &self.reg)
+            .expect("the change applies");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
     /// Presses the character `key` no widget takes, which runs the workspace's shortcut for it.
     pub fn key(&mut self, key: &str) {
+        self.letter_key(key, iced::keyboard::Modifiers::empty());
+    }
+
+    /// Presses the letter `key` with Shift held where no widget takes it.
+    pub fn shift_key(&mut self, key: &str) {
+        self.letter_key(key, iced::keyboard::Modifiers::SHIFT);
+    }
+
+    fn letter_key(&mut self, key: &str, modifiers: iced::keyboard::Modifiers) {
         let key = iced::keyboard::Key::Character(key.into());
-        let message =
-            self.workspace
-                .shortcut(self.show(), &key, iced::keyboard::Modifiers::empty());
+        let message = self.workspace.shortcut(self.show(), &key, modifiers);
         if let Some(message) = message {
             self.send(message);
         }
@@ -670,6 +818,28 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// [`Self::ui_click`] with `modifiers` held, like `hold` around it.
+    pub fn ui_click_holding(&mut self, at: iced::Point, modifiers: iced::keyboard::Modifiers) {
+        let held =
+            |modifiers| iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers));
+        self.ui_event(&held(modifiers));
+        self.ui_click(at);
+        self.ui_event(&held(iced::keyboard::Modifiers::empty()));
+    }
+
+    /// Right clicks the window point `at` through the page's widgets.
+    pub fn ui_right_click(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(Button::Right),
+            Event::ButtonReleased(Button::Right),
+        ] {
+            self.ui_event(&iced::Event::Mouse(event));
+        }
+        self.settle();
+    }
+
     /// Taps the window point `at` with a finger, like `uitouch 1 down` then `uitouch 1 up`. The
     /// workspace's layers and dialog get the finger, the view does not, and the finger is noted
     /// as the last pointer like the shell's page notes it.
@@ -692,6 +862,23 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Puts a finger down at the window point `from` and lifts it at `to`, which scrolls the list
+    /// under it, like the `uitouch` lines of [`Self::ui_tap`] with a move between them.
+    pub fn ui_swipe(&mut self, from: iced::Point, to: iced::Point) {
+        use iced::touch::{Event, Finger};
+        icara::pointer::note_kind(icara::pointer::Kind::Touch);
+        let id = Finger(1);
+        for (at, event) in [
+            (from, Event::FingerPressed { id, position: from }),
+            (to, Event::FingerMoved { id, position: to }),
+            (to, Event::FingerLifted { id, position: to }),
+        ] {
+            self.ui.cursor = at;
+            self.ui_event(&iced::Event::Touch(event));
+            self.settle();
+        }
+    }
+
     /// Moves the pointer to the window point `at`, like `uimove X Y`.
     pub fn ui_move(&mut self, at: iced::Point) {
         self.ui_event(&iced::Event::Mouse(iced::mouse::Event::CursorMoved {
@@ -706,6 +893,14 @@ impl WorkspaceHarness {
         use iced::mouse::{Button, Event};
         self.ui_event(&iced::Event::Mouse(Event::CursorMoved { position: at }));
         self.ui_event(&iced::Event::Mouse(Event::ButtonPressed(Button::Left)));
+        self.settle();
+    }
+
+    /// Turns the wheel by `dy` pixels where the pointer is, down when negative, like `uiscroll DY`.
+    pub fn ui_scroll(&mut self, dy: f32) {
+        self.ui_event(&iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: dy },
+        }));
         self.settle();
     }
 
@@ -741,10 +936,72 @@ impl WorkspaceHarness {
     /// Presses the key `name` like the debug driver's `key NAME`: into the focused widget, else
     /// to the workspace's shortcuts and the shell's Esc and Undo.
     pub fn ui_key(&mut self, name: &str) {
-        for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+        self.ui_key_with(name, &[]);
+    }
+
+    /// Presses the key `name` with `modifiers` held, like `key NAME shift`.
+    pub fn ui_key_with(&mut self, name: &str, modifiers: &[&str]) {
+        for event in crate::debug_driver::key_press(name, modifiers.iter().copied()) {
             self.ui_event(&event);
         }
         self.settle();
+    }
+
+    /// Presses the key `name` and keeps it down for `repeats` more key presses.
+    pub fn ui_hold_key(&mut self, name: &str, repeats: usize) {
+        self.ui_key(name);
+        for _ in 0..repeats {
+            self.ui_event(&key_repeat(name));
+            self.settle();
+        }
+    }
+
+    /// Presses the keys `names` within one frame: the widgets get them all before the workspace
+    /// hears of any, and its tasks run once it handled them all, like the window under a fast typist.
+    pub fn ui_keys_at_once(&mut self, names: &[&str]) {
+        let events: Vec<iced::Event> = names
+            .iter()
+            .flat_map(|name| crate::debug_driver::key_press(name, std::iter::empty()))
+            .collect();
+        let mut ui = std::mem::take(&mut self.ui);
+        let (mut messages, status) = ui.send(self.page(), self.window, &events);
+        self.ui = ui;
+        for (event, status) in events.iter().zip(status) {
+            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key, modifiers, ..
+            }) = event
+            {
+                if status == iced::event::Status::Ignored {
+                    messages.extend(self.workspace.shortcut(self.show(), key, *modifiers));
+                }
+            }
+        }
+        let mut tasks = Vec::new();
+        for message in messages {
+            tasks.push(self.with_workspace(|workspace, lend| workspace.update(lend, message)));
+            self.refresh();
+        }
+        for task in tasks {
+            self.run(task);
+        }
+        self.settle();
+    }
+
+    /// The name of the control with the keyboard's ring.
+    pub fn ui_ring(&mut self) -> Option<String> {
+        self.operate(&mut icara::focus::Walk::default());
+        icara::focus::shown().map(|ring| ring.name)
+    }
+
+    /// The controls of the open dialog that take a press or a value, by name and in order, each
+    /// with its bounds. One the keyboard can't reach has an empty name.
+    pub fn ui_controls(&mut self) -> Vec<(String, icara::focus::Role, iced::Rectangle)> {
+        let mut walk = icara::focus::Walk::default();
+        self.operate(&mut walk);
+        walk.controls()
+            .into_iter()
+            .map(|(name, role, bounds)| (name.to_owned(), role, bounds))
+            .collect()
     }
 
     /// Types `text` key by key.
@@ -789,6 +1046,113 @@ impl WorkspaceHarness {
         let mut find = Find { text, found: None };
         self.operate(&mut find);
         find.found
+    }
+
+    /// The bounds of every element on the page whose hover tip reads `tip`, in the order the
+    /// page holds them.
+    pub fn ui_tip_anchors(&mut self, tip: &str) -> Vec<iced::Rectangle> {
+        struct Find<'a> {
+            tip: &'a str,
+            found: Vec<iced::Rectangle>,
+        }
+        impl iced::advanced::widget::Operation for Find<'_> {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn custom(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                state: &mut dyn std::any::Any,
+            ) {
+                if state
+                    .downcast_ref::<icara::TipOf>()
+                    .is_some_and(|tip| tip.0 == self.tip)
+                {
+                    self.found.push(bounds);
+                }
+            }
+        }
+        let mut find = Find {
+            tip,
+            found: Vec::new(),
+        };
+        self.operate(&mut find);
+        find.found
+    }
+
+    /// Every text on the page with its bounds, in the order the page holds them.
+    pub fn ui_texts(&mut self) -> Vec<(String, iced::Rectangle)> {
+        struct Read(Vec<(String, iced::Rectangle)>);
+        impl iced::advanced::widget::Operation for Read {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                self.0.push((text.to_owned(), bounds));
+            }
+        }
+        let mut read = Read(Vec::new());
+        self.operate(&mut read);
+        read.0
+    }
+
+    /// Whether a list on the page shows all of a row reading `text`, scrolled to where it is.
+    pub fn ui_shows(&mut self, text: &str) -> bool {
+        struct Find<'a> {
+            text: &'a str,
+            list: Option<iced::Rectangle>,
+            shown: bool,
+        }
+        impl iced::advanced::widget::Operation for Find<'_> {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                _content_bounds: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+            ) {
+                self.list = Some(bounds + translation);
+            }
+
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                self.shown |=
+                    text == self.text && self.list.is_some_and(|list| bounds.is_within(&list));
+            }
+        }
+        let mut find = Find {
+            text,
+            list: None,
+            shown: false,
+        };
+        self.operate(&mut find);
+        find.shown
     }
 
     /// The bounds of every text field on the page, in the order the page holds them.
@@ -875,16 +1239,22 @@ impl WorkspaceHarness {
                 _ => (iced::Point::ORIGIN, DIALOG.width),
             };
             layers.push(
-                iced::widget::container(dialog.content.floating(width))
-                    .padding(iced::Padding::ZERO.top(at.y).left(at.x))
-                    .into(),
+                iced::widget::container(crate::document_page::dialog_area(
+                    dialog.content.floating(width),
+                    dialog.key,
+                    dialog.modal,
+                ))
+                .padding(iced::Padding::ZERO.top(at.y).left(at.x))
+                .into(),
             );
         }
         layers.extend(panels.overlays);
-        iced::widget::stack(layers)
-            .width(iced::Length::Fill)
-            .height(iced::Length::Fill)
-            .into()
+        icara::focus::root(
+            iced::widget::stack(layers)
+                .width(iced::Length::Fill)
+                .height(iced::Length::Fill),
+        )
+        .into()
     }
 
     /// Replays `event` into the page, passes it on where no widget took it like the shell, and
@@ -896,26 +1266,15 @@ impl WorkspaceHarness {
             self.ui.cursor = *position;
         }
         let cursor = self.ui.cursor;
-        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
-        let cache = self.ui.cache.take().expect("the cache is back");
-        let mut messages = Vec::new();
-        let (cache, status) = {
-            let mut ui =
-                iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer);
-            let (_, status) = ui.update(
-                std::slice::from_ref(event),
-                iced::mouse::Cursor::Available(cursor),
-                &mut renderer,
-                &mut iced::advanced::clipboard::Null,
-                &mut messages,
-            );
-            (ui.into_cache(), status)
-        };
-        self.ui.cache = Some(cache);
-        self.ui.renderer = Some(renderer);
+        let mut ui = std::mem::take(&mut self.ui);
+        let (mut messages, status) = ui.send(self.page(), self.window, std::slice::from_ref(event));
+        self.ui = ui;
         let ignored = status.first() == Some(&iced::event::Status::Ignored);
         match event {
-            iced::Event::Mouse(_) if ignored => self.event(event, cursor),
+            iced::Event::Mouse(_) if ignored => {
+                self.ui.covers = self.covers(cursor);
+                self.event(event, cursor);
+            }
             iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) if ignored => {
                 let shortcut = self.workspace.shortcut(self.show(), key, *modifiers);
                 let primary = workspace_kit::modifiers::primary_held(*modifiers);
@@ -927,6 +1286,10 @@ impl WorkspaceHarness {
                 } else if primary && *key == Key::Character("z".into()) {
                     self.with_workspace(|workspace, lend| workspace.undo(lend, modifiers.shift()));
                     self.refresh();
+                } else if *key == Key::Named(Named::Tab) {
+                    if let Some(direction) = workspace_kit::modifiers::tab_direction(*modifiers) {
+                        self.run(icara::focus::step(direction, None, false).discard());
+                    }
                 }
             }
             _ => {}
@@ -952,15 +1315,9 @@ impl WorkspaceHarness {
         while let Some(Some(action)) = stream.next().now_or_never() {
             match action {
                 iced_runtime::Action::Output(message) => self.update(message),
-                iced_runtime::Action::Widget(mut operation) => loop {
-                    self.operate(operation.as_mut());
-                    match operation.finish() {
-                        iced::advanced::widget::operation::Outcome::Chain(next) => {
-                            operation = next;
-                        }
-                        _ => break,
-                    }
-                },
+                iced_runtime::Action::Widget(operation) => {
+                    run_operation(operation, |operation| self.operate(operation));
+                }
                 _ => {}
             }
         }
@@ -968,26 +1325,63 @@ impl WorkspaceHarness {
 
     /// Lays the page out like the window after a frame, so widgets that went away lose their state.
     fn lay_out(&mut self) {
+        let mut ui = std::mem::take(&mut self.ui);
+        ui.on(self.page(), self.window, |_, _| ());
+        self.ui = ui;
+    }
+
+    /// Whether a widget of the page takes a cursor at `at`, which the window then hides from the view.
+    fn covers(&mut self, at: iced::Point) -> bool {
         let mut renderer = self.ui.renderer.take().expect("the renderer is back");
         let cache = self.ui.cache.take().expect("the cache is back");
-        let cache = iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer)
-            .into_cache();
+        let (cache, state) = {
+            let mut ui =
+                iced_runtime::UserInterface::build(self.page(), self.window, cache, &mut renderer);
+            let (state, _) = ui.update(
+                &[],
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Vec::new(),
+            );
+            (ui.into_cache(), state)
+        };
         self.ui.cache = Some(cache);
         self.ui.renderer = Some(renderer);
+        matches!(
+            state,
+            iced_runtime::user_interface::State::Updated { mouse_interaction, .. }
+                if mouse_interaction != iced::mouse::Interaction::None
+        )
     }
 
     /// Applies `operation` to the widgets of the page.
     fn operate(&mut self, operation: &mut dyn iced::advanced::widget::Operation) {
-        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
-        let cache = self.ui.cache.take().expect("the cache is back");
-        let cache = {
-            let mut ui =
-                iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer);
-            ui.operate(&renderer, operation);
-            ui.into_cache()
-        };
-        self.ui.cache = Some(cache);
-        self.ui.renderer = Some(renderer);
+        let mut ui = std::mem::take(&mut self.ui);
+        ui.on(self.page(), self.window, |ui, renderer| {
+            ui.operate(renderer, operation);
+        });
+        self.ui = ui;
+    }
+
+    /// The window the page lies in.
+    #[must_use]
+    pub fn window(&self) -> iced::Rectangle {
+        iced::Rectangle::with_size(self.window)
+    }
+
+    /// Lays the page out in a window of `width` by `height`, with widgets and picks at touch
+    /// density when `touch`, which every harness of the process then shares.
+    pub fn resize(&mut self, width: f32, height: f32, touch: bool) {
+        self.window = iced::Size::new(width, height);
+        self.layout = page_in(self.window).layout();
+        self.measured = None;
+        icara::density::set_forced(touch);
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.touch_density = touch);
+        self.refresh();
+        self.settle();
     }
 
     /// Lays the side panels out in the left column of the page from now on, so the `ui_*`
@@ -1004,6 +1398,26 @@ impl WorkspaceHarness {
             .state
             .set_spawner(Arc::clone(&held) as Arc<dyn computegraph::Spawn>);
         self.held = Some(held);
+    }
+
+    /// Opens the document again with every later build held back until [`Self::land_builds`],
+    /// like a build that takes longer than a frame. The model built last stands in meanwhile.
+    pub fn hold_builds(&mut self) {
+        let held = Arc::new(HeldWork::default());
+        self.cache = Arc::new(model_cache::ModelCache::in_background(
+            self.cache.kinds().clone(),
+            Arc::clone(&held) as Arc<dyn model_cache::Background>,
+        ));
+        self.held_builds = Some(held);
+        self.reopen();
+    }
+
+    /// Lets no mesh and no sketch region the view asks for from now on ever land.
+    pub fn stall_meshes(&mut self) {
+        self.held = None;
+        self.viewport
+            .state
+            .set_spawner(Arc::new(HeldWork::default()) as Arc<dyn computegraph::Spawn>);
     }
 
     /// Lets `ms` milliseconds pass before the next event.
@@ -1027,7 +1441,7 @@ impl WorkspaceHarness {
     /// # Panics
     /// Panics when no sketch is being edited.
     pub fn frame_sketch(&mut self, center: Point2D, px_per_mm: f64) {
-        let middle = iced::Point::new(WINDOW.width / 2.0, WINDOW.height / 2.0);
+        let middle = iced::Point::new(self.window.width / 2.0, self.window.height / 2.0);
         let world = crate::debug_driver::sketch_world(&self.viewport, center)
             .unwrap_or_else(|e| panic!("frame sketch: {e}"));
         #[allow(clippy::cast_possible_truncation)]
@@ -1061,6 +1475,17 @@ impl WorkspaceHarness {
     pub fn move_to(&mut self, at: iced::Point) {
         crate::debug_driver::aim(&self.viewport, at, None);
         self.pointer(iced::mouse::Event::CursorMoved { position: at }, at);
+        self.settle();
+    }
+
+    /// Sends the finger `event` to the view.
+    pub fn touch(&mut self, event: iced::touch::Event) {
+        use iced::touch::Event;
+        let (Event::FingerPressed { position, .. }
+        | Event::FingerMoved { position, .. }
+        | Event::FingerLifted { position, .. }
+        | Event::FingerLost { position, .. }) = event;
+        self.event(&iced::Event::Touch(event), position);
         self.settle();
     }
 
@@ -1131,6 +1556,23 @@ impl WorkspaceHarness {
         self.workspace.panels(self.show()).dialog.is_some()
     }
 
+    /// The tools of the toolbar group `caption` with what each one's tip grows into.
+    ///
+    /// # Panics
+    /// Panics when the toolbar has no such group.
+    #[must_use]
+    pub fn tool_help(&self, caption: &str) -> Vec<(String, Option<icara::ToolHelp>)> {
+        self.workspace
+            .toolbar(self.show())
+            .into_iter()
+            .find(|group| group.caption == caption)
+            .unwrap_or_else(|| panic!("no group {caption}"))
+            .tools
+            .into_iter()
+            .map(|tool| (tool.label, tool.help))
+            .collect()
+    }
+
     /// What the tips of Undo and Redo name.
     #[must_use]
     pub fn history_names(&self) -> (Option<String>, Option<String>) {
@@ -1181,14 +1623,19 @@ impl WorkspaceHarness {
 
     /// Feeds a pointer event at `at` through the view, then refreshes like the shell after it.
     fn pointer(&mut self, event: iced::mouse::Event, at: iced::Point) {
+        self.ui.covers = false;
         self.event(&iced::Event::Mouse(event), at);
     }
 
     fn event(&mut self, event: &iced::Event, at: iced::Point) {
-        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, WINDOW);
-        let _ =
-            self.viewport
-                .update_at(event, bounds, iced::mouse::Cursor::Available(at), self.now);
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, self.window);
+        let cursor = iced::mouse::Cursor::Available(at);
+        let cursor = if self.ui.covers {
+            cursor.levitate()
+        } else {
+            cursor
+        };
+        let _ = self.viewport.update_at(event, bounds, cursor, self.now);
         self.refresh();
     }
 
@@ -1205,6 +1652,7 @@ impl WorkspaceHarness {
         }
         for _ in 0..SETTLE_FRAMES {
             self.measure_dialog();
+            self.ui.covers = self.ui.covers && self.covers(self.ui.cursor);
             let frame = iced::Event::Window(iced::window::Event::RedrawRequested(self.now));
             self.event(&frame, self.cursor());
             let moving = self
@@ -1223,10 +1671,11 @@ impl WorkspaceHarness {
     /// Sends the open dialog its size once it shows, like the sensor around it on the page.
     fn measure_dialog(&mut self) {
         let shown = self.workspace.panels(self.show()).dialog.map(|dialog| {
+            let chip = dialog.content.chip.is_some() && self.layout.chip.is_some();
             let resized = (self.measured != Some(dialog.key))
                 .then_some(dialog.resized)
                 .flatten()
-                .map(|resized| resized(DIALOG));
+                .map(|resized| resized(if chip { CHIP } else { DIALOG }));
             (dialog.key, resized)
         });
         self.measured = shown.as_ref().map(|(key, _)| *key);
@@ -1315,9 +1764,107 @@ pub struct ShellHarness {
     app: crate::App,
     /// The model builds held back, once [`Self::hold_builds`] made them wait.
     held: Option<Arc<HeldWork>>,
+    /// The meshes held back, once [`Self::hold_meshes`] made them wait.
+    held_meshes: Option<Arc<HeldWork>>,
+    /// The window's widget tree between the events of the `ui_*` input and [`Self::page_event`].
+    ui: Ui,
+}
+
+/// What a frame of [`ShellHarness`] draws while it settles.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Draws {
+    /// The view of the tab on screen gets the frame.
+    Frame,
+    /// It also computes what it draws.
+    View,
+    /// The widgets of the window get the frame too.
+    Page,
 }
 
 impl ShellHarness {
+    /// Clicks the window point `at` like [`Self::click_at`], in widgets that keep their state.
+    pub fn ui_click(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        self.ui.cursor = at;
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(Button::Left),
+            Event::ButtonReleased(Button::Left),
+        ] {
+            self.ui_event(&iced::Event::Mouse(event));
+        }
+    }
+
+    /// Presses the key `name` with `modifiers` held, like the debug driver's `key NAME shift`:
+    /// into the widgets, else to the shortcuts.
+    pub fn ui_key_with(&mut self, name: &str, modifiers: &[&str]) {
+        for event in crate::debug_driver::key_press(name, modifiers.iter().copied()) {
+            self.ui_event(&event);
+        }
+    }
+
+    /// Presses the key `name` into the widgets, else to the shortcuts.
+    pub fn ui_key(&mut self, name: &str) {
+        self.ui_key_with(name, &[]);
+    }
+
+    /// Presses the key `name` and keeps it down for `repeats` more key presses.
+    pub fn ui_hold_key(&mut self, name: &str, repeats: usize) {
+        self.ui_key(name);
+        for _ in 0..repeats {
+            self.ui_event(&key_repeat(name));
+        }
+    }
+
+    /// Draws the window once, in the widgets that keep their state, so those that react to a frame do.
+    pub fn ui_frame(&mut self) {
+        let now = iced::time::Instant::now();
+        self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+            now,
+        )));
+    }
+
+    /// The name of the control with the keyboard's ring.
+    pub fn ui_ring(&mut self) -> Option<String> {
+        self.ui_operate(&mut icara::focus::Walk::default());
+        icara::focus::shown().map(|ring| ring.name)
+    }
+
+    /// Hands `event` to the widgets, then to the shell's listeners like the window.
+    fn ui_event(&mut self, event: &iced::Event) {
+        let mut ui = std::mem::take(&mut self.ui);
+        let (messages, status) = ui.send(
+            self.app.view(),
+            self.app.window,
+            std::slice::from_ref(event),
+        );
+        self.ui = ui;
+        let status = status
+            .first()
+            .copied()
+            .unwrap_or(iced::event::Status::Ignored);
+        let heard = [
+            crate::keys::app_event,
+            crate::home::event_message,
+            crate::tabs::event_message,
+            crate::workspaces::event,
+        ]
+        .into_iter()
+        .filter_map(|listener| listener(event, status));
+        for message in messages.into_iter().chain(heard).collect::<Vec<_>>() {
+            self.run(message);
+        }
+        self.frame();
+    }
+
+    fn ui_operate(&mut self, operation: &mut dyn iced::advanced::widget::Operation) {
+        let mut ui = std::mem::take(&mut self.ui);
+        ui.on(self.app.view(), self.app.window, |ui, renderer| {
+            ui.operate(renderer, operation);
+        });
+        self.ui = ui;
+    }
+
     /// Starts the shell on a fresh projects folder, like the app on its first launch.
     ///
     /// # Panics
@@ -1329,9 +1876,25 @@ impl ShellHarness {
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
         Self {
             root,
-            app: crate::App::new(),
+            app: crate::App::new(false),
             held: None,
+            held_meshes: None,
+            ui: Ui::new(),
         }
+    }
+
+    /// Starts the shell on a fresh projects folder outside a debug session, as a new user does,
+    /// who is offered a lesson.
+    ///
+    /// # Panics
+    /// Panics when the temporary folder cannot be created.
+    #[must_use]
+    pub fn first_launch() -> Self {
+        let mut shell = Self::new();
+        std::fs::remove_dir_all(&shell.root).expect("the shell's folder is there");
+        std::fs::create_dir_all(&shell.root).expect("the temporary folder is writable");
+        shell.app = crate::App::new(true);
+        shell
     }
 
     /// Starts the shell on a copy of the projects folder `projects`, as the app starts on a
@@ -1346,9 +1909,43 @@ impl ShellHarness {
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
         Self {
             root,
-            app: crate::App::new(),
+            app: crate::App::new(false),
             held: None,
+            held_meshes: None,
+            ui: Ui::new(),
         }
+    }
+
+    /// Starts the shell on the projects folder `root` itself, which dropping it removes.
+    #[must_use]
+    pub fn on_projects(root: &std::path::Path) -> Self {
+        std::env::set_var("CADARA_PROJECTS_DIR", root);
+        Self {
+            root: root.to_path_buf(),
+            app: crate::App::new(false),
+            held: None,
+            held_meshes: None,
+            ui: Ui::new(),
+        }
+    }
+
+    /// Crashes this process as soon as it starts to build `step`, as the kernel does on some steps.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn crash_on(step: uuid::Uuid) {
+        crate::builds::crash::on(step);
+    }
+
+    /// Makes and stores the thumbnails the shell asked for, as its worker does.
+    pub fn make_thumbnails(&mut self) {
+        while let Some(made) = self.app.thumbnails.run_waiting() {
+            self.app.update_thumbnails(made);
+        }
+    }
+
+    /// Whether the shell asked for a new thumbnail of `data` that is not made yet.
+    #[must_use]
+    pub fn renders_thumbnail(&self, data: DataId) -> bool {
+        self.app.thumbnails.renders(data)
     }
 
     /// Lets the shell run until no build runs and the tab on screen draws what landed, like the
@@ -1357,7 +1954,7 @@ impl ShellHarness {
     /// # Panics
     /// Panics when something still runs after 30 s.
     pub fn settle(&mut self) {
-        self.settle_but(|_| false, false);
+        self.settle_but(|_| false, Draws::Frame);
     }
 
     /// Like [`Self::settle`], but every frame also computes what the view draws, as the window
@@ -1367,7 +1964,7 @@ impl ShellHarness {
     /// # Panics
     /// Panics when something still runs after 30 s or the view fails to compute.
     pub fn settle_drawn(&mut self) {
-        self.settle_but(|_| false, true);
+        self.settle_but(|_| false, Draws::View);
     }
 
     /// Like [`Self::settle_drawn`], but without waiting for the camera. A sketch's camera waits
@@ -1376,10 +1973,19 @@ impl ShellHarness {
     /// # Panics
     /// Panics when a build still runs after 30 s or the view fails to compute.
     pub fn settle_builds(&mut self) {
-        self.settle_but(|running| running == "the camera animation", true);
+        self.settle_but(|running| running == "the camera animation", Draws::View);
     }
 
-    fn settle_but(&mut self, ignored: impl Fn(&str) -> bool, draw: bool) {
+    /// Like [`Self::settle_drawn`], but every frame also goes through the window's widgets, so
+    /// their sensors report what the shell lays out by. Every `page_*` call ends with it.
+    ///
+    /// # Panics
+    /// Panics when something still runs after 30 s or the view fails to compute.
+    pub fn settle_page(&mut self) {
+        self.settle_but(|_| false, Draws::Page);
+    }
+
+    fn settle_but(&mut self, ignored: impl Fn(&str) -> bool, draws: Draws) {
         let start = std::time::Instant::now();
         let mut quiet = 0;
         while quiet < 3 {
@@ -1389,8 +1995,14 @@ impl ShellHarness {
                 self.app.debug_busy()
             );
             self.run(crate::Message::ModelLanded);
-            self.frame();
-            if draw {
+            if draws == Draws::Page {
+                self.page_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+                    iced::time::Instant::now(),
+                )));
+            } else {
+                self.frame();
+            }
+            if draws != Draws::Frame {
                 if let Some(tab) = self.app.tab() {
                     tab.viewport
                         .compute_primitive()
@@ -1428,15 +2040,27 @@ impl ShellHarness {
     /// # Panics
     /// Panics when no tab is on screen.
     pub fn click_view(&mut self, at: iced::Point) {
+        self.drag_view(&[at, iced::Point::new(at.x + 1.0, at.y)]);
+    }
+
+    /// Presses the left button in the view of the tab on screen at the first of `points`, moves
+    /// over the others and releases it at the last, running what the view asks.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or `points` is empty.
+    pub fn drag_view(&mut self, points: &[iced::Point]) {
         use iced::mouse::{Button, Event};
         let bounds = iced::Rectangle::with_size(self.app.window);
-        let moved = iced::Point::new(at.x + 1.0, at.y);
-        for (event, cursor) in [
-            (Event::CursorMoved { position: at }, at),
-            (Event::ButtonPressed(Button::Left), at),
-            (Event::CursorMoved { position: moved }, moved),
-            (Event::ButtonReleased(Button::Left), moved),
-        ] {
+        let moved = |position: iced::Point| (Event::CursorMoved { position }, position);
+        let [first, rest @ ..] = points else {
+            panic!("a drag starts somewhere");
+        };
+        let last = rest.last().unwrap_or(first);
+        let events = [moved(*first), (Event::ButtonPressed(Button::Left), *first)]
+            .into_iter()
+            .chain(rest.iter().copied().map(moved))
+            .chain([(Event::ButtonReleased(Button::Left), *last)]);
+        for (event, cursor) in events {
             let changed = self
                 .app
                 .tab()
@@ -1453,6 +2077,17 @@ impl ShellHarness {
             }
         }
         self.frame();
+    }
+
+    /// Where the camera of the tab on screen shows the world point `at` in millimeters.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or the point lies behind the camera.
+    #[must_use]
+    pub fn on_screen(&self, at: [f64; 3]) -> iced::Point {
+        let tab = self.app.tab().expect("a tab is on screen");
+        crate::debug_driver::on_screen(&tab.viewport, at)
+            .unwrap_or_else(|e| panic!("where {at:?}: {e}"))
     }
 
     /// The height along Z of what the view of the tab on screen draws of its own model: its
@@ -1507,19 +2142,13 @@ impl ShellHarness {
         self.app.project_view_of(path).cloned()
     }
 
-    /// Imports the STEP `file` into the project the Projects page shows, without the picker.
-    pub fn import_step(&mut self, file: &std::path::Path) {
-        self.app.debug_import_step(file);
-        self.frame();
-    }
-
     /// The shell's notice, as the tab on screen shows it.
     #[must_use]
     pub fn notice(&self) -> Option<String> {
         self.app
             .shell_notice
             .as_ref()
-            .filter(|(_, _, tab)| *tab == self.app.tab().map(|tab| tab.data))
+            .filter(|(_, _, tab)| *tab == self.app.tab().map(crate::tabs::Tab::shown))
             .map(|(text, _, _)| text.clone())
     }
 
@@ -1567,9 +2196,179 @@ impl ShellHarness {
         let _ = self.app.close_window(iced::window::Id::unique());
     }
 
+    /// Copies the project folder `folder` into Personal as `name`, starts the shell again and
+    /// shows its project page.
+    ///
+    /// # Panics
+    /// Panics when the folder can not be copied.
+    pub fn add_project_folder(&mut self, folder: &std::path::Path, name: &str) {
+        let to = storage::layout::collection_dir(&self.root, storage::layout::PERSONAL).join(name);
+        copy_folder(folder, &to);
+        self.restart();
+        let index = self
+            .app
+            .home_listing
+            .projects
+            .iter()
+            .position(|p| p.path == to)
+            .expect("the shell lists the copied project");
+        self.msg(&format!("openproject:{index}"));
+    }
+
+    /// Imports the STEP file `file` into the project the Projects page shows, like the debug
+    /// driver's `msg importstep:FILE`, then draws a frame.
+    pub fn import_step(&mut self, file: &std::path::Path) {
+        self.app.debug_import_step(file);
+        self.frame();
+    }
+
+    /// The project folder of the project `name` in Personal.
+    #[must_use]
+    pub fn personal_project_folder(&self, name: &str) -> PathBuf {
+        storage::layout::collection_dir(&self.root, storage::layout::PERSONAL).join(name)
+    }
+
+    /// The line `dump` logs for the selected row of the Projects page or the document on screen.
+    #[must_use]
+    pub fn document_dump(&self) -> String {
+        self.app.document_dump().unwrap_or_default()
+    }
+
+    /// What the window says at the bottom: the error banner, else the notice of the page or of
+    /// the tab on screen.
+    #[must_use]
+    pub fn shown_notice(&self) -> Option<String> {
+        if let Some((error, false, _)) = &self.app.file_error {
+            return Some(error.clone());
+        }
+        if self.app.active_tab == crate::home::ActiveTab::Projects {
+            return self.app.home.notice.as_ref().map(|(text, _)| text.clone());
+        }
+        self.app
+            .shell_notice
+            .as_ref()
+            .filter(|(_, _, tab)| *tab == self.app.tab().map(crate::tabs::Tab::shown))
+            .map(|(text, _, _)| text.clone())
+    }
+
+    /// Deletes the `n`-th document of the shown project, counted as `msg opendoc:<n>` counts,
+    /// the way a peer's deletion arrives: the page keeps its selection and open menu.
+    pub fn delete_behind(&mut self, n: usize) {
+        let document = self
+            .app
+            .debug_document(&n.to_string())
+            .expect("the shown project has that many documents");
+        let path = self
+            .app
+            .home_view
+            .project_path()
+            .expect("a project is shown")
+            .to_path_buf();
+        let _ = self.app.edit_project(&path, None, |view, cb| {
+            if let Some(document) = view.open_document(document) {
+                document.delete(cb);
+            }
+            Ok::<(), std::convert::Infallible>(())
+        });
+    }
+
+    /// Lets autosave see the changes, waits until they settle and lets it write them, as the
+    /// app does on its timer, then draws a frame.
+    pub fn autosave(&mut self) {
+        self.app.poll_autosave();
+        std::thread::sleep(storage::files::Autosave::QUIET * 2);
+        self.app.poll_autosave();
+        self.frame();
+    }
+
+    /// Whether the document `name` of the project of the tab on screen, else of the Projects
+    /// page, has a thumbnail to show.
+    ///
+    /// # Panics
+    /// Panics when that project holds no document `name`.
+    #[must_use]
+    pub fn has_thumbnail(&self, name: &str) -> bool {
+        let path = self
+            .app
+            .tab()
+            .map(|tab| tab.path.clone())
+            .or_else(|| self.app.home_view.project_path().map(PathBuf::from))
+            .expect("a project is open");
+        let view = self
+            .app
+            .project_view_of(&path)
+            .expect("the project is open");
+        let document = view
+            .documents()
+            .find(|d| d.name() == name)
+            .unwrap_or_else(|| panic!("the project holds no document `{name}`"));
+        (self.app.thumbnails.handle(&path, document.primary())).is_some()
+    }
+
+    /// How many tabs the tab bar holds.
+    #[must_use]
+    pub const fn tab_count(&self) -> usize {
+        self.app.tabs.len()
+    }
+
+    /// The names of the documents of the project the Projects page shows, sorted.
+    ///
+    /// # Panics
+    /// Panics when the page shows no open project.
+    #[must_use]
+    pub fn document_names(&self) -> Vec<String> {
+        let path = self
+            .app
+            .home_view
+            .project_path()
+            .expect("a project is shown");
+        let (_, view) = self
+            .app
+            .project_of(path)
+            .expect("the shown project is open");
+        let mut names: Vec<String> = view.documents().map(|d| d.name().to_string()).collect();
+        names.sort();
+        names
+    }
+
+    /// Imports the `.cadara` archive `bytes` of a file named `name`, as picking it in Import does.
+    pub fn import_project(&mut self, name: &str, bytes: &[u8]) {
+        self.app
+            .import_project_bytes(std::path::Path::new(name), bytes);
+        self.frame();
+    }
+
+    /// The pixels of the thumbnail the shell holds for `document` of the project in the folder
+    /// `project`.
+    ///
+    /// # Panics
+    /// Panics when the projects folder holds no such project or document.
+    #[must_use]
+    pub fn project_thumbnail(&self, project: &str, document: &str) -> Option<Vec<u8>> {
+        let path = self.root.join(project);
+        let card = self.app.home_listing.project(&path).expect("it is listed");
+        let document = card
+            .documents
+            .iter()
+            .find(|entry| entry.name == document)
+            .expect("the project holds the document");
+        match self.app.thumbnails.handle(&path, document.primary)? {
+            iced::widget::image::Handle::Rgba { pixels, .. } => Some(pixels.to_vec()),
+            _ => None,
+        }
+    }
+
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
-        self.app = crate::App::new();
+        self.app = crate::App::new(false);
+        self.ui = Ui::new();
+    }
+
+    /// Starts the shell again on the same projects folder outside a debug session, as the user
+    /// starts the app.
+    pub fn launch(&mut self) {
+        self.app = crate::App::new(true);
+        self.ui = Ui::new();
     }
 
     /// A second window of the app, started on the same projects folder.
@@ -1577,8 +2376,10 @@ impl ShellHarness {
     pub fn another_window(&self) -> Self {
         Self {
             root: self.root.clone(),
-            app: crate::App::new(),
+            app: crate::App::new(false),
             held: None,
+            held_meshes: None,
+            ui: Ui::new(),
         }
     }
 
@@ -1606,6 +2407,37 @@ impl ShellHarness {
             held.clone(),
         ));
         self.held = Some(held);
+    }
+
+    /// Makes the meshes of the tab on screen wait from now on until [`Self::land_meshes`].
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn hold_meshes(&mut self) {
+        let held = Arc::new(HeldWork::default());
+        let tab = self.app.tab().expect("a tab is on screen");
+        tab.viewport.state.set_spawner(held.clone());
+        self.held_meshes = Some(held);
+    }
+
+    /// Lets the shell run until no build runs, while the view waits for a mesh
+    /// [`Self::hold_meshes`] holds back.
+    ///
+    /// # Panics
+    /// Panics when a build still runs after 30 s.
+    pub fn settle_undrawn(&mut self) {
+        self.settle_but(
+            |running| running == crate::debug_commands::VIEW_WAITS,
+            Draws::Frame,
+        );
+    }
+
+    /// Makes the meshes held back since [`Self::hold_meshes`] and draws them.
+    pub fn land_meshes(&mut self) {
+        while self.held_meshes.as_ref().is_some_and(|held| held.land()) {
+            self.settle_undrawn();
+        }
+        self.settle();
     }
 
     /// Runs the builds held back since [`Self::hold_builds`] and those the view asks for once
@@ -1668,6 +2500,20 @@ impl ShellHarness {
         assert!(build.join().expect("the build lands"), "a build was held");
     }
 
+    /// What an export of the document on screen carries in its file name, `None` in the present.
+    #[must_use]
+    pub fn export_stamp(&self) -> Option<String> {
+        self.app.export_stamp()
+    }
+
+    /// How many builds are held back since [`Self::hold_builds`].
+    #[must_use]
+    pub fn builds_held(&self) -> usize {
+        self.held.as_ref().map_or(0, |held| {
+            held.work.lock().expect("no held work panics").len()
+        })
+    }
+
     /// Runs the builds held back and tells the shell they landed, without drawing a frame.
     pub fn land_undrawn(&mut self) {
         if let Some(held) = &self.held {
@@ -1692,18 +2538,84 @@ impl ShellHarness {
             .map(|(text, _, _)| text.as_str())
     }
 
+    /// Closes the file banner as its close button does.
+    pub fn close_banner(&mut self) {
+        self.run(crate::Message::File(
+            crate::project_io::FileMessage::DismissFileError,
+        ));
+    }
+
     /// The projects folder the shell started on.
     #[must_use]
     pub fn projects_dir(&self) -> &std::path::Path {
         &self.root
     }
 
-    /// Hands the shell `event` as the window does when no widget takes it, then draws a frame.
+    /// The documents of the shown project by name, each with whether its thumbnail is what it
+    /// builds to.
+    ///
+    /// # Panics
+    /// Panics when the shell shows no project.
+    #[must_use]
+    pub fn thumbnails(&self) -> std::collections::BTreeMap<String, bool> {
+        use crate::thumbnails::{render, Rendered};
+        use iced::widget::image::Handle;
+        let path = self.app.home_view.project_path().expect("a project shows");
+        let view = self.app.project_view_of(path).expect("the project is open");
+        let cache = model_cache::ModelCache::new(modules::kinds());
+        view.documents()
+            .map(|document| {
+                let shown = match self.app.thumbnails.handle(path, document.primary()) {
+                    Some(Handle::Rgba { pixels, .. }) => Some(pixels.to_vec()),
+                    _ => None,
+                };
+                let built = match render(&cache, view, document.primary()) {
+                    Rendered::Image(pixels) => Some(pixels),
+                    Rendered::Empty | Rendered::Failed => None,
+                };
+                (document.name().into_owned(), shown == built)
+            })
+            .collect()
+    }
+
+    /// Hands the shell `event` as the window does when no widget takes it, to its shortcuts and
+    /// the Projects tab's keys, then draws a frame.
     pub fn event(&mut self, event: &iced::Event) {
-        if let Some(message) = crate::keys::app_event(event, iced::event::Status::Ignored) {
-            let _ = self.app.update(message);
+        for listener in [crate::keys::app_event, crate::home::event_message] {
+            if let Some(message) = listener(event, iced::event::Status::Ignored) {
+                let _ = self.app.update(message);
+            }
         }
         self.frame();
+    }
+
+    /// A screen reader asks for the window.
+    #[cfg(target_os = "linux")]
+    pub fn ask_as_reader(&mut self) {
+        self.run(crate::Message::Reader(crate::reader::ReaderMessage::Asked));
+    }
+
+    /// What a screen reader is told of the window after a frame, only the window itself until one
+    /// asked.
+    #[cfg(target_os = "linux")]
+    pub fn told(&mut self) -> accesskit::TreeUpdate {
+        // The second frame shows what the messages of the first changed.
+        for _ in 0..2 {
+            self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+                iced::time::Instant::now(),
+            )));
+        }
+        self.app.reader.told()
+    }
+
+    /// Gives the control a screen reader knows as `id` the ring and with `press` presses it.
+    #[cfg(target_os = "linux")]
+    pub fn act(&mut self, id: accesskit::NodeId, press: bool) {
+        let act = crate::reader::ReaderMessage::Act { id: id.0, press };
+        self.run(crate::Message::Reader(act));
+        self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        )));
     }
 
     /// Draws a frame of the tab on screen, like the window after every message.
@@ -1755,6 +2667,118 @@ impl ShellHarness {
         false
     }
 
+    /// Runs a tick of the debug driver, for a shell started with `CADARA_DEBUG_DRIVER` set.
+    pub fn driver_tick(&mut self) {
+        self.run(crate::Message::DebugTick);
+    }
+
+    /// Hands the widgets the event of a frame the window draws and runs the messages they send.
+    pub fn draw(&mut self) {
+        let frame = iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        ));
+        let mut renderer = headless_renderer();
+        let mut messages = Vec::new();
+        let _ = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        )
+        .update(
+            &[frame],
+            iced::mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        for message in messages {
+            self.run(message);
+        }
+    }
+
+    /// Presses the mouse at `from`, drags to `to` and holds it there for `frames` frames 100 ms
+    /// apart, then lets go, running the messages of each step.
+    pub fn drag_and_hold(&mut self, from: iced::Point, to: iced::Point, frames: u32) {
+        use iced::mouse::{Button, Event as Mouse};
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        let start = iced::time::Instant::now();
+        let mouse = |event| iced::Event::Mouse(event);
+        let mut steps = vec![
+            (from, mouse(Mouse::CursorMoved { position: from })),
+            (from, mouse(Mouse::ButtonPressed(Button::Left))),
+            (to, mouse(Mouse::CursorMoved { position: to })),
+        ];
+        steps.extend((1..=frames).map(|frame| {
+            let now = start + iced::time::Duration::from_millis(100) * frame;
+            let frame = iced::window::Event::RedrawRequested(now);
+            (to, iced::Event::Window(frame))
+        }));
+        steps.push((to, mouse(Mouse::ButtonReleased(Button::Left))));
+        for (at, event) in steps {
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let _ = ui.update(
+                &[event],
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+        }
+        self.frame();
+    }
+
+    /// Puts a finger down at `from`, then moves it along `path` within one frame, running the
+    /// messages of both.
+    pub fn touch_along_in_a_frame(&mut self, from: iced::Point, path: &[iced::Point]) {
+        let id = iced::touch::Finger(1);
+        let down = iced::touch::Event::FingerPressed { id, position: from };
+        let moves = path
+            .iter()
+            .map(|&position| iced::touch::Event::FingerMoved { id, position });
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        for events in [vec![down], moves.collect()] {
+            let events: Vec<_> = events.into_iter().map(iced::Event::Touch).collect();
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let _ = ui.update(
+                &events,
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+        }
+        self.frame();
+    }
+
+    /// Lets a drag along the timeline of History rest on a point after `rest`, whatever time the
+    /// test takes.
+    pub const fn rest_drags_after(&mut self, rest: std::time::Duration) {
+        self.app.drag_rest = rest;
+    }
+
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
     pub fn key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {
@@ -1762,6 +2786,13 @@ impl ShellHarness {
             if let Some(message) = page {
                 let _ = self.app.update(message);
             }
+            self.event(&event);
+        }
+    }
+
+    /// Presses the key `name` with Shift held where no widget takes it.
+    pub fn shift_key(&mut self, name: &str) {
+        for event in crate::debug_driver::key_press(name, std::iter::once("shift")) {
             self.event(&event);
         }
     }
@@ -1783,6 +2814,13 @@ impl ShellHarness {
         self.event(&iced::Event::Window(iced::window::Event::Resized(
             iced::Size::new(width, height),
         )));
+    }
+
+    /// Presses Ctrl+F, which focuses the header search on the Projects tab.
+    pub fn find(&mut self) {
+        for event in crate::debug_driver::key_press("f", std::iter::once("ctrl")) {
+            self.event(&event);
+        }
     }
 
     /// Runs `msg density:on` or `msg density:off`.
@@ -1862,8 +2900,8 @@ impl ShellHarness {
             .project_view
             .documents()
             .find(|document| self.document_name(document.primary()).as_deref() == Some(name))?;
-        let path =
-            storage::layout::thumbnail_path(&storage::layout::projects_root(), document.primary());
+        let folder = self.app.project_path()?;
+        let path = storage::layout::thumbnail_path(&self.root, folder, document.primary());
         Some(image::open(path).ok()?.into_rgba8().into_raw())
     }
 
@@ -1957,6 +2995,117 @@ impl ShellHarness {
         find.found
     }
 
+    /// Where the tips lie that a mouse resting at `at` opens.
+    #[must_use]
+    pub fn tips_at(&self, at: iced::Point) -> Vec<iced::Rectangle> {
+        self.tips_after(&[(at, false)])
+    }
+
+    /// Where the tips lie after the mouse moved to each of `points` in turn and clicked there
+    /// where `true` stands beside it, without running what the clicks send.
+    #[must_use]
+    pub fn tips_after(&self, points: &[(iced::Point, bool)]) -> Vec<iced::Rectangle> {
+        use iced::advanced::{layout, widget, Layout, Shell};
+        use iced::mouse::{Button, Event as Mouse};
+        fn collect(node: &layout::Node, window: iced::Size, tips: &mut Vec<iced::Rectangle>) {
+            // Several overlays share a group over the whole window.
+            if node.size() == window {
+                for child in node.children() {
+                    collect(child, window, tips);
+                }
+            } else {
+                tips.push(node.bounds());
+            }
+        }
+        let renderer = headless_renderer();
+        let window = self.app.window;
+        let viewport = iced::Rectangle::with_size(window);
+        let mut root = self.app.view();
+        let mut tree = widget::Tree::new(&root);
+        let limits = layout::Limits::new(iced::Size::ZERO, window);
+        let node = root.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        for (at, clicked) in points {
+            let click = [
+                Mouse::ButtonPressed(Button::Left),
+                Mouse::ButtonReleased(Button::Left),
+            ];
+            let events = std::iter::once(Mouse::CursorMoved { position: *at })
+                .chain(click.into_iter().filter(|_| *clicked));
+            for event in events {
+                root.as_widget_mut().update(
+                    &mut tree,
+                    &iced::Event::Mouse(event),
+                    Layout::new(&node),
+                    iced::mouse::Cursor::Available(*at),
+                    &renderer,
+                    &mut iced::advanced::clipboard::Null,
+                    &mut Shell::new(&mut Vec::new()),
+                    &viewport,
+                );
+                // A tool's tip opens with the frame after the pointer came.
+                root.as_widget_mut().update(
+                    &mut tree,
+                    &iced::Event::Window(iced::window::Event::RedrawRequested(
+                        iced::time::Instant::now(),
+                    )),
+                    Layout::new(&node),
+                    iced::mouse::Cursor::Available(*at),
+                    &renderer,
+                    &mut iced::advanced::clipboard::Null,
+                    &mut Shell::new(&mut Vec::new()),
+                    &viewport,
+                );
+            }
+        }
+        let mut tips = Vec::new();
+        let overlay = root.as_widget_mut().overlay(
+            &mut tree,
+            Layout::new(&node),
+            &renderer,
+            &viewport,
+            iced::Vector::ZERO,
+        );
+        if let Some(mut overlay) = overlay {
+            let node = overlay.as_overlay_mut().layout(&renderer, window);
+            collect(&node, window, &mut tips);
+        }
+        tips
+    }
+
+    /// The window drawn with a pointer resting at `at`, without the model, as
+    /// rows of RGBA pixels.
+    #[must_use]
+    pub fn picture(&self, at: iced::Point) -> Vec<Vec<[u8; 4]>> {
+        use iced::advanced::renderer::Headless;
+        let mut renderer = headless_renderer();
+        let window = self.app.window;
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        ui.draw(
+            &mut renderer,
+            &icara::theme(),
+            &iced::advanced::renderer::Style {
+                text_color: icara::theme::INK,
+            },
+            iced::mouse::Cursor::Available(at),
+        );
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a window has whole positive sides"
+        )]
+        let size = iced::Size::new(window.width as u32, window.height as u32);
+        let pixels = renderer.screenshot(size, 1.0, icara::theme::CANVAS);
+        pixels
+            .chunks_exact(size.width as usize * 4)
+            .map(|row| row.as_chunks().0.to_vec())
+            .collect()
+    }
+
     /// Runs `operation` over the widgets the window shows.
     fn operate(&self, operation: &mut dyn iced::advanced::widget::Operation) {
         let mut renderer = headless_renderer();
@@ -1976,6 +3125,16 @@ impl ShellHarness {
             .found_tools(text)
             .into_iter()
             .map(|tool| (tool.label, tool.on_press.is_some()))
+            .collect()
+    }
+
+    /// The tools the tool search lists for `text`, each with the key it shows.
+    #[must_use]
+    pub fn found_tool_keys(&self, text: &str) -> Vec<(String, Option<&'static str>)> {
+        self.app
+            .found_tools(text)
+            .into_iter()
+            .map(|tool| (tool.label, tool.key))
             .collect()
     }
 
@@ -2108,6 +3267,145 @@ impl ShellHarness {
         }
     }
 
+    /// Where the window draws its text fields.
+    #[must_use]
+    pub fn text_fields(&self) -> Vec<iced::Rectangle> {
+        struct Find(Vec<iced::Rectangle>);
+        impl iced::advanced::widget::Operation for Find {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+            fn text_input(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                _state: &mut dyn iced::advanced::widget::operation::TextInput,
+            ) {
+                self.0.push(bounds);
+            }
+        }
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        let mut find = Find(Vec::new());
+        ui.operate(&renderer, &mut find);
+        find.0
+    }
+
+    /// Taps a finger every `step` px across `area` without changing anything and gives, for each
+    /// message a tap sends, the box around the taps that send it.
+    #[must_use]
+    pub fn tap_regions(&self, area: iced::Rectangle, step: f32) -> Vec<(String, iced::Rectangle)> {
+        use iced::touch::{Event, Finger};
+        let mut renderer = headless_renderer();
+        let mut regions: std::collections::BTreeMap<String, iced::Rectangle> =
+            std::collections::BTreeMap::new();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        let taps = |from: f32, length: f32| {
+            std::iter::successors(Some(from + step / 2.0), move |at| Some(at + step))
+                .take_while(move |at| *at < from + length)
+        };
+        for y in taps(area.y, area.height) {
+            for x in taps(area.x, area.width) {
+                let at = iced::Point::new(x, y);
+                let finger = Finger(7);
+                let events = [
+                    Event::FingerPressed {
+                        id: finger,
+                        position: at,
+                    },
+                    Event::FingerLifted {
+                        id: finger,
+                        position: at,
+                    },
+                ]
+                .map(iced::Event::Touch);
+                let mut messages = Vec::new();
+                let _ = ui.update(
+                    &events,
+                    iced::mouse::Cursor::Available(at),
+                    &mut renderer,
+                    &mut iced::advanced::clipboard::Null,
+                    &mut messages,
+                );
+                let tap = iced::Rectangle::new(
+                    iced::Point::new(x - step / 2.0, y - step / 2.0),
+                    iced::Size::new(step, step),
+                );
+                for message in messages {
+                    regions
+                        .entry(format!("{message:?}"))
+                        .and_modify(|region| *region = region.union(&tap))
+                        .or_insert(tap);
+                }
+            }
+        }
+        regions.into_iter().collect()
+    }
+
+    /// Presses `button` at the window point `at` and releases it a frame later, as a hand does:
+    /// the press's messages run and lay the window out anew before the release reaches it.
+    pub fn press_then_release_at(&mut self, at: iced::Point, button: iced::mouse::Button) {
+        self.press_then_release_around(at, button, |_| ());
+    }
+
+    /// Like [`Self::press_then_release_at`], running `between` while the button is down.
+    pub fn press_then_release_around(
+        &mut self,
+        at: iced::Point,
+        button: iced::mouse::Button,
+        between: impl FnOnce(&mut Self),
+    ) {
+        use iced::mouse::Event;
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        let mut between = Some(between);
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(button),
+            Event::ButtonReleased(button),
+        ]
+        .map(iced::Event::Mouse)
+        {
+            if matches!(event, iced::Event::Mouse(Event::ButtonReleased(_))) {
+                if let Some(between) = between.take() {
+                    between(self);
+                }
+            }
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let _ = ui.update(
+                std::slice::from_ref(&event),
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+            self.event(&event);
+        }
+    }
+
     /// Whether the window shows the text `label`.
     #[must_use]
     pub fn shows_text(&self, label: &str) -> bool {
@@ -2117,6 +3415,12 @@ impl ShellHarness {
     /// Shows the notice `text` as a workspace's request does, then draws a frame.
     pub fn show_notice(&mut self, text: &str) {
         self.app.show_notice(text.to_owned());
+        self.frame();
+    }
+
+    /// Ends the time of the notice on screen.
+    pub fn end_notice(&mut self) {
+        self.app.end_notice();
         self.frame();
     }
 
@@ -2153,20 +3457,171 @@ impl ShellHarness {
         texts.0
     }
 
+    /// Runs the debug driver's `msg NAME`, then the messages and widget operations its task
+    /// sends at once on the window's widgets, which keep their state, then draws a frame.
+    ///
+    /// # Panics
+    /// Panics when the shell has no message of that name.
+    pub fn ui_msg(&mut self, name: &str) {
+        let message = self
+            .app
+            .debug_message(name)
+            .unwrap_or_else(|| panic!("the shell has no message `{name}`"));
+        self.run(message);
+        self.frame();
+    }
+
+    /// How far the Projects page is scrolled down since [`Self::ui_msg`] first ran, and whether
+    /// its selected document row shows whole, `None` without a selected row.
+    pub fn page_scroll(&mut self) -> Option<(f32, bool)> {
+        let mut reveal = crate::duplicate::Reveal::default();
+        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut reveal));
+        reveal.shown()
+    }
+
+    /// Every icon the window draws with its color, bottom layer first.
+    #[must_use]
+    pub fn icons(&self) -> Vec<(icara::Icon, iced::Color)> {
+        struct Icons(Vec<(icara::Icon, iced::Color)>);
+        impl iced::advanced::widget::Operation for Icons {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn custom(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                state: &mut dyn std::any::Any,
+            ) {
+                self.0
+                    .extend(state.downcast_ref::<(icara::Icon, iced::Color)>());
+            }
+        }
+        let away = iced::mouse::Cursor::Unavailable;
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        // Buttons take up whether they are enabled with a redraw.
+        let redraw = iced::window::Event::RedrawRequested(iced::time::Instant::now());
+        let _ = ui.update(
+            &[iced::Event::Window(redraw)],
+            away,
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut Vec::new(),
+        );
+        let style = iced::advanced::renderer::Style {
+            text_color: icara::theme::INK,
+        };
+        ui.draw(&mut renderer, &icara::theme::theme(), &style, away);
+        let mut icons = Icons(Vec::new());
+        ui.operate(&renderer, &mut icons);
+        icons.0
+    }
+
     /// Runs `message` and the messages its task sends without waiting.
     fn run(&mut self, message: crate::Message) {
         let task = self.app.update(message);
         self.run_task(task);
     }
 
-    /// Runs the messages `task` sends without waiting.
+    /// Runs the messages `task` sends without waiting, and what it asks of the widgets such as
+    /// the focus of a field, and captures a blank window.
     fn run_task(&mut self, task: iced::Task<crate::Message>) {
         use iced::futures::{FutureExt, StreamExt};
+        use iced_runtime::{window, Action};
         let Some(mut stream) = iced_runtime::task::into_stream(task) else {
             return;
         };
-        while let Some(Some(action)) = stream.next().now_or_never() {
-            if let iced_runtime::Action::Output(message) = action {
+        let mut next = stream.next().now_or_never();
+        while let Some(Some(action)) = next {
+            let answered = match action {
+                Action::Output(message) => {
+                    self.run(message);
+                    false
+                }
+                Action::Window(window::Action::GetLatest(answer)) => {
+                    answer.send(Some(iced::window::Id::unique())).is_ok()
+                }
+                Action::Window(window::Action::Screenshot(_, answer)) => {
+                    let one_pixel = iced::Size::new(1, 1);
+                    let blank = iced::window::Screenshot::new(vec![0; 4], one_pixel, 1.0);
+                    answer.send(blank).is_ok()
+                }
+                Action::Widget(operation) => {
+                    run_operation(operation, |operation| self.ui_operate(operation));
+                    false
+                }
+                _ => false,
+            };
+            next = if answered {
+                // An answer yields its message, though not always on the first poll.
+                Some(iced::futures::executor::block_on(stream.next()))
+            } else {
+                stream.next().now_or_never()
+            };
+        }
+    }
+
+    /// Runs `call` on the window's widgets, which keep their state such as the focus for the
+    /// next call, then runs the messages it collects.
+    fn with_page<R>(
+        &mut self,
+        call: impl FnOnce(
+            &mut iced_runtime::UserInterface<'_, crate::Message, iced::Theme, iced::Renderer>,
+            &mut iced::Renderer,
+            &mut Vec<crate::Message>,
+        ) -> R,
+    ) -> R {
+        let mut ui = std::mem::take(&mut self.ui);
+        let mut messages = Vec::new();
+        let result = ui.on(self.app.view(), self.app.window, |ui, renderer| {
+            call(ui, renderer, &mut messages)
+        });
+        self.ui = ui;
+        for message in messages {
+            self.run(message);
+        }
+        result
+    }
+
+    /// Replays `event` into the window's widgets and the view behind them, then into the
+    /// shell's own listeners, like the running app.
+    pub fn page_event(&mut self, event: &iced::Event) {
+        use iced::mouse::Event::CursorMoved;
+        use iced::touch::Event::{FingerLifted, FingerLost, FingerMoved, FingerPressed};
+        if let iced::Event::Mouse(CursorMoved { position })
+        | iced::Event::Touch(
+            FingerPressed { position, .. }
+            | FingerMoved { position, .. }
+            | FingerLifted { position, .. }
+            | FingerLost { position, .. },
+        ) = event
+        {
+            self.ui.cursor = *position;
+        }
+        let cursor = iced::mouse::Cursor::Available(self.ui.cursor);
+        let status = self.with_page(|ui, renderer, messages| {
+            let (_, status) = ui.update(
+                std::slice::from_ref(event),
+                cursor,
+                renderer,
+                &mut iced::advanced::clipboard::Null,
+                messages,
+            );
+            status.first().copied()
+        });
+        let status = status.unwrap_or(iced::event::Status::Ignored);
+        for listener in [crate::keys::app_event, crate::workspaces::event] {
+            if let Some(message) = listener(event, status) {
                 self.run(message);
             }
         }
@@ -2183,6 +3638,322 @@ impl ShellHarness {
     #[must_use]
     pub fn history_dump(&self) -> Vec<String> {
         self.app.debug_history_dump()
+    }
+
+    /// The tip of each mark of the timeline, oldest first, empty outside History.
+    #[must_use]
+    pub fn history_tips(&self) -> Vec<String> {
+        self.app.debug_history_tips()
+    }
+
+    /// Clicks the window point `at` with the mouse, reaching the view where no widget lies.
+    pub fn page_click(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(Button::Left),
+            Event::ButtonReleased(Button::Left),
+        ] {
+            self.page_event(&iced::Event::Mouse(event));
+        }
+        self.settle_page();
+    }
+
+    /// Taps the window point `at` with a finger, reaching the view where no widget lies.
+    pub fn page_tap(&mut self, at: iced::Point) {
+        use iced::touch::{Event, Finger};
+        let id = Finger(1);
+        self.page_event(&iced::Event::Touch(Event::FingerPressed {
+            id,
+            position: at,
+        }));
+        self.page_event(&iced::Event::Touch(Event::FingerLifted {
+            id,
+            position: at,
+        }));
+        self.settle_page();
+    }
+
+    /// Presses the key `name` into the focused widget, else to the shell's shortcuts.
+    pub fn page_key(&mut self, name: &str) {
+        for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+            self.page_event(&event);
+        }
+        self.settle_page();
+    }
+
+    /// Types `text` key by key.
+    pub fn page_type(&mut self, text: &str) {
+        for key in text.chars() {
+            self.page_key(&key.to_string());
+        }
+    }
+
+    /// Where the window shows the point `x`, `y` in millimeters of the sketch being edited.
+    ///
+    /// # Panics
+    /// Panics when no sketch is being edited.
+    #[must_use]
+    pub fn sketch_point(&self, x: f64, y: f64) -> iced::Point {
+        let viewport = &self.app.tab().expect("a tab is on screen").viewport;
+        crate::debug_driver::sketch_world(viewport, Point2D::new(x, y))
+            .and_then(|world| crate::debug_driver::on_screen(viewport, world))
+            .unwrap_or_else(|e| panic!("sketch point {x} {y}: {e}"))
+    }
+
+    /// Where the window shows the world point `at` in millimeters.
+    ///
+    /// # Panics
+    /// Panics when the point lies behind the camera.
+    #[must_use]
+    pub fn world_point(&self, at: [f64; 3]) -> iced::Point {
+        let viewport = &self.app.tab().expect("a tab is on screen").viewport;
+        crate::debug_driver::on_screen(viewport, at)
+            .unwrap_or_else(|e| panic!("world point {at:?}: {e}"))
+    }
+
+    /// What the lesson card shows, as the debug driver's `dump` logs it.
+    #[must_use]
+    pub fn lesson(&self) -> String {
+        self.app.debug_lesson()
+    }
+
+    /// The text the lesson card shows, with each control it names in brackets.
+    #[must_use]
+    pub fn lesson_text(&self) -> Option<String> {
+        self.app.lesson_text()
+    }
+
+    /// What the suggestion bar offers once nothing is selected, as a lesson asks for it.
+    ///
+    /// # Panics
+    /// Panics while no document is on screen.
+    #[must_use]
+    pub fn deselected_actions(&self) -> Vec<String> {
+        let (workspace, show) = self.app.shown_workspace().expect("a document is open");
+        workspace.facts(show).deselected
+    }
+
+    /// The control of the page the lesson draws a ring around.
+    #[must_use]
+    pub fn lesson_ring(&self) -> Option<iced::Rectangle> {
+        self.app.lesson_ring()
+    }
+
+    /// The saved state of the lessons, as the library state on disk holds it.
+    #[must_use]
+    pub fn saved_lessons(&self) -> workspace_kit::ui::lessons::LessonsState {
+        workspace_kit::ui::library::load_state(&self.root).lessons
+    }
+
+    /// Where the lesson card lies in the window, `None` while none shows.
+    #[must_use]
+    pub fn lesson_card(&self) -> Option<iced::Rectangle> {
+        self.around_card().card
+    }
+
+    /// The texts of the window beside the lesson card with their bounds where they show, also in
+    /// a scrolled sheet.
+    #[must_use]
+    pub fn texts_beside_card(&mut self) -> Vec<(String, iced::Rectangle)> {
+        let mut around = AroundCard::default();
+        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut around));
+        around.beside
+    }
+
+    fn around_card(&self) -> AroundCard {
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        let mut around = AroundCard::default();
+        ui.operate(&renderer, &mut around);
+        around
+    }
+
+    /// The place of the project at `path`, below the projects folder, in the list
+    /// `msg openproject:N` takes.
+    ///
+    /// # Panics
+    /// Panics when no project lies there.
+    #[must_use]
+    pub fn project_index(&self, path: &str) -> usize {
+        let projects = &self.app.home_listing.projects;
+        projects
+            .iter()
+            .position(|project| project.path == self.root.join(path))
+            .unwrap_or_else(|| panic!("no project {path}"))
+    }
+
+    /// Lays the window out once as drawing it does, which reports the free area of the view.
+    pub fn lay_out(&self) {
+        let mut renderer = headless_renderer();
+        let _ = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+    }
+
+    /// Moves the picture of the tab on screen by `x` and `y` of half the view, right and up,
+    /// like the pan that keeps the model clear of a dialog.
+    ///
+    /// # Panics
+    /// Panics without a tab on screen.
+    pub fn shift_lens(&mut self, x: f32, y: f32) {
+        self.app
+            .tab()
+            .expect("a tab is on screen")
+            .viewport
+            .state
+            .with_plugin_state_mut(|state: &mut ModelingViewportState| {
+                state.view.camera.lens_shift += glam::Vec2::new(x, y);
+            });
+    }
+
+    /// Moves the camera of the tab on screen by `x` and `y` of half the view, right and up, so
+    /// it looks at a point as far beside the one before.
+    ///
+    /// # Panics
+    /// Panics without a tab on screen.
+    pub fn pan_camera(&mut self, x: f32, y: f32) {
+        self.app
+            .tab()
+            .expect("a tab is on screen")
+            .viewport
+            .state
+            .with_plugin_state_mut(|state: &mut ModelingViewportState| {
+                let camera = &mut state.view.camera;
+                let half = camera.view_height() / 2.0;
+                camera.pan(x * half * camera.aspect, y * half);
+            });
+    }
+
+    /// The part of the view of the tab on screen its floating panels leave free, in window
+    /// pixels, `None` before the window was laid out.
+    #[must_use]
+    pub fn free_area(&self) -> Option<iced::Rectangle> {
+        let viewport = &self.app.tab()?.viewport;
+        let bounds = viewport.bounds();
+        let free = viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?
+            .inbox
+            .free_frame?;
+        Some(iced::Rectangle {
+            x: free.x.mul_add(bounds.width, bounds.x),
+            y: free.y.mul_add(bounds.height, bounds.y),
+            width: free.width * bounds.width,
+            height: free.height * bounds.height,
+        })
+    }
+
+    /// Lets the shell catch up after the frame drawn last, as after the next message, then draws
+    /// a frame.
+    pub fn catch_up(&mut self) {
+        let _ = self.app.refresh();
+        self.frame();
+    }
+
+    /// Moves the project of the tab on screen into `collection`, like the project's menu.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn move_project(&mut self, collection: &str) {
+        let path = self.project_folder().to_path_buf();
+        let _ = self.app.update(crate::Message::Home(
+            crate::home::HomeMessage::MoveToCollection(path, collection.to_string()),
+        ));
+        self.frame();
+    }
+
+    /// The folder of the project on screen.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    #[must_use]
+    pub fn project_folder(&self) -> &std::path::Path {
+        &self.app.tab().expect("a tab is on screen").path
+    }
+
+    /// The number of open document tabs.
+    #[must_use]
+    pub const fn tabs(&self) -> usize {
+        self.app.tabs.len()
+    }
+
+    /// The names of the branches of the project on screen, in the order of its list.
+    #[must_use]
+    pub fn branches(&self) -> Vec<String> {
+        self.branch_list().into_iter().map(|b| b.name).collect()
+    }
+
+    /// The name of the open branch of the project on screen.
+    ///
+    /// # Panics
+    /// Panics when the list lacks the open branch.
+    #[must_use]
+    pub fn open_branch(&self) -> String {
+        let open = self.app.project.current_branch();
+        self.branch_list()
+            .into_iter()
+            .find(|b| b.id == open)
+            .expect("the open branch is in the list")
+            .name
+    }
+
+    fn branch_list(&self) -> Vec<project::Branch> {
+        self.app
+            .project
+            .branches(&self.app.reg)
+            .expect("modules of an open project are registered")
+    }
+
+    /// Whether the document on screen has a draft open.
+    #[must_use]
+    pub fn has_draft(&self) -> bool {
+        let branch = self.app.project.current_branch();
+        crate::workspaces::shell_drafts(&self.app.project_view, branch)
+            .is_ok_and(|kept| !kept.is_empty())
+    }
+
+    /// The error of the last failed file operation, `None` once dismissed or over.
+    #[must_use]
+    pub fn file_error(&self) -> Option<&str> {
+        match &self.app.file_error {
+            Some((error, false, _)) => Some(error),
+            _ => None,
+        }
+    }
+
+    /// The camera of the tab on screen as it would be saved, `None` before its view exists.
+    #[must_use]
+    pub fn saved_view(&self) -> Option<modeling_module::persistent_user_data::SavedView> {
+        self.app
+            .tab()?
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|state| state.saved_view())
+    }
+
+    /// Shows `view` on the tab on screen as if the user moved the camera there.
+    ///
+    /// # Panics
+    /// Panics when no tab with a view is on screen.
+    pub fn show_camera(&mut self, view: &modeling_module::persistent_user_data::SavedView) {
+        self.app
+            .tab()
+            .expect("a tab is on screen")
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.restore_view(view, Vec::new()))
+            .expect("the tab on screen drew a frame");
+        self.frame();
     }
 
     /// Whether the view of the tab on screen picks and grabs at touch density, `None` without
@@ -2234,6 +4005,52 @@ impl iced::advanced::widget::Operation for Texts<'_> {
     }
 }
 
+/// Finds the lesson card and the texts outside of it.
+#[derive(Default)]
+struct AroundCard {
+    card: Option<iced::Rectangle>,
+    /// The next widgets are the content of the card.
+    inside: bool,
+    /// How far the next widgets, the content of a scrolling one, are scrolled.
+    scrolled: iced::Vector,
+    /// How far everything around the visited widgets is scrolled.
+    offset: iced::Vector,
+    beside: Vec<(String, iced::Rectangle)>,
+}
+
+impl iced::advanced::widget::Operation for AroundCard {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        let around = self.offset;
+        self.offset = around + std::mem::take(&mut self.scrolled);
+        if !std::mem::take(&mut self.inside) {
+            operate(self);
+        }
+        self.offset = around;
+    }
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        _content: iced::Rectangle,
+        translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        self.scrolled = translation;
+    }
+
+    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        if id == Some(&iced::widget::Id::new(crate::lessons::CARD_ID)) {
+            self.card = Some(bounds);
+            self.inside = true;
+        }
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
+        self.beside.push((text.to_owned(), bounds - self.offset));
+    }
+}
+
 /// Finds the bounds of the first text reading `label`.
 struct FindText<'a> {
     label: &'a str,
@@ -2266,4 +4083,13 @@ impl Drop for ShellHarness {
         workspace_kit::background::finish();
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// The press the held key `name` sends again.
+fn key_repeat(name: &str) -> iced::Event {
+    let [_, mut event, _] = crate::debug_driver::key_press(name, std::iter::empty());
+    if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { repeat, .. }) = &mut event {
+        *repeat = true;
+    }
+    event
 }

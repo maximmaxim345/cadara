@@ -12,6 +12,7 @@ use modeling_module::operation::sketch::{
     Y_AXIS,
 };
 use modeling_module::operation::sketch_solve::touch_point;
+use modeling_module::operation::sketch_spline::tangent_changes;
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
 
@@ -36,11 +37,13 @@ pub const fn name(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Horizontal => "Horizontal",
         ConstraintKind::Vertical => "Vertical",
         ConstraintKind::Parallel => "Parallel",
+        ConstraintKind::Collinear => "Collinear",
         ConstraintKind::Perpendicular => "Perpendicular",
         ConstraintKind::Tangent => "Tangent",
         ConstraintKind::Equal => "Equal",
         ConstraintKind::Midpoint => "Midpoint",
         ConstraintKind::Symmetric => "Symmetric",
+        ConstraintKind::Fix => "Fix",
     }
 }
 
@@ -56,6 +59,7 @@ const fn needs(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Horizontal => "Horizontal needs lines only, or two points",
         ConstraintKind::Vertical => "Vertical needs lines only, or two points",
         ConstraintKind::Parallel => "Parallel needs two lines",
+        ConstraintKind::Collinear => "Collinear needs two lines",
         ConstraintKind::Perpendicular => "Perpendicular needs two lines",
         ConstraintKind::Tangent => {
             "Tangent needs a line and a circle or arc, or two circles or arcs"
@@ -63,7 +67,102 @@ const fn needs(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Equal => "Equal needs lines only, or circles and arcs only",
         ConstraintKind::Midpoint => "Midpoint needs a point and a line, or three points",
         ConstraintKind::Symmetric => "Symmetric needs two points or two lines, and a mirror line",
+        ConstraintKind::Fix => "Fix needs points or curves drawn in the sketch",
     }
+}
+
+const POINT_ON_SPLINE: &str =
+    "A point can't stay on a spline yet. Use one of the spline's own points.";
+const SPLINE_SIZE: &str = "A spline has no single size. Dimension its points.";
+const SPLINE_TANGENT: &str =
+    "Tangent on a spline needs a line, arc or spline that shares one of its ends";
+
+/// Why an armed `kind` can't take the spline `pick`, `None` for other picks.
+#[must_use]
+pub fn refusal(kind: ConstraintKind, sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
+    let SketchPick::Entity(id) = pick else {
+        return None;
+    };
+    sketch.spline_points(id)?;
+    Some(match kind {
+        ConstraintKind::Coincident => POINT_ON_SPLINE,
+        ConstraintKind::Dimension => SPLINE_SIZE,
+        ConstraintKind::Tangent => SPLINE_TANGENT,
+        _ => needs(kind),
+    })
+}
+
+/// What `picks` with a spline among them amount to: only Tangent takes one, where it shares an end with another curve.
+fn with_spline(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> Option<Fit> {
+    let refusal = picks.iter().find_map(|pick| refusal(kind, sketch, *pick))?;
+    if kind != ConstraintKind::Tangent {
+        return Some(Fit::Invalid(refusal));
+    }
+    let curves: Vec<Uuid> = picks
+        .iter()
+        .filter_map(|pick| match pick {
+            SketchPick::Entity(id) if axis_line(*id).is_none() => Some(*id),
+            SketchPick::Entity(_) | SketchPick::Point(_) => None,
+        })
+        .collect();
+    let ends = |id: Uuid| sketch.end_points(id).is_some();
+    Some(match curves[..] {
+        _ if curves.len() < picks.len() || !curves.iter().all(|id| ends(*id)) => {
+            Fit::Invalid(refusal)
+        }
+        [_] => Fit::Prefix,
+        [a, b] if a != b && tangent_changes(sketch, a, b, Uuid::nil).is_some() => {
+            Fit::Complete(vec![SketchConstraint::Tangent {
+                a,
+                b,
+                internal: false,
+            }])
+        }
+        _ => Fit::Invalid(refusal),
+    })
+}
+
+/// Whether `kind` relates directions, so the end of a spline's arm stands for the arm in it.
+const fn takes_arms(kind: ConstraintKind) -> bool {
+    matches!(
+        kind,
+        ConstraintKind::Horizontal
+            | ConstraintKind::Vertical
+            | ConstraintKind::Parallel
+            | ConstraintKind::Perpendicular
+            | ConstraintKind::Tangent
+    )
+}
+
+/// `picks` with each arm end `kind` takes as its arm in place of its point, dropping that arm's own point beside it.
+fn arms_as_lines(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchPick> {
+    let arm = |pick: &SketchPick| match pick {
+        SketchPick::Point(id) => sketch.arm_of(*id).map(|_| *id),
+        SketchPick::Entity(_) => None,
+    };
+    let own: Vec<Uuid> = picks
+        .iter()
+        .filter_map(arm)
+        .filter_map(|handle| Some(line_ends(sketch, handle)?.0))
+        .collect();
+    let others = picks.iter().any(
+        |pick| matches!(pick, SketchPick::Point(id) if arm(pick).is_none() && !own.contains(id)),
+    );
+    // An angle needs a line beside the arm, everything else measures to the point its end is.
+    let measures = kind == ConstraintKind::Dimension
+        && picks.len() == 3
+        && picks
+            .iter()
+            .any(|p| matches!(p, SketchPick::Point(id) if own.contains(id)));
+    // Two points side by side level with each other, also where one ends an arm.
+    if own.is_empty() || others || !(takes_arms(kind) || measures) {
+        return picks.to_vec();
+    }
+    picks
+        .iter()
+        .filter(|pick| !matches!(pick, SketchPick::Point(id) if own.contains(id)))
+        .map(|pick| arm(pick).map_or(*pick, SketchPick::Entity))
+        .collect()
 }
 
 /// Picks sorted by role, each list in pick order.
@@ -92,7 +191,7 @@ impl Roles {
                     SketchEntity::Circle { .. } | SketchEntity::Arc { .. } => {
                         roles.rounds.push(*id);
                     }
-                    SketchEntity::Projected { .. } => return None,
+                    SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => return None,
                 },
             }
         }
@@ -230,6 +329,10 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         .iter()
         .enumerate()
         .any(|(i, pick)| picks[..i].contains(pick));
+    if let Some(fit) = with_spline(kind, sketch, picks) {
+        return fit;
+    }
+    let picks = &arms_as_lines(kind, sketch, picks)[..];
     let Some(roles) = Roles::of(sketch, picks).filter(|r| !repeated && r.fits_axes(kind)) else {
         return invalid;
     };
@@ -287,11 +390,15 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
             a: lines[0],
             b: lines[1],
         }]),
+        (K::Collinear, (0, 2, 0)) => Fit::Complete(vec![C::Collinear {
+            a: lines[0],
+            b: lines[1],
+        }]),
         (K::Perpendicular, (0, 2, 0)) => Fit::Complete(vec![C::Perpendicular {
             a: lines[0],
             b: lines[1],
         }]),
-        (K::Parallel | K::Perpendicular, (0, 1, 0))
+        (K::Parallel | K::Collinear | K::Perpendicular, (0, 1, 0))
         | (K::Coincident, (1, 0, 0) | (0, 1, 0) | (0, 0, 1))
         | (K::Tangent | K::Equal, (0, 1, 0) | (0, 0, 1))
         | (K::Concentric, (0, 0, 1))
@@ -351,9 +458,34 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         {
             Fit::Invalid("Dimension needs a point off the ends of the line")
         }
+        (K::Fix, _) => fixes(sketch, picks).map_or(invalid, Fit::Complete),
         (K::Dimension, _) => dimension(sketch, &roles).map_or(invalid, |c| Fit::Complete(vec![c])),
         _ => invalid,
     }
+}
+
+/// A Fix for each pick, the points of picked curves left to theirs, `None` when the model or the origin already holds one.
+fn fixes(sketch: &Sketch, picks: &[SketchPick]) -> Option<Vec<SketchConstraint>> {
+    let mut of_curves = vec![];
+    for pick in picks {
+        let held = match *pick {
+            SketchPick::Point(id) => id == ORIGIN || sketch.is_projected_point(id),
+            SketchPick::Entity(id) => {
+                of_curves.extend(sketch.entity(id)?.points());
+                axis_line(id).is_some() || sketch.is_projected(id)
+            }
+        };
+        if held {
+            return None;
+        }
+    }
+    let fixes = picks.iter().filter_map(|pick| match *pick {
+        SketchPick::Point(id) if of_curves.contains(&id) => None,
+        SketchPick::Point(id) | SketchPick::Entity(id) => {
+            Some(SketchConstraint::Fix { geometry: id })
+        }
+    });
+    Some(fixes.collect())
 }
 
 /// Two lines mirrored about a third: the one axis or construction line among them, else the last pick.
@@ -502,7 +634,8 @@ fn parallel_distance(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<SketchConstrai
 #[must_use]
 pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> String {
     use ConstraintKind as K;
-    let counts = Roles::of(sketch, picks).map_or((0, 0, 0), |r| r.counts());
+    let counts =
+        Roles::of(sketch, &arms_as_lines(kind, sketch, picks)).map_or((0, 0, 0), |r| r.counts());
     let next = match (kind, counts) {
         (K::Dimension, (0, 0, 0)) => "pick a line, circle, arc, or point",
         (K::Dimension, (0, 1, 0)) => "click to place it, or pick a point or curve",
@@ -517,7 +650,9 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         (K::Midpoint, (0, 0, 0)) => "pick a point or a line",
         (K::Midpoint, (1, 0, 0)) => "pick a line or a second point",
         (K::Midpoint, (2, 0, 0)) => "pick the point between them",
-        (K::Parallel | K::Perpendicular | K::Equal, (0, 1, 0)) => "pick a second line",
+        (K::Parallel | K::Collinear | K::Perpendicular | K::Equal, (0, 1, 0)) => {
+            "pick a second line"
+        }
         (K::Tangent | K::Equal, (0, 0, 0)) | (K::Tangent, (0, 0, 1)) => {
             "pick a line, circle, or arc"
         }
@@ -532,6 +667,7 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         (K::Horizontal | K::Vertical, (1, 0, 0)) | (K::Symmetric, (1, 1, 0)) => {
             "pick a second point"
         }
+        (K::Fix, _) => "pick a point or curve, or a fixed one to unfix it",
         _ => "pick a line",
     };
     format!("{}: {next}", name(kind))
@@ -545,15 +681,16 @@ pub fn next_picks(
     picks: &[SketchPick],
 ) -> &'static [&'static str] {
     use ConstraintKind as K;
-    let counts = Roles::of(sketch, picks).map_or((0, 0, 0), |r| r.counts());
+    let counts =
+        Roles::of(sketch, &arms_as_lines(kind, sketch, picks)).map_or((0, 0, 0), |r| r.counts());
     match (kind, counts) {
         (K::Dimension, (0, 0, 0)) => &["Curve or point"],
         (K::Dimension, (1, 0, 0)) => &["Point or line"],
         (K::Coincident, (0, 0, 0)) => &["Point or curve", "Point or curve"],
-        (K::Coincident, (1, 0, 0)) => &["Point or curve"],
+        (K::Coincident, (1, 0, 0)) | (K::Fix, _) => &["Point or curve"],
         (K::Coincident, (0, 0, 1)) => &["Point or circle"],
         (K::Midpoint, (0, 0, 0)) => &["Point or line", "Point or line"],
-        (K::Parallel | K::Perpendicular, (0, 0, 0)) => &["Line", "Line"],
+        (K::Parallel | K::Collinear | K::Perpendicular, (0, 0, 0)) => &["Line", "Line"],
         (K::Equal, (0, 0, 0)) => &["Line or circle", "Line or circle"],
         (K::Tangent, (0, 0, 0)) => &["Curve", "Circle or arc"],
         (K::Concentric, (0, 0, 0)) => &["Circle or arc", "Circle or arc"],
@@ -564,7 +701,7 @@ pub fn next_picks(
         (K::Horizontal | K::Vertical, (0, 0, 0)) | (K::Midpoint, (1, 0, 0)) => &["Line or point"],
         (K::Tangent, (0, 0, 1)) => &["Curve"],
         (K::Midpoint, (2, 0, 0)) => &["Point between"],
-        (K::Parallel | K::Perpendicular | K::Equal, (0, 1, 0)) => &["Line"],
+        (K::Parallel | K::Collinear | K::Perpendicular | K::Equal, (0, 1, 0)) => &["Line"],
         (K::Equal | K::Concentric, (0, 0, 1)) | (K::Tangent, (0, 1, 0)) => &["Circle or arc"],
         (K::Coincident | K::Midpoint, (0, 1, 0))
         | (K::Symmetric, (1, 1, 0))
@@ -585,6 +722,7 @@ pub fn pick_noun(sketch: &Sketch, pick: SketchPick) -> &'static str {
             Some(SketchEntity::Line { .. }) => "Line",
             Some(SketchEntity::Circle { .. }) => "Circle",
             Some(SketchEntity::Arc { .. }) => "Arc",
+            Some(SketchEntity::Spline { .. }) => "Spline",
             _ => "Curve",
         },
     }

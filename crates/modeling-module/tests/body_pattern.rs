@@ -125,10 +125,12 @@ fn mirror_keeps_a_different_copy_with_the_same_bounds() {
             sketch_id: Uuid::from_u128(CUBE),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let body = pd.build().bodies[0].id.clone();
@@ -222,10 +224,7 @@ fn fillet_on_a_copy_edge_survives_a_count_change() {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![reference]))),
     );
     let filleted = pd.build();
     assert!(filleted.errors.is_empty(), "{:?}", filleted.errors);
@@ -338,6 +337,8 @@ fn boxes(
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
 }

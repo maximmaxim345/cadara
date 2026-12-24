@@ -535,9 +535,9 @@ pub type ModuleVersions = BTreeMap<ModuleId, u32>;
 /// Error of [`ModuleRegistry::check_versions`].
 #[derive(Debug, Error)]
 pub enum VersionError {
-    #[error("This project was saved by a newer CADara. Update CADara to open it.")]
+    #[error("{}", crate::format::NEWER_CADARA)]
     Newer(ModuleId),
-    #[error("The project uses a module this version does not know.")]
+    #[error("{}", crate::format::NEWER_CADARA)]
     Unknown(ModuleId),
 }
 
@@ -545,6 +545,15 @@ impl ModuleRegistry {
     #[must_use]
     pub fn version(&self, module: ModuleId) -> Option<u32> {
         self.0.get(&module).map(|entry| entry.version)
+    }
+
+    /// The registered version of every module.
+    #[must_use]
+    pub fn versions(&self) -> ModuleVersions {
+        self.0
+            .iter()
+            .map(|(id, entry)| (*id, entry.version))
+            .collect()
     }
 
     /// Checks that every module of a saved body is registered at its version or a newer one.

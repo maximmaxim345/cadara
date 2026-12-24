@@ -22,12 +22,16 @@ pub enum Request {
     Notice(String),
     /// Opens the dialog's sheet to its short height when it shows only its title row.
     ShowDialogInputs,
+    /// Brings the dialog's bottom sheet back to its short height, so the view shows what to pick.
+    ShortenDialog,
     /// Closes the popover of a dialog shown as a chip, so the view takes a pick.
     HideDialogPopover,
     /// Closes the drawer on Compact and Phone, so the view shows.
     ShowView,
     /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
     EditInPlace { instance: uuid::Uuid },
+    /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.
+    ShowPanels,
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.

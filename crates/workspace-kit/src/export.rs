@@ -66,6 +66,14 @@ pub enum ExportError {
     Download(#[from] crate::ui::download::DownloadError),
 }
 
+/// The file name to offer for `name`, with a dash for each character Windows, macOS or Linux
+/// refuses in one.
+#[must_use]
+pub fn file_name(name: &str, extension: &str) -> String {
+    let refused = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
+    format!("{}.{extension}", name.replace(refused, "-"))
+}
+
 /// `products` as one product: the only one, else an assembly named `name` holding them.
 #[must_use]
 pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
@@ -108,8 +116,8 @@ pub fn named_bodies<'a>(
         .collect()
 }
 
-/// The assembly `data` named after its document, holding its shown instances as the view
-/// places them.
+/// The assembly `data` named after its document, holding its shown instances where they really
+/// stand, also while an exploded view shows them apart.
 ///
 /// # Errors
 /// Returns [`ExportError`] while the assembly builds, when its build failed or when its
@@ -129,7 +137,7 @@ pub fn assembly_product(
         .ok_or(ExportError::Empty)?;
     let mut instances = assembly.persistent.instances().to_vec();
     if let Some(draft) = &assembly.session_data.draft {
-        draft.splice_into(&mut instances, &mut Vec::new());
+        draft.splice_into(&mut instances, &mut Vec::new(), &mut Vec::new());
     }
     let name = view
         .owner_of(data)
@@ -139,6 +147,11 @@ pub fn assembly_product(
         view,
         &instances,
         &built.model.occurrences,
+        |occurrence| {
+            built
+                .placement(occurrence.id)
+                .unwrap_or(occurrence.placement)
+        },
         &assembly.session_data.hidden,
     );
     if placed.is_empty() {
@@ -155,16 +168,18 @@ fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
     occurrences: &[modeling_module::occurrence::Occurrence],
+    place: impl Fn(&modeling_module::occurrence::Occurrence) -> nalgebra::Isometry3<f64>,
     hidden: &std::collections::BTreeSet<uuid::Uuid>,
 ) -> Vec<(Location, Product)> {
     occurrences
         .iter()
         .filter(|o| !hidden.contains(&o.id))
         .filter_map(|occurrence| {
-            let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
-            let name = crate::documents::instance_name(view, instances, occurrence.id);
+            let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
+            let source = instances.iter().find(|i| i.id == id)?.source;
+            let name = crate::documents::occurrence_name(view, instances, occurrence);
             let product = source_product(view, name, source, &occurrence.source)?;
-            let m = occurrence.placement.to_homogeneous();
+            let m = place(occurrence).to_homogeneous();
             Some((
                 std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
                 product,
@@ -186,6 +201,7 @@ fn source_product(
             view,
             assembly.persistent.instances(),
             &built.occurrences,
+            |occurrence| occurrence.placement,
             &std::collections::BTreeSet::new(),
         );
         return (!placed.is_empty()).then_some(Product {
@@ -244,10 +260,27 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
     })
 }
 
-/// The name of the file of `name` in `format`, with `stamp` after the name.
-fn file_name(name: &str, stamp: Option<&str>, format: Format) -> String {
-    let stamp = stamp.map(|stamp| format!(" {stamp}"));
-    format!("{name}{}.{}", stamp.unwrap_or_default(), format.extension())
+/// `picked` with the first of `extensions` added when it ends in none of them.
+///
+/// The save dialogs of Linux return a name as typed. One whose longer form exists stays as typed,
+/// since the dialog never asked to replace that file.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn with_extension(picked: std::path::PathBuf, extensions: &[&str]) -> std::path::PathBuf {
+    let has_one = picked
+        .extension()
+        .is_some_and(|e| extensions.iter().any(|known| e.eq_ignore_ascii_case(known)));
+    let Some(first) = extensions.first().filter(|_| !has_one) else {
+        return picked;
+    };
+    let mut named = picked.clone().into_os_string();
+    named.push(format!(".{first}"));
+    let named = std::path::PathBuf::from(named);
+    if named.exists() {
+        picked
+    } else {
+        named
+    }
 }
 
 /// Asks where to save the file `name`, with `stamp` after it, and writes `product` there, or
@@ -261,7 +294,8 @@ pub fn save(
     choices: Choices,
     product: &Product,
 ) -> Result<Option<String>, ExportError> {
-    let file_name = file_name(name, stamp, choices.format);
+    let name = stamp.map_or_else(|| name.to_owned(), |stamp| format!("{name} {stamp}"));
+    let file_name = file_name(&name, choices.format.extension());
     #[cfg(not(target_arch = "wasm32"))]
     {
         let extensions: &[&str] = if choices.format == Format::Step {
@@ -276,7 +310,7 @@ pub fn save(
         else {
             return Ok(None);
         };
-        write(product, choices, &path).map(Some)
+        write(product, choices, &with_extension(path, extensions)).map(Some)
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -364,6 +398,6 @@ pub fn dialog<'a, M: Clone + 'a>(
     if let Some(extra) = extra {
         body = body.push(extra);
     }
-    let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", Some(save)));
+    let footer = icara::action_footer(("Cancel", Some(close)), ("Export", Some(save)));
     workspace::Dialog::unmeasured(icara::Dialog::new("Export", body).footer(footer)).modal()
 }

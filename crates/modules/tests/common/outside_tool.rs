@@ -79,10 +79,7 @@ pub fn bracket() -> (Project, DataId) {
         create(
             CHAMFER,
             "Chamfer 1",
-            ModelingOperation::Chamfer(Chamfer {
-                distance: 2.0,
-                target: ChamferTarget::Edges(vec![edge]),
-            }),
+            ModelingOperation::Chamfer(Chamfer::new(2.0, ChamferTarget::Edges(vec![edge]))),
             None,
         )
     });
@@ -236,6 +233,7 @@ fn create(
         name: name.into(),
         operation,
         part_number,
+        folder: None,
     })
 }
 
@@ -314,9 +312,11 @@ fn extruded(sketch_id: Uuid, depth: f64) -> ModelingOperation {
         sketch_id,
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::NewBody),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
