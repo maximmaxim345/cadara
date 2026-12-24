@@ -66,8 +66,7 @@
 //! ones included, or [`NO_BODY`] for a face outside every solid. The three vertices of a
 //! triangle share one body, so a renderer may look a material up per triangle.
 //! [`Scene::materials`] has one slot per body: `None` draws the renderer's own default look,
-//! today's blue gray in the rasterizer. No material is assigned yet, so every slot is `None`
-//! (`docs/specs/materials.md` section 5).
+//! today's blue gray in the rasterizer (`docs/specs/materials.md` section 5).
 //!
 //! # Revision
 //!
@@ -133,6 +132,9 @@ pub struct Scene {
     pub view: View,
     /// The assembly around a part edited in place, `None` for a view of its own.
     pub backdrop: Option<Backdrop>,
+    /// The turn from the scene's directions to the frame its light is set in: the assembly's
+    /// while a part is edited in place, so the part is lit as it was there, else none.
+    pub light: glam::DQuat,
 }
 
 /// Fingerprint of everything a renderer reads from a [`Scene`].
@@ -140,7 +142,7 @@ pub struct Scene {
 pub struct Revision(u64);
 
 impl Scene {
-    /// A fingerprint of the world mesh, materials, clipping planes, view and backdrop.
+    /// A fingerprint of the world mesh, materials, clipping planes, view, light and backdrop.
     #[must_use]
     pub fn revision(&self) -> Revision {
         let mut hasher = std::hash::DefaultHasher::new();
@@ -179,6 +181,9 @@ impl Scene {
         }
         floats(&[view.near, view.far], &mut hasher);
         floats(&view.lens_shift.to_array(), &mut hasher);
+        for value in self.light.to_array() {
+            value.to_bits().hash(&mut hasher);
+        }
         if let Some(backdrop) = &self.backdrop {
             backdrop.geometry.id().hash(&mut hasher);
             for value in backdrop.transform.to_cols_array() {

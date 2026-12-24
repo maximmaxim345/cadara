@@ -11,10 +11,10 @@ use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Splice;
 use modeling_module::ModelingModule;
-use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
+use project::{CacheValidator, DataId, ProjectSource, ProjectView, TrackedProjectView};
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 /// How long the first caller asking for a new state waits for its build before taking the stand-in.
 const WAIT: Duration = Duration::from_millis(16);
@@ -33,6 +33,11 @@ pub trait Background: Send + Sync + std::fmt::Debug {
     fn prepare(&self, _model: &BuiltModel) {}
     /// Says a build landed, on the thread that built it.
     fn landed(&self);
+
+    /// Frees the builds the cache let go of, best away from the thread asking for it.
+    fn discard(&self, dropped: Box<dyn Send>) {
+        drop(dropped);
+    }
 
     /// Readies a thread a build started to build the sources of an assembly at once, on that thread.
     fn started(&self) {}
@@ -72,8 +77,16 @@ impl Failed {
         Self::new(view, recorder.freeze())
     }
 
+    /// Whether it happened while looking at a read only copy.
+    pub(crate) fn on_copy(&self) -> bool {
+        self.view.is_read_only_copy()
+    }
+
+    /// Whether the build fails on `view` too. What looking at a read only copy stopped says nothing
+    /// about the project or another copy.
     pub(crate) fn holds(&self, kinds: &Kinds, key: (DataId, Build), view: &ProjectView) -> bool {
-        crate::holds_alone(kinds, &self.view, &self.validator, key, view)
+        self.view.is_same_source_as(view)
+            && crate::holds_alone(kinds, &self.view, &self.validator, key, view)
     }
 }
 
@@ -81,7 +94,7 @@ impl Failed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
     /// When the build started.
-    pub since: web_time::Instant,
+    pub since: Instant,
     /// The step it walks, `None` outside a walk.
     pub step: Option<PartStep>,
 }
@@ -95,10 +108,12 @@ pub struct Running {
     /// The request a replica builds it under, `None` on a thread.
     request: Option<u64>,
     /// When the build of `view` started.
-    since: web_time::Instant,
+    since: Instant,
     walking: Arc<Mutex<Option<PartStep>>>,
     /// Its number among the builds [`ModelCache`] started on threads.
     run: u64,
+    /// The replica builds it for a copy no tab shows any more, so nothing takes the result.
+    released: bool,
 }
 
 impl Running {
@@ -107,9 +122,10 @@ impl Running {
             view: Arc::clone(view),
             next: None,
             request,
-            since: web_time::Instant::now(),
+            since: Instant::now(),
             walking: Arc::default(),
             run,
+            released: false,
         }
     }
 
@@ -121,13 +137,36 @@ impl Running {
         self.request
     }
 
+    pub(crate) const fn released(&self) -> bool {
+        self.released
+    }
+
+    /// Whether someone waits for its result or for the view built after it.
+    pub(crate) const fn wanted(&self) -> bool {
+        !self.released || self.next.is_some()
+    }
+
+    /// Leaves out the view of a released build for the one asked for after it, `false` for none.
+    pub(crate) fn skip_released(&mut self) -> bool {
+        if !self.released {
+            return true;
+        }
+        let Some(next) = self.next.take() else {
+            return false;
+        };
+        self.view = next;
+        self.released = false;
+        self.restart();
+        true
+    }
+
     pub(crate) fn resend(&mut self, request: u64) {
         self.request = Some(request);
         self.restart();
     }
 
     fn restart(&mut self) {
-        self.since = web_time::Instant::now();
+        self.since = Instant::now();
         self.note(None);
     }
 
@@ -172,21 +211,73 @@ impl ModelCache {
         data: DataId,
     ) -> Option<Arc<BuiltModel>> {
         let key = (data, Build::Built);
-        let stand_in = || self.last_used(key);
+        let stand_in = || self.last_used(view, key);
         let (found, _) = self.ready(view, key, stand_in);
+        found.value.ok().map(|shown| Arc::clone(shown.model()))
+    }
+
+    /// The part `data` built to its end with its open draft spliced in and its own values, as
+    /// placed behind it edited in place, `None` without a draft. While the build runs in the
+    /// background, the one built last stands in, `None` before the first lands.
+    #[must_use]
+    pub fn drafted_ready(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Arc<BuiltModel>> {
+        let key = (data, crate::drafted_build(view, data));
+        if key.1 != Build::Drafted {
+            return None;
+        }
+        let (found, _) = self.ready(view, key, || self.last_used(view, key));
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
     /// Whether no build runs in the background.
     #[must_use]
     pub fn idle(&self) -> bool {
-        self.running().is_empty()
+        !self.running().values().any(Running::wanted)
     }
 
     /// Whether a build of `data` runs in the background.
     #[must_use]
     pub fn building(&self, data: DataId) -> bool {
-        self.running().keys().any(|(running, _)| *running == data)
+        self.running()
+            .iter()
+            .any(|((running, _), run)| *running == data && run.wanted())
+    }
+
+    /// Whether the model of `data` as `view` shows it is built, so [`Self::shown_ready`] gives it
+    /// and no stand-in, starting no build. Stays `false` once its build was stopped or failed.
+    #[must_use]
+    pub fn shown_landed(&self, view: &Arc<ProjectView>, data: DataId) -> bool {
+        let Some(build) = crate::shown_build(&self.kinds, view, data) else {
+            return true;
+        };
+        let key = (data, build);
+        let generation = self.generation.load(std::sync::atomic::Ordering::Acquire);
+        let answered = self
+            .answers()
+            .get(&key)
+            .filter(|answer| answer.generation == generation && Arc::ptr_eq(&answer.view, view))
+            .and_then(|answer| Some(answer.shown.as_ref()?.1.is_some()));
+        answered.unwrap_or_else(|| self.cached(view, key).is_some())
+    }
+
+    /// Whether `model` is the kept build of `data` as `view` shows it.
+    #[must_use]
+    pub fn is_shown(&self, model: &Arc<BuiltModel>, view: &ProjectView, data: DataId) -> bool {
+        let Some(build) = crate::shown_build(&self.kinds, view, data) else {
+            return false;
+        };
+        let valid = crate::valid(
+            &self.kinds,
+            &self.lock(),
+            (data, build),
+            view,
+            &mut std::collections::HashMap::new(),
+        );
+        valid.is_some_and(|(_, built)| built.is_ok_and(|shown| Arc::ptr_eq(shown.model(), model)))
     }
 
     /// Whether the first model of `data` still builds in the background, an empty model standing in.
@@ -195,7 +286,7 @@ impl ModelCache {
         self.building(data)
             && [Build::Built, Build::Shown]
                 .into_iter()
-                .all(|build| self.last_used((data, build)).is_none())
+                .all(|build| !self.lock().contains_key(&(data, build)))
     }
 
     /// How far the background build of `data` as `view` shows it got,
@@ -205,7 +296,7 @@ impl ModelCache {
     pub fn progress(&self, view: &ProjectView, data: DataId) -> Option<Progress> {
         let key = (data, crate::shown_build(&self.kinds, view, data)?);
         let running = self.running();
-        let run = running.get(&key)?;
+        let run = running.get(&key).filter(|run| run.wanted())?;
         let since = run.since;
         let served = run.request().map(|_| {
             crate::remote::served_entry(&running)
@@ -228,8 +319,10 @@ impl ModelCache {
     /// serves while `data` waits. A fresh build replaces each one that walked
     /// a step, leaving that step out for as long as its values stay the same,
     /// the others fail until their data changes. The build before a draft is
-    /// dropped instead, leaving out no step. A build on a thread keeps
-    /// running unseen until its kernel call returns.
+    /// dropped instead, leaving out no step, and one of a read only copy fails
+    /// without leaving out any, since looking at the copy must not change what
+    /// the project builds to. A build on a thread keeps running unseen until
+    /// its kernel call returns.
     pub fn stop(self: &Arc<Self>, data: DataId) {
         if let Some(link) = self.remote.as_ref().filter(|link| !link.abandoned()) {
             self.stop_remote(link, data);
@@ -245,20 +338,25 @@ impl ModelCache {
         if stopped.is_empty() {
             return;
         }
-        // A walk a stopped build holds keeps every later walk from its cache.
-        self.walks().retain(|_, walk| walk.try_walk().is_some());
+        // A walk a stopped build holds keeps every later walk from keeping its steps.
+        self.walks().retain(|_, walk| walk.is_free());
         for (key, run) in stopped {
             let named = self.named_step(key, &run.view);
             let step = named.map(|(step, _)| step).or_else(|| run.walking());
             self.building
                 .let_go(key, &run.view, named.and_then(|(_, owner)| owner));
+            self.drop_notes_let_go();
             if key.1 == Build::BeforeDraft {
                 continue;
             }
             let (view, next) = run.into_views();
-            if let Some(step) = step {
+            let newest = next.as_ref().unwrap_or(&view);
+            if newest.is_read_only_copy() {
+                self.failed()
+                    .insert(key, Failed::on(&self.kinds, newest, key));
+            } else if let Some(step) = step {
                 self.halts().insert(step, Halt::Stopped);
-                self.request(&next.unwrap_or(view), key, Arc::clone(&background));
+                self.request(newest, key, Arc::clone(&background));
             } else {
                 self.failed()
                     .insert(key, Failed::on(&self.kinds, &view, key));
@@ -308,14 +406,45 @@ impl ModelCache {
         if run.request().is_some() {
             self.restart_remote();
         } else {
-            self.building.let_go(key, &run.view, None);
-            self.walks().retain(|_, walk| walk.try_walk().is_some());
-            self.walking_now().remove(&data);
+            self.let_go(key, &run.view);
         }
         self.notify_landed();
         if let Some(background) = &self.background {
             background.landed();
         }
+    }
+
+    /// Lets go of the build of `key` at `view` on a thread, which then keeps nothing it builds.
+    fn let_go(&self, key: (DataId, Build), view: &Arc<ProjectView>) {
+        self.building.let_go(key, view, None);
+        self.drop_notes_let_go();
+        self.walks().retain(|_, walk| walk.is_free());
+        self.walking_now().remove(&key.0);
+    }
+
+    /// Ends the builds running for read only copies and starts none waiting for one. A replica
+    /// builds what it was asked to its end, since a new one would build everything again.
+    pub(crate) fn end_copies(self: &Arc<Self>) {
+        let mut running = self.running();
+        for run in running.values_mut() {
+            run.next.take_if(|next| next.is_read_only_copy());
+            run.released |= run.view.is_read_only_copy();
+        }
+        let ended: Vec<_> = running
+            .extract_if(|_, run| run.released && run.request().is_none())
+            .collect();
+        drop(running);
+        let Some(background) = self.background.as_ref().filter(|_| !ended.is_empty()) else {
+            return;
+        };
+        for (key, run) in ended {
+            self.let_go(key, &run.view);
+            if let Some(next) = &run.next {
+                self.request(next, key, Arc::clone(background));
+            }
+        }
+        self.notify_landed();
+        background.landed();
     }
 
     /// The shown model of `data`, or its `build` in its place, with every read it depends on,
@@ -336,7 +465,7 @@ impl ModelCache {
         {
             return answer.shown.clone();
         }
-        let shown = self.ready_shown_now(view, key);
+        let shown = self.ready_shown_now(view, key, shown);
         self.answers().insert(
             key,
             crate::Answer {
@@ -348,23 +477,26 @@ impl ModelCache {
         shown
     }
 
-    /// [`Self::ready_shown`] of `key`, checking the kept builds again.
+    /// [`Self::ready_shown`] of `key`, checking the kept builds again. Its data shows as `shown`.
     fn ready_shown_now(
         self: &Arc<Self>,
         view: &Arc<ProjectView>,
         key: (DataId, Build),
+        shown: Build,
     ) -> crate::ShownReads {
         let data = key.0;
         // A host's own builds still show the instance edited in front of it, so none stands in.
         let other = match key.1 {
-            Build::Shown | Build::Drafted => Some(Build::Built),
+            Build::Shown | Build::Drafted | Build::DraftedOverridden(_) => Some(Build::Built),
             Build::Hosting { .. } => None,
+            // The part's own values stand in until the instance's land.
+            Build::InPlace { .. } => Some(shown),
             Build::Built | Build::BeforeDraft | Build::Overridden(_) => Some(Build::Shown),
         };
         let stand_in = || {
             let value = self
-                .last_used(key)
-                .or_else(|| self.last_used((data, other?)));
+                .last_used(view, key)
+                .or_else(|| self.last_used(view, (data, other?)));
             value.map(|value| value.map(|shown| self.as_drafted(view, data, shown)))
         };
         let (found, settled) = self.ready(view, key, stand_in);
@@ -381,11 +513,34 @@ impl ModelCache {
         view: &TrackedProjectView,
         data: DataId,
     ) -> Option<Arc<BuiltModel>> {
+        self.before_draft_placed_tracked(view, data, None)
+    }
+
+    /// Like [`Self::before_draft_tracked`], with the overrides of the instance at `placed` for
+    /// a part edited in place.
+    #[must_use]
+    pub fn before_draft_placed_tracked(
+        self: &Arc<Self>,
+        view: &TrackedProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Arc<BuiltModel>> {
         Read::Data(data).repeat(view, &self.kinds);
         Read::Session(data).repeat(view, &self.kinds);
-        let key = before_draft_key(view.untracked(), data)?;
+        if let Some(placed) = placed {
+            Read::Data(placed.host).repeat(view, &self.kinds);
+        }
+        let key = before_draft_key(view.untracked(), data, placed)?;
+        let shown = match key.1 {
+            Build::InPlace { host, instance, .. } => Build::InPlace {
+                host,
+                instance,
+                before_draft: false,
+            },
+            _ => Build::Shown,
+        };
         // Starting after the shown build lets this one resume the walk that build keeps.
-        let found = if self.running().contains_key(&(data, Build::Shown)) {
+        let found = if self.running().contains_key(&(data, shown)) {
             self.cached(view.untracked(), key)
         } else {
             let (found, settled) =
@@ -399,13 +554,26 @@ impl ModelCache {
         for read in found.reads.iter() {
             read.repeat(view, &self.kinds);
         }
+        self.track_left_out(view);
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
     /// The part built up to its open draft once that build landed, starting none.
     #[must_use]
     pub fn before_draft_ready(&self, view: &ProjectView, data: DataId) -> Option<Arc<BuiltModel>> {
-        let found = self.cached(view, before_draft_key(view, data)?)?;
+        self.before_draft_placed_ready(view, data, None)
+    }
+
+    /// Like [`Self::before_draft_ready`], with the overrides of the instance at `placed` for a
+    /// part edited in place.
+    #[must_use]
+    pub fn before_draft_placed_ready(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Arc<BuiltModel>> {
+        let found = self.cached(view, before_draft_key(view, data, placed)?)?;
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
@@ -536,8 +704,13 @@ impl ModelCache {
             // `entry` notes the failure, the thread only lives on to land it.
             let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 Building::keeping_only(|| {
-                    self.entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain)
-                })
+                    let _claim = self.building.claim_after_others(key, &view);
+                    // It may have been let go of before the claim, which ends it from here on.
+                    let current = self.running().get(&key).map(|run| run.run);
+                    if current == Some(number) {
+                        self.entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain);
+                    }
+                });
             }));
             let mut running = self.running();
             let Some(run) = running.get_mut(&key).filter(|run| run.run == number) else {
@@ -623,9 +796,20 @@ impl ModelCache {
         }
     }
 
-    /// The value of the entry at `key` used last.
-    fn last_used(&self, key: (DataId, Build)) -> Option<Built> {
-        Some(self.lock().get(&key)?.first()?.value.clone())
+    /// The value of the entry at `key` the project of `view` used last, or the one built last for
+    /// the copy it is of, else the one used last.
+    pub(crate) fn last_used(&self, view: &ProjectView, key: (DataId, Build)) -> Option<Built> {
+        let entries = self.lock();
+        let kept = entries.get(&key)?;
+        let own = if view.is_read_only_copy() {
+            kept.iter()
+                .position(|entry| entry.view.is_same_source_as(view))
+        } else {
+            crate::own_last(kept)
+        };
+        let value = kept.get(own.unwrap_or_default())?.value.clone();
+        drop(entries);
+        Some(value)
     }
 
     pub(crate) fn running(
@@ -661,9 +845,17 @@ fn empty(kinds: &Kinds, view: &ProjectView, data: DataId) -> Built {
         .ok_or(SourceError::Missing)
 }
 
-/// The entry the part built up to its open draft is kept at.
-fn before_draft_key(view: &ProjectView, data: DataId) -> Option<(DataId, Build)> {
+/// The entry the part built up to its open draft is kept at, with the overrides of the
+/// instance at `placed`.
+fn before_draft_key(
+    view: &ProjectView,
+    data: DataId,
+    placed: Option<crate::Placed>,
+) -> Option<(DataId, Build)> {
     let before = crate::before_draft(view, data)?;
+    if let Some(build) = placed.and_then(|placed| crate::placed_build(view, data, placed, true)) {
+        return Some((data, build));
+    }
     // A new step at the end of a part with nothing hidden comes after its built entry.
     let build =
         if before.splice == (Splice::Insert { before: None }) && before.hidden_parts.is_empty() {

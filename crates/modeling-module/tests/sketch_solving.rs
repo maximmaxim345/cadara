@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::operation::sketch::{
     DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
     SketchPlane, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
@@ -94,6 +97,7 @@ fn constrained_square() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -173,6 +177,7 @@ fn equal_radius_copies_the_dimensioned_circle() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let solved = solve_sketch(&sketch, None);
     assert_eq!(solved.status, SolveStatus::Converged);
@@ -336,6 +341,7 @@ fn a_refused_constraint_names_no_repeat_of_unrelated_geometry() {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let vertical = SketchChange::AddConstraint {
         id: Uuid::from_u128(30),

@@ -13,7 +13,7 @@ use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use project::DataId;
 use uuid::Uuid;
 use viewport::{DynamicViewportPlugin, Viewport, ViewportPipeline};
-use workspace::{DrawMode, Embedding, Hosting};
+use workspace::{DrawMode, Embedding, Hosting, InPlace};
 
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod fixture;
@@ -81,6 +81,10 @@ fn embedded(
             leg,
             Embedding {
                 placement,
+                in_place: Some(InPlace {
+                    host: table,
+                    instance: Uuid::from_u128(2),
+                }),
                 ..Embedding::default()
             },
         ))
@@ -101,6 +105,12 @@ fn embedded(
     .unwrap();
     viewport.pipeline.set_host(Some(host));
     viewport
+}
+
+/// The height of the part drawn in front.
+fn own_height(frame: &RenderPrimitive) -> f32 {
+    let z = frame.scene.geometry.world_positions().iter().map(|p| p.z);
+    z.clone().fold(f32::MIN, f32::max) - z.fold(f32::MAX, f32::min)
 }
 
 /// The height of each instance the host hands over.
@@ -198,4 +208,42 @@ fn the_host_follows_a_draft_of_the_edited_part_opened_after_the_first_frame() {
     f.session::<ModelingModule>(leg, session_data::SessionChange::CloseDraft);
     viewport.update(f.view());
     assert_eq!(other(&viewport), 1.0, "the draft closed");
+}
+
+#[test]
+fn the_part_edited_in_place_draws_with_the_overrides_of_its_instance() {
+    use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
+    use modeling_module::number::{Input, Number};
+    use modeling_module::persistent_data::ModelingTransaction;
+    let (mut f, leg, table, placement) = table();
+    let depth = Parameter::new("depth", "1 mm");
+    f.modeling(leg, ModelingTransaction::SetParameter(depth.clone()));
+    f.modeling(
+        leg,
+        ModelingTransaction::SetExpression {
+            step_id: Uuid::from_u128(2),
+            input: Input::Number(Number::Depth),
+            expression: Some(Expression::new("depth", Units::default())),
+            settled: None,
+        },
+    );
+    let mut viewport = embedded(&f, leg, table, placement);
+    let height = |viewport: &Viewport| {
+        let mut height = 0.0;
+        frame(viewport, |frame| height = own_height(frame));
+        height.round()
+    };
+    assert_eq!(height(&viewport), 1.0, "no override yet");
+    f.change(
+        table,
+        AssemblyTransaction::EditInstance {
+            id: Uuid::from_u128(2),
+            change: InstanceChange::SetOverrides(ParameterOverrides::from([(
+                depth.id,
+                Expression::new("4 mm", Units::default()),
+            )])),
+        },
+    );
+    viewport.update(f.view());
+    assert_eq!(height(&viewport), 4.0, "the instance's override");
 }

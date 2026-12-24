@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::expression::{
     self, AngleUnit, Expression, ExpressionError, LengthUnit, Parameter, Units,
 };
@@ -31,6 +34,7 @@ fn with_depth(pd: &mut PersistentData, text: &str) {
         step_id: Uuid::from_u128(EXTRUDE),
         input: Input::Number(Number::Depth),
         expression: Some(Expression::new(text, Units::default())),
+        settled: None,
     });
 }
 
@@ -123,6 +127,7 @@ fn parameter_uses_follow_parameters_and_skip_inputs_the_step_lost() {
     pd.apply(ModelingTransaction::DeleteParameter {
         name: "a".into(),
         value: None,
+        settled: None,
     });
     pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(EXTRUDE),
@@ -161,6 +166,46 @@ fn renaming_a_parameter_replaces_whole_names_only() {
 }
 
 #[test]
+fn a_name_that_is_gone_tells_so_and_stays_while_other_names_change() {
+    let gone = |name: &str| Err(ExpressionError::Gone(name.into()));
+    let parameters = [Parameter::new("w", "1"), Parameter::new("h", "2")];
+    let eval = |text: &str| {
+        Expression::new(text, Units::default()).evaluate(Unit::Millimeter, &parameters)
+    };
+    assert_eq!(eval("w?"), gone("w"));
+    assert_eq!(eval("h + w? * 2"), gone("w"));
+    assert_eq!(
+        eval("w?").unwrap_err().to_string(),
+        "The parameter w is gone. Type a value or another parameter."
+    );
+    for text in ["w ?", "?", "w??", "2?", "mm?"] {
+        assert_eq!(eval(text), Err(ExpressionError::Invalid), "{text}");
+    }
+    assert_eq!(expression::names("h + w? * h"), ["h"]);
+
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    for parameter in parameters {
+        pd.apply(ModelingTransaction::SetParameter(parameter));
+    }
+    with_depth(&mut pd, "w? + w + h");
+    for (from, to) in [("w", "width"), ("h", "height")] {
+        pd.apply(ModelingTransaction::RenameParameter {
+            from: from.into(),
+            to: to.into(),
+        });
+    }
+    let text = |pd: &PersistentData| pd.steps()[1].expressions[0].1.text.clone();
+    assert_eq!(text(&pd), "w? + width + height");
+    pd.apply(ModelingTransaction::DeleteParameter {
+        name: "height".into(),
+        value: Some("(2)".into()),
+        settled: None,
+    });
+    assert_eq!(text(&pd), "w? + width + (2)");
+}
+
+#[test]
 fn a_parameter_cycle_fails_the_step_using_it() {
     let mut pd = PersistentData::default();
     cube(&mut pd, 0.0, 1);
@@ -192,6 +237,7 @@ fn deleting_a_used_parameter_keeps_its_value_where_it_was_used() {
     pd.apply(ModelingTransaction::DeleteParameter {
         name: "d".into(),
         value,
+        settled: None,
     });
     assert!(pd.steps().iter().all(|s| s.expressions.is_empty()));
     assert!(pd.build().errors.is_empty());
@@ -248,6 +294,7 @@ fn dimensioned(sketch: Sketch, text: &str, parameters: &[(&str, &str)]) -> Persi
         step_id: Uuid::from_u128(SKETCH),
         input: Input::Dimension(Uuid::from_u128(100)),
         expression: Some(Expression::new(text, Units::default())),
+        settled: None,
     });
     pd
 }
@@ -543,4 +590,38 @@ fn a_new_parameter_under_a_renamed_ones_old_name_takes_another_id_on_every_repla
     };
     let ids = replay();
     assert_eq!((ids.len(), ids[0] != ids[1], replay()), (2, true, ids));
+}
+
+#[test]
+fn the_next_name_of_a_parameter_counts_on_and_is_a_name_an_expression_reads() {
+    let cases = [
+        ("width", "width_2"),
+        ("width_2", "width_3"),
+        ("width_9", "width_10"),
+        ("plate_width", "plate_width_2"),
+        // A digit without the `_` belongs to the word.
+        ("d1", "d1_2"),
+        ("d_007", "d_007_2"),
+        ("_2", "_3"),
+        ("_", "__2"),
+        ("h\u{f6}he", "h\u{f6}he_2"),
+        ("w_18446744073709551614", "w_18446744073709551615"),
+        ("w_18446744073709551615", "w_18446744073709551615_2"),
+    ];
+    for (name, next) in cases {
+        assert_eq!(expression::next_name(name), next);
+    }
+    // What a unit or a function of other CAD programs would become.
+    let words = ["mm", "cm", "m", "in", "deg", "rad", "sqrt", "sin", "pi"];
+    for name in cases.into_iter().map(|(name, _)| name).chain(words) {
+        let next = expression::next_name(name);
+        assert!(expression::valid_name(&next), "{next}");
+        assert!(!expression::is_unit(&next), "{next}");
+        let text = format!("{next}*2");
+        assert_eq!(expression::names(&text), std::slice::from_ref(&next));
+        let parameters = [Parameter::new(&next, "7 mm")];
+        let twice =
+            Expression::new(&text, Units::default()).evaluate(Unit::Millimeter, &parameters);
+        assert_eq!(twice, Ok(14.0), "{next}");
+    }
 }

@@ -19,13 +19,26 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// The key of a log entry, which orders the log.
+/// The key of a log entry, which orders the log. Stored as the pair `[lamport, session]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LogKey {
     /// The Lamport clock of the entry, compared first.
     pub lamport: u64,
     /// The session that wrote the entry, which orders entries of equal clocks.
     pub session: SessionId,
+}
+
+impl serde::Serialize for LogKey {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (self.lamport, self.session).serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for LogKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (lamport, session) = <(u64, SessionId)>::deserialize(deserializer)?;
+        Ok(Self { lamport, session })
+    }
 }
 
 /// The entries of a project's log in log order, described, made by [`Project::history`].
@@ -44,9 +57,9 @@ pub struct LogKey {
 ///
 /// A history is built whole and does not grow with the log. Its cost is one replay of the
 /// log per branch that applies the changes of documents and data and only the transactions
-/// of modules with references, plus a full such replay at each merge and at each Undo or Redo
-/// of a merge, of a change of documents or data, or of any transaction of a module with
-/// references (every Assembly edit, whether or not it changed a reference).
+/// of modules with references, plus a full such replay at each merge, at each Undo or Redo of a
+/// merge, and at each one by a session of another branch that reaches a change of documents or
+/// data or a transaction of a module with references (every Assembly edit).
 #[derive(Debug, Clone)]
 pub struct History {
     entries: Vec<EntryDescription>,
@@ -183,12 +196,28 @@ impl LightReplay {
         Ok(Self(replay, line))
     }
 
-    fn continues(&self, prefix: &[LogEntry], branch: BranchId, light: &ModuleRegistry) -> bool {
-        self.0.continues(prefix, branch, light)
+    /// Whether [`LightReplay::extend`] can replay the entry `prefix` holds past this replay.
+    /// `passes` says that it changes nothing this replay applies.
+    fn follow(
+        &mut self,
+        prefix: &[LogEntry],
+        branch: BranchId,
+        light: &ModuleRegistry,
+        passes: bool,
+    ) -> bool {
+        if !passes {
+            return self.0.follow(prefix, branch, light);
+        }
+        self.0.pass(prefix);
+        true
     }
 
-    /// Replays the entries `prefix` holds past this replay, also an Undo or a Redo that
-    /// [`LightReplay::continues`] refuses but that changes nothing this replay applies.
+    /// Whether `entry` goes on by the rules this replay followed.
+    fn follows_rules_of(&self, entry: &LogEntry) -> bool {
+        self.0.follows_rules_of(entry)
+    }
+
+    /// Replays the entry `prefix` holds past this replay, which [`LightReplay::follow`] took.
     fn extend(
         &mut self,
         prefix: &[LogEntry],
@@ -218,12 +247,25 @@ impl Project {
     /// # Errors
     /// Returns an error if a module the log uses is not registered.
     pub fn history(&self, reg: &ModuleRegistry) -> Result<History, HistoryError> {
+        self.history_from(reg, true)
+    }
+
+    /// [`Project::history`] replaying the whole log up to each position, for tests of the one
+    /// that goes on from the position before.
+    #[doc(hidden)]
+    pub fn history_by_whole_replays(&self, reg: &ModuleRegistry) -> Result<History, HistoryError> {
+        self.history_from(reg, false)
+    }
+
+    fn history_from(&self, reg: &ModuleRegistry, go_on: bool) -> Result<History, HistoryError> {
         let mut log: Vec<LogEntry> = self.log.clone();
         log.sort_by_key(|entry| (entry.lamport, entry.session));
         let sessions: HashMap<SessionId, (UserId, BranchId)> = log
             .iter()
             .filter_map(|entry| match entry.payload {
-                LogPayload::NewSession { user, branch } => Some((entry.session, (user, branch))),
+                LogPayload::NewSession { user, branch, .. } => {
+                    Some((entry.session, (user, branch)))
+                }
                 _ => None,
             })
             .collect();
@@ -236,6 +278,7 @@ impl Project {
             &reached,
             self.user,
             branches.chain([self.branch]),
+            go_on,
         )?;
         let empty = Arc::new(Shape::default());
         let mut entries: Vec<EntryDescription> = Vec::with_capacity(log.len());
@@ -261,7 +304,7 @@ impl Project {
                 },
                 LogPayload::Undo => EntryKind::Undo { target },
                 LogPayload::Redo => EntryKind::Redo { target },
-                LogPayload::MergeBranch { from, into } => EntryKind::Merge {
+                LogPayload::MergeBranch { from, into, .. } => EntryKind::Merge {
                     from: *from,
                     into: *into,
                     undone,
@@ -336,6 +379,16 @@ impl History {
         }
     }
 
+    /// Whether a document held `data` right after the entry at `position`, on the branch the
+    /// project is on.
+    #[must_use]
+    pub fn holds(&self, position: usize, data: DataId) -> bool {
+        self.shapes
+            .get(&self.branch)
+            .and_then(|shapes| shapes.get(position))
+            .is_some_and(|shape| shape.owner(data).is_some())
+    }
+
     /// The position of the entry with `key`.
     #[must_use]
     pub fn position_of(&self, key: LogKey) -> Option<usize> {
@@ -371,6 +424,7 @@ fn branch_shapes(
     reached: &HashMap<usize, usize>,
     viewer: UserId,
     branches: impl Iterator<Item = BranchId>,
+    go_on: bool,
 ) -> Result<HashMap<BranchId, Vec<Arc<Shape>>>, ProjectViewError> {
     let fns = reg.reference_fns();
     let mut light = reg.clone();
@@ -383,14 +437,15 @@ fn branch_shapes(
     let mut out = HashMap::new();
     for branch in branches {
         if let std::collections::hash_map::Entry::Vacant(vacant) = out.entry(branch) {
-            vacant.insert(shapes(log, &light, &fns, reached, viewer, branch)?);
+            vacant.insert(shapes(log, &light, &fns, reached, viewer, branch, go_on)?);
         }
     }
     Ok(out)
 }
 
 /// The shape after each position of `log`, sorted, replayed for `viewer` on `branch` through
-/// `light`, the registry applying only the transactions of modules with references.
+/// `light`, the registry applying only the transactions of modules with references. Each position
+/// goes on from the replay before when it can and `go_on` allows it.
 fn shapes(
     log: &[LogEntry],
     light: &ModuleRegistry,
@@ -398,6 +453,7 @@ fn shapes(
     reached: &HashMap<usize, usize>,
     viewer: UserId,
     branch: BranchId,
+    go_on: bool,
 ) -> Result<Vec<Arc<Shape>>, ProjectViewError> {
     let mut shapes = Vec::with_capacity(log.len());
     let mut replay: Option<LightReplay> = None;
@@ -405,15 +461,24 @@ fn shapes(
     for position in 0..log.len() {
         let prefix = &log[..=position];
         let entry = &log[position];
-        let steps_light = matches!(entry.payload, LogPayload::Undo | LogPayload::Redo)
-            && reached.get(&position).is_none_or(|&target| {
+        let steps = matches!(entry.payload, LogPayload::Undo | LogPayload::Redo);
+        let steps_light = match entry.payload {
+            LogPayload::Undo | LogPayload::Redo => reached.get(&position).is_none_or(|&target| {
                 matches!(log[target].payload, LogPayload::Changes(_))
                     && !reshapes(&log[target], fns)
+            }),
+            LogPayload::Changes(_) | LogPayload::UserState(_) => !reshapes(entry, fns),
+            _ => false,
+        };
+        let followed = go_on
+            && replay.as_mut().is_some_and(|replay| {
+                let passes = steps_light && replay.follows_rules_of(entry);
+                replay.follow(prefix, branch, light, passes)
             });
         match replay.as_mut() {
-            Some(replay) if steps_light || replay.continues(prefix, branch, light) => {
+            Some(replay) if followed => {
                 replay.extend(prefix, light, viewer)?;
-                if reshapes(entry, fns) {
+                if steps && !steps_light || reshapes(entry, fns) {
                     shape = Arc::new(replay.shape(fns));
                 }
             }
@@ -509,7 +574,9 @@ fn describe(
         Change::MoveFolder { old_path, .. } => {
             (format!("Move folder {}", old_path.get_name()), None, None)
         }
-        Change::CreateData { id, .. } => ("Create data".into(), Some(*id), owner(*id)),
+        Change::CreateData { id, .. } | Change::EnsureData { id, .. } => {
+            ("Create data".into(), Some(*id), owner(*id))
+        }
         Change::DeleteData(id) => ("Delete data".into(), Some(*id), owner(*id)),
         Change::MoveData { id, .. } => ("Move data".into(), Some(*id), owner(*id)),
         Change::Transaction { id, args } => (
@@ -525,6 +592,20 @@ fn describe(
             owner(*id),
         ),
         Change::AddAttachment(_) => ("Add attachment".into(), None, None),
+        Change::Resolve { id, args, .. } => (
+            args.as_ref()
+                .and_then(|args| named(&args.module, &|entry| (entry.history_name)(args)))
+                .unwrap_or_else(|| "Resolve".into()),
+            *id,
+            id.and_then(owner),
+        ),
+        Change::DuplicateDocument {
+            source, document, ..
+        } => (
+            format!("Duplicate {}", name(*source)),
+            None,
+            Some(*document),
+        ),
     };
     ChangeDescription {
         label,
@@ -609,10 +690,14 @@ fn summarize(
         Change::CreateDocument { .. }
         | Change::DeleteDocument(_)
         | Change::RenameDocument { .. }
-        | Change::MoveDocument { .. } => 0,
-        Change::Transaction { .. } | Change::UserTransaction { .. } => 1,
+        | Change::MoveDocument { .. }
+        | Change::DuplicateDocument { .. } => 0,
+        Change::Transaction { .. } | Change::UserTransaction { .. } | Change::Resolve { .. } => 1,
         Change::CreateFolder(_) | Change::DeleteFolder(_) | Change::MoveFolder { .. } => 2,
-        Change::CreateData { .. } | Change::DeleteData(_) | Change::MoveData { .. } => 3,
+        Change::CreateData { .. }
+        | Change::EnsureData { .. }
+        | Change::DeleteData(_)
+        | Change::MoveData { .. } => 3,
         Change::AddAttachment(_) => 4,
     };
     let label = raw

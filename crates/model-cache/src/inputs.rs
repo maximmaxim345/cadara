@@ -3,7 +3,7 @@
 use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, ModelCache};
-use assembly_module::build::{SourceError, Sources};
+use assembly_module::build::{BuiltAssembly, Failure, SourceError, Sources};
 use assembly_module::references::insertable;
 use modeling_module::expression::{Parameter, ParameterOverrides};
 use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
@@ -89,7 +89,7 @@ pub struct Inputs<'a> {
     view: &'a Arc<ProjectView>,
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
-    /// The source placed with its open draft where it overrides nothing, else as built.
+    /// The source placed with its open draft, with the overrides of each instance.
     showing: Option<DataId>,
     sources: RefCell<Vec<Source>>,
     reads: RefCell<Vec<Read>>,
@@ -121,7 +121,7 @@ impl<'a> Inputs<'a> {
         }
     }
 
-    /// These inputs placing `showing` with its open draft, wherever its overrides change nothing.
+    /// These inputs placing `showing` with its open draft at every instance.
     pub const fn showing(mut self, showing: Option<DataId>) -> Self {
         self.showing = showing;
         self
@@ -159,12 +159,11 @@ impl<'a> Inputs<'a> {
     }
 
     fn source(&self, data: DataId, overrides: &ParameterOverrides) -> Built {
-        let mut build = crate::source_build(self.view, data, overrides);
-        if build == Build::Built && self.showing == Some(data) {
+        if self.showing == Some(data) {
             // Whether a draft is open decides the build, so a draft opening or closing is a change.
             self.note(Read::Session(data));
-            build = crate::drafted_build(self.view, data);
         }
+        let build = crate::shown_source_build(self.view, data, overrides, self.showing);
         let found = self
             .cache
             .entry(self.view, data, build, overrides, self.chain);
@@ -201,6 +200,15 @@ impl Sources for Inputs<'_> {
         self.source(data, overrides)
             .map(|shown| Arc::clone(shown.model()))
     }
+
+    fn failures(&self, data: DataId) -> Vec<Failure> {
+        let sources = self.sources.borrow();
+        sources
+            .iter()
+            .filter(|((source, _), _)| *source == data)
+            .find_map(|(_, built)| built.as_ref().ok()?.output::<BuiltAssembly>())
+            .map_or_default(|assembly| assembly.failures.clone())
+    }
 }
 
 impl ProjectInputs for Inputs<'_> {
@@ -214,10 +222,15 @@ impl ProjectInputs for Inputs<'_> {
             part: self.host,
             step,
         };
-        if self.named && self.current() {
-            self.cache
-                .walking_now()
-                .insert(self.host, (step, web_time::Instant::now()));
+        if self.current() {
+            self.cache.note(self.claim, Some(step));
+            if self.named {
+                let mut walking = self.cache.walking_now();
+                // A walk waiting for this step notes it too, which must not make it look newer.
+                if walking.get(&self.host).is_none_or(|(now, _)| *now != step) {
+                    walking.insert(self.host, (step, web_time::Instant::now()));
+                }
+            }
         }
         self.chain.report(Some(step));
     }

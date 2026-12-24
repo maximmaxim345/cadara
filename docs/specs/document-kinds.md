@@ -9,17 +9,16 @@ Scope: documents with a kind (Part, Assembly, later Drawing) set by their
 primary data, a separate assembly module (instances, joints, grounding,
 inline parts), inserts by `DataId`, inline parts and "Move to own document",
 the loop check, workspaces per module with tabs on data, the shared model
-cache, the interfaces editing in place needs, and the cut into branches for
-groups A, B and C.
+cache and the interfaces editing in place needs.
 
 Builds on: the assembly decisions, the `project` log and
 views, `modeling-module` inserts and joints as they are today, drafts
 (`sketch.md`, `saved-format.md` section 7), `assembly.md` for the joint and
 manipulator UX that stays.
 
-Not in 0.1: editing in place with the rest of the assembly dimmed (right
-after 0.1, only its interfaces are built now, `edit-in-place.md`), flexible sub-assemblies,
-drawings, parameters in assemblies (see question 2), importing STEP
+Editing a part in place with the rest of the assembly dimmed is in
+`edit-in-place.md`, the data of a Drawing in `drawings.md`. Not in 0.1:
+flexible sub-assemblies, drawings, parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
 ## Before this spec
@@ -102,8 +101,6 @@ pub struct PlannedDocument<'a, 'b> { pub id: DocumentId, pub primary: DataId, /*
 - New document asks Part or Assembly, Part first and the default (section 5).
 - Part documents have no Insert, no joints and no Ground. Several bodies in a
   part stay, as today.
-- `CLAUDE.md`: the principle "no separate part and assembly document types"
-  is replaced by the kinds in `refactor/document-kinds`, not before.
 
 ## 2. The assembly module
 
@@ -155,12 +152,11 @@ pub struct Snap { pub instance: Uuid, pub at: SnapGeometry, pub on: Option<TopoR
 ```
 
 - Joints reference (instance, stable name): `SnapGeometry` and `on` hold
-  `TopoRef`s in the source's names, as `PartRef::Insert` snaps do today.
-  `PartRef::Own` is gone, an assembly has no own body.
+  `TopoRef`s in the source's names. An assembly has no own body to snap on.
 - `Placement`, `SnapGeometry`, `Occurrence` and the frame of a snap on one
   part stay in `modeling-module`, since they describe part geometry
-  (`snap.rs` gets `frame_at(names, shape, at, on)` that `snap_frame` and the
-  assembly both call). `JointKind`, `Joint`, `Snap`, `JointConstraint` and
+  (`frame_at` in `snap.rs`, which the assembly and the viewport both call).
+  `JointKind`, `Joint`, `Snap`, `JointConstraint` and
   the solver live in `assembly-module`.
 - Instance and joint values are plain numbers in mm and degrees in 0.1
   (question 2). The number fields still accept units ("2 in").
@@ -264,11 +260,13 @@ pub struct BuiltAssembly {
   and thumbnails keep working on `model`. `Occurrence.id` holds the
   instance id.
 - Joints in list order (creation order, there is no timeline): the same
-  propagation and Levenberg-Marquardt solve as `walk/assembly.rs`, with
+  propagation and Levenberg-Marquardt solve as before this spec, with
   groups of instances and a group grounded when one of its instances is.
   A joint that can't hold fails with `JointError::Conflict` naming the
-  joint holding its parts, the newer joint fails, as today. The rule "joint
-  not above its inserts" disappears.
+  joint holding its parts, the newer joint fails, as today. A joint with a
+  snap on an instance that is gone or could not be placed fails with
+  `JointError::MissingPart`. The rule "joint not above its inserts"
+  disappears.
 - Sub-assemblies: an instance whose source is an Assembly's primary data
   takes that assembly's built `model` as one rigid part (its own joints
   solved, then frozen). Joints in the outer assembly may snap onto any face
@@ -496,16 +494,23 @@ pub trait Workspace {
     /// Undo or redo of the open draft, else of the data's history through
     /// `Context::step_history`, naming what it changed for a notice.
     fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
-    /// One level of the Esc ladder.
-    fn escape(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// One level of the Esc ladder, `false` when nothing was left to back out of.
+    fn escape(&mut self, cx: &mut Context<'_, Self::Shared>) -> bool;
     /// Closes an open row menu of the side panels, `false` when none was open.
     fn close_menu(&mut self) -> bool;
+    /// Whether a question that waits for an answer shows over the page, like the one before a delete.
+    fn asks(&self) -> bool { false }
     /// The side panels went off screen, so no row of them stays under the pointer.
     fn side_panels_hidden(&mut self) {}
     /// The tab comes to the front, newly opened or from the background.
     fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// The tab shows another point in History, whose copy of the project holds an empty session.
+    fn point_changed(&mut self, cx: &mut Context<'_, Self::Shared>) {}
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// Default: nothing. The tab closes for good, on screen or not: write what an open
+    /// dialog would lose and the recovery file does not keep.
+    fn close(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, for the pencil mark.
     fn has_draft(view: &ProjectView, data: DataId) -> bool;
     /// The data's open draft for the recovery file, read without an open tab.
@@ -607,7 +612,7 @@ pub struct History<M> {
 }
 ```
 
-- As built in `refactor/workspace-boundary`: `ViewContext` and `Read` exist
+- As built: `ViewContext` and `Read` exist
   because iced draws through `view(&self)`, `Shared` holds what all tabs of
   a workspace share (panel collapse, last sizes, the preview guards for the
   Part workspace) so the shell keeps no workspace fields of its own, and the
@@ -629,6 +634,13 @@ pub struct History<M> {
 - Section and Measure are shared analysis tools that both workspaces offer,
   since both show a `BuiltModel` (`crates/workspace-kit/src/analysis.rs`,
   `section-measure.md`).
+- Named views are shared the same way (`crates/workspace-kit/src/views.rs`,
+  `named-views.md`): the views live in the document's render setup, and a
+  kind's core module says what of its user data a view keeps and how a
+  recall writes it back by implementing `render_setup::ViewKind`
+  (`crates/modeling-module/src/view_state.rs`,
+  `crates/assembly-module/src/view_state.rs`). A new kind gets views by
+  implementing it, with no change in `render-setup`.
 
 What stays in `cadara` (the shell): the window, the Projects page and its
 explorer, search and recents, tabs and the tab strip, the header frame and
@@ -639,7 +651,7 @@ export, file pickers, the debug driver (it asks the active workspace for
 
 Moves behind the trait: the toolbar groups, dialogs, the Design tree, the
 Parts and Parameters panels, sketch tools, constraints and drafts into the
-Part workspace, the insert and joint UI into the Assembly workspace (A5).
+Part workspace, the insert and joint UI into the Assembly workspace.
 
 Checked against drafting without building it: a drafting workspace returns a
 sheet viewport plugin, a Views and Sheets panel, Annotate tools and its own
@@ -649,21 +661,40 @@ else from the shell. It never hosts or is hosted.
 The UI-free tool layer after 0.1 sits below this trait: tools become state
 machines a workspace drives, the trait stays the frontend boundary.
 
-### Nested workspaces (interfaces only in 0.1)
+### Nested workspaces
 
 ```rust
 // crates/workspace/src/embedding.rs
-pub struct Embedding { pub placement: Isometry3<f64>, pub mode: DrawMode }
+pub struct Embedding {
+    pub placement: Isometry3<f64>,
+    pub mode: DrawMode,
+    pub hosting: Option<Hosting>,
+    pub in_place: Option<InPlace>,
+}
 pub enum DrawMode { Normal, Dimmed }
+pub struct InPlace { pub host: DataId, pub instance: Uuid }
 ```
 
 - What editing in place does for the user is in `edit-in-place.md`. It
-  is a tab whose `host` is set: the host assembly's plugins draw with
-  `DrawMode::Dimmed`, with the edited instance hidden through the host's
-  session. The part workspace's plugins draw the edited data's `shown`
-  build at the instance's placement (`Embedding.placement`), the shell's
-  title box carries Back, and the host's workspace state stays in the
-  tab for Back.
+  is a tab whose `host` is set: the tab's data, document, workspace and
+  viewport are the part's, and `Tab::host` keeps the Assembly's (its
+  data, document, workspace and viewport with its camera) for Back.
+  `Tab::home` is the Assembly's, which the tab strip, the tab's name and
+  opening a document go by.
+- `Request::EditInPlace { instance }` asks the shell to enter, and
+  `Context::in_place` and `ViewContext::in_place` tell the part's
+  workspace which placement it edits. The part's workspace keeps its
+  saved camera out of it, so Back returns to the Assembly's camera.
+- The view has two chains (`ViewportPipeline::set_host`): the Assembly's
+  plugins draw `Dimmed` with the edited instance hidden through the
+  `Hosting` build, and the part's plugins draw the edited data's
+  `InPlace` build, the part with the instance's overrides, in the part's
+  own coordinates. The Assembly is moved by the inverse of the
+  placement, so picks, the camera and the view cube work in the part's
+  coordinates.
+- The shell reads the placement from the `Hosting` build each refresh.
+  When the joints move the instance, the camera moves with it, so the
+  Assembly stays put on screen.
 - A `shown` build stops at the open draft's step (`Plan::drafted`), so it
   can't stand in for the other placements or for the joints: with Leg's
   first sketch open it holds no Extrude. While a draft is open in place
@@ -674,12 +705,9 @@ pub enum DrawMode { Normal, Dimmed }
   build places every instance of the edited data, the edited one too,
   from those, and solves its joints on them (`edit-in-place.md` section
   3.1).
-- In 0.1 every plugin takes an `Embedding` (identity, `Normal`), `Tab.host`
-  exists and is always `None`, except in a tab the debug driver's
-  `embedpart` opens (`docs/debug-driver.md`), the test hook of editing in
-  place: there the host's plugins draw `Dimmed` in a second chain of the
-  same viewport, faded and without the edited instance, around the part's
-  plugins, which keep the part's own coordinates.
+- Outside editing in place every plugin takes an `Embedding` with the
+  identity, `Normal` and neither `hosting` nor `in_place`, and `Tab.host`
+  is `None`.
 
 ## 5. UI
 
@@ -706,6 +734,9 @@ Assembly tab:
   assembly", inline parts without instances greyed with `Place`), `Joints`
   panel (one row per joint, glyph per type, hover highlights both snaps,
   error state). No Design timeline, no Parameters panel.
+- A Parts row's menu holds `Rename`, `Move`, `Parameters`, `Ground`,
+  `Open`, `Edit in place` (`edit-in-place.md` section 1), `Move to own
+  document` for an inline part, and `Delete`.
 - Parts rows: pin when grounded, `free` for a part no joint or grounding
   holds, an error badge with the reasons as its tip (its own and "Revolute
   1 failed: ..." per failed joint on it), eye, a name and note too long for
@@ -734,120 +765,11 @@ Part tab:
   with "in Table" below, its title menu adds `Move to own document` and
   `Show assembly`. Rename renames the inline part.
 
-Debug driver messages (group A adds them with the UI): `newdoc[:folder]`
+Debug driver messages: `newdoc[:folder]`
 stays Part, `newassembly[:folder]`, `newpart` (inline, in the open
 assembly), `owndoc` (Move to own document for the active inline tab),
 `opendata:<n>` (the n-th data of the open document). `dump` lists the
 active data, its kind, instances with grounding and errors, and joints.
-
-## 6. How it was built (branches)
-
-### Shared types and who defines them first
-
-| Type or trait | Crate | Defined by |
-|---|---|---|
-| `Document.primary`, `CreateDocument { primary }`, `create_document::<M>`, `primary()`, `kind()`, `module_of`, `owner_of` | `project` | B, `refactor/document-kinds` |
-| `LogEntry.scope: Option<DataId>`, `apply_changes_in`, `undo_in`, `redo_in` on `DataId` | `project` | B, `refactor/document-kinds` |
-| `DataReferences`, `register_references`, `references`, `reaches`, `users` | `project` | B, `refactor/document-kinds` |
-| `move_to_new_document`, `MoveDataError`, replay rules for missing data | `project` | B, `feat/inline-parts` |
-| `AssemblyModule`, `Assembly`, `Instance`, `Joint`, `Snap`, transactions, session, drafts, `Sources`, `BuiltAssembly`, `insertable`, `move_to_own_document` | `assembly-module` | C, `feat/assembly-module` |
-| `ModelCache`, `Shown` | `model-cache` | C, `feat/assembly-module` |
-| `Embedding`, `DrawMode` | `workspace` (own file) | C, `feat/assembly-viewport` |
-| `Workspace`, `Context`, `Request`, `Panels`, `History` | `workspace` | A, `refactor/workspace-boundary` |
-
-B and C never import anything A defines. A codes against B's and C's types
-once they are merged.
-
-### Group B (`project`, format)
-
-- B1 `refactor/document-kinds` (M): kinds and primary data, per data undo
-  scope, references and their queries, the `CLAUDE.md` principle. Call sites
-  in `cadara` and the tests change mechanically (`create_document`,
-  `apply_changes_in` and friends), nothing else in `cadara`. `DocState::new`
-  opens the primary data.
-- B2 `feat/inline-parts` core (S): `move_to_new_document`, the replay rules
-  for missing data and documents.
-
-### Group C (`modeling-module`, `assembly-module`, `model-cache`, `modeling-workspace`)
-
-- C1 `feat/assembly-module` (L): the crate and its data, transactions,
-  session and drafts, the build with joints and sub-assemblies, the solver,
-  `model-cache`. The solver and the joint code are copied from
-  `modeling-module`, which keeps its old insert and joint steps until C3 so
-  `cadara` keeps compiling without C touching it. The parts that need B
-  (`DataReferences` impl, `insertable`, the loop rule in the cache,
-  `move_to_own_document`) come last in the branch, after B1 and B2 merged.
-- C2 `feat/assembly-viewport` (M): `Embedding` and `DrawMode`, the modeling
-  viewport plugin takes an `Arc<ModelCache>` and an `Embedding`, `ModelNode`
-  reads `ModelCache::shown`, and the nodes that read `ModelingModule` data
-  (sketch overlay, reference images, update state) do nothing for other
-  data, so the same plugin shows assemblies. Snap picking on instances kept
-  `PartRef::Insert(id)` with the instance id until C3.
-- C3 `refactor/drop-part-inserts` (S, after A5): delete `Insert`, `Joint`,
-  `walk/assembly.rs`, `joint_solver.rs`, `ViewInputs`, `users_of`,
-  `ProjectInputs::built`, `PartId::Insert`, `PartRef`, rename
-  `Occurrence.step` to `id`, delete `JointGrounding` (`joint_moves`
-  replaces it, `joint-alignment.md` section 5). Only
-  mechanical call sites in `cadara`. After it the solver exists once.
-- Between and after these, `feat/preview-diff` and the cores of
-  `pick-fields` and `axis-plane-fields` as planned. `feat/joint-alignment`
-  (phase 5) builds on the assembly module.
-
-### Group A (`cadara`)
-
-- A1 `refactor/viewport-messages` and A2 `refactor/doc-state` (no spec,
-  running).
-- A3 `refactor/workspace-boundary` (L): the trait, `Context`, tabs keyed by
-  data, `WorkspaceState` with only the Part workspace, the modeling UI moved
-  behind the trait, recovery entries per module (`KeptDraft { data, module,
-  draft }`), thumbnails keyed by data.
-- A4 `feat/document-kinds-ui` (S, needs B1 and C1): New document kind
-  choice, kind glyphs, Assembly documents open the Assembly workspace (empty
-  state only at first).
-- A5 `feat/assembly-ui` (L, needs C1 and C2): the Assembly workspace
-  (Insert picker by `DataId`, instance rows, Move draft with the
-  manipulator, Joint dialog and panel, Ground), the Part workspace loses its
-  Assemble group and the insert and joint dialogs.
-- A6 `feat/inline-parts-ui` (M, needs B2 and C1): New part, inline rows on
-  the Projects page and in the Parts panel, "Leg (in Table)" tabs, Move to
-  own document, Delete with confirm.
-
-### Merge order
-
-B1, B2, C1 (rebased onto B2 before its last commits), C2, then A3 when it
-is ready (it needs nothing from B or C beyond rebasing onto B1's renamed
-`project` calls), A4, A5, C3, A6. A1 and A2 merge whenever they finish.
-Only C3 waits for A (A5), and nothing in B or C waits for A before it. B1
-and B2 stay inside `project` and its call sites, so C1 starts right away on
-the parts that don't need them.
-
-### Tests that move
-
-- `modeling-module/tests/joint.rs` to `assembly-module/tests/joints.rs`,
-  rewritten on instances. The two own-body cases
-  (`an_insert_joins_onto_the_documents_own_body`,
-  `a_moving_own_body_stays_and_the_insert_moves`) go, an assembly has no own
-  body. `a_snap_on_a_part_inserted_later_fails` becomes "a snap on a removed
-  instance fails".
-- `modeling-module/tests/insert.rs` to `assembly-module/tests/instances.rs`
-  (placement, naming, occurrences, unbuildable source).
-  `later_features_leave_the_inserted_model_alone` goes, assemblies have no
-  features. The `InstanceTarget::Body` case from `tests/bodies.rs` moves
-  there too.
-- The joint case in `modeling-module/tests/dependencies.rs` goes,
-  assemblies have no step dependencies.
-- `modeling-workspace/tests/inserts.rs`: `users_include_...` to
-  `project/tests/references.rs`, `inserting_a_user_fails_as_a_cycle` to
-  `assembly-module/tests/loops.rs` (with the deterministic rule),
-  `nested_inserts_add_up_their_placements` to sub-assemblies in
-  `instances.rs`, `editing_an_inserted_document_invalidates_its_users` to
-  `model-cache/tests/cache.rs`, `new_inserts_sit_beside_earlier_parts` with
-  `placement_beside` into `assembly-module`. The picking and snap tests stay
-  in `modeling-workspace` on an assembly fixture (C2).
-- `project/tests/undo_redo.rs` document scoped cases become data scoped,
-  other `project` tests change `create_document` mechanically (B1).
-- New: `project/tests/document_kinds.rs`, `project/tests/move_data.rs`,
-  `assembly-module/tests/drafts.rs`, `model-cache/tests/thread_safety.rs`.
 
 ## Changes to older specs
 
@@ -911,6 +833,8 @@ Decided as recommended below.
    them into their own crates also needs the shared UI helpers (number
    fields, pick fields, dialog layout) out of `cadara` first, which fits
    better with the tool layer after 0.1, or phase 8 for build times.
+   Since then they are crates of their own, `crates/part-workspace` and
+   `crates/assembly-workspace`.
 2. Parameters in assemblies: today an insert placement or a joint offset can
    use the document's parameters. Recommendation: plain values with units in
    0.1, assembly parameters later (they need the parameter table outside the

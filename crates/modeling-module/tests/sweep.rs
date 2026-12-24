@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
@@ -58,6 +61,7 @@ fn profile_sketch() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -86,6 +90,7 @@ fn path_sketch(points: Vec<(u128, (f64, f64))>, entity: SketchEntity) -> Sketch 
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 

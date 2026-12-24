@@ -1,15 +1,20 @@
 //! Labelled input rows of dialogs.
 
+use crate::focus::{stop, Role};
 use crate::theme::{
     DANGER, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, RADIUS_SM, RADIUS_XS,
     TEXT_CAPTION, TEXT_SMALL,
 };
+use iced::widget::text::IntoFragment as _;
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length};
 use std::borrow::Cow;
 
 /// The widest note a field's line keeps room for beside its box.
 const NOTE_ROOM: &str = "= -0000.00 mm";
+
+/// Width of a field's box, which fits a number and its unit.
+const BOX_WIDTH: f32 = 110.0;
 
 /// Whether a field keeps the line under its box for a note while none shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,8 +38,10 @@ pub struct ValueField<'a, Message> {
     invalid: bool,
     note: Option<Cow<'a, str>>,
     note_line: NoteLine,
+    caption: Option<Cow<'a, str>>,
     id: Option<iced::widget::Id>,
     ready: bool,
+    wide: bool,
 }
 
 /// A field for `value` in `unit` with its label on the left, disabled without `on_input`.
@@ -57,8 +64,10 @@ pub fn value_field<'a, Message>(
         invalid: false,
         note: None,
         note_line: NoteLine::None,
+        caption: None,
         id: None,
         ready: false,
+        wide: false,
     }
 }
 
@@ -101,6 +110,13 @@ impl<'a, Message> ValueField<'a, Message> {
         self
     }
 
+    /// Widens the box to the chip of a [`selection_field`](crate::selection_field()), for a name.
+    #[must_use]
+    pub const fn wide(mut self) -> Self {
+        self.wide = true;
+        self
+    }
+
     /// Names the text input, so focus and selection operations can target it.
     #[must_use]
     pub fn id(mut self, id: iced::widget::Id) -> Self {
@@ -132,6 +148,14 @@ impl<'a, Message> ValueField<'a, Message> {
         self
     }
 
+    /// Shows `caption` in muted ink on a line of its own under the field, inside the field's
+    /// mark as a number, so a short bottom sheet shows it with the field.
+    #[must_use]
+    pub fn caption(mut self, caption: Option<impl Into<Cow<'a, str>>>) -> Self {
+        self.caption = caption.map(Into::into);
+        self
+    }
+
     /// Keeps the line under the box for a note while none shows, on by default.
     #[must_use]
     pub const fn keep_note_line(mut self, keep: bool) -> Self {
@@ -147,7 +171,7 @@ impl<'a, Message> ValueField<'a, Message> {
 impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Message> {
     fn from(field: ValueField<'a, Message>) -> Self {
         let enabled = field.on_input.is_some();
-        let mut input = text_input("", &field.value)
+        let mut input = crate::one_line::line_input("", &field.value)
             .size(TEXT_SMALL)
             .padding([
                 crate::density::padding(2.0, crate::density::line(TEXT_SMALL) + 2.0),
@@ -185,7 +209,11 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             .align_y(iced::Alignment::Center),
         )
         .padding([1, 6])
-        .width(110)
+        .width(if field.wide {
+            Length::Fill
+        } else {
+            BOX_WIDTH.into()
+        })
         .style(move |_theme| container::Style {
             background: Some(Background::Color(PANEL)),
             border: Border {
@@ -222,16 +250,22 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
                 .size(TEXT_CAPTION)
                 .color(DISABLED_INK)
                 .into(),
-            boxed.into(),
+            stop(boxed, field.label, Role::Number)
+                .enabled(enabled)
+                .into(),
             label_width,
             crate::text_width(NOTE_ROOM, TEXT_CAPTION),
             reserve,
+            field.wide,
         );
         // One shape with or without the hint, so the input keeps its focus.
         let below = field
             .error
             .map(|hint| text(hint).size(TEXT_CAPTION).color(DANGER));
-        crate::first_input::number(column![line].push(below).spacing(2))
+        let caption = field
+            .caption
+            .map(|caption| text(caption).size(TEXT_SMALL).color(DISABLED_INK));
+        crate::first_input::number(column![line].push(below).push(caption).spacing(2))
     }
 }
 
@@ -244,6 +278,8 @@ pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text
 
 /// Side of a [`checkbox`] box.
 const CHECKBOX_SIZE: f32 = 14.0;
+/// Space between a [`checkbox`] and the ring around it.
+const CHECKBOX_OUTSET: f32 = 4.0;
 
 /// A paper-theme checkbox with its label on the right.
 pub fn checkbox<'a, Message: 'a>(
@@ -260,9 +296,37 @@ pub fn checkbox_maybe<'a, Message: 'a>(
     checked: bool,
     on_toggle: Option<impl Fn(bool) -> Message + 'a>,
 ) -> Element<'a, Message> {
+    named_checkbox(label.into_fragment(), None, checked, on_toggle)
+}
+
+/// A [`checkbox`] without a label, beside the field of `name`.
+pub fn bare_checkbox<'a, Message: 'a>(
+    name: impl Into<Cow<'a, str>>,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    named_checkbox(
+        "".into_fragment(),
+        Some(name.into()),
+        checked,
+        Some(on_toggle),
+    )
+}
+
+fn named_checkbox<'a, Message: 'a>(
+    label: text::Fragment<'a>,
+    name: Option<Cow<'a, str>>,
+    checked: bool,
+    on_toggle: Option<impl Fn(bool) -> Message + 'a>,
+) -> Element<'a, Message> {
+    let name = name.unwrap_or_else(|| label.clone());
+    let on_toggle = on_toggle.map(std::rc::Rc::new);
+    let press = on_toggle
+        .clone()
+        .map(|on_toggle| move || on_toggle(!checked));
     let checkbox = iced::widget::checkbox(checked)
         .label(label)
-        .on_toggle_maybe(on_toggle)
+        .on_toggle_maybe(on_toggle.map(|on_toggle| move |checked| on_toggle(checked)))
         .size(CHECKBOX_SIZE)
         .text_size(TEXT_SMALL)
         .style(|_theme, status| {
@@ -290,5 +354,10 @@ pub fn checkbox_maybe<'a, Message: 'a>(
                 text_color: Some(ink),
             }
         });
-    crate::first_input::input(checkbox)
+    crate::touch_target(crate::first_input::input(
+        stop(checkbox, name, Role::Check)
+            .active(checked)
+            .on_press_maybe(press)
+            .outset(CHECKBOX_OUTSET),
+    ))
 }

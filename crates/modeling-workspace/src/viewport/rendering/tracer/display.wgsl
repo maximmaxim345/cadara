@@ -23,14 +23,14 @@ fn fs_floor(@builtin(position) pos: vec4f) -> Ground {
     let ndc = screen_uv(pos.xy) * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
     let offset = frame.right.xyz * (ndc.x - frame.right.w) + frame.up.xyz * (ndc.y - frame.up.w);
     let perspective = frame.eye.w > 0.0;
-    let origin = select(frame.eye.xyz + offset, frame.eye.xyz, perspective);
-    let direction = select(frame.front.xyz, frame.front.xyz + offset, perspective);
+    let origin = to_studio(select(frame.eye.xyz + offset, frame.eye.xyz, perspective));
+    let direction = to_studio(select(frame.front.xyz, frame.front.xyz + offset, perspective));
     if direction.z >= -1e-5 || origin.z <= frame.ground.z { discard; }
     let t = (frame.ground.z - origin.z) / direction.z;
     let p = vec3f(origin.xy + direction.xy * t, frame.ground.z);
     if distance(p.xy, frame.ground.xy) > 1.5 * frame.ground.w { discard; }
-    let n = pack_normal(vec3f(0.0, 0.0, 1.0));
-    return Ground(vec4u(bitcast<vec3u>(p), FLOOR), vec2u(n));
+    let n = pack_normal(from_studio(vec3f(0.0, 0.0, 1.0)));
+    return Ground(vec4u(bitcast<vec3u>(from_studio(p)), FLOOR), vec2u(n));
 }
 
 struct Display { @location(0) rgb: vec4f, @builtin(frag_depth) depth: f32 }

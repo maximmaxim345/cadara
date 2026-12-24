@@ -45,13 +45,14 @@ fn filleting(edge: TopoRef) -> SessionData {
             item: Step {
                 id: Uuid::from_u128(9),
                 name: String::new(),
-                operation: ModelingOperation::Fillet(Fillet {
-                    radius: 1.0,
-                    target: FilletTarget::Edges(vec![edge]),
-                }),
+                operation: ModelingOperation::Fillet(Fillet::new(
+                    1.0,
+                    FilletTarget::Edges(vec![edge]),
+                )),
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -70,6 +71,7 @@ fn scene_of(world: &Arc<model_mesh::rich_mesh::RichMesh>) -> Scene {
         clip: Clip::default(),
         view: looking_from(Vec3::new(40.0, -30.0, 30.0)),
         backdrop: None,
+        light: glam::DQuat::IDENTITY,
     }
 }
 

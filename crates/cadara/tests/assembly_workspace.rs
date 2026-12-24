@@ -84,7 +84,9 @@ fn instances(assembly: &WorkspaceHarness) -> Vec<Instance> {
 fn instance(draft: &AssemblyDraft) -> &Instance {
     match &draft.draft.item {
         DraftItem::Instance(instance) => instance,
-        DraftItem::Joint(_) => panic!("expected an instance draft"),
+        DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => {
+            panic!("expected an instance draft")
+        }
     }
 }
 
@@ -302,4 +304,63 @@ fn a_joint_picked_with_a_finger_is_dark_again_after_the_next_dialog() {
     assembly.msg("insertsrc:0");
     assembly.msg("cancel");
     assert_eq!(lit(&assembly), 0);
+}
+
+/// Types `text` into the dialog's text field `index`, then presses Enter, which keeps it.
+fn type_into(assembly: &mut WorkspaceHarness, index: usize, text: &str) {
+    let field = assembly.ui_fields()[index];
+    assembly.ui_click(field.center());
+    assembly.ui_type(text);
+    assembly.ui_key("Enter");
+}
+
+const ROTATE_Z: usize = 5;
+
+#[test]
+fn a_typed_rotation_keeps_the_middle_after_a_typed_position() {
+    let mut control = assembly_with_a_free_box();
+    control.msg("move:1");
+    control.msg("value:x=50");
+    control.msg("value:rotate_z=20");
+    let turned = instance(&draft(&control).expect("Move opens a draft")).placement;
+    let mut assembly = assembly_with_a_free_box();
+    assembly.msg("move:1");
+    type_into(&mut assembly, 0, "50");
+    let typed = draft(&assembly).expect("Enter keeps the dialog open");
+
+    type_into(&mut assembly, ROTATE_Z, "20");
+
+    let after = draft(&assembly).expect("Enter keeps the dialog open");
+    let moved = instance(&after).placement.translation;
+    assert!(
+        (turned.translation[0] - 50.0).abs() > 1.0,
+        "the part's middle is off its origin"
+    );
+    for (moved, turned) in moved.into_iter().zip(turned.translation) {
+        assert!((moved - turned).abs() < 1e-9, "{moved} is not {turned}");
+    }
+    let shown: f64 = assembly.ui_field_texts()[0].parse().expect("X is a number");
+    assert!((shown - moved[0]).abs() < 0.01, "X shows {shown}");
+    assembly.msg("undo");
+    assert_eq!(
+        draft(&assembly).map(|d| d.draft.item),
+        Some(typed.draft.item),
+        "one Undo takes back the rotation"
+    );
+}
+
+#[test]
+fn a_typed_rotation_leaves_no_expression_in_a_position_it_moved() {
+    let mut assembly = assembly_with_a_free_box();
+    assembly.msg("addparam:gap=50");
+    assembly.msg("move:1");
+    type_into(&mut assembly, 0, "gap");
+    let typed = draft(&assembly).expect("Enter keeps the dialog open");
+    assert!(!instance(&typed).expressions.is_empty());
+
+    type_into(&mut assembly, ROTATE_Z, "20");
+
+    let after = draft(&assembly).expect("Enter keeps the dialog open");
+    assert!(instance(&after).expressions.is_empty());
+    assert!((instance(&after).placement.translation[0] - 50.0).abs() > 1.0);
 }

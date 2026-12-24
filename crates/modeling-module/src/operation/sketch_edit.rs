@@ -8,12 +8,15 @@ use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntit
 use super::sketch_solve::taking_freedom;
 use crate::operation::Operation;
 use crate::profile::{circle_crossings, pieces, segment_crossings, FragmentCurve, Piece};
+use sketch_solver::math;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
-/// Reuses an existing sketch point at the position, or mints one via `next_id`.
+/// Reuses an existing sketch point at the position for an end of `entity`, or mints one via
+/// `next_id`. A point that moves with copies placed from `entity` would place them from themselves.
 fn point_at(
     sketch: &Sketch,
+    entity: Uuid,
     added: &mut Vec<(Uuid, Point2D)>,
     changes: &mut Vec<SketchChange>,
     pos: Point2D,
@@ -22,7 +25,7 @@ fn point_at(
     if let Some((id, _)) = sketch
         .points
         .iter()
-        .find(|(_, p)| p.pos.distance(pos) < 1e-7)
+        .find(|(id, p)| p.pos.distance(pos) < 1e-7 && !sketch.follows_from(*id, entity))
     {
         return *id;
     }
@@ -94,8 +97,8 @@ fn trim_steps(
     let [cut_by, resume_by] = &pieces[clicked].cutters;
     let mut added: Vec<(Uuid, Point2D)> = Vec::new();
     let mut changes = Vec::new();
-    let mut end_at = |pos, cutters: &[Uuid], changes: &mut Vec<SketchChange>| {
-        cut_end(sketch, &mut added, changes, pos, cutters, &mut next_id)
+    let mut end_at = |pos, by: &[Uuid], changes: &mut Vec<SketchChange>| {
+        cut_end(sketch, entity, &mut added, changes, pos, by, &mut next_id)
     };
     let cut = (circle || clicked > 0).then(|| end_at(cut_pos, cut_by, &mut changes));
     let resume =
@@ -105,7 +108,9 @@ fn trim_steps(
         SketchEntity::Arc { center, .. } | SketchEntity::Circle { center, .. } => {
             SketchEntity::Arc { center, start, end }
         }
-        SketchEntity::Projected { .. } => unreachable!("projected edges are refused above"),
+        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => {
+            unreachable!("splines and projected edges are refused above")
+        }
     };
     if matches!(
         definition,
@@ -140,6 +145,7 @@ fn trim_steps(
                     id,
                     entity: piece(resume, *end),
                 });
+                changes.extend(split_fix(sketch, entity, id, &mut next_id));
                 if let SketchEntity::Arc { .. } = definition {
                     changes.push(SketchChange::AddConstraint {
                         id: next_id(),
@@ -179,6 +185,22 @@ fn trim_steps(
     let holds = trim_holds(sketch, entity, &changes, left_behind, removed, &mut next_id);
     changes.extend(holds);
     Some(changes)
+}
+
+/// A Fix for `piece` split off a fixed `entity`.
+fn split_fix(
+    sketch: &Sketch,
+    entity: Uuid,
+    piece: Uuid,
+    mut next_id: impl FnMut() -> Uuid,
+) -> Option<SketchChange> {
+    let fix = |geometry| SketchConstraint::Fix { geometry };
+    sketch
+        .has_equivalent(&fix(entity))
+        .then(|| SketchChange::AddConstraint {
+            id: next_id(),
+            constraint: fix(piece),
+        })
 }
 
 /// The constraints that keep the trimmed `entity` where it was and take freedom.
@@ -249,7 +271,10 @@ fn trimmed(
     let definition = sketch.entity(entity)?;
     if sketch.pattern_copy(entity).is_some()
         || sketch.polygon_of(entity).is_some()
-        || matches!(definition, SketchEntity::Projected { .. })
+        || matches!(
+            definition,
+            SketchEntity::Spline { .. } | SketchEntity::Projected { .. }
+        )
     {
         return None;
     }
@@ -292,18 +317,23 @@ fn used_elsewhere(sketch: &Sketch, entity: Uuid, point: Uuid) -> bool {
         .any(|(id, e)| *id != entity && e.points().contains(&point))
 }
 
-/// The point for a new end at `pos`, held on the first of `cutters` unless one of them holds it already.
+/// The point for a new end of `entity` at `pos`, held on the first of `cutters` unless one of them holds it already.
 fn cut_end(
     sketch: &Sketch,
+    entity: Uuid,
     added: &mut Vec<(Uuid, Point2D)>,
     changes: &mut Vec<SketchChange>,
     pos: Point2D,
     cutters: &[Uuid],
     next_id: &mut impl FnMut() -> Uuid,
 ) -> Uuid {
-    let point = point_at(sketch, added, changes, pos, next_id);
+    let point = point_at(sketch, entity, added, changes, pos, next_id);
     let held = cutters.iter().any(|cutter| holds(sketch, *cutter, point));
-    if let (false, Some(cutter)) = (held, cutters.first()) {
+    // Nothing holds a point on a spline yet, so an end cut by one alone stays free.
+    let mut can_hold = cutters
+        .iter()
+        .filter(|cutter| sketch.spline_points(**cutter).is_none());
+    if let (false, Some(cutter)) = (held, can_hold.next()) {
         changes.push(SketchChange::AddConstraint {
             id: next_id(),
             constraint: SketchConstraint::PointOnEntity {
@@ -317,12 +347,9 @@ fn cut_end(
 
 /// Whether `point` ends `entity` or a constraint puts it on `entity`.
 fn holds(sketch: &Sketch, entity: Uuid, point: Uuid) -> bool {
-    let ends = match sketch.entity(entity) {
-        Some(SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }) => {
-            start == point || end == point
-        }
-        _ => false,
-    };
+    let ends = sketch
+        .end_points(entity)
+        .is_some_and(|ends| ends.contains(&point));
     ends || sketch.constraints.iter().any(|(_, c)| match *c {
         SketchConstraint::PointOnEntity {
             point: p,
@@ -449,24 +476,32 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
             };
             let (base, tip) = (pos(anchor)?, pos(endpoint)?);
             let dir = Point2D::new(tip.x - base.x, tip.y - base.y);
-            let length = dir.x.hypot(dir.y);
+            let length = math::hypot(dir.x, dir.y);
             if length <= 1e-12 {
                 return None;
             }
             let scale = reach(sketch, tip) / length;
-            let far = Point2D::new(dir.x.mul_add(scale, tip.x), dir.y.mul_add(scale, tip.y));
+            let far = Point2D::new(
+                math::mul_add(dir.x, scale, tip.x),
+                math::mul_add(dir.y, scale, tip.y),
+            );
             // Ray parameter of a hit, 1 at the tip.
             let t = others()
                 .flat_map(|other| segment_crossings(sketch, tip, far, other))
-                .map(|p| (p.x - base.x).mul_add(dir.x, (p.y - base.y) * dir.y) / (length * length))
+                .map(|p| {
+                    math::mul_add(p.x - base.x, dir.x, (p.y - base.y) * dir.y) / (length * length)
+                })
                 .filter(|t| *t > 1.0 + 1e-9)
                 .min_by(f64::total_cmp)?;
-            Point2D::new(dir.x.mul_add(t, base.x), dir.y.mul_add(t, base.y))
+            Point2D::new(
+                math::mul_add(dir.x, t, base.x),
+                math::mul_add(dir.y, t, base.y),
+            )
         }
         SketchEntity::Arc { center, start, end } => {
             let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
             let radius = c.distance(s);
-            let angle = |p: Point2D| (p.y - c.y).atan2(p.x - c.x);
+            let angle = |p: Point2D| math::atan2(p.y - c.y, p.x - c.x);
             let gap = TAU - (angle(e) - angle(s)).rem_euclid(TAU);
             // Counterclockwise past the end, clockwise past the start.
             let turn = if endpoint == end {
@@ -482,10 +517,15 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
                 .map(|p| ((angle(p) - from) * turn).rem_euclid(TAU))
                 .filter(|a| *a > 1e-9 && *a < gap - 1e-9)
                 .min_by(f64::total_cmp)?;
-            let to = turn.mul_add(swing, from);
-            Point2D::new(radius.mul_add(to.cos(), c.x), radius.mul_add(to.sin(), c.y))
+            let to = math::mul_add(turn, swing, from);
+            Point2D::new(
+                math::mul_add(radius, math::cos(to), c.x),
+                math::mul_add(radius, math::sin(to), c.y),
+            )
         }
-        SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => return None,
+        SketchEntity::Circle { .. }
+        | SketchEntity::Spline { .. }
+        | SketchEntity::Projected { .. } => return None,
     };
     Some(vec![SketchChange::MovePoint {
         id: endpoint,

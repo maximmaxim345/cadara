@@ -120,6 +120,15 @@ impl KindBuild<'_> {
         }
     }
 
+    /// The part edited in place in front of a build behind it, `None` for every other build.
+    #[must_use]
+    pub(crate) const fn hosted_part(&self) -> Option<DataId> {
+        match self.build {
+            Build::Hosting { edited, .. } => Some(edited),
+            _ => None,
+        }
+    }
+
     /// The built models of other data and the attachments of the project, read through the cache.
     #[must_use]
     pub const fn inputs(&self) -> &(impl ProjectInputs + Sources + '_) {

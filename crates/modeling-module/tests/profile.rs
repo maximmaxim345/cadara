@@ -1,5 +1,8 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity, SketchPoint};
-use modeling_module::profile::build_profile;
+use modeling_module::profile::{build_profile, Profile, ProfileRegion};
 use uuid::Uuid;
 
 fn pt(x: f64, y: f64) -> SketchPoint {
@@ -811,4 +814,101 @@ fn a_short_arc_at_a_tangent_touch_sorts_by_curvature() {
         ..Sketch::default()
     };
     assert_eq!(build_profile(sketch_id(), &sketch).regions.len(), 2);
+}
+
+/// The edges of a region's loops, arcs as the polylines its point is found on.
+fn boundary_edges(profile: &Profile, region: &ProfileRegion) -> Vec<Vec<(Point2D, Point2D)>> {
+    std::iter::once(&region.outer)
+        .chain(&region.holes)
+        .map(|of| {
+            let mut corners: Vec<Point2D> = Vec::new();
+            for (key, forward) in &of.fragments {
+                let fragment = profile.fragments.iter().find(|f| f.key == *key).unwrap();
+                let mut points = fragment.curve.points(256);
+                if !forward {
+                    points.reverse();
+                }
+                corners.extend(points);
+            }
+            let next = corners.iter().cycle().skip(1);
+            corners.iter().copied().zip(next.copied()).collect()
+        })
+        .collect()
+}
+
+fn distance_to(edges: &[Vec<(Point2D, Point2D)>], p: Point2D) -> f64 {
+    edges
+        .iter()
+        .flatten()
+        .map(|(a, b)| {
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let along = (p.x - a.x) * dx + (p.y - a.y) * dy;
+            let t = (along / (dx * dx + dy * dy).max(1e-30)).clamp(0.0, 1.0);
+            p.distance(Point2D::new(a.x + t * dx, a.y + t * dy))
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The largest distance to the boundary among the middles of 63 scanlines across the region.
+fn farthest_middle(edges: &[Vec<(Point2D, Point2D)>]) -> f64 {
+    let heights = || edges[0].iter().map(|(a, _)| a.y);
+    let (low, high) = (
+        heights().fold(f64::INFINITY, f64::min),
+        heights().fold(f64::NEG_INFINITY, f64::max),
+    );
+    let mut most = 0.0f64;
+    for k in 1..64 {
+        let y = low + (high - low) * f64::from(k) / 64.0;
+        let mut crossings: Vec<f64> = edges
+            .iter()
+            .flatten()
+            .filter(|(a, b)| (a.y > y) != (b.y > y))
+            .map(|(a, b)| a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y))
+            .collect();
+        crossings.sort_by(f64::total_cmp);
+        for pair in crossings
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter(|p| p[1] - p[0] > 1e-9)
+        {
+            let middle = Point2D::new(f64::midpoint(pair[0], pair[1]), y);
+            most = most.max(distance_to(edges, middle));
+        }
+    }
+    most
+}
+
+#[test]
+fn a_regions_point_is_the_scanline_middle_farthest_from_its_boundary() {
+    // Holes of many sizes, some crossing the plate's edges or each other, and shapes inside some.
+    let mut sketch = square_sketch();
+    for (_, point) in &mut sketch.points {
+        point.pos = Point2D::new(point.pos.x * 100.0, point.pos.y * 100.0);
+    }
+    for i in 0..40u32 {
+        let id = 1000 + 2 * u128::from(i);
+        let (x, y) = (f64::from(i * 37 % 101), f64::from(i * 61 % 103));
+        let radius = f64::from(i * 7 % 11).mul_add(0.9, 0.5);
+        sketch.points.push((Uuid::from_u128(id), pt(x, y)));
+        sketch.entities.push((
+            Uuid::from_u128(id + 1),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(id),
+                radius,
+            },
+        ));
+    }
+    let profile = build_profile(sketch_id(), &sketch);
+    assert!(profile.regions.len() > 40);
+    assert!(profile.regions.iter().any(|r| r.holes.len() > 5));
+    for region in &profile.regions {
+        let edges = boundary_edges(&profile, region);
+        let (room, most) = (distance_to(&edges, region.probe), farthest_middle(&edges));
+        assert!(
+            (room - most).abs() < 1e-6,
+            "{:?}: {room} vs {most}",
+            region.probe
+        );
+    }
 }

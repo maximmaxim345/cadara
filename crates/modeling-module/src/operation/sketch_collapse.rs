@@ -1,6 +1,7 @@
 //! Curves and closed loops a solve shrinks to nothing.
 
 use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use sketch_solver::math;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -36,6 +37,11 @@ impl Sketch {
                     SketchEntity::Line { start, end } => gap(start, end),
                     SketchEntity::Circle { radius, .. } => Some(radius),
                     SketchEntity::Arc { center, start, .. } => gap(center, start),
+                    // The curve runs from one end to the other, so its points on one spot leave nothing.
+                    SketchEntity::Spline { ref through, .. } => through
+                        .iter()
+                        .map(|p| gap(through[0].point, p.point))
+                        .try_fold(0.0, |size: f64, gap| Some(size.max(gap?))),
                     SketchEntity::Projected { .. } => None,
                 };
                 size.is_some_and(|size| size < COLLAPSE_TOLERANCE)
@@ -61,16 +67,17 @@ impl Sketch {
                             let (from, to, sharp) =
                                 (position(far)?, position(side.end)?, position(corner.sharp)?);
                             let span = (sharp.x - from.x, sharp.y - from.y);
-                            let length = span.0.mul_add(span.0, span.1 * span.1);
+                            let length = math::mul_add(span.0, span.0, span.1 * span.1);
                             if length < COLLAPSE_TOLERANCE * COLLAPSE_TOLERANCE {
                                 return None;
                             }
-                            (to.x - from.x).mul_add(span.0, (to.y - from.y) * span.1) / length
+                            math::mul_add(to.x - from.x, span.0, (to.y - from.y) * span.1) / length
                         }
                         SketchEntity::Arc { center, start, end } => {
                             let c = position(center)?;
-                            let angle =
-                                |id| position(id).map(|p: Point2D| (p.y - c.y).atan2(p.x - c.x));
+                            let angle = |id| {
+                                position(id).map(|p: Point2D| math::atan2(p.y - c.y, p.x - c.x))
+                            };
                             let far_is_start = end == side.end;
                             let far = if far_is_start { start } else { end };
                             let (from, to, sharp) =
@@ -85,7 +92,9 @@ impl Sketch {
                             }
                             sweep(from, to) / span
                         }
-                        SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => {
+                        SketchEntity::Circle { .. }
+                        | SketchEntity::Spline { .. }
+                        | SketchEntity::Projected { .. } => {
                             return None;
                         }
                     };
@@ -129,11 +138,9 @@ impl Sketch {
             .map(|(id, entity)| (*id, entity))
             .collect();
         let mut degree: HashMap<Uuid, usize> = HashMap::new();
-        for (_, entity) in &drawn {
-            if let SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } =
-                **entity
-            {
-                for point in [start, end] {
+        for (id, _) in &drawn {
+            if let Some(ends) = self.end_points(*id) {
+                for point in ends {
                     *degree.entry(root(&joint, point)).or_default() += 1;
                 }
             }
@@ -201,8 +208,8 @@ impl Sketch {
             return true;
         }
         let (dx, dy) = ((far.x - first.x) / length, (far.y - first.y) / length);
-        points
-            .iter()
-            .all(|p| dx.mul_add(p.y - first.y, -(dy * (p.x - first.x))).abs() < COLLAPSE_TOLERANCE)
+        points.iter().all(|p| {
+            math::mul_add(dx, p.y - first.y, -(dy * (p.x - first.x))).abs() < COLLAPSE_TOLERANCE
+        })
     }
 }

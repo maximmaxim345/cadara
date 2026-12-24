@@ -220,6 +220,7 @@ fn a_negative_depth_adds_while_there_is_no_body() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -249,6 +250,7 @@ fn a_parameter_crossing_zero_keeps_the_mode() {
         step_id: Uuid::from_u128(2),
         input: Input::Number(Number::Depth),
         expression: Some(Expression::new("h", Units::default())),
+        settled: None,
     });
     pd.apply(ModelingTransaction::SetParameter(Parameter::new("h", "-2")));
     let built = pd.build();

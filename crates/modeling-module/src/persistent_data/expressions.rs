@@ -1,4 +1,4 @@
-use super::{PersistentData, Step};
+use super::{PersistentData, Settled, Step};
 use crate::expression::{
     parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
 };
@@ -165,7 +165,7 @@ fn resolve_input(
     operation: &mut ModelingOperation,
     parameters: &[Parameter],
 ) -> Result<(), InputError> {
-    let label = input.label();
+    let label = input.label_in(operation);
     let value = expression
         .evaluate(input.unit(operation), parameters)
         .map_err(|error| InputError::Expression { label, error })?;
@@ -290,14 +290,35 @@ impl Step {
         let ModelingOperation::Sketch(sketch) = &self.operation else {
             return false;
         };
-        sketch.has_projections()
-            || self.live_expressions().any(|(input, _)| {
-                matches!(input, Input::Dimension(_) | Input::SketchPattern { .. })
-            })
+        sketch.has_projections() || self.solved_expressions().next().is_some()
+    }
+
+    /// The expressions the walk solves this sketch for.
+    fn solved_expressions(&self) -> impl Iterator<Item = &Expression> {
+        self.live_expressions()
+            .filter(|(input, _)| matches!(input, Input::Dimension(_) | Input::SketchPattern { .. }))
+            .map(|(_, expression)| expression)
+    }
+
+    /// Whether the walk solves this sketch for an expression that reads one of `parameters`.
+    pub(crate) fn solves_for(&self, parameters: &[String]) -> bool {
+        self.solved_expressions().any(|expression| {
+            let read = crate::expression::names(&expression.text);
+            read.iter().any(|name| parameters.contains(name))
+        })
     }
 
     /// Stores the value of each live expression without parameter names in place of it.
     pub fn settle_plain_expressions(&mut self) {
+        self.settle_plain_expressions_to(None);
+    }
+
+    /// Like [`Step::settle_plain_expressions`], moving a sketch to `stored` instead of solving
+    /// it when given. What the sketch settled on, unless it neither solved nor took `stored`.
+    pub(crate) fn settle_plain_expressions_to(
+        &mut self,
+        stored: Option<&Settled>,
+    ) -> Option<Settled> {
         let before = self.expressions.len();
         let operation = &mut self.operation;
         self.expressions.retain(|(input, expression)| {
@@ -306,14 +327,20 @@ impl Step {
                 && resolve_input(input, expression, operation, &[]).is_ok())
         });
         if self.expressions.len() == before {
-            return;
+            return None;
         }
-        if let ModelingOperation::Sketch(sketch) = &mut self.operation {
-            if !sketch.has_projections() {
-                for change in crate::operation::sketch_solve::converged_moves(sketch) {
-                    sketch.apply_change(change);
-                }
-            }
+        let ModelingOperation::Sketch(sketch) = &mut self.operation else {
+            return None;
+        };
+        if sketch.has_projections() {
+            return None;
         }
+        let settled = stored.cloned().unwrap_or_else(|| {
+            Settled::of(&crate::operation::sketch_solve::converged_moves(sketch))
+        });
+        for change in settled.moves() {
+            sketch.apply_change(change);
+        }
+        Some(settled)
     }
 }

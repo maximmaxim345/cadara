@@ -1,5 +1,8 @@
 //! Steps reaching two bodies that overlap each other.
 
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 mod common;
 
 use common::{add, rect_sketch};
@@ -45,10 +48,12 @@ fn block(
             sketch_id: Uuid::from_u128(base),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -204,6 +209,7 @@ fn a_hole_through_two_overlapping_bodies_drills_each() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let built = pd.build();

@@ -4,7 +4,8 @@
 use crate::kind::{Kind, KindBuild};
 use crate::{Build, Shown};
 use assembly_module::build::SourceError;
-use modeling_module::persistent_data::PersistentData;
+use assembly_module::AssemblyModule;
+use modeling_module::persistent_data::{PersistentData, WALKED};
 use modeling_module::session_data::{Rollback, ShownSession};
 use modeling_module::ModelingModule;
 use project::{DataId, ModuleId, ProjectView, TrackedProjectView};
@@ -30,23 +31,44 @@ impl Kind for PartKind {
         } else {
             None
         };
-        let overridden = matches!(cx.build, Build::Overridden(_))
-            .then(|| part.persistent().overridden(cx.overrides));
-        let persistent = overridden.as_ref().unwrap_or_else(|| part.persistent());
+        let placed;
+        let overrides = match cx.build {
+            Build::InPlace { host, instance, .. } => {
+                placed = cx
+                    .view
+                    .open_data_by_id::<AssemblyModule>(host)
+                    .and_then(|assembly| {
+                        Some(assembly.persistent().instance(instance)?.overrides.clone())
+                    })
+                    .ok_or(SourceError::Missing)?;
+                &placed
+            }
+            _ => cx.overrides,
+        };
+        let overridden = matches!(
+            cx.build,
+            Build::Overridden(_) | Build::DraftedOverridden(_) | Build::InPlace { .. }
+        )
+        .then(|| part.persistent_part(WALKED).overridden(overrides));
+        let persistent = overridden
+            .as_ref()
+            .unwrap_or_else(|| part.persistent_part(WALKED));
         let walk = cache.walk_of(data);
-        // A walk of another view running on the cache keeps this one from it instead of waiting.
+        // A walk already running on the cache keeps its steps there, and this one goes beside it.
         // An overridden build walks aside, so the part's own walk keeps its own values.
         let walking = if overridden.is_some() {
             None
         } else {
-            walk.try_walk()
+            Some(walk.join())
         };
-        let drafted = (cx.build == Build::Drafted)
+        let drafted = cx
+            .build
+            .drafted()
             .then(|| self::session(cx.view.untracked(), data)?.draft)
             .flatten();
         let model = if let Some(draft) = drafted {
             persistent.build_drafted(draft, inputs, walking.as_ref())
-        } else if cx.build == Build::BeforeDraft {
+        } else if cx.build.before_draft() {
             let before =
                 crate::before_draft(cx.view.untracked(), data).ok_or(SourceError::Missing)?;
             persistent.build_before_draft(before, inputs, walking.as_ref())
@@ -84,7 +106,7 @@ impl Kind for PartKind {
             if session {
                 let _ = part.session_data();
             } else {
-                let _ = part.persistent();
+                let _ = part.persistent_part(WALKED);
             }
         }
     }

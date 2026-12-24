@@ -1,7 +1,10 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::inputs::ProjectInputs;
-use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget, SecondSize, Uneven};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::fillet::{EndRadius, Fillet, FilletTarget, RadiusSet};
 use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
@@ -14,13 +17,14 @@ use modeling_module::step_error::{
     ChamferError, Corner, FilletError, Length, PickedEdge, WalkError,
 };
 use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::registry::NameRegistry;
 use occara::shape::{CurveType, Shape};
 use std::cell::Cell;
 use uuid::Uuid;
 use web_time::{Duration, Instant};
 
 mod common;
-use common::{add, rect_sketch, saved_part, saved_part_at};
+use common::{add, rect_sketch, saved_part, saved_part_at, Stopped};
 
 const PROBE: u128 = 900;
 
@@ -53,10 +57,12 @@ fn extrude(pd: &mut PersistentData, id: u128, sketch: u128, depth: f64) {
             sketch_id: Uuid::from_u128(sketch),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -104,15 +110,6 @@ fn edge_at(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
     .expect("an edge sits there")
 }
 
-/// A clock that stands still, so the trial builds explaining a failure never run out of time.
-struct Stopped(Instant);
-
-impl ProjectInputs for Stopped {
-    fn now(&self) -> Instant {
-        self.0
-    }
-}
-
 fn probe_errors(mut pd: PersistentData, operation: ModelingOperation) -> Vec<WalkError> {
     add(&mut pd, PROBE, operation);
     pd.build_with(&Stopped(Instant::now()))
@@ -124,17 +121,11 @@ fn probe_errors(mut pd: PersistentData, operation: ModelingOperation) -> Vec<Wal
 }
 
 fn fillet(edges: Vec<TopoRef>, radius: f64) -> ModelingOperation {
-    ModelingOperation::Fillet(Fillet {
-        radius,
-        target: FilletTarget::Edges(edges),
-    })
+    ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(edges)))
 }
 
 fn chamfer(edges: Vec<TopoRef>, distance: f64) -> ModelingOperation {
-    ModelingOperation::Chamfer(Chamfer {
-        distance,
-        target: ChamferTarget::Edges(edges),
-    })
+    ModelingOperation::Chamfer(Chamfer::new(distance, ChamferTarget::Edges(edges)))
 }
 
 #[test]
@@ -233,6 +224,28 @@ fn pillar_top(pd: &PersistentData) -> TopoRef {
     .expect("the pillar has a top arc")
 }
 
+/// The edges that end where the top arc of the pillar does: the disc's rim and the two hollow edges.
+fn meeting_pillar_top(pd: &PersistentData) -> Vec<TopoRef> {
+    let top = pillar_top(pd);
+    let ends: Vec<Shape> = pd
+        .build()
+        .names
+        .resolve_single(&top)
+        .expect("the pillar has a top arc")
+        .vertices()
+        .map(|v| Shape::from_vertex(&v))
+        .collect();
+    let mut edges = edges_where(pd, |e| {
+        let place = |v: &Shape| NameRegistry::fingerprint(v);
+        Shape::from_edge(e).vertices().any(|v| {
+            let at = place(&Shape::from_vertex(&v));
+            ends.iter().any(|end| place(end).matches(&at))
+        })
+    });
+    edges.retain(|e| e.name != top.name);
+    edges
+}
+
 /// The edges where the pillar meets the disc, which run up to the corners of its top arc.
 fn pillar_corners(pd: &PersistentData) -> Vec<TopoRef> {
     edges_where(pd, |e| {
@@ -252,11 +265,127 @@ fn a_fillet_ending_at_a_corner_it_cannot_round_says_to_pick_the_edges_there() {
         [WalkError::Fillet(FilletError::Corner(Corner {
             edge: PickedEdge(Some(0)),
             on_chain: false,
+            radius: None,
         }))]
     );
     let mut edges = vec![pillar_top(&pd)];
     edges.extend(pillar_corners(&pd));
     assert_eq!(probe_errors(pd, fillet(edges, 1.0)), []);
+}
+
+#[test]
+fn a_changing_fillet_ending_at_a_corner_it_cannot_round_names_a_radius_for_the_edges_there() {
+    let pd = disc_with_pillar();
+    let top = pillar_top(&pd);
+    let ends = pd
+        .build()
+        .radius_ends(std::slice::from_ref(&top))
+        .expect("the arc has two ends");
+    for start in ends {
+        let mut changing = Fillet::new(4.0, FilletTarget::Edges(vec![top.clone()]));
+        changing.end = Some(Box::new(EndRadius { radius: 6.0, start }));
+        let errors = probe_errors(pd.clone(), ModelingOperation::Fillet(changing.clone()));
+        let [error @ WalkError::Fillet(FilletError::Corner(Corner {
+            radius: Some(radius),
+            ..
+        }))] = errors.as_slice()
+        else {
+            panic!("{errors:?}");
+        };
+        assert_eq!(
+            error.to_string(),
+            format!("The fillet can't end at the corner where Edge 1 meets other edges. Use Add another radius to round the edges that meet it there too. A radius of {radius} builds.")
+        );
+        changing.more_sets = vec![RadiusSet {
+            id: Uuid::from_u128(1000),
+            radius: radius.to_mm(),
+            edges: meeting_pillar_top(&pd),
+            end: None,
+        }];
+        assert_eq!(
+            probe_errors(pd.clone(), ModelingOperation::Fillet(changing)),
+            []
+        );
+    }
+}
+
+/// The disc with a boss of radius 45 on it and a pillar out of its rim like the other one, but with a flat outer side,
+/// so the outline of its top is one chain of an arc, that side and another arc.
+fn disc_with_boss() -> PersistentData {
+    let mut pd = PersistentData::default();
+    for (id, sketch, height) in [
+        (1, circle_sketch((0.0, 0.0), 105.0, 100), 51.0),
+        (3, circle_sketch((0.0, -40.0), 45.0, 200), 100.0),
+    ] {
+        add(&mut pd, id, ModelingOperation::Sketch(sketch));
+        extrude(&mut pd, id + 1, id, height);
+    }
+    let point = |i: u128| Uuid::from_u128(300 + i);
+    let line = |start, end| SketchEntity::Line {
+        start: point(start),
+        end: point(end),
+    };
+    let arc = |center, start, end| SketchEntity::Arc {
+        center: point(center),
+        start: point(start),
+        end: point(end),
+    };
+    let places = [
+        (3.0, 102.0),
+        (3.0, 117.0),
+        (-3.0, 117.0),
+        (-3.0, 102.0),
+        (3.0, 109.5),
+        (-3.0, 109.5),
+    ];
+    let pillar = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (0..)
+            .zip(places)
+            .map(|(i, (x, y))| {
+                let pos = Point2D::new(x, y);
+                (point(i), SketchPoint { pos, fixed: false })
+            })
+            .collect(),
+        entities: vec![
+            (Uuid::from_u128(310), arc(4, 0, 1)),
+            (Uuid::from_u128(311), line(1, 2)),
+            (Uuid::from_u128(312), arc(5, 2, 3)),
+            (Uuid::from_u128(313), line(3, 0)),
+        ],
+        ..Sketch::default()
+    };
+    add(&mut pd, 5, ModelingOperation::Sketch(pillar));
+    extrude(&mut pd, 6, 5, 51.0);
+    pd
+}
+
+#[test]
+fn a_corner_at_the_end_of_a_chain_names_the_set_rounding_it() {
+    let pd = disc_with_boss();
+    let boss = edges_where(&pd, |e| {
+        e.circle_radius().is_some_and(|r| (r - 45.0).abs() < 1e-6)
+            && e.centroid().is_some_and(|c| (c.z() - 100.0).abs() < 1e-6)
+    });
+    assert_eq!(boss.len(), 1);
+    let mut fillet = Fillet::new(30.0, FilletTarget::Edges(boss));
+    fillet.more_sets = vec![RadiusSet {
+        id: Uuid::from_u128(1000),
+        radius: 1.0,
+        edges: vec![edge_at(&pd, [0.0, 117.0, 51.0])],
+        end: None,
+    }];
+    assert_eq!(
+        probe_errors(pd.clone(), ModelingOperation::Fillet(fillet)),
+        [WalkError::FilletSet {
+            set: 1,
+            error: FilletError::Corner(Corner {
+                edge: PickedEdge(Some(0)),
+                on_chain: true,
+                radius: None,
+            }),
+        }]
+    );
 }
 
 #[test]
@@ -269,8 +398,76 @@ fn a_chamfer_names_a_corner_only_when_picking_the_edges_there_builds() {
         [WalkError::Chamfer(ChamferError::Corner(Corner {
             edge: PickedEdge(Some(0)),
             on_chain: false,
+            radius: None,
         }))]
     );
+}
+
+/// A shaft of radius 5 with a block from z = 10 on it, whose side at y = 0 meets the shaft along its seam.
+fn block_on_a_shaft() -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(circle_sketch((0.0, 0.0), 5.0, 100)),
+    );
+    extrude(&mut pd, 2, 1, 30.0);
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Sketch(rect_sketch(
+            SketchPlane::World(Plane::XY).with_offset(10.0),
+            300,
+            (0.0, 0.0),
+            (8.0, 3.0),
+        )),
+    );
+    extrude(&mut pd, 4, 3, 4.0);
+    pd
+}
+
+#[test]
+fn a_fillet_or_chamfer_ending_along_the_seam_of_a_shaft_fails_instead_of_crashing() {
+    let pd = block_on_a_shaft();
+    let arc = edges_where(&pd, |e| {
+        e.circle_radius().is_some() && e.centroid().is_some_and(|c| (c.z() - 10.0).abs() < 1e-6)
+    });
+    assert_eq!(arc.len(), 1);
+    assert_eq!(
+        probe_errors(pd.clone(), fillet(arc.clone(), 1.0)),
+        [WalkError::Fillet(FilletError::KernelOnEdge)]
+    );
+    assert_eq!(
+        probe_errors(pd, chamfer(arc, 1.0)),
+        [WalkError::Chamfer(ChamferError::KernelOnEdge)]
+    );
+}
+
+#[test]
+fn a_chamfer_of_two_sizes_names_the_corner_and_builds_with_the_edges_there() {
+    let pd = disc_with_pillar();
+    let uneven = |edges: Vec<TopoRef>| {
+        let sides = pd.build().chamfer_sides(&edges, &[]);
+        ModelingOperation::Chamfer(Chamfer {
+            uneven: Some(Box::new(Uneven {
+                size: SecondSize::Distance(1.2),
+                sides,
+                flip: false,
+            })),
+            ..Chamfer::new(1.0, ChamferTarget::Edges(edges))
+        })
+    };
+    let mut edges = vec![pillar_top(&pd)];
+    assert_eq!(
+        probe_errors(pd.clone(), uneven(edges.clone())),
+        [WalkError::Chamfer(ChamferError::Corner(Corner {
+            edge: PickedEdge(Some(0)),
+            on_chain: false,
+            radius: None,
+        }))]
+    );
+    edges.extend(meeting_pillar_top(&pd));
+    assert_eq!(probe_errors(pd.clone(), uneven(edges)), []);
 }
 
 #[test]
@@ -442,7 +639,7 @@ fn a_fillet_the_kernel_builds_broken_fails_and_later_adds_keep_the_model() {
             .unwrap_or_else(|| panic!("the enclosure has {name}"))
             .id
     };
-    let built = pd.build_until(Rollback::After(step("Fillet 3")));
+    let built = pd.build_until_with(Rollback::After(step("Fillet 3")), &Stopped(Instant::now()));
     let error = built
         .errors
         .iter()
@@ -484,10 +681,12 @@ fn thin_ring() -> (PersistentData, Vec<TopoRef>) {
             sketch_id: Uuid::from_u128(3),
             extent: ExtrudeExtent::Blind { depth: 10.0 },
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let rims = edges_where(&pd, |e| {
@@ -558,15 +757,13 @@ fn drum_with_hole_under_its_rim() -> PersistentData {
         2,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(1),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(1),
-                    entity: Uuid::from_u128(200 + count - 1),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(1),
+                entity: Uuid::from_u128(200 + count - 1),
+            })),
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -581,10 +778,12 @@ fn drum_with_hole_under_its_rim() -> PersistentData {
             sketch_id: Uuid::from_u128(3),
             extent: ExtrudeExtent::ThroughAll,
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -601,4 +800,90 @@ fn a_fillet_leaving_a_face_that_cannot_mesh_fails_and_names_a_radius_that_builds
     );
     let radius = advised(&errors).unwrap_or_else(|| panic!("the error names a radius: {errors:?}"));
     assert_eq!(probe_errors(pd, fillet(vec![rim], radius)), []);
+}
+
+/// A 20 x 20 x 6 plate, its upright corners rounded by 3 when `rounded`, with a boss of radius 5
+/// that stands `gap` off its side at x 20, or reaches past it when negative.
+fn plate_with_boss(gap: f64, rounded: bool) -> PersistentData {
+    let mut pd = PersistentData::default();
+    let xy = SketchPlane::World(Plane::XY);
+    let plate = rect_sketch(xy, 100, (0.0, 0.0), (20.0, 20.0));
+    add(&mut pd, 1, ModelingOperation::Sketch(plate));
+    extrude(&mut pd, 2, 1, 6.0);
+    if rounded {
+        let corners = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)];
+        let upright = corners.map(|(x, y)| edge_at(&pd, [x, y, 3.0]));
+        add(&mut pd, 3, fillet(upright.into(), 3.0));
+    }
+    let boss = circle_sketch((15.0 - gap, 10.0), 5.0, 200);
+    add(&mut pd, 4, ModelingOperation::Sketch(boss));
+    extrude(&mut pd, 5, 4, 15.0);
+    pd
+}
+
+#[test]
+fn an_edge_that_another_one_only_just_touches_is_refused_by_name() {
+    let pd = plate_with_boss(0.0, false);
+    let sound = edge_at(&pd, [0.0, 10.0, 6.0]);
+    let rim = edge_at(&pd, [20.0, 5.0, 6.0]);
+    let around_the_boss = edge_at(&pd, [15.0, 10.0, 6.0]);
+    assert_eq!(
+        probe_errors(pd.clone(), fillet(vec![sound.clone()], 1.0)),
+        []
+    );
+    let second = Corner {
+        edge: PickedEdge(Some(1)),
+        on_chain: false,
+        radius: None,
+    };
+    for touched in [rim.clone(), around_the_boss] {
+        let picked = vec![sound.clone(), touched];
+        assert_eq!(
+            probe_errors(pd.clone(), fillet(picked.clone(), 1.0)),
+            [WalkError::Fillet(FilletError::Touched(second))]
+        );
+        assert_eq!(
+            probe_errors(pd.clone(), chamfer(picked, 0.1)),
+            [WalkError::Chamfer(ChamferError::Touched(second))]
+        );
+    }
+    let error = probe_errors(pd, fillet(vec![rim], 1.0));
+    assert_eq!(
+        error[0].to_string(),
+        "Another edge of the same face only just touches Edge 1, so the fillet can't be built there. \
+         Change an earlier step to leave a gap or an overlap larger than the radius."
+    );
+}
+
+#[test]
+fn a_gap_or_an_overlap_larger_than_the_size_builds_as_the_refusal_says() {
+    let gap = plate_with_boss(1.5, false);
+    let whole_rim = edge_at(&gap, [20.0, 10.0, 6.0]);
+    let overlap = plate_with_boss(-1.5, false);
+    // The boss reaches past the side from y 10 - 3.57 on.
+    let half_rim = edge_at(&overlap, [20.0, 3.215, 6.0]);
+    for (pd, edge) in [(gap, whole_rim), (overlap, half_rim)] {
+        for operation in [fillet(vec![edge.clone()], 1.0), chamfer(vec![edge], 1.0)] {
+            assert_eq!(probe_errors(pd.clone(), operation), []);
+        }
+    }
+}
+
+#[test]
+fn a_chain_that_runs_on_into_a_touched_edge_is_refused() {
+    let pd = plate_with_boss(0.0, true);
+    let front = edge_at(&pd, [10.0, 0.0, 6.0]);
+    let chain = Corner {
+        edge: PickedEdge(Some(0)),
+        on_chain: true,
+        radius: None,
+    };
+    assert_eq!(
+        probe_errors(pd.clone(), fillet(vec![front.clone()], 1.0)),
+        [WalkError::Fillet(FilletError::Touched(chain))]
+    );
+    assert_eq!(
+        probe_errors(pd, chamfer(vec![front], 1.0)),
+        [WalkError::Chamfer(ChamferError::Touched(chain))]
+    );
 }

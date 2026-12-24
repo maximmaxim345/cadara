@@ -1,8 +1,9 @@
-//! The Parts and Joints panels: one row per instance and per joint, their
+//! The Parts and Joints panels and the menus of every panel's rows: one row per instance and per joint, their
 //! menus, inline rename, grounding, hiding and deleting.
 
 use crate::animation::{self, AnimationMessage};
 use crate::boundary::{Message, RowMessage};
+use crate::dialogs::value_with_unit;
 use crate::joints::SnapField;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
@@ -10,13 +11,19 @@ use workspace_kit::documents::{and_list, delete_part_question};
 use workspace_kit::kinds::Kind;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
-use assembly_module::build::SourceError;
+use assembly_module::build::{BuiltAssembly, SourceError};
+use assembly_module::explosion::ExplosionChange;
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{JointChange, JointKind};
+use assembly_module::joint::{Joint, JointChange, JointKind};
+use assembly_module::number::{Number, Numbered};
+use assembly_module::pattern::InstancePatternChange;
 use assembly_module::session::DraftItem;
+use assembly_module::tool::pattern::PatternField;
 use icara::menu_item;
+use iced::keyboard::{key::Named, Key};
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 /// Note of rows placing or listing one of the assembly's own parts.
@@ -30,8 +37,14 @@ const RENAME_FIELD: &str = "assembly-rename";
 pub enum RowTarget {
     Instance(Uuid),
     Joint(Uuid),
+    Pattern(Uuid),
+    /// A copy a pattern places.
+    Copy(Uuid),
     /// An inline part of the assembly that no instance places.
     Part(project::DataId),
+    Explosion(Uuid),
+    /// A step of the open Explode dialog.
+    Step(Uuid),
 }
 
 pub const fn joint_icon(kind: JointKind) -> icara::Icon {
@@ -40,6 +53,8 @@ pub const fn joint_icon(kind: JointKind) -> icara::Icon {
         JointKind::Revolute => icara::Icon::Revolute,
         JointKind::Slider => icara::Icon::Slider,
         JointKind::Cylindrical => icara::Icon::Joint,
+        JointKind::Planar => icara::Icon::Planar,
+        JointKind::Ball => icara::Icon::Ball,
     }
 }
 
@@ -53,9 +68,13 @@ impl AssemblyWorkspace {
 
     /// The one instance selected as a whole part in the view or in its row.
     pub(crate) fn selected_instance(cx: &ViewCx<'_>) -> Option<Uuid> {
+        Self::selected_part(cx).filter(|id| Self::assembly(cx).instance(*id).is_some())
+    }
+
+    /// The one instance or copy selected as a whole part in the view or in its row.
+    pub(crate) fn selected_part(cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let instances = Self::assembly(cx).instances();
-        let part = match state.view.selected_parts[..] {
+        match state.view.selected_parts[..] {
             [part] => Some(part),
             [] => state
                 .view
@@ -64,11 +83,18 @@ impl AssemblyWorkspace {
                 .find(|p| p.name.tag == modeling_module::topo::name::NameTag::Inserted)
                 .map(|p| p.name.step),
             _ => None,
-        };
-        part.filter(|id| instances.iter().any(|i| i.id == *id))
+        }
     }
 
-    /// The joint whose row a press selected, until a press outside the rows, a view selection or its deletion.
+    /// The one instance selected as a whole, which the Delete key deletes, not that of a selected face.
+    pub(crate) fn deletable_instance(cx: &ViewCx<'_>) -> Option<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        Self::selected_instance(cx)
+            .filter(|_| Self::draft(cx).is_none() && state.view.selected_parts.len() == 1)
+    }
+
+    /// The joint whose row a press selected, until a press outside the rows other than
+    /// one that closes the drawer, a view selection or its deletion.
     pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let view_selects = !state.view.selected_parts.is_empty() || !state.view.selected.is_empty();
@@ -90,21 +116,17 @@ impl AssemblyWorkspace {
     }
 
     /// Why the instance, its overrides or a joint on it failed to build, one line each. A part with nothing modeled yet has not failed.
-    fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
+    pub(crate) fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
         let id = instance.id;
         let built = self.built(cx)?;
         let overridden = self.override_failure(cx, instance);
         let joints = Self::assembly(cx).joints();
-        let own = built
-            .instance_errors
-            .iter()
-            .filter(|(i, e)| *i == id && !matches!(e, SourceError::Empty))
-            .map(|(_, e)| e.to_string());
         let of_joints = built.joint_errors.iter().filter_map(|(j, e)| {
             let joint = joints
                 .iter()
                 .find(|joint| joint.id == *j && joint.uses(id))?;
-            Some(format!("{} failed: {e}", joint.name))
+            let why = self.joint_error_text(cx, joint, e);
+            Some(format!("{} failed: {why}", joint.name))
         });
         let typed = built
             .input_errors
@@ -113,7 +135,7 @@ impl AssemblyWorkspace {
             .map(|(_, e)| e.to_string());
         let lines: Vec<String> = overridden
             .into_iter()
-            .chain(own)
+            .chain(self.failure_lines(cx, id))
             .chain(typed)
             .chain(of_joints)
             .collect();
@@ -126,7 +148,11 @@ impl AssemblyWorkspace {
             .joint_errors
             .iter()
             .find(|(j, _)| *j == id)
-            .map(|(_, e)| e.to_string())
+            .and_then(|(_, e)| {
+                let joints = Self::joints(cx);
+                let joint = joints.iter().find(|joint| joint.id == id)?;
+                Some(self.joint_error_text(cx, joint, e))
+            })
             .or_else(|| {
                 built
                     .input_errors
@@ -136,19 +162,54 @@ impl AssemblyWorkspace {
             })
     }
 
-    /// Which snaps of the joint were found by their position, one line each.
-    fn joint_warning(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
-        let lines: Vec<String> = self
-            .built(cx)?
-            .joint_warnings
-            .iter()
-            .filter(|(j, _)| *j == id)
-            .map(|(_, snap)| SnapField::at(*snap).found_by_position())
-            .collect();
+    /// Which snaps of the joint were found by their position and which of its expressions it
+    /// can't follow, one line each.
+    pub(crate) fn joint_warning(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<String> {
+        let built = self.built(cx)?;
+        let snaps = (built.joint_warnings.iter())
+            .filter(|(id, _)| *id == joint.id)
+            .map(|(_, snap)| SnapField::at(*snap).found_by_position());
+        let held = (Number::JOINT.into_iter())
+            .filter_map(|number| Self::held_expression(cx, &built, joint, number));
+        let lines: Vec<String> = snaps.chain(held).collect();
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
-    fn name_cell(
+    /// What keeps `number` of `joint` from the value of its expression, `None` where nothing does
+    /// or the joint closes a loop and so follows the others anyway.
+    fn held_expression(
+        cx: &ViewCx<'_>,
+        built: &BuiltAssembly,
+        joint: &Joint,
+        number: Number,
+    ) -> Option<String> {
+        let parameters = Self::assembly(cx).parameters();
+        let expression = joint.expressions.get(number)?;
+        let value = expression.evaluate(number.unit(), parameters).ok()?;
+        if built.joint_moves.contains(&(joint.id, None)) {
+            return None;
+        }
+        let text = |value| value_with_unit(number.unit(), value);
+        let held = (built.held_numbers().iter())
+            .find(|held| held.joint == joint.id && held.number == number);
+        let held = if let Some(held) = held {
+            format!("at {} by the other joints", text(held.at))
+        } else {
+            let own = joint.resolved(parameters).0.value(number)?;
+            if (value - own).abs() < 1e-9 {
+                return None;
+            }
+            let side = if value > own { "maximum" } else { "minimum" };
+            format!("at the {side}, {}", text(own))
+        };
+        Some(format!(
+            "{} is {}, held {held}.",
+            joint.label(number),
+            text(value)
+        ))
+    }
+
+    pub(crate) fn name_cell(
         &self,
         target: RowTarget,
         name: String,
@@ -157,7 +218,7 @@ impl AssemblyWorkspace {
         match &self.renaming {
             Some((renaming, text)) if *renaming == target => {
                 icara::NameCell::Editor(icara::commit_outside(
-                    icara::system_keyboard(
+                    icara::name_field(
                         icara::inline_text(
                             RENAME_FIELD,
                             text,
@@ -189,27 +250,76 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// What a Parts row shows after its name: a pencil while its part keeps an open draft,
+    /// grounded or free, and the eye.
+    /// Whether the Parts row of `instance` shows the pencil: its part keeps an open draft, made
+    /// while it is edited in place at any of its placements or in its own tab.
+    pub(crate) fn keeps_draft(cx: &ViewCx<'_>, instance: &Instance) -> bool {
+        cx.shared.kinds.has_draft(cx.view, instance.source)
+    }
+
+    fn row_marks<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        instance: &Instance,
+        hidden: bool,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{row, text};
+        let id = instance.id;
+        let eye = icara::eye_toggle(hidden, Some(Message::Row(RowMessage::ToggleHidden(id))));
+        let mark: Option<iced::Element<'_, Message>> = if instance.grounded {
+            let icon = icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK);
+            Some(icara::focus::said("grounded", icon))
+        } else if self.move_blocker(cx, id).is_none() {
+            let free = text("free").size(icara::theme::TEXT_SMALL);
+            Some(free.color(icara::theme::DISABLED_INK).into())
+        } else {
+            None
+        };
+        let kept = Self::keeps_draft(cx, instance)
+            .then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
+            .map(|icon| icara::focus::said("open draft", icon));
+        row![]
+            .push(kept)
+            .push(mark)
+            .push(eye)
+            .spacing(6)
+            .align_y(iced::Alignment::Center)
+            .into()
+    }
+
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, row, scrollable, text};
+        use iced::widget::{column, container, scrollable, text};
         let hidden = &Self::session(cx).hidden;
-        let selected = cx
+        let selected: HashSet<Uuid> = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.view.selected_parts.clone());
+            .map_or_default(|s| s.view.selected_parts.iter().copied().collect());
         let mut rows = column![];
         let instances = Self::instances(cx);
+        let patterns = Self::patterns(cx);
+        let places = Self::pattern_places(&patterns, &instances);
+        let pattern_rows = |after: Option<Uuid>| {
+            places
+                .iter()
+                .filter(move |(part, _)| *part == after)
+                .filter_map(|(_, id)| patterns.iter().find(|p| p.id == *id))
+                .flat_map(|p| self.pattern_rows(cx, p, &instances, &selected))
+        };
+        let beside_gutter = |row| {
+            container(row).padding(iced::Padding {
+                left: icara::timeline::GUTTER,
+                ..iced::Padding::ZERO
+            })
+        };
         if instances.is_empty() && Self::assembly(cx).parts().is_empty() {
-            rows = rows.push(
-                container(
-                    text("No parts yet")
-                        .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
-                )
-                .padding([6, 6]),
-            );
+            let none = text("No parts yet")
+                .size(icara::theme::TEXT_ROW)
+                .color(icara::theme::DISABLED_INK);
+            rows = rows.push(beside_gutter(container(none).padding([6, 6]).into()));
         }
-        for instance in instances {
+        for instance in &instances {
             let id = instance.id;
             let target = RowTarget::Instance(id);
             let kind = cx
@@ -218,28 +328,10 @@ impl AssemblyWorkspace {
                 .and_then(|m| cx.shared.kinds.of(m));
             let inline = Self::is_inline(cx, instance.source);
             let glyph = Kind::placeholder(kind);
-            let note = Self::row_note(cx, &instance);
+            let note = Self::row_note(cx, instance);
             let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
-            let eye = icara::eye_toggle(
-                hidden.contains(&id),
-                Some(Message::Row(RowMessage::ToggleHidden(id))),
-            );
-            let mark: Option<iced::Element<'_, Message>> = if instance.grounded {
-                Some(icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK))
-            } else if self.move_blocker(cx, id).is_none() {
-                let free = text("free").size(icara::theme::TEXT_SMALL);
-                Some(free.color(icara::theme::DISABLED_INK).into())
-            } else {
-                None
-            };
-            let trailing: iced::Element<'_, Message> = match mark {
-                Some(mark) => row![mark, eye]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center)
-                    .into(),
-                None => eye,
-            };
-            let error = self.instance_error(cx, &instance);
+            let trailing = self.row_marks(cx, instance, hidden.contains(&id));
+            let error = self.instance_error(cx, instance);
             let row = icara::tree_row(
                 if inline {
                     icara::RowIcon::Icon(glyph)
@@ -251,22 +343,28 @@ impl AssemblyWorkspace {
             .trailing(trailing)
             .error(error.is_some())
             .selected(selected.contains(&id) || self.params.shown_uses.contains(&id))
+            .picks(self.analysis.measuring())
             .on_press(Message::Row(RowMessage::Select(id)))
             .on_double_click(Message::Row(RowMessage::Open(id)))
+            .on_key(move |key| row_key(target, key))
             .on_right_press(move |at| Message::OpenMenu(target, at));
-            rows = rows.push(with_tip(row, error));
+            let tip = error.or_else(|| self.instance_material_tip(cx, id, instance.source));
+            rows = rows.push(beside_gutter(with_tip(row, tip)));
+            rows = rows.extend(pattern_rows(Some(id)));
         }
+        rows = rows.extend(pattern_rows(None));
         for row in self.unplaced_part_rows(cx) {
-            rows = rows.push(row);
+            rows = rows.push(beside_gutter(row));
         }
-        rows = rows.push(icara::link_button(
+        let mut below = column![];
+        below = below.push(icara::link_button(
             "+ Insert",
             Self::draft(cx)
                 .is_none()
                 .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
         ));
         if Self::assembly(cx).instances().len() == 1 && Self::draft(cx).is_none() {
-            rows = rows.push(
+            below = below.push(
                 container(
                     text("Insert a second part to join them")
                         .size(icara::theme::TEXT_SMALL)
@@ -275,10 +373,8 @@ impl AssemblyWorkspace {
                 .padding([2, 6]),
             );
         }
-        let body = scrollable(container(rows).padding(iced::Padding {
-            left: icara::timeline::GUTTER,
-            ..iced::Padding::ZERO
-        }));
+        rows = rows.push(beside_gutter(below.into()));
+        let body = scrollable(rows);
         icara::collapsible_panel(
             "Parts",
             cx.shared.parts_collapsed,
@@ -311,11 +407,13 @@ impl AssemblyWorkspace {
                     ),
                 )
                 .state(icara::RowState::RolledBack)
+                .says(Some("not placed"))
                 .trailing(iced::Element::from(icara::link_button(
                     "Place",
                     free.then_some(Message::Row(RowMessage::Place(data))),
                 )))
                 .on_double_click(Message::Row(RowMessage::OpenPart(data)))
+                .on_key(move |key| row_key(target, key))
                 .on_right_press(move |at| Message::OpenMenu(target, at))
                 .into(),
             );
@@ -343,7 +441,7 @@ impl AssemblyWorkspace {
             let id = joint.id;
             let target = RowTarget::Joint(id);
             let error = self.joint_error(cx, id);
-            let warning = self.joint_warning(cx, id);
+            let warning = self.joint_warning(cx, &joint);
             let name = self.name_cell(target, joint.name.clone(), None);
             let row = icara::tree_row(icara::RowIcon::Icon(joint_icon(joint.kind)), name)
                 .error(error.is_some())
@@ -356,6 +454,7 @@ impl AssemblyWorkspace {
                 .selected(selected == Some(id) || self.params.shown_uses.contains(&id))
                 .on_press(Message::Row(RowMessage::SelectJoint(id)))
                 .on_double_click(Message::Row(RowMessage::EditJoint(id)))
+                .on_key(move |key| row_key(target, key))
                 .on_right_press(move |at| Message::OpenMenu(target, at));
             rows = rows.push(
                 mouse_area(with_tip(
@@ -369,7 +468,7 @@ impl AssemblyWorkspace {
             );
         }
         let rows: iced::Element<'_, Message> = if selected.is_some() {
-            icara::press_outside(rows, Message::Row(RowMessage::EndJointSelection))
+            icara::press_outside(rows, |at| Message::Row(RowMessage::PressOutsideJoints(at)))
         } else {
             rows.into()
         };
@@ -415,6 +514,10 @@ impl AssemblyWorkspace {
                     )
                     .shortcut("G"),
                     menu_item("Open", Some(Message::Row(RowMessage::Open(id)))),
+                    Self::in_place_blocker(cx, id).map_or_else(
+                        || menu_item("Edit in place", when(RowMessage::EditInPlace(id))),
+                        |reason| menu_item("Edit in place", None).detail(reason),
+                    ),
                 ];
                 if inline {
                     items.push(menu_item(
@@ -422,9 +525,11 @@ impl AssemblyWorkspace {
                         when(RowMessage::OwnDocument(id)),
                     ));
                 }
-                items.push(menu_item("Delete", when(RowMessage::Delete(id))));
+                items.push(menu_item("Delete", when(RowMessage::Delete(id))).shortcut("Del"));
                 items
             }
+            RowTarget::Pattern(id) => self.pattern_menu(cx, id),
+            RowTarget::Copy(id) => self.copy_menu(cx, id),
             RowTarget::Joint(id) => {
                 let mut items = vec![menu_item("Edit", when(RowMessage::EditJoint(id)))];
                 if animation::OFFERED {
@@ -446,8 +551,21 @@ impl AssemblyWorkspace {
                         menu_item("Animate model", None).detail("No joint can move")
                     });
                 }
+                if !Self::assembly(cx).solves_together() {
+                    // It stores where the parts stand, so it waits until that is known.
+                    let waits = if self.animation.is_some() {
+                        Some("Stop the animation first")
+                    } else {
+                        (!self.cache.shown_landed(cx.view, self.data))
+                            .then_some("The model is building")
+                    };
+                    items.push(waits.map_or_else(
+                        || menu_item("Solve joints together", when(RowMessage::SolveTogether)),
+                        |reason| menu_item("Solve joints together", None).detail(reason),
+                    ));
+                }
                 items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
-                items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))));
+                items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))).shortcut("Del"));
                 items
             }
             RowTarget::Part(data) => vec![
@@ -460,12 +578,14 @@ impl AssemblyWorkspace {
                 ),
                 menu_item("Delete", when(RowMessage::DeletePart(data))),
             ],
+            RowTarget::Explosion(id) => Self::explosion_menu(id, free),
+            RowTarget::Step(id) => Self::step_menu(cx, id),
         }
     }
 
     pub(crate) fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let (target, position) = self.menu?;
-        let items = self.menu_items(cx, target);
+        let items = cx.guard_menu(self.menu_items(cx, target), Self::reads);
         let window = cx.viewport.bounds();
         let height = icara::menu::menu_height(&items);
         let position = iced::Point::new(
@@ -483,7 +603,7 @@ impl AssemblyWorkspace {
         ))
     }
 
-    /// The confirm before an instance goes with the joints on it, or an inline part with its instances.
+    /// The confirm before an instance goes with the joints and patterns on it, a pattern with those copying it, or an inline part with its instances.
     pub(crate) fn delete_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -496,15 +616,34 @@ impl AssemblyWorkspace {
                     .filter(|j| j.uses(id))
                     .map(|j| j.name.clone())
                     .collect();
+                let joined = (!joints.is_empty()).then(|| {
+                    format!(
+                        "{} {} it and will be deleted with it.",
+                        and_list(&joints),
+                        if joints.len() == 1 { "joins" } else { "join" },
+                    )
+                });
+                let sentences: Vec<String> = joined
+                    .into_iter()
+                    .chain(self.going_sentences(cx, &Self::going_patterns(cx, id)))
+                    .collect();
                 format!(
-                    "Delete {}? {} {} it and will be deleted with it.",
+                    "Delete {}? {}",
                     Self::instance_name(cx, id),
-                    and_list(&joints),
-                    if joints.len() == 1 { "joins" } else { "join" },
+                    sentences.join(" ")
                 )
             }
+            RowTarget::Pattern(id) => format!(
+                "Delete {}? {}",
+                Self::pattern_name(cx, id),
+                self.going_sentences(cx, &Self::going_patterns(cx, id))
+                    .join(" ")
+            ),
             RowTarget::Part(part) => delete_part_question(cx.view, cx.data, part),
-            RowTarget::Joint(_) => return None,
+            RowTarget::Joint(_)
+            | RowTarget::Copy(_)
+            | RowTarget::Explosion(_)
+            | RowTarget::Step(_) => return None,
         };
         let body = iced::widget::text(question).size(icara::theme::TEXT_BODY);
         let footer = icara::dialog_footer(
@@ -512,18 +651,23 @@ impl AssemblyWorkspace {
             ("Delete", Some(Message::Row(RowMessage::ConfirmDelete))),
         );
         Some(iced::widget::opaque(
-            iced::widget::container(
+            iced::widget::container(icara::dialog::modal(
                 icara::footed_panel("Delete", body, footer)
                     .style(icara::theme::panel_style)
                     .width(420),
-            )
+            ))
             .center(iced::Length::Fill),
         ))
     }
 
-    /// A press on the row of instance `id`: picks it into Measure while that is open, else selects it.
-    fn select_row(&mut self, cx: &ViewCx<'_>, id: Uuid) {
-        if self.analysis.measuring() {
+    /// A press on the row of the instance or copy `id`: picks it into Measure, the Parts field of
+    /// a pattern or the open step of the Explode dialog while that is open, else selects it.
+    fn select_row(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        if self.pattern_field == Some(PatternField::Parts) {
+            Self::click_part_row(cx, Some(id));
+        } else if Self::draft_explosion(&cx.read()).is_some() {
+            self.toggle_step_parts(cx, &[id]);
+        } else if self.analysis.measuring() {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -531,11 +675,14 @@ impl AssemblyWorkspace {
                 });
         } else {
             self.selected_joint = None;
-            Self::select_instance(cx, Some(id));
+            self.hovered_joint = None;
+            self.clear_parameter_selection();
+            Self::select_instance(&cx.read(), Some(id));
         }
     }
 
-    /// Row actions of the Parts and Joints panels.
+    /// Row actions of the Parts, Joints and Exploded views panels.
+    #[expect(clippy::too_many_lines, reason = "one arm per row action")]
     pub(crate) fn update_rows(
         &mut self,
         cx: &mut Cx<'_>,
@@ -547,7 +694,11 @@ impl AssemblyWorkspace {
         }
         let editable = Self::draft(&cx.read()).is_none();
         match message {
-            RowMessage::Select(id) => self.select_row(&cx.read(), id),
+            RowMessage::Select(id) => self.select_row(cx, id),
+            RowMessage::ToggleExplosion(id)
+            | RowMessage::EditExplosion(id)
+            | RowMessage::DuplicateExplosion(id)
+            | RowMessage::DeleteExplosion(id) => self.update_explosion_row(cx, id, &message),
             RowMessage::Open(id) => {
                 if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
                     if let Some(document) = cx.view.owner_of(source) {
@@ -558,6 +709,7 @@ impl AssemblyWorkspace {
                     }
                 }
             }
+            RowMessage::EditInPlace(id) if editable => Self::edit_in_place(cx, id),
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
             RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
             RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
@@ -567,6 +719,7 @@ impl AssemblyWorkspace {
                     .joints()
                     .iter()
                     .any(|j| j.uses(id))
+                    || !Self::going_patterns(&cx.read(), id).is_empty()
                 {
                     self.confirm_delete = Some(RowTarget::Instance(id));
                     cx.request(workspace::Request::ShowView);
@@ -583,8 +736,17 @@ impl AssemblyWorkspace {
                 Some(RowTarget::Instance(id)) => {
                     Self::commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
                 }
+                Some(RowTarget::Pattern(id)) => {
+                    Self::commit_delete(cx, AssemblyTransaction::RemovePattern(id));
+                }
                 Some(RowTarget::Part(part)) => Self::delete_part(cx, part),
-                Some(RowTarget::Joint(_)) | None => {}
+                Some(
+                    RowTarget::Joint(_)
+                    | RowTarget::Copy(_)
+                    | RowTarget::Explosion(_)
+                    | RowTarget::Step(_),
+                )
+                | None => {}
             },
             RowMessage::Place(part) if editable => self.insert(cx, part),
             RowMessage::OpenPart(part) => cx.request(workspace::Request::OpenTab {
@@ -601,23 +763,46 @@ impl AssemblyWorkspace {
             RowMessage::SelectJoint(id) => {
                 self.hovered_joint = Some(id);
                 self.selected_joint = Some(id);
+                self.clear_parameter_selection();
                 Self::select_instance(&cx.read(), None);
             }
-            RowMessage::EndJointSelection => self.selected_joint = None,
+            RowMessage::PressOutsideJoints(at) => {
+                if !cx.layout.beside_drawer(at) {
+                    self.selected_joint = None;
+                }
+            }
             RowMessage::DeleteJoint(id) if editable => {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
                 }
-                Self::commit_delete(cx, AssemblyTransaction::RemoveJoint(id));
+                self.delete_joint(cx, id);
+            }
+            RowMessage::SolveTogether if editable => {
+                let Some(built) = self.standing(cx) else {
+                    return iced::Task::none();
+                };
+                let changes = built.solve_together(Self::assembly(&cx.read()));
+                Self::commit(cx, |data, cb| {
+                    for change in changes {
+                        data.apply_persistent(change, cb);
+                    }
+                });
             }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
             RowMessage::StartRename(target) if editable => {
                 let text = match target {
-                    RowTarget::Instance(id) => Self::instance_name(&cx.read(), id),
+                    RowTarget::Instance(id) | RowTarget::Copy(id) => {
+                        Self::instance_name(&cx.read(), id)
+                    }
+                    RowTarget::Pattern(id) => Self::pattern_name(&cx.read(), id),
                     RowTarget::Joint(id) => Self::assembly(&cx.read())
                         .joint(id)
                         .map_or_default(|j| j.name.clone()),
                     RowTarget::Part(part) => Self::source_name(&cx.read(), part),
+                    RowTarget::Explosion(id) => Self::assembly(&cx.read())
+                        .explosion(id)
+                        .map_or_default(|e| e.name.clone()),
+                    RowTarget::Step(_) => return iced::Task::none(),
                 };
                 self.renaming = Some((target, text));
                 return icara::system_keyboard::focus(RENAME_FIELD)
@@ -629,7 +814,13 @@ impl AssemblyWorkspace {
                 }
             }
             RowMessage::CommitRename => self.commit_rename(cx),
+            RowMessage::SelectPattern(_)
+            | RowMessage::TogglePattern(_)
+            | RowMessage::ToggleCopies(_)
+            | RowMessage::EditPattern(_)
+            | RowMessage::DeletePattern(_) => self.update_pattern_row(cx, &message),
             RowMessage::Move(_)
+            | RowMessage::EditInPlace(_)
             | RowMessage::Parameters(_)
             | RowMessage::ToggleGround(_)
             | RowMessage::Delete(_)
@@ -638,6 +829,7 @@ impl AssemblyWorkspace {
             | RowMessage::PartOwnDocument(_)
             | RowMessage::DeletePart(_)
             | RowMessage::DeleteJoint(_)
+            | RowMessage::SolveTogether
             | RowMessage::StartRename(_) => {}
         }
         iced::Task::none()
@@ -669,15 +861,31 @@ impl AssemblyWorkspace {
                     change: JointChange::Rename(name),
                 }
             }
+            RowTarget::Pattern(id) if Self::pattern_name(&cx.read(), id) != name => {
+                AssemblyTransaction::EditPattern {
+                    id,
+                    change: InstancePatternChange::Rename(name),
+                }
+            }
             RowTarget::Part(data) if Self::source_name(&cx.read(), data) != name => {
                 AssemblyTransaction::RenameInlinePart { data, name }
+            }
+            RowTarget::Explosion(id)
+                if Self::assembly(&cx.read())
+                    .explosion(id)
+                    .is_some_and(|e| e.name != name) =>
+            {
+                AssemblyTransaction::EditExplosion {
+                    id,
+                    change: ExplosionChange::Rename(name),
+                }
             }
             _ => return,
         };
         Self::commit_tx(cx, tx);
     }
 
-    /// Grounds or ungrounds `id` as one undo step, grounding it where it shows.
+    /// Grounds or ungrounds `id` as one undo step, grounding it where it stands.
     pub(crate) fn toggle_ground(&self, cx: &mut Cx<'_>, id: Uuid) {
         Self::cancel_part_drag(cx);
         let Some(built) = self.built(&cx.read()) else {
@@ -703,8 +911,18 @@ impl AssemblyWorkspace {
         if let Some((_, error)) = built.instance_errors.iter().find(|(i, _)| *i == id) {
             return Some(match error {
                 SourceError::Empty => "The part has no design yet".into(),
+                SourceError::Fails => "The part doesn't build, open it to fix it".into(),
+                SourceError::NothingWithValues => {
+                    "The part builds nothing with its parameter values".into()
+                }
                 error => error.to_string(),
             });
+        }
+        if let Some(copy) = built.copies.iter().find(|c| c.id == id) {
+            return Some(format!(
+                "Placed by {}",
+                Self::pattern_name(cx, copy.pattern)
+            ));
         }
         let assembly = Self::assembly(cx);
         if assembly.instance(id).is_some_and(|i| i.grounded) {
@@ -761,9 +979,33 @@ impl AssemblyWorkspace {
     }
 }
 
-fn with_tip(row: icara::TreeRow<'_, Message>, tip: Option<String>) -> iced::Element<'_, Message> {
-    match tip {
-        Some(tip) => icara::tooltip(row, tip),
-        None => row.into(),
-    }
+/// What F2, Delete and H do with the keyboard's ring on the row of `target`.
+pub fn row_key(target: RowTarget, key: &Key) -> Option<Message> {
+    let message = match (key.as_ref(), target) {
+        (Key::Named(Named::F2), _) => RowMessage::StartRename(target),
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::Instance(id)) => {
+            RowMessage::Delete(id)
+        }
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::Joint(id)) => {
+            RowMessage::DeleteJoint(id)
+        }
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::Part(data)) => {
+            RowMessage::DeletePart(data)
+        }
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::Explosion(id)) => {
+            RowMessage::DeleteExplosion(id)
+        }
+        (Key::Character("h"), RowTarget::Instance(id)) => RowMessage::ToggleHidden(id),
+        (Key::Character("h"), RowTarget::Explosion(id)) => RowMessage::ToggleExplosion(id),
+        _ => return None,
+    };
+    Some(Message::Row(message))
+}
+
+/// `row` with `tip`, when there is one.
+pub fn with_tip(
+    row: icara::TreeRow<'_, Message>,
+    tip: Option<String>,
+) -> iced::Element<'_, Message> {
+    row.tip(tip).into()
 }

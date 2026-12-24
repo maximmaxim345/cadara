@@ -839,7 +839,17 @@ impl ComputationCache {
     /// Whether the work of a [`Background`] output is under way, so its last output stands in.
     #[must_use]
     pub fn pending(&self) -> bool {
-        self.node.values().any(|entry| entry.runs.pending())
+        self.pending_since().is_some()
+    }
+
+    /// When the longest running work of a [`Background`] output under way started, `None` while
+    /// none is.
+    #[must_use]
+    pub fn pending_since(&self) -> Option<web_time::Instant> {
+        self.node
+            .values()
+            .filter_map(|entry| entry.runs.since())
+            .min()
     }
 }
 
@@ -1652,15 +1662,34 @@ impl ComputeGraph {
                 // Execute the node and store the result
                 let input: Vec<_> = input_values.iter().map(InputValue::as_any).collect();
                 let mut output_values = current_node.node.run(&input);
-                if let [NodeOutput::Background(_)] = output_values.as_slice() {
-                    let Some(NodeOutput::Background(job)) = output_values.pop() else {
+                if let [NodeOutput::Background(..)] = output_values.as_slice() {
+                    let Some(NodeOutput::Background(job, stand_in)) = output_values.pop() else {
                         unreachable!("matched above");
                     };
+                    // The compute hands the asked for output back, so its work would land nowhere.
+                    let stand_in =
+                        stand_in.filter(|_| cache.is_some() && node_index != output_node_index);
                     match (spawner, computed_results.get_mut(&current_node.handle)) {
                         (Some(spawner), Some(entry)) => {
                             entry.node = current_node.node.clone();
                             entry.inputs = input_generations;
                             entry.runs.request(job, spawner);
+                            continue;
+                        }
+                        (Some(spawner), None) if stand_in.is_some() => {
+                            store_outputs(
+                                computed_results,
+                                generation,
+                                current_node,
+                                node_changed,
+                                input_generations,
+                                stand_in.map(|output| *output).into_iter().collect(),
+                            )?;
+                            computed_results
+                                .get_mut(&current_node.handle)
+                                .expect("stored just above")
+                                .runs
+                                .request(job, spawner);
                             continue;
                         }
                         (None, Some(entry)) => entry.runs = background::Runs::default(),
@@ -2083,8 +2112,9 @@ pub enum NodeOutput {
     ///
     /// The comparison will be used to detect changes when running with a cache.
     Comparable(Box<dyn SendSyncPartialEqAny>),
-    /// Returned for a [`Background`] output, whose job gives one of the others.
-    Background(Job),
+    /// Returned for a [`Background`] output, whose job gives one of the others, with the output
+    /// that stands in while the node has no last one.
+    Background(Job, Option<Box<Self>>),
 }
 
 impl NodeOutput {
@@ -2093,7 +2123,7 @@ impl NodeOutput {
         match self {
             Self::Opaque(a) => a.as_ref().type_id(),
             Self::Comparable(a) => a.as_ref().type_id(),
-            Self::Background(job) => job.type_id(),
+            Self::Background(job, _) => job.type_id(),
         }
     }
     #[must_use]
@@ -2101,7 +2131,7 @@ impl NodeOutput {
         match self {
             Self::Opaque(a) => a.as_ref().as_any(),
             Self::Comparable(a) => a.as_ref().as_any(),
-            Self::Background(job) => job,
+            Self::Background(job, _) => job,
         }
     }
     #[must_use]
@@ -2109,7 +2139,7 @@ impl NodeOutput {
         match self {
             Self::Opaque(a) => a,
             Self::Comparable(a) => a.into_send_sync(),
-            Self::Background(job) => Box::new(job),
+            Self::Background(job, _) => Box::new(job),
         }
     }
 }
@@ -2146,7 +2176,66 @@ dyn_clone::clone_trait_object!(ExecutableNode);
 /// This trait defines the interface for creating nodes within a compute graph.
 /// Implementors of this trait are responsible for specifying the input and output ports
 /// exactly as they are used by the [`ExecutableNode::run`] method.
-// TODO: describe the handle, add example usage
+///
+/// The [`node`] macro implements this trait, so a node rarely does it by hand.
+///
+/// ## The handle
+///
+/// [`ComputeGraph::add_node`] takes the node and returns its [`NodeFactory::Handle`], which
+/// names the ports of the added node with their types. For a node `Repeat` the macro
+/// generates a `RepeatHandle` with one method per port, named as [`node`] describes.
+///
+/// A handle holds only the name of its node, not the node or a borrow of the graph. It also
+/// works on a clone of the graph. Once [`ComputeGraph::remove_node`] took the node out,
+/// connecting or computing its ports fails with a `NodeNotFound` error. Every handle converts
+/// into the untyped [`NodeHandle`].
+///
+/// ## Example
+///
+/// ```rust
+/// use computegraph::{node, ComputeError, ComputeGraph, NodeFactory, NodeHandle};
+/// use std::any::TypeId;
+///
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct Word(&'static str);
+///
+/// #[node(Word)]
+/// fn run(&self) -> String {
+///     self.0.to_string()
+/// }
+///
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct Repeat {
+///     count: usize,
+/// }
+///
+/// #[node(Repeat -> repeated)]
+/// fn run(&self, text: &String) -> String {
+///     text.repeat(self.count)
+/// }
+///
+/// // The ports belong to the type, no node is needed to list them.
+/// assert_eq!(Repeat::inputs(), [("text", TypeId::of::<String>())]);
+/// assert_eq!(Repeat::outputs(), [("repeated", TypeId::of::<String>())]);
+///
+/// let mut graph = ComputeGraph::new();
+/// let word = graph.add_node(Word("hi"), "word".to_string()).unwrap();
+/// let repeat: RepeatHandle = graph
+///     .add_node(Repeat { count: 3 }, "repeat".to_string())
+///     .unwrap();
+///
+/// graph.connect(word.output(), repeat.input_text()).unwrap();
+/// assert_eq!(graph.compute(repeat.output_repeated()).unwrap(), "hihihi");
+///
+/// let untyped: NodeHandle = repeat.clone().into();
+/// assert_eq!(untyped.node_name, "repeat");
+///
+/// graph.remove_node(untyped).unwrap();
+/// assert!(matches!(
+///     graph.compute(repeat.output_repeated()),
+///     Err(ComputeError::NodeNotFound(_))
+/// ));
+/// ```
 pub trait NodeFactory: ExecutableNode {
     /// The type of handle used to interact with the node, returned by [`ComputeGraph::add_node`].
     type Handle: Into<NodeHandle>;

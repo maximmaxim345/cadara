@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::coil::{Coil, CoilChange, CoilSection, CoilSize};
@@ -172,10 +175,7 @@ fn a_fillet_on_a_square_coil_edge_survives_a_pitch_edit() {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.3,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.3, FilletTarget::Edges(vec![reference]))),
     );
     let filleted = pd.build();
     assert!(filleted.errors.is_empty(), "{:?}", filleted.errors);
@@ -240,10 +240,7 @@ fn a_coil_about_a_cylindrical_face_starts_at_the_face_end() {
         &mut pd,
         COIL,
         ModelingOperation::Coil(Coil {
-            axis: Some(Axis {
-                reference: AxisRef::Face(Box::new(reference)),
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::Face(Box::new(reference)))),
             diameter: 10.0,
             revolutions: 2.0,
             size: CoilSize::Pitch { pitch: 4.0 },
@@ -311,10 +308,12 @@ fn extrude(
             sketch_id: Uuid::from_u128(id - 100),
             extent,
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -374,12 +373,9 @@ fn wall_axis(pd: &PersistentData) -> Axis {
                 .is_some_and(|f| f.surface().as_plane().is_none())
         })
         .expect("the shaft has a round wall");
-    Axis {
-        reference: AxisRef::Face(Box::new(
-            built.names.reference(&wall, &built.shape).unwrap(),
-        )),
-        flip: false,
-    }
+    Axis::picked(AxisRef::Face(Box::new(
+        built.names.reference(&wall, &built.shape).unwrap(),
+    )))
 }
 
 /// A coil about `axis` of `diameter` and `section_size` over 5 turns, a pitch of a quarter of the diameter.
@@ -514,12 +510,9 @@ fn a_coil_about_an_edge_of_a_box_extruded_downward_starts_on_the_box() {
         .collect();
     assert_eq!(upright.len(), 4);
     for edge in upright {
-        let axis = Axis {
-            reference: AxisRef::Edge(Box::new(
-                built.names.reference(&edge, &built.shape).unwrap(),
-            )),
-            flip: false,
-        };
+        let axis = Axis::picked(AxisRef::Edge(Box::new(
+            built.names.reference(&edge, &built.shape).unwrap(),
+        )));
         let coil = Coil {
             revolutions: 3.0,
             size: CoilSize::Pitch { pitch: 2.0 },
@@ -690,6 +683,7 @@ fn switching_size_by_drops_the_expression_of_the_number_no_longer_typed() {
         step_id: Uuid::from_u128(COIL),
         input: Input::Number(Number::Pitch),
         expression: Some(Expression::new("p", Units::default())),
+        settled: None,
     });
     let set_size = |pd: &mut PersistentData, size| {
         pd.apply(ModelingTransaction::Edit {
@@ -767,12 +761,9 @@ fn box_and_edge_axis() -> (PersistentData, Axis) {
             })
         })
         .expect("the box has an upright edge at x = y = 3");
-    let axis = Axis {
-        reference: AxisRef::Edge(Box::new(
-            built.names.reference(&edge, &built.shape).unwrap(),
-        )),
-        flip: false,
-    };
+    let axis = Axis::picked(AxisRef::Edge(Box::new(
+        built.names.reference(&edge, &built.shape).unwrap(),
+    )));
     (pd, axis)
 }
 

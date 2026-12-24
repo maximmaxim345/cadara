@@ -107,7 +107,39 @@ pub fn from_saved_distance(distance: f32) -> f32 {
     distance * (SAVED_FOV / 2.0).tan() / (FOV / 2.0).tan()
 }
 
+/// The yaw, pitch and roll of a view looking as one of `yaw`, `pitch` and `roll` does after
+/// `rotation` turned it.
+#[must_use]
+pub fn turned(yaw: f32, pitch: f32, roll: f32, rotation: Quat) -> (f32, f32, f32) {
+    let looking = |yaw, pitch, roll| Camera {
+        yaw,
+        pitch,
+        roll,
+        ..Camera::default()
+    };
+    let camera = looking(yaw, pitch, roll);
+    let (front, right) = (rotation * camera.front(), rotation * camera.right());
+    let pitch = front.z.clamp(-1.0, 1.0).asin();
+    // Straight up or down the yaw only turns the view, so it takes all of the turn.
+    let yaw = if front.x.abs() < 1e-6 && front.y.abs() < 1e-6 {
+        right.x.atan2(-right.y)
+    } else {
+        front.y.atan2(front.x)
+    };
+    let unrolled = looking(yaw, pitch, 0.0).right();
+    let roll = unrolled.cross(right).dot(front).atan2(unrolled.dot(right));
+    (yaw, pitch, roll)
+}
+
 impl Camera {
+    /// Moves the camera with the scene it looks at when `rotation`, then `translation`, moves
+    /// that scene, so the moved scene shows as before.
+    pub fn moved_by(&mut self, rotation: Quat, translation: Vec3) {
+        self.pos = rotation * self.pos + translation;
+        self.target = rotation * self.target + translation;
+        (self.yaw, self.pitch, self.roll) = turned(self.yaw, self.pitch, self.roll, rotation);
+    }
+
     pub fn set_aspect(&mut self, width: f32, height: f32) {
         self.aspect = width / height;
     }
@@ -278,6 +310,12 @@ impl Camera {
         );
     }
 
+    /// Shifts the picture so the target shows at `at` in a window of `size`.
+    pub fn aim_at(&mut self, at: iced::Point, size: iced::Size) {
+        let at = iced::Point::new(at.x / size.width, at.y / size.height);
+        self.center_in(iced::Rectangle::new(at, iced::Size::ZERO));
+    }
+
     /// Keeps the clip planes around the target, the scene and, in orthographic, the ground grid.
     pub fn clip_to(&mut self, scene: Option<(Vec3, Vec3)>) {
         match self.projection {
@@ -389,22 +427,27 @@ impl Camera {
     /// Screen position of a world point inside the widget bounds, `None`
     /// when it falls outside the camera's depth range.
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub fn world_to_screen(&self, world: [f64; 3], bounds: iced::Rectangle) -> Option<iced::Point> {
+        self.projector(bounds)(world)
+    }
+
+    /// [`Self::world_to_screen`] for many points, working out the view only once.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn projector(&self, bounds: iced::Rectangle) -> impl Fn([f64; 3]) -> Option<iced::Point> {
         let mut camera = self.clone();
         camera.set_aspect(bounds.width, bounds.height);
-        let ndc = camera.view_projection_matrix().project_point3(Vec3::new(
-            world[0] as f32,
-            world[1] as f32,
-            world[2] as f32,
-        ));
-        if !(0.0..=1.0).contains(&ndc.z) {
-            return None;
+        let matrix = camera.view_projection_matrix();
+        move |world| {
+            let ndc =
+                matrix.project_point3(Vec3::new(world[0] as f32, world[1] as f32, world[2] as f32));
+            if !(0.0..=1.0).contains(&ndc.z) {
+                return None;
+            }
+            Some(iced::Point::new(
+                f32::midpoint(ndc.x, 1.0).mul_add(bounds.width, bounds.x),
+                ((1.0 - ndc.y) / 2.0).mul_add(bounds.height, bounds.y),
+            ))
         }
-        Some(iced::Point::new(
-            f32::midpoint(ndc.x, 1.0).mul_add(bounds.width, bounds.x),
-            ((1.0 - ndc.y) / 2.0).mul_add(bounds.height, bounds.y),
-        ))
     }
 
     /// Screen box around `points` inside the widget bounds, `None` without

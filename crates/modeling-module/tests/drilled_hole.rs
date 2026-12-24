@@ -49,10 +49,12 @@ fn plate() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 5.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -452,6 +454,7 @@ fn a_from_edge_expression_follows_its_edge() {
             step_id: Uuid::from_u128(HOLE),
             input: Input::Number(number),
             expression: bound(name),
+            settled: None,
         });
     }
     pd.apply(ModelingTransaction::Edit {
@@ -564,10 +567,12 @@ fn stepped_plate() -> PersistentData {
             sketch_id: Uuid::from_u128(10),
             extent: ExtrudeExtent::Blind { depth: 8.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -727,6 +732,7 @@ fn drilling_an_old_hole_keeps_its_cut_and_walls() {
                 step_id: Uuid::from_u128(HOLE),
                 input: Input::Number(Number::Depth),
                 expression: Some(Expression::new(depth, Units::default())),
+                settled: None,
             });
         }
         let walls = |built: &BuiltModel| {
@@ -782,6 +788,7 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

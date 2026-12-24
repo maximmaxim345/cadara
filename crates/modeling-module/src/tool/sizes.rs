@@ -1,5 +1,8 @@
 //! The sizes a new step starts with, read from what it was seeded with.
 
+// A new step's first sizes are stored as values, so they may come from the platform's math library.
+#![allow(clippy::disallowed_methods)]
+
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::profile::RegionRef;
 use crate::topo::name::{GeometryKey, TopoRef};
@@ -38,6 +41,14 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
                 if let (Some(c), Some(s)) = (pos(center), pos(start)) {
                     extents.push((c, (s.x - c.x).hypot(s.y - c.y)));
                 }
+            }
+            SketchEntity::Spline { through, .. } => {
+                extents.extend(
+                    through
+                        .iter()
+                        .filter_map(|p| pos(&p.point))
+                        .map(|p| (p, 0.0)),
+                );
             }
             SketchEntity::Projected { .. } => {}
         }

@@ -9,9 +9,11 @@ use super::{Vertex, KEPT_MESHES};
 use crate::viewport::camera::CameraUniform;
 
 mod front_depth;
+mod looks;
 mod mesh_buffers;
 
 use front_depth::FrontDepth;
+use looks::BodyLooks;
 use mesh_buffers::MeshBuffers;
 
 /// The second vertex buffer of the face pipeline, the body of each vertex of a model's mesh.
@@ -40,6 +42,7 @@ pub(super) struct Rasterizer {
     /// The camera with the section planes.
     camera_bind_group: wgpu::BindGroup,
     front_depth: FrontDepth,
+    looks: BodyLooks,
     mesh: Option<MeshBuffers>,
     /// Buffers of the meshes drawn before `mesh`, oldest first, for undo and tab switches.
     kept_meshes: Vec<MeshBuffers>,
@@ -58,7 +61,11 @@ pub(super) const SHADER: &str = concat!(
 );
 
 impl Rasterizer {
-    pub(super) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    pub(super) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("faces"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(SHADER)),
@@ -76,7 +83,8 @@ impl Rasterizer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let camera_bind_group = create_camera_bind_group(device, &camera_layout, &camera, &section);
-        let front_depth = FrontDepth::new(device, &shader, &camera_layout);
+        let looks = BodyLooks::new(device, queue);
+        let front_depth = FrontDepth::new(device, &shader, &camera_layout, &looks.view);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[&camera_layout, &front_depth.layout],
@@ -151,6 +159,7 @@ impl Rasterizer {
             section,
             camera_bind_group,
             front_depth,
+            looks,
             mesh: None,
             kept_meshes: Vec::new(),
             cutting: false,
@@ -242,6 +251,7 @@ impl Rasterizer {
             bytemuck::cast_slice(&section_uniform(
                 &clip,
                 &scene.view,
+                scene.light,
                 aspect,
                 frame.viewport(),
             )),
@@ -285,6 +295,7 @@ impl Rasterizer {
                 ),
             });
 
+        let relooked = self.looks.update(device, queue, &scene.materials);
         // A cut shows the inner sides of the model as caps, which need the nearest kept faces.
         self.cutting = !clip.planes().is_empty();
         self.front_depth.fit(
@@ -295,6 +306,8 @@ impl Rasterizer {
                 iced::Size::new(1, 1)
             },
             clip.planes().len() > 1,
+            &self.looks.view,
+            relooked,
         );
     }
 }

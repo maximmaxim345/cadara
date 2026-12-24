@@ -1,23 +1,26 @@
 //! Choosing an axis in the view: sketch lines, straight and circular edges,
-//! faces with an axis, datum planes and the origin axes.
+//! faces with an axis, datum planes and axes and the origin axes.
 
 use super::picking::{face_hit, pick_within, point_segment_distance, ray_triangle, screen_ray};
-use super::plane_pick::{datum_half, origin_half, quad};
+use super::plane_pick::{datum_axes, datum_quads, origin_half};
 use super::sketch_picks::{line_hit, to_screen, VisibleSketch, CURVE_PICK_PX};
-use super::state::{ModelingViewportState, SceneBounds, SelectedPick};
+use super::state::{part_reference, ModelingViewportState, SceneBounds, SelectedPick};
+use assembly_module::pattern::PatternAxis;
 use model_mesh::rich_mesh::RichMesh;
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::{NameTag, SubshapeKind};
 use uuid::Uuid;
 
-/// Cursor distance in logical pixels within which an origin axis takes a click.
-const ORIGIN_AXIS_PICK_PX: f32 = 8.0;
+/// Cursor distance in logical pixels within which a datum or origin axis takes a click.
+const DRAWN_AXIS_PICK_PX: f32 = 8.0;
 
 /// Something an axis field can take.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AxisCandidate {
     World(WorldAxis),
     Datum(Uuid),
+    DatumAxis(Uuid),
     SketchLine {
         sketch: Uuid,
         entity: Uuid,
@@ -34,6 +37,7 @@ impl AxisCandidate {
         match self {
             Self::World(axis) => AxisRef::World(*axis),
             Self::Datum(id) => AxisRef::Datum(*id),
+            Self::DatumAxis(id) => AxisRef::DatumAxis(*id),
             Self::SketchLine { sketch, entity } => AxisRef::SketchLine {
                 sketch: *sketch,
                 entity: *entity,
@@ -41,6 +45,33 @@ impl AxisCandidate {
             Self::Edge(pick) => AxisRef::Edge(Box::new(pick.reference())),
             Self::Face(pick) => AxisRef::Face(Box::new(pick.reference())),
         }
+    }
+
+    /// The axis a pattern of placed parts stores for this candidate, in the names of the part it
+    /// lies on. `None` when `built` lacks the part or it lies on none.
+    #[must_use]
+    pub fn pattern_axis(&self, built: &BuiltModel) -> Option<PatternAxis> {
+        let on_part = |pick: &SelectedPick| {
+            let (on, reference) = part_reference(pick, built)?;
+            Some((on?, Box::new(reference)))
+        };
+        let (on, reference) = match self {
+            Self::World(axis) => return Some(PatternAxis::world(*axis)),
+            Self::Edge(pick) => {
+                let (on, edge) = on_part(pick)?;
+                (on, AxisRef::Edge(edge))
+            }
+            Self::Face(pick) => {
+                let (on, face) = on_part(pick)?;
+                (on, AxisRef::Face(face))
+            }
+            Self::Datum(_) | Self::DatumAxis(_) | Self::SketchLine { .. } => return None,
+        };
+        Some(PatternAxis {
+            on: Some(on),
+            reference,
+            flip: false,
+        })
     }
 }
 
@@ -58,7 +89,7 @@ pub fn origin_axes(bounds: SceneBounds) -> [(WorldAxis, [glam::Vec3; 2]); 3] {
 }
 
 /// The axis candidate under the cursor: a sketch line, then a straight or
-/// circular edge, then an origin axis, then the nearest face with an axis or datum plane.
+/// circular edge, then a datum or origin axis, then the nearest face with an axis or datum plane.
 #[must_use]
 pub fn axis_at(
     state: &ModelingViewportState,
@@ -72,7 +103,9 @@ pub fn axis_at(
         return Some(AxisCandidate::SketchLine { sketch, entity });
     }
     let clip = state.clip(mesh);
-    let own = |name: &modeling_module::topo::name::TopoName| name.tag != NameTag::Inserted;
+    let own = |name: &modeling_module::topo::name::TopoName| {
+        state.inbox.axis_on_parts || name.tag != NameTag::Inserted
+    };
     let to_pick = |hit: super::picking::PickHit| SelectedPick {
         name: hit.name,
         kind: hit.kind,
@@ -87,28 +120,32 @@ pub fn axis_at(
         return Some(AxisCandidate::Edge(Box::new(to_pick(edge))));
     }
     let at = glam::Vec2::new(cursor.x, cursor.y);
-    let origin = origin_axes(state.view.scene_bounds)
+    // The first of two axes at one place wins, so a datum axis covers an origin axis.
+    let drawn = datum_axes(mesh)
         .into_iter()
+        .filter(|(id, _)| !state.view.hidden_datums.contains(id))
+        .map(|(id, ends)| (AxisCandidate::DatumAxis(id), ends))
+        .chain(
+            origin_axes(state.view.scene_bounds)
+                .map(|(axis, ends)| (AxisCandidate::World(axis), ends)),
+        )
         .filter_map(|(axis, [a, b])| {
             let (a, b) = (to_screen(camera, bounds, a)?, to_screen(camera, bounds, b)?);
             Some((point_segment_distance(at, a, b).0, axis))
         })
-        .filter(|(distance, _)| *distance <= ORIGIN_AXIS_PICK_PX)
+        .filter(|(distance, _)| *distance <= DRAWN_AXIS_PICK_PX)
         .min_by(|a, b| a.0.total_cmp(&b.0));
-    if let Some((_, axis)) = origin {
-        return Some(AxisCandidate::World(axis));
+    if let Some((_, axis)) = drawn {
+        return Some(axis);
     }
     let ray = screen_ray(camera, cursor, bounds);
-    let half = datum_half(mesh);
-    let datum = mesh
-        .datum_frames
-        .iter()
+    let datum = datum_quads(mesh)
+        .into_iter()
         .filter(|(id, _)| !state.view.hidden_datums.contains(id))
-        .filter_map(|(id, frame)| {
-            let q = quad(frame, half);
+        .filter_map(|(id, q)| {
             let t = ray_triangle(&ray, q[0], q[1], q[2])
                 .or_else(|| ray_triangle(&ray, q[0], q[2], q[3]))?;
-            Some((t, *id))
+            Some((t, id))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0));
     match (face_hit(mesh, &ray, clip), datum) {

@@ -36,7 +36,7 @@ jobs:
             echo "from=$FIRST_FROM" >> "$GITHUB_OUTPUT"
           fi
       - name: Update the draft
-        uses: release-drafter/release-drafter@v7
+        uses: release-drafter/release-drafter@v8
         with:
           version: ${{ steps.first.outputs.version }}
           from: ${{ steps.first.outputs.from }}

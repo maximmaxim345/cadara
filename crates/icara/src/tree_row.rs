@@ -7,17 +7,28 @@ use crate::theme::{
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::keyboard::Key;
+use iced::keyboard::Modifiers;
 use iced::widget::{container, row, space, stack, text};
 use iced::{Background, Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector};
+use std::rc::Rc;
 
 /// Height of one list row.
 pub const ROW_HEIGHT: f32 = 32.0;
 /// Side of the icon of a row.
 const ICON_SIZE: f32 = 18.0;
+/// Side of the color of a [`RowIcon::Swatch`].
+const SWATCH_SIZE: f32 = 14.0;
 /// Where the icon starts inside the row, which is also where the separator starts.
 const ICON_INSET: f32 = 6.0;
 /// Gap between a row's name and its note.
 const NOTE_GAP: f32 = 8.0;
+/// Between the icon and the name.
+const ICON_GAP: f32 = 6.0;
+/// How far the rows inside a folder are indented, which is also the room its triangle takes.
+pub const FOLDER_INDENT: f32 = 14.0;
+/// From a row's left edge to where its name starts.
+pub const NAME_INSET: f32 = ICON_INSET + ICON_SIZE + ICON_GAP;
 
 /// Visual state of a list row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,20 +81,77 @@ pub fn tree_row<'a, Message>(
     TreeRow {
         glyph,
         name: name.into(),
+        inset: 0.0,
+        disclosure: None,
         trailing: None,
         state: RowState::Normal,
         error: false,
         warning: false,
+        tip: None,
+        says: Vec::new(),
         selected: false,
+        picks: false,
+        leaves_keys: false,
+        control: None,
         on_press: None,
+        on_held_press: None,
         on_double_click: None,
         on_right_press: None,
+        on_key: None,
     }
+}
+
+/// A square of `color` in an outline of `ink`, a crossed out one for none.
+fn swatch<'a, Message: 'a>(color: Option<Color>, ink: Color) -> Element<'a, Message> {
+    let content = color.map_or_else(
+        || crate::icon(crate::Icon::Close, SWATCH_SIZE - 4.0, ink),
+        |_| space().into(),
+    );
+    let square = container(content)
+        .center(SWATCH_SIZE)
+        .style(move |_| container::Style {
+            background: color.map(Background::Color),
+            border: Border {
+                color: ink,
+                width: 1.0,
+                radius: crate::theme::RADIUS_XS.into(),
+            },
+            ..container::Style::default()
+        });
+    container(square).center(ICON_SIZE).into()
+}
+
+/// The message of a press on a row with these modifiers held, `None` for those that change nothing.
+type OnHeldPress<'a, Message> = Box<dyn Fn(Modifiers) -> Option<Message> + 'a>;
+
+/// The triangle of a folder row, pointing down while `open`, greyed without `on_toggle`.
+fn triangle<'a, Message: Clone + 'a>(
+    open: bool,
+    on_toggle: Option<Message>,
+) -> Element<'a, Message> {
+    let glyph = if open {
+        crate::Icon::ChevronDown
+    } else {
+        crate::Icon::ChevronRight
+    };
+    let ink = if on_toggle.is_some() {
+        INK
+    } else {
+        DISABLED_INK
+    };
+    crate::hit_area(
+        iced::widget::button(container(crate::icon(glyph, 12.0, ink)).center(FOLDER_INDENT))
+            .style(|_theme, _status| iced::widget::button::Style::default())
+            .padding(0)
+            .on_press_maybe(on_toggle),
+    )
 }
 
 fn row_content<'a, Message: Clone + 'a>(
     glyph: RowIcon,
     name: NameCell<'a, Message>,
+    tipped: bool,
+    (inset, triangle): (f32, Option<Element<'a, Message>>),
     trailing: Option<Element<'a, Message>>,
     state: RowState,
     badge: Option<Element<'a, Message>>,
@@ -94,6 +162,8 @@ fn row_content<'a, Message: Clone + 'a>(
         state.ink()
     };
     let icon: Element<'a, Message> = match glyph {
+        RowIcon::Filled(glyph, fill) => crate::icon::filled_icon(glyph, ICON_SIZE, ink, fill),
+        RowIcon::Swatch(color) => swatch(color, ink),
         RowIcon::Icon(glyph) => crate::icon(glyph, ICON_SIZE, ink),
         RowIcon::Linked(glyph) => {
             let badge = container(crate::icon(crate::Icon::Linked, 10.0, ink)).style(|_| {
@@ -110,6 +180,10 @@ fn row_content<'a, Message: Clone + 'a>(
         }
     };
     let icon = container(icon).width(22);
+    let icon: Element<'a, Message> = match triangle {
+        Some(triangle) => row![triangle, icon].align_y(iced::Alignment::Center).into(),
+        None => icon.into(),
+    };
     let name: Element<'a, Message> = match name {
         NameCell::Struck(label) => {
             iced::widget::rich_text([iced::widget::span::<(), _>(label).strikethrough(true)])
@@ -124,11 +198,7 @@ fn row_content<'a, Message: Clone + 'a>(
                 .color(ink)
                 .wrapping(text::Wrapping::None);
             if state == RowState::Draft {
-                label = label.font(iced::Font {
-                    family: crate::theme::SANS,
-                    style: iced::font::Style::Italic,
-                    ..iced::Font::DEFAULT
-                });
+                label = label.font(crate::fonts::SANS_ITALIC);
             }
             label.into()
         }
@@ -141,17 +211,19 @@ fn row_content<'a, Message: Clone + 'a>(
                     }
                 })
             };
-            let cell = row![
-                inked(&label, TEXT_ROW, ink),
-                inked(&note, TEXT_SMALL, DISABLED_INK),
-            ]
-            .spacing(NOTE_GAP)
-            .align_y(iced::Alignment::Center);
-            let width = crate::text_width(&label, TEXT_ROW)
-                + NOTE_GAP
-                + crate::text_width(&note, TEXT_SMALL);
-            if width > room.width {
-                crate::tooltip(cell, format!("{label} {note}"))
+            let note_room = room.width - crate::text_width(&label, TEXT_ROW) - NOTE_GAP;
+            let shown = cut_note(&note, note_room);
+            let cut = shown != note || note_room < 0.0;
+            let shown: Element<'_, Message> = if crate::text_width(&shown, TEXT_SMALL) > note_room {
+                inked(&shown, TEXT_SMALL, DISABLED_INK).into()
+            } else {
+                text(shown).size(TEXT_SMALL).color(DISABLED_INK).into()
+            };
+            let cell = row![inked(&label, TEXT_ROW, ink), shown]
+                .spacing(NOTE_GAP)
+                .align_y(iced::Alignment::Center);
+            if cut && !tipped {
+                crate::tooltip(cell, format!("{label} {note}").trim_end().to_owned())
             } else {
                 cell.into()
             }
@@ -161,20 +233,39 @@ fn row_content<'a, Message: Clone + 'a>(
         NameCell::Editor(editor) => editor,
     };
     let mut content = row![icon, container(name).width(Length::Fill).clip(true)]
-        .spacing(6)
+        .spacing(ICON_GAP)
         .align_y(iced::Alignment::Center)
         .height(crate::density::height(ROW_HEIGHT))
         .push(badge);
     if let Some(trailing) = trailing {
-        content = content.push(trailing);
+        // The menu of the row does what its trailing control does.
+        content = content.push(crate::focus::beside(trailing));
     }
     container(content.push(space().width(2)))
         .padding(iced::Padding {
-            left: ICON_INSET,
+            left: ICON_INSET + inset,
             right: 4.0,
             ..iced::Padding::ZERO
         })
         .into()
+}
+
+/// `note` where it fits `room`, else its first parts between commas that do with an ellipsis for
+/// the rest, so no value is cut. A first part that doesn't fit is left to be cut by its letters.
+fn cut_note(note: &str, room: f32) -> String {
+    let fits = |note: &str| crate::text_width(note, TEXT_SMALL) <= room;
+    if fits(note) {
+        return note.to_owned();
+    }
+    let ends: Vec<usize> = note.match_indices(", ").map(|(at, _)| at).collect();
+    ends.iter()
+        .rev()
+        .map(|at| format!("{}, \u{2026}", &note[..*at]))
+        .find(|start| fits(start))
+        .unwrap_or_else(|| {
+            let first = |at: &usize| format!("{}\u{2026}", &note[..*at]);
+            ends.first().map_or_else(|| note.to_owned(), first)
+        })
 }
 
 /// The icon of a row.
@@ -183,6 +274,10 @@ pub enum RowIcon {
     Icon(crate::Icon),
     /// An icon with a link badge, for items that reference another document.
     Linked(crate::Icon),
+    /// An icon whose outline is filled with a color.
+    Filled(crate::Icon, Color),
+    /// A square of a color, a crossed out one for none.
+    Swatch(Option<Color>),
 }
 
 /// The name part of a row.
@@ -201,19 +296,41 @@ impl<Message> From<String> for NameCell<'_, Message> {
     }
 }
 
-/// A row from [`tree_row`]. Without an `on_press` handler it is inert and
-/// shows no hover fill.
+/// What a right press on a row sends for its place in the window.
+type OnRightPress<'a, Message> = Rc<dyn Fn(Point) -> Message + 'a>;
+
+/// What a row sends on a key of its own.
+type OnKey<'a, Message> = Box<dyn Fn(&Key) -> Option<Message> + 'a>;
+
+/// A row from [`tree_row`]. Without a handler it is inert and shows no hover fill.
+///
+/// The keyboard's ring selects the row it comes to, Enter does what a double click does, and
+/// Space opens the menu of a right press.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each says one thing about the row"
+)]
 pub struct TreeRow<'a, Message> {
     glyph: RowIcon,
     name: NameCell<'a, Message>,
+    inset: f32,
+    /// Whether the folder is open and what its triangle sends.
+    disclosure: Option<(bool, Option<Message>)>,
     trailing: Option<Element<'a, Message>>,
     state: RowState,
     error: bool,
     warning: bool,
+    tip: Option<String>,
+    says: Vec<&'static str>,
     selected: bool,
+    picks: bool,
+    leaves_keys: bool,
+    control: Option<String>,
     on_press: Option<Message>,
+    on_held_press: Option<OnHeldPress<'a, Message>>,
     on_double_click: Option<Message>,
-    on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+    on_right_press: Option<OnRightPress<'a, Message>>,
+    on_key: Option<OnKey<'a, Message>>,
 }
 
 impl<'a, Message> TreeRow<'a, Message> {
@@ -221,6 +338,20 @@ impl<'a, Message> TreeRow<'a, Message> {
     #[must_use]
     pub fn trailing(mut self, trailing: impl Into<Option<Element<'a, Message>>>) -> Self {
         self.trailing = trailing.into();
+        self
+    }
+
+    /// Starts the row's content `inset` pixels further right.
+    #[must_use]
+    pub const fn inset(mut self, inset: f32) -> Self {
+        self.inset = inset;
+        self
+    }
+
+    /// Shows the triangle of a folder before the icon, greyed without `on_toggle`.
+    #[must_use]
+    pub fn disclosure(mut self, open: bool, on_toggle: Option<Message>) -> Self {
+        self.disclosure = Some((open, on_toggle));
         self
     }
 
@@ -244,6 +375,21 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
+    /// Shows `tip` below the row while the pointer rests on it, after the whole name and note of a
+    /// noted row.
+    #[must_use]
+    pub fn tip(mut self, tip: impl Into<Option<String>>) -> Self {
+        self.tip = tip.into();
+        self
+    }
+
+    /// Tells a screen reader `word` with the row, for what only its look shows.
+    #[must_use]
+    pub fn says(mut self, word: Option<&'static str>) -> Self {
+        self.says.extend(word);
+        self
+    }
+
     #[must_use]
     pub const fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
@@ -256,6 +402,14 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
+    /// Sends what `on_press` gives for the modifiers a mouse press holds in place of the message
+    /// of a plain press, whose second one then is no double click either.
+    #[must_use]
+    pub fn on_held_press(mut self, on_press: impl Fn(Modifiers) -> Option<Message> + 'a) -> Self {
+        self.on_held_press = Some(Box::new(on_press));
+        self
+    }
+
     #[must_use]
     pub fn on_double_click(mut self, message: Message) -> Self {
         self.on_double_click = Some(message);
@@ -265,7 +419,37 @@ impl<'a, Message> TreeRow<'a, Message> {
     /// Reports a right press with the cursor position in window coordinates.
     #[must_use]
     pub fn on_right_press(mut self, on_press: impl Fn(Point) -> Message + 'a) -> Self {
-        self.on_right_press = Some(Box::new(on_press));
+        self.on_right_press = Some(Rc::new(on_press));
+        self
+    }
+
+    /// Whether a press adds the row to what is picked, which the keyboard then does on Space and
+    /// Enter and not by moving the ring.
+    #[must_use]
+    pub const fn picks(mut self, picks: bool) -> Self {
+        self.picks = picks;
+        self
+    }
+
+    /// Leaves F2, H, Delete and Backspace to the page, for a row the page has selected once such a
+    /// key acts on it.
+    #[must_use]
+    pub const fn leaves_keys(mut self) -> Self {
+        self.leaves_keys = true;
+        self
+    }
+
+    /// Names a row for the keyboard whose name is an [`NameCell::Editor`].
+    #[must_use]
+    pub fn control(mut self, name: impl Into<String>) -> Self {
+        self.control = Some(name.into());
+        self
+    }
+
+    /// Sends what `on_key` makes of a key pressed with the ring on the row, such as Delete.
+    #[must_use]
+    pub fn on_key(mut self, on_key: impl Fn(&Key) -> Option<Message> + 'a) -> Self {
+        self.on_key = Some(Box::new(on_key));
         self
     }
 }
@@ -274,13 +458,14 @@ struct Row<'a, Message> {
     content: Element<'a, Message>,
     selected: bool,
     on_press: Option<Message>,
+    on_held_press: Option<OnHeldPress<'a, Message>>,
     on_double_click: Option<Message>,
-    on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+    on_right_press: Option<OnRightPress<'a, Message>>,
 }
 
 impl<Message> Row<'_, Message> {
     const fn interactive(&self) -> bool {
-        self.on_press.is_some()
+        self.on_press.is_some() || self.on_double_click.is_some() || self.on_right_press.is_some()
     }
 }
 
@@ -288,6 +473,7 @@ impl<Message> Row<'_, Message> {
 struct State {
     previous_click: Option<mouse::Click>,
     window_cursor: Option<Point>,
+    modifiers: Modifiers,
     tracker: crate::pointer::Tracker,
 }
 
@@ -437,6 +623,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
             tree.state.downcast_mut::<State>().window_cursor = Some(*position);
             shell.request_redraw();
         }
+        if let Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) = event {
+            tree.state.downcast_mut::<State>().modifiers = *modifiers;
+        }
         if !self.interactive() {
             return;
         }
@@ -475,6 +664,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let state = tree.state.downcast_mut::<State>();
+                let held = self.on_held_press.as_ref();
+                if let Some(message) = held.and_then(|on_press| on_press(state.modifiers)) {
+                    state.previous_click = None;
+                    shell.publish(message);
+                    shell.capture_event();
+                    return;
+                }
                 let click = mouse::Click::new(position, mouse::Button::Left, state.previous_click);
                 state.previous_click = Some(click);
                 if let Some(message) = &self.on_press {
@@ -535,22 +731,62 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
 
 impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message> {
     fn from(row: TreeRow<'a, Message>) -> Self {
-        Self::new(Row {
+        let tip = match (&row.name, row.tip) {
+            (NameCell::Noted(label, note), Some(tip)) => Some(format!("{label} {note}\n{tip}")),
+            (_, tip) => tip,
+        };
+        let name = row.control.unwrap_or_else(|| match &row.name {
+            NameCell::Label(name) | NameCell::Noted(name, _) | NameCell::Struck(name) => {
+                name.clone()
+            }
+            NameCell::Editor(_) => String::new(),
+        });
+        let send =
+            |message: &Option<Message>| message.clone().map(|message| move || message.clone());
+        let (select, open) = if row.picks {
+            (None, send(&row.on_press))
+        } else {
+            let open = row.on_double_click.as_ref().or(row.on_press.as_ref());
+            (send(&row.on_press), send(&open.cloned()))
+        };
+        let menu = row.on_right_press.clone().filter(|_| !row.picks);
+        let on_key = row.on_key;
+        let content = Self::new(Row {
             content: row_content(
                 row.glyph,
                 row.name,
+                tip.is_some(),
+                (
+                    row.inset,
+                    row.disclosure.map(|(open, toggle)| triangle(open, toggle)),
+                ),
                 row.trailing,
                 row.state,
                 if row.error {
-                    Some(error_badge())
+                    Some(crate::focus::said("failed", error_badge()))
                 } else {
-                    row.warning.then(warning_badge)
+                    (row.warning).then(|| crate::focus::said("warning", warning_badge()))
                 },
             ),
             selected: row.selected,
             on_press: row.on_press,
+            on_held_press: row.on_held_press,
             on_double_click: row.on_double_click,
             on_right_press: row.on_right_press,
-        })
+        });
+        let content = (row.says.into_iter().rev())
+            .fold(content, |content, word| crate::focus::said(word, content));
+        let element = crate::focus::stop(content, name, crate::focus::Role::Row)
+            .active(row.selected)
+            .on_press_maybe(open)
+            .on_choose_maybe(select)
+            .on_menu_maybe(menu.map(|menu| move |at| menu(at)))
+            .leaves_keys(row.leaves_keys)
+            .on_key(move |key| on_key.as_ref().and_then(|on_key| on_key(key)))
+            .into();
+        match tip {
+            Some(tip) => crate::tooltip(element, tip),
+            None => element,
+        }
     }
 }

@@ -7,6 +7,7 @@ use super::sketch::{
 use super::sketch_edit::replaced;
 use crate::operation::Operation;
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
@@ -242,6 +243,12 @@ const FIRST_END: u32 = 2;
 const CENTER: u32 = 4;
 const CONSTRAINTS: u32 = 8;
 
+/// The point a chamfer of `fillet` at `sharp` gets as the center of its arc when it becomes a
+/// fillet.
+pub(crate) fn corner_center(fillet: Uuid, sharp: Uuid) -> Uuid {
+    part_id(fillet, sharp, CENTER)
+}
+
 type Vec2 = (f64, f64);
 
 fn sub(a: Point2D, b: Point2D) -> Vec2 {
@@ -249,20 +256,20 @@ fn sub(a: Point2D, b: Point2D) -> Vec2 {
 }
 
 fn unit(v: Vec2) -> Option<Vec2> {
-    let length = v.0.hypot(v.1);
+    let length = math::hypot(v.0, v.1);
     (length > 1e-12).then(|| (v.0 / length, v.1 / length))
 }
 
 const fn along(p: Point2D, v: Vec2, t: f64) -> Point2D {
-    Point2D::new(v.0.mul_add(t, p.x), v.1.mul_add(t, p.y))
+    Point2D::new(math::mul_add(v.0, t, p.x), math::mul_add(v.1, t, p.y))
 }
 
 fn cross(a: Vec2, b: Vec2) -> f64 {
-    a.0.mul_add(b.1, -(a.1 * b.0))
+    math::mul_add(a.0, b.1, -(a.1 * b.0))
 }
 
 fn dot(a: Vec2, b: Vec2) -> f64 {
-    a.0.mul_add(b.0, a.1 * b.1)
+    math::mul_add(a.0, b.0, a.1 * b.1)
 }
 
 /// What one side of a corner is near it.
@@ -330,6 +337,13 @@ impl Sketch {
             SketchEntity::Arc { center, .. } => Some(center),
             _ => None,
         }
+    }
+
+    /// Whether a curve ends or is centered on `point`.
+    fn ends_or_centers_on(&self, point: Uuid) -> bool {
+        self.entities
+            .iter()
+            .any(|(_, e)| e.points().contains(&point))
     }
 
     /// Points joined to `id` by Coincident, `id` included.
@@ -557,8 +571,8 @@ fn fillet_center(
 ) -> Option<(Point2D, [bool; 2])> {
     let (first, second) = (sides[0].direction(), sides[1].direction());
     let bisector = unit((first.0 + second.0, first.1 + second.1))?;
-    let half = dot(first, second).clamp(-1.0, 1.0).acos() / 2.0;
-    let guess = along(sharp, bisector, radius / half.sin());
+    let half = math::acos(dot(first, second).clamp(-1.0, 1.0)) / 2.0;
+    let guess = along(sharp, bisector, radius / math::sin(half));
     let mut inside = [false; 2];
     let loci: Vec<Locus> = sides
         .iter()
@@ -633,7 +647,11 @@ fn fillet_center(
 fn line_circle(through: Point2D, direction: Vec2, center: Point2D, radius: f64) -> Vec<Point2D> {
     let offset = sub(through, center);
     let half_b = dot(offset, direction);
-    let discriminant = half_b.mul_add(half_b, radius.mul_add(radius, -dot(offset, offset)));
+    let discriminant = math::mul_add(
+        half_b,
+        half_b,
+        math::mul_add(radius, radius, -dot(offset, offset)),
+    );
     if discriminant < 0.0 || radius <= 0.0 {
         return vec![];
     }
@@ -647,12 +665,12 @@ fn line_circle(through: Point2D, direction: Vec2, center: Point2D, radius: f64) 
 /// Where two circles cross.
 fn circle_circle(c1: Point2D, r1: f64, c2: Point2D, r2: f64) -> Vec<Point2D> {
     let span = sub(c2, c1);
-    let gap = span.0.hypot(span.1);
+    let gap = math::hypot(span.0, span.1);
     if gap < 1e-12 || r1 <= 0.0 || r2 <= 0.0 {
         return vec![];
     }
-    let to_chord = gap.mul_add(gap, r2.mul_add(-r2, r1 * r1)) / (2.0 * gap);
-    let height2 = to_chord.mul_add(-to_chord, r1 * r1);
+    let to_chord = math::mul_add(gap, gap, math::mul_add(r2, -r2, r1 * r1)) / (2.0 * gap);
+    let height2 = math::mul_add(to_chord, -to_chord, r1 * r1);
     if height2 < 0.0 {
         return vec![];
     }
@@ -706,7 +724,7 @@ fn sweep(sketch: &Sketch, curve: Uuid) -> Option<f64> {
     let o = sketch.point_position(center)?;
     let angle = |id: Uuid| {
         let p = sketch.point_position(id)?;
-        Some((p.y - o.y).atan2(p.x - o.x))
+        Some(math::atan2(p.y - o.y, p.x - o.x))
     };
     Some((angle(end)? - angle(start)?).rem_euclid(TAU))
 }
@@ -993,15 +1011,19 @@ impl Build<'_> {
         let sides = [end_on(corner.sides[0].0)?, end_on(corner.sides[1].0)?];
         let ends = sides.map(|s| s.end);
         let curve = kept.curve;
-        let center = match self.work.entity(curve) {
-            Some(SketchEntity::Arc { center, .. }) => center,
-            _ => self.free_part(corner.sharp, CENTER),
-        };
+        let old_center = self.work.center_of(curve);
+        let center = old_center.unwrap_or_else(|| self.free_part(corner.sharp, CENTER));
         let mut points: Vec<(Uuid, Point2D)> = ends.into_iter().zip(placed.ends).collect();
         points.extend(placed.center.map(|(c, _)| (center, c)));
         for (point, pos) in points {
-            if self.work.point_position(point) != Some(pos) {
-                self.push(SketchChange::MovePoint { id: point, pos });
+            match self.work.point_position(point) {
+                Some(at) if at == pos => {}
+                Some(_) => self.push(SketchChange::MovePoint { id: point, pos }),
+                // A chamfer has no center, nor has an arc an earlier version turned one into.
+                None => self.push(SketchChange::AddPoint {
+                    id: point,
+                    point: SketchPoint { pos, fixed: false },
+                }),
             }
         }
         let entity = corner_entity(&placed, ends, center);
@@ -1014,12 +1036,31 @@ impl Build<'_> {
             self.push(SketchChange::SetEntity { id: curve, entity });
         }
         let constraints = self.set_constraints(corner, curve, ends, &placed, Some(kept))?;
+        if let Some(left) = old_center.filter(|c| {
+            placed.center.is_none() && self.work.point_position(*c).is_some() && self.is_unused(*c)
+        }) {
+            self.push(SketchChange::DeletePoint { id: left });
+        }
         Ok(FilletCorner {
             sharp: corner.sharp,
             sides,
             curve,
             constraints,
         })
+    }
+
+    /// Whether no curve, pattern or polygon stands on `point`.
+    fn is_unused(&self, point: Uuid) -> bool {
+        let work = &self.work;
+        !work
+            .entities
+            .iter()
+            .any(|(_, e)| e.points().contains(&point))
+            && !work
+                .patterns
+                .iter()
+                .any(|(_, p)| p.kind.references().contains(&point))
+            && !work.polygons.iter().any(|(_, p)| p.center == point)
     }
 
     /// Puts the constraints holding a corner's new geometry in place, reusing the ids of the stored corner `kept`.
@@ -1184,11 +1225,7 @@ pub fn corner_removal<S: std::hash::BuildHasher>(
     }
     let ends = corner.sides.iter().map(|s| (s.end, Some(s.was)));
     for (point, heir) in ends.chain(center.map(|c| (c, None))) {
-        let used = work
-            .entities
-            .iter()
-            .any(|(_, e)| e.points().contains(&point));
-        if used || work.point_position(point).is_none() {
+        if work.ends_or_centers_on(point) || work.point_position(point).is_none() {
             continue;
         }
         if let Some(heir) = heir {
@@ -1247,11 +1284,11 @@ fn place(sharp: Point2D, curves: [SideCurve; 2], size: CornerSize) -> Result<Pla
         CornerSize::Equal(d) => (d, d),
         CornerSize::TwoDistances(d1, d2) => (d1, d2),
         CornerSize::DistanceAngle(d, angle) => {
-            let corner_angle = dot(u, v).clamp(-1.0, 1.0).acos();
+            let corner_angle = math::acos(dot(u, v).clamp(-1.0, 1.0));
             if angle <= 0.0 || corner_angle + angle >= PI - 1e-9 {
                 return Err(FilletError::NoFit);
             }
-            (d, d * angle.sin() / (corner_angle + angle).sin())
+            (d, d * math::sin(angle) / math::sin(corner_angle + angle))
         }
         CornerSize::Radius(_) => unreachable!("a fillet returned above"),
     };

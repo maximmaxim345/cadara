@@ -3,17 +3,35 @@
 use std::io::{Read, Write};
 
 /// Version of the prefix, compression, body and log entry encoding.
-pub const FORMAT_VERSION: u16 = 1;
+pub const FORMAT_VERSION: u16 = 2;
 
 const MAGIC: &[u8; 6] = b"CADARA";
 const PREFIX_LEN: usize = MAGIC.len() + 2;
+
+/// How hard the body is compressed.
+pub(crate) const LEVEL: flate2::Compression = flate2::Compression::new(6);
+
+/// The bytes before the body of a file of [`FORMAT_VERSION`].
+pub(crate) fn prefix() -> Vec<u8> {
+    let mut out = Vec::with_capacity(PREFIX_LEN);
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+    out
+}
+
+/// What opening a project this build is too old for says, with the way out.
+pub const NEWER_CADARA: &str = if cfg!(target_arch = "wasm32") {
+    "This project was saved by a newer CADara. Reload the page to open it."
+} else {
+    "This project was saved by a newer CADara. Update CADara to open it."
+};
 
 /// Error of [`decode`].
 #[derive(thiserror::Error, Debug)]
 pub enum DecodeError {
     #[error("The file is not a CADara file.")]
     NotCadara,
-    #[error("This project was saved by a newer CADara. Update CADara to open it.")]
+    #[error("{}", NEWER_CADARA)]
     NewerFormat,
     #[error("The file is damaged: {0}.")]
     Inflate(#[from] std::io::Error),
@@ -22,10 +40,7 @@ pub enum DecodeError {
 /// `json` behind the format prefix, deflated.
 #[must_use]
 pub fn encode(json: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(PREFIX_LEN + json.len() / 4);
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
-    deflate_into(out, json)
+    deflate_into(prefix(), json)
 }
 
 /// The JSON body of bytes written by [`encode`].
@@ -74,7 +89,7 @@ pub fn inflate(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
 }
 
 fn deflate_into(out: Vec<u8>, bytes: &[u8]) -> Vec<u8> {
-    let mut encoder = flate2::write::ZlibEncoder::new(out, flate2::Compression::new(6));
+    let mut encoder = flate2::write::ZlibEncoder::new(out, LEVEL);
     encoder
         .write_all(bytes)
         .expect("writing into a Vec never fails");

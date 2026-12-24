@@ -8,10 +8,13 @@ use super::sketch_collapse::Collapse;
 use super::sketch_scale::{first_dimension_scale, scaled};
 use super::sketch_solve::{
     classify_addition, classify_typed, converged_moves, defining_driven, driving_changes, implied,
-    implying_automatic, polygon_moves, solve_typed, taking_freedom, typed_moves, Addition,
+    implying_automatic, polygon_moves, solve_sketch, solve_typed, taking_freedom, typed_moves,
+    Addition,
 };
+use super::sketch_spline::held_by_arms;
 use super::Operation;
 use crate::session_data::ConstraintKind;
+use sketch_solver::math;
 use sketch_solver::SolveStatus;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -60,6 +63,8 @@ pub enum Adding {
     },
     /// The automatic constraints that already hold the constraints, kept as user ones.
     Keeps(Vec<SketchChange>),
+    /// What lets go of the geometry when Fix is asked for what is already fixed.
+    Releases(Vec<SketchChange>),
 }
 
 /// The value a dimension holds, in millimeters or radians.
@@ -74,7 +79,33 @@ pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
     }
 }
 
-/// What committing `changes` to the stored `sketch` writes, the solver's moves included.
+/// `changes` to `sketch` with the deletes of the polygons whose center goes with them, as one on a dropped copy does.
+///
+/// Replaying a change keeps such a polygon's sides until the next one, which saved projects rely on, so an edit deletes it itself.
+#[must_use]
+pub fn with_lost_polygons(sketch: &Sketch, mut changes: Vec<SketchChange>) -> Vec<SketchChange> {
+    if sketch.polygons.is_empty() || sketch.patterns.is_empty() {
+        return changes;
+    }
+    let mut after = sketch.clone();
+    for change in &changes {
+        after.apply_change(change.clone());
+    }
+    // Deleting one can drop a pattern of it, and with that the center of another.
+    while let Some(id) = after.polygons.iter().find_map(|(id, polygon)| {
+        let had = sketch
+            .polygon(*id)
+            .is_some_and(|p| sketch.has_point(p.center));
+        (had && !after.has_point(polygon.center)).then_some(*id)
+    }) {
+        let delete = SketchChange::DeletePolygon { id };
+        after.apply_change(delete.clone());
+        changes.push(delete);
+    }
+    changes
+}
+
+/// What committing `changes` to the stored `sketch` writes, the solver's moves and [`with_lost_polygons`] included.
 ///
 /// `walked` is the stored sketch the walk last built from, with its result.
 ///
@@ -86,7 +117,8 @@ pub fn solve_edit(
     changes: Vec<SketchChange>,
     keep_shape: bool,
 ) -> Result<Vec<SketchChange>, EditError> {
-    let mut sketch = sketch.clone();
+    let stored = sketch;
+    let mut sketch = stored.clone();
     let typed = changes.iter().any(|c| match c {
         SketchChange::SetConstraintValue { .. } => true,
         SketchChange::AddConstraint { constraint, .. } => constraint_value(constraint).is_some(),
@@ -106,9 +138,11 @@ pub fn solve_edit(
         )
     };
     let before = shown(&sketch);
+    let changes = with_lost_polygons(&sketch, changes);
     for change in &changes {
         sketch.apply_change(change.clone());
     }
+    let asked = changes.clone();
     let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
     let solving = shown(&sketch);
     let moves = if typed {
@@ -121,6 +155,15 @@ pub fn solve_edit(
     } else {
         converged_moves(&solving)
     };
+    for change in &moves {
+        sketch.apply_change(change.clone());
+    }
+    // Solved again with the copies that would stay behind following, from before what was asked, so
+    // it does not move what is placed from itself where it does not reach it.
+    if let Some(settling) = sketch.settling_change(Some(stored)) {
+        let changes = std::iter::once(settling).chain(asked).collect();
+        return solve_edit(stored, walked, changes, keep_shape);
+    }
     if keep_shape {
         let mut solved = solving;
         for change in &moves {
@@ -146,7 +189,7 @@ pub fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
         walked.points.iter().map(|(id, p)| (*id, p.pos)).collect();
     let moves = stored.points.iter().filter_map(|(id, p)| {
         let w = positions.get(id).filter(|_| !copies.contains(id))?;
-        ((p.pos.x - w.x).hypot(p.pos.y - w.y) > 1e-12)
+        (math::hypot(p.pos.x - w.x, p.pos.y - w.y) > 1e-12)
             .then_some(SketchChange::MovePoint { id: *id, pos: *w })
     });
     let radii = stored.entities.iter().filter_map(|(id, e)| {
@@ -261,6 +304,27 @@ pub fn add_constraints(
     if let Some(point) = constraints.iter().find_map(|c| on_mirror_line(sketch, c)) {
         return Err(AddError::OnMirrorLine(point));
     }
+    if kind == ConstraintKind::Fix {
+        return add_fixes(sketch, constraints);
+    }
+    let (arms, constraints) = held_by_arms(sketch, constraints);
+    if !arms.is_empty() {
+        if constraints.iter().all(|c| sketch.has_equivalent(c)) {
+            return add_constraints(sketch, kind, constraints, placement, scale);
+        }
+        let mut armed = sketch.clone();
+        for change in &arms {
+            armed.apply_change(change.clone());
+        }
+        let adding = add_constraints(&armed, kind, constraints, placement, scale)?;
+        return Ok(match adding {
+            Adding::Constrains { changes, added } => Adding::Constrains {
+                changes: arms.into_iter().chain(changes).collect(),
+                added,
+            },
+            keeps @ (Adding::Keeps(_) | Adding::Releases(_)) => keeps,
+        });
+    }
     let kept = keep_changes(sketch, &constraints);
     let added: Vec<SketchChange> = constraints
         .into_iter()
@@ -331,6 +395,48 @@ pub fn add_constraints(
         Addition::Inconsistent => Err(AddError::Inconsistent),
         Addition::Conflicts(conflicts) => Err(AddError::Conflicts(conflicts)),
     }
+}
+
+/// The changes holding what `fixes` name, or letting go of it when each has its own Fix.
+///
+/// Geometry the sketch already defines takes a Fix too, so it stays put when its other constraints go.
+fn add_fixes(sketch: &Sketch, fixes: Vec<SketchConstraint>) -> Result<Adding, AddError> {
+    let own: Vec<Option<Uuid>> = fixes.iter().map(|fix| sketch.equivalent(fix)).collect();
+    if own.iter().all(Option::is_some) {
+        let released = own.into_iter().flatten();
+        return Ok(Adding::Releases(
+            released.map(|id| sketch.constraint_removal(id)).collect(),
+        ));
+    }
+    let changes: Vec<SketchChange> = fixes
+        .into_iter()
+        .zip(own)
+        .filter(|(fix, own)| own.is_none() && !fix.refs().iter().all(|id| held(sketch, *id)))
+        .map(|(constraint, _)| SketchChange::AddConstraint {
+            id: Uuid::new_v4(),
+            constraint,
+        })
+        .collect();
+    if changes.is_empty() {
+        return Err(AddError::Already);
+    }
+    if solve_sketch(sketch, None).status != SolveStatus::Converged {
+        return Err(AddError::Inconsistent);
+    }
+    let added = match &changes[..] {
+        [SketchChange::AddConstraint { id, .. }] => Some(*id),
+        _ => None,
+    };
+    Ok(Adding::Constrains { changes, added })
+}
+
+/// Whether the Fixes of other geometry already hold all of `geometry`.
+fn held(sketch: &Sketch, geometry: Uuid) -> bool {
+    !matches!(sketch.entity(geometry), Some(SketchEntity::Circle { .. }))
+        && sketch
+            .fixed_points(geometry)
+            .iter()
+            .all(|point| sketch.holds_still(*point))
 }
 
 /// How a typed first length, the only change in `changes`, scales `sketch`: the factor, the changes and the scaled sketch.

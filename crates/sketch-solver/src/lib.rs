@@ -5,7 +5,8 @@
 
 //! 2D geometric constraint solving for parametric sketches.
 //!
-//! Constraints provide residual functions only, the solver differentiates them numerically.
+//! Constraints provide residual functions only. A solve differentiates them numerically, and what repeats
+//! or still moves is judged by exact derivatives.
 //!
 //! # Example
 //!
@@ -31,30 +32,21 @@
 mod conflicts;
 mod constraint;
 mod jacobian;
+pub mod math;
+mod plan;
 #[doc(hidden)]
 pub mod rank;
+pub mod real;
 mod solve;
 #[doc(hidden)]
 pub mod sparse;
 mod system;
 pub mod transform;
 
-/// `a * b + c`, rounded once where the target has an instruction for it.
-#[cfg(not(target_arch = "wasm32"))]
-#[inline]
-const fn mul_add(a: f64, b: f64, c: f64) -> f64 {
-    a.mul_add(b, c)
-}
-
-/// `a * b + c`, since wasm has no fused instruction and its software fallback is slow.
-#[cfg(target_arch = "wasm32")]
-#[inline]
-#[allow(clippy::suboptimal_flops)]
-const fn mul_add(a: f64, b: f64, c: f64) -> f64 {
-    a * b + c
-}
+use math::mul_add;
 
 pub use conflicts::Swap;
 pub use constraint::Constraint;
+pub use plan::Plan;
 pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
 pub use system::{OffsetCurve, PointHandle, ScalarHandle, System};

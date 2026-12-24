@@ -4,6 +4,7 @@
 use assembly_module::assembly::{Assembly, Instance};
 use assembly_module::AssemblyModule;
 use modeling_module::number::Unit;
+use modeling_module::occurrence::Occurrence;
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
 use uuid::Uuid;
@@ -51,6 +52,23 @@ pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> St
     }
 }
 
+/// The name `occurrence` shows: that of its instance in `instances`, a copy of a pattern numbered
+/// after its original, as in "Bolt #2".
+#[must_use]
+pub fn occurrence_name(
+    view: &ProjectView,
+    instances: &[Instance],
+    occurrence: &Occurrence,
+) -> String {
+    occurrence.copy.map_or_else(
+        || instance_name(view, instances, occurrence.id),
+        |copy| {
+            let name = instance_name(view, instances, copy.instance);
+            format!("{name} #{}", copy.number)
+        },
+    )
+}
+
 /// `a`, `a and b`, `a, b and c`.
 #[must_use]
 pub fn and_list(names: &[String]) -> String {
@@ -60,7 +78,18 @@ pub fn and_list(names: &[String]) -> String {
     }
 }
 
-/// The confirm before the inline part `part` of `assembly` goes, naming the instances and joints that go with it.
+/// Like [`and_list`], past three names the first two and how many others follow.
+#[must_use]
+pub fn few_list(names: &[String]) -> String {
+    match names {
+        [first, second, rest @ ..] if rest.len() > 1 => {
+            format!("{first}, {second} and {} others", rest.len())
+        }
+        _ => and_list(names),
+    }
+}
+
+/// The confirm before the inline part `part` of `assembly` goes, naming the instances, joints and patterns that go with it.
 pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) -> String {
     let name = inline_host(view, part).map_or_else(String::new, |(_, n)| n);
     let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) else {
@@ -82,12 +111,34 @@ pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) 
                 .filter(|j| placed.iter().any(|id| j.uses(*id)))
                 .map(|j| j.name.clone()),
         )
+        .chain(
+            host.persistent
+                .patterns_going_with(&placed)
+                .into_iter()
+                .filter_map(|id| Some(host.persistent.pattern(id)?.name.clone())),
+        )
         .collect();
-    if going.is_empty() {
+    let question = if going.is_empty() {
         format!("Delete {name}?")
     } else {
         let verb = if going.len() == 1 { "goes" } else { "go" };
         format!("Delete {name}? {} {verb} with it.", and_list(&going))
+    };
+    with_draft_note(view, &[part], question)
+}
+
+/// `question` followed by "Its unfinished edit goes too." when one of the parts `data` has an
+/// open draft, which goes with them.
+#[must_use]
+pub fn with_draft_note(view: &ProjectView, data: &[DataId], question: String) -> String {
+    let drafted = data.iter().any(|data| {
+        view.open_data_by_id::<ModelingModule>(*data)
+            .is_some_and(|part| part.session_data.draft.is_some())
+    });
+    if drafted {
+        format!("{question} Its unfinished edit goes too.")
+    } else {
+        question
     }
 }
 
