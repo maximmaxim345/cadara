@@ -40,9 +40,11 @@ project attachments (attachments-and-step-import.md) for the image bytes.
    texture is decoded and uploaded once, when its attachment first appears
    in a frame, and kept while any open document shows the image (the app
    tells the view which files those are), so switching tabs, hiding an
-   image and rolling back never decode it again. Rejected: decoding in a
-   compute graph node, which reruns on every document edit, and
-   `Attachment::memo`, since the texture size depends on the device and a
+   image and rolling back never decode it again. The decoding itself runs
+   away from the drawing thread (see Rendering). Rejected: decoding in a
+   compute graph node, whose first output computes where it is asked, which
+   is the one that takes long here, and which would keep the decoded image
+   in each tab, and `Attachment::memo`, since the texture size depends on the device and a
    draft's picked file is no attachment yet.
 6. Moving and rotating reuse the placement manipulator in a planar mode:
    arrows along the image's X and Y, the ring about the plane normal, and a
@@ -103,7 +105,7 @@ reused), and three new ones, `Rotation` (degrees, any value, unlike
 number from 0 to 100, with a new unitless `Unit::Percent` that shows `%`).
 All of them take expressions and parameters
 the way every other step number does: the operation's fields hold the last
-value, like `Insert::placement` or `DatumPlane::offset`, a typed expression
+value, like `MoveBody::placement` or `DatumPlane::offset`, a typed expression
 is stored in `Step::expressions` under `Input::Number(..)`, and
 `PersistentData::resolved` writes its value into the operation before the
 walk. `Number::of`, `get`, `set`, `accepts` and `hint` cover the five
@@ -156,6 +158,12 @@ again. The image adds nothing to the shape, the names or the bodies.
 - Draw order: model, ground grid, images, then idle sketches and datums. In
   sketch mode: model, the dimming layer, images, then regions and curves,
   so the image stays undimmed and the sketch always reads over it.
+- A file decodes on a thread of its own, on the web in a Web Worker that
+  ends with it, and the view draws the quad's outline until its texture is
+  there. Orbit, picks and the dialog keep working meanwhile. Files decode one after
+  another, since a 24 megapixel photo takes 130 MB until it is uploaded. Natively
+  an image dropped while it decodes still holds up the next one until it is done.
+  On a page whose worker does not start, the page decodes the file.
 - A file that fails to decode draws only the quad's outline and logs the
   error, the step itself stays valid.
 
@@ -245,6 +253,4 @@ through the image. An image is selected from its row.
   option.
 - Formats other than PNG and JPEG, and EXIF orientation (a phone photo
   stored rotated shows rotated, the Rotation field fixes it).
-- Decoding off the UI thread. A large photo stalls one frame when it first
-  appears.
 - Tracing aids such as edge detection or auto-sketching from the image.

@@ -57,6 +57,7 @@ fn box_model() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
         real_size: false,
     };
     let mut pd = PersistentData::default();
@@ -68,10 +69,12 @@ fn box_model() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -116,15 +119,15 @@ fn chamfer_reference_survives_sketch_edit() {
     add(
         &mut pd,
         CHAMFER,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![TopoRef {
+        ModelingOperation::Chamfer(Chamfer::new(
+            0.1,
+            ChamferTarget::Edges(vec![TopoRef {
                 name: spine.clone(),
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -163,15 +166,15 @@ fn chamfer_reports_error_when_reference_dies() {
     add(
         &mut pd,
         CHAMFER,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![TopoRef {
+        ModelingOperation::Chamfer(Chamfer::new(
+            0.1,
+            ChamferTarget::Edges(vec![TopoRef {
                 name: spine,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     // Delete both lines at the corner and close as a triangle.
     for id in [LINE_IDS[0], LINE_IDS[1]] {

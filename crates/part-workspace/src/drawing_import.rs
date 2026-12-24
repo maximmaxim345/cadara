@@ -522,12 +522,19 @@ impl PartWorkspace {
             .zip(&choices.checked)
             .enumerate();
         let rows = column(layers.map(|(at, (layer, checked))| {
-            icara::check_row(
-                layer.name.clone(),
-                *checked,
-                layer.hidden.then_some("hidden"),
-                Message::Drawing(DrawingMessage::Check(vec![at], !checked)),
-            )
+            let name = icara::checkbox(layer.name.clone(), *checked, move |check| {
+                Message::Drawing(DrawingMessage::Check(vec![at], check))
+            });
+            let hidden = layer.hidden.then(|| {
+                text("hidden")
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DIMMED_INK)
+            });
+            row![container(name).width(iced::Length::Fill)]
+                .push(hidden)
+                .padding([4, 6])
+                .align_y(iced::Alignment::Center)
+                .into()
         }));
         // A sheet scrolls as a whole.
         let layers: iced::Element<'a, Message> = match cx.layout.dialog {
