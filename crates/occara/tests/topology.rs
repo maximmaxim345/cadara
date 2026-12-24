@@ -381,3 +381,35 @@ fn mirrored_faces_take_their_normal_from_the_surface() {
     let solid = unit_box().transform_op(&mirror).shape().unwrap();
     assert_surface_normals_face_out(&solid);
 }
+
+#[test]
+#[wasm_bindgen_test]
+fn an_arc_around_an_axis_extrudes_to_a_cylinder() {
+    // Turned by 37 degrees and far away, where three points of so small an arc don't give its axis exactly.
+    let [x, y] = [1963.7, -1741.3];
+    let at = |along: f64, up: f64| Point::new(along.mul_add(0.8, x), along.mul_add(0.6, y), up);
+    let (center, normal) = (at(0.0, 5.0), Direction::new(-0.6, 0.8, 0.0).unwrap());
+    let (start, end) = (at(0.03, 5.0), at(0.0, 4.97));
+    let arc = Edge::arc_around(&center, &normal, &start, &end).expect("the end is on the circle");
+    let quarter = 0.03 * std::f64::consts::FRAC_PI_2;
+    assert!((arc.length().unwrap() - quarter).abs() < 1e-9);
+    let ring = Wire::new(&[
+        &arc,
+        &Edge::line(&end, &center).unwrap(),
+        &Edge::line(&center, &start).unwrap(),
+    ])
+    .unwrap();
+    let bend = ring.face().unwrap();
+    let bend = bend.extrude(&Vector::new(-6.0, 8.0, 0.0)).unwrap();
+    let round: Vec<f64> = bend
+        .faces()
+        .filter_map(|face| face.cylinder_radius())
+        .collect();
+    assert_eq!(round.len(), 1);
+    assert!((round[0] - 0.03).abs() < 1e-9);
+    let whole = Edge::arc_around(&center, &normal, &start, &start).expect("it is a circle");
+    assert!((whole.length().unwrap() - 4.0 * quarter).abs() < 1e-9);
+    let off = at(0.05, 5.0);
+    assert!(Edge::arc_around(&center, &normal, &start, &off).is_none());
+    assert!(Edge::arc_around(&center, &normal, &center, &end).is_none());
+}
