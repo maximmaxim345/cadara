@@ -387,6 +387,7 @@ baselines!(
     "Drybox",
     "coil",
     "door-on-two-hinges",
+    "draft",
     "example-desk-lamp",
     "example",
     "four-bar",

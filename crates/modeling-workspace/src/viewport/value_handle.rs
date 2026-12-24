@@ -297,6 +297,7 @@ impl ValueHandle {
     }
 
     /// The finest step the zoom allows along an arrow, or the angle step of an arc's size on screen.
+    /// The angle of a Draft is a few degrees, so its knob always steps by one.
     #[must_use]
     pub fn floor(&self, camera: &Camera, bounds: iced::Rectangle, touch: bool) -> f64 {
         let at = self.at(self.value);
@@ -311,7 +312,7 @@ impl ValueHandle {
                     }
                 })
             }
-            (HandleShape::Arc { center, axis, .. }, _) => {
+            (HandleShape::Arc { center, axis, .. }, _) if self.number != Number::DraftAngle => {
                 let axis = axis.normalize_or_zero();
                 let hub = center + axis * axis.dot(at - center);
                 angle_step(at.distance(hub) / px)

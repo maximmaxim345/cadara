@@ -1,6 +1,7 @@
 use glam::Vec3;
 use modeling_module::number::Number;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::draft::DraftFaces;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::shell::Shell;
@@ -498,4 +499,55 @@ fn a_count_dragged_far_below_two_in_one_move_stops_at_two() {
     };
     let (_, value) = drag_to(&camera, handle, -3.0, false);
     assert_eq!(value, Some(2.0));
+}
+
+/// The +X side of the unit cube, tilted by `degrees` about XY.
+fn tilted_side(pd: &PersistentData, degrees: f64, flipped: bool) -> ModelingOperation {
+    let side = rich_mesh(&pd.build())
+        .faces
+        .into_iter()
+        .find(|f| (f.fingerprint.centroid[0] - 1.0).abs() < 1e-6)
+        .expect("the cube has a side");
+    ModelingOperation::Draft(DraftFaces {
+        faces: vec![TopoRef {
+            name: side.name,
+            selector: RefSelector::Single,
+            fingerprint: side.fingerprint,
+            adjacency: vec![],
+        }],
+        neutral: Some(SketchPlane::World(Plane::XY)),
+        flipped,
+        angle: degrees.to_radians(),
+    })
+}
+
+#[test]
+fn a_draft_knob_turns_with_the_side_about_the_neutral_plane() {
+    let pd = model(true);
+    for flipped in [false, true] {
+        let handle = handle_of(&pd, &tilted_side(&pd, 10.0, flipped));
+        assert!(handle.at(0.0).distance(Vec3::new(1.0, 0.5, 1.0)) < 1e-3);
+        let sine = 10f32.to_radians().sin() * if flipped { -1.0 } else { 1.0 };
+        let knob = Vec3::new(1.0 - sine, 0.5, 10f32.to_radians().cos());
+        assert!(handle.at(10.0).distance(knob) < 1e-3, "{}", handle.at(10.0));
+    }
+}
+
+#[test]
+fn a_draft_knob_steps_by_whole_degrees() {
+    let camera = iso();
+    let handle = ValueHandle {
+        target: HandleTarget::Step(Uuid::nil()),
+        number: Number::DraftAngle,
+        value: 3.0,
+        shape: HandleShape::Arc {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::X * 20.0,
+            both_ways: false,
+            range: [-89.0, 89.0],
+        },
+    };
+    let (_, value) = drag_to(&camera, handle, 8.2, false);
+    assert_eq!(value, Some(8.0));
 }

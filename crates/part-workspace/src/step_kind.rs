@@ -23,6 +23,7 @@ pub enum StepKind {
     Image,
     Import,
     Rib,
+    Draft,
 }
 
 /// Step kind of an operation, for icons and per-kind tree controls.
@@ -45,6 +46,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Combine(_) => StepKind::Combine,
         ModelingOperation::Coil(_) => StepKind::Coil,
         ModelingOperation::Rib(_) => StepKind::Rib,
+        ModelingOperation::Draft(_) => StepKind::Draft,
     }
 }
 
@@ -68,5 +70,6 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Image => Icon::Image,
         StepKind::Import => Icon::Import,
         StepKind::Rib => Icon::Rib,
+        StepKind::Draft => Icon::DraftFaces,
     }
 }

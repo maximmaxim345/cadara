@@ -24,6 +24,8 @@ use uuid::Uuid;
 mod cache;
 mod coil;
 mod combine;
+mod crossing;
+mod draft;
 mod drill;
 mod edge_feature;
 mod extrude;
@@ -935,6 +937,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
             ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
+            ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
         }
         if let Some(name) = step
             .operation

@@ -86,6 +86,8 @@ pub enum WalkError {
     /// Every feature a pattern copies failed or changed nothing, so it has nothing to copy.
     #[error("{feature} failed, so {step} can't build.")]
     FeatureFailed { feature: String, step: String },
+    #[error(transparent)]
+    Draft(#[from] DraftFacesError),
 }
 
 impl WalkError {
@@ -710,5 +712,37 @@ pub enum RibError {
     #[error(
         "The rib could not be combined with the body. Try a slightly different thickness or curve."
     )]
+    Kernel,
+}
+
+/// Why faces could not be tilted. Each `face` counts the picked faces from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum DraftFacesError {
+    #[error("Draft needs a body whose faces it tilts. Make a body first.")]
+    NoBody,
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error(transparent)]
+    Neutral(#[from] PlaneError),
+    #[error(
+        "Face {face} lies parallel to the neutral plane, so there is no line to tilt it about. Pick faces that cross the plane, or another neutral plane."
+    )]
+    Parallel { face: usize },
+    #[error(
+        "Face {face} is round about an axis that is not square to the neutral plane, so it can't tilt. Pick a neutral plane square to its axis, or other faces."
+    )]
+    AxisNotSquare { face: usize },
+    #[error(
+        "Face {face} is not flat, cylindrical or conical, so it can't tilt. Pick other faces."
+    )]
+    Curved { face: usize },
+    #[error(
+        "Face {face} runs smoothly into a face that can't tilt, like a fillet's. Move the Draft before the step that rounds it, or pick other faces."
+    )]
+    Chain { face: usize },
+    /// The angle that builds, in hundredths of a degree.
+    #[error("The faces can't tilt this far. Try an angle between 0 and {} deg.", f64::from(*.builds) / 100.0)]
+    TooSteep { builds: i32 },
+    #[error("The faces could not be tilted. Try another angle, or fewer faces at once.")]
     Kernel,
 }

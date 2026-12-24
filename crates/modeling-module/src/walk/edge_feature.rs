@@ -221,10 +221,10 @@ fn made_faces_cross(chosen: &[Edge], history: &dyn ShapeHistory, result: &Shape)
 }
 
 /// Minimum and maximum corner of a box around a shape.
-type BoundingBox = ([f64; 3], [f64; 3]);
+pub(super) type BoundingBox = ([f64; 3], [f64; 3]);
 
 /// Whether two boxes overlap or touch, with room for the kernel's tolerance.
-fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
+pub(super) fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
     const ROOM: f64 = 1e-6;
     (0..3).all(|i| a.0[i] <= b.1[i] + ROOM && b.0[i] <= a.1[i] + ROOM)
 }

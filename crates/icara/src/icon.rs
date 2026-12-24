@@ -63,6 +63,8 @@ pub enum Icon {
     Coil,
     /// A bracket seen from the side, a wall across its corner.
     Rib,
+    /// A block with one side leaning away from the upright it had.
+    DraftFaces,
     Hole,
     Pattern,
     Mirror,
@@ -190,6 +192,7 @@ impl Icon {
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
             Self::Rib => outlines::RIB,
+            Self::DraftFaces => outlines::DRAFT_FACES,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,

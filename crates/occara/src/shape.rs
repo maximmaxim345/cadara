@@ -1018,7 +1018,7 @@ unsafe impl Send for MappedMesh {}
 // C++ type is designed for thread-safe read operations.
 unsafe impl Sync for MappedMesh {}
 
-fn shape_list(shapes: &[Shape]) -> cxx::UniquePtr<ffi::ShapeList> {
+pub(crate) fn shape_list(shapes: &[Shape]) -> cxx::UniquePtr<ffi::ShapeList> {
     let mut list = ffi::ShapeList_new();
     for shape in shapes {
         ffi::ShapeList_push_shape(list.pin_mut(), &shape.0);

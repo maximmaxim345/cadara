@@ -340,6 +340,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
             modeling_module::operation::ModelingOperation::Rib(_) => "Rib",
+            modeling_module::operation::ModelingOperation::Draft(_) => "Draft",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -476,6 +477,26 @@ impl PartWorkspace {
             ModelingOperation::Rib(rib) => {
                 panel = panel.push(self.pick_field(cx, PickField::Curve, &step.operation));
                 panel = panel.push(rib_rows(rib));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::Draft(draft) => {
+                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Plane, &step.operation));
+                panel = panel.push(
+                    row![
+                        Self::origin_plane_buttons(draft.neutral.as_ref(), DraftMessage::SetPlane),
+                        icara::segment_button(
+                            "Flip",
+                            draft.flipped,
+                            draft
+                                .neutral
+                                .is_some()
+                                .then_some(Message::Draft(DraftMessage::FlipPull)),
+                        ),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::alignment::Vertical::Bottom),
+                );
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Revolve(revolve) => {
@@ -1053,6 +1074,8 @@ impl PartWorkspace {
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),
+            ModelingOperation::Draft(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
+            ModelingOperation::Draft(d) if d.neutral.is_none() => Some(PickField::Plane),
             ModelingOperation::Pattern(p) => match p.source() {
                 PatternSource::Features(steps) if steps.is_empty() => Some(PickField::Features),
                 PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {

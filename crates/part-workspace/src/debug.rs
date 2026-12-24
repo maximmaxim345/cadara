@@ -869,6 +869,7 @@ impl PartWorkspace {
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
                 "rib" => StepKind::Rib,
+                "draft" => StepKind::Draft,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -936,6 +937,12 @@ impl PartWorkspace {
                     .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Extrude(_))) =>
             {
                 Message::Draft(DraftMessage::FlipExtrude)
+            }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Draft(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipPull)
             }
             "flip"
                 if Self::draft(cx)

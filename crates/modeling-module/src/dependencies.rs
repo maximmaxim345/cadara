@@ -12,8 +12,8 @@ use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
-    PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
+    AxisError, ChamferError, CoilError, DatumError, DraftFacesError, ExtentError, FilletError,
+    HoleError, PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -74,6 +74,7 @@ impl ModelingOperation {
         self.references().topo
     }
 
+    #[expect(clippy::too_many_lines, reason = "one arm for each step kind")]
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {
@@ -172,6 +173,14 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
+            Self::Draft(draft) => {
+                for face in &draft.faces {
+                    topo_refs(face, &mut refs);
+                }
+                if let Some(neutral) = &draft.neutral {
+                    plane_refs(neutral, &mut refs);
+                }
+            }
         }
         refs
     }
@@ -212,6 +221,10 @@ impl ModelingOperation {
             Self::Fillet(_) => FilletError::MissingTarget.into(),
             Self::Chamfer(_) => ChamferError::MissingTarget.into(),
             Self::Shell(_) => ShellError::MissingFace.into(),
+            Self::Draft(draft) if draft.faces.contains(reference) => {
+                DraftFacesError::MissingFace.into()
+            }
+            Self::Draft(_) => DraftFacesError::Neutral(PlaneError::MissingFace).into(),
             Self::Extrude(extrude) if extrude.faces.contains(reference) => {
                 ProfileError::MissingFace.into()
             }
@@ -312,6 +325,12 @@ impl ModelingOperation {
             Self::Coil(coil) => {
                 if let Some(axis) = &mut coil.axis {
                     axis_refs_mut(&mut axis.reference, &mut refs);
+                }
+            }
+            Self::Draft(draft) => {
+                refs.extend(&mut draft.faces);
+                if let Some(neutral) = &mut draft.neutral {
+                    plane_refs_mut(neutral, &mut refs);
                 }
             }
             Self::Pattern(pattern) => match pattern {

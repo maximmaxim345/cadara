@@ -5,6 +5,7 @@ pub mod chamfer;
 pub mod coil;
 pub mod combine;
 pub mod datum;
+pub mod draft;
 pub mod extrude;
 pub mod fillet;
 pub mod hole;
@@ -60,6 +61,7 @@ pub enum ModelingOperation {
     Combine(combine::Combine),
     Coil(coil::Coil),
     Rib(rib::Rib),
+    Draft(draft::DraftFaces),
 }
 
 /// A change to the operation of one step.
@@ -85,6 +87,7 @@ pub enum ModelingChange {
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
     Rib(rib::RibChange),
+    Draft(draft::DraftFacesChange),
 }
 
 impl ModelingChange {
@@ -109,6 +112,7 @@ impl ModelingChange {
             Self::Combine(c) => c.undo_name(),
             Self::Coil(c) => c.undo_name(),
             Self::Rib(c) => c.undo_name(),
+            Self::Draft(c) => c.undo_name(),
         }
     }
 
@@ -135,6 +139,7 @@ impl ModelingChange {
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
             (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
             (Self::Rib(a), Self::Rib(b)) => kind(a) == kind(b),
+            (Self::Draft(a), Self::Draft(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -175,6 +180,7 @@ impl Operation for ModelingOperation {
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
             (Self::Rib(op), ModelingChange::Rib(c)) => op.apply_change(c),
+            (Self::Draft(op), ModelingChange::Draft(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -215,6 +221,7 @@ impl Operation for ModelingOperation {
             (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
             (Self::Rib(a), Self::Rib(b)) => wrap(a.changes_to(b), ModelingChange::Rib),
+            (Self::Draft(a), Self::Draft(b)) => wrap(a.changes_to(b), ModelingChange::Draft),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

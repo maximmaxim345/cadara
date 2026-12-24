@@ -162,6 +162,8 @@ pub enum DraftMessage {
     /// Grows the rib to the other side of its curve.
     FlipRib,
     SetRibSide(RibSide),
+    /// Runs the pull direction of the drafted Draft the other way.
+    FlipPull,
 }
 
 impl PartWorkspace {
@@ -252,6 +254,11 @@ impl PartWorkspace {
                 }
             }),
             DraftMessage::FlipExtrude => self.flip_extrude(cx),
+            DraftMessage::FlipPull => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Draft(d) = op {
+                    d.flipped = !d.flipped;
+                }
+            }),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
             DraftMessage::SetSecondPlane(plane) => {
@@ -385,8 +392,9 @@ impl PartWorkspace {
                 self.choose_sketch_plane(cx, plane.clone());
             }
             DraftMessage::SetPlane(plane)
-                if Self::draft(&cx.read())
-                    .is_some_and(|d| crate::selection::plane_of(&d.item.operation).is_some()) =>
+                if Self::draft(&cx.read()).is_some_and(|d| {
+                    PickField::fields(&d.item.operation).contains(&PickField::Plane)
+                }) =>
             {
                 self.set_plane_field(cx, PickField::Plane, plane.clone());
             }
@@ -529,8 +537,10 @@ impl PartWorkspace {
                 }
                 s.view.selected_datums.clear();
             });
-        if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) =
-            (held.or(view_datum), kind)
+        if let (
+            Some(plane),
+            StepKind::Sketch | StepKind::Datum | StepKind::Image | StepKind::Draft,
+        ) = (held.or(view_datum), kind)
         {
             self.update_params(cx, &DraftMessage::SetPlane(plane));
         }
@@ -586,6 +596,10 @@ impl PartWorkspace {
             StepKind::Rib => (
                 ModelingOperation::Rib(modeling_module::operation::rib::Rib::default()),
                 "Rib",
+            ),
+            StepKind::Draft => (
+                ModelingOperation::Draft(modeling_module::operation::draft::DraftFaces::default()),
+                "Draft",
             ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,

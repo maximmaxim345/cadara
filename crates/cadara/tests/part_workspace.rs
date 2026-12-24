@@ -4,11 +4,12 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::operation::datum::DatumKind;
+use modeling_module::operation::draft::DraftFaces;
 use modeling_module::operation::extrude::{ExtrudeExtent, RegionSelection};
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchConstraint, SketchEntity, SketchPlane,
+    Plane, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPlane,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::section_view::SectionPlane;
@@ -2394,4 +2395,60 @@ fn rib_is_greyed_until_there_is_a_sketch_and_a_body() {
     assert!(rib(&empty).contains("Draw a sketch first"), "{empty}");
     assert!(rib(&sketched).contains("Make a body first"), "{sketched}");
     assert!(!rib(&built).contains("Invalid"), "{built}");
+}
+
+/// The Draft in the open dialog, and whether it previews.
+fn drafted_faces(part: &WorkspaceHarness) -> (DraftFaces, bool) {
+    let draft = draft(part).expect("a dialog is open");
+    let ModelingOperation::Draft(faces) = draft.item.operation else {
+        panic!("a Draft dialog");
+    };
+    (faces, draft.preview)
+}
+
+/// A point of the box's front side.
+const ON_THE_FRONT: [f64; 3] = [20.0, 0.0, 5.0];
+
+#[test]
+fn draft_from_a_selected_side_and_datum_fills_both_fields_and_previews() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("view:front");
+    part.click_world(ON_THE_FRONT);
+    part.msg("add:draft");
+    let (draft, preview) = drafted_faces(&part);
+    assert_eq!(draft.faces.len(), 1);
+    assert_eq!(draft.neutral, Some(SketchPlane::Datum(datum_id(&part))));
+    assert!(preview);
+}
+
+#[test]
+fn an_origin_plane_button_ends_picking_draft_faces_and_previews() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.msg("view:front");
+    part.msg("add:draft");
+    part.click_world(ON_THE_FRONT);
+    assert!(!drafted_faces(&part).1);
+    part.msg("plane:xy");
+    let (draft, preview) = drafted_faces(&part);
+    assert_eq!(draft.neutral, Some(SketchPlane::World(Plane::XY)));
+    assert_eq!(draft.faces.len(), 1);
+    assert!(preview);
+    part.msg("accept");
+    assert_eq!(step_lines(&part, "3", "error"), Vec::<String>::new());
+}
+
+#[test]
+fn another_neutral_plane_turns_the_flip_of_a_draft_off() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.msg("add:draft");
+    part.msg("plane:xy");
+    part.msg("flip");
+    part.msg("plane:xy");
+    assert!(drafted_faces(&part).0.flipped);
+    part.msg("plane:yz");
+    assert!(!drafted_faces(&part).0.flipped);
 }

@@ -262,6 +262,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type PipeShell;
         #[namespace = "occara::shape"]
+        type FaceDraft;
+        #[namespace = "occara::shape"]
         type SameDomainUnion;
         #[namespace = "occara::shape"]
         type MappedMesh;
@@ -427,6 +429,24 @@ pub mod ffi {
         fn PipeShell_first_shape(pipe: &PipeShell) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn PipeShell_last_shape(pipe: &PipeShell) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
+        fn FaceDraft_create(
+            solid: &Shape,
+            faces: &ShapeList,
+            pull: &Direction,
+            angle: f64,
+            neutral: &Point,
+        ) -> Result<UniquePtr<FaceDraft>>;
+        #[namespace = "occara::shape"]
+        fn FaceDraft_status(draft: &FaceDraft) -> u8;
+        #[namespace = "occara::shape"]
+        fn FaceDraft_stopped_on(draft: &FaceDraft) -> i32;
+        #[namespace = "occara::shape"]
+        fn FaceDraft_problem(draft: &FaceDraft) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn FaceDraft_shape(draft: &FaceDraft) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn FaceDraft_image(draft: &FaceDraft, sub: &Shape) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn ShapeOperation_generated_pipe(
             operation: &ShapeOperation,
