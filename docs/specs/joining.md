@@ -56,6 +56,12 @@ works.
 - After 20 tries with a wrong second group the code is closed, and the
   host sees "Someone tried this code with a wrong ending 20 times. Make a
   new code to invite more people." People already admitted notice nothing.
+  Tries with a replaced code count the same way. After 20 of them the host
+  no longer answers for it.
+- A request is sent to at most 5 hosts that show the same first group. When
+  the connection breaks while a host is answering, the app doesn't try the
+  code again by itself, since each try lets a false host guess the second
+  group once.
 
 | When | The guest sees |
 |---|---|
@@ -65,8 +71,8 @@ works.
 | Too many people ask at once | "Too many people are joining right now. Try again in a minute." |
 
 Only the host's app knows that a code was replaced or its session ended. It
-says so for 30 days. While it is closed, such a code shows the first
-message.
+says so for 30 days, or until 20 tries with a wrong second group. After
+that, and while it is closed, such a code shows the first message.
 
 ## 3. Connection settings
 

@@ -127,11 +127,13 @@ point. Those from 12 on are not decided yet.
   box, read out in the room or on a call.
 - The request code is derived from the connection that carries the
   request: the keys each side proves on that encrypted connection, and a
-  random value from each side, where the guest's side commits to its
-  value before it sees the host's and reveals it after. So nobody passing
-  the traffic (the signaling service, a relay) and no other requester can
-  steer the code to one they want. A request whose revealed value
-  differs from the one committed to never shows on the host.
+  random value from each side, where the host's side commits to its
+  value before it sees the guest's and reveals it once the request is on
+  the host's screen. So nobody passing the traffic (the signaling
+  service, a relay) and no other requester can steer the code to one they
+  want, and nobody can try a code without the host seeing a request. When
+  the revealed value differs from the one committed to, the guest's
+  screen shows no request code and the request ends.
 - A second requester can't get the request code of Alex's request:
   sending a copy of Alex's request on another connection gives other keys
   and other random values, so it arrives as a request of its own with
@@ -405,8 +407,10 @@ each message.
     codes, each equal to the code on the screen of the peer that sent it.
     Admitting the request with the first Alex's code sends project data
     to the first Alex alone. Asking again after `Cancel` gives a new
-    code. A requester whose revealed value differs from the one it
-    committed to shows no request on the host.
+    code. A host whose revealed value differs from the one it
+    committed to shows no request code on the guest. A requester that
+    leaves before the host revealed its value has shown a request on the
+    host.
 12. A connection dropping partway through acceptance. Alex holds three
     waiting changes, the second needing a file. The connection drops,
     in separate runs, after the host stored the first change and before
