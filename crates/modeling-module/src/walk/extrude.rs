@@ -737,14 +737,27 @@ pub(super) struct Target {
     through_wall: bool,
 }
 
+impl Target {
+    /// How the prism `op` of an extrude meets this target.
+    fn cut(
+        &self,
+        op: &ShapeOperation,
+        names: NameRegistry,
+        end: &TopoName,
+    ) -> Result<Meeting, ProfileError> {
+        let wall = self.through_wall.then_some(&self.shape);
+        cut_at(op, names, &self.shape, wall, end).map_err(kernel_error)
+    }
+}
+
 /// What an extent resolved to.
 pub(super) enum Reach {
     Span(ExtentSpan),
     Target(Target),
 }
 
-/// How a prism from a profile toward one side meets a target.
-enum Meeting {
+/// How a prism from a profile toward one side meets the shape it ends on.
+pub(super) enum Meeting {
     /// The pieces from the profile up to the target, named.
     Lands((Shape, NameRegistry)),
     /// Part of the profile passes the target.
@@ -799,7 +812,7 @@ fn extrude_region_to(
     let mut names = NameRegistry::default();
     name_prism_caps(&mut names, &op, step, region);
     name_prism_sides_and_spines(&mut names, &op, step, region);
-    cut_at_target(&op, names, target, &cap_name(step, region, CapSide::End))
+    target.cut(&op, names, &cap_name(step, region, CapSide::End))
 }
 
 /// Extrudes one body face by `length` along its normal up to where it meets `target`, named like a prism.
@@ -819,25 +832,26 @@ fn extrude_face_profile_to(
         tag: NameTag::FaceExtrudeCap { side: CapSide::End },
         parents: vec![profile.source.clone()],
     };
-    cut_at_target(&op, names, target, &end)
+    target.cut(&op, names, &end)
 }
 
-/// How the prism `op` meets `target`, landing with its pieces from the start cap up to it, or
-/// through the first stretch of it for a `through_wall` target the start cap lies outside of.
-/// The faces they end on take the name `end`, and their edges on a side face the cap edge
-/// name of that side.
-fn cut_at_target(
+/// How the prism `op` meets `target`, landing with its pieces from the start cap up to it. When
+/// none of them reaches into `wall`, they go on through the next stretch to where the prism
+/// meets `target` again. The faces they end on take the name `end`, and their edges on a side
+/// face the cap edge name of that side.
+pub(super) fn cut_at(
     op: &ShapeOperation,
     mut names: NameRegistry,
-    target: &Target,
+    target: &Shape,
+    wall: Option<&Shape>,
     end: &TopoName,
-) -> Result<Meeting, ProfileError> {
-    let prism = op.shape().map_err(kernel_error)?;
+) -> Result<Meeting, OperationError> {
+    let prism = op.shape()?;
     let (Some(start), Some(far)) = (op.first_shape(), op.last_shape()) else {
-        return Err(kernel_error(OperationError::Invalid));
+        return Err(OperationError::Invalid);
     };
-    let split = prism.split_op(std::slice::from_ref(&target.shape));
-    let pieces = split.shape().map_err(kernel_error)?;
+    let split = prism.split_op(std::slice::from_ref(target));
+    let pieces = split.shape()?;
     let images = |history: &dyn ShapeHistory, subs: Vec<Shape>| -> Vec<Shape> {
         subs.into_iter()
             .flat_map(|sub| {
@@ -870,32 +884,29 @@ fn cut_at_target(
             Meeting::Not
         });
     }
-    let inside = |solid: &Shape| {
-        target
-            .shape
-            .solids()
-            .iter()
-            .any(|body| overlaps(body, solid))
-    };
-    if target.through_wall && !near.iter().any(inside) {
+    if let Some(wall) = wall {
         let entries: Vec<Shape> = near
             .iter()
             .flat_map(|solid| solid.faces().map(|face| Shape::from_face(&face)))
             .collect();
-        let walls: Vec<Shape> = pieces
+        let next: Vec<Shape> = pieces
             .solids()
             .into_iter()
             .filter(|solid| !near.iter().any(|n| n.is_same(solid)) && holds(solid, &entries))
             .collect();
-        near.extend(walls);
+        let inside = |solid: &Shape| wall.solids().iter().any(|body| overlaps(body, solid));
+        let bounded = !next.is_empty() && !next.iter().any(|solid| holds(solid, &fars));
+        if bounded && !near.iter().any(inside) {
+            near.extend(next);
+        }
     }
     names.apply_history(&split, &pieces);
     let tool = match near.as_slice() {
-        [] => return Err(kernel_error(OperationError::Invalid)),
+        [] => return Err(OperationError::Invalid),
         [solid] => solid.clone(),
         [first, rest @ ..] => {
             let fuse = first.fuse_all_op(rest);
-            let fused = fuse.shape().map_err(kernel_error)?;
+            let fused = fuse.shape()?;
             names.apply_history(&fuse, &fused);
             starts = images(&fuse, starts);
             fused

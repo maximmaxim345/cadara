@@ -438,10 +438,15 @@ where a side face meets the target takes the side face's end edge name
 Several faces or edges under one name become twins (section 13). A flat
 target gives the names and volume of a Distance extrude to it.
 
+The bore of a Hole with To face on a curved End face is cut the same way.
+Its wall keeps `HoleWall` and its end takes `HoleFloor` (`hole.md`, Face
+names), as twins when it ends on several faces.
+
 - Saved format: none.
 - User sees: the end of such an extrude and its rim edges are named like
   the end of a Distance extrude, so picks on them work the same.
-- Tests: `tests/extrude_up_to_surface.rs`.
+- Tests: `tests/extrude_up_to_surface.rs` and, for the bore of a Hole,
+  `tests/hole_to_curved_face.rs`.
 
 ## 15. A New body next to the body it was made from
 

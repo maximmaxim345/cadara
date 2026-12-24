@@ -1899,3 +1899,53 @@ fn an_extrude_cancelled_before_the_sketch_built_does_not_warn_once_undo_opens_it
     assert_eq!(picked_regions(&part), 1);
     assert_builds_clean(&part);
 }
+
+/// A 40 x 25 x 20 mm box with a tunnel of radius 6 along Y through its middle.
+fn tunneled_box(part: &mut WorkspaceHarness) {
+    draw_rectangle(part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:20");
+    part.msg("accept");
+    part.msg("add:sketch");
+    part.msg("plane:xz");
+    part.msg("tool:circle");
+    part.click_sketch(20.0, 10.0);
+    part.click_sketch(26.0, 10.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("extent:through");
+    part.msg("emode:subtract");
+    part.msg("accept");
+    part.msg("fit");
+}
+
+#[test]
+fn a_clicked_round_face_ends_a_hole() {
+    let mut part = WorkspaceHarness::part();
+    tunneled_box(&mut part);
+    part.msg("add:hole");
+    part.click_world([20.0, 12.5, 20.0]);
+    part.msg("hextent:toface");
+    // Low in the mouth of the tunnel, where the view from above the front sees its wall.
+    part.click_world([20.0, 0.5, 4.0]);
+    assert_eq!(part.take_notices(), Vec::<String>::new());
+    let ModelingOperation::Hole(hole) = drafted_operation(&part) else {
+        panic!("a Hole dialog");
+    };
+    let ExtrudeExtent::UpToFace(end) = &hole.extent else {
+        panic!("the hole ends on a face, not {:?}", hole.extent);
+    };
+    assert!(
+        matches!(
+            end.fingerprint.geometry,
+            modeling_module::topo::name::GeometryKey::Cylinder { .. }
+        ),
+        "{end:?}"
+    );
+    part.msg("accept");
+    assert!(draft(&part).is_none(), "{:?}", part.dump());
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    assert!(data.persistent.build().errors.is_empty());
+}

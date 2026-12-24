@@ -1,4 +1,7 @@
-use super::{body_is_empty, kernel_direction, kernel_point, overlaps, point3, CutError, WalkState};
+use super::extrude::{cut_at, Meeting};
+use super::{
+    body_is_empty, kernel_direction, kernel_point, overlaps, point3, touches, CutError, WalkState,
+};
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
 use crate::operation::extrude::ExtrudeExtent;
@@ -10,7 +13,7 @@ use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector2, Vector3};
 use occara::geom;
-use occara::shape::{OperationError, Shape};
+use occara::shape::{AddableToWire, Compound, Edge, Face, OperationError, Shape, Wire};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -48,8 +51,8 @@ impl WalkState<'_> {
             });
         }
         let direction = self.drill_direction(hole, drill, &frame);
-        let lengths = match self.hole_lengths(hole, &frame, &centers, direction) {
-            Ok(lengths) => lengths,
+        let bores = match self.bores(step, hole, &frame, &centers, direction) {
+            Ok(bores) => bores,
             Err(e) => {
                 self.fail(step, e);
                 return;
@@ -58,12 +61,12 @@ impl WalkState<'_> {
         if let Some(first) = centers.first() {
             self.preview_hole(step, hole, &frame, *first, direction, &feet);
         }
-        if let Err(e) = check_sizes(hole, &lengths) {
+        if let Err(e) = check_sizes(hole, &bores) {
             self.fail(step, e);
             return;
         }
         let Ok(tool_and_names) =
-            hole_tool(step, hole, drill.tip, &frame, &centers, &lengths, direction)
+            hole_tool(step, hole, drill.tip, &frame, &centers, &bores, direction)
         else {
             self.fail(step, HoleError::Kernel);
             return;
@@ -86,8 +89,16 @@ impl WalkState<'_> {
             flipped: !drill.flipped,
             ..drill
         };
+        let through_all = Hole {
+            extent: ExtrudeExtent::ThroughAll,
+            ..hole.clone()
+        };
         let message = if self.drills_material(step, hole, flipped, &frame, &centers) {
             "This hole removes nothing. Press Flip to drill the other way."
+        } else if hole.extent.ends_on_face_or_datum()
+            && self.drills_material(step, &through_all, drill, &frame, &centers)
+        {
+            "This hole ends before it reaches any material. Pick an end face behind the material, or pick All."
         } else {
             "This hole removes nothing, since there is no material where it drills."
         };
@@ -109,14 +120,14 @@ impl WalkState<'_> {
         centers: &[Point2D],
     ) -> bool {
         let direction = self.drill_direction(hole, drill, frame);
-        let Ok(lengths) = self.hole_lengths(hole, frame, centers, direction) else {
+        let Ok(bores) = self.bores(step, hole, frame, centers, direction) else {
             return false;
         };
-        if check_sizes(hole, &lengths).is_err() {
+        if check_sizes(hole, &bores).is_err() {
             return false;
         }
         let Ok(Some((tool, _))) =
-            hole_tool(step, hole, drill.tip, frame, centers, &lengths, direction)
+            hole_tool(step, hole, drill.tip, frame, centers, &bores, direction)
         else {
             return false;
         };
@@ -212,19 +223,21 @@ impl WalkState<'_> {
         })
     }
 
-    /// How far each of `centers` drills along `direction` before its hole ends, the tip left out.
-    fn hole_lengths(
+    /// The bore each of `centers` drills along `direction`, the tip left out.
+    fn bores(
         &self,
+        step: Uuid,
         hole: &Hole,
         frame: &ResolvedFrame,
         centers: &[Point2D],
         direction: Vector3<f64>,
-    ) -> Result<Vec<f64>, HoleError> {
+    ) -> Result<Vec<Bore>, HoleError> {
+        let straight = |length: f64| vec![Bore::straight(length); centers.len()];
         let (on, normal, (behind, parallel)) = match &hole.extent {
-            ExtrudeExtent::Blind { depth } => return Ok(vec![*depth; centers.len()]),
+            ExtrudeExtent::Blind { depth } => return Ok(straight(*depth)),
             ExtrudeExtent::ThroughAll => {
                 let reach = self.body_reach(frame).ok_or(HoleError::Kernel)?;
-                return Ok(vec![reach; centers.len()]);
+                return Ok(straight(reach));
             }
             ExtrudeExtent::UpToFace(reference) => {
                 let face = self
@@ -232,7 +245,18 @@ impl WalkState<'_> {
                     .resolve_single(reference)
                     .and_then(Shape::as_face)
                     .ok_or(HoleError::MissingEndFace)?;
-                let plane = face.surface().as_plane().ok_or(HoleError::CurvedEndFace)?;
+                let Some(plane) = face.surface().as_plane() else {
+                    let reach = self.body_reach(frame).ok_or(HoleError::Kernel)?;
+                    let end = Shape::from_face(&face);
+                    return (0..)
+                        .zip(centers)
+                        .map(|(index, center)| {
+                            let top = point3(&frame.lift(*center));
+                            let radius = hole.diameter() / 2.0;
+                            self.bore_to(step, index, (top, radius), direction * reach, &end)
+                        })
+                        .collect();
+                };
                 let (x, y, z) = plane.axis().get_components();
                 let errors = (HoleError::EndFaceBehind, HoleError::EndFaceParallel);
                 (point3(&plane.location()), Vector3::new(x, y, z), errors)
@@ -258,12 +282,120 @@ impl WalkState<'_> {
             .map(|center| {
                 let length = (on - point3(&frame.lift(*center))).dot(&normal) / toward;
                 if length > 1e-9 {
-                    Ok(length)
+                    Ok(Bore::straight(length))
                 } else {
                     Err(behind)
                 }
             })
             .collect()
+    }
+
+    /// The bore of `radius` from `top` along `reach` up to the curved face `end`, and to the faces
+    /// that one runs smoothly into where its border crosses the bore. One that has drilled through
+    /// nothing by then goes on to where it meets them again.
+    fn bore_to(
+        &self,
+        step: Uuid,
+        center: u32,
+        (top, radius): (Point3<f64>, f64),
+        reach: Vector3<f64>,
+        end: &Shape,
+    ) -> Result<Bore, HoleError> {
+        let name = |tag: NameTag| TopoName {
+            step,
+            kind: SubshapeKind::Face,
+            tag,
+            parents: vec![],
+        };
+        let section = hole_section::BORE;
+        let floor = name(NameTag::HoleFloor { center, section });
+        let mouth = disc(top, reach, radius).ok_or(HoleError::Kernel)?;
+        let extruded =
+            |reach: Vector3<f64>| mouth.extrude_op(&geom::Vector::new(reach.x, reach.y, reach.z));
+        let op = extruded(reach);
+        let prism = op.shape().map_err(|_| HoleError::Kernel)?;
+        let mut walls = NameRegistry::default();
+        for wall in prism.faces() {
+            if wall.surface().as_plane().is_none() {
+                let wall = Shape::from_face(&wall);
+                walls.insert(name(NameTag::HoleWall { center, section }), wall);
+            }
+        }
+        let up_to = |end: &Shape| match cut_at(&op, walls.clone(), end, Some(&self.body), &floor) {
+            Ok(Meeting::Lands(landed)) => Ok(Some(landed)),
+            Ok(Meeting::Partly | Meeting::Not) => Ok(None),
+            Err(_) => Err(HoleError::Kernel),
+        };
+        let landed = match up_to(end)? {
+            None => match self.joined_smoothly(end, &prism) {
+                Some(joined) => up_to(&joined)?,
+                None => None,
+            },
+            landed => landed,
+        };
+        let Some((solid, names)) = landed else {
+            return Err(if shares_area(end, &prism) {
+                HoleError::MissesEndFace
+            } else if extruded(-reach)
+                .shape()
+                .is_ok_and(|behind| shares_area(end, &behind))
+            {
+                HoleError::EndFaceBehind
+            } else {
+                HoleError::NeverMeetsEndFace
+            });
+        };
+        let mouth = Shape::from_face(&mouth);
+        let length = solid
+            .faces()
+            .map(|face| Shape::from_face(&face))
+            .filter(|face| {
+                names
+                    .name_of(face)
+                    .is_some_and(|name| name.untwined() == floor)
+            })
+            .filter_map(|face| Some(mouth.distance(&face)?.value))
+            .reduce(f64::min)
+            .ok_or(HoleError::Kernel)?;
+        Ok(Bore {
+            length,
+            landed: Some((solid, names)),
+        })
+    }
+
+    /// The body's face `end` with the faces it runs smoothly into inside `prism`, `None` when it
+    /// runs into none there.
+    fn joined_smoothly(&self, end: &Shape, prism: &Shape) -> Option<Shape> {
+        let mut borders: Vec<Shape> = self
+            .body
+            .smooth_edges()
+            .into_iter()
+            .filter(|edge| touches(prism, edge))
+            .collect();
+        let faces: Vec<Shape> = self.body.faces().map(|f| Shape::from_face(&f)).collect();
+        let borders_on = |face: &Shape, edge: &Shape| {
+            face.edges().any(|own| Shape::from_edge(&own).is_same(edge))
+        };
+        let mut joined = vec![end.clone()];
+        while let Some(crossed) = borders
+            .iter()
+            .position(|edge| joined.iter().any(|face| borders_on(face, edge)))
+        {
+            let edge = borders.swap_remove(crossed);
+            for face in &faces {
+                if borders_on(face, &edge) && !joined.iter().any(|j| j.is_same(face)) {
+                    joined.push(face.clone());
+                }
+            }
+        }
+        if joined.len() == 1 {
+            return None;
+        }
+        let mut all = Compound::builder();
+        for face in &joined {
+            all.add(face);
+        }
+        Some(all.build())
     }
 
     /// Records the handles of the previewed hole, on the hole at `center`.
@@ -327,6 +459,15 @@ impl WalkState<'_> {
     }
 }
 
+/// Whether part of `face` lies in `solid`, more than along a line.
+fn shares_area(face: &Shape, solid: &Shape) -> bool {
+    face.intersect_op(solid)
+        .shape()
+        .ok()
+        .and_then(|common| common.area())
+        .is_some_and(|area| area > 1e-9)
+}
+
 /// Where a hole drills: its plane, its centers, the feet of its reference edges and how many sketch points are gone.
 struct Placed {
     frame: ResolvedFrame,
@@ -335,20 +476,50 @@ struct Placed {
     lost: usize,
 }
 
+/// The bore of one hole, without its tip.
+#[derive(Clone)]
+struct Bore {
+    /// How far it drills before its end, to the nearest point of a curved one.
+    length: f64,
+    /// Its solid with its face names when it ends on a curved face.
+    landed: Option<(Shape, NameRegistry)>,
+}
+
+impl Bore {
+    /// A bore that ends flat after `length`.
+    const fn straight(length: f64) -> Self {
+        Self {
+            length,
+            landed: None,
+        }
+    }
+}
+
+/// A round face of `radius` around `center`, across `axis`.
+fn disc(center: Point3<f64>, axis: Vector3<f64>, radius: f64) -> Option<Face> {
+    let axis = kernel_direction(&axis).ok()?;
+    let rim = Edge::circle(&kernel_point(&center), &axis, radius).ok()?;
+    Face::from_wires(&Wire::new(&[&rim as &dyn AddableToWire]).ok()?, &[]).ok()
+}
+
 /// How deep a countersink of `sink` across reaches before it narrows to the hole's `diameter`.
 fn sink_depth(diameter: f64, sink: f64, angle: f64) -> f64 {
     ((sink - diameter) / 2.0) / (angle / 2.0).tan()
 }
 
-/// Checks the sizes of `hole`, whose holes drill `lengths` before they end.
-fn check_sizes(hole: &Hole, lengths: &[f64]) -> Result<(), HoleError> {
+/// Checks the sizes of `hole`, whose holes drill `bores`.
+fn check_sizes(hole: &Hole, bores: &[Bore]) -> Result<(), HoleError> {
     if let ExtrudeExtent::Blind { depth } = hole.extent {
         if depth <= 1e-12 {
             return Err(HoleError::Depth);
         }
     }
-    let shortest = (hole.extent != ExtrudeExtent::ThroughAll)
-        .then(|| lengths.iter().copied().fold(f64::INFINITY, f64::min));
+    let shortest = (hole.extent != ExtrudeExtent::ThroughAll).then(|| {
+        bores
+            .iter()
+            .map(|bore| bore.length)
+            .fold(f64::INFINITY, f64::min)
+    });
     match hole.kind {
         HoleKind::Simple { .. } => {}
         HoleKind::Counterbore {
@@ -381,22 +552,28 @@ fn check_sizes(hole: &Hole, lengths: &[f64]) -> Result<(), HoleError> {
     Ok(())
 }
 
-/// The fused solid of every hole of `hole`, the one at each of `centers` drilling its length, with its face names.
+/// The fused solid of every hole of `hole`, the one at each of `centers` drilling its bore, with its face names.
 fn hole_tool(
     step: Uuid,
     hole: &Hole,
     tip: HoleTip,
     frame: &ResolvedFrame,
     centers: &[Point2D],
-    lengths: &[f64],
+    bores: &[Bore],
     direction: Vector3<f64>,
 ) -> Result<Option<(Shape, NameRegistry)>, OperationError> {
     let mut names = NameRegistry::default();
     let mut tool: Option<Shape> = None;
-    for ((index, center), &length) in (0..).zip(centers).zip(lengths) {
+    for ((index, center), bore) in (0..).zip(centers).zip(bores) {
         let top = point3(&frame.lift(*center));
-        for (section, solid) in tool_sections(top, direction, hole, tip, length)? {
-            let solid_names = section_names(step, index, section, &solid, top, direction);
+        for (section, solid) in tool_sections(top, direction, hole, tip, bore.length)? {
+            let (solid, solid_names) = match &bore.landed {
+                Some(landed) if section == hole_section::BORE => landed.clone(),
+                _ => {
+                    let names = section_names(step, index, section, &solid, top, direction);
+                    (solid, names)
+                }
+            };
             tool = Some(match tool {
                 None => {
                     names.merge(solid_names);

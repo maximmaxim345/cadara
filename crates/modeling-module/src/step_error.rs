@@ -537,8 +537,12 @@ pub enum HoleError {
     MissingEndFace,
     #[error("The end plane is no longer in the model. Pick another face or plane.")]
     MissingEndDatum,
-    #[error("The end face is not flat. Pick a flat face.")]
-    CurvedEndFace,
+    #[error(
+        "Part of the hole misses the end face. Pick a face the whole hole meets, or pick Distance."
+    )]
+    MissesEndFace,
+    #[error("The hole never meets the end face. Pick a face it drills toward, or pick Distance.")]
+    NeverMeetsEndFace,
     #[error("The end face is not ahead of the hole. Pick a face it drills toward, or press Flip.")]
     EndFaceBehind,
     #[error("The hole runs parallel to the end face and never reaches it. Pick a face it drills toward.")]

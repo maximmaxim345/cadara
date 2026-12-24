@@ -67,14 +67,25 @@ frames (sketch.md).
    To and All. Distance shows "Depth", measured from the face to where the
    drill's tip starts, like Fusion, with a drag handle along the hole's axis
    and a value box like Extrude's depth. To face shows an End face field in
-   the Depth row that picks one flat face or datum plane and ends picking,
+   the Depth row that picks one face or datum plane and ends picking,
    and greys the Tip row, and leaving To face picks into the field the
    dialog opens with. Each hole then runs from its center along the
-   drilling direction to where its axis meets that face's or datum's plane
-   and ends flat there, so a hole drills to the floor of a pocket or
-   through to a face behind a gap. Pressing To face before a face is picked
-   keeps the old extent until the pick, and Finish waits for it ("Pick the
-   face or plane to drill to."), like Extrude's To face. All goes through
+   drilling direction to where its axis meets that flat face's or datum's
+   plane and ends flat there, so a hole drills to the floor of a pocket or
+   through to a face behind a gap. A curved face ends the hole on the face
+   itself, like Extrude's To face (`sketch.md` section 7), and the bottom
+   takes the face's shape, so a hole into a tunnel opens into it and one
+   across a shaft leaves no material on the far side. Where the border of
+   the face runs through the hole and the next face joins it smoothly
+   there, as at the edge of a fillet or on an imported wall made of two
+   halves, the hole ends on both. A hole that still meets the face only in
+   part fails. A hole that has gone through no material when it first meets
+   the curved face, as one drilled from beside or on top of a round shaft
+   does, goes on to where it meets the face again, and one that meets it
+   only once ends there and removes nothing, with a warning. Pressing To
+   face before a face is picked keeps the old extent until the pick, and
+   Finish waits for it ("Pick the face or plane to drill to."), like
+   Extrude's To face. All goes through
    every body in the drilling direction and greys the Tip row, Depth
    reading "Through all" and Tip angle "No tip", so the rows below keep
    their place.
@@ -110,12 +121,15 @@ frames (sketch.md).
 - "The counterbore must be wider than the hole. Enter a larger counterbore
   diameter." and the same for the countersink.
 - "The counterbore must be shallower than the hole. Enter a smaller
-  counterbore depth." for a Distance or To face hole.
+  counterbore depth." for a Distance or To face hole. A hole ending on a
+  curved face is as deep here as the nearest point of its bottom. The
+  counterbore is wider than that bottom, so one just above the limit can
+  break into a tunnel beside the hole.
 - "The countersink must be shallower than the hole. Enter a smaller
   countersink diameter or a larger angle." for a Distance or To face hole.
 - "The hole depth must be above 0."
-- "The end face is no longer in the model. Pick it again." and "The end
-  face is not flat. Pick a flat face." (Pick again on End face).
+- "The end face is no longer in the model. Pick it again." (Pick again on
+  End face).
 - "The end plane is no longer in the model. Pick another face or plane."
   when the datum it drills to is deleted (Pick again on End face). A
   suppressed datum fails it naming the datum.
@@ -126,10 +140,16 @@ frames (sketch.md).
   on End face). A tilted datum ends each hole where its own axis meets the
   plane, so holes on one face drill to different depths.
 - "The end face is not ahead of the hole. Pick a face it drills toward, or
-  press Flip." when the axis meets the face's plane behind the center or
-  on it, and "The hole runs parallel to the end face and never reaches it.
-  Pick a face it drills toward." when it never meets it (Pick again on End
+  press Flip." when the axis meets a flat face's plane behind the center or
+  on it, or the hole meets a curved face only that way, and "The hole runs
+  parallel to the end face and never reaches it. Pick a face it drills
+  toward." when it never meets a flat face's plane (Pick again on End
   face).
+- "Part of the hole misses the end face. Pick a face the whole hole meets,
+  or pick Distance." when a curved face and the faces it runs smoothly
+  into end only part of a hole, and "The
+  hole never meets the end face. Pick a face it drills toward, or pick
+  Distance." when a hole misses it both ways (Pick again on End face).
 - "A reference edge is no longer in the model. Pick it again." (Pick again
   on References), "A reference edge is not straight. Pick a straight
   edge.", "A reference edge points into the face. Pick an edge along it."
@@ -148,8 +168,10 @@ frames (sketch.md).
   when the kernel fails.
 - "This hole removes nothing. Press Flip to drill the other way." as a
   warning, when the hole misses every body and drilling the other way
-  reaches one, else "This hole removes nothing, since there is no material
-  where it drills."
+  reaches one. "This hole ends before it reaches any material. Pick an end
+  face behind the material, or pick All." when a To face hole would reach a
+  body further on. Else "This hole removes nothing, since there is no
+  material where it drills."
 - The face and sketch plane errors of other steps when the face or sketch
   is gone.
 
@@ -208,8 +230,8 @@ on planes without `PlaneFrame::oriented`. A click on the face a hole
 without `oriented` sits on sets it, and the hole drills into the body
 where the new frame's normal runs the other way (`Hole::orient`). Its `extent` reads `Blind { depth }` as the depth
 to where the tip starts, above 0, `ThroughAll` as through every body that
-way, `UpToFace` as to the plane of that flat face and `UpToDatum` as to
-that datum's plane. Other extents fail with "A hole drills to a depth, to
+way, `UpToFace` as to the plane of that flat face or to that curved face
+itself and `UpToDatum` as to that datum's plane. Other extents fail with "A hole drills to a depth, to
 a face or through all. Pick one of them."
 
 A hole without a `drill` builds as it did when it was saved: its `extent`
@@ -249,7 +271,7 @@ NameTag::HoleFloor { center: u32, section: u8 } // a flat floor, appended
 `section` is `hole_section::BORE` (0), `COUNTER` (1, the counterbore or
 the countersink, as holes saved before already number it) or `TIP` (2).
 The bore's wall and, for a blind hole with a Flat tip or a To face hole,
-its floor, the drill tip's cone (a `HoleWall` of `TIP`), the counterbore's
+its floor, flat or curved, the drill tip's cone (a `HoleWall` of `TIP`), the counterbore's
 wall and its flat shoulder (a `HoleFloor` of `COUNTER`) and the
 countersink's cone. The names last through the fuse of a hole's sections,
 so the bore keeps its name below a counterbore. Through the body, a hole
@@ -266,10 +288,10 @@ has no floor.
    way only, from the face through the bodies behind it.
 4. References take straight edges, measured across the face plane. Fusion
    also snaps a hole onto circle centers and vertices, left out here.
-5. To face takes flat faces and datum planes only, unlike Extrude's To
-   face, and the hole ends flat there without a tip. Fusion's To also takes
-   curved faces and bodies and keeps the drill point (unchecked against
-   Fusion), left out here.
+5. To face takes flat and curved faces and datum planes, like Extrude's To
+   face, and the hole ends there without a tip. Fusion's To also takes
+   bodies and keeps the drill point (unchecked against Fusion), left out
+   here.
 6. The type, extent and tip switches are segment buttons like Extrude's
    extent, not Fusion's image dropdowns.
 7. One drag handle at a time, on the number that takes typing. Fusion shows
@@ -291,9 +313,8 @@ has no floor.
 
 - Tapped and clearance holes, thread standards and sizes (Fusion's Hole tap
   type and the standard size lists).
-- To a curved face or a body, an offset from the To face, holes on curved
-  faces, placement on vertices or circle centers by a click, or by a drag
-  of the center.
+- To a body, an offset from the To face, holes on curved faces, placement
+  on vertices or circle centers by a click, or by a drag of the center.
 - Angle handles for the countersink and the tip.
 - Hole from the suggestion bar for a selected face, which holds no point to
   drill at.
