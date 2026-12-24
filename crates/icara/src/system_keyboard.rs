@@ -8,6 +8,7 @@
 //! field when it lifts in place, so a drag that starts on it scrolls the
 //! list around it.
 
+use crate::one_line::{one_line, one_line_event, one_line_range, OneLine};
 use iced::advanced::input_method;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -70,14 +71,15 @@ fn with_keyboard<T>(f: impl FnOnce(&dyn Keyboard) -> T) -> Option<T> {
 }
 
 /// Wraps `input`, a text input holding `value` or a widget around one, so
-/// focusing it after a touch opens the system keyboard where iced opens none.
+/// focusing it after a touch opens the system keyboard where iced opens none. What is typed or
+/// pasted reaches the input as [`one_line`].
 pub fn system_keyboard<'a, Message: 'a>(
     input: impl Into<Element<'a, Message>>,
     value: &str,
 ) -> Element<'a, Message> {
     crate::hit_area(Element::new(SystemKeyboard {
         content: input.into(),
-        value: value.to_owned(),
+        value: one_line(value).into_owned(),
     }))
 }
 
@@ -234,6 +236,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         viewport: &Rectangle,
     ) {
         use crate::pointer::Held;
+        let clipboard = &mut OneLine(clipboard);
         let state = tree.state.downcast_mut::<State>();
         // The keyboard's own focus takes the window's, which would hide the field's caret and
         // selection, also when it opens for a field the app focused.
@@ -273,7 +276,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         if !keyboard_focus {
             self.content.as_widget_mut().update(
                 &mut tree.children[0],
-                event,
+                &one_line_event(event),
                 layout,
                 cursor,
                 renderer,
@@ -313,10 +316,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         };
         match edit {
             Some(Edit::Text {
-                value,
-                selection,
+                value: edited,
+                selection: at,
                 typed,
             }) => {
+                let value = one_line(&edited).into_owned();
+                let selection = one_line_range(&edited, &at);
                 if typed || value != self.value {
                     if let Some(input) = input_state(&mut tree.children[0]) {
                         input.select_all();
@@ -335,7 +340,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                 if let Some(input) = input_state(&mut tree.children[0]) {
                     select(input, &value, &selection);
                 }
-                tree.state.downcast_mut::<State>().shown = Some((value.clone(), selection));
+                // The next update gives the keyboard the text on one line where it holds another.
+                tree.state.downcast_mut::<State>().shown = Some((edited, at));
                 self.value = value;
                 return;
             }

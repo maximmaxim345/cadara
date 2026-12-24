@@ -81,7 +81,7 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
         on_submit: Message,
         on_escape: Message,
     ) -> Self {
-        let text = text.into();
+        let text = crate::one_line(&text.into()).into_owned();
         Self {
             label,
             unit,

@@ -1075,6 +1075,16 @@ switcher next to the panel button, on the Projects page too (5.6).
   `cadara` wasm entry, behind one function the text fields call through
   `icara`.
 
+### 6.4 Text on one line
+
+Every text field holds one line. The characters that end a paragraph (line
+breaks, U+001C to U+001E, U+0085 and U+2029) are spaces in the text a field
+shows, in what an input method commits and in what the on-screen keyboard
+of a browser sends. A paste takes U+2029 as a space and drops control
+characters, so the line break after a copied number goes. `icara::one_line`
+does it for every field, since the text layout panics on such a character
+between a left to right and a right to left text.
+
 ## 7. Debug driver
 
 - New commands listed in 1.6, plus a `layout` line in `dump`: the size class,

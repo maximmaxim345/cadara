@@ -157,7 +157,7 @@ impl<'a, Message> ValueField<'a, Message> {
 impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Message> {
     fn from(field: ValueField<'a, Message>) -> Self {
         let enabled = field.on_input.is_some();
-        let mut input = text_input("", &field.value)
+        let mut input = crate::one_line::line_input("", &field.value)
             .size(TEXT_SMALL)
             .padding([
                 crate::density::padding(2.0, crate::density::line(TEXT_SMALL) + 2.0),
