@@ -428,7 +428,9 @@ impl App {
         let behind = groups.into_iter().flat_map(|group| {
             let more = icara::more_id(&group.caption);
             let tools = group.tools.into_iter();
-            tools.map(move |tool| (tool.label, more.clone()))
+            tools.flat_map(move |tool| {
+                [more.clone(), icara::STRIP_MORE].map(|more| (tool.label.clone(), more))
+            })
         });
         let wanted = icara::PointOut {
             labels,

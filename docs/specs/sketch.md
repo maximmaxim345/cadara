@@ -1023,9 +1023,9 @@ variant. The choice is remembered per user in the library state, like
 `Show all constraints`, so it survives a relaunch and holds in every
 document. A tool that left a narrow toolbar opens its variants as a submenu
 of its group's menu, and under touch density the variants of every tool are
-in that menu, as the `▾` is too narrow for a finger (`ux-core.md` 5.3). On a
-Phone the `▾` sits in the tool strip, acting on a tap while a finger drag
-along the strip scrolls it. The tool gallery (`All tools`)
+in that menu, as the `▾` is too narrow for a finger (`ux-core.md` 5.3). A
+Phone's tool strip has no `▾` either, its `More` opens the tool gallery. The
+gallery (`All tools`)
 shows a tile per variant in place of the button, whose label wraps onto
 the line a greyed tile keeps for its reason.
 

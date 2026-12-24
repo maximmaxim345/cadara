@@ -2,7 +2,6 @@
 //! the workspace's panels and dialogs floating above it.
 
 use crate::layout::{Gallery, Page, SheetMessage, SizeClass, STRIP_GAP};
-use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::floating::FLOATING_HEIGHT;
 use icara::focus::Part;
@@ -101,7 +100,7 @@ impl App {
         } + layout.bottom;
         let lesson = self.lesson_layer(page, place, notice_bottom);
         let candidates = self.gallery_candidates(panels.bar.as_ref());
-        let menu = self.menu_layer(title_entries, &strip);
+        let menu = self.menu_layer(title_entries);
         let (suggestions, bar) = self.suggestion_bar(
             page,
             sheet,
@@ -302,9 +301,8 @@ impl App {
         let Some(bar) = bar else {
             return (None, None);
         };
-        let more = Message::Gallery(
-            (self.gallery != Some(Gallery::Suggestions)).then_some(Gallery::Suggestions),
-        );
+        let open = self.gallery == Some(Gallery::Suggestions);
+        let more = Message::Gallery((!open).then_some(Gallery::Suggestions));
         let shape = page.bar_place(sheet, false).0;
         let bar = shield(icara::suggestion_bar(
             icara::SuggestionBar {
@@ -322,7 +320,7 @@ impl App {
                         reason: suggestion.reason,
                     })
                     .collect(),
-                more,
+                more: strip.is_empty().then(|| more.clone()),
                 busy: bar.busy,
             },
             shape,
@@ -337,9 +335,10 @@ impl App {
         let bar = self.page_part(Part::Suggestions, bar);
         if page.small() {
             let strip = (!strip.is_empty()).then(|| {
-                let strip = icara::tool_strip(strip, shape.width(), |tool, at| {
-                    Message::OpenMenu(ShellMenu::Strip(tool), at)
-                });
+                let running = self.tool_beside(&strip);
+                let room = 2.0f32.mul_add(-FLOAT_MARGIN, page.window.width);
+                let strip =
+                    icara::tool_strip(strip, running.as_ref(), more, open, shape.width().min(room));
                 self.page_part(Part::Toolbar, shield(strip))
             });
             let bar = column![].push(strip).push(bar).spacing(STRIP_GAP);

@@ -1679,7 +1679,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   text names: `icara::point_out` wraps the document page, looks for the
   label among its widgets on each frame of a step, scrolls to it and draws
   the ring, so no tool knows of the lessons. A tool that left the toolbar's
-  row is behind the `more` button of its group (`icara::more_id`), which
+  row is behind the `more` button of its group (`icara::more_id`), or on a
+  phone behind the `More` of the tool strip (`icara::STRIP_MORE`), which
   gets the ring then. `icara::NO_CONTROL` marks a
   container whose text is only a name and `icara::USER_NAMES` one holding
   names the user gives, which are searched last. Spec:

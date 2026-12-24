@@ -100,7 +100,8 @@ state (`saved-format.md` section 9).
   moves the drawing.
 - `Show me` beside `Skip` or `Done` scrolls to the control the text names and
   draws a ring around it, or around the `more` button of its group when the
-  tool left the toolbar's row (`ux-core.md` 5.3). Pressing it again goes to the next one the text
+  tool left the toolbar's row (`ux-core.md` 5.3), or around the `More` of a
+  phone's tool strip when the strip doesn't have it. Pressing it again goes to the next one the text
   names, starting over with another step or text. The next press anywhere
   ends the ring, and the link is only there while the page shows such a
   control.

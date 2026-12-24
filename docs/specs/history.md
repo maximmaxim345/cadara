@@ -226,8 +226,7 @@ proposal: where the text below depends on one, it names the open point.
 - The Left and Right arrow keys step like `‹` and `›`, Home goes to the
   first change and End to `Present`, while no field takes typing.
 - Over the timeline the wheel and a touchpad's sideways swipe scroll it
-  sideways, as every strip that scrolls sideways does (`ux-core.md`
-  section 5.3), and Ctrl or Cmd with the wheel and a pinch zoom it around
+  sideways, and Ctrl or Cmd with the wheel and a pinch zoom it around
   the pointer. Dragging the selection past either end of what shows
   scrolls it too. Over the view, gestures navigate the camera as usual
   (`ux-core.md` section 1).

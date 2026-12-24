@@ -504,8 +504,8 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
 
 /// Size of a toolbar button under touch density, wider where its label needs it.
 pub(crate) const TOUCH_TOOL: iced::Size = iced::Size::new(48.0, 52.0);
-/// Size of a tool strip's button under touch density, wider where its label needs it.
-pub(crate) const STRIP_TOOL: iced::Size = iced::Size::new(54.0, 54.0);
+/// Least size of a tool strip's button under touch density, wider where its label needs it.
+pub(crate) const STRIP_TOOL: iced::Size = iced::Size::new(40.0, 54.0);
 /// Label size of a toolbar button under touch density.
 const TOUCH_TOOL_LABEL: f32 = 11.0;
 

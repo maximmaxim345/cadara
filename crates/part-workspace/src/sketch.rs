@@ -12,13 +12,16 @@ use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{self, EditError};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::session_data::{ConstraintKind, SessionChange, SketchTool};
+use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
+use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use modeling_workspace::viewport::{constrain, dimension_layout};
 use uuid::Uuid;
+
+/// The tools of the strip on the suggestion bar, as many as fit the narrowest phone.
+const STRIP: [&str; 5] = ["Select", "Line", "Rect", "Circle", "Dimension"];
 
 /// Sketch messages, see `PartWorkspace::update_sketch`.
 #[derive(Debug, Clone)]
@@ -468,36 +471,10 @@ impl PartWorkspace {
         if session.active_sketch.is_none() || !self.bar_shown(cx) {
             return Vec::new();
         }
-        let mut groups = self
-            .sketch_toolbar(cx, session.active_tool)
-            .into_iter()
-            .map(|group| group.tools);
-        let (Some(mut draw), Some(modify), Some(pattern)) =
-            (groups.next(), groups.next(), groups.next())
-        else {
-            return Vec::new();
-        };
-        let dimension = groups.next().and_then(|constrain| {
-            constrain
-                .into_iter()
-                .find(|tool| tool.label == constrain::name(ConstraintKind::Dimension))
-        });
-        let point = draw.pop();
-        let polygon = draw.pop();
-        let slot = draw.pop();
-        let spline = draw.pop();
-        if let Some(select) = draw.first_mut() {
-            select.variants.clear();
-        }
-        draw.into_iter()
-            .chain(dimension)
-            .chain(spline)
-            .chain(slot)
-            .chain(polygon)
-            .chain(point)
-            .chain(modify)
-            .chain(pattern)
-            .collect()
+        let groups = self.sketch_toolbar(cx, session.active_tool);
+        let mut tools: Vec<_> = groups.into_iter().flat_map(|group| group.tools).collect();
+        tools.retain(|tool| STRIP.contains(&tool.label.as_str()));
+        tools
     }
 
     /// A press on `tool`'s button: a second press within a double tap locks it armed, a first

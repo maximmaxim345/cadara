@@ -1,5 +1,6 @@
 //! The toolbar at every width: the tools that don't fit open from their group's `more` button,
-//! and which ones stay is one table with every tool of every workspace.
+//! and which ones stay is one table with every tool of every workspace. A phone has a tool strip
+//! that stands still in its place.
 //!
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
@@ -301,4 +302,87 @@ fn the_more_menu_lists_the_kinds_of_a_greyed_tool_with_its_reason() {
     let at = at.unwrap_or_else(|| panic!("the menu is not empty: {texts:?}"));
     let reason = &texts[at + 1];
     assert!(reason.starts_with("Press Accept or Cancel"), "{reason}");
+}
+
+/// The texts of a phone's tool strip with their bounds, from left to right.
+fn strip(shell: &mut ShellHarness) -> Vec<(String, Rectangle)> {
+    let line = shell.text_bounds("Line").expect("the strip has Line");
+    let mut strip = shell.texts_beside_card();
+    strip.retain(|(_, bounds)| (bounds.center_y() - line.center_y()).abs() < 2.0);
+    strip.sort_by(|(_, a), (_, b)| a.x.total_cmp(&b.x));
+    strip
+}
+
+#[test]
+fn a_phone_shows_the_same_six_buttons_whatever_runs() {
+    let _serial = serial();
+    let mut shell = sketch(390.0);
+    for (width, height) in [(390.0, 844.0), (320.0, 568.0), (844.0, 390.0)] {
+        shell.resize(width, height);
+        let still = strip(&mut shell);
+        let labels: Vec<&str> = still.iter().map(|(label, _)| label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Select", "Line", "Rect", "Circle", "Dimension", "More"],
+            "at {width} x {height}"
+        );
+        let (_, more) = &still[5];
+        // The strip's margin to the window's edge and its padding.
+        assert!(
+            more.x + more.width <= width - 12.0 - 5.0,
+            "More ends inside the strip at {width}: {more:?}"
+        );
+        for pair in still.windows(2) {
+            let [(_, left), (_, right)] = pair else {
+                unreachable!("windows of two")
+            };
+            let apart = right.center_x() - left.center_x();
+            assert!(apart >= 44.0, "a finger hits each of {pair:?}");
+            assert!(left.height < 20.0, "{left:?} is one line");
+        }
+        for tool in ["rect-center", "slot", "trim", "select"] {
+            shell.workspace_msg(&format!("tool:{tool}"));
+            assert_eq!(strip(&mut shell), still, "{tool} at {width} x {height}");
+        }
+    }
+}
+
+#[test]
+fn a_tool_beside_the_strip_runs_on_its_more_button_until_a_press_there() {
+    let _serial = serial();
+    let mut shell = sketch(390.0);
+    shell.resize(390.0, 844.0);
+    let more = |shell: &mut ShellHarness| {
+        let texts = shell.texts();
+        assert_eq!(texts.iter().filter(|text| *text == "More").count(), 1);
+        strip(shell)
+            .pop()
+            .expect("the strip has buttons")
+            .1
+            .center()
+    };
+    let select = active_tool(&shell);
+
+    let button = more(&mut shell);
+    shell.click_at(button);
+    for kind in ["Center rectangle", "3-point circle", "Trim", "Symmetric"] {
+        assert!(shell.shows_text(kind), "the gallery lists {kind}");
+    }
+    shell.msg("gallery:close");
+    shell.workspace_msg("tool:trim");
+    let icons = |shell: &ShellHarness| {
+        let icons = shell.icons();
+        icons
+            .iter()
+            .filter(|(icon, _)| *icon == icara::Icon::Trim)
+            .count()
+    };
+    assert_eq!(icons(&shell), 1, "the button shows the icon of Trim");
+    shell.click_at(button);
+    assert_eq!(active_tool(&shell), select, "a press on the button ends it");
+    assert_eq!(icons(&shell), 0);
+    assert!(
+        !shell.shows_text("Center rectangle"),
+        "the gallery stays closed"
+    );
 }

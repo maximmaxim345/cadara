@@ -465,7 +465,7 @@ suggestion bar can never disagree with the toolbar.
   column and, while one is open, a floating dialog, whatever their heights
   (`view_frame::suggestion_bar_place`). It never follows the cursor.
 - Its size is fixed per size class: a label, five tile slots and `More` on
-  Wide and Medium, three tile slots and `More` on Compact and Phone
+  Wide and Medium, three tile slots and `More` on Compact and Phone, in a sketch on Phone four slots without `More` (5.5)
   (`icara::suggestion_bar::Shape`, `Layout::bar_size`, beside a side sheet
   too). Slots without a tile draw dashed. On Phone the label is a line
   above four equal tiles.
@@ -696,7 +696,7 @@ What changes per class:
 | Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | `Invalid` tools greyed, those that don't fit in a menu of their group | same, then `All tools` | same | None, `More` in the suggestion bar | same |
+| Toolbar | `Invalid` tools greyed, those that don't fit in a menu of their group | same, then `All tools` | same | None, `More` in the suggestion bar, a tool strip in a sketch (5.5) | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
 | History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
@@ -1053,20 +1053,22 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Phone has no bar at all, held upright or sideways. Undo and Redo float at
   the bottom right, the view cube stays at the top right.
 - In sketch mode a tool strip sits above the suggestion bar: one row that
-  scrolls sideways, with Select, Line, Rect, Circle, Arc and Dimension
-  first, then Slot, Polygon, Point, Trim, Extend, Offset, Construction,
-  Project, Fillet, Chamfer, Mirror, Linear and Circular (`Panels::strip`,
-  `icara::tool_strip`). Select draws pressed while no tool is armed, the
-  armed tool draws armed, and a press on it or on Select disarms it. Each
-  tool locks by a double tap and has its `▾` like its toolbar button, and
-  framing counts the strip with the bar (`Layout::with_strip`).
+  stands still, with Select, Line, Rect, Circle, Dimension and `More`
+  (`Panels::strip`, `icara::tool_strip`). `More` opens the tool gallery with
+  every other tool and the other kinds of a shape. The strip has no `▾`.
+  Select draws pressed while no tool is armed, the armed tool draws armed,
+  and a press on it or on Select disarms it. While a tool from the gallery
+  runs, `More` draws armed with its icon, and a press there ends it. Each
+  tool locks by a double tap like its toolbar button, and framing counts the
+  strip with the bar (`Layout::with_strip`). The suggestion bar has no `More`
+  beside the strip, which leaves room for a fourth action.
 - Controls of what the view shows, like the slider of an exploded view, sit
   above the suggestion bar at every screen size (`Panels::controls`), and
   framing counts them with the bar (`Layout::with_controls`).
 - In sketch mode the bottom row holds `Finish` between the document
   switcher and Undo (`History::finish`, filled in ink), the switcher's name
   cut short with an ellipsis to make room.
-- Phone has no `All tools` button. `More` in the suggestion bar opens the
+- Phone has no `All tools` button. `More` in the suggestion bar, in a sketch in the tool strip, opens the
   tool gallery, whose field finds a tool by name (5.3.1).
 - The suggestion bar sits between the floating buttons when it fits there
   (sideways), else right above them across the width.
@@ -1149,7 +1151,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   miss never reaches its neighbor. The Extent choices of an Extrude take a
   second line where the dialog is too narrow for them.
 - Toolbar buttons draw at 48 x 52 px with 11 px labels, and the tool
-  strip's at 54 x 54 px.
+  strip's 54 px high and at least 44 px wide, 41 px on a phone 320 px wide,
+  so that six fit.
 
 ### 6.3 Keyboard on the web
 
@@ -1201,7 +1204,7 @@ Keyboard.
   menu keep the ring.
 - In a part Left and Right move the ring from button to button, Up and Down to
   the row above or below, Home and End to the first and last. The ends don't go
-  around. The tool strip and the tabs scroll along.
+  around. The tabs scroll along.
 - Every part remembers its place. The toolbar starts on the armed tool, on
   `Select` when none is, and the tabs always on the one on screen.
 - Space and Enter press the button. Down on a tool with variants opens its `▾`.

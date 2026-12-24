@@ -5,7 +5,6 @@ use crate::help_tip::HelpTip;
 use crate::icon::{inline_icon, Drawing, Icon};
 use crate::menu::{menu_item, MenuItem};
 use crate::overflow::anchored;
-use crate::side_scroll::side_scroll;
 use crate::theme::{
     button_style, toolbar_group_style, INVERSE_INK, RADIUS_MD, TEXT_CAPTION, TOOL_ICON,
 };
@@ -355,30 +354,6 @@ impl<Message: Clone> ToolGroup<Message> {
         }
     }
 
-    /// A button per tool, in toolbar order, at least `touch_size` under touch density, with a
-    /// chevron sending `on_open` of its index where the tool has variants.
-    fn buttons<'a>(
-        &self,
-        on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
-        touch_size: iced::Size,
-    ) -> Vec<Element<'a, Message>>
-    where
-        Message: 'a,
-    {
-        self.tools
-            .iter()
-            .enumerate()
-            .map(|(index, tool)| {
-                let on_open = on_open.clone();
-                tool.button(
-                    &tool.label,
-                    (!tool.variants.is_empty()).then_some(move |at| on_open(index, at)),
-                    touch_size,
-                )
-            })
-            .collect()
-    }
-
     /// Whether the group's menu lists the variants of its tools, whose chevrons are too wide for a row under touch density.
     fn lists_variants(&self) -> bool {
         crate::density::touch() && self.tools.iter().any(|tool| !tool.variants.is_empty())
@@ -402,15 +377,7 @@ impl<Message: Clone> ToolGroup<Message> {
             ..Tool::new(Icon::ChevronDown, label.clone(), false, None)
         };
         Some(match tools().find(|tool| tool.active) {
-            Some(armed) => Tool {
-                icon: armed.icon,
-                active: true,
-                locked: armed.locked,
-                on_press: armed.on_press.clone(),
-                tip: Some(armed.label.clone()),
-                key: armed.key,
-                ..more
-            },
+            Some(armed) => more.standing_for(armed),
             None => more.tip(Some(format!("{label} in {}", self.caption))),
         })
     }
@@ -550,6 +517,20 @@ impl<Message: Clone> ToolGroup<Message> {
 }
 
 impl<Message: Clone> Tool<Message> {
+    /// This button of a menu while `armed`, a tool of that menu, runs.
+    fn standing_for(self, armed: &Self) -> Self {
+        Self {
+            icon: armed.icon,
+            active: true,
+            pressed: false,
+            locked: armed.locked,
+            on_press: armed.on_press.clone(),
+            tip: Some(armed.label.clone()),
+            key: armed.key,
+            ..self
+        }
+    }
+
     /// The tool's button called `name` by the keyboard, at least `touch_size` under touch density, with a chevron sending
     /// `on_open` where its variants open.
     fn button<'a>(
@@ -582,13 +563,8 @@ impl<Message: Clone> Tool<Message> {
         };
         let button = self.hinted(button);
         let mark = |button| {
-            let button = if self.inert {
+            if self.inert {
                 crate::inert(button)
-            } else {
-                button
-            };
-            if self.active {
-                crate::side_scroll::armed(button)
             } else {
                 button
             }
@@ -714,28 +690,45 @@ const STRIP_PADDING: f32 = 5.0;
 /// Height of a [`tool_strip`] at touch density.
 pub const TOOL_STRIP_HEIGHT: f32 = 2.0f32.mul_add(STRIP_PADDING, STRIP_TOOL.height);
 
-/// `tools` as one floating row `width` wide that scrolls sideways, like the suggestion bar it sits on.
+/// Names the `More` button of a [`tool_strip`], for pointing at a tool outside the strip.
+pub const STRIP_MORE: iced::widget::Id = iced::widget::Id::new("icara-strip-more");
+
+/// `tools` and a `More` button as one floating row `width` wide that never moves, on the suggestion bar.
 ///
-/// `on_open` receives the index of the tool whose variants open and the point on the strip's
-/// top edge above the tool's `▾`, for a menu opening upward.
+/// `more` opens the other tools, `open` while they show. While `running`, a tool outside the row,
+/// is armed, the button shows it and a press does what a press on the tool does.
 pub fn tool_strip<'a, Message: Clone + 'a>(
     tools: Vec<Tool<Message>>,
+    running: Option<&Tool<Message>>,
+    more: Message,
+    open: bool,
     width: f32,
-    on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
-    let group = ToolGroup::new("", tools);
-    let above = move |tool, at: Point| {
-        on_open(
-            tool,
-            Point::new(at.x, at.y + STRIP_PADDING - TOOL_STRIP_HEIGHT),
-        )
+    let more = Tool::new(Icon::Tools, "More", false, Some(more)).pressed(open);
+    let more = match running {
+        Some(running) => more.standing_for(running),
+        None => more,
     };
-    let buttons = row(group
-        .buttons(above, STRIP_TOOL)
-        .into_iter()
-        .map(crate::finger_tap))
-    .spacing(3);
-    container(side_scroll(buttons))
+    let tools: Vec<_> = tools.into_iter().chain([more]).collect();
+    let natural = |tool: &Tool<Message>| tool_width(&tool.label, STRIP_TOOL);
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a strip holds a handful of tools"
+    )]
+    let count = tools.len() as f32;
+    let used = TOOL_SPACING.mul_add(count - 1.0, tools.iter().map(natural).sum());
+    let spare = (2.0f32.mul_add(-STRIP_PADDING, width) - used).max(0.0) / count;
+    let buttons = tools.iter().enumerate().map(|(index, tool)| {
+        let size = iced::Size::new(natural(tool) + spare, STRIP_TOOL.height);
+        let button = |name| tool.button(name, None::<fn(Point) -> Message>, size);
+        crate::finger_tap(if index + 1 == tools.len() {
+            let name = running.map_or(&tool.label, |running| &running.label);
+            container(button(name)).id(STRIP_MORE).into()
+        } else {
+            button(&tool.label)
+        })
+    });
+    container(row(buttons).spacing(TOOL_SPACING))
         .style(crate::theme::panel_style)
         .padding(STRIP_PADDING)
         .width(width)

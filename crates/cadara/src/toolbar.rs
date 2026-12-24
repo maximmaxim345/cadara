@@ -1,6 +1,6 @@
 //! The header: tab bar, the history group and the workspace's toolbar groups.
 
-use crate::layout::{Gallery, SizeClass, STRIP_GAP};
+use crate::layout::{Gallery, SizeClass};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
@@ -150,12 +150,19 @@ impl App {
         groups
     }
 
-    /// The open title, toolbar or tool `strip` menu as a full-window layer, the title menu with
-    /// the workspace's `title_entries`, the strip's opening upward.
+    /// The armed tool of the workspace on screen, unless `strip` holds it.
+    pub(crate) fn tool_beside(&self, strip: &[Tool<Message>]) -> Option<Tool<Message>> {
+        let groups = self.toolbar_groups(false).into_iter().skip(1);
+        let armed = groups
+            .flat_map(|group| group.tools)
+            .find(|tool| tool.active)?;
+        (!strip.iter().any(|tool| tool.active)).then_some(armed)
+    }
+
+    /// The open title or toolbar menu as a full-window layer, the title menu with the workspace's `title_entries`.
     pub(crate) fn menu_layer(
         &self,
         title_entries: Vec<icara::MenuItem<Message>>,
-        strip: &[Tool<Message>],
     ) -> Option<iced::Element<'_, Message>> {
         let tab = self.tab()?;
         let (target, position) = tab.menu?;
@@ -178,7 +185,6 @@ impl App {
                     .map(picked)
                     .collect()
             }
-            ShellMenu::Strip(tool) => strip.get(tool)?.variants.iter().map(picked).collect(),
         };
         let window = tab.viewport.bounds();
         // A long menu of the toolbar scrolls under its button instead of covering it.
@@ -188,22 +194,11 @@ impl App {
         } else {
             icara::menu::menu_height(&items)
         };
-        let (position, margin) = match target {
-            ShellMenu::Strip(_) => (
-                iced::Point::new(position.x, position.y - STRIP_GAP - height),
-                FLOAT_MARGIN,
-            ),
-            _ => (position, 0.0),
-        };
         let submenus = items.iter().any(icara::MenuItem::has_submenu);
         let width = icara::menu::MENU_WIDTH * if more && submenus { 2.0 } else { 1.0 };
         let position = iced::Point::new(
-            position
-                .x
-                .clamp(margin, (window.width - width - margin).max(margin)),
-            position
-                .y
-                .clamp(margin, (window.height - height - margin).max(margin)),
+            position.x.clamp(0.0, (window.width - width).max(0.0)),
+            position.y.clamp(0.0, (window.height - height).max(0.0)),
         );
         Some(icara::bounded_context_menu(
             position,

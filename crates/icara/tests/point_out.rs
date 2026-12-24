@@ -23,7 +23,7 @@ fn found(page: Element<'static, Pointed>, label: &str) -> Option<Rectangle> {
     let wanted = PointOut {
         labels: vec![label.to_owned()],
         turn: 0,
-        behind: vec![("Hole".into(), MORE)],
+        behind: vec![("Hole".into(), MORE), ("Trim".into(), icara::STRIP_MORE)],
         ring: true,
     };
     let mut element = point_out(page, wanted, |pointed| pointed);
@@ -128,4 +128,14 @@ fn a_control_scrolled_out_of_view_is_brought_into_it() {
         shown.y >= 0.0 && shown.y + shown.height <= 100.0,
         "{shown:?}"
     );
+}
+
+#[test]
+fn more_of_the_tool_strip_stands_in_for_a_tool_outside_it() {
+    let line = icara::Tool::new(icara::Icon::Line, "Line", false, Some(Pointed::Pressed));
+    let strip = || icara::tool_strip(vec![line.clone()], None, Pointed::Pressed, false, 200.0);
+    let line = found(strip(), "Line").expect("the strip has Line");
+    let more = found(strip(), "Trim").expect("the strip has More");
+    assert!(more.x >= line.x + line.width, "{more:?} beside {line:?}");
+    assert!(more.x + more.width <= 200.0, "{more:?}");
 }
