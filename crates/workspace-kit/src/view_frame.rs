@@ -77,7 +77,7 @@ fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout)
 }
 
 /// Margins under the header, right of the side panels and above the floating buttons, beside
-/// the view cube and below it and its buttons.
+/// the view cube and the card under it, and below them.
 fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
     let open = iced::Padding {
         top: layout.top,
@@ -89,11 +89,15 @@ fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
     };
     [
         iced::Padding {
-            right: VIEW_CUBE_MARGIN + layout.cube + MARGIN,
+            right: VIEW_CUBE_MARGIN
+                + layout
+                    .card
+                    .map_or(layout.cube, |card| card.width.max(layout.cube))
+                + MARGIN,
             ..open
         },
         iced::Padding {
-            top: below_cube(layout) + MARGIN,
+            top: below_cube(layout) + MARGIN + layout.card.map_or(0.0, |card| card.height + MARGIN),
             ..open
         },
     ]
@@ -307,6 +311,24 @@ pub fn covers(
     covers
 }
 
+/// How far down the header covers the view while a dialog of `dialog_height` is open, with the
+/// chip a phone shows a dialog as, in fractions of the view's height.
+#[must_use]
+pub fn header_cover(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: f32,
+) -> f32 {
+    let header = panel_covers(viewport, layout)
+        .first()
+        .map_or(0.0, |header| header.y + header.height);
+    match layout.dialog {
+        DialogPlace::Chip { at } => header
+            .max((layout.safe_area.top + at.y + dialog_height) / viewport.bounds().height.max(1.0)),
+        _ => header,
+    }
+}
+
 /// The floating panels over the view while no dialog is open, in fractions of the view's size.
 ///
 /// They are the header, the side panels, the view cube with the
@@ -363,6 +385,14 @@ fn panel_covers(viewport: &viewport::Viewport, layout: &workspace::Layout) -> Ve
             layout.cube,
             layout.cube + view_controls(),
         )])
+        .chain(layout.card.map(|card| {
+            fraction(
+                bounds.width - VIEW_CUBE_MARGIN - card.width,
+                below_cube(layout) + MARGIN,
+                card.width,
+                card.height,
+            )
+        }))
         .chain(safe_strips(view, safe))
         .collect()
 }
