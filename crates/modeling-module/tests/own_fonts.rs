@@ -118,6 +118,8 @@ fn raised(sketch: Sketch, inputs: &dyn ProjectInputs, all: bool) -> PersistentDa
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     };
     add(&mut pd, EXTRUDE, ModelingOperation::Extrude(extrude));
     pd

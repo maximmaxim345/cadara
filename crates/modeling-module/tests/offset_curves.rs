@@ -6,9 +6,10 @@
 use modeling_module::free_curve::{flattened, Chain};
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    Y_AXIS,
 };
 use modeling_module::operation::sketch_edit::trim_changes;
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRow, SketchPattern};
 use modeling_module::operation::sketch_solve::{apply_solution, solve_drag, solve_sketch};
 use modeling_module::operation::sketch_spline::SplinePoint;
 use modeling_module::operation::Operation;
@@ -110,6 +111,7 @@ fn offset(sketch: &mut Sketch, sources: &[Uuid], distance: f64) {
             distance,
             right: Vec::new(),
         },
+        mixed_ids: false,
     };
     pattern.resolve_offset_sides(sketch, None);
     let id = OFFSET;
@@ -309,6 +311,54 @@ fn what_holds_a_copy_moves_its_source() {
     let held = at(id(0x71));
     assert!(chain(&sketch, copy(CURVE)).nearest(held).1 < 1e-5);
     assert!((chain(&sketch, CURVE).nearest(held).1 - 2.0).abs() < 1e-5);
+}
+
+#[test]
+fn what_holds_a_copy_of_a_line_on_a_copy_moves_the_source() {
+    let mut sketch = spline(&WAVE, false);
+    offset(&mut sketch, &[CURVE], 3.0);
+    add_point(&mut sketch, id(6), (60.0, 10.0));
+    let (start, end) = (copy(id(5)), id(6));
+    add(&mut sketch, LINE, SketchEntity::Line { start, end });
+    let row = PatternRow {
+        direction: Y_AXIS,
+        spacing: -30.0,
+        count: 2,
+    };
+    let kind = PatternKind::Linear {
+        first: row,
+        second: None,
+    };
+    let pattern = SketchPattern::new(vec![LINE], kind);
+    let below = id(0x5e);
+    let end = pattern.copy_id(below, start, 1);
+    sketch.apply_change(SketchChange::SetPattern { id: below, pattern });
+    sketch.apply_change(SketchChange::SettleCopies);
+    let at = |sketch: &Sketch, id: Uuid| sketch.point_position(id).expect("the point is there");
+    let from = at(&sketch, end);
+    let (x, y) = (from.x + 4.0, from.y - 3.0);
+    sketch.points.push((
+        id(0x71),
+        SketchPoint {
+            pos: Point2D::new(x, y),
+            fixed: true,
+        },
+    ));
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: id(0x72),
+        constraint: SketchConstraint::Coincident {
+            a: end,
+            b: id(0x71),
+        },
+    });
+    let solved = solve_sketch(&sketch, None);
+    assert_eq!(solved.status, SolveStatus::Converged);
+    apply_solution(&mut sketch, &solved);
+    assert!(at(&sketch, end).distance(Point2D::new(x, y)) < 1e-6);
+    let (own, copied) = (chain(&sketch, CURVE), chain(&sketch, copy(CURVE)));
+    for p in places(&copied) {
+        assert!((own.nearest(p).1 - 3.0).abs() < 1e-3);
+    }
 }
 
 #[test]

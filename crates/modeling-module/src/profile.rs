@@ -27,6 +27,8 @@ const AREA_EPS: f64 = 1e-12;
 pub struct Profile {
     pub fragments: Vec<CurveFragment>,
     pub regions: Vec<ProfileRegion>,
+    /// Whether `regions` lacks a closed loop whose area is too large for a number.
+    pub too_large: bool,
     /// Texts lie over the curves: their letters neither cut a curve nor open a hole in its regions.
     pub texts: Vec<TextProfile>,
 }
@@ -47,6 +49,8 @@ pub struct CurveFragment {
     pub key: CurveFragmentKey,
     /// Every start its key could have, one per curve cutting where it starts, `Own` for its own end or for a full circle cut only there, the key's start first.
     pub starts: Vec<FragmentStart>,
+    /// Every key the fragments of other entities lying on this one could have, which it stands for.
+    pub collapsed: Vec<CurveFragmentKey>,
     pub start: ProfileVertex,
     pub end: ProfileVertex,
     pub curve: FragmentCurve,
@@ -81,6 +85,19 @@ pub enum FragmentCurve {
         pieces: Vec<Cubic>,
     },
     Ellipse(OvalPart),
+}
+
+impl CurveFragment {
+    /// Whether `key` names this fragment, or one lying on it.
+    pub(crate) fn is_named(&self, key: &CurveFragmentKey) -> bool {
+        (self.key.entity == key.entity && self.starts.contains(&key.start))
+            || self.collapsed.contains(key)
+    }
+
+    /// Whether the curve of `entity` runs along this fragment.
+    pub(crate) fn runs_along(&self, entity: Uuid) -> bool {
+        self.key.entity == entity || self.collapsed.iter().any(|key| key.entity == entity)
+    }
 }
 
 impl FragmentCurve {
@@ -261,6 +278,51 @@ pub(crate) enum EntityGeom {
     Ellipse(OvalPart),
 }
 
+/// An axis aligned box around a curve or a polygon.
+#[derive(Debug, Clone, Copy)]
+struct Bounds {
+    low: Point2D,
+    high: Point2D,
+}
+
+impl Bounds {
+    fn of(points: &[Point2D]) -> Self {
+        let (min, max) = (f64::INFINITY, f64::NEG_INFINITY);
+        points.iter().fold(
+            Self {
+                low: Point2D::new(min, min),
+                high: Point2D::new(max, max),
+            },
+            |Self { low, high }, p| Self {
+                low: Point2D::new(low.x.min(p.x), low.y.min(p.y)),
+                high: Point2D::new(high.x.max(p.x), high.y.max(p.y)),
+            },
+        )
+    }
+
+    /// Whether more than `margin` lies between this box and `other`.
+    fn apart(&self, other: &Self, margin: f64) -> bool {
+        other.low.x > self.high.x + margin
+            || self.low.x > other.high.x + margin
+            || other.low.y > self.high.y + margin
+            || self.low.y > other.high.y + margin
+    }
+
+    /// At most the distance from `p` to anything in this box, negative inside it.
+    fn distance(&self, p: Point2D) -> f64 {
+        let beside = (self.low.x - p.x).max(p.x - self.high.x);
+        beside.max(self.low.y - p.y).max(p.y - self.high.y)
+    }
+
+    /// A distance far above the rounding of anything computed inside the box.
+    fn slack(&self) -> f64 {
+        let reach = [self.low.x, self.low.y, self.high.x, self.high.y]
+            .into_iter()
+            .fold(1e3, |reach: f64, v| reach.max(v.abs()));
+        reach * 1e-7
+    }
+}
+
 fn sub(a: Point2D, b: Point2D) -> (f64, f64) {
     (a.x - b.x, a.y - b.y)
 }
@@ -270,6 +332,16 @@ fn cross(a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 impl EntityGeom {
+    fn bounds(&self) -> Bounds {
+        let [left, low, right, high] = self.corners();
+        Bounds::of(&[Point2D::new(left, low), Point2D::new(right, high)])
+    }
+
+    /// The directions of shorter lines are too coarse for [`line_line`] to tell how far apart they lie.
+    fn is_tiny_line(&self) -> bool {
+        matches!(*self, Self::Line { a, b } if a.distance(b) < 1e-2)
+    }
+
     fn point_at(&self, param: f64) -> Point2D {
         match *self {
             Self::Spline(ref chain) => chain.at(param),
@@ -357,7 +429,7 @@ impl EntityGeom {
     }
 
     /// The lowest and highest corner of a box around the curve, around the whole circle or ellipse for an arc.
-    fn bounds(&self) -> [f64; 4] {
+    fn corners(&self) -> [f64; 4] {
         match *self {
             Self::Line { a, b } => [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)],
             Self::Arc { c, r, .. } => [c.x - r, c.y - r, c.x + r, c.y + r],
@@ -472,7 +544,7 @@ fn meetings(a: &EntityGeom, b: &EntityGeom) -> Vec<(Point2D, f64, f64)> {
             })
             .collect();
     }
-    if curve_crossings::apart(&a.bounds(), &b.bounds()) {
+    if curve_crossings::apart(&a.corners(), &b.corners()) {
         return Vec::new();
     }
     let mut found: Vec<(Point2D, f64, f64)> = Vec::new();
@@ -503,7 +575,7 @@ fn meetings(a: &EntityGeom, b: &EntityGeom) -> Vec<(Point2D, f64, f64)> {
 /// The parts of a curve [`curve_crossings::meetings`] takes, each with a box around it, its first parameter and how many it covers.
 fn tracks(geom: &EntityGeom) -> Vec<(Track<'_>, [f64; 4], f64, f64)> {
     match geom {
-        EntityGeom::Line { a, b } => vec![(Track::Line { a: *a, b: *b }, geom.bounds(), 0.0, 1.0)],
+        EntityGeom::Line { a, b } => vec![(Track::Line { a: *a, b: *b }, geom.corners(), 0.0, 1.0)],
         EntityGeom::Arc { c, r, start, sweep } => vec![(
             Track::Arc {
                 center: *c,
@@ -511,11 +583,11 @@ fn tracks(geom: &EntityGeom) -> Vec<(Track<'_>, [f64; 4], f64, f64)> {
                 start: *start,
                 sweep: *sweep,
             },
-            geom.bounds(),
+            geom.corners(),
             0.0,
             *sweep,
         )],
-        EntityGeom::Ellipse(part) => vec![(Track::Ellipse(part), geom.bounds(), 0.0, part.sweep)],
+        EntityGeom::Ellipse(part) => vec![(Track::Ellipse(part), geom.corners(), 0.0, part.sweep)],
         EntityGeom::Spline(chain) => chain
             .pieces()
             .iter()
@@ -963,6 +1035,7 @@ fn closed_orders(
 }
 
 /// Where each curve splits, plus the split positions no sketch point holds.
+#[allow(clippy::too_many_lines)]
 fn split_parameters(
     sketch: &Sketch,
     geoms: &[(Uuid, EntityGeom)],
@@ -991,8 +1064,22 @@ fn split_parameters(
         })
         .collect();
     let mut crossing_points: Vec<Point2D> = Vec::new();
+    let boxes: Vec<(Bounds, f64, bool)> = geoms
+        .iter()
+        .map(|(_, g)| {
+            let bounds = g.bounds();
+            (bounds, bounds.slack(), g.is_tiny_line())
+        })
+        .collect();
+    let meet = |i: usize, j: usize| {
+        let ((a, slack_a, tiny_a), (b, slack_b, tiny_b)) = (&boxes[i], &boxes[j]);
+        *tiny_a || *tiny_b || !a.apart(b, slack_a.max(*slack_b))
+    };
     for i in 0..geoms.len() {
         for j in (i + 1)..geoms.len() {
+            if !meet(i, j) {
+                continue;
+            }
             let found = meetings(&geoms[i].1, &geoms[j].1);
             if found.is_empty() {
                 continue;
@@ -1053,7 +1140,7 @@ fn split_parameters(
     // intersection math found the touch (tangent ends, T-junctions).
     for i in 0..geoms.len() {
         for j in 0..geoms.len() {
-            if i == j {
+            if i == j || !meet(i, j) {
                 continue;
             }
             for (end, along_j) in geoms[j].1.ends() {
@@ -1142,6 +1229,36 @@ pub(crate) fn chain_crosses_itself(sketch: &Sketch) -> bool {
     })
 }
 
+/// Whether the `curves` of `sketch` and the straight `tails` joined to them meet anywhere but where they join.
+#[must_use]
+pub(crate) fn path_meets_itself(
+    sketch: &Sketch,
+    curves: &[Uuid],
+    tails: &[(Point2D, Point2D)],
+) -> bool {
+    /// Well above how far a tangent solved to the solver's tolerance crosses its circle from the joint.
+    const JOINT: f64 = 1e-4;
+    let geoms: Vec<EntityGeom> = curves
+        .iter()
+        .filter_map(|id| entity_geom(sketch, &sketch.entity(*id)?))
+        .chain(tails.iter().map(|&(a, b)| EntityGeom::Line { a, b }))
+        .collect();
+    let near_joint = |p: Point2D, a: &EntityGeom, b: &EntityGeom| {
+        a.ends().iter().any(|(end, _)| {
+            end.distance(p) < JOINT && b.ends().iter().any(|(e, _)| e.distance(*end) < 1e-6)
+        })
+    };
+    geoms.iter().enumerate().any(|(i, a)| {
+        geoms[i + 1..].iter().any(|b| {
+            intersections(a, b).into_iter().any(|p| {
+                a.param_of(p, POINT_TOLERANCE).is_some()
+                    && b.param_of(p, POINT_TOLERANCE).is_some()
+                    && !near_joint(p, a, b)
+            })
+        })
+    })
+}
+
 /// Whether two curves meet anywhere but at an end they share.
 fn meet_apart(a: &EntityGeom, b: &EntityGeom) -> bool {
     let shared = |p: Point2D| {
@@ -1181,7 +1298,7 @@ pub const REGION_CROSSING_LIMIT: usize = 1500;
 /// Whether the curves of `sketch` cross at more than [`REGION_CROSSING_LIMIT`] points, ends two curves share left out.
 #[must_use]
 pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
-    let geoms: Vec<(EntityGeom, [f64; 4])> = sketch
+    let geoms: Vec<(EntityGeom, Bounds)> = sketch
         .entities
         .iter()
         .filter(|(id, _)| !sketch.construction.contains(id))
@@ -1194,7 +1311,7 @@ pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
     let mut crossings = 0;
     for (i, (a, box_a)) in geoms.iter().enumerate() {
         for (b, box_b) in &geoms[i + 1..] {
-            if curve_crossings::apart(box_a, box_b) {
+            if box_a.apart(box_b, POINT_TOLERANCE) {
                 continue;
             }
             let shared = |p: Point2D| {
@@ -1296,6 +1413,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
                     start: starts[0],
                 },
                 starts,
+                collapsed: Vec::new(),
                 start: interner.vertex(start_point),
                 end: interner.vertex(end_point),
                 curve,
@@ -1305,12 +1423,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     fragments.sort_by_key(|f| f.key);
     let fragments = dedupe_coincident(fragments);
 
-    let regions = assemble_regions(sketch_id, &fragments);
-    Profile {
-        fragments,
-        regions,
-        texts: Vec::new(),
-    }
+    Profile::of(sketch_id, fragments)
 }
 
 /// The sides and areas of the letters of `text`, which cut each other nowhere.
@@ -1345,6 +1458,7 @@ fn text_profile(sketch_id: Uuid, text: Uuid, placed: PlacedText) -> TextProfile 
                         PlacedSide::Line(from, to) => FragmentCurve::Line { from, to },
                         PlacedSide::Curve(pieces) => FragmentCurve::Spline { pieces },
                     },
+                    collapsed: Vec::new(),
                 });
             }
             // The outline of an area runs counterclockwise and that of a hole clockwise, also in a mirrored text.
@@ -1490,6 +1604,7 @@ pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
 /// so adjacent regions meet on it instead of stacking duplicate walls.
 fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
     // Coincident curves share their midpoint, so only kept curves in the cells around it can match.
+    // Places too far out for a cell of their own share the last one.
     #[allow(clippy::cast_possible_truncation)]
     let cell = |p: Point2D| {
         (
@@ -1503,12 +1618,17 @@ fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
     for fragment in fragments {
         let samples = curve_samples(&fragment.curve);
         let (x, y) = cell(samples.2);
-        let coincident = (x - 1..=x + 1)
-            .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
+        let coincident = (x.saturating_sub(1)..=x.saturating_add(1))
+            .flat_map(|x| (y.saturating_sub(1)..=y.saturating_add(1)).map(move |y| (x, y)))
             .filter_map(|c| grid.get(&c))
             .flatten()
-            .any(|&i| coincident_samples(kept[i].1, samples));
-        if !coincident {
+            .find(|&&i| coincident_samples(kept[i].1, samples));
+        if let Some(&i) = coincident {
+            let entity = fragment.key.entity;
+            let keys = fragment.starts.into_iter();
+            let keys = keys.map(|start| CurveFragmentKey { entity, start });
+            kept[i].0.collapsed.extend(keys);
+        } else {
             grid.entry((x, y)).or_default().push(kept.len());
             kept.push((fragment, samples));
         }
@@ -1573,6 +1693,44 @@ fn coincident_samples((a0, a1, am): CurveSamples, (b0, b1, bm): CurveSamples) ->
 }
 
 impl Profile {
+    fn of(sketch_id: Uuid, fragments: Vec<CurveFragment>) -> Self {
+        let (regions, too_large) = assemble_regions(sketch_id, &fragments);
+        Self {
+            fragments,
+            regions,
+            too_large,
+            texts: Vec::new(),
+        }
+    }
+
+    /// How far the curves around `region` go from the origin at most.
+    pub(crate) fn reach(&self, region: &ProfileRegion) -> f64 {
+        region
+            .outer
+            .fragments
+            .iter()
+            .filter_map(|(key, _)| find_fragment(self, *key))
+            .map(|fragment| match &fragment.curve {
+                FragmentCurve::Line { from, to } => from
+                    .distance(Point2D::default())
+                    .max(to.distance(Point2D::default())),
+                FragmentCurve::Arc { center, radius, .. } => {
+                    center.distance(Point2D::default()) + radius
+                }
+                // A curve stays within its control points.
+                FragmentCurve::Spline { pieces } => pieces
+                    .iter()
+                    .flat_map(|piece| piece.control)
+                    .map(|control| control.distance(Point2D::default()))
+                    .fold(0.0, f64::max),
+                FragmentCurve::Ellipse(part) => {
+                    let [a, b] = part.oval.radii();
+                    part.oval.center.distance(Point2D::default()) + a.max(b)
+                }
+            })
+            .fold(0.0, f64::max)
+    }
+
     /// Piece `key` of a curve or letter.
     #[must_use]
     pub fn fragment(&self, key: &CurveFragmentKey) -> Option<&CurveFragment> {
@@ -1862,12 +2020,7 @@ impl Profile {
     fn keeping(&self, keep: impl Fn(&CurveFragment) -> bool) -> Self {
         let fragments: Vec<CurveFragment> =
             self.fragments.iter().filter(|f| keep(f)).cloned().collect();
-        let regions = assemble_regions(Uuid::nil(), &fragments);
-        Self {
-            fragments,
-            regions,
-            texts: Vec::new(),
-        }
+        Self::of(Uuid::nil(), fragments)
     }
 
     /// Each closed loop with the sorted entities it runs along.
@@ -1925,12 +2078,7 @@ impl Profile {
             })
             .cloned()
             .collect();
-        let regions = assemble_regions(Uuid::nil(), &fragments);
-        let drawn_profile = Self {
-            fragments,
-            regions,
-            texts: Vec::new(),
-        };
+        let drawn_profile = Self::of(Uuid::nil(), fragments);
         let drawn_filled = drawn_profile.offset_filled_regions(sketch);
         if drawn_filled.is_empty() {
             return self.offset_filled_regions(sketch);
@@ -2032,7 +2180,7 @@ pub(crate) fn merge_profile_regions(
         .filter(|f| counts.get(&f.key) == Some(&1))
         .cloned()
         .collect();
-    let merged = assemble_regions(sketch_id, &boundary);
+    let merged = assemble_regions(sketch_id, &boundary).0;
     merged
         .into_iter()
         .filter(|m| {
@@ -2428,11 +2576,45 @@ fn traverse_loops(fragments: &[CurveFragment], alive: &[bool]) -> Vec<LoopData> 
     loops
 }
 
-/// Assembles loops via half-edge traversal, then groups them into regions.
-fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<ProfileRegion> {
+/// The loop of `ccw` each loop of `cw` is a hole of: the smallest one containing a point just
+/// outside the clockwise loop's interior.
+fn assign_holes(
+    fragments: &[CurveFragment],
+    ccw: &[&LoopData],
+    cw: &[&LoopData],
+) -> Vec<Option<usize>> {
+    let boxes: Vec<(Bounds, f64)> = ccw
+        .iter()
+        .map(|outer| {
+            let bounds = Bounds::of(&outer.polygon);
+            (bounds, bounds.slack())
+        })
+        .collect();
+    let mut hole_assignment: Vec<Option<usize>> = vec![None; cw.len()];
+    for (hole_idx, hole) in cw.iter().enumerate() {
+        let Some(sample) = sample_outside(fragments, hole) else {
+            continue;
+        };
+        let at = Bounds::of(&[sample]);
+        let mut best: Option<(usize, f64)> = None;
+        for (region_idx, (outer, (bounds, slack))) in ccw.iter().zip(&boxes).enumerate() {
+            if !bounds.apart(&at, *slack)
+                && point_in_polygon(&outer.polygon, sample)
+                && best.is_none_or(|(_, a)| outer.area < a)
+            {
+                best = Some((region_idx, outer.area));
+            }
+        }
+        hole_assignment[hole_idx] = best.map(|(i, _)| i);
+    }
+    hole_assignment
+}
+
+/// Assembles loops via half-edge traversal, then groups them into regions. The flag is [`Profile::too_large`].
+fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> (Vec<ProfileRegion>, bool) {
     let mut alive = prune_dangles(fragments, vec![true; fragments.len()]);
     // A fragment one loop runs along both ways only bridges two loops, like a ring cut once.
-    let loops = loop {
+    let mut loops = loop {
         let loops = traverse_loops(fragments, &alive);
         let bridges: Vec<usize> = loops
             .iter()
@@ -2455,26 +2637,13 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
         }
         alive = prune_dangles(fragments, alive);
     };
+    let too_large = loops.iter().any(|l| !l.area.is_finite());
+    loops.retain(|l| l.area.is_finite());
 
     let ccw: Vec<&LoopData> = loops.iter().filter(|l| l.area > AREA_EPS).collect();
     let cw: Vec<&LoopData> = loops.iter().filter(|l| l.area < -AREA_EPS).collect();
 
-    // Assign each clockwise loop as a hole of the smallest counterclockwise
-    // loop containing a point just outside the clockwise loop's interior.
-    let mut hole_assignment: Vec<Option<usize>> = vec![None; cw.len()];
-    for (hole_idx, hole) in cw.iter().enumerate() {
-        let Some(sample) = sample_outside(fragments, hole) else {
-            continue;
-        };
-        let mut best: Option<(usize, f64)> = None;
-        for (region_idx, outer) in ccw.iter().enumerate() {
-            if point_in_polygon(&outer.polygon, sample) && best.is_none_or(|(_, a)| outer.area < a)
-            {
-                best = Some((region_idx, outer.area));
-            }
-        }
-        hole_assignment[hole_idx] = best.map(|(i, _)| i);
-    }
+    let hole_assignment = assign_holes(fragments, &ccw, &cw);
 
     let mut regions: Vec<ProfileRegion> = Vec::new();
     for (region_idx, outer) in ccw.iter().enumerate() {
@@ -2537,7 +2706,7 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
         });
     }
     regions.sort_by(|a, b| a.key.cmp(&b.key));
-    regions
+    (regions, too_large)
 }
 
 /// A point just outside a clockwise loop's enclosed area, inside whatever
@@ -2572,44 +2741,63 @@ fn sample_outside(fragments: &[CurveFragment], hole: &LoopData) -> Option<Point2
 }
 
 /// Deterministic interior point of a region given its polygonized boundary,
-/// the scanline midpoint farthest from the boundary.
+/// the scanline midpoint farthest from the boundary, the first of equally far ones.
 fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Point2D> {
-    let polygons = || std::iter::once(outer).chain(holes.iter().map(Vec::as_slice));
-    let clearance = |p: Point2D| {
-        polygons()
-            .flat_map(polygon_edges)
-            .map(|(a, b)| segment_distance(p, a, b))
-            .fold(f64::INFINITY, f64::min)
-    };
-    let (min_y, max_y) = outer
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
-            (lo.min(p.y), hi.max(p.y))
-        });
-    let mut best: Option<(f64, Point2D)> = None;
-    for k in 1..64u32 {
-        let y = (max_y - min_y).mul_add(f64::from(k) / 64.0, min_y);
-        let mut crossings: Vec<f64> = Vec::new();
-        for polygon in polygons() {
+    let polygons: Vec<(&[Point2D], Bounds)> = std::iter::once(outer)
+        .chain(holes.iter().map(Vec::as_slice))
+        .map(|polygon| (polygon, Bounds::of(polygon)))
+        .collect();
+    let slack = polygons.iter().map(|(_, b)| b.slack()).fold(0.0, f64::max);
+    let Bounds { low, high } = polygons[0].1;
+    // Its distance from the boundary, its row and place in it, and the point.
+    let mut best: Option<(f64, (u32, usize), Point2D)> = None;
+    let mut crossings: Vec<(f64, (Point2D, Point2D))> = Vec::new();
+    // Rows far apart come first (32, 16, 48, 8, ...), so an early one lies far from the boundary and
+    // rules most others out at their first edges.
+    for row in (1..64u32).map(|i| i.reverse_bits() >> 26) {
+        let y = (high.y - low.y).mul_add(f64::from(row) / 64.0, low.y);
+        crossings.clear();
+        for (polygon, bounds) in &polygons {
+            if bounds.high.y <= y || bounds.low.y > y {
+                continue;
+            }
             for (a, b) in polygon_edges(polygon) {
                 if (a.y > y) != (b.y > y) {
-                    crossings.push((b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x);
+                    let x = (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x;
+                    crossings.push((x, (a, b)));
                 }
             }
         }
-        crossings.sort_by(f64::total_cmp);
-        for pair in crossings.as_chunks::<2>().0 {
-            if pair[1] - pair[0] <= 1e-9 {
+        crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (nth, [from, to]) in crossings.as_chunks::<2>().0.iter().enumerate() {
+            if to.0 - from.0 <= 1e-9 {
                 continue;
             }
-            let p = Point2D::new(f64::midpoint(pair[0], pair[1]), y);
-            let room = clearance(p);
-            if best.is_none_or(|(r, _)| room > r) {
-                best = Some((room, p));
+            let p = Point2D::new(f64::midpoint(from.0, to.0), y);
+            let place = (row, nth);
+            // Whether `p` loses to the best point when it lies at most `room` from the boundary.
+            let loses = |room: f64| {
+                best.is_some_and(|(most, first, _)| room < most || (room <= most && place > first))
+            };
+            let distance = |(a, b): (Point2D, Point2D)| segment_distance(p, a, b);
+            let mut room = f64::INFINITY.min(distance(from.1)).min(distance(to.1));
+            for (polygon, bounds) in &polygons {
+                if bounds.distance(p) > room + slack {
+                    continue;
+                }
+                for edge in polygon_edges(polygon) {
+                    if loses(room) {
+                        break;
+                    }
+                    room = room.min(distance(edge));
+                }
+            }
+            if !loses(room) {
+                best = Some((room, place, p));
             }
         }
     }
-    best.map(|(_, p)| p)
+    best.map(|(_, _, p)| p)
 }
 
 fn segment_distance(p: Point2D, a: Point2D, b: Point2D) -> f64 {

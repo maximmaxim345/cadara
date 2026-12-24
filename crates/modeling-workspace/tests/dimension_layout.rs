@@ -284,10 +284,200 @@ fn a_ruler_value_under_a_cover_moves_to_the_other_side() {
     let offset = OFFSET_PX * WORLD_PER_PX;
     let usual = ruler.layout(None, offset).1;
     let pill = DEFAULT_RULER_PILL;
-    assert_eq!(ruler_spot(&ruler, WORLD_PER_PX, pill, &[]), None);
-    let spot = ruler_spot(&ruler, WORLD_PER_PX, pill, &[(usual, usual)]).unwrap();
+    assert_eq!(
+        ruler_spot(&ruler, &sketch, &NoProject, WORLD_PER_PX, pill, &[]),
+        None
+    );
+    let spot = ruler_spot(
+        &ruler,
+        &sketch,
+        &NoProject,
+        WORLD_PER_PX,
+        pill,
+        &[(usual, usual)],
+    )
+    .unwrap();
     let other = ruler.layout(None, -offset).1;
     assert!(spot.distance(other) < 1e-9, "{spot:?} is not {other:?}");
+}
+
+/// A right triangle with its 40 mm base on the X axis and its 30 mm side on the Y axis, the base dimensioned.
+fn triangle() -> Sketch {
+    let id = Uuid::from_u128;
+    let mut sketch = Sketch::default();
+    for (n, (x, y)) in [(0.0, 0.0), (40.0, 0.0), (0.0, 30.0)]
+        .into_iter()
+        .enumerate()
+    {
+        sketch.points.push((
+            id(n as u128),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        ));
+    }
+    for n in 0..3 {
+        sketch.entities.push((
+            id(10 + n),
+            SketchEntity::Line {
+                start: id(n),
+                end: id((n + 1) % 3),
+            },
+        ));
+    }
+    sketch.constraints.push((
+        id(20),
+        SketchConstraint::Distance {
+            a: id(0),
+            b: id(1),
+            value: 40.0,
+            axis: DistanceAxis::Aligned,
+        },
+    ));
+    sketch
+}
+
+#[test]
+fn a_ruler_value_takes_the_side_of_its_span_no_curve_crosses() {
+    let sketch = triangle();
+    let ruler = Ruler::of(&sketch, &sketch.constraints[0].1).unwrap();
+    let world_per_px = 0.25;
+    // "40 mm +" as the app measures it, a pill clear of the long side with its dimension line across it.
+    let spot = ruler_spot(&ruler, &sketch, &NoProject, world_per_px, (72.0, 24.0), &[])
+        .unwrap_or_else(|| ruler.layout(None, OFFSET_PX * world_per_px).1);
+    assert!(
+        spot.y < 0.0,
+        "the value at {spot:?} sits inside the triangle, across its long side"
+    );
+}
+
+#[test]
+fn a_length_value_takes_the_side_of_its_span_no_curve_crosses() {
+    let sketch = triangle();
+    let id = sketch.constraints[0].0;
+    let placed = layout(&sketch, &[], &[], 0.25, &[(id, 50.0)], None, &[], &[]);
+    let at = placed[0].at.unwrap();
+    assert!(
+        at.y < 0.0,
+        "the value at {at:?} sits inside the triangle, its line across the long side"
+    );
+}
+
+/// Adds a construction line from `from` to `to`.
+fn add_line(sketch: &mut Sketch, first_id: u128, from: Point2D, to: Point2D) {
+    let id = |n: u128| Uuid::from_u128(first_id + n);
+    for (n, pos) in [(0, from), (1, to)] {
+        sketch
+            .points
+            .push((id(n), SketchPoint { pos, fixed: false }));
+    }
+    sketch.entities.push((
+        id(2),
+        SketchEntity::Line {
+            start: id(0),
+            end: id(1),
+        },
+    ));
+}
+
+/// A 10 by 6 rectangle with its width dimensioned and a line far past it through its middle.
+fn halved_rectangle() -> (Sketch, Uuid) {
+    let mut sketch = rectangles(1);
+    sketch.constraints.truncate(1);
+    add_line(
+        &mut sketch,
+        500,
+        Point2D::new(5.0, -100.0),
+        Point2D::new(5.0, 100.0),
+    );
+    let id = sketch.constraints[0].0;
+    (sketch, id)
+}
+
+#[test]
+fn a_clicked_value_slides_off_a_curve_crossing_its_whole_line() {
+    let (mut sketch, id) = halved_rectangle();
+    sketch.dimension_labels.push((
+        id,
+        DimensionPlacement {
+            along: None,
+            across: -9.0,
+        },
+    ));
+    let width = 60.0;
+    let widths = [(id, width)];
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &widths, None, &[], &[]);
+    let at = placed[0].at.unwrap();
+    assert!(
+        (at.x - 5.0).abs() > width / 2.0 * WORLD_PER_PX,
+        "the value at {at:?} lies on the line through the middle"
+    );
+}
+
+#[test]
+fn an_automatic_value_sits_beside_a_curve_crossing_its_line_at_every_spot() {
+    let (sketch, id) = halved_rectangle();
+    let width = 60.0;
+    let widths = [(id, width)];
+    let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &widths, None, &[], &[]);
+    let at = placed[0].at.unwrap();
+    assert!(
+        (at.x - 5.0).abs() > width / 2.0 * WORLD_PER_PX,
+        "the value at {at:?} lies on the line through the middle"
+    );
+}
+
+#[test]
+fn a_value_whose_line_a_curve_crosses_everywhere_keeps_its_spot() {
+    let (sketch, id) = halved_rectangle();
+    let widths = [(id, 60.0)];
+    let place = |kept: &[(Uuid, usize)]| {
+        let placed = layout(&sketch, &[], &[], WORLD_PER_PX, &widths, None, &[], kept);
+        placed[0].spot.unwrap()
+    };
+    let first = place(&[]);
+    // The next spot is the one on the other side of the crossing line, as good as the first.
+    let other = first + 1;
+    assert_eq!(place(&[(id, other)]), other);
+}
+
+#[test]
+fn a_value_leaves_a_kept_spot_for_one_whose_line_no_curve_crosses() {
+    let sketch = triangle();
+    let id = sketch.constraints[0].0;
+    let widths = [(id, 50.0)];
+    let place = |kept: &[(Uuid, usize)]| {
+        layout(&sketch, &[], &[], 0.25, &widths, None, &[], kept)[0].clone()
+    };
+    let inside = place(&[(id, 0)]);
+    assert!(
+        inside.at.unwrap().y < 0.0,
+        "{inside:?} stays across the long side"
+    );
+}
+
+#[test]
+fn a_ruler_value_crosses_curves_with_its_line_before_it_lies_on_one() {
+    let mut sketch = rectangles(1);
+    let ruler = Ruler::of(&sketch, &sketch.constraints[0].1).unwrap();
+    let pill = (60.0, 24.0);
+    let usual = ruler.layout(None, OFFSET_PX * WORLD_PER_PX).1;
+    let up = if usual.y > 0.0 { 1.0 } else { -1.0 };
+    // Two lines across the usual side beside its pill, one across the other side under its pill.
+    for (first_id, x, side) in [(500, 1.0, up), (510, 9.0, up), (520, 5.0, -up)] {
+        add_line(
+            &mut sketch,
+            first_id,
+            Point2D::new(x, 0.2 * side),
+            Point2D::new(x, 5.0 * side),
+        );
+    }
+    let spot = ruler_spot(&ruler, &sketch, &NoProject, WORLD_PER_PX, pill, &[]).unwrap_or(usual);
+    assert!(
+        spot.y * up > 0.0,
+        "the value at {spot:?} lies on the line under the other spot"
+    );
 }
 
 #[test]
@@ -301,8 +491,15 @@ fn a_ruler_value_pill_stays_a_click_away_from_its_span() {
     ] {
         let ruler = Ruler::of(&sketch, &sketch.constraints[constraint].1).unwrap();
         let width = pill_width(text);
-        let spot = ruler_spot(&ruler, WORLD_PER_PX, (width, height), &[])
-            .unwrap_or_else(|| ruler.layout(None, OFFSET_PX * WORLD_PER_PX).1);
+        let spot = ruler_spot(
+            &ruler,
+            &sketch,
+            &NoProject,
+            WORLD_PER_PX,
+            (width, height),
+            &[],
+        )
+        .unwrap_or_else(|| ruler.layout(None, OFFSET_PX * WORLD_PER_PX).1);
         let gap_px = if constraint == 1 {
             (spot.x - ruler.from.x).abs() / WORLD_PER_PX - width / 2.0
         } else {

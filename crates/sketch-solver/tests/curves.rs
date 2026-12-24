@@ -4,7 +4,7 @@
 #![allow(clippy::disallowed_methods)]
 
 use sketch_solver::{
-    Constraint, Contact, Curve, OffsetCurve, PlacedCurve, SolveStatus, System, Touched,
+    Constraint, Contact, Curve, OffsetCurve, PlacedCurve, Plan, SolveStatus, System, Touched,
 };
 use std::sync::Arc;
 
@@ -220,6 +220,30 @@ fn a_line_steeper_than_an_open_curve_touches_nowhere() {
     let x = 2.0 * slope;
     let off = slope.mul_add(x - a.0, a.1) - x * x / 4.0;
     assert!(off.abs() < 1e-7, "{off}");
+}
+
+#[test]
+fn a_plan_solves_a_curve_through_another_point() {
+    let build = |through_second: bool| {
+        let mut sys = System::new();
+        let bottoms = [sys.add_point(0.0, 0.0), sys.add_point(1.0, 0.0)];
+        let bottom = bottoms[usize::from(through_second)];
+        let bowl = sys.add_curve(vec![bottom], vec![], Arc::new(Bowl));
+        let point = sys.add_fixed_point(2.0, 4.0);
+        let (a, b) = sys.add_contact(bowl, Contact::Nearest(point));
+        sys.constrain(Constraint::PointOnLine { point, a, b });
+        (sys, bottoms)
+    };
+    let mut plan = Plan::default();
+    for through_second in [false, true] {
+        let ((mut fresh, bottoms), (mut planned, _)) =
+            (build(through_second), build(through_second));
+        settle(&mut fresh);
+        assert_eq!(plan.solve(&mut planned).status, SolveStatus::Converged);
+        for bottom in bottoms {
+            assert_eq!(fresh.point(bottom), planned.point(bottom));
+        }
+    }
 }
 
 /// Coordinates near the largest number there is give no number for an angle, which must not keep the search going.

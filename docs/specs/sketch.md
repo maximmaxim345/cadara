@@ -71,7 +71,8 @@ plane, a datum plane or a flat face. Positive moves the sketch along the
 plane's normal (out of the solid for a face). It takes expressions and
 parameters like every number field, and is stored as `SketchPlane::Offset`
 around the plane. Enter and Tab keep a text that evaluates and leave the
-field, so the next keys are shortcuts again, and a click elsewhere keeps it
+field, Tab with the ring on the next control (`steps.md`, Keyboard), so
+letters are shortcuts again, and a click elsewhere keeps it
 too, so the sketch moves before Finish. Esc puts back the text the field
 showed before typing. The offset belongs to the sketch, not to
 the picked plane: picking another plane keeps it, and a face plane keeps it
@@ -104,7 +105,7 @@ In sketch mode the header replaces the Document and Create groups with:
  Draw                                             Modify                      Constrain
 ┌──────────────────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
 │ Select Line Rect Circle Arc Spline Slot ...  │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
-│ Esc     L    R     C    A                    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
+│ Esc     L    R     C    A                    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym Collin Fix │
 └──────────────────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
@@ -124,6 +125,8 @@ In sketch mode the header replaces the Document and Create groups with:
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.
+- `Move`, last in Modify, moves, turns, scales and copies the selection
+  (sketch-transform.md).
 - `Project` keeps its name with tooltip "Project model edges into this sketch".
 - `Dim` is `Dimension` (D), the first and largest button in Constrain, as in
   every industry tool (SolidWorks Smart Dimension, Fusion Sketch Dimension).
@@ -177,14 +180,21 @@ In sketch mode the header replaces the Document and Create groups with:
     modify tool arms, when the sketch is fully or over defined (the box
     unticks), and when the sketch closes. It is view state and never saved.
   - Only while it shows does the sketch work out how its free points move
-    (the solver's null space at the solved sketch, and one more solve that
-    tells real groups from points that only stay apart to first order), so
+    (the solver's null space at the solved sketch, and two more solves that
+    tell real groups from points that only stay apart to first order), so
     with it off a change costs what it did before.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
   regions still build.
-- The sketch shades its closed regions while it is edited. A sketch whose
+- A dimension takes any length. When the kernel can't make a region of the
+  sketch at that size, or its area is too large for a number, the dialog's
+  status block and the Design tree row say "The sketch is too large or too
+  far from its origin to build. Undo the last change or enter smaller
+  dimensions."
+  Curves around no region are never too large.
+- The sketch shades its closed regions while it is edited
+  (`pending-nodes.md` says what shows while they are found). A sketch whose
   curves cross at more than 1500 points (`REGION_CROSSING_LIMIT`, counted
   before any region is found, an end two curves share left out) shades
   none, in or out of sketch mode. Its dialog's status block then says
@@ -213,11 +223,12 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 | Coincident | 2 points, point + curve (becomes point on curve), or 2 circles/arcs/ellipses (becomes Concentric) | 1 point, 1 curve |
 | Concentric | 2 circles/arcs/ellipses | 1 circle/arc/ellipse |
 | Horizontal / Vertical | 1..n lines (applied to each), or 2 points (the line when they are its ends) | 1 point |
-| Parallel / Perpendicular | 2 lines | 1 line |
+| Parallel / Collinear / Perpendicular | 2 lines | 1 line |
 | Tangent | line + curve, or 2 curves (circles, arcs, ellipses, splines, projected curves) | 1 line, 1 curve |
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
 | Midpoint | point + line, or 2 points + the point between them | 1 point, 1 line, 2 points |
 | Symmetric | 2 points + 1 line (mirror), or 3 lines (2 mirrored about the third) | 1 point, 2 points, 1 line, point + line, 2 lines |
+| Fix | 1..n points, lines, circles, arcs and ellipses drawn in the sketch, mixed | |
 | Dimension | 1 line, 1 circle/arc/ellipse, 2 points, point + line, 2 lines, 2 circles/arcs, line + circle/arc (to its center) (section 4) | 1 point |
 
 Tangent between two circles or arcs of different size touches from inside
@@ -241,9 +252,62 @@ on the origin.
 From a selection it is the point selected last, and the bar's tile names it
 (`Midpoint at origin`).
 
-Horizontal and Vertical need 1 line or 2 points, Midpoint 2 or 3, Symmetric 3, all others 2. Equal and
+Horizontal and Vertical need 1 line or 2 points, Fix 1 pick, Midpoint 2 or 3, Symmetric 3, all others 2. Equal and
 Horizontal/Vertical accept more than the minimum when geometry comes first
-(Fusion applies Horizontal to every selected line).
+(Fusion applies Horizontal to every selected line), and so does Fix.
+
+### Collinear
+
+Collinear (`SketchConstraint::Collinear`) puts two lines on one endless line.
+They still slide along it, turn with it and keep their own lengths. One of
+the two may be an axis or a projected edge.
+
+- It takes a line's direction and its place across it. Lines whose
+  directions already agree (two Horizontal ones, sides of two rectangles)
+  take it for the place alone, lines that already touch at a point (an end
+  in common, an end on the other line) for the direction alone. Neither
+  counts as over defined, also when the lines only meet or line up after it.
+- Lines the other constraints already put on one line refuse it with
+  "Already collinear", and Parallel on two Collinear lines says "Already
+  parallel".
+- Drawing and dragging never add it (`drag-constrain.md` section 1).
+
+### Fix
+
+Fix (`SketchConstraint::Fix`) holds geometry where it lies when it is
+added: a point its position, a line its two ends, a circle its center and
+radius, an arc its center and two ends. A line or arc with both ends held can't
+grow along itself either, unlike in SolidWorks. Only an edit of what makes
+the curve still changes it: a sketch fillet's radius, a pattern's spacing, a
+polygon's number of sides.
+
+- One Fix per pick, named by it: a fixed line has one glyph, not one per
+  end. Points of a picked curve get none of their own. The origin, the
+  axes and projected geometry already hold still and are no valid pick.
+- Fixed geometry counts as defined: it takes its freedom out of the count
+  and shows in `INK`.
+- Pressing Fix, or picking with Fix armed, on geometry that all has its own
+  Fix lets go of it, one undo step. The suggestion bar calls it `Unfix`
+  then. When only some of it has, the rest is fixed too. A point only held
+  through a fixed curve says "Already fixed".
+- Fix never over defines a sketch: a line dimensioned or made Horizontal
+  before takes one and keeps both, and defined geometry takes one so it
+  stays when its dimensions go. Rule 17 doesn't apply to it. Only a sketch
+  that is over defined already refuses it.
+- A constraint or dimension that would move fixed geometry is refused by
+  rule 16, which names the Fix ("conflicts with Fix 1"). A dimension placed
+  on fixed geometry becomes driven, like on any defined geometry, and one
+  that drove it before takes no other value ("The other constraints can't
+  reach this value"). A parameter that changes such a dimension fails the
+  step: the geometry stays, the dimension and the Fix show in `DANGER`.
+- A drag doesn't move fixed geometry (`drag-constrain.md` section 1).
+- Trim keeps what is left of a fixed curve fixed, both pieces when it
+  splits it. Extend moves the end and holds it where it lands. A sketch
+  fillet or chamfer at the end of a fixed line cuts it back, and the Fix
+  holds the corner it cut, so the size can still change.
+- Projects saved before Fix may hold points fixed by `SetPointFixed`, which
+  no tool writes. They show, count, conflict and let go as a Fix of that
+  point (`Sketch::with_anchors_as_fixes`).
 
 ### Rules
 
@@ -337,10 +401,16 @@ the constraints that cause it, so nobody searches the whole sketch.
     lies, moved a little: a stall can shrink a line to a point (Vertical
     on a line held at an angle) or stop where a constraint has no slope
     (Perpendicular on two lines held Parallel lying exactly parallel). A
-    constraint whose removal the solver still can't solve from either
-    place counts as not resolving the conflict, so with two lines held
-    Parallel and one of them at 80° to the Y axis, Vertical on that line
-    can name Parallel 1 beside Angle 80° at some positions of the lines. The
+    removal whose steps shrink a line that a Parallel, Perpendicular,
+    Angle, Tangent, Symmetric or point on line reads to a point is
+    tried again with steps that keep those lines' directions, so the line
+    turns instead, and a removal that still leaves such a line shrunk
+    counts as not resolving the conflict: with two lines held Parallel,
+    one of them at 80° to the Y axis and tangent to a circle, Vertical on
+    that line names Angle 80°, not the Tangent. A constraint whose removal
+    the solver still can't solve from either place counts as not
+    resolving the conflict too, so Vertical on such a line can name
+    Parallel 1 beside Angle 80° at some positions of the lines. The
     search has a fixed amount of solver work (`WORK_BUDGET` in
     `conflicts.rs`), so a large sketch may name only some of its
     conflicting constraints, or none. A Tangent touching through a
@@ -368,6 +438,37 @@ the constraints that cause it, so nobody searches the whole sketch.
     Symmetric about the Y axis) is not named. Their glyphs and pills flash
     in `DANGER` with the notice, which shows for 4 s, and each glyph
     carries its name from the notice beside it.
+
+### What an edit takes along
+
+Deleting or editing something can take more with it: the pattern turned
+about the center of a deleted arc, the dimension on a deleted line, the
+polygon centered on a pattern's copy. A notice names what went that the user
+didn't pick, and one Undo brings everything back.
+
+| Edit | Notice |
+| --- | --- |
+| Delete, or `✕` beside a glyph | "Deleting Fillet 1 removed Circular pattern 1" |
+| Delete of several things | "Deleting the selection removed Mirror 1" |
+| Trim | "Trim removed Mirror 1" |
+| Accept of the Fillet, Chamfer, Pattern or Offset dialog | "Fillet 1 removed Circular pattern 1" |
+| Take control of a fillet or chamfer | "Taking control of Fillet 1 removed Circular pattern 1" |
+| Accept or Take control in the Polygon dialog | what the dialog warned about before (`sketch-polygons.md`) |
+
+- It names patterns, mirrors and offsets first, then polygons, fillets and
+  chamfers, drawn curves, and dimensions last: "Deleting Line 1 removed
+  Mirror 1 and Distance 50 mm". Up to four names are listed. Past four it
+  lists three and counts the rest: "Mirror 1, Mirror 2, Mirror 3 and 2 more".
+- Copies are not named, only their pattern. A pattern or fillet that keeps
+  some of its curves or corners stays and is not named.
+- A constraint without a value goes with its deleted curve without a word.
+  Trim, the dialogs and deleting a fillet name it too, since there its curve
+  often stays. Automatic constraints and Coincident are never named.
+- When Delete also says why it took a whole polygon or left copies alone,
+  that follows: "Deleting Polygon 1 removed Mirror 1. Take control in its
+  dialog first to delete single sides."
+- Deleting a projected edge names a mirror about it the same way, also with
+  Delete on the sketch's line for its lost projections.
 
 ## 4. The ruler and dimensions
 
@@ -399,7 +500,12 @@ Converting:
    dimension), on a toolbar tool and on changing the plane, until it reads
    or Esc, Undo, Cancel, Delete dimension or deleting what it measures
    closes it. The field keeps the keyboard through such a click, so the
-   next keys still type into it. Every Finish is disabled meanwhile.
+   next keys still type into it, and a tool or constraint pressed in the
+   toolbar, the tool gallery or the suggestion bar, a tool's key and Box
+   select do nothing until the field reads. With text the field reads,
+   such a press commits it like a click away and then runs, a constraint,
+   Construction, a pattern, Fillet or Chamfer on the selection the value
+   measured. Every Finish is disabled meanwhile.
 4. Esc during step 2 or 3: no dimension is created, the ruler returns.
 5. A distance between two points that are not the ends of one line
    measures the way its value is placed (`DistanceAxis::placed`), live
@@ -430,7 +536,10 @@ once placed, like the other geometry first constraints.
 
 Existing dimensions: always visible while in sketch mode. Dragging the
 value moves it and stores where it was dropped, as one undo step, and from
-then on it stays there. A press and release in place opens its value.
+then on it stays there. A press and release in place opens its value. While
+a drawing tool is armed, a value (an offset's too) lets presses and hover
+through (`icara::passive_pill`), so a click on it places the shape's next
+point, and it opens again with Select.
 Delete removes a selected one. Over-defining dimensions follow
 rule 16. A typed value, also one typed while the dimension is created or read
 from a parameter, moves the geometry to the nearest shape, unless that fails
@@ -445,38 +554,58 @@ moved leave the free part of the view, the view zooms out until they fit,
 holding the point that moved least still on screen, or zooming about the
 free part's center when that point lies so near its edge that holding it
 would zoom out more than 1.5 times as far. It never zooms in and
-never moves for a change that stays in view. A parameter never moves the
+never moves for a change that stays in view. A point the value moves by
+less than half a pixel counts as unchanged, so accepting a measured value
+as it is leaves the view alone even when the curves it holds already
+reach past the free part of the view. A parameter never moves the
 view.
 
 Placing values (`dimension_layout::layout`), the dimension values first
 and then the distance values of the sketch's offsets:
 - Each value takes the first of a few spots, in constraint order, whose
-  pill overlaps no other value and no curve, and never one under a
+  pill overlaps no other value and no curve, with no curve crossing a
+  length's dimension line between its extension lines, and never one under a
   floating panel, the suggestion bar or outside the view when another spot
-  is clear of them. Without a clear spot it crosses a curve before it
-  covers another value, and values left on another value take their spots
-  first in a second try.
+  is clear of them. Without a clear spot its dimension line is crossed
+  before its pill lies on a curve, and its pill lies on a curve before it
+  covers another value, so a value beside a line through the middle of
+  what it measures never sits on that line while a spot beside it is
+  free. Values left on another value take their spots first in a second
+  try.
 - The value of a length's ruler or of a new length being typed takes the
-  other side of its span when its usual spot lies there, and moves out
+  other side of its span when its usual spot lies under more panels and
+  values, under as many while its pill lies on more curves, or on as many
+  while more curves cross its dimension line between the extension lines,
+  so the ruler of a
+  triangle's base sits below the base and not across the long side, like
+  the value committed from it. It moves out
   until its pill, at the size it draws, clears the span by a curve's pick
   distance, so the second click of a double click on a steep line never
   lands on it (`dimension_layout::ruler_spot`), also a vertical line being
   drawn. The value of a circle's or an arc's ruler sits outside its rim,
   its radial line run on to it. These values and the live values of a
-  shape being drawn count the values of the sketch's dimensions as covered,
-  so they never hide one (`dimension_layout::value_boxes`).
+  shape being drawn, also the joined value of a small rectangle, count the
+  values of the sketch's dimensions as covered, so they never hide one
+  (`dimension_layout::value_boxes`).
 - A value keeps its spot while the view moves, until a panel, another
-  value or a curve covers it or it reaches the view's edge
+  value or a curve covers it, it reaches the view's edge or another free
+  spot has fewer curves crossing its dimension line
   (`Tools::dimension_spots`).
 - A value's pill never wraps its text: one reaching past the right or
   bottom edge of the view sits against it, also one dragged there, and
-  one the suggestion bar would cover sits on top of the bar.
+  one the suggestion bar would cover sits on top of the bar, with its
+  lines run to it there (`viewport/value_floor.rs`), also while it is
+  typed, its shape is being drawn or a selection offers it. An angle's arc keeps the size its value
+  was placed at.
+  Open point: dimension values the bar lifts each move on their own, so
+  two placed above each other under it land on one spot.
 - The creation click of a length only picks the side and distance of its
   line, and its value slides along that line, at least three pill widths,
   so a short length's value moves clear of its neighbours with its line
   run on to it.
 - Constraint glyphs and the tip of what the next drawing click adds step
-  away from the pills.
+  away from the pills, the tip also from the live values of the shape
+  being drawn.
 - A length's line runs through its value and a radial line points at it,
   so a value past an end of the line or outside the circle has the line
   run on to it (`Ruler::run_on`). An angle's value sits on the middle of
@@ -501,7 +630,8 @@ What they see: every curve of the sketch grows or shrinks by the same
 factor about the sketch origin, so the new dimension holds its value and
 the shape stays as drawn. Points on the origin or the X and Y axes stay on
 them, and the value of the new dimension sits where it was placed, scaled
-with the sketch. No notice shows.
+with the sketch. The height of a text grows along, unless a formula holds it.
+No notice shows.
 
 When it scales, all of these hold:
 - The new dimension is a length: a distance, a point to line distance, a
@@ -511,7 +641,7 @@ When it scales, all of these hold:
   no size, so they don't count, and the values of driven ones move with
   the sketch.
 - Nothing else fixes the sketch's size: no projected model vertex or edge
-  (also not one the new dimension itself picks), no fixed point, no linear
+  (also not one the new dimension itself picks), no Fix, no linear
   pattern and no offset, whose spacing and distance are lengths.
 - The part has no body yet: no earlier step built geometry, and the sketch
   does not lie on a face or a plane offset from one.
@@ -525,7 +655,7 @@ When it scales, all of these hold:
 Otherwise the typed value solves as above, keeping the nearest shape.
 
 What is stored: nothing new. The scale is the moved points and changed
-circle radii, in the same undo step as the dimension, so one Undo takes
+circle radii and text heights, in the same undo step as the dimension, so one Undo takes
 both back.
 
 Camera: like after every typed value (above), the view zooms out when the
@@ -560,13 +690,44 @@ Visibility:
 - Coincident points never show a glyph. They render as a filled dot, free
   endpoints as hollow dots.
 
-Placement: 16 px glyph plates near the entity midpoint, offset 10 px from the
-curve, grouped per entity in a row (`⊥ ∥ =`). Pair glyphs (Parallel,
-Perpendicular, Equal, Tangent, Concentric, Symmetric) appear on each of their entities.
+Placement: 24 x 18 px glyph plates (16 px icons) in one row per element
+(`⊥ ∥ =`), along the curve and 10 px clear of it, so clear of its points too.
+Pair glyphs (Parallel, Collinear, Perpendicular, Equal, Tangent, Concentric,
+Symmetric) appear on each of their entities.
+- A row never jumps: its place follows from the curves of the sketch, the zoom,
+  how many glyphs it has and the dimension values, never from which other
+  glyphs there are or show.
+- A line's row sits at its middle, that of a steep line up to a third from its upper end,
+  above the line or right of an upright one. It takes the other side, or a
+  quarter of the line, where the usual spot has less than 60 % of the best
+  room. The room of a spot is the largest circle that touches the curve there
+  and crosses no other curve, at most as wide as the line, so it doesn't depend on the zoom.
+- A circle's row lies outside the rim at the upper left, an arc's outside its
+  middle, or at another place of the rim or inside by the same rule.
+- In a narrow gap between curves a row sits closer to its own, down to 3 px, so in a small
+  rectangle the icons of two sides don't join to look like another.
+- The row of an axis starts 44 px from the origin, clear of the other axis.
+- The glyphs of a point start at its upper right, or in the quarter around it
+  farthest from its curves and from the rows of its lines. Points at one place share a row.
+- A row a dimension value covers takes its next best spot. The ruler of the
+  selection keeps off the rows itself and takes the other side of its line.
+- In a dense sketch glyphs of different curves can still overlap: rather that
+  than glyphs that jump or lie far from their curve. A selected glyph and
+  those of the hovered or selected element lie on top, and a click takes the
+  glyph drawn there.
+- Without `Show all constraints` the glyphs of the hovered element stay while
+  the cursor is within 24 px of one of them, and the whole row stays beside a selected glyph.
+- Under touch density the glyphs of a row lie farther apart, so a finger's
+  44 px reach never takes the next glyph of the row, and farther from the
+  curve, so where there is room the reach ends before it. In a narrow gap it
+  covers the curve too. A tap on a glyph or a value takes that one, also
+  within reach of another glyph.
+- The buttons and the refusal's name beside a glyph start past the glyphs of
+  its row on the same height.
 
-Glyphs: Horizontal `⎯`, Vertical `|`, Parallel `∥`, Perpendicular `⊥`,
+Glyphs: Horizontal `⎯`, Vertical `|`, Parallel `∥`, Collinear two bars on one line, Perpendicular `⊥`,
 Tangent `⌒`, Concentric `◎`, Equal `=`, Midpoint `△` over a dot, Symmetric `⇹`, Point on curve
-`•` on the curve. Existing `glyph_button` look (no chrome until hovered).
+`•` on the curve, Fix a padlock. Existing `glyph_button` look (no chrome until hovered).
 
 Interaction:
 - Hover a glyph: its constrained entities highlight in `ACCENT`, the partner
@@ -631,7 +792,8 @@ Pickable outside sketch mode with no tool armed: faces (ray pick), edges
   has too many crossing curves to show its regions."
 
 Extrude flow A, selection first:
-1. Select one or more regions and/or planar faces, click `Extrude` (E).
+1. Select one or more regions and/or planar faces, click `Extrude` or press
+   E outside a sketch (`ux-core.md` 5.3.2).
 2. Draft opens with `Profiles: 2 selected` filled, preview visible
    immediately at the default depth, depth arrow handle shown.
 
@@ -653,6 +815,7 @@ Extrude flow B, tool first:
 │ Profiles  [ 2 selected       ✕ ] │  active field outlined
 │ Extent    [Distance|Symmetric|All|To face|To next]
 │ Depth     [ 10 mm       ] [Flip] │
+│ Taper angle            [ 0 deg ] │
 │ Operation [Add|Subtract|New body]│
 ├────────────────┬─────────────────┤
 │    Cancel      │     Accept      │
@@ -665,11 +828,43 @@ Extrude flow B, tool first:
   (`Extrude::mode`). A picked mode stays. A negative depth adds while the
   part has no body yet, and a depth that leaves Distance or Symmetric or
   reads a parameter keeps the mode it has then.
-- Flip (beside Depth, Distance only, pressed while the depth is negative)
-  negates the depth, or the expression it reads. Until a mode is picked,
-  the mode follows the new sign like in Fusion, so a Flip into the body
-  cuts and a Flip out of it adds. Picking Add or Subtract keeps the
-  depth's direction.
+- Flip (beside Depth, for Distance and To next, greyed for Symmetric and
+  All) runs the extrude the other way. For Distance it is pressed while the
+  depth is negative, by the value it has now when it reads a parameter, and
+  negates the depth, or the expression it reads. Another extent keeps that
+  expression, so a flipped Distance chosen again after To next still runs
+  the other way. Until a mode is picked, the mode follows the new sign like
+  in Fusion, so a Flip into the body cuts and a Flip out of it adds.
+  Picking Add or Subtract keeps the depth's direction.
+- Flip on To next is pressed while the extrude runs against the profile
+  normal, also when it found the body there without a press. A press looks
+  the other way first, so a sketch between two walls reaches either, and
+  leaves Operation as it is. Pressing To next again keeps the side, and
+  choosing another extent drops it. When the other way has no body, or only
+  part of the profile meets it, a press leaves the extrude where it is and
+  an info line says so until the next change, "The profile meets no body the
+  other way, so Flip changes nothing." or "Part of the profile misses the
+  body the other way, so Flip changes nothing."
+- Taper angle leans every side of a Distance extrude by the same angle
+  from its depth, -89 to 89 deg and 0 at first. Like a Sweep's and as in
+  Fusion, a positive angle widens the solid away from the sketch and a
+  negative one narrows it, a hole in the profile the other way round. A
+  Draft counts the other way, its positive angle narrows the body along the
+  pull. The profile keeps its size on the sketch plane, whichever way the
+  depth runs. The other extents don't taper: the field stays in place,
+  greyed as "Distance only", and the angle comes back with Distance. An
+  angle below about 0.006 deg leaves the sides straight, since the kernel
+  tilts by no less.
+- Touching regions of a sketch taper as one. Picked faces taper one by one,
+  also two flush faces side by side, so a negative angle leaves a notch
+  between them.
+- The taper tilts the sides with the builder of the Draft step
+  (`draft.md`), so they keep their names and later steps their picks. "The
+  sides can't taper this far. Try an angle between 0 and -18 deg." names an
+  angle that builds for every region or face of the step, and "A side along
+  a free form curve can't taper. Set the taper angle to 0, or draw the
+  profile with lines and arcs." comes up for a projected free form curve.
+  It has no drag handle.
 - To face ends on the plane of a flat End face or of a datum plane picked
   into the End face field, and on the face itself when it is curved. A
   flat End face's plane and a datum's plane are unbounded, so the profile
@@ -705,16 +900,37 @@ Extrude flow B, tool first:
   then To face again. Clicking the End face it holds or accepting it
   unchanged keeps the flat end, and the dialog shows no sign of it.
   Clearing the End face picks All, so a face picked after that, the same
-  one too, ends on its plane. To next ends each part of the profile where
-  it first meets the body, on flat and curved faces alike, for sketch
-  regions and picked faces. To next and a curved To face run along the
-  profile normal when the profile meets the body or End face that way, and
-  the other way only when it meets nothing there, so a pillar sketched on
-  a block's top runs up to a plate above rather than down through the
-  block. A profile that misses part of a curved End face or of the body on
-  that side fails with "Part of the profile misses the end face. Pick a
-  face the whole profile meets, or pick Distance." or "Part of the profile
-  misses the body. Move the profile over the body, or pick Distance."
+  one too, ends on its plane. An End face or a picked face an earlier step
+  split into pieces is described in `naming.md` section 13. To next ends
+  each part of the profile where it first meets the body, on flat and curved
+  faces alike, for sketch regions and picked faces. A new To next and a
+  curved To face run along the profile normal when the profile meets the
+  body or End face that way, and the other way only when it meets nothing
+  there, so a pillar sketched on a block's top runs up to a plate above
+  rather than down through the block. A To next also runs the other way when
+  only part of the profile meets the body along the normal and all of it
+  does the other way. A curved To face that part of the profile misses fails
+  with "Part of the profile misses the end face. Pick a face the whole
+  profile meets, or pick Distance." and a To next that neither way takes the
+  whole profile with "Part of the profile misses the body. Move the profile
+  over the body, or pick Distance.", which Flip can't help.
+- Accept of a new or edited To next stores the side the preview shows, once
+  the build of the preview is there, which an Accept pressed before waits
+  for. The step then looks there first, so a wall that grows or shrinks on
+  the other side later doesn't move it. When its own wall is gone, or part
+  of the profile no longer meets it while all of it meets the body the other
+  way, the step runs the other way and warns, "The profile meets no body on
+  the side this was made for, so it now cuts on the other side." or "Part of
+  the profile misses the body on the side this was made for, so it now cuts
+  on the other side." ("runs to" for Add and New body). Looks right or
+  Accept stores the new side. Several faces that run different ways store no
+  side, and their warning has no Looks right.
+- A To next saved before this keeps the rule of a new one on every build, so
+  a wall that grows into the way along the normal still takes it, without a
+  warning. It stores its side once its dialog is accepted, also unchanged.
+- A new step that runs along the normal is stored like those older ones.
+  It stays on its wall while that is there, and turns without a warning
+  when the wall is gone.
 - A Subtract To next whose profile starts outside the body, beside it or
   in one of its cavities, cuts through the first stretch of material it
   meets and ends where the profile leaves the body again, on flat and
@@ -727,7 +943,8 @@ Extrude flow B, tool first:
   nothing." and "This adds nothing.", for Distance followed by a pointer to
   Flip once a mode is picked. While the depth's sign sets the mode, an add
   points to Subtract and a Distance cut to Flip, then Subtract, since the
-  flipped depth adds.
+  flipped depth adds. A To next that adds nothing points to Flip when it
+  adds something the other way.
 - A cut that would remove the whole body fails with "This cut would remove
   the whole body. Make it smaller, or delete the body instead." and the
   body stays.
@@ -818,7 +1035,9 @@ the button's variant: the button shows its icon and its tip names it
 ("Center rectangle (R)"). A press on the button, or its key, arms that
 variant. The choice is remembered per user in the library state, like
 `Show all constraints`, so it survives a relaunch and holds in every
-document. The Draw group never scrolls on its own, and on Compact and Phone
+document. The Draw group gives up width last: it keeps all its tools until
+every other group is down to three, then scrolls on its own like them
+(`ToolGroup::narrows_last`), and on Compact and Phone
 windows the `▾` sits in the scrolling toolbar too, acting on a tap while a
 finger drag along the toolbar scrolls it. The tool gallery (`All tools`)
 shows a tile per variant in place of the button, whose label wraps onto
@@ -912,17 +1131,24 @@ show no size yet, and the line shows no angle yet.
   rectangle are shorter on screen than a pill
   (`dimension_layout::joined`), one joined pill "3 x 2 mm" shows both
   sizes diagonally beside the first point, away from the cursor and clear
-  of the panels (`dimension_layout::joined_spot`), each number typed into on its
+  of the panels and the dimension values, else at the diagonal under the
+  fewest of them (`dimension_layout::joined_spot`), each number typed into on its
   own, and the rulers hide. A pill never wraps its text, one reaching
   past the right edge sits against it. A circle's diameter sits outside its rim
   on the side away from the cursor and keeps that side once the radius
   reaches 10 px, for the same reason (`ToolState::size_side`). It takes another side only while a
-  panel covers it. Right after the first click, before the
+  panel covers it. While a finger draws, it sits above the shape instead,
+  a polygon's side count on top of it, so both stay above the finger
+  (`sizes::hold_side_up`). Values the suggestion bar would cover move up
+  together onto it, and both stay below the header. On a phone held sideways
+  with less room between the two than both need, the side count sits beside the
+  diameter on the bar (`ValueRoom::stack`). Right after the first click, before the
   cursor moves, they read 0 x 0 beside that point.
 - Typing (`crates/part-workspace/src/draw_size.rs`): a digit, `.` or `-` that no field takes
   types into the first value (length, width, diameter), which is outlined in
   `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value
-  (height, then back to width). A click or tap on a pill types into it,
+  (height, then back to width), Shift+Tab to the one before, staying on the
+  first. A click or tap on a pill types into it,
   with the on-screen keyboard on touch (`icara::system_keyboard`). The
   shape holds still while the mouse is over a pill or a panel
   (`pointer_free`). A value reads units and parameters

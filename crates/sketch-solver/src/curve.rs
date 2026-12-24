@@ -58,6 +58,24 @@ pub enum Contact {
     End(bool),
 }
 
+impl Contact {
+    /// The same contact with every search starting at 0.
+    pub(crate) const fn unseeded(self) -> Self {
+        match self {
+            Self::AlongLine { line, .. } => Self::AlongLine { line, seed: 0.0 },
+            Self::Around { center, .. } => Self::Around { center, seed: 0.0 },
+            Self::Beside { other, .. } => Self::Beside {
+                other,
+                seeds: Seeds {
+                    at: (0.0, 0.0),
+                    turn: 0.0,
+                },
+            },
+            Self::Nearest(_) | Self::End(_) => self,
+        }
+    }
+}
+
 fn cross(a: Vec2, b: Vec2) -> f64 {
     a.0 * b.1 - a.1 * b.0
 }
