@@ -12,6 +12,8 @@ pub enum ChainError {
     Gap,
     #[error("The curves close.")]
     Closed,
+    #[error("A spline is among the curves.")]
+    Spline,
 }
 
 /// Where a walked line or arc runs in the sketch's plane.
@@ -110,12 +112,17 @@ impl OpenChain {
     ///
     /// # Errors
     ///
-    /// [`ChainError::Gap`] when the curves leave a gap or branch, [`ChainError::Closed`] when they close.
+    /// [`ChainError::Spline`] when a spline is among the curves, [`ChainError::Gap`] when they
+    /// leave a gap or branch, [`ChainError::Closed`] when they close.
     pub fn of(sketch: &Sketch, curves: &[Uuid]) -> Result<Self, ChainError> {
         if let [only] = curves {
             if matches!(sketch.entity(*only), Some(SketchEntity::Circle { .. })) {
                 return Err(ChainError::Closed);
             }
+        }
+        let spline = |id: &Uuid| matches!(sketch.entity(*id), Some(SketchEntity::Spline { .. }));
+        if curves.iter().any(spline) {
+            return Err(ChainError::Spline);
         }
         let (path, closed) = sketch.joined_chain(curves).ok_or(ChainError::Gap)?;
         if closed {
@@ -236,7 +243,10 @@ impl Sketch {
                     sweep,
                 })
             }
-            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+            // Ribs and bent sheets don't run along a spline yet.
+            SketchEntity::Circle { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Projected { .. } => None,
         }
     }
 }
