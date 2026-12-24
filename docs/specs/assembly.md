@@ -244,7 +244,11 @@ Rules:
   its limit.
 - A number the other joints can't follow all the way moves the
   parts as near to it as they go, and the dialog says "Angle: Held at 151.8°
-  by the other joints." Accept then stores the value they reached.
+  by the other joints." Accept then stores the value they reached. A number
+  with an expression keeps the expression, and the joint's row in the Joints
+  panel shows the warning badge with "Angle is 84.2°, held at 94.4° by the
+  other joints." as its tooltip. The same badge says "Angle is 84.2°, held at
+  the maximum, 60°." where a limit of the joint itself stops it (section 9).
 - Where the joints agree, the order they were made in doesn't change where
   the parts go.
 - A loop that closes for the first time has no side to keep yet. Its parts go

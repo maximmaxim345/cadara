@@ -1006,7 +1006,9 @@ stores the placements and joint values its build shows, and Accept of a move
 and the drop of a drag the placements of the parts they took along
 (`src/kept.rs`).
 `src/freedom.rs`
-says what a part may still do, found once per build. A part on a loop drags
+says what a part may still do and `src/held.rs` which expressions the other
+joints of a loop hold off their value, each found once per build when a view
+asks. A part on a loop drags
 by `LinkageDrag` (`src/linkage.rs`): the mechanism moves the values
 toward the cursor and closes the loop after each small step. The drag stores the
 values, so the build has no loop left to solve. After the joints
