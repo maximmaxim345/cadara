@@ -2,7 +2,7 @@
 
 CADara is an open-source parametric CAD application, designed with a focus on simplicity and user experience. Built on the robust [OpenCASCADE](https://dev.opencascade.org/) B-Rep kernel and modern technologies like [Rust](https://www.rust-lang.org/), [iced](https://iced.rs/), [wgpu](https://wgpu.rs/) and [WebAssembly](https://webassembly.org/), with a [CRDT](https://crdt.tech/)-based project history, CADara aims to be a user-friendly open-source CAD solution while maintaining power and flexibility.
 
-CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Collaboration, drawings and more are still missing (see Status and Roadmap below).
+CADara is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Collaboration, printed drawings and more are still missing (see Status and Roadmap below).
 
 <p align="center">
   <img src="docs/screenshots/desktop.png" alt="An assembly of a drybox base and its lid, cut open by a section, on a desktop" width="57%">
@@ -87,24 +87,28 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 
 ### What Works Today
 
-- Projects with folders, Part and Assembly documents, autosave and undo and redo of every change
+- Projects with folders, Part, Assembly and Drawing documents, autosave and undo and redo of every change
 - [History](docs/specs/history.md): a timeline of a document's changes to open any earlier state read only, measure, section and export it
 - Sketches with lines, rectangles, circles, arcs, slots and polygons, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
-- Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Fillet, Chamfer, Hole, Shell, Combine (join, cut, intersect), Pattern (mirror, linear, circular), Move, datum planes and reference images, all editable afterwards, with stable references to the faces and edges they use
+- Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Rib, Fillet, Chamfer, Hole (with ISO metric screw sizes and threads), Shell, Draft (faces tilted for a mold), Combine (join, cut, intersect), Delete face, Offset face and Thicken (also on imported bodies), Pattern (mirror, linear, circular), Move, datum planes, axes and points and reference images, all editable afterwards, with stable references to the faces and edges they use
 - Parameters and expressions in step values and sketch dimensions
-- Assemblies that place parts and other assemblies, join them with rigid, revolute, slider and cylindrical joints, ground them and model parts inline
+- Assemblies that place parts and other assemblies, join them with rigid, revolute, slider, cylindrical, planar and ball joints, ground them and model parts inline
 - [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
 - Section views and Measure
+- A material for each body, built in or your own, which colors it in the view and in STEP and 3MF files and gives its mass in Measure
+- [Drawings](docs/specs/drawings.md) that lay out views of parts and assemblies on a sheet and follow their changes
 - A [ray traced view](docs/specs/ray-traced-view.md) in Parts and Assemblies, with studio lighting, shadows and preview finishes on desktop and WebGPU
-- STEP import, export as STEP, STL, 3MF and OBJ, flat faces and sketches as DXF, [Print](docs/specs/print.md), which lays parts flat on a 3D printer's plate and opens them in a slicer, and project export and import as `.cadara` files
+- [Flat patterns](docs/specs/flat-pattern.md) of parts bent from sheet, with their size and bend lines, as DXF for a laser cutter
+- [Print](docs/specs/print.md), which lays parts flat on a 3D printer's plate and opens them in a slicer
+- STEP import, DXF import into a sketch, export as STEP, STL, 3MF and OBJ, flat faces, sketches and views as DXF, and project export and import as `.cadara` files
 - A desktop app (tested on macOS, Linux and Windows in CI) and a web app, with mouse, touchpad and touch input and layouts for phones and tablets
 
 ### Not There Yet
 
 - Collaboration: the project log is built for it, but projects are single user and nothing syncs between devices
 - Branching and merging in the app
-- Assembly features beyond joints, such as planar and ball joints or flexible sub-assemblies
-- Drawings, bills of materials and scripting
+- Assembly features beyond joints, such as flexible sub-assemblies
+- Side views, dimensions and a title block in drawings and their PDF, bills of materials and scripting
 
 ## 🔨 Building and Running
 

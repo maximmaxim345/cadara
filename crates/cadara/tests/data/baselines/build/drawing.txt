@@ -1,0 +1,140 @@
+# Builds the baseline project `drawing` with the debug driver (docs/debug-driver.md, Picture
+# comparison):
+#
+#   cargo make shots run --app target/debug/cadara --out /tmp/drawing \
+#     crates/cadara/tests/data/baselines/build/drawing.txt
+#
+# which writes `/tmp/drawing/drawing.cadara`. In it a plate of 80 x 50 x 8 mm with four holes,
+# an assembly of two of them, and a drawing of each. The drawing of the plate has three views,
+# one of them turned and one dragged after it was added.
+
+resize 1440 900
+
+msg newproject:Drawing
+wait
+
+msg newdoc
+wait
+
+msg docname:Plate
+msg doccommit
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -40 -25
+
+click sketch 40 25
+
+msg tool:circle
+
+click sketch -25 -10
+
+click sketch -21 -10
+
+msg tool:circle
+
+click sketch 25 -10
+
+click sketch 29 -10
+
+msg tool:circle
+
+click sketch -25 10
+
+click sketch -21 10
+
+msg tool:circle
+
+click sketch 25 10
+
+click sketch 29 10
+
+msg done
+msg constraint:dimension
+
+click sketch 0 25
+
+click sketch 0 31
+
+msg dimval:80
+msg dimcommit
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:8
+msg accept
+wait
+
+msg newassembly
+wait
+
+msg docname:Two plates
+msg doccommit
+wait
+
+msg insertsrc:0
+wait
+msg accept
+wait
+msg insertsrc:0
+wait
+msg value:x=100
+msg value:y=20
+msg accept
+wait
+
+msg newdrawing
+wait
+
+msg tab:1
+wait
+
+msg newdrawing
+wait
+
+msg baseview
+msg viewfrom:bottom
+wait
+
+msg accept
+wait
+
+msg baseview
+msg viewfrom:iso
+wait
+
+msg accept
+wait
+
+msg editview:1
+msg viewfrom:top
+wait
+
+msg accept
+wait
+
+press 878 469
+
+move 860 440
+
+move 800 400
+
+release
+
+wait
+dump
+shot {out}/plate-drawing.png
+
+msg save
+msg home
+wait
+
+msg exportproject:0:{out}/drawing.cadara
+wait

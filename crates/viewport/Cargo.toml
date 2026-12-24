@@ -20,3 +20,4 @@ iced.workspace = true
 computegraph.workspace = true
 thiserror.workspace = true
 project.workspace = true
+serde.workspace = true
