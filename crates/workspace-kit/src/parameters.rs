@@ -151,7 +151,8 @@ pub fn typed_name(text: &str) -> &str {
     }
 }
 
-/// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows it.
+/// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows
+/// it and the name is no longer than a parameter's may be.
 #[must_use]
 pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggestion> {
     let word = typed_name(text);
@@ -164,7 +165,8 @@ pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggest
         .filter(|p| p.name != word && p.name.to_lowercase().starts_with(&lower))
         .map(|p| Suggestion::Use(p.name.clone()))
         .collect();
-    if create && expression::valid_name(word) && !scope.iter().any(|p| p.name == word) {
+    let new = word.len() <= expression::MAX_NAME && scope.iter().all(|p| p.name != word);
+    if create && new && expression::valid_name(word) {
         out.push(Suggestion::Create(word.to_string()));
     }
     out
@@ -282,6 +284,29 @@ pub fn edit_error(
     expression::parameter_value(name, &candidate)
         .err()
         .and_then(|e| error(EditField::Value, false, e.to_string()))
+}
+
+/// Why renaming the row of `edit` does nothing, asking `may_replace` whether the expressions reading it may take the new name.
+#[must_use]
+pub fn rename_too_long(
+    edit: &ParamEdit,
+    may_replace: impl FnOnce(&str, &str) -> bool,
+) -> Option<EditError> {
+    let from = edit.original.as_deref()?;
+    let to = edit.name.trim();
+    (from != to && !may_replace(from, to)).then(|| EditError {
+        field: EditField::Name,
+        message: format!(
+            "Too many values use \u{201c}{from}\u{201d} for a name this long. Enter a shorter one."
+        ),
+        unfinished: false,
+    })
+}
+
+/// The notice when parameter `name` stays, since putting its value where it is used makes the expressions too long.
+#[must_use]
+pub fn kept_notice(name: &str) -> String {
+    format!("\u{201c}{name}\u{201d} stays, too many values use it to write its value into each.")
 }
 
 /// What saving a valid edit of a row of `own` changes.
@@ -444,8 +469,8 @@ pub struct Panel<'a, M> {
     pub on_menu: fn(String, iced::Point) -> M,
     pub toggle: M,
     pub escape: M,
-    /// The tab shows an earlier state in History, so `+ Parameter` greys.
-    pub read_only: bool,
+    /// Why the tab only reads, which greys `+ Parameter`.
+    pub read_only: Option<&'a workspace::ReadOnly>,
 }
 
 impl<'a, M: Clone + 'a> Panel<'a, M> {
@@ -455,34 +480,39 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         use iced::widget::{column, row, text};
 
         let wrap = self.wrap;
-        let field =
-            |id, hint, value: &'a str, on_input: fn(String) -> ParamMessage, on_enter, portion| {
-                let input = icara::inline_text_hint(
-                    hint,
-                    id,
-                    value,
-                    move |t| wrap(on_input(t)),
-                    wrap(on_enter),
-                );
-                icara::focus::field(
-                    hint,
-                    value,
-                    icara::system_keyboard(
-                        icara::select_on_focus(
-                            input.width(iced::Length::FillPortion(portion)),
-                            None,
-                            None,
-                            None,
-                        ),
-                        value,
+        let field = |id,
+                     (hint, max),
+                     value: &'a str,
+                     on_input: fn(String) -> ParamMessage,
+                     on_enter,
+                     portion| {
+            let input = icara::inline_text_hint(
+                hint,
+                max,
+                id,
+                value,
+                move |t| wrap(on_input(t)),
+                wrap(on_enter),
+            );
+            icara::focus::field(
+                hint,
+                value,
+                icara::system_keyboard(
+                    icara::select_on_focus(
+                        input.width(iced::Length::FillPortion(portion)),
+                        None,
+                        None,
+                        None,
                     ),
-                )
-            };
+                    value,
+                ),
+            )
+        };
         let fields = icara::tab_to(
             row![
                 field(
                     NAME_FIELD,
-                    "Name",
+                    ("Name", icara::MAX_NAME),
                     &edit.name,
                     ParamMessage::NameInput,
                     ParamMessage::NameEntered,
@@ -490,7 +520,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 ),
                 field(
                     EXPRESSION_FIELD,
-                    "Value",
+                    ("Value", icara::MAX_INPUT),
                     &edit.expression,
                     ParamMessage::ExpressionInput,
                     ParamMessage::Commit,
@@ -596,7 +626,7 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             }
             let name = row.name.clone();
             let edit = || wrap(ParamMessage::EditValue(name.clone()));
-            let line = Self::line(row, name_column, (!self.read_only).then(edit));
+            let line = Self::line(row, name_column, self.read_only.is_none().then(edit));
             rows = rows.push(
                 icara::tree_row(
                     icara::RowIcon::Icon(icara::Icon::Parameter),
@@ -660,8 +690,8 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             self.toggle.clone(),
             Some((
                 "+ Parameter",
-                (!self.read_only).then(|| wrap(ParamMessage::Add)),
-                workspace::READ_ONLY,
+                self.read_only.is_none().then(|| wrap(ParamMessage::Add)),
+                self.read_only.map_or("", |why| &why.text),
             )),
             scrollable(container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,

@@ -3,7 +3,7 @@ use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
 use crate::operation::sketch_spline::SplinePoint;
-use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
+use crate::profile::{bounded_profile, build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
@@ -2067,6 +2067,8 @@ pub enum ComputeRegionsError {
     Face,
     #[error("The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.")]
     TooFar,
+    #[error("The curves of this sketch cross too often to find its regions. Split it into several sketches.")]
+    TooManyCrossings,
 }
 
 /// A region reaching further from the origin of its sketch than this, in mm, that fails to build
@@ -2357,14 +2359,15 @@ fn wire_from_edges(edges: &[(CurveFragmentKey, Edge)]) -> Option<Wire> {
 /// The regions of the sketch as B-Rep faces, none for a sketch of open curves.
 ///
 /// # Errors
-/// Returns [`ComputeRegionsError`] on wire or face conversion failures and for a loop too large
-/// for a region.
+/// Returns [`ComputeRegionsError`] on wire or face conversion failures, for a loop too large for a
+/// region, and when the curves cross at more than [`crate::profile::MAX_CROSSINGS`] points.
 pub fn compute_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
     frame: &ResolvedFrame,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
-    let profile = build_profile(sketch_id, sketch);
+    let profile =
+        bounded_profile(sketch_id, sketch).ok_or(ComputeRegionsError::TooManyCrossings)?;
     if profile.too_large {
         return Err(ComputeRegionsError::TooFar);
     }

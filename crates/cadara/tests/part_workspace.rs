@@ -1934,6 +1934,7 @@ fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
         before_draft: Some(std::sync::Arc::clone(&before)),
         sketch: std::sync::Arc::default(),
         images: Default::default(),
+        others: Default::default(),
     };
     let input = OverlayInput {
         view: &content.state.view.camera.view(),

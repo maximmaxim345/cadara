@@ -1,20 +1,40 @@
 //! Sparse Cholesky factorization of symmetric positive definite matrices.
 
+use crate::work::{product, Work};
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-/// The variables in a minimum degree order and those left that each meets when it goes, for a matrix as in [`Symbolic::new`].
+/// The variables of a matrix in a minimum degree order.
+pub struct Eliminated {
+    pub order: Vec<usize>,
+    /// The variables left that each meets when it goes.
+    structure: Vec<Vec<usize>>,
+    /// Multiplications one factorization in this order takes.
+    factoring: u64,
+}
+
+/// Puts the variables of a matrix as in [`Symbolic::new`] in order within `work`, which also has to last for as many `factorizations`, `None` when it does not.
 ///
 /// With `shallow`, a variable also waits for each one that went before it in turn, so a chain folds up everywhere at once instead of from its ends.
 pub fn eliminated<'c>(
     size: usize,
     cliques: impl IntoIterator<Item = &'c [usize]>,
     shallow: bool,
-) -> (Vec<usize>, Vec<Vec<usize>>) {
+    factorizations: u64,
+    work: &Work,
+) -> Option<Eliminated> {
+    let lasts = |least: u64| work.holds(least.saturating_mul(factorizations));
     let mut neighbors: Vec<Vec<usize>> = vec![Vec::new(); size];
     for clique in cliques {
+        lasts(full(clique.len()))?;
+        work.spend(product(clique.len(), clique.len()))?;
         for &v in clique {
             neighbors[v].extend(clique.iter().copied().filter(|&other| other != v));
+            // Many cliques over the same variables would pile up copies.
+            if neighbors[v].len() > 2 * size {
+                neighbors[v].sort_unstable();
+                neighbors[v].dedup();
+            }
         }
     }
     for list in &mut neighbors {
@@ -29,10 +49,16 @@ pub fn eliminated<'c>(
         .collect();
     let mut order = Vec::with_capacity(size);
     let mut structure = Vec::with_capacity(size);
+    let mut factoring = 0_u64;
     while let Some((_, next)) = waiting.pop_first() {
         let clique = std::mem::take(&mut neighbors[next]);
+        let below = clique.len() + 1;
+        // What is left holds a full matrix of the clique, so it takes at least as much as that.
+        lasts(factoring.saturating_add(full(below)))?;
+        factoring = factoring.saturating_add(product(below, below + 1) / 2);
         order.push(next);
         for &u in &clique {
+            work.spend((neighbors[u].len() + clique.len()) as u64)?;
             waiting.remove(&(neighbors[u].len() + depth[u], u));
             let known = |v: &usize| *v == u || neighbors[u].binary_search(v).is_ok();
             if clique.iter().all(known) {
@@ -47,7 +73,11 @@ pub fn eliminated<'c>(
         }
         structure.push(clique);
     }
-    (order, structure)
+    Some(Eliminated {
+        order,
+        structure,
+        factoring,
+    })
 }
 
 /// The structure of a symmetric matrix and of its Cholesky factor in a minimum degree order.
@@ -65,6 +95,8 @@ pub struct Symbolic {
     runs: Vec<Run>,
     /// First run of each factor row.
     first_run: Vec<usize>,
+    /// Multiplications one factorization takes.
+    work: u64,
 }
 
 /// Entries of one factor row whose columns hold the same rows from there on.
@@ -84,10 +116,29 @@ pub struct Factor<'a, const LANES: usize> {
     definite: [bool; LANES],
 }
 
+/// Multiplications that factoring a full `size` by `size` matrix takes.
+const fn full(size: usize) -> u64 {
+    product(size, size + 1).saturating_mul(size as u64 + 2) / 6
+}
+
 impl Symbolic {
     /// The structure of a `size` by `size` matrix whose nonzeros lie where two variables of one clique meet.
     pub fn new<'c>(size: usize, cliques: impl IntoIterator<Item = &'c [usize]>) -> Self {
-        let (order, structure) = eliminated(size, cliques, false);
+        Self::within(size, cliques, 1, &Work::unlimited()).expect("the work has no end")
+    }
+
+    /// [`Symbolic::new`] within `work`, which also has to last for as many `factorizations`, `None` when it does not.
+    pub(crate) fn within<'c>(
+        size: usize,
+        cliques: impl IntoIterator<Item = &'c [usize]>,
+        factorizations: u64,
+        work: &Work,
+    ) -> Option<Self> {
+        let Eliminated {
+            order,
+            structure,
+            factoring,
+        } = eliminated(size, cliques, false, factorizations, work)?;
         let mut position = vec![0; size];
         for (at, &v) in order.iter().enumerate() {
             position[v] = at;
@@ -122,14 +173,21 @@ impl Symbolic {
             }
         }
         first_run.push(runs.len());
-        Self {
+        Some(Self {
             position,
             start,
             rows,
             left: flat,
             runs,
             first_run,
-        }
+            work: factoring,
+        })
+    }
+
+    /// Multiplications one factorization takes.
+    #[must_use]
+    pub const fn work(&self) -> u64 {
+        self.work
     }
 
     /// Elimination position of each variable.

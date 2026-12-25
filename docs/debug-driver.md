@@ -1227,6 +1227,63 @@ control the step names. `dump` logs `debug dump lesson:` with `none`,
 (`key-tag at hole, done start-sketch outline`, `again` behind the step
 that comes up a second time).
 
+## Sessions
+
+`CADARA_SESSIONS_HERE=1`
+keeps every connection within this device and the local network off, so two
+instances with a projects folder each can meet over a `cadara-signaling` on
+this device (`docs/signaling.md`). Set it in every debug session that doesn't
+test the network itself. The messages act on the project of the tab on
+screen, else on the shown project, `_` types a space in a name, and people
+and requests count from 0 as `dump` lists them.
+
+- `msg signaling:<address>` uses this signaling service
+  (`ws://127.0.0.1:8900`), without an address none, `msg
+  relay:<address>:<user>:<password>` a relay, and `msg localnetwork:on` or
+  `:off` the local network. The projects folder keeps them.
+- `msg invite`, `msg join` and `msg connection` open the Invite or session box
+  of the project, the Join box and the connection settings. `msg
+  boxtype:<field>:<text>` fills a field of the open box: `code`, `name`,
+  `service`, `relay`, `relayuser` or `relaypassword`. Its buttons take `ui*`
+  clicks, and `key Escape` closes it.
+- `msg invite:<name>` hosts a session of the project under this name of the
+  user, `msg replacecode` gives it a new code and `msg endsession` ends it.
+  `msg sessioncode:<path>` writes its code to a file. A code lets people in,
+  so the log never holds it.
+- `msg join:<code>:<name>` asks to join, `msg canceljoin` gives up. Once
+  admitted, the project shows as soon as all of it arrived.
+- `msg admit:<n>:<view|own|shared>` lets the n-th request in to view, with a
+  branch of its own or to edit shared branches, with `:same` after it as the
+  person with the same user id from before. `msg decline:<n>` declines it.
+- `msg access:<n>:<view|own|shared>` changes what the n-th person may do and
+  `msg removeguest:<n>` removes them.
+- `msg disconnect` ends the connection of a guest until `msg reconnect`,
+  which also takes a session back that another browser tab or a window with
+  a lock of its own took. While another window holds it that does nothing.
+- `msg hidedraft:<n>` hides the n-th draft of somebody else in the shown
+  tab, or shows it again.
+
+`dump` logs the open box, the request on screen with the role chosen for it,
+whether its buttons take presses (`ready`) and whether it is folded,
+and a line for each service, request and person, how far a guest is
+and what this copy may write. `looks` counts how often it looked for refused
+changes to move into a copy. `returns` says whether a person comes back by
+themselves, which nobody does after the session ended. `draft` is the label
+of a draft somebody else has open in the shown tab. `status` is what the
+card and the title box of the shown project say, with its tip after it:
+
+```text
+debug dump session: box session
+debug dump session: box request code=HNC PG5 role=ViewOnly before=None ready=true folded=false
+debug dump session: hosting runs=true code=true elsewhere=false stored=true
+debug dump session: request 0 Robin code=HNC PG5
+debug dump session: person 0 Kim code=K4W 7TR access=own connected=true removed=false returns=true
+debug dump session: guest host=Alex arrived=true stage=In
+debug dump session: sync waiting=0 refused=0 looks=1
+debug dump session: draft 0 Alex: Adding Extrude 2 hidden=false
+debug dump session: status "Up to date": Connected to Alex
+```
+
 ## Section, Measure and Export
 
 `msg section` (or key `v`) opens the Section Analysis panel on a new

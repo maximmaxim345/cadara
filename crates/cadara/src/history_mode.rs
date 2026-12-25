@@ -204,7 +204,7 @@ pub struct HistoryMode {
     /// The tab's own workspace and viewport while the copy's show.
     present: Option<Present>,
     /// Length of the project's log the points were made from.
-    log_len: usize,
+    log_mark: (u64, usize),
     entries: Arc<History>,
     /// The branch the project has open.
     open: BranchId,
@@ -790,6 +790,16 @@ fn holds(view: &ProjectView, data: DataId) -> bool {
     view.module_of(data).is_some()
 }
 
+/// What a change named `change` did, such as "Edited Extrude 1".
+pub fn did(change: ChangeName) -> String {
+    let ChangeName { name, item } = change;
+    match item {
+        Some(ItemChange::Added) => format!("Added {name}"),
+        Some(ItemChange::Edited) => format!("{EDITED}{name}"),
+        None => done(&name),
+    }
+}
+
 /// What `entry` did as the tip of Undo names it.
 fn describe(
     history: &History,
@@ -806,11 +816,7 @@ fn describe(
     match entry.kind {
         EntryKind::Undo { target } => reached(target).map(|name| format!("Undo {name}")),
         EntryKind::Redo { target } => reached(target).map(|name| format!("Redo {name}")),
-        _ => named(position).map(|ChangeName { name, item }| match item {
-            Some(ItemChange::Added) => format!("Added {name}"),
-            Some(ItemChange::Edited) => format!("{EDITED}{name}"),
-            None => done(&name),
-        }),
+        _ => named(position).map(did),
     }
     .map_or_else(
         || capitalized(&done(&entry.label)),
@@ -866,7 +872,7 @@ fn changed_by(entries: &History, entry: &EntryDescription) -> Option<DataId> {
 }
 
 /// The data the first transaction of `changes` changes.
-fn changed_data(changes: &[Change]) -> Option<DataId> {
+pub fn changed_data(changes: &[Change]) -> Option<DataId> {
     changes.iter().find_map(|change| match change {
         Change::Transaction { id, .. }
         | Change::Resolve { id: Some(id), .. }
@@ -877,7 +883,7 @@ fn changed_data(changes: &[Change]) -> Option<DataId> {
 
 /// What the Undo tip words `name` as the change to take back, such as "renaming to Bracket",
 /// or the project's history as a command, such as "Create Bracket", as a change done.
-fn done(name: &str) -> String {
+pub fn done(name: &str) -> String {
     const VERBS: [(&str, &str); 18] = [
         ("Create ", "Created "),
         ("Delete ", "Deleted "),
@@ -920,7 +926,7 @@ fn doing(label: &str) -> Option<String> {
 }
 
 /// `label` starting with a capital letter, as a line of its own.
-fn capitalized(label: &str) -> String {
+pub fn capitalized(label: &str) -> String {
     let mut chars = label.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
@@ -1027,8 +1033,8 @@ fn read_only(
     cache: &Arc<model_cache::ModelCache>,
     data: DataId,
 ) -> Option<(WorkspaceState, viewport::Viewport)> {
-    let workspace = crate::workspaces::kinds().workspace(view, cache, data)?;
-    let workspace = workspace.into_read_only();
+    let mut workspace = crate::workspaces::kinds().workspace(view, cache, data)?;
+    workspace.set_read_only(Some(workspace::ReadOnly::HISTORY));
     let viewport = workspace.viewport(view);
     #[cfg(not(target_arch = "wasm32"))]
     viewport
@@ -1349,6 +1355,7 @@ impl App {
         .reveal(selected, &dots);
         self.keep_export(index, true);
         let left = self.items_left();
+        let log_mark = self.log_mark();
         let tab = &mut self.tabs[index];
         tab.menu = None;
         tab.workspace.side_panels_hidden();
@@ -1367,7 +1374,7 @@ impl App {
             taken: selected,
             since,
             present: Some(present),
-            log_len: self.project.log_len(),
+            log_mark,
             entries,
             open,
             branches,
@@ -1556,7 +1563,7 @@ impl App {
         if self.active_doc != Some(index) {
             return;
         }
-        let changed = |history: &HistoryMode| history.log_len != self.project.log_len();
+        let changed = |history: &HistoryMode| history.log_mark != self.log_mark();
         if !reviewing && self.tabs[index].history.as_deref().is_some_and(changed) {
             self.add_new_points(index);
         }
@@ -1638,7 +1645,7 @@ impl App {
     /// Makes the timeline of the tab at `index` again to show `lines`, at the present of the
     /// picked branch or keeping the selection on its point.
     fn show_lines(&mut self, index: usize, mut lines: Lines, at_present: bool) {
-        let log_len = self.project.log_len();
+        let log_mark = self.log_mark();
         let open = self.project.current_branch();
         let branches = self.project.branches(&self.reg).unwrap_or_default();
         let listed = branches.iter().any(|branch| branch.id == lines.picked);
@@ -1646,7 +1653,7 @@ impl App {
             lines.picked = open;
         }
         let known = self.tabs[index].history.as_deref();
-        let known = known.filter(|history| history.log_len == log_len && history.open == open);
+        let known = known.filter(|history| history.log_mark == log_mark && history.open == open);
         let left = known.map_or_else(|| self.items_left(), |history| history.left);
         let known = known.map(|history| Arc::clone(&history.entries));
         let fresh = Names::new(self, index).and_then(|names| names.marks(&branches, lines, known));
@@ -1657,7 +1664,7 @@ impl App {
         let Some(history) = self.tabs[index].history.as_deref_mut() else {
             return;
         };
-        history.log_len = log_len;
+        history.log_mark = log_mark;
         history.left = left;
         let Some(Marks {
             entries,

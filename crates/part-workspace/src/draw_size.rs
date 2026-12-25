@@ -854,7 +854,9 @@ impl PartWorkspace {
                         ["Width", "Height"][i],
                         text,
                         icara::system_keyboard(
-                            icara::inline_text(
+                            icara::inline_text_hint(
+                                "",
+                                icara::MAX_INPUT,
                                 DRAW_SIZE_FIELD,
                                 text,
                                 |text| Message::DrawSize(DrawSizeMessage::Text(text)),

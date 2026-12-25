@@ -17,6 +17,7 @@ use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::{
     selected_pattern, PatternDialog, PatternField, PatternRefusal, PatternType,
 };
+use modeling_module::expression::Values;
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
@@ -580,7 +581,7 @@ impl AssemblyWorkspace {
 
     /// What the row of `pattern` notes beside its name, "6 x Leg", `None` without parts.
     pub(crate) fn pattern_note(cx: &ViewCx<'_>, pattern: &InstancePattern) -> Option<String> {
-        let (counted, _) = pattern.resolved(Self::assembly(cx).parameters());
+        let (counted, _) = pattern.resolved(&Values::new(Self::assembly(cx).parameters()));
         let names = and_list(&Self::copied_names(cx, pattern));
         (!pattern.parts.is_empty()).then(|| format!("{} x {names}", counted.kind.count()))
     }

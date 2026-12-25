@@ -250,7 +250,7 @@ impl DrawingWorkspace {
         }
         // Another person, an undo or History can take away what a dialog edits.
         let drawing = Self::drawing(cx.view, self.data);
-        let read_only = cx.read_only;
+        let read_only = cx.read_only.is_some();
         self.dialog
             .take_if(|dialog| read_only || !dialog.applies_to(drawing));
         let read = cx.read();
@@ -270,7 +270,7 @@ impl DrawingWorkspace {
         let still = matches!(self.dialog, Some(Dialog::Sheet(_)));
         let layout = cx.layout;
         let dialog = self.dialog.is_some().then_some(self.dialog_height);
-        let fixed = cx.read_only || still;
+        let fixed = read_only || still;
         Self::on_sheet(cx, |s| {
             if s.sheet != sheet {
                 s.sheet = sheet;
@@ -400,7 +400,7 @@ impl Workspace for DrawingWorkspace {
         let can =
             |redo: bool| dialog.map_or_else(|| in_document(redo), |dialog| dialog.can_step(redo));
         // Only when it is the dialog that keeps the button off.
-        let held = |redo: bool| (!can(redo) && in_document(redo)).then_some(OPEN_DIALOG_TIP);
+        let held = |redo: bool| (!can(redo) && in_document(redo)).then(|| OPEN_DIALOG_TIP.into());
         History {
             label: "Document",
             can_undo: can(false),

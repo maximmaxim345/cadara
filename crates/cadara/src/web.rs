@@ -67,6 +67,21 @@ pub fn ask_before_leaving(ask: bool) {
     }
 }
 
+/// Puts `text` on the clipboard, which iced's own can't. Whether the browser did.
+#[allow(clippy::future_not_send)]
+pub async fn copy(text: String) -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let clipboard = window.navigator().clipboard();
+    // A page without a secure address has none.
+    if clipboard.is_undefined() {
+        return false;
+    }
+    let written = wasm_bindgen_futures::JsFuture::from(clipboard.write_text(&text)).await;
+    written.is_ok()
+}
+
 /// Wakes the app after the system keyboard edited a field, so the field takes the edit.
 pub fn keyboard_edits() -> iced::Subscription<Message> {
     iced::Subscription::run(|| {

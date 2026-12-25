@@ -59,7 +59,7 @@ fn a_viewer_who_reopens_a_project_is_still_a_viewer_with_the_camera_they_left() 
     assert!((again.yaw - camera.yaw).abs() < 1e-4 && (again.pitch - camera.pitch).abs() < 1e-4);
     window.driver_msg("addparam:width=10");
     assert_eq!(
-        window.file_banner(),
+        window.notice().as_deref(),
         Some("You have view only access to this project.")
     );
     window.quit();
@@ -91,6 +91,7 @@ fn an_entry_that_waited_joins_the_log_when_the_project_opens_and_is_saved() {
     window.resize(1280.0, 800.0);
     window.msg("openproject:0");
     window.msg("opendoc:0");
+    window.settle();
     let view = window.project_view().unwrap();
     assert_eq!(view.documents().next().unwrap().name(), "Second");
     window.msg("save");

@@ -22,14 +22,17 @@ fn rectangle(with_distances: bool) -> (System, [PointHandle; 4]) {
 fn rectangle_without_dimensions_is_under_constrained() {
     let (mut sys, _) = rectangle(false);
     assert_eq!(sys.solve().status, SolveStatus::Converged);
-    assert_eq!(sys.analyze(), ConstraintState::UnderConstrained { dof: 2 });
+    assert_eq!(
+        sys.analyze(),
+        Some(ConstraintState::UnderConstrained { dof: 2 })
+    );
 }
 
 #[test]
 fn dimensioned_rectangle_is_fully_constrained() {
     let (mut sys, _) = rectangle(true);
     assert_eq!(sys.solve().status, SolveStatus::Converged);
-    assert_eq!(sys.analyze(), ConstraintState::FullyConstrained);
+    assert_eq!(sys.analyze(), Some(ConstraintState::FullyConstrained));
 }
 
 #[test]
@@ -40,7 +43,7 @@ fn extra_equal_length_is_redundant() {
         b: (p3, p2),
     });
     assert_eq!(sys.solve().status, SolveStatus::Converged);
-    assert_eq!(sys.analyze(), ConstraintState::Redundant);
+    assert_eq!(sys.analyze(), Some(ConstraintState::Redundant));
 }
 
 #[test]

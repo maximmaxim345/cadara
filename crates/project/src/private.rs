@@ -5,6 +5,7 @@
 //! later names every entry its writer holds, so one entry the host never takes would keep
 //! everything the viewer writes after a promotion out of the shared project.
 
+use crate::admission::{Grant, SessionKey};
 use crate::data::DataId;
 use crate::module_data::{ErasedData, ModuleRegistry};
 use crate::oplog::{Change, LogPayload};
@@ -19,11 +20,15 @@ use std::sync::Arc;
 /// What a project may write into the log it shares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Access {
-    /// Everything: a project of this install, or a guest's while the host lets them edit.
+    /// Everything: a project of this install, or a guest's while the host lets them edit the
+    /// shared branches.
     #[default]
     Edit,
     /// Nothing. User state is kept beside the log and only shows in the views of this project.
     View,
+    /// Only this branch and nothing every branch shares, such as the names of branches. On the
+    /// others user state is kept as for [`Access::View`].
+    OwnBranch(BranchId),
 }
 
 /// Why a project takes no change now.
@@ -31,6 +36,10 @@ pub enum Access {
 pub enum WriteRefusal {
     #[error("You have view only access to this project.")]
     ViewOnly,
+    #[error("You can only edit your own branch in this project.")]
+    OtherBranch,
+    #[error("Only someone who can edit every branch can change what all branches share.")]
+    SharedByBranches,
     #[error("The history of this project is full, so it can't take another change. Save a copy of the project to go on working.")]
     ClocksUsedUp,
 }
@@ -44,6 +53,8 @@ pub struct Private {
     /// Moves with every change to the other fields.
     pub mark: u64,
     pub access: Access,
+    /// What a guest makes the ids of its sessions from, given by the host.
+    pub key: Option<SessionKey>,
     pub changes: Vec<PrivateChange>,
     /// Whether user state made now stays beside the log whatever the access.
     pub held: bool,
@@ -89,15 +100,33 @@ impl Project {
         }
     }
 
-    /// Why this project takes no change now, `None` when it does.
+    /// Takes what the host lets this guest write and the key its session ids are made from, so
+    /// the host knows them as this guest's. Like [`Project::set_access`] it ends the sessions when
+    /// something changed.
+    pub fn set_grant(&mut self, grant: Grant) {
+        self.set_access(grant.access);
+        if self.private.key != Some(grant.key) {
+            self.reset_session();
+            self.private.key = Some(grant.key);
+            self.private.mark += 1;
+        }
+    }
+
+    /// Why this project takes no change on the open branch now, `None` when it does.
     #[must_use]
-    pub const fn write_refusal(&self) -> Option<WriteRefusal> {
+    pub fn write_refusal(&self) -> Option<WriteRefusal> {
+        self.write_refusal_on(self.branch)
+    }
+
+    /// Why this project takes no change on `branch` now, `None` when it does.
+    #[must_use]
+    pub fn write_refusal_on(&self, branch: BranchId) -> Option<WriteRefusal> {
         match self.private.access {
             Access::View => Some(WriteRefusal::ViewOnly),
-            Access::Edit if self.lamport_clock > MAX_CLOCK - CLOCK_ROOM => {
-                Some(WriteRefusal::ClocksUsedUp)
+            Access::OwnBranch(own) if own != branch => Some(WriteRefusal::OtherBranch),
+            Access::OwnBranch(_) | Access::Edit => {
+                (self.lamport_clock > MAX_CLOCK - CLOCK_ROOM).then_some(WriteRefusal::ClocksUsedUp)
             }
-            Access::Edit => None,
         }
     }
 
@@ -145,7 +174,7 @@ impl Project {
     }
 
     /// Whether user state made now stays beside the log, as all of a read only copy's does.
-    pub(crate) const fn keeps_private(&self) -> bool {
+    pub(crate) fn keeps_private(&self) -> bool {
         self.copy_of.is_some() || self.private.held || self.write_refusal().is_some()
     }
 

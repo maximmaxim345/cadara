@@ -667,6 +667,12 @@ impl ModuleRegistry {
         self.hooks_mut::<M>().project_wide = true;
     }
 
+    /// The modules of project wide data.
+    pub(crate) fn project_wide(&self) -> impl Iterator<Item = ModuleId> + '_ {
+        let wide = self.0.iter().filter(|(_, entry)| entry.hooks.project_wide);
+        wide.map(|(module, _)| *module)
+    }
+
     pub(crate) fn hooks(&self, module: ModuleId) -> Hooks {
         self.0
             .get(&module)

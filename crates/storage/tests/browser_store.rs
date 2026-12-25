@@ -1642,6 +1642,38 @@ async fn two_tabs_creating_one_file_both_get_what_the_first_stored() {
 }
 
 #[wasm_bindgen_test]
+async fn what_another_tab_did_to_a_file_is_read_from_storage() {
+    wasm_libc::init();
+    let mut tab = OtherTab::new();
+    fs::swap_tab(&mut tab);
+    fs::store().load().await;
+    let dir = PathBuf::from(format!("/Personal/Copy {}", Uuid::new_v4()));
+    let file = dir.join("project.cadara");
+    fs::store().create_dir_all(&dir).unwrap();
+    fs::store().write_atomic(&file, b"first").unwrap();
+    stored().await;
+    let storage = || fs::store().read_stored(file.clone());
+    assert_eq!(storage().await.unwrap(), b"first");
+
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::store().write_atomic(&file, b"second").unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    assert_eq!(fs::store().read(&file).unwrap(), b"first");
+    assert_eq!(storage().await.unwrap(), b"second");
+
+    fs::swap_tab(&mut other);
+    fs::store().remove_dir_all(&dir).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    assert_eq!(fs::store().read(&file).unwrap(), b"first");
+    let gone = storage().await.unwrap_err();
+    assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
+}
+
+#[wasm_bindgen_test]
 async fn a_card_storage_refuses_is_dropped_without_a_save_error() {
     wasm_libc::init();
     let mut tab = OtherTab::new();

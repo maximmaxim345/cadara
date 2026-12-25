@@ -117,14 +117,17 @@ pub use icon::{
     drawing, drawings, eye_toggle, filled_icon, icon, icon_mark, icon_toggle, inline_icon, Drawing,
     Icon,
 };
-pub use inline_text::{commit_outside, inline_text, inline_text_hint, on_escape, press_outside};
+pub use inline_text::{
+    commit_outside, inline_text, inline_text_hint, on_escape, press_outside, MAX_INPUT, MAX_NAME,
+};
 pub use keep_focus::keep_focus;
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
 pub use one_line::one_line;
 pub use overflow::{anchored, overflow};
 pub use panel::{
     action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,
-    error_banner, folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
+    error_banner, folded_panel, folding_footed_panel, footed_panel, hairline, heading, lone_footer,
+    notice_banner, panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};

@@ -5,7 +5,7 @@ use crate::explosion::{Exploded, Explosion};
 use crate::joint::{Joint, JointChange};
 use crate::number::{Number, Numbered};
 use crate::pattern::{InstancePattern, InstancePatternChange};
-use modeling_module::expression::{Parameter, ParameterOverrides};
+use modeling_module::expression::{Parameter, ParameterOverrides, Values};
 use modeling_module::placement::{differs, MovedNumbers};
 use module::draft::Drafted;
 use module::DataSection;
@@ -157,6 +157,17 @@ impl DraftItem {
         }
     }
 
+    /// Whether `assembly` holds an item of this kind with this item's id.
+    #[must_use]
+    pub fn is_in(&self, assembly: &Assembly) -> bool {
+        match self {
+            Self::Instance(instance) => assembly.instance(instance.id).is_some(),
+            Self::Joint(joint) => assembly.joint(joint.id).is_some(),
+            Self::Pattern(pattern) => assembly.pattern(pattern.id).is_some(),
+            Self::Explosion(explosion) => assembly.explosion(explosion.id).is_some(),
+        }
+    }
+
     /// Applies `edit` when it edits this item, ignoring every other transaction.
     pub fn apply_edit(&mut self, edit: AssemblyTransaction) {
         match (self, edit) {
@@ -206,7 +217,7 @@ impl DraftItem {
     }
 
     /// Stores the values the item's expressions have in `parameters`.
-    pub fn sync(&mut self, parameters: &[Parameter]) {
+    pub fn sync(&mut self, parameters: &Values<'_>) {
         match self {
             Self::Instance(instance) => instance.sync(parameters),
             Self::Joint(joint) => joint.sync(parameters),
@@ -499,7 +510,7 @@ impl DataSection for AssemblySession {
             }
             SessionChange::SyncDraft(parameters) => {
                 if let Some(draft) = &mut self.draft {
-                    draft.draft.item.sync(&parameters);
+                    draft.draft.item.sync(&Values::new(&parameters));
                 }
             }
         }

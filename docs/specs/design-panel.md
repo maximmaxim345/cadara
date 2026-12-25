@@ -531,6 +531,16 @@ Rules:
   disagree or take a count).
 - The names sit in a column as wide as the widest of them, at most 90 px,
   past which a name ends in an ellipsis and its tip shows it whole.
+- A rename that would make the expressions reading the parameter too long
+  (`saved-format.md` section 11) says so under the row and can't be saved:
+  "Too many values use “d” for a name this long. Enter a shorter one."
+  Deleting a parameter whose value would do the same keeps it, with the
+  notice "“d” stays, too many values use it to write its value into each."
+  The same holds for an assembly, its overrides, the inline parts reading
+  its parameters and the open dialog.
+- A change of the document's units that would make an expression too long is
+  not made, with the notice "The units stay, an expression is too long to
+  write them into it."
 - How Parameters folds when the column is short is in `ux-core.md`
   section 5.1.
 
@@ -541,6 +551,8 @@ Replaces the always-visible text input.
 - Idle: the title box shows the document name as plain wrapping text (max 2
   lines, then ellipsis), 16 px, in a translucent outlined panel. No input
   chrome.
+- In a session its small line ends with where the project's changes stand,
+  such as "Assembly · Up to date" (`sessions.md` section 5).
 - Hover: `HOVER_FILL` background and a `⌄` chevron at the right end.
 - Click (anywhere on the box): opens the document menu below the box, left
   aligned, same width:

@@ -20,6 +20,7 @@ use assembly_module::tool::pattern::{PatternDialog, PatternField};
 use assembly_module::tool::ItemTool;
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
+use modeling_module::expression::Values;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{DataId, ProjectView};
 use std::collections::BTreeMap;
@@ -206,7 +207,7 @@ impl AssemblyWorkspace {
         };
         let parameters = Self::assembly(&read).parameters();
         let mut synced = draft.draft.item.clone();
-        synced.sync(parameters);
+        synced.sync(&Values::new(parameters));
         if synced != draft.draft.item {
             let parameters = parameters.to_vec();
             Self::commit_session(cx, SessionChange::SyncDraft(parameters));
@@ -396,7 +397,7 @@ impl AssemblyWorkspace {
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
-        if self.accept_blocker(&cx.read()).is_some() {
+        if self.accept_blocker(&cx.read()).is_some() || cx.refuses(false) {
             return;
         }
         let built = self.standing(cx);

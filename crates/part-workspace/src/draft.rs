@@ -454,7 +454,7 @@ impl PartWorkspace {
 
     /// Whether the dialog of the draft leaves `warning` out, as it says or shows it another way.
     pub(crate) fn hides_warning(&self, cx: &ViewCx<'_>, warning: &StepWarning) -> bool {
-        Self::prompts_offset(cx, &warning.message)
+        Self::prompts_warning(cx, &warning.message)
             || Self::tool(cx).chooses_side(warning, &self.dialog)
             // The model from before the cut turned around stands in for the build that lands next.
             || (self.dialog.cut_turned
@@ -478,6 +478,7 @@ impl PartWorkspace {
         };
         if self.has_invalid_number(&cx.read(), &draft.item.operation)
             || self.accept_blocker(&draft.item.operation).is_some()
+            || cx.refuses(false)
         {
             return;
         }

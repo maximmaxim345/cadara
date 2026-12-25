@@ -12,6 +12,7 @@ fn solved_alike(plan: &mut Plan, build: impl Fn() -> Sample, case: &str) -> Solv
     let expected = fresh.sys.solve();
     let result = plan.solve(&mut planned.sys);
     assert_eq!(expected.status, result.status, "{case}");
+    assert_eq!(expected.work, result.work, "{case}");
     assert_eq!(
         expected.residual.to_bits(),
         result.residual.to_bits(),

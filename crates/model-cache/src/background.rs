@@ -25,6 +25,10 @@ const FIRST_WAIT: Duration = Duration::from_millis(100);
 /// How long [`ModelCache::built_soon`] and [`ModelCache::shown_soon`] wait for a background build before saying it still builds.
 pub const SOON_WAIT: Duration = Duration::from_secs(1);
 
+/// How long the build of a draft somebody else has open may run on once it is in the way: of the
+/// user's own builds in a replica, or of the state of the draft after it.
+const OTHERS_WAIT: Duration = Duration::from_secs(1);
+
 /// Runs builds away from the thread asking for them.
 pub trait Background: Send + Sync + std::fmt::Debug {
     /// Runs `build` on another thread.
@@ -67,10 +71,14 @@ impl Failed {
         }
     }
 
-    /// A failure of `key` on `view` that holds until the data, or for a shown build its session, changes.
+    /// A failure of `key` on `view` that holds until the data, or for a shown build its session,
+    /// changes. That of a draft somebody else has open holds until that draft changes, so edits of
+    /// the data don't build it over and over.
     pub(crate) fn on(kinds: &Kinds, view: &Arc<ProjectView>, key: (DataId, Build)) -> Self {
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
-        Read::Data(key.0).repeat(&tracked, kinds);
+        if !key.1.is_others() {
+            Read::Data(key.0).repeat(&tracked, kinds);
+        }
         if key.1.reads_session() {
             Read::Session(key.0).repeat(&tracked, kinds);
         }
@@ -117,6 +125,8 @@ pub struct Running {
     run: u64,
     /// The replica builds it for a copy no tab shows any more, so nothing takes the result.
     released: bool,
+    /// Its thread ends the build at the next step, since nothing takes the result.
+    ended: bool,
 }
 
 impl Running {
@@ -130,6 +140,7 @@ impl Running {
             walking: Arc::default(),
             run,
             released: false,
+            ended: false,
         }
     }
 
@@ -137,9 +148,9 @@ impl Running {
         Self::new(view, Some(request), 0)
     }
 
-    /// Notes `view` for after the build, unless it is the one built.
+    /// Notes `view` for after the build, unless it is the one built to its end.
     pub(crate) fn ask(&mut self, view: &Arc<ProjectView>) {
-        if Arc::ptr_eq(&self.view, view) {
+        if !self.ended && Arc::ptr_eq(&self.view, view) {
             return;
         }
         if view.is_read_only_copy() {
@@ -165,13 +176,18 @@ impl Running {
         self.request
     }
 
+    /// Whether it runs so long that it makes way.
+    pub(crate) fn is_long(&self) -> bool {
+        self.since.elapsed() >= OTHERS_WAIT
+    }
+
     pub(crate) const fn released(&self) -> bool {
         self.released
     }
 
     /// Whether someone waits for its result or for the view built after it.
     pub(crate) const fn wanted(&self) -> bool {
-        !self.released || self.next.is_some()
+        !(self.released || self.ended) || self.next.is_some()
     }
 
     /// Leaves out the view of a released build for the one asked for after it, `false` for none.
@@ -195,6 +211,7 @@ impl Running {
 
     fn restart(&mut self) {
         self.since = Instant::now();
+        self.ended = false;
         self.note(None);
     }
 
@@ -305,12 +322,12 @@ impl ModelCache {
         !self.running().values().any(Running::wanted)
     }
 
-    /// Whether a build of `data` runs in the background.
+    /// Whether a build of `data` runs in the background, leaving out those of drafts others have open.
     #[must_use]
     pub fn building(&self, data: DataId) -> bool {
         self.running()
             .iter()
-            .any(|((running, _), run)| *running == data && run.wanted())
+            .any(|((running, build), run)| *running == data && run.wanted() && !build.is_others())
     }
 
     /// Whether the model of `data` as `view` shows it is built, so [`Self::shown_ready`] gives it
@@ -366,7 +383,7 @@ impl ModelCache {
         let since = run.since;
         let served = run.request().map(|_| {
             crate::remote::served_entry(&running)
-                .filter(|(served, _)| served.1 != Build::BeforeDraft)
+                .filter(|(served, _)| !served.1.beside())
                 .and_then(|(_, served)| served.walking())
         });
         let walking = run.walking();
@@ -399,7 +416,7 @@ impl ModelCache {
         };
         let stopped: Vec<_> = self
             .running()
-            .extract_if(|(running, _), _| *running == data)
+            .extract_if(|(running, build), _| *running == data && !build.is_others())
             .collect();
         if stopped.is_empty() {
             return;
@@ -509,6 +526,36 @@ impl ModelCache {
         self.walking_now().remove(&key.0);
     }
 
+    /// Ends the builds of drafts somebody else had open that `view` shows no more. A replica's
+    /// builds on unless it is in the way, see [`Self::make_way`].
+    pub(crate) fn end_others(&self, view: &ProjectView) {
+        if !self.running().keys().any(|key| key.1.is_others()) {
+            return;
+        }
+        self.make_way(view);
+        if view.is_read_only_copy() {
+            return;
+        }
+        let mut ended = Vec::new();
+        for (key, run) in self.running().iter_mut() {
+            let gone = |id| crate::OthersDraft::of(view, key.0, id).is_none();
+            if run.request.is_none() && matches!(key.1, Build::Others(id) if gone(id)) {
+                run.next = None;
+                run.ended = true;
+                ended.push((*key, Arc::clone(&run.view)));
+            }
+        }
+        for (key, at) in ended {
+            self.end_walk(key, &at);
+        }
+    }
+
+    /// Lets the thread building `key` at `view` end at its next step and go on with what waits for it.
+    fn end_walk(&self, key: (DataId, Build), view: &Arc<ProjectView>) {
+        self.building.let_go(key, view, None);
+        self.drop_notes_let_go();
+    }
+
     /// Ends the builds running for read only copies and starts none waiting for one. A replica
     /// builds what it was asked to its end, since a new one would build everything again.
     pub(crate) fn end_copies(self: &Arc<Self>) {
@@ -576,7 +623,7 @@ impl ModelCache {
         // A host's own builds still show the instance edited in front of it, so none stands in.
         let other = match key.1 {
             Build::Shown | Build::Drafted | Build::DraftedOverridden(_) => Some(Build::Built),
-            Build::Hosting { .. } => None,
+            Build::Hosting { .. } | Build::Others(_) => None,
             // The part's own values stand in until the instance's land.
             Build::InPlace { .. } => Some(shown),
             Build::Built | Build::BeforeDraft | Build::RolledBack | Build::Overridden(_) => {
@@ -640,6 +687,55 @@ impl ModelCache {
         let Some(found) = found else {
             view.mark_unsettled();
             return None;
+        };
+        for read in found.reads.iter() {
+            read.repeat(view, &self.kinds);
+        }
+        self.track_left_out(view);
+        found.value.ok().map(|shown| Arc::clone(shown.model()))
+    }
+
+    /// The part `data` up to the draft `id` somebody else has open in it, or what that draft changes
+    /// of the assembly `data`, making its reads through `view` like [`Self::shown_tracked`]. Never waits for a build: the one built last stands
+    /// in, `None` before the first lands and while `data` lacks what the draft goes to.
+    #[must_use]
+    pub fn others_tracked(
+        self: &Arc<Self>,
+        view: &TrackedProjectView,
+        data: DataId,
+        id: uuid::Uuid,
+    ) -> Option<Arc<BuiltModel>> {
+        Read::Data(data).repeat(view, &self.kinds);
+        let key = (data, Build::Others(id));
+        let now = view.untracked();
+        crate::OthersDraft::of(now, data, id)?;
+        // A page whose replica never ran builds its own models itself, but no picture of others.
+        if self
+            .remote
+            .as_ref()
+            .is_some_and(crate::remote::Link::abandoned)
+        {
+            return None;
+        }
+        let found = self.cached(now, key).or_else(|| {
+            (!self.builds_away()).then(|| {
+                let own = ParameterOverrides::new();
+                self.entry(now, data, key.1, &own, &Chain::default())
+            })
+        });
+        let Some(found) = found else {
+            if self.fails(now, key) {
+                return None;
+            }
+            match self.background.clone() {
+                Some(background) => {
+                    self.request(now, key, background);
+                }
+                None => self.send(now, key),
+            }
+            view.mark_unsettled();
+            let last = self.last_used(now, key)?.ok()?;
+            return Some(Arc::clone(last.model()));
         };
         for read in found.reads.iter() {
             read.repeat(view, &self.kinds);
@@ -752,6 +848,16 @@ impl ModelCache {
         let mut running = self.running();
         if let Some(run) = running.get_mut(&key) {
             run.ask(view);
+            let changed = |id| {
+                crate::OthersDraft::of(&run.view, key.0, id)
+                    != crate::OthersDraft::of(view, key.0, id)
+            };
+            if matches!(key.1, Build::Others(id) if run.is_long() && changed(id)) {
+                run.ended = true;
+                let at = Arc::clone(&run.view);
+                drop(running);
+                self.end_walk(key, &at);
+            }
             return false;
         }
         let run = Running::new(
@@ -790,8 +896,8 @@ impl ModelCache {
                 Building::keeping_only(|| {
                     let _claim = self.building.claim_after_others(key, &view);
                     // It may have been let go of before the claim, which ends it from here on.
-                    let current = self.running().get(&key).map(|run| run.run);
-                    if current == Some(number) {
+                    let current = self.running().get(&key).map(|run| (run.run, run.ended));
+                    if current == Some((number, false)) {
                         self.entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain);
                     }
                 });

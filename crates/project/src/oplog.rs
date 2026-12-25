@@ -58,12 +58,58 @@ impl LogEntry {
         }
     }
 
+    /// The entries of `json`, an array as the log of a file of this build holds them.
+    ///
+    /// # Errors
+    /// Returns the [`serde_json::Error`] of a malformed entry or one of a module `reg` lacks.
+    pub fn read_all(
+        json: &[u8],
+        reg: &crate::ModuleRegistry,
+    ) -> Result<Vec<Self>, serde_json::Error> {
+        crate::saved::with_registry(reg, || serde_json::from_slice(json))
+    }
+
+    /// Whether it changes what everybody sees of the project, unlike a session, a checkpoint or
+    /// what a user hid, cut or turned for themselves.
+    #[must_use]
+    pub const fn changes_the_design(&self) -> bool {
+        match self.payload {
+            LogPayload::Changes(_)
+            | LogPayload::Undo
+            | LogPayload::Redo
+            | LogPayload::MergeBranch { .. } => true,
+            LogPayload::UserState(_)
+            | LogPayload::NewSession { .. }
+            | LogPayload::Checkpoint(_) => false,
+        }
+    }
+
+    /// The attachments this entry adds to the project, which it needs to show.
+    pub fn attachments(&self) -> impl Iterator<Item = AttachmentId> + '_ {
+        let changes = match &self.payload {
+            LogPayload::Changes(changes) => changes.as_slice(),
+            _ => &[],
+        };
+        changes.iter().filter_map(|change| match change {
+            Change::AddAttachment(id) => Some(*id),
+            _ => None,
+        })
+    }
+
     /// The rule of the stored form this entry breaks on its own (`docs/specs/saved-format.md`
     /// section 14.11). Whether its fixed ids derive from the root of its history is judged once
     /// that history is known.
     #[must_use]
     pub fn invalid(&self) -> Option<crate::Invalid> {
         crate::receive::invalid(self)
+    }
+
+    /// The bound of what another peer takes that this entry passes: a text longer than
+    /// [`MAX_TEXT`](crate::MAX_TEXT), a number that is not finite, or args their module refuses
+    /// (`module::DataSection::check`).
+    #[must_use]
+    pub fn past_bounds(&self, reg: &crate::ModuleRegistry) -> Option<crate::Invalid> {
+        crate::bounds::past_bounds(self, reg)
     }
 
     /// The key that orders this entry in the log.

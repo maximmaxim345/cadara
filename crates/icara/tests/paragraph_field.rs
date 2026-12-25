@@ -208,3 +208,22 @@ fn a_long_text_takes_no_more_than_its_lines() {
     let long = height(&"A small engine with six cylinders in line. ".repeat(5));
     assert!((long - two).abs() < 0.5, "{two} and {long}");
 }
+
+#[test]
+fn a_paragraph_keeps_to_the_length_of_a_field() {
+    let paste =
+        |text: String| ParagraphEdit::Action(Action::Edit(EditorEdit::Paste(Arc::new(text))));
+    let mut paragraph = Paragraph::new("ab");
+    paragraph.edit(paste("\u{e9}".repeat(icara::MAX_INPUT)));
+    assert_eq!(paragraph.text().len(), icara::MAX_INPUT);
+    let full = paragraph.text();
+    paragraph.edit(ParagraphEdit::Action(Action::Edit(EditorEdit::Insert('x'))));
+    paragraph.edit(paste("more".into()));
+    paragraph.edit(ParagraphEdit::Replace {
+        value: format!("{full}x"),
+        selection: 0..0,
+    });
+    assert!(paragraph.text() == full);
+    paragraph.edit(ParagraphEdit::Action(Action::Edit(EditorEdit::Backspace)));
+    assert_eq!(paragraph.text().len(), icara::MAX_INPUT - 2);
+}

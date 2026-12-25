@@ -5,6 +5,7 @@ use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::{Joint, JointChange};
 use crate::linkage::{Bodies, JointValue, Jointed};
 use crate::number::{Number, Numbered};
+use modeling_module::expression::Values;
 use modeling_module::occurrence::{isometry, placement, Occurrence};
 use module::DataSection;
 use nalgebra::Isometry3;
@@ -104,7 +105,8 @@ impl BuiltAssembly {
             .chain(moved.iter().copied())
             .map(|part| jointed.group_of(part))
             .collect();
-        let resolved = |id: Uuid| Some(dropped.joint(id)?.resolved(dropped.parameters()).0);
+        let values = Values::new(dropped.parameters());
+        let resolved = |id: Uuid| Some(dropped.joint(id)?.resolved(&values).0);
         // Each part on the one its joint hangs it on, that one first.
         let mut stand: HashMap<Uuid, Isometry3<f64>> = HashMap::new();
         let mut left: Vec<&Occurrence> = (occurrences.iter())
@@ -118,7 +120,7 @@ impl BuiltAssembly {
                 let at = match hung.map(|index| &self.applied[index]) {
                     // Not from this build, which may be older than the last move of the part.
                     None => (dropped.instance(part.id)).map_or(part.placement, |instance| {
-                        isometry(&instance.resolved(dropped.parameters()).0.placement)
+                        isometry(&instance.resolved(&values).0.placement)
                     }),
                     Some(joint) => {
                         let on = joint.other(part.id);

@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::session::{AssemblySession, DraftItem};
 use assembly_module::AssemblyModule;
 use model_cache::{PartStep, WalkedStep};
 use modeling_module::expression::{Expression, ParameterOverrides, Units};
@@ -13,11 +14,14 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::persistent_data::{Create, ModelingTransaction, Step};
 use modeling_module::placement::Placement;
 use modeling_module::session_data;
+use modeling_module::shared_data::{OthersDraft, SharedChange};
 use modeling_module::ModelingModule;
+use module::DataSection;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -343,6 +347,41 @@ impl Fixture {
         self.type_depth(part, step, depth);
     }
 
+    /// Shows `step` as the draft `id` somebody else has open as a new step of `part`.
+    pub fn show_others(&mut self, part: DataId, id: Uuid, step: Step) {
+        let draft = session_data::Draft {
+            item: step,
+            origin: session_data::DraftOrigin::New(None),
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        };
+        self.show_drafts(part, [(id, OthersDraft::from(&draft))].into());
+    }
+
+    /// Shows `drafts` of others in `part` and no other.
+    pub fn show_drafts(&mut self, part: DataId, drafts: BTreeMap<Uuid, OthersDraft>) {
+        let view = self.view();
+        let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        let mut cb = ChangeBuilder::from(&part);
+        part.apply_shared(SharedChange::ShowDrafts(drafts), &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// Shows `item` as the draft `id` somebody else has open of an item of `assembly`.
+    pub fn show_moved(&mut self, assembly: DataId, id: Uuid, item: DraftItem) {
+        let mut session = AssemblySession::default();
+        session.apply(assembly_module::session::SessionChange::Drag(vec![item]));
+        let draft = assembly_module::shared_data::OthersDraft::of(&session).unwrap();
+        let view = self.view();
+        let assembly = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+        let mut cb = ChangeBuilder::from(&assembly);
+        let drafts = [(id, draft)].into();
+        let change = assembly_module::shared_data::SharedChange::ShowDrafts(drafts);
+        assembly.apply_shared(change, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
     /// Types `depth` mm into the depth of the step `step` in the open draft of `part`, as one
     /// undo step of the draft.
     pub fn type_depth(&mut self, part: DataId, step: Uuid, depth: f64) {
@@ -365,6 +404,28 @@ impl Fixture {
             AssemblyTransaction::AddInstance(instance(id, source, x)),
         );
     }
+}
+
+/// A part with a cube, and the step of another cube beside it, whose sketch is there.
+pub fn part_and_step() -> (Fixture, DataId, Step) {
+    let mut f = Fixture::new();
+    let (part, other) = (f.part(0.0).1, f.part(3.0).1);
+    let view = f.view();
+    let steps = |data| {
+        let data = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        data.persistent.steps().to_vec()
+    };
+    let mut steps = steps(other);
+    let mut step = steps.pop().unwrap();
+    let sketch = steps.pop().unwrap();
+    // The two parts have steps of the same ids.
+    let sketch_id = Uuid::from_u128(501);
+    let text = serde_json::to_string(&step).unwrap();
+    let text = text.replace(&sketch.id.to_string(), &sketch_id.to_string());
+    step = serde_json::from_str(&text).unwrap();
+    step.id = Uuid::from_u128(502);
+    f.step(part, 501, sketch.operation);
+    (f, part, step)
 }
 
 pub fn instance(id: u128, source: DataId, x: f64) -> Instance {

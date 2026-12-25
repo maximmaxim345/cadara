@@ -45,8 +45,8 @@ mod value_handle_mesh;
 mod view_cube;
 
 use axes::axis_strokes;
-use colors::Colors;
-pub use colors::AXIS_COLORS;
+use colors::{ColorBinding, Colors};
+pub use colors::{AXIS_COLORS, OTHERS_EDGE_COLOR};
 use flat_pattern::FlatStrokes;
 use ghosts::GhostBuffers;
 use grid::{grid_lines, GridLine};
@@ -140,6 +140,8 @@ pub(super) struct OverlayLayer {
     /// What overlapping parts share, as the Interference tool found it.
     interference_ghost: Option<GhostBuffers>,
     conflict_ghost: Option<GhostBuffers>,
+    /// The drafts other people have open.
+    others_ghost: Option<GhostBuffers>,
     sketch: SketchMemo<SketchBuffers>,
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
@@ -333,6 +335,7 @@ impl OverlayLayer {
             removed_ghost: None,
             interference_ghost: None,
             conflict_ghost: None,
+            others_ghost: None,
             edges: None,
             kept_edges: Vec::new(),
             faces: None,
@@ -535,6 +538,7 @@ impl OverlayLayer {
                 &mut self.conflict_ghost,
                 content.state.inbox.conflict.as_deref(),
             ),
+            (&mut self.others_ghost, content.others.0.as_deref()),
         ] {
             if buffers.as_ref().map(|b| b.id) != ghost.map(|g| g.mesh.id) {
                 *buffers = ghost.and_then(|g| GhostBuffers::build(device, g));
@@ -728,6 +732,7 @@ impl OverlayLayer {
             self.draw_images(render_pass);
             self.draw_ghosts(render_pass);
         }
+        self.draw_others(render_pass);
 
         // Finished sketches and datum planes stay visible while modeling.
         if sketch.overlay.is_none() {
@@ -920,28 +925,26 @@ impl OverlayLayer {
                 &[shown][..],
             ),
         ] {
-            let Some(ghost) = ghost else {
-                continue;
-            };
-            for (fill_pipelines, edge_pipeline) in passes {
-                render_pass.set_vertex_buffer(0, ghost.vertex.slice(..));
-                render_pass.set_index_buffer(ghost.index.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.set_bind_group(1, &fill.bind_group, &[]);
-                for pipeline in *fill_pipelines {
-                    render_pass.set_pipeline(pipeline);
-                    render_pass.draw_indexed(0..ghost.index_count, 0, 0..1);
-                }
-                if let Some((buffer, count)) = &ghost.edge_vertex {
-                    draw_lines(
-                        render_pass,
-                        edge_pipeline,
-                        &edge.bind_group,
-                        buffer,
-                        0..*count,
-                    );
-                }
+            if let Some(ghost) = ghost {
+                draw_ghost(render_pass, ghost, fill, edge, passes);
             }
         }
+        render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+    }
+
+    /// Draws the drafts other people have open, also over a sketch being edited, faded where the
+    /// model hides them.
+    fn draw_others(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        let Some(ghost) = &self.others_ghost else {
+            return;
+        };
+        render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
+        let passes = [
+            (&self.hidden_ghost_pipelines, &self.hidden_line_pipeline),
+            (&self.ghost_pipelines, &self.edge_pipeline),
+        ];
+        let (fill, edge) = (&self.colors.others, &self.colors.others_edge);
+        draw_ghost(render_pass, ghost, fill, edge, &passes);
         render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
     }
 
@@ -1012,5 +1015,35 @@ impl OverlayLayer {
             render_pass,
             overlay.axis_vertex_count..overlay.line_vertex_count,
         );
+    }
+}
+
+/// Draws the faces and lines of `ghost` once with each of the fill and line pipelines in `passes`.
+fn draw_ghost(
+    render_pass: &mut wgpu::RenderPass<'_>,
+    ghost: &GhostBuffers,
+    fill: &ColorBinding,
+    edge: &ColorBinding,
+    passes: &[(&[wgpu::RenderPipeline; 2], &wgpu::RenderPipeline)],
+) {
+    for (fill_pipelines, edge_pipeline) in passes {
+        if let Some(faces) = &ghost.faces {
+            render_pass.set_vertex_buffer(0, faces.vertex.slice(..));
+            render_pass.set_index_buffer(faces.index.slice(..), wgpu::IndexFormat::Uint32);
+            render_pass.set_bind_group(1, &fill.bind_group, &[]);
+            for pipeline in *fill_pipelines {
+                render_pass.set_pipeline(pipeline);
+                render_pass.draw_indexed(0..faces.index_count, 0, 0..1);
+            }
+        }
+        if let Some((buffer, count)) = &ghost.edge_vertex {
+            draw_lines(
+                render_pass,
+                edge_pipeline,
+                &edge.bind_group,
+                buffer,
+                0..*count,
+            );
+        }
     }
 }

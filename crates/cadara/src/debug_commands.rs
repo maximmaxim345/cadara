@@ -181,7 +181,7 @@ impl App {
     }
 
     /// What still runs that a waiting line waits for: background builds, measured bodies,
-    /// thumbnails on the Projects page,
+    /// the replay of what others wrote, thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
     /// a ray traced view refining, the plane of the sketch being edited and exports.
     fn still_running(&self, wait: LineWait) -> Vec<String> {
@@ -216,6 +216,9 @@ impl App {
         }
         if wait.export && workspace_kit::export::running() {
             running.push("an export".into());
+        }
+        if self.arriving() {
+            running.push("the replay of what others wrote".into());
         }
         if modeling_workspace::viewport::reference_images::image_decoding() {
             running.push("a reference image decoding".into());
@@ -557,6 +560,9 @@ impl App {
                 log::error!("debug dump ring: {}", crate::debug_driver::ring());
                 self.debug_dump_layout();
                 self.debug_dump_row_drag();
+                for line in self.debug_session_dump() {
+                    log::error!("{line}");
+                }
                 for line in self.debug_history_dump() {
                     log::error!("{line}");
                 }
@@ -574,6 +580,11 @@ impl App {
                     match std::fs::read(file) {
                         Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
                         Err(e) => log::error!("debug importproject: {e}"),
+                    }
+                } else if let Some(file) = name.strip_prefix("sessioncode:") {
+                    let code = self.debug_session_code().unwrap_or_default();
+                    if let Err(e) = std::fs::write(file, code) {
+                        log::error!("debug sessioncode: {e}");
                     }
                 } else if let Some(text) = name.strip_prefix("kbtype:") {
                     debug_driver::DebugKeyboard::type_text(text.replace('_', " "));
@@ -1180,7 +1191,8 @@ impl App {
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
         let found = running_message(head, arg).or_else(|| self.debug_layout_message(head, arg));
-        if let Some(message) = found.or_else(|| self.debug_history_message(head, arg)) {
+        let found = found.or_else(|| self.debug_history_message(head, arg));
+        if let Some(message) = found.or_else(|| self.debug_session_message(head, arg)) {
             return Some(message);
         }
         Some(match head {

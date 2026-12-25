@@ -331,9 +331,11 @@ const LOGO_WIDTH: f32 = 93.0;
 /// Width of the navigation header without the names of its path and the search field.
 pub fn header_controls() -> f32 {
     let icon = 2.0f32.mul_add(icara::density::padding(6.0, 18.0), 18.0);
-    let import = icara::density::width(icara::text_width("Import", icara::theme::TEXT_BODY) + 20.0);
-    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 5.0 * HEADER_SPACING);
-    3.0f32.mul_add(icon, import + LOGO_WIDTH + gaps)
+    let pill =
+        |label| icara::density::width(icara::text_width(label, icara::theme::TEXT_BODY) + 20.0);
+    let pills = pill(JOIN) + pill("Import");
+    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 6.0 * HEADER_SPACING);
+    3.0f32.mul_add(icon, pills + LOGO_WIDTH + gaps)
 }
 
 /// Between a collection page's title and the count after it.
@@ -606,6 +608,10 @@ impl App {
                 let name = from.clone();
                 return self.start_draft(Draft::RenameCollection { from, name });
             }
+            HomeMessage::StartDescription(Described::Project(path))
+            | HomeMessage::StartTag(path)
+            | HomeMessage::RemoveTag(path, _)
+                if self.refuses_on_page(&path) => {}
             HomeMessage::StartDescription(of) => {
                 self.home.menu = None;
                 let from = self.description_of(&of);
@@ -1265,6 +1271,7 @@ impl App {
                 open.autosave.move_to(to.clone());
             }
         }
+        self.sessions.move_to(from, &to);
         self.follow_tabs(from, &to);
     }
 
@@ -1272,6 +1279,8 @@ impl App {
     /// to the log another window saved there.
     pub(crate) fn follow_project_copy(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
+        // The files of a session stay with the log they belong to.
+        self.sessions.leave(from);
         let reg = &self.reg;
         if let Some(autosave) = self.autosave.as_mut().filter(|a| a.path() == from) {
             *autosave = autosave.copy_at(to.clone(), &self.project);
@@ -1643,6 +1652,7 @@ impl App {
                 segments,
                 menu
             ),
+            join_button(),
             icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),
             self.search_field().width(self.search_width()),
@@ -1679,10 +1689,17 @@ impl App {
             HomeMessage::StartNewCollection,
         ));
         let phone = self.page().class == SizeClass::Phone;
-        let heading = iced::widget::row![icara::display_heading("Recent projects")]
-            .push(phone.then(|| iced::widget::space().width(iced::Length::Fill)))
-            .push(phone.then(|| icara::pill_button("Import", Some(Message::ImportProject))))
-            .align_y(iced::Alignment::Center);
+        // Both pills beside the heading are wider than a phone.
+        let pills = phone.then(|| {
+            iced::widget::row![
+                join_button(),
+                icara::pill_button("Import", Some(Message::ImportProject)),
+            ]
+            .spacing(8)
+        });
+        let heading = column![icara::display_heading("Recent projects")]
+            .push(pills)
+            .spacing(8);
         let mut lessons = Some(self.home_part(LESSONS, self.learning_center(columns)));
         let mut sections = column![]
             .push(lessons.take_if(|_| self.lessons.state.offer))
@@ -1739,6 +1756,7 @@ impl App {
         &self,
         of: Described,
         described: bool,
+        reads_only: Option<&workspace::ReadOnly>,
     ) -> iced::Element<'_, Message> {
         let hint = match &of {
             Described::Project(_) => "What this project is",
@@ -1762,23 +1780,32 @@ impl App {
                     Message::Home(HomeMessage::DismissMenu),
                 )
             }
-            _ => icara::icon_link_button(
-                icara::Icon::Draft,
-                if described {
+            _ => {
+                let label = if described {
                     "Edit description"
                 } else {
                     "Add description"
-                },
-                Some(Message::Home(HomeMessage::StartDescription(of))),
-            )
-            .into(),
+                };
+                let edit = Message::Home(HomeMessage::StartDescription(of));
+                let edit = reads_only.is_none().then_some(edit);
+                let button = icara::icon_link_button(icara::Icon::Draft, label, edit);
+                with_reason(button, reads_only)
+            }
         }
     }
 
     /// The project's tags with a cross each, over the button that adds one or its field.
-    pub(crate) fn tag_editor(&self, path: &Path, tags: Vec<String>) -> iced::Element<'_, Message> {
+    pub(crate) fn tag_editor(
+        &self,
+        path: &Path,
+        tags: Vec<String>,
+        reads_only: Option<&workspace::ReadOnly>,
+    ) -> iced::Element<'_, Message> {
         let shown: iced::Element<'_, Message> = if tags.is_empty() {
             iced::widget::space().into()
+        } else if reads_only.is_some() {
+            let tags: Vec<_> = tags.iter().collect();
+            icara::tag_labels(&tags, tags.len())
         } else {
             icara::tag_row(tags.into_iter().map(|tag| {
                 let remove = HomeMessage::RemoveTag(path.to_path_buf(), tag.clone());
@@ -1790,6 +1817,7 @@ impl App {
                 let field = icara::system_keyboard(
                     icara::inline_text_hint(
                         "3D printing",
+                        icara::MAX_NAME,
                         DRAFT_ID,
                         name,
                         draft_input,
@@ -1804,11 +1832,11 @@ impl App {
                     Message::Home(HomeMessage::DismissMenu),
                 )
             }
-            _ => icara::link_button(
-                "+ Add tag",
-                Some(Message::Home(HomeMessage::StartTag(path.to_path_buf()))),
-            )
-            .into(),
+            _ => {
+                let add = Message::Home(HomeMessage::StartTag(path.to_path_buf()));
+                let add = reads_only.is_none().then_some(add);
+                with_reason(icara::link_button("+ Add tag", add), reads_only)
+            }
         };
         iced::widget::column![shown, adding].spacing(4).into()
     }
@@ -1989,12 +2017,17 @@ impl App {
         // The ones the page is filtered by come first, so the card shows why it is there.
         let mut tags: Vec<&String> = p.tags.iter().collect();
         tags.sort_by_key(|tag| !self.home.tag_filter.contains(&tag.to_lowercase()));
-        let footer = iced::widget::row![
+        let sync = self.sync_status(&p.path).map(|status| {
+            let text = iced::widget::text(status.text()).size(icara::theme::TEXT_SMALL);
+            icara::tooltip(text, status.tip().to_owned())
+        });
+        let place = iced::widget::row![
             iced::widget::container(icara::tag_labels(&tags, CARD_TAGS)).width(iced::Length::Fill),
             iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL),
         ]
         .spacing(8)
         .align_y(iced::Alignment::End);
+        let footer = iced::widget::column![].push(sync).push(place).spacing(4);
         let card = if let Some(name) = renaming {
             icara::card(
                 described_title(
@@ -2115,7 +2148,7 @@ impl App {
             "Collection",
             column![
                 self.collection_card(collection, false),
-                self.description_editor(of, described),
+                self.description_editor(of, described, None),
             ]
             .spacing(6),
         )
@@ -2229,35 +2262,66 @@ impl App {
             .collect()
     }
 
+    /// The entries of a menu, those that write greyed on the page of a project the user only
+    /// reads.
+    fn greyed_for_a_reader(
+        &self,
+        items: Vec<icara::MenuItem<Message>>,
+    ) -> Vec<icara::MenuItem<Message>> {
+        let page = self.home_view.project_path();
+        let Some(why) = page.and_then(|path| self.reads_only(path)) else {
+            return items;
+        };
+        let keep = |message: &Message| match message {
+            Message::Home(HomeMessage::Explorer(message)) => message.reads(),
+            _ => true,
+        };
+        let items = items.into_iter();
+        items
+            .map(|item| item.greyed_unless(&keep, why.short))
+            .collect()
+    }
+
+    /// The menu of the project in the folder `path`.
+    fn project_menu(&self, path: &Path) -> Vec<icara::MenuItem<Message>> {
+        use icara::menu_item;
+
+        let home = |m: HomeMessage| Some(Message::Home(m));
+        vec![
+            menu_item("Open", home(HomeMessage::OpenProject(path.to_path_buf()))),
+            menu_item(
+                "Rename",
+                home(HomeMessage::StartRenameProject(path.to_path_buf())),
+            )
+            .shortcut("F2"),
+            menu_item("Move to collection", None).submenu(self.collection_targets(path)),
+            self.session_entry(path),
+            menu_item(
+                "Export project\u{2026}",
+                Some(Message::ExportProject(path.to_path_buf())),
+            ),
+            menu_item("Save a copy", Some(Message::SaveACopy(path.to_path_buf()))),
+            menu_item(
+                "Remove from recents",
+                home(HomeMessage::ForgetRecent(path.to_path_buf())),
+            ),
+            menu_item(
+                "Delete",
+                home(HomeMessage::AskDeleteProject(path.to_path_buf())),
+            )
+            .shortcut("Del"),
+        ]
+    }
+
     /// The context menu of the Projects tab, when open.
     fn home_menu(&self) -> Option<iced::Element<'_, Message>> {
         use crate::explorer::ExplorerMessage as E;
         use icara::menu_item;
 
         let menu = self.home.menu.as_ref()?;
-        let home = |m: HomeMessage| Some(Message::Home(m));
         let explorer = |m: E| Some(Message::Home(HomeMessage::Explorer(m)));
         let items = match &menu.target {
-            MenuTarget::Project(path) => vec![
-                menu_item("Open", home(HomeMessage::OpenProject(path.clone()))),
-                menu_item(
-                    "Rename",
-                    home(HomeMessage::StartRenameProject(path.clone())),
-                )
-                .shortcut("F2"),
-                menu_item("Move to collection", None).submenu(self.collection_targets(path)),
-                menu_item(
-                    "Export project\u{2026}",
-                    Some(Message::ExportProject(path.clone())),
-                ),
-                menu_item("Save a copy", Some(Message::SaveACopy(path.clone()))),
-                menu_item(
-                    "Remove from recents",
-                    home(HomeMessage::ForgetRecent(path.clone())),
-                ),
-                menu_item("Delete", home(HomeMessage::AskDeleteProject(path.clone())))
-                    .shortcut("Del"),
-            ],
+            MenuTarget::Project(path) => self.project_menu(path),
             MenuTarget::Collection(name) => collection_menu(name),
             MenuTarget::NewDocument(folder) => {
                 new_document_menu(&crate::workspaces::kinds(), folder)
@@ -2314,6 +2378,7 @@ impl App {
                 ]
             }
         };
+        let items = self.greyed_for_a_reader(items);
         let height = icara::menu::menu_height(&items);
         let window = self.home.window;
         let position = iced::Point::new(
@@ -2572,6 +2637,24 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         _ => return None,
     };
     Some(Message::Home(message))
+}
+
+/// `button`, greyed when `reads_only`, whose tip then says why.
+pub fn with_reason<'a>(
+    button: icara::Button<'a, Message>,
+    reads_only: Option<&workspace::ReadOnly>,
+) -> iced::Element<'a, Message> {
+    match reads_only {
+        Some(why) => icara::tooltip(button, why.text.clone()),
+        None => button.into(),
+    }
+}
+
+const JOIN: &str = "Join with a code";
+
+fn join_button<'a>() -> icara::Button<'a, Message> {
+    let join = Message::SessionBox(crate::session_boxes::BoxMessage::Join);
+    icara::pill_button(JOIN, Some(join))
 }
 
 /// The `CADara` wordmark: serif CAD with a small ara.

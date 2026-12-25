@@ -17,7 +17,7 @@ use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{
     replace_parameter, Draft, FilletDraft, PatternDraft, SessionChange, SketchTool, TransformDraft,
 };
-use modeling_module::ModelingModule;
+use modeling_module::{shared_data, ModelingModule};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
@@ -190,8 +190,9 @@ pub fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message
 }
 
 impl PartWorkspace {
-    /// Whether `message` only looks at the data, moves the view, selects or shows and hides,
-    /// so it works while the tab shows an earlier state in History.
+    /// Whether `message` only looks at the data, moves the view, selects, shows and hides or gives
+    /// up an edit, so it works while the tab only reads. It does so in History, and in a project
+    /// whose host lets this user only view, where a dialog may be open since before.
     pub(crate) const fn reads(message: &Message) -> bool {
         use crate::parameters::ParamMessage as Param;
         use design_panel::{StepMessage as Step, TreeKey};
@@ -235,7 +236,16 @@ impl PartWorkspace {
             _ => matches!(
                 message,
                 Message::Poll
-                    // What Enter confirms cannot be open in History, and Enter on a row refuses itself.
+                    | Message::SketchPattern(PatternMessage::Cancel)
+                    | Message::SketchPolygon(crate::sketch_polygons::PolygonMessage::Cancel)
+                    | Message::SketchFillet(FilletMessage::Cancel)
+                    | Message::SketchTransform(TransformMessage::Cancel)
+                    | Message::Material(
+                        crate::material_dialog::MaterialMessage::Cancel
+                            | crate::material_dialog::MaterialMessage::CancelDelete
+                    )
+                    | Message::DrawSize(crate::draw_size::DrawSizeMessage::Cancel)
+                    // Enter refuses itself where it would accept a step or open a row.
                     | Message::Confirm
                     | Message::Panel(_)
                     | Message::OpenMenu(..)
@@ -749,6 +759,46 @@ impl Workspace for PartWorkspace {
         }
         kept.reopen(&part, held, cb);
         Ok(())
+    }
+
+    fn shared_draft(view: &ProjectView, data: DataId) -> Option<serde_json::Value> {
+        let part = view.open_data_by_id::<ModelingModule>(data)?;
+        let draft = part.session_data.draft.as_ref();
+        let draft = draft.filter(|draft| draft.preview)?;
+        serde_json::to_value(shared_data::OthersDraft::from(draft)).ok()
+    }
+
+    fn read_draft(draft: &serde_json::Value) -> Option<workspace::ReadDraft> {
+        let draft = <shared_data::OthersDraft as serde::Deserialize>::deserialize(draft).ok()?;
+        Some(std::sync::Arc::new(draft))
+    }
+
+    fn show_drafts(
+        view: &ProjectView,
+        data: DataId,
+        drafts: &[workspace::OthersDraft],
+        cb: &mut ChangeBuilder,
+    ) -> Vec<(uuid::Uuid, String)> {
+        let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
+            return Vec::new();
+        };
+        let mut shown = std::collections::BTreeMap::new();
+        let mut names = Vec::new();
+        for one in drafts {
+            let draft = one.draft.downcast_ref::<shared_data::OthersDraft>();
+            let Some(draft) = draft.filter(|draft| draft.fits(part.persistent.steps())) else {
+                continue;
+            };
+            let does = if draft.is_new() { "Adding" } else { "Editing" };
+            names.push((one.id, format!("{does} {}", draft.step().name)));
+            if !one.hidden {
+                shown.insert(one.id, draft.clone());
+            }
+        }
+        if part.shared_data.drafts != shown {
+            part.apply_shared(shared_data::SharedChange::ShowDrafts(shown), cb);
+        }
+        names
     }
 
     #[cfg(debug_driver)]

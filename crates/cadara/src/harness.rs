@@ -598,6 +598,12 @@ impl WorkspaceHarness {
     /// # Panics
     /// Panics when the workspace has no message of that name.
     pub fn msg(&mut self, name: &str) {
+        self.msg_notice(name);
+    }
+
+    /// Runs [`Self::msg`], returning the notice shown before the builds it starts, which may
+    /// take longer than a notice stays.
+    pub fn msg_notice(&mut self, name: &str) -> Option<String> {
         match name {
             "undo" | "redo" => {
                 self.with_workspace(|workspace, lend| workspace.undo(lend, name == "redo"));
@@ -613,8 +619,10 @@ impl WorkspaceHarness {
                 assert!(ran, "the workspace has no message `{name}`");
             }
         }
+        let notice = self.notice();
         self.refresh();
         self.settle();
+        notice
     }
 
     /// Waits until the export that runs ended, then lets the dialog take its end.
@@ -745,7 +753,9 @@ impl WorkspaceHarness {
             .workspace(&self.view, &self.cache, self.data)
             .expect("a workspace edits the data");
         let present = std::mem::replace(&mut self.workspace, stand_in);
-        self.workspace = present.into_read_only();
+        self.workspace = present;
+        self.workspace
+            .set_read_only(Some(workspace::ReadOnly::HISTORY));
         self.refresh();
         self.settle();
     }
@@ -1791,7 +1801,7 @@ impl WorkspaceHarness {
             layout: self.layout,
             in_place: None,
             requests: &mut requests,
-            read_only: self.workspace.read_only(),
+            read_only: self.workspace.read_only().cloned(),
             export_stamp: None,
         };
         let result = call(&mut self.workspace, lend);
@@ -1957,6 +1967,7 @@ impl ShellHarness {
         std::fs::create_dir_all(&root).expect("the temporary folder is writable");
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
         workspace_kit::export::slicer::stand_in(None);
+        std::env::set_var("CADARA_SESSIONS_HERE", "1");
         Self {
             root,
             app: crate::App::new(false),
@@ -1992,6 +2003,7 @@ impl ShellHarness {
         copy_folder(projects, &root);
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
         workspace_kit::export::slicer::stand_in(None);
+        std::env::set_var("CADARA_SESSIONS_HERE", "1");
         Self {
             root,
             app: crate::App::new(false),
@@ -2177,10 +2189,10 @@ impl ShellHarness {
     /// # Panics
     /// Panics when no tab is on screen.
     #[must_use]
-    pub fn undo_tips(&self) -> [Option<&'static str>; 2] {
+    pub fn undo_tips(&self) -> [Option<String>; 2] {
         let (workspace, show) = self.app.shown_workspace().expect("a tab is on screen");
         let history = workspace.history(show);
-        [history.undo_tip, history.redo_tip]
+        [history.undo_tip, history.redo_tip].map(|tip| tip.map(Into::into))
     }
 
     /// Pinches the view of the tab on screen by `magnification` on the touchpad, as macOS reports it.
@@ -2188,6 +2200,26 @@ impl ShellHarness {
         self.app.pinch(magnification);
         self.run(crate::Message::ViewportChanged);
         self.frame();
+    }
+
+    /// Hands the view of the tab on screen the mouse `event` like [`Self::view_event`].
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn view_pointer(&mut self, event: iced::mouse::Event, at: iced::Point) {
+        self.view_event(&iced::Event::Mouse(event), at);
+    }
+
+    /// Where the point `x`, `y` in millimeters of the sketch being edited lies in the window.
+    ///
+    /// # Panics
+    /// Panics when no sketch is being edited or the point lies behind the camera.
+    #[must_use]
+    pub fn sketch_on_screen(&self, x: f64, y: f64) -> iced::Point {
+        let viewport = &self.app.tab().expect("a tab is on screen").viewport;
+        crate::debug_driver::sketch_world(viewport, Point2D::new(x, y))
+            .and_then(|world| crate::debug_driver::on_screen(viewport, world))
+            .unwrap_or_else(|e| panic!("sketch point {x} {y}: {e}"))
     }
 
     /// Where the camera of the tab on screen shows the world point `at` in millimeters.
@@ -2259,6 +2291,12 @@ impl ShellHarness {
             .as_ref()
             .filter(|(_, _, tab)| *tab == self.app.tab().map(crate::tabs::Tab::shown))
             .map(|(text, _, _)| text.clone())
+    }
+
+    /// Why the tab on screen only reads, `None` while it may write.
+    #[must_use]
+    pub fn reads_only(&self) -> Option<String> {
+        self.app.read_only().map(|why| why.text.to_string())
     }
 
     /// The text of the delete confirm on the Projects page, `None` while none is open.
@@ -2492,6 +2530,11 @@ impl ShellHarness {
     pub fn launch(&mut self) {
         self.app = crate::App::new(true);
         self.ui = Ui::new();
+    }
+
+    /// Lets the shell open projects holding data of `M`, until it starts again.
+    pub fn register<M: module::Module>(&mut self) {
+        self.app.reg.register::<M>();
     }
 
     /// A second window of the app, started on the same projects folder.
@@ -3281,6 +3324,14 @@ impl ShellHarness {
             .map(|tab| tab.workspace.kind().label())
     }
 
+    /// What the tips of Undo and Redo name.
+    #[must_use]
+    pub fn history_names(&self) -> (Option<String>, Option<String>) {
+        let history = self.app.shown_workspace();
+        let history = history.map(|(workspace, show)| workspace.history(show));
+        history.map_or_default(|history| (history.undo_name, history.redo_name))
+    }
+
     /// The lines the debug driver's `dump` logs for the workspace of the tab on screen.
     #[must_use]
     pub fn dump(&self) -> Vec<String> {
@@ -3880,6 +3931,52 @@ impl ShellHarness {
         messages
     }
 
+    /// Holds the left button on the middle of the text `label`, draws the window after each call
+    /// of `goes_on` until that says no, and lets go.
+    ///
+    /// # Panics
+    /// Panics when the window shows no text `label`.
+    pub fn hold_text(&mut self, label: &str, mut goes_on: impl FnMut(&mut Self) -> bool) {
+        use iced::mouse::{Button, Event};
+        let at = self.text_center(label);
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        let mut events = vec![
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(Button::Left),
+        ];
+        loop {
+            let last = events == [Event::ButtonReleased(Button::Left)];
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let batch = std::mem::take(&mut events).into_iter();
+            let batch: Vec<_> = batch.map(iced::Event::Mouse).collect();
+            let _ = ui.update(
+                &batch,
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+            if last {
+                break;
+            }
+            if !goes_on(self) {
+                events.push(Event::ButtonReleased(Button::Left));
+            }
+        }
+        self.frame();
+    }
+
     /// Whether the window shows the text `label`.
     #[must_use]
     pub fn shows_text(&self, label: &str) -> bool {
@@ -4143,6 +4240,76 @@ impl ShellHarness {
         Some(document.name.clone())
     }
 
+    /// The project on screen.
+    #[must_use]
+    pub const fn project(&self) -> &Project {
+        &self.app.project
+    }
+
+    /// Hands the project on screen the `entries` another person wrote, as a session does. They
+    /// show once a replay on another thread landed.
+    pub fn entries_arrive(&mut self, entries: &[project::LogEntry]) {
+        self.app.project.defer_arrivals(true);
+        self.app.project.receive(entries, &self.app.reg);
+        self.run(crate::Message::Poll);
+    }
+
+    /// Keeps the buttons of a request to join grey for `time` after it shows something new.
+    pub fn settle_requests_for(&mut self, time: std::time::Duration) {
+        self.app.boxes.settle_for(time);
+    }
+
+    /// Has the shell try again right away to keep the offline work of the project at `path`, giving
+    /// how long it would have waited, `None` when it waits for nothing.
+    #[cfg(debug_driver)]
+    pub fn end_offline_copy_pause(
+        &mut self,
+        path: &std::path::Path,
+    ) -> Option<std::time::Duration> {
+        self.app.sessions.keeping.get_mut(path)?.end_pause()
+    }
+
+    /// Writes `change` into the undo history of the part `part` of the project on screen, as its
+    /// tab does.
+    ///
+    /// # Panics
+    /// Panics when the project holds no such part or refuses the change.
+    pub fn change_part(
+        &mut self,
+        part: DataId,
+        change: modeling_module::persistent_data::ModelingTransaction,
+    ) {
+        let app = &mut self.app;
+        let mut cb = project::ChangeBuilder::from(app.project_view.as_ref());
+        app.project_view
+            .open_data_by_id::<ModelingModule>(part)
+            .expect("the project holds the part")
+            .apply_persistent(change, &mut cb);
+        app.project
+            .apply_changes_in(cb, part, &app.reg)
+            .expect("the change applies");
+        let view = app.project.create_view(&app.reg);
+        app.project_view = Arc::new(view.expect("the change replays"));
+        self.run(crate::Message::Poll);
+    }
+
+    /// Draws the window once as after a message: its widgets laid out by `renderer`, and what the
+    /// view computes before it renders.
+    ///
+    /// # Panics
+    /// Panics when the view fails to compute.
+    pub fn draw_window(&mut self, renderer: &mut iced::Renderer) {
+        let cache = iced_runtime::user_interface::Cache::default();
+        let ui =
+            iced_runtime::UserInterface::build(self.app.view(), self.app.window, cache, renderer);
+        drop(ui);
+        self.frame();
+        if let Some(tab) = self.app.tab() {
+            let computed = tab.viewport.compute_primitive();
+            computed.expect("the view of the tab on screen computes");
+        }
+    }
+
     /// How many entries the log of the project on screen holds.
     #[must_use]
     pub const fn log_len(&self) -> usize {
@@ -4164,6 +4331,29 @@ impl ShellHarness {
     #[must_use]
     pub fn marks_pending(&self) -> usize {
         self.app.history_marks_pending()
+    }
+
+    /// The lines the debug driver's `dump` logs of the sessions of the shown project.
+    #[must_use]
+    pub fn session_dump(&self) -> Vec<String> {
+        self.app.debug_session_dump()
+    }
+
+    /// Whether something a guest of the shown project sent was not read yet.
+    pub fn session_has_message(&mut self) -> bool {
+        self.app.debug_session_has_message()
+    }
+
+    /// Whether sessions have the shell run once a second.
+    #[must_use]
+    pub fn session_ticks(&self) -> bool {
+        self.app.session_ticks().is_some()
+    }
+
+    /// The code of the session the shown project hosts.
+    #[must_use]
+    pub fn session_code(&self) -> Option<String> {
+        self.app.debug_session_code()
     }
 
     /// The lines the debug driver's `dump` logs for the tab on screen in History, none in the
@@ -4551,8 +4741,13 @@ impl ShellHarness {
     }
 }
 
-/// A renderer that lays texts out in the font of the app, which every platform has.
-fn headless_renderer() -> iced::Renderer {
+/// A renderer that lays widgets out without a window, texts in the font of the app, which every
+/// platform has.
+///
+/// # Panics
+/// Panics when it does not start.
+#[must_use]
+pub fn headless_renderer() -> iced::Renderer {
     static FONTS: std::sync::Once = std::sync::Once::new();
     FONTS.call_once(icara::fonts::load);
     iced::futures::executor::block_on(<iced::Renderer as iced::advanced::renderer::Headless>::new(

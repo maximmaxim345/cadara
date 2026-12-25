@@ -6,6 +6,7 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
+mod arrivals;
 mod branch_dialog;
 mod branch_switch;
 mod build_notice;
@@ -17,6 +18,8 @@ mod debug_commands;
 mod debug_driver;
 #[cfg(debug_driver)]
 mod debug_materials;
+#[cfg(debug_driver)]
+mod debug_sessions;
 mod document_page;
 mod duplicate;
 pub mod example;
@@ -36,6 +39,8 @@ mod lessons;
 mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
+mod offline_copy;
+mod others_drafts;
 mod place_drop;
 mod project_io;
 #[cfg(target_os = "linux")]
@@ -44,7 +49,10 @@ mod recent;
 mod refresh;
 mod reopen;
 mod search;
+mod session_boxes;
+mod sessions;
 mod step_import;
+mod sync_status;
 mod tabs;
 mod thumbnails;
 mod title;
@@ -113,6 +121,11 @@ struct App {
     /// Other loaded projects, shown on the Projects tab or by background
     /// tabs.
     open_projects: Vec<project_io::OpenProject>,
+    /// What others write into the open projects, by project folder.
+    arrivals: std::collections::HashMap<std::path::PathBuf, arrivals::Arrivals>,
+    sessions: sessions::Sessions,
+    others_drafts: others_drafts::OthersDrafts,
+    boxes: session_boxes::Boxes,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
@@ -296,6 +309,10 @@ enum Message {
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     Branch(branch_switch::BranchMessage),
     BranchDialog(branch_dialog::DialogMessage),
+    Session(sessions::SessionMessage),
+    /// Hides the draft of somebody else in the tab on screen, or shows it again.
+    ToggleOthersDraft(uuid::Uuid),
+    SessionBox(session_boxes::BoxMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
     DebugAimShot(iced::window::Id),
@@ -398,6 +415,10 @@ impl App {
             home_listing_user: project::UserId::local(),
             autosave: None,
             open_projects: Vec::new(),
+            arrivals: std::collections::HashMap::new(),
+            sessions: sessions::Sessions::default(),
+            others_drafts: others_drafts::OthersDrafts::default(),
+            boxes: session_boxes::Boxes::default(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
@@ -439,6 +460,7 @@ impl App {
                 app.refresh_missing_thumbnails_in(&path);
             }
         }
+        app.resume_hosting();
         app
     }
 
@@ -494,6 +516,9 @@ impl App {
 
     #[allow(clippy::too_many_lines)]
     fn handle(&mut self, message: Message) -> iced::Task<Message> {
+        if let Some(task) = self.session_box_takes(&message) {
+            return task;
+        }
         match message {
             #[cfg(debug_driver)]
             Message::DebugTick => return self.run_debug_commands(),
@@ -650,6 +675,9 @@ impl App {
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
             Message::BranchDialog(message) => return self.update_branch_dialog(message),
+            Message::Session(message) => return self.update_sessions(message),
+            Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
+            Message::SessionBox(message) => return self.update_session_boxes(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
@@ -678,10 +706,11 @@ impl App {
 
     fn view(&self) -> iced::Element<'_, Message> {
         let _builds = model_cache::NoBuildsHere::enter();
-        let page = icara::touch_hover(match self.active_tab {
+        let page = match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.with_ring(self.document_page()),
-        });
+        };
+        let page = icara::touch_hover(self.with_session_boxes(page));
         // The page keeps its place in the tree, so the question never resets it.
         let page = iced::widget::stack![icara::covered(
             page,
@@ -722,6 +751,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         subscriptions.extend([web::keyboard_edits(), web::hides(), web::questions()]);
         subscriptions.push(builds::subscription());
+        subscriptions.extend(self.session_ticks());
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
         if self.waits_on_time()

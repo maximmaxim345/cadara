@@ -4,7 +4,7 @@ use crate::operation::sketch::{
     compute_regions, projected_point_ids, spline_edge, Point2D, ResolvedFrame, Sketch,
     SketchEntity, SketchPoint,
 };
-use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
+use crate::operation::sketch_pattern::{OFFSET_TOO_LARGE, TOO_MANY_COPIES};
 use crate::operation::sketch_solve::{apply_solution_from, sketch_definition, solve_typed};
 use crate::persistent_data::Step;
 use crate::step_error::{ProjectionError, SketchError, StepWarning};
@@ -75,6 +75,14 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step: step_id,
                 message: OFFSET_TOO_LARGE.into(),
+                accept: vec![],
+                pick_again: None,
+            });
+        }
+        if sketch.too_many_copies() {
+            self.warnings.push(StepWarning {
+                step: step_id,
+                message: TOO_MANY_COPIES.into(),
                 accept: vec![],
                 pick_again: None,
             });
@@ -188,17 +196,17 @@ impl WalkState<'_> {
         // Copies of projected geometry get their positions once the projections resolve.
         out.place_derived(sketch);
         if let Some(solve) = solve.filter(|_| !out.constraints.is_empty()) {
-            if !solve_moved(&mut out, sketch) {
-                let error = match solve {
-                    Solve::Merged if sketch_definition(&out).conflicts.is_empty() => {
-                        SketchError::MergeUnsolved
-                    }
-                    Solve::Merged => SketchError::MergeContradicts,
-                    Solve::Follows if sketch.has_projections() => SketchError::ProjectionsUnsolved,
-                    Solve::Follows => SketchError::Unsolved,
-                };
-                self.fail(step, error);
-            }
+            let error = match (solve_moved(&mut out, sketch), solve) {
+                (SolveStatus::Converged, _) => return out,
+                (SolveStatus::TooLarge, _) => SketchError::TooLarge,
+                (_, Solve::Merged) if sketch_definition(&out).conflicts.is_empty() => {
+                    SketchError::MergeUnsolved
+                }
+                (_, Solve::Merged) => SketchError::MergeContradicts,
+                (_, Solve::Follows) if sketch.has_projections() => SketchError::ProjectionsUnsolved,
+                (_, Solve::Follows) => SketchError::Unsolved,
+            };
+            self.fail(step, error);
         }
         out
     }
@@ -206,18 +214,21 @@ impl WalkState<'_> {
 
 /// Solves `sketch` after its projections or values moved, `false` when its constraints don't converge.
 /// `stored` is the sketch as saved.
-fn solve_moved(sketch: &mut Sketch, stored: &Sketch) -> bool {
+fn solve_moved(sketch: &mut Sketch, stored: &Sketch) -> SolveStatus {
     let joins = sketch.projected_offset_plans();
     let mut solve = || {
         let solved = solve_typed(sketch);
-        let converged = solved.status == SolveStatus::Converged;
-        if converged {
+        if solved.status == SolveStatus::Converged {
             apply_solution_from(sketch, &solved, stored);
         }
-        converged.then(|| sketch.projected_offset_plans())
+        (solved.status, sketch.projected_offset_plans())
     };
     // A drawn curve that followed a moved projection joins it in an offset only once solved.
-    solve().is_some_and(|after| after == joins || solve().is_some())
+    let (status, after) = solve();
+    if status == SolveStatus::Converged && after != joins {
+        return solve().0;
+    }
+    status
 }
 
 /// Projected points closer than this are one, every projection of a model vertex lands on the same spot.

@@ -28,7 +28,7 @@ pub mod profile;
 pub mod saved_draft;
 pub mod section_view;
 pub mod session_data;
-mod shared_data;
+pub mod shared_data;
 pub mod snap;
 pub mod step_error;
 pub mod tool;
@@ -61,9 +61,10 @@ impl module::Module for ModelingModule {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
     }
 
-    // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Every version from 2 to 35 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Version 36 bounds the work of a replay and what a change of another peer may hold, and reads them unchanged too.
     fn version() -> u32 {
-        35
+        36
     }
 
     fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {

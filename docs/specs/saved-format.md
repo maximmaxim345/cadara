@@ -214,6 +214,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     sketch apart (`SetBase`, `SetOffset`). `SetPlacement` and `SetPlane`,
     which hold all of it, stay and apply as before. Older args and drafts
     read unchanged.
+  - 36 of the Part module: the bounds on the work of a replay (section 11)
+    and on what a change of another peer may hold (`sync.md` section 7). A
+    rename leaves no expression longer than its bound, and one that follows
+    a rename made apart names the parameter as gone where the new name would.
+    Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -235,8 +240,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     the loop solve of version 2 for its whole assembly. Older args and
     drafts read unchanged.
   - 10 of the Assembly module: moves of a placed part that hold only the
-    numbers they changed (`MoveNumbers`), as in version 31 of the Part
+    numbers they changed (`MoveNumbers`), as in version 34 of the Part
     module. Older args and drafts read unchanged.
+  - 11 of the Assembly module: the same bounds as 36 of the Part module.
+    Older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -258,7 +265,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   no conversion script for them. Projects from that build on keep
   opening (section 11).
 
-## 3. Migration after 0.1 (the load pass and backups are built, the handshake is not)
+## 3. Migration after 0.1 (built, no session uses the handshake yet)
 
 - On open, an older file is upgraded in memory: the body is parsed into a
   `serde_json::Value`, `project` upgrades its own structure one format version
@@ -339,7 +346,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   ids sit in old entries of every branch. A module that reads a file format
   differently later handles that when it decodes the bytes.
 - Peers: the sync handshake exchanges the format version and the module
-  versions of the project's modules. A live session needs them equal. The
+  versions of every module the build can write (`sync.md` section 3). A live
+  session needs them equal. The
   older peer is refused with "Update CADara to join this session", since it
   cannot read newer entries and nothing writes older ones. Equality is on
   these versions, not the app version, so releases without a format change
@@ -900,9 +908,57 @@ promise covers more than the bytes:
   its stored values whatever a later build's built in list says. How a
   material draws is outside the promise (`materials.md` section 2).
 
+- Bounds on the work of a replay, below. Entries that come from other
+  devices can make small changes multiply, so what a replay does is bounded
+  by counts every device agrees on.
+
+### Bounds on the work of a replay
+
+Every bound counts bytes, items or multiplications of what the changes
+before it left, never time or memory, so every device stops at the same
+place. How many steps a solve takes depends on its values, which are the
+same bits on every platform (section 13). A change past a bound is not
+refused, it applies less:
+
+| What | Bound | Past it |
+|---|---|---|
+| Parentheses inside each other in an expression | 256 (`MAX_NESTING`) | the expression has no value, its field says why |
+| Text of all expressions of a document after a parameter is renamed, or deleted with its value | 4 MiB (`MAX_REPLACED_TEXT`), or what it was before | the change applies nothing |
+| One expression after a parameter is renamed, or deleted with its value | 64 KiB (`MAX_TEXT` in `project`), or what it was before | the change applies nothing |
+| One expression written apart from a rename or a deletion it follows | 64 KiB, or what its writer typed | the names it follows read as gone, `w?`, and where that is too long as well, `?` (`history-semantics.md`) |
+| Points and curves the patterns of one sketch make | 100,000 (`MAX_COPIES`) | the first pattern past it and those after it make none (`sketch-patterns.md`) |
+| Points one computed point of a sketch reads, a polygon on a copy of a polygon on a copy and so on, or radii one radius reads, an offset of an offset and so on | 1,000 (`MAX_READS` in `sketch-solver`) | the point or radius holds still in the solve |
+| One solve of a sketch | 10,000,000,000 multiplications (`sketch_solver::MAX_WORK`), counted from the structure of its equations, about a minute on a laptop | the sketch stays as it was (`sketch.md`) |
+
+A solve isn't begun when ten steps of it would pass the bound, so most
+sketches too large to solve are told apart at once. One already at rest
+needs no solve and is never too large.
+
+Each bound holds for one change or one sketch, not for a whole replay, so
+that a change does the same whichever ones came before it. Many heavy
+changes still add up: a hundred that each solve a sketch near the bound
+take a hundred times as long.
+
+Parameters need no bound: each is worked out once however many others read
+it, without recursion.
+
+The heaviest solve of the baselines takes less than a thousandth of its
+bound, and no baseline reaches a hundredth of any other. A bound changes
+what a stored change does, so moving one raises the module's version, and
+comes with a migration that keeps what older changes did.
+
+The bounds came with modeling version 36 and assembly version 11 without
+such a migration, as the one exception to the promise above: a project
+saved before them opens, and what lies past a bound builds differently
+from then on. A pattern of 499 copies of an outline of 101 lines, for
+example, makes more than 100,000 points and curves, so its copies are gone
+and its step warns. No known project comes near.
+
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
-is reported and dropped, the project still opens), `waiting.entries` and
-`viewer.state` (section 14.16), `.library/state.json`
+is reported and dropped, the project still opens), `waiting.entries`,
+`viewer.state`, `host.state`, `join.state` and
+`.library/connection.json` (section 14.16),
+`.library/state.json`
 (section 9) and session and shared data, which are never saved.
 
 Making a change:
@@ -992,6 +1048,11 @@ message:
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and
   a new variant fails until `CADARA_RECORD=1` adds a line using it.
+- `crates/modeling-module/tests/bounded_expressions.rs`,
+  `bounded_copies.rs` and `bounded_solves.rs`,
+  `crates/assembly-module/tests/bounded_parameters.rs` and
+  `crates/sketch-solver/tests/bounded_work.rs`: each bound holds at its
+  number and not before, and leaves the data as described.
 - `crates/modeling-module/tests/saved_defaults.rs`: fields added after
   that build and before the every-change log read as recorded when a saved
   change leaves them out.
@@ -1075,6 +1136,9 @@ message:
   a child that arrived before its parent joins the log after a restart
   between them, a lost or damaged file lets a resend in, the bounds hold
   against a flood, and a viewer reopens as a viewer with their view.
+- `crates/project/tests/bounds.rs`: an entry past a bound on receipt is
+  refused from another peer and kept from the project's own file and
+  copies, and a build with other versions judges a refused one again.
 - `crates/cadara/tests/recovery.rs`: two drafts of one document on two
   branches both come back after a quit, and a recovery file and marker of
   version 1 open on Main.
@@ -1701,6 +1765,9 @@ the last entry of that key and is reported too. The rules:
 - A `DuplicateDocument` whose `data` names a data twice on either side.
 - Other content at a key the receiver holds, in its log, aside or
   refused. Content compares as the entry's JSON bytes.
+- From another peer only: a text, a number or a `wall_clock` past the bounds
+  of `sync.md` section 7. The project's own entries, those of a copy of its
+  file and those read back from `waiting.entries` are never refused for it.
 
 An entry waiting aside is kept whole. A receiver that knew only its key
 and a hash could neither replay it once its history arrives nor take it
@@ -1742,8 +1809,9 @@ Considered and left:
 - A limit on how far a clock may jump past what `seen` holds: a jump has
   no use, any limit is a number to defend, and an entry that jumps wins
   over concurrent ones by key order.
-- The host judging admission: two copies of a file joined without a host
-  (section 12) have none, and two hosts could judge differently.
+- Only the host judging it: two copies of a file joined without a host
+  (section 12) have none, and two hosts could judge differently. A host
+  judges by the same rule, before it takes an entry.
 
 #### A project with no next clock
 
@@ -1871,8 +1939,8 @@ in a `.cadara` export or copied to a project under another id. Both have
 the prefix, compression and `modules` of `project.log`, so what they hold
 migrates with the same steps, and a body `version` of their own, 1:
 
-    waiting.entries  {"version":1,"modules":{...},"uuid":"P","log":[<entry>,...],"refused":[[[14,"B"],"<hash>"],...]}
-    viewer.state     {"version":1,"modules":{...},"uuid":"P","user":"U","access":"View",
+    waiting.entries  {"version":1,"modules":{...},"uuid":"P","log":[<entry>,...],"refused":[[[14,"B"],"<hash>"],...],"judged_by":{...},"let_go":[[15,"C"],...]}
+    viewer.state     {"version":1,"modules":{...},"uuid":"P","user":"U","access":"View","key":["<uuid>","<uuid>"],
                       "log":[{"branch":"<nil>","payload":{"UserState":[...]}},{"branch":null,"payload":{"UserState":[...]}}]}
 
 - `waiting.entries` holds every entry waiting aside whole, as the log
@@ -1881,10 +1949,23 @@ migrates with the same steps, and a body `version` of their own, 1:
   its parent and the app restarts, the child is read back, waits on, and
   joins the log when the parent arrives. Reading it back goes through the
   checks of receiving, so an entry the log holds by now is dropped and
-  one whose history it holds joins it.
-- `viewer.state` holds what this copy may write (`Edit` or `View`) and
+  one whose history it holds joins it once it is replayed
+  (`history-semantics.md` section 3).
+- `judged_by` holds the versions of the format and the modules that refused
+  the keys, as `{"format":2,"modules":{...}}`. A build with other versions,
+  and one reading a file without it, forgets the refused keys, since it may
+  judge them otherwise, and a peer sends their entries again.
+- `let_go` holds the keys of the entries a guest let go of (below), left out
+  where there are none. Only a peer brings them back, no window or file.
+- An entry that crashes its replay stays in the file and is tried once
+  more each time the project opens. On the web such a crash ends the page,
+  so there the file leaves out the entries that only wait for their
+  replay, and a peer sends them again.
+- `viewer.state` holds what this copy may write (`Edit`, `View` or
+  `{"OwnBranch":"<branch>"}`), the key a host gave a guest to make session
+  ids from (`sync.md` section 8, left out where there is none) and
   the user state kept beside the log, by branch, `null` for that of
-  project wide data. It exists while the copy is a viewer's or keeps such
+  project wide data. It exists while the copy is a guest's or keeps such
   state, so a viewer who opens the project offline stays a viewer and
   sees the view they left. State kept for another user than the one of
   the install is dropped. Until the user of the install is read or stored
@@ -1910,6 +1991,76 @@ migrates with the same steps, and a body `version` of their own, 1:
   viewer's own view, and what they then edit offline is refused work on
   reconnect (`sessions.md` section 6).
 
+A log only grows, with one exception: a guest's project lets go of the entries
+its host refused, with all that builds on them, once a copy under another id
+holds them (`Project::drop_refused`, `sync.md` section 8). The next save writes
+the shorter log whole. `waiting.entries` keeps the keys as `let_go`.
+
+A host's device keeps one more file, whom it admitted. The `project` crate
+makes and reads it (`Admission::to_bytes`), and it lies in `host.state`
+(below):
+
+    {"version":1,"modules":{...},"uuid":"P","participants":{"<participant>":{"user":"U","name":"Alex","access":"Edit","removed":false,"replaced":false,"key":["<uuid>","<uuid>"]}}}
+
+It holds the key of every guest, so it is never sent, exported or copied to
+another project. Without it every guest has to ask again. One of a newer
+`version` or of another project is not read.
+
+Two more files in the project folder keep the session a project is in
+(crate `session`). They hold secrets in plain text, like the rest of the
+folder. No export and no `Save a copy` takes them, they are never sent, and
+nothing of them reaches the log:
+
+    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
+
+- `host.state` lies with whom hosts: the state of `joining` with the code of
+  the session, the file of whom it admitted from above, and the request code
+  each was admitted with. It stays after the session ended, so a guest who
+  comes back later still hears so, and goes once nobody is left to hear it.
+  `user` is the user of the install that hosts, and no other one goes on
+  with it. `folder` tells the project from a copy of its folder. `written`
+  moves with every write.
+- One window hosts a project: it holds the lock of
+  `.library/hosting/<project>.lock` in the projects root, which the system
+  gives back however the app ends. The lock isn't in the project folder,
+  which Windows couldn't move then. Where there are no locks, as in a
+  browser, and in any case beside them, `host.state` is only written over
+  what the window last read or wrote (`Store::write_guarded`). A window that
+  finds another file there leaves the session to who wrote it.
+- `join.state` lies with a guest: the service the session was joined over
+  (`null` on the local network), the pass that brings it back and, once it
+  doesn't come back any more, why. `told` is what the host said to have
+  stored, to hold aside and to have refused, per session as runs of clocks,
+  and whether it spoke of the guest's own entries only. From it the guest
+  knows after a restart which changes still wait. It holds no secret. It is
+  missing until the host said it and in files of older builds, and one that
+  doesn't read counts as missing. It is written at once when it says something
+  new of the guest's own entries, else every 10 seconds at most and when the
+  connection ends. `users` are the users this device wrote the project as
+  while in the session, more than one when the install lost its user. The
+  entries of all of them are the guest's own. It may be missing as well, and
+  one that doesn't read counts as missing.
+- On Unix only the account of the user can read the two (0600). On Windows
+  they have the rights of the projects root, which lies in the user's own
+  folder unless moved.
+- Both are written whole at once, before what they say counts: nobody gets a
+  pass the host could forget. One that doesn't read is reported and kept as
+  it is. The project opens without its session, as `Edit` or as whatever
+  `viewer.state` says.
+
+How sessions connect is a setting of the install, in
+`.library/connection.json` of the projects folder:
+
+    {"version":1,"service":"wss://...","relay":{"address":"turn:...","user":"...","password":"..."},"local_network":true}
+
+- `service` is missing while the user keeps the one of the build, so a later
+  build can name another one, and empty when they want none. `relay` is
+  missing without one. The password lies there in plain text, so the file
+  has the same rights as the two above (0600 on Unix).
+- A file that doesn't read counts as none, and is replaced with the next
+  change of a setting.
+
 A hostile peer can send entries that wait forever, so both lists are
 bounded, in memory and in the file:
 
@@ -1918,7 +2069,8 @@ bounded, in memory and in the file:
   fits. An exchange sends entries in key order, so what is dropped is what
   is needed last, and a dropped entry is not held: a peer sends it again.
   Nothing is refused for its size, and an entry whose history is in the
-  log never waits, so the bound can delay an entry and never lose it.
+  log waits at most for its replay (`history-semantics.md` section 3), so
+  the bound can delay an entry and never lose it.
 - The newest 10000 refused keys are kept. An older one is judged again
   should it arrive again.
 

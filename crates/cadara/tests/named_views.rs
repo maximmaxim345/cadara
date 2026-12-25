@@ -276,7 +276,11 @@ fn with_view_only_access_views_recall_and_nothing_saves_or_changes_one() {
         shell.msg(kind);
         reopen_to_view(&mut shell);
         shell.workspace_msg("saveview");
-        assert_eq!(shell.file_banner(), VIEW_ONLY, "{kind}: the first view");
+        assert_eq!(
+            shell.notice().as_deref(),
+            VIEW_ONLY,
+            "{kind}: the first view"
+        );
         assert_eq!(renaming(&shell), None, "{kind}: no name to type");
         assert_eq!(view_names(&shell), [""; 0], "{kind}");
     }
@@ -301,7 +305,7 @@ fn with_view_only_access_views_recall_and_nothing_saves_or_changes_one() {
         "saveview",
     ] {
         shell.workspace_msg(change);
-        assert_eq!(shell.file_banner(), VIEW_ONLY, "{change}");
+        assert_eq!(shell.notice().as_deref(), VIEW_ONLY, "{change}");
         assert_eq!(view_names(&shell), ["Desk"], "{change}");
     }
     shell.quit();

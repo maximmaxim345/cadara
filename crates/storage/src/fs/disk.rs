@@ -1,6 +1,6 @@
 //! Storage on the file system.
 
-use super::{Changed, Entry, GuardedWriteError, Revision, Rewrite, Rewritten};
+use super::{Changed, Entry, GuardedWriteError, Hold, Revision, Rewrite, Rewritten};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -37,6 +37,19 @@ fn temp_beside(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Creates the temp file for `path`, which only this account may read when it holds secrets.
+fn create_temp(temp: &Path, path: &Path) -> io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if crate::layout::is_secret(path) {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    options.open(temp)
+}
+
 /// Writes `bytes` to a hidden temp file beside `path` and has `place` put it there.
 fn through_temp(
     path: &Path,
@@ -46,7 +59,7 @@ fn through_temp(
     use std::io::Write;
 
     let temp = temp_beside(path);
-    let written = std::fs::File::create(&temp).and_then(|mut file| {
+    let written = create_temp(&temp, path).and_then(|mut file| {
         file.write_all(bytes)?;
         file.sync_all()?;
         place(&temp)
@@ -156,6 +169,29 @@ fn lock_beside(path: &Path) -> io::Result<Option<std::fs::File>> {
                 log::warn!("locking {} failed, writing unlocked: {e}", lock.display());
                 return Ok(None);
             }
+        }
+    }
+}
+
+/// Locks the file at `path` for this window alone. A file system without locks keeps nobody out.
+fn hold(path: &Path) -> Option<Hold> {
+    let open = || {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).truncate(false).write(true).open(path)
+    };
+    let locked = open().and_then(|file| match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    });
+    match locked {
+        Ok(file) => file.map(|file| Hold { _lock: Some(file) }),
+        Err(e) => {
+            log::warn!("locking {} failed, going on unlocked: {e}", path.display());
+            Some(Hold::default())
         }
     }
 }
@@ -413,6 +449,10 @@ fn take_changed() -> Vec<Changed> {
 pub struct DiskStore;
 
 impl super::Store for DiskStore {
+    fn sync_dir(&self, path: &Path) {
+        sync_folder(path);
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         read(path)
     }
@@ -450,6 +490,10 @@ impl super::Store for DiskStore {
 
     fn take_changed(&self) -> Vec<Changed> {
         take_changed()
+    }
+
+    fn hold(&self, path: &Path) -> Option<Hold> {
+        hold(path)
     }
 
     fn exists(&self, path: &Path) -> bool {

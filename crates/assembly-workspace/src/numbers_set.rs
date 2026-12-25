@@ -3,7 +3,7 @@
 use crate::dialogs::UNITS;
 use assembly_module::number::{Number, Numbered};
 use assembly_module::AssemblyModule;
-use modeling_module::expression::Parameter;
+use modeling_module::expression::{Parameter, Values};
 use project::{DataId, ProjectView};
 use uuid::Uuid;
 use workspace::NumbersSet;
@@ -76,8 +76,8 @@ fn one_changed<T: Numbered>(
     let [(old, new)] = items else {
         return Vec::new();
     };
-    let (old, _) = old.resolved(before);
-    let (new, _) = new.resolved(after);
+    let (old, _) = old.resolved(&Values::new(before));
+    let (new, _) = new.resolved(&Values::new(after));
     numbers
         .iter()
         .filter_map(|number| {

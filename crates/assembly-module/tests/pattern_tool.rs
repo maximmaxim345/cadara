@@ -14,7 +14,7 @@ use assembly_module::tool::pattern::{
 use assembly_module::tool::{self, ItemTool, Writes};
 use assembly_module::AssemblyModule;
 use common::{instance, source_cube, Fixed};
-use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::expression::{Expression, Parameter, Units, Values};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::ModelingModule;
 use module::tool::Batches;
@@ -364,7 +364,10 @@ fn a_draft_that_came_back_alone_shows_whether_its_spacing_was_typed() {
         let view = assy.read(|tool, _| {
             let parameters = tool.assembly().parameters();
             let pattern = tool.pattern().expect("a Pattern dialog is open");
-            pattern.resolved(parameters).0.value(Number::Spacing)
+            pattern
+                .resolved(&Values::new(parameters))
+                .0
+                .value(Number::Spacing)
         });
         assert_eq!(view, Some(spacing));
     }

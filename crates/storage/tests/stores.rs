@@ -232,3 +232,40 @@ fn folders_created_with_one_name_at_once_all_get_a_place_with_their_file() {
         assert_ne!(store.create_folder(&lamp, None).unwrap(), lamp);
     });
 }
+
+#[test]
+fn only_one_holds_a_path_until_it_lets_go() {
+    let root = std::env::temp_dir().join(format!("cadara-stores-{}", Uuid::new_v4()));
+    let path = storage::layout::hosting_path(&root, Uuid::from_u128(1));
+    let other = storage::layout::hosting_path(&root, Uuid::from_u128(2));
+    let first = DiskStore.hold(&path);
+    assert!(first.is_some());
+    assert!(DiskStore.hold(&path).is_none());
+    assert!(DiskStore.hold(&other).is_some());
+    drop(first);
+    assert!(DiskStore.hold(&path).is_some());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn only_this_account_reads_a_file_with_secrets() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("cadara-stores-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let host = storage::layout::host_state_path(&root);
+    DiskStore.create_file(&host, b"first", None).unwrap();
+    assert_eq!(mode(&host), 0o600);
+    let first = Some(Revision::of(b"first"));
+    assert!(DiskStore
+        .write_guarded(&host, b"second", first, None)
+        .unwrap());
+    assert_eq!(mode(&host), 0o600);
+    let join = storage::layout::join_state_path(&root);
+    // One an earlier build wrote for everybody.
+    std::fs::write(&join, b"old").unwrap();
+    DiskStore.write_atomic(&join, b"new").unwrap();
+    assert_eq!(mode(&join), 0o600);
+    std::fs::remove_dir_all(&root).unwrap();
+}

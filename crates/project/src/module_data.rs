@@ -7,7 +7,7 @@
 
 use core::fmt;
 use dyn_clone::DynClone;
-use module::{DataSection, Module};
+use module::{CheckError, DataSection, Module};
 use paste::paste;
 use serde::de::{DeserializeSeed, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -499,6 +499,10 @@ pub struct ModuleRegistryEntry {
     pub(crate) hooks: crate::hooks::Hooks,
     /// Resets [`Data::persistent_user`] to its default.
     pub(crate) reset_user: fn(&mut ErasedData),
+    /// [`DataSection::check`] of a transaction on [`Module::PersistentData`].
+    pub(crate) check: fn(&ErasedDataTransactionArgs) -> Result<(), CheckError>,
+    /// [`DataSection::check`] of a transaction on [`Module::PersistentUserData`].
+    pub(crate) check_user: fn(&ErasedUserDataTransactionArgs) -> Result<(), CheckError>,
     /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentData`].
     pub(crate) history_name: fn(&ErasedDataTransactionArgs) -> Option<String>,
     /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentUserData`].
@@ -764,6 +768,14 @@ impl ModuleRegistry {
                     if let Some(data) = data.downcast_mut::<M>() {
                         data.persistent_user = M::PersistentUserData::default();
                     }
+                },
+                check: |args| {
+                    args.downcast_ref::<M>()
+                        .map_or(Ok(()), |args| M::PersistentData::check(&args.0))
+                },
+                check_user: |args| {
+                    args.downcast_ref::<M>()
+                        .map_or(Ok(()), |args| M::PersistentUserData::check(&args.0))
                 },
                 history_name: |args| {
                     args.downcast_ref::<M>()

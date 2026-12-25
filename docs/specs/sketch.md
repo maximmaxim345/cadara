@@ -175,6 +175,15 @@ In sketch mode the header replaces the Document and Create groups with:
   defined` in `DANGER` with the conflicting constraints highlighted
   (section 3, "Over defined sketches"). The suggestion bar reads the same
   line while nothing is selected.
+- A sketch whose constraints take more than about a minute to solve
+  (`saved-format.md` section 11) keeps its curves where they are, and the
+  line reads `Too large to solve` in `DANGER` (tooltip "The curves stay
+  where they are. Split the sketch into several."). Adding a constraint or
+  typing a value then writes nothing and the prompt says "This sketch is too
+  large to solve. Split it into several sketches.", as do the pattern,
+  polygon and fillet dialogs in place of accepting. A sketch the walk solves
+  again (parameters, projected edges) fails with the same line. One that
+  solves but is too large to tell what is still free reads `Solved`.
 - Show free: an under defined sketch offers to show what can still move,
   as a `Show what is still free` checkbox, first in the dialog's list of
   checkboxes under the degrees of freedom line (ticked while it shows,
@@ -238,6 +247,11 @@ In sketch mode the header replaces the Document and Create groups with:
   step changes, its warning says "A picked region changed, so the shape
   may be wrong. Its regions can't be shown or picked while its sketch has
   this many crossing curves." with Looks right and without Pick again.
+- A sketch whose curves cross at more than 20,000 points (`MAX_CROSSINGS`,
+  counted the same way, about ten seconds of finding regions) builds none.
+  Its row fails with "The curves of this sketch cross too often to find its
+  regions. Split it into several sketches.", its curves stay visible, and a
+  step built from its regions fails because they are gone.
 
 ## 3. Constraint model: both directions, one state machine
 

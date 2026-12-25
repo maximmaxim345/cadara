@@ -15,6 +15,10 @@ pub const RENDER_SETUP: &str = "render setup";
 /// The purpose of what the project says about itself.
 pub const PROJECT_INFO: &str = "project info";
 
+/// The purposes of data that belongs to the project and to no document, which every branch shows
+/// alike.
+pub const PROJECT_PURPOSES: [&str; 2] = [MATERIAL_LIBRARY, BRANCH_LIST];
+
 /// The Materials module, which holds the material library.
 pub const MATERIALS_MODULE: ModuleId =
     ModuleId::from_uuid(Uuid::from_u128(0x6d8a_1de6_4086_42b7_9e56_c53a_4175_b4f4));

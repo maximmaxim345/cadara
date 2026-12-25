@@ -11,8 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 use viewport::gesture::Pointer;
 use workspace::{
-    ChangeName, Context, Embedding, History, NumbersSet, Panels, Request, RestoreError,
-    ViewContext, Workspace,
+    ChangeName, Context, Embedding, History, NumbersSet, OthersDraft, Panels, ReadDraft, Request,
+    RestoreError, ViewContext, Workspace,
 };
 
 /// A workspace the shell opens for the data of one module, in a tab of a document of its kind.
@@ -45,6 +45,9 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
 
 type UserData<M> = <M as module::Module>::PersistentUserData;
 type UserArgs<M> = <UserData<M> as module::DataSection>::Args;
+/// [`Workspace::show_drafts`] of a kind.
+type ShowDrafts =
+    fn(&ProjectView, DataId, &[OthersDraft], &mut ChangeBuilder) -> Vec<(uuid::Uuid, String)>;
 
 /// What a document is, set by the module of its primary data, with everything the shell needs of it.
 #[derive(Clone, Copy)]
@@ -66,6 +69,10 @@ pub struct Kind {
         bool,
         &mut ChangeBuilder,
     ) -> Result<(), RestoreError>,
+    shares_draft: fn(&ProjectView, DataId) -> bool,
+    shared_draft: fn(&ProjectView, DataId) -> Option<serde_json::Value>,
+    read_draft: fn(&serde_json::Value) -> Option<ReadDraft>,
+    show_drafts: ShowDrafts,
 }
 
 impl Kind {
@@ -84,6 +91,10 @@ impl Kind {
             copy_user: copy_user::<W>,
             kept_draft: W::kept_draft,
             restore_draft: W::restore_draft,
+            shares_draft: W::shares_draft,
+            shared_draft: W::shared_draft,
+            read_draft: W::read_draft,
+            show_drafts: W::show_drafts,
         }
     }
 
@@ -230,7 +241,7 @@ impl Kinds {
         Some(WorkspaceState {
             kind,
             workspace: (kind.open)(data, Arc::clone(cache)),
-            read_only: false,
+            read_only: None,
         })
     }
 
@@ -286,6 +297,38 @@ impl Kinds {
         self.of(module).map_or(Err(RestoreError::Gone), |kind| {
             (kind.restore_draft)(view, data, draft, held, cb)
         })
+    }
+
+    /// Whether others in a live session may have a draft of `data` to draw.
+    #[must_use]
+    pub fn shares_draft(&self, view: &ProjectView, data: DataId) -> bool {
+        let kind = view.module_of(data).and_then(|module| self.of(module));
+        kind.is_some_and(|kind| (kind.shares_draft)(view, data))
+    }
+
+    /// The open draft of `data` as others in a live session draw it.
+    #[must_use]
+    pub fn shared_draft(&self, view: &ProjectView, data: DataId) -> Option<serde_json::Value> {
+        let kind = self.of(view.module_of(data)?)?;
+        (kind.shared_draft)(view, data)
+    }
+
+    /// Reads the draft somebody else has open in a data of `module`, see [`Workspace::read_draft`].
+    #[must_use]
+    pub fn read_draft(&self, module: ModuleId, draft: &serde_json::Value) -> Option<ReadDraft> {
+        (self.of(module)?.read_draft)(draft)
+    }
+
+    /// Draws the drafts of others in `data`, see [`Workspace::show_drafts`].
+    pub fn show_drafts(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        drafts: &[OthersDraft],
+        cb: &mut ChangeBuilder,
+    ) -> Vec<(uuid::Uuid, String)> {
+        let kind = view.module_of(data).and_then(|module| self.of(module));
+        kind.map_or_else(Vec::new, |kind| (kind.show_drafts)(view, data, drafts, cb))
     }
 }
 
@@ -362,7 +405,7 @@ pub struct Lend<'a> {
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
     pub in_place: Option<workspace::InPlace>,
     pub requests: &'a mut Vec<Request>,
-    pub read_only: bool,
+    pub read_only: Option<workspace::ReadOnly>,
     pub export_stamp: Option<&'a str>,
 }
 
@@ -386,7 +429,7 @@ impl Lend<'_> {
             layout: self.layout,
             in_place: self.in_place,
             requests: self.requests,
-            read_only: self.read_only,
+            read_only: self.read_only.clone(),
             export_stamp: self.export_stamp,
         }
     }
@@ -410,11 +453,11 @@ pub struct Show<'a> {
     pub layout: workspace::Layout,
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
     pub in_place: Option<workspace::InPlace>,
-    pub read_only: bool,
+    pub read_only: Option<&'a workspace::ReadOnly>,
 }
 
 impl<'a> Show<'a> {
-    fn context<S: 'static>(self) -> ViewContext<'a, S> {
+    fn context<S: 'static>(&self) -> ViewContext<'a, S> {
         ViewContext {
             path: self.path,
             document: self.document,
@@ -440,21 +483,21 @@ impl<'a> Show<'a> {
 /// The calls of [`Workspace`] with the messages and shared state of every kind alike.
 trait Dispatch {
     fn viewport_plugins(&self, embedding: &Embedding) -> Vec<viewport::DynamicViewportPlugin>;
-    fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>>;
-    fn history(&self, show: Show<'_>) -> History<WorkspaceMessage>;
-    fn panels<'a>(&'a self, show: Show<'a>) -> Panels<'a, WorkspaceMessage>;
+    fn toolbar(&self, show: &Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>>;
+    fn history(&self, show: &Show<'_>) -> History<WorkspaceMessage>;
+    fn panels<'a>(&'a self, show: &Show<'a>) -> Panels<'a, WorkspaceMessage>;
     fn update(&mut self, lend: Lend<'_>, message: WorkspaceMessage)
         -> iced::Task<WorkspaceMessage>;
     fn refresh(&mut self, lend: Lend<'_>) -> iced::Task<WorkspaceMessage>;
     fn shortcut(
         &self,
-        show: Show<'_>,
+        show: &Show<'_>,
         key: &iced::keyboard::Key,
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<WorkspaceMessage>;
-    fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage>;
+    fn subscription(&self, show: &Show<'_>) -> iced::Subscription<WorkspaceMessage>;
     fn pointer(&self, viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>));
-    fn facts(&self, show: Show<'_>) -> workspace::Facts;
+    fn facts(&self, show: &Show<'_>) -> workspace::Facts;
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
     fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
@@ -463,7 +506,7 @@ trait Dispatch {
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
     fn change_name(
         &self,
-        show: Show<'_>,
+        show: &Show<'_>,
         others: &[&ProjectView],
         changes: &[project::Change],
     ) -> Option<ChangeName>;
@@ -487,7 +530,7 @@ trait Dispatch {
         arg: &str,
     ) -> Option<iced::Task<WorkspaceMessage>>;
     #[cfg(debug_driver)]
-    fn debug_dump(&self, show: Show<'_>, command: &str) -> Vec<String>;
+    fn debug_dump(&self, show: &Show<'_>, command: &str) -> Vec<String>;
 }
 
 impl<W: KindWorkspace> Dispatch for W {
@@ -495,18 +538,18 @@ impl<W: KindWorkspace> Dispatch for W {
         Workspace::viewport_plugins(self, embedding)
     }
 
-    fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>> {
+    fn toolbar(&self, show: &Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>> {
         Workspace::toolbar(self, &show.context())
             .into_iter()
             .map(|group| group.map(WorkspaceMessage::of::<W>))
             .collect()
     }
 
-    fn history(&self, show: Show<'_>) -> History<WorkspaceMessage> {
+    fn history(&self, show: &Show<'_>) -> History<WorkspaceMessage> {
         Workspace::history(self, &show.context()).map(WorkspaceMessage::of::<W>)
     }
 
-    fn panels<'a>(&'a self, show: Show<'a>) -> Panels<'a, WorkspaceMessage> {
+    fn panels<'a>(&'a self, show: &Show<'a>) -> Panels<'a, WorkspaceMessage> {
         map_panels(
             Workspace::panels(self, &show.context()),
             WorkspaceMessage::of::<W>,
@@ -533,14 +576,14 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn shortcut(
         &self,
-        show: Show<'_>,
+        show: &Show<'_>,
         key: &iced::keyboard::Key,
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<WorkspaceMessage> {
         Workspace::shortcut(self, &show.context(), key, modifiers).map(WorkspaceMessage::of::<W>)
     }
 
-    fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage> {
+    fn subscription(&self, show: &Show<'_>) -> iced::Subscription<WorkspaceMessage> {
         Workspace::subscription(self, &show.context()).map(WorkspaceMessage::of::<W>)
     }
 
@@ -548,7 +591,7 @@ impl<W: KindWorkspace> Dispatch for W {
         Workspace::pointer(self, viewport, read);
     }
 
-    fn facts(&self, show: Show<'_>) -> workspace::Facts {
+    fn facts(&self, show: &Show<'_>) -> workspace::Facts {
         Workspace::facts(self, &show.context())
     }
 
@@ -582,7 +625,7 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn change_name(
         &self,
-        show: Show<'_>,
+        show: &Show<'_>,
         others: &[&ProjectView],
         changes: &[project::Change],
     ) -> Option<ChangeName> {
@@ -634,7 +677,7 @@ impl<W: KindWorkspace> Dispatch for W {
     }
 
     #[cfg(debug_driver)]
-    fn debug_dump(&self, show: Show<'_>, command: &str) -> Vec<String> {
+    fn debug_dump(&self, show: &Show<'_>, command: &str) -> Vec<String> {
         Workspace::debug_dump(self, &show.context(), command)
     }
 }
@@ -643,8 +686,8 @@ impl<W: KindWorkspace> Dispatch for W {
 pub struct WorkspaceState {
     kind: Kind,
     workspace: Box<dyn Dispatch>,
-    /// The workspace shows an earlier state in History.
-    read_only: bool,
+    /// Why the workspace only reads its data, `None` while it may write.
+    read_only: Option<workspace::ReadOnly>,
 }
 
 impl WorkspaceState {
@@ -653,17 +696,15 @@ impl WorkspaceState {
         self.kind
     }
 
-    /// This workspace showing an earlier state in History: only what reads the data takes
-    /// presses, the rest greys with [`workspace::READ_ONLY`].
-    #[must_use]
-    pub const fn into_read_only(mut self) -> Self {
-        self.read_only = true;
-        self
+    /// Has only what reads the data take presses, the rest greyed with `why`, until told `None`.
+    pub fn set_read_only(&mut self, why: Option<workspace::ReadOnly>) {
+        self.read_only = why;
     }
 
+    /// Why the workspace only reads its data, `None` while it may write.
     #[must_use]
-    pub const fn read_only(&self) -> bool {
-        self.read_only
+    pub const fn read_only(&self) -> Option<&workspace::ReadOnly> {
+        self.read_only.as_ref()
     }
 
     /// What `changes`, one entry of the log, did to the data `show` shows, as Undo names it.
@@ -674,7 +715,7 @@ impl WorkspaceState {
         others: &[&ProjectView],
         changes: &[project::Change],
     ) -> Option<ChangeName> {
-        self.workspace.change_name(show, others, changes)
+        self.workspace.change_name(&show, others, changes)
     }
 
     /// The numbers that differ in `data` between the views right `before` and `after` a change.
@@ -691,7 +732,7 @@ impl WorkspaceState {
     /// Whether `message` of a tool, the title menu or a shortcut works here.
     #[must_use]
     pub fn allows(&self, message: &WorkspaceMessage) -> bool {
-        !self.read_only || self.workspace.reads_only(message)
+        self.read_only.is_none() || self.workspace.reads_only(message)
     }
 
     /// A viewport of `view` drawing with this workspace's plugins.
@@ -749,23 +790,23 @@ impl WorkspaceState {
 
     #[must_use]
     pub fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>> {
-        let mut groups = self.workspace.toolbar(show);
-        if self.read_only {
+        let mut groups = self.workspace.toolbar(&show);
+        if let Some(why) = &self.read_only {
             let keep = |message: &WorkspaceMessage| self.workspace.reads_only(message);
             for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
                 if tool.on_press.as_ref().is_some_and(|message| !keep(message)) {
                     tool.on_press = None;
                     tool.active = false;
                     tool.pressed = false;
-                    tool.tip = Some(workspace::READ_ONLY.into());
+                    tool.tip = Some(why.text.to_string());
                 }
                 tool.variants = std::mem::take(&mut tool.variants)
                     .into_iter()
-                    .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                    .map(|item| item.greyed_unless(&keep, why.short))
                     .collect();
                 tool.search_entries = std::mem::take(&mut tool.search_entries)
                     .into_iter()
-                    .map(|entry| entry.greyed_unless(&keep, workspace::READ_ONLY))
+                    .map(|entry| entry.greyed_unless(&keep, &why.text))
                     .collect();
             }
         }
@@ -774,15 +815,15 @@ impl WorkspaceState {
 
     #[must_use]
     pub fn history(&self, show: Show<'_>) -> History<WorkspaceMessage> {
-        let history = self.workspace.history(show);
-        if !self.read_only {
+        let history = self.workspace.history(&show);
+        let Some(why) = &self.read_only else {
             return history;
-        }
+        };
         History {
             can_undo: false,
             can_redo: false,
-            undo_tip: Some(workspace::READ_ONLY),
-            redo_tip: Some(workspace::READ_ONLY),
+            undo_tip: Some(why.text.clone()),
+            redo_tip: Some(why.text.clone()),
             undo_name: None,
             redo_name: None,
             finish: None,
@@ -793,16 +834,16 @@ impl WorkspaceState {
 
     #[must_use]
     pub fn panels<'a>(&'a self, show: Show<'a>) -> Panels<'a, WorkspaceMessage> {
-        let panels = self.workspace.panels(show);
-        if !self.read_only {
+        let panels = self.workspace.panels(&show);
+        let Some(why) = &self.read_only else {
             return panels;
-        }
+        };
         let keep = |message: &WorkspaceMessage| self.workspace.reads_only(message);
         Panels {
             title_menu: panels
                 .title_menu
                 .into_iter()
-                .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                .map(|item| item.greyed_unless(&keep, why.short))
                 .collect(),
             bar: None,
             strip: Vec::new(),
@@ -812,7 +853,7 @@ impl WorkspaceState {
     }
 
     /// Hands `message` to the workspace, which drops a message of another kind, and while read
-    /// only refuses with [`workspace::READ_ONLY`] every message that does more than read.
+    /// only refuses every message that does more than read, saying why.
     pub fn update(
         &mut self,
         lend: Lend<'_>,
@@ -832,11 +873,11 @@ impl WorkspaceState {
         key: &iced::keyboard::Key,
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<WorkspaceMessage> {
-        self.workspace.shortcut(show, key, modifiers)
+        self.workspace.shortcut(&show, key, modifiers)
     }
 
     pub fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage> {
-        self.workspace.subscription(show)
+        self.workspace.subscription(&show)
     }
 
     /// Runs `read` on how the view reads the pointer, `None` before the view drew.
@@ -855,7 +896,7 @@ impl WorkspaceState {
     /// What the shell's lessons ask about the data.
     #[must_use]
     pub fn facts(&self, show: Show<'_>) -> workspace::Facts {
-        self.workspace.facts(show)
+        self.workspace.facts(&show)
     }
 
     pub fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String> {
@@ -922,7 +963,7 @@ impl WorkspaceState {
     #[cfg(debug_driver)]
     #[must_use]
     pub fn debug_dump(&self, show: Show<'_>, command: &str) -> Vec<String> {
-        self.workspace.debug_dump(show, command)
+        self.workspace.debug_dump(&show, command)
     }
 }
 

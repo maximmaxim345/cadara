@@ -2,7 +2,7 @@
 //! and the instances and joints it reports besides its model.
 
 use crate::kind::{Kind, KindBuild};
-use crate::Shown;
+use crate::{Build, OthersDraft, Shown};
 use assembly_module::assembly::Assembly;
 use assembly_module::build::{BuiltAssembly, SourceError, Sources, WrittenAssembly};
 use assembly_module::session::ShownSession;
@@ -28,6 +28,14 @@ impl Kind for AssemblyKind {
             .view
             .open_data_by_id::<AssemblyModule>(cx.data)
             .ok_or(SourceError::Missing)?;
+        let persistent = assembly.persistent();
+        if let Build::Others(id) = cx.build {
+            let draft = OthersDraft::of(cx.view.untracked(), cx.data, id);
+            let Some(OthersDraft::Assembly(draft)) = draft else {
+                return Err(SourceError::Missing);
+            };
+            return Ok(shown_of(persistent.build_others(draft, cx.inputs)));
+        }
         let mut session = if cx.shown() {
             session(cx.view.untracked(), cx.data)
         } else {
@@ -38,7 +46,6 @@ impl Kind for AssemblyKind {
             hidden = shown.hidden.iter().copied().chain([instance]).collect();
             shown.hidden = &hidden;
         }
-        let persistent = assembly.persistent();
         let assembly = cx.cache.with_sources_started(
             cx.view.untracked(),
             cx.data,

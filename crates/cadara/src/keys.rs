@@ -88,9 +88,12 @@ impl App {
                 .shown_workspace()
                 .and_then(|(workspace, show)| workspace.shortcut(show, key, modifiers));
             if let Some(message) = message {
-                let allowed = self.tab().is_none_or(|tab| tab.workspace.allows(&message));
-                if !allowed {
-                    self.show_notice(workspace::READ_ONLY.into());
+                let refused = self
+                    .tab()
+                    .is_some_and(|tab| !tab.workspace.allows(&message));
+                if let Some(why) = self.read_only().filter(|_| refused) {
+                    let text = why.text.to_string();
+                    self.show_notice(text);
                     return iced::Task::none();
                 }
                 return self.update_workspace(message);

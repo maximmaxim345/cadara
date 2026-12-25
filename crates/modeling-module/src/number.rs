@@ -1,5 +1,6 @@
 //! Labelled numeric inputs of the steps, with their units.
 
+use crate::operation::pattern::MAX_COUNT;
 use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
@@ -878,6 +879,10 @@ impl Number {
     pub fn refusal(self, operation: &ModelingOperation, value: f64) -> Option<&'static str> {
         if !self.accepts(value) {
             return Some(self.hint());
+        }
+        // `accepts` has no upper end, since it decides what a saved expression stores.
+        if self == Self::Count && value > f64::from(MAX_COUNT) {
+            return Some("Enter a whole number from 2 to 10000, like 3.");
         }
         let ModelingOperation::Revolve(revolve) = operation else {
             return None;

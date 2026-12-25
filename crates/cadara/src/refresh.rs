@@ -11,6 +11,13 @@ impl App {
     /// Polls background work, then lets the workspace on screen catch up.
     pub(crate) fn refresh(&mut self) -> iced::Task<Message> {
         self.poll_autosave();
+        self.pump_sessions();
+        let arrived = self.take_arrivals();
+        // After the changes that accept them.
+        self.show_others_drafts();
+        self.sync_read_only();
+        self.sync_requests();
+        self.close_lost_session_box();
         self.poll_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();
@@ -28,12 +35,13 @@ impl App {
         self.sync_lesson();
         let Some(task) = refreshed else {
             self.model_cache.retain(&self.project_view);
-            return iced::Task::none();
+            return arrived;
         };
         self.poll_history();
         self.show_kept_view();
         self.sync_retained_images();
-        iced::Task::batch([task.map(Message::Workspace), self.reveal_branch_row()])
+        let workspace = arrived.chain(task.map(Message::Workspace));
+        iced::Task::batch([workspace, self.reveal_branch_row()])
     }
 
     /// Says once when the build of the tab on screen failed, so the view keeps the model from before.
@@ -135,7 +143,7 @@ impl App {
     }
 
     /// Something waits for time to pass: an autosave, storing the user of the install, a menu or
-    /// folder delay, or browser storage.
+    /// folder delay, what others wrote, or browser storage.
     pub(crate) fn waits_on_time(&self) -> bool {
         self.autosave
             .as_ref()
@@ -146,6 +154,8 @@ impl App {
                 .any(|open| open.autosave.pending())
             || !self.user.stored()
             || !self.loading_attachments.is_empty()
+            || self.arrivals_wait()
+            || self.others_drafts.waits()
             || self.passes_point()
             || self.lacks_words()
             || self.reviews_on_time()

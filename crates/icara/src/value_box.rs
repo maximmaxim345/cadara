@@ -88,7 +88,15 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
             note: "",
             state: State::Typing(Box::new(Typing {
                 // The padding a finger needs would leave the text no room in the box.
-                field: crate::inline_text(id, &text, on_input, on_submit.clone()).padding([2, 6]),
+                field: crate::inline_text_hint(
+                    "",
+                    crate::MAX_INPUT,
+                    id,
+                    &text,
+                    on_input,
+                    on_submit.clone(),
+                )
+                .padding([2, 6]),
                 text,
                 on_outside: on_submit,
                 on_escape,

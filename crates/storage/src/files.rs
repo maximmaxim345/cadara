@@ -285,6 +285,11 @@ pub struct Autosave {
     drafts_due: bool,
     /// The next save looks whether the recovery file still holds the drafts of this window.
     check_drafts: bool,
+    /// [`project::Project::times_dropped`] of the log `saved_len` counts.
+    saved_dropped: u64,
+    seen_dropped: u64,
+    /// What [`Autosave::stored`] said last.
+    safe: usize,
     /// [`project::Project::beside_mark`] of what the files beside the log hold.
     saved_beside: (u64, u64),
     seen_beside: (u64, u64),
@@ -380,6 +385,9 @@ impl Autosave {
             file: crate::recovery::OpenDrafts::default(),
             drafts_due: false,
             check_drafts: false,
+            saved_dropped: project.times_dropped(),
+            seen_dropped: project.times_dropped(),
+            safe: 0,
             saved_beside: project.beside_mark(),
             seen_beside: project.beside_mark(),
             kept_view: std::sync::Weak::new(),
@@ -447,7 +455,7 @@ impl Autosave {
         project: &project::Project,
         registry: &project::ModuleRegistry,
     ) -> Result<(), SaveError> {
-        if self.stored(project) {
+        if self.all_landed(project) {
             return Ok(());
         }
         let log = crate::layout::log_path(&self.path);
@@ -518,7 +526,7 @@ impl Autosave {
     }
 
     /// Storage holds every edit of `project` that calls for a write.
-    fn stored(&self, project: &project::Project) -> bool {
+    fn all_landed(&self, project: &project::Project) -> bool {
         !self.held
             && !self.log_due(project)
             && !crate::fs::store().unsettled(&crate::layout::log_path(&self.path))
@@ -538,7 +546,25 @@ impl Autosave {
     }
 
     fn changed_since_landed(&self, project: &project::Project) -> bool {
-        self.landed_len == usize::MAX || project.changes_since(self.landed_len)
+        self.landed_len == usize::MAX
+            || self.saved_dropped != project.times_dropped()
+            || project.changes_since(self.landed_len)
+    }
+
+    /// Has the next write find out whether another window saved the log since this one did, also
+    /// when nothing changed here.
+    pub fn check_stored(&mut self) {
+        // A save that began before counts as none.
+        self.wait();
+        self.saved_len = usize::MAX;
+        self.seen_len = usize::MAX;
+    }
+
+    /// Whether the project holds what another window stored, also after
+    /// [`Autosave::check_stored`]. A write that failed or is under way did not find out yet.
+    #[must_use]
+    pub fn has_checked(&self) -> bool {
+        !self.held && self.saved_len != usize::MAX && !crate::fs::store().busy()
     }
 
     /// The last log write was held back, since another writer replaced the log first, and the
@@ -558,14 +584,32 @@ impl Autosave {
         }
     }
 
-    /// The log has entries not written yet that call for a write. While the stored log waits
-    /// for its copy, entries of per-user state alone (the camera) wait for a real change, so
-    /// opening and closing an older project leaves its file as it was.
-    fn log_due(&self, project: &project::Project) -> bool {
-        if project.log_len() == self.saved_len {
-            return false;
+    /// The stored log is not a beginning of the log of `project`: another writer saved it, or
+    /// entries left the log since.
+    const fn differs(&self, project: &project::Project) -> bool {
+        self.saved_len == usize::MAX || self.saved_dropped != project.times_dropped()
+    }
+
+    /// How many entries of the log of `project`, from its start, a crash can't take any more. A
+    /// browser writes in the background, so there it follows once that is done.
+    pub fn stored(&mut self, project: &project::Project) -> usize {
+        if self.saved_dropped != project.times_dropped() {
+            self.safe = 0;
+        } else if self.has_checked() {
+            self.safe = self.saved_len;
         }
-        !self.backup_due || self.saved_len == usize::MAX || project.changes_since(self.saved_len)
+        self.safe
+    }
+
+    /// The log has entries not written yet that call for a write, or lacks some that are stored.
+    /// While the stored log waits for its copy, entries of per-user state alone (the camera) wait
+    /// for a real change, so opening and closing an older project leaves its file as it was.
+    fn log_due(&self, project: &project::Project) -> bool {
+        if self.differs(project) {
+            return true;
+        }
+        project.log_len() != self.saved_len
+            && (!self.backup_due || project.changes_since(self.saved_len))
     }
 
     /// Unwritten changes of `project` beyond per-user state (the camera, sections, shown and
@@ -573,19 +617,19 @@ impl Autosave {
     /// would lose.
     #[must_use]
     pub fn unsaved(&self, project: &project::Project) -> bool {
-        let changes = project.log_len() != self.saved_len
-            && (self.saved_len == usize::MAX || project.changes_since(self.saved_len));
+        let changes = self.differs(project)
+            || (project.log_len() != self.saved_len && project.changes_since(self.saved_len));
         changes || self.held && self.drafts_due && !self.drafts.is_empty()
     }
 
     /// The log the last write stored, or issued where writes land later, once.
     ///
-    /// `None` while `project` grew since a save on a thread took it: what it holds now is not what
-    /// that log holds, and the next save tells of a log that is.
+    /// `None` while `project` changed its log since a save on a thread took it: what it holds now
+    /// is not what that log holds, and the next save tells of a log that is.
     pub fn take_written(&mut self, project: &project::Project) -> Option<crate::fs::Revision> {
         self.written
             .take()
-            .filter(|_| self.saved_len == project.log_len())
+            .filter(|_| !self.differs(project) && self.saved_len == project.log_len())
     }
 
     /// The copy of the old log the last writes kept before upgrading it, once.
@@ -650,13 +694,6 @@ impl Autosave {
         &self.drafts
     }
 
-    /// Notes that entries that waited beside the stored log, which holds `stored`, joined it, so
-    /// the next write stores them.
-    pub const fn note_joined(&mut self, stored: usize) {
-        self.saved_len = stored;
-        self.saved_beside = (0, 0);
-    }
-
     /// Changes seen by [`Self::poll`] still wait to be written, or a save runs.
     #[must_use]
     pub const fn pending(&self) -> bool {
@@ -683,6 +720,7 @@ impl Autosave {
         self.note_landed(project);
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
         if project.log_len() != self.seen_len
+            || project.times_dropped() != self.seen_dropped
             || project.beside_mark() != self.seen_beside
             || view_changed
         {
@@ -764,7 +802,7 @@ impl Autosave {
 
     /// Notes whether the writes before landed, and then drops the logs set aside until they did.
     fn note_landed(&mut self, project: &project::Project) {
-        if self.stored(project) {
+        if self.all_landed(project) {
             self.landed_len = project.log_len();
             self.drop_aside();
         }
@@ -816,6 +854,7 @@ impl Autosave {
         view: &std::sync::Arc<project::ProjectView>,
     ) {
         self.seen_len = project.log_len();
+        self.seen_dropped = project.times_dropped();
         self.seen_beside = project.beside_mark();
         self.seen_view = std::sync::Arc::downgrade(view);
     }
@@ -830,7 +869,8 @@ impl Autosave {
         self.note_landed(project);
         let log = self.due_log(project, registry)?;
         let mark = project.beside_mark();
-        let stored = log.is_some() || (!self.held && self.saved_len == project.log_len());
+        let stored = log.is_some()
+            || (!self.held && !self.differs(project) && self.saved_len == project.log_len());
         let beside = (stored && mark != self.saved_beside)
             .then(|| crate::beside::Files::of(project, registry))
             .transpose()
@@ -869,6 +909,7 @@ impl Autosave {
                 .map(|(id, attachment)| (id, attachment.clone()))
                 .collect(),
             len: project.log_len(),
+            dropped: project.times_dropped(),
             base: self.base,
             backup: self.backup_due.then(|| self.backup_at.clone()).flatten(),
         }))
@@ -903,10 +944,11 @@ impl Autosave {
     fn settle(&mut self, saved: Saved) -> Result<bool, SaveError> {
         let any = saved.any();
         self.stored.extend(saved.attachments);
-        if let Some((len, log)) = saved.log {
+        if let Some((len, dropped, log)) = saved.log {
             self.held = matches!(log, SavedLog::Held);
             if let SavedLog::Written { revision, backup } = log {
                 self.saved_len = len;
+                self.saved_dropped = dropped;
                 self.base = Some(revision);
                 self.written = self.base;
                 if self.backup_due {

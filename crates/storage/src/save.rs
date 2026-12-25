@@ -36,6 +36,8 @@ pub struct SaveLog {
     pub attachments: Vec<(AttachmentId, Arc<Attachment>)>,
     /// Entries of the log once it is stored.
     pub len: usize,
+    /// [`project::Project::times_dropped`] of that log.
+    pub dropped: u64,
     pub base: Option<Revision>,
     pub backup: Option<PathBuf>,
 }
@@ -83,8 +85,8 @@ pub struct SaveBeside {
 #[derive(Debug, Default)]
 pub struct Saved {
     pub attachments: Vec<AttachmentId>,
-    /// The entries of the log it went over and what came of it.
-    pub log: Option<(usize, SavedLog)>,
+    /// The entries of the log it went over, how often that dropped some and what came of it.
+    pub log: Option<(usize, u64, SavedLog)>,
     /// The view it took the drafts of, those of every branch and what came of them.
     pub drafts: Option<(Weak<ProjectView>, Vec<OpenDraft>, SavedDrafts)>,
     pub beside: Option<(u64, u64)>,
@@ -153,7 +155,7 @@ impl Save {
             } else {
                 SavedLog::Held
             };
-            saved.log = Some((log.len, end));
+            saved.log = Some((log.len, log.dropped, end));
         }
         // Only once the log is stored, so a draft that became a change and an entry that waited
         // are in one of the files at any moment. A browser has only queued that write by now.

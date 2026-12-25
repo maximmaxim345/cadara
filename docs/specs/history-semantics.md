@@ -192,14 +192,20 @@ Read at ff8cdea23.
 - Two session starts of one session, which no build writes: the start
   with the lower key declares the session's user and branch on every
   peer, the other declares nothing and is reported once. A resumed
-  session writes no second start. No other entry is refused for it.
+  session writes no second start. No other entry is refused for it. The host
+  of a live session takes no second start from a guest (`sync.md` section 8).
 - A refused entry is refused alone (section 15, point 7): the content held first
   stays and the delivery carries on. The peer keeps its key and a hash of
   its content beside the project file, outside the format,
   reports it once, and lists it in the summary of what it holds, so no
-  peer sends it again (step 28). The same entry arriving again is a
+  peer sends it again (`sync.md`). The same entry arriving again is a
   duplicate. An entry naming a refused entry in its `seen` waits aside
   like any entry whose history has not arrived.
+- The host of a live session checks what a guest writes before the project
+  gets it (`sync.md` section 8). What it refuses there leaves no key in the
+  project, and neither does what names it, which is refused with it.
+- An entry of another peer holding a text, a number or a time past the bounds of
+  `sync.md` section 7 is refused the same way, judged from the entry alone.
 - After an exchange that left nothing missing on either side, the peer
   reports the entries still waiting aside: those naming a refused entry
   with that refusal, the others as waiting for entries no peer sent.
@@ -209,6 +215,15 @@ Read at ff8cdea23.
   is exposed, and so on until nothing more can be. The whole entry is
   kept while it waits, over a restart too (`saved-format.md` section
   14.16), and only as long as it is there does the peer count it as held.
+- The app may leave an entry waiting aside although its history is there,
+  until a copy of the project replayed the log with it off the drawing
+  thread. Such an entry is not exposed yet, so what the user writes
+  meanwhile does not name it and is concurrent with it.
+- An entry that crashes that replay stays aside with everything that
+  builds on it until the project opens again, which tries it once more.
+  The app says `A change by another person in Bike could not be read. It
+  and what builds on it are left out.` and shows the rest. On the web the
+  crash ends the page.
 - An entry holding data of a module this build does not know waits too,
   since no view could show it. A live session never sends one, as both
   sides check their versions first.
@@ -1263,6 +1278,10 @@ Names of parameters:
   added later. The field says "The parameter w is gone. Type a value or
   another parameter." The other names in the text go on following renames and
   deletions.
+- An expression that following a rename or a deletion would make longer than
+  64 KiB, and longer than it was typed, reads all the names it follows as
+  gone instead (`saved-format.md` section 11). Where the `?` make it too
+  long as well, a `?` alone stands for each.
 - A value or name given to a parameter that is gone has no effect. So has a
   rename or a deletion of a name no parameter had for its writer.
 - A value set under a name its writer knew no parameter by makes a new one,

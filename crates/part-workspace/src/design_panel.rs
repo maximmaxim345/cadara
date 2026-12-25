@@ -1178,7 +1178,7 @@ impl PartWorkspace {
         }
         if steps.is_empty() {
             rows.push(cursor_row());
-            if !cx.read_only {
+            if cx.read_only.is_none() {
                 rows.push((
                     iced::widget::container(
                         text(icara::pointer::tap_word("Click a plane, then Sketch").into_owned())
@@ -1197,7 +1197,7 @@ impl PartWorkspace {
         if !self.rows.more() {
             timeline = timeline.on_press_outside(|at| Message::Step(StepMessage::PressOutside(at)));
         }
-        if draft.is_none() && !steps.is_empty() && !cx.read_only {
+        if draft.is_none() && !steps.is_empty() && cx.read_only.is_none() {
             let design = Self::persistent(cx).clone();
             let tree = std::rc::Rc::new(tree);
             let dropped = std::rc::Rc::clone(&tree);

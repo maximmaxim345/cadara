@@ -21,6 +21,7 @@ use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::PatternField;
 use icara::menu_item;
 use iced::keyboard::{key::Named, Key};
+use modeling_module::expression::Values;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use std::collections::HashSet;
@@ -220,9 +221,9 @@ impl AssemblyWorkspace {
         joint: &Joint,
         number: Number,
     ) -> Option<String> {
-        let parameters = Self::assembly(cx).parameters();
+        let values = Values::new(Self::assembly(cx).parameters());
         let expression = joint.expressions.get(number)?;
-        let value = expression.evaluate(number.unit(), parameters).ok()?;
+        let value = expression.evaluate_with(number.unit(), &values).ok()?;
         if built.joint_moves.contains(&(joint.id, None)) {
             return None;
         }
@@ -232,7 +233,7 @@ impl AssemblyWorkspace {
         let held = if let Some(held) = held {
             format!("at {} by the other joints", text(held.at))
         } else {
-            let own = joint.resolved(parameters).0.value(number)?;
+            let own = joint.resolved(&values).0.value(number)?;
             if (value - own).abs() < 1e-9 {
                 return None;
             }
@@ -409,7 +410,7 @@ impl AssemblyWorkspace {
             ),
         ));
         let alone = Self::assembly(cx).instances().len() == 1;
-        if alone && Self::draft(cx).is_none() && !cx.read_only {
+        if alone && Self::draft(cx).is_none() && cx.read_only.is_none() {
             below = below.push(
                 container(
                     text("Insert a second part to join them")

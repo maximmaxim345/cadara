@@ -100,6 +100,24 @@ fn a_build_a_replica_landed_holds_until_the_part_changes() {
 }
 
 #[test]
+fn a_replica_builds_a_draft_of_somebody_else() {
+    let (mut f, part, step) = common::part_and_step();
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    assert_eq!(bodies(&cache, &f, part), 1);
+    let id = uuid::Uuid::from_u128(77);
+    f.show_others(part, id, step);
+    let others = |f: &Fixture| {
+        let (tracked, _) = project::TrackedProjectView::new(f.view());
+        cache.others_tracked(&tracked, part, id)
+    };
+    assert!(others(&f).is_none());
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert_eq!(others(&f).unwrap().bodies.len(), 2);
+    assert_eq!(bodies(&cache, &f, part), 1);
+}
+
+#[test]
 fn a_body_rename_and_material_after_a_landed_build_send_nothing_to_the_replica() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
@@ -928,4 +946,171 @@ fn a_replica_builds_the_host_of_a_part_edited_in_place_with_the_draft_opened_aft
     assert_eq!(second_height(&cache, &f), (1.0, false));
     assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
     assert_eq!(second_height(&cache, &f), (4.0, true));
+}
+
+/// A page that shows `part` with the draft somebody else has open in it, which the replica builds.
+struct Drafting {
+    f: Fixture,
+    part: project::DataId,
+    wire: Arc<Wire>,
+    cache: Arc<ModelCache>,
+    replica: Replica,
+    step: modeling_module::persistent_data::Step,
+}
+
+impl Drafting {
+    const DRAFT: uuid::Uuid = uuid::Uuid::from_u128(77);
+
+    fn new() -> Self {
+        let (f, part, step) = common::part_and_step();
+        let (wire, cache) = remote();
+        let mut drafting = Self {
+            f,
+            part,
+            wire,
+            cache,
+            replica: Replica::new(modules::kinds()),
+            step,
+        };
+        assert_eq!(drafting.own(), 1);
+        drafting.draft(2.0);
+        assert!(drafting.drawn().is_none());
+        assert_eq!(drafting.sent(), 1);
+        drafting
+    }
+
+    /// The bodies of the user's own model.
+    fn own(&self) -> usize {
+        bodies(&self.cache, &self.f, self.part)
+    }
+
+    /// Opens the draft with `depth`.
+    fn draft(&mut self, depth: f64) {
+        let mut step = self.step.clone();
+        let ModelingOperation::Extrude(extrude) = &mut step.operation else {
+            panic!("the step extrudes");
+        };
+        extrude.extent = ExtrudeExtent::Blind { depth };
+        self.f.show_others(self.part, Self::DRAFT, step);
+    }
+
+    /// The model a frame draws of the draft, which asks for it.
+    fn drawn(&self) -> Option<Arc<BuiltModel>> {
+        let (tracked, _) = project::TrackedProjectView::new(self.f.view());
+        self.cache.others_tracked(&tracked, self.part, Self::DRAFT)
+    }
+
+    fn sent(&self) -> usize {
+        self.wire.sent.lock().unwrap().len()
+    }
+
+    fn restarts(&self) -> usize {
+        self.wire.restarts.load(Ordering::SeqCst)
+    }
+
+    fn serve(&mut self) -> usize {
+        serve(&self.f, &self.wire, &mut self.replica, &self.cache)
+    }
+
+    /// What the app does every quarter of a second while something builds.
+    fn tick(&self) {
+        self.cache.retain(&self.f.view());
+    }
+}
+
+/// Longer than a draft may keep the replica from the user's own builds.
+const LONG: std::time::Duration = std::time::Duration::from_millis(1100);
+
+#[test]
+fn a_long_build_of_a_draft_makes_way_for_the_user_s_own() {
+    let mut page = Drafting::new();
+    page.f.cube(page.part, 9.0, 3);
+    assert_eq!(page.own(), 1);
+    page.tick();
+    assert_eq!(page.restarts(), 0, "a quick one lands first");
+    std::thread::sleep(LONG);
+    page.tick();
+    assert_eq!((page.restarts(), page.sent()), (1, 1));
+
+    // It is not asked for again, neither while the own build waits nor after it.
+    assert!(page.drawn().is_none());
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.own(), 2);
+    assert!(page.drawn().is_none());
+    page.f.cube(page.part, 12.0, 5);
+    assert_eq!(page.own(), 2);
+    assert_eq!(page.serve(), 1);
+    assert!(page.drawn().is_none());
+    assert_eq!(page.sent(), 0);
+
+    page.draft(3.0);
+    assert!(page.drawn().is_none());
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.drawn().unwrap().bodies.len(), 4);
+}
+
+#[test]
+fn a_draft_waits_until_the_replica_built_what_the_user_waits_for() {
+    let mut page = Drafting::new();
+    assert_eq!(page.serve(), 1);
+    page.f.cube(page.part, 9.0, 3);
+    assert_eq!(page.own(), 1);
+    page.draft(3.0);
+    assert!(page.drawn().is_some(), "the one built last stands in");
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.own(), 2);
+    let _ = page.drawn();
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.drawn().unwrap().bodies.len(), 3);
+}
+
+#[test]
+fn a_stop_takes_the_draft_from_the_replica_for_good() {
+    let mut page = Drafting::new();
+    page.f.cube(page.part, 9.0, 3);
+    assert_eq!(page.own(), 1);
+    page.cache.stop(page.part);
+    assert_eq!((page.restarts(), page.sent()), (1, 1));
+    assert!(page.drawn().is_none());
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.own(), 2, "the stop leaves out no step");
+    assert!(page.drawn().is_none());
+    assert_eq!(page.sent(), 0);
+}
+
+#[test]
+fn a_draft_that_crashes_the_replica_is_tried_once() {
+    let mut page = Drafting::new();
+    let id = waiting(&page.wire);
+    page.wire.sent.lock().unwrap().clear();
+    let crashing = walked(&page.f, page.part, 2);
+    page.cache.walking(id, Some(crashing));
+    assert!(page.cache.land(id, None));
+    assert!(page.drawn().is_none());
+    assert_eq!(page.sent(), 0);
+
+    // The step it walked is no reason to leave it out of the user's own model.
+    page.f.cube(page.part, 9.0, 3);
+    assert_eq!(page.own(), 1);
+    assert_eq!(page.serve(), 1);
+    assert_eq!(page.own(), 2);
+}
+
+#[test]
+fn a_draft_nobody_sees_any_more_leaves_the_replica() {
+    let mut page = Drafting::new();
+    page.f
+        .show_drafts(page.part, std::collections::BTreeMap::new());
+    std::thread::sleep(LONG);
+    page.tick();
+    assert_eq!((page.restarts(), page.sent()), (1, 0));
+    assert!(page.cache.idle());
+}
+
+#[test]
+fn a_page_without_a_replica_builds_no_draft_of_somebody_else() {
+    let page = Drafting::new();
+    page.cache.abandon_remote();
+    assert!(page.drawn().is_none());
+    assert_eq!(page.own(), 1);
 }

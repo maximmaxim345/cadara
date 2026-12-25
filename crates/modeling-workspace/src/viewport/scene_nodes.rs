@@ -13,6 +13,7 @@ use super::{
         end_orbit, fit_after_sketch, fit_if_covered, fit_new_body, navigate, orbit, pan, roll,
         touch_orbit_rate, update_pivot_dot, view_cube_gesture, zoom, ORBIT_RATE,
     },
+    others_drafts::OthersGhost,
     outbox::ViewRequest,
     overlays::OverlayContent,
     part_picks::part_gesture,
@@ -389,6 +390,7 @@ pub fn run(
     before_draft: &Option<std::sync::Arc<RichMesh>>,
     sketch: &std::sync::Arc<SketchDrawData>,
     images: &ImageDrawData,
+    others: &OthersGhost,
     backdrop: &Option<scene::Backdrop>,
 ) -> Box<dyn ErasedPrimitive> {
     let mut appearance = state.view.appearance.clone();
@@ -414,6 +416,7 @@ pub fn run(
             before_draft: before_draft.clone(),
             sketch: std::sync::Arc::clone(sketch),
             images: (*images).clone(),
+            others: others.clone(),
         },
     })
 }

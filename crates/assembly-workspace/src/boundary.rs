@@ -11,6 +11,7 @@ use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
+use assembly_module::shared_data::{OthersDraft, SharedChange};
 use assembly_module::tool::pattern::{PatternField, PatternType};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
@@ -30,6 +31,37 @@ use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage, SectionEscape};
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
+
+/// What the draft of `item` does to `assembly`, like "Moving Bracket".
+fn what_it_does(
+    view: &ProjectView,
+    assembly: &DataView<AssemblyModule>,
+    (item, is_new): (&DraftItem, bool),
+) -> String {
+    let does = match item {
+        _ if is_new => "Adding",
+        DraftItem::Instance(instance)
+            if assembly
+                .persistent
+                .instance(instance.id)
+                .is_some_and(|before| before.overrides == instance.overrides) =>
+        {
+            "Moving"
+        }
+        _ => "Editing",
+    };
+    let name = match item {
+        DraftItem::Instance(instance) => workspace_kit::documents::instance_name(
+            view,
+            std::slice::from_ref(instance),
+            instance.id,
+        ),
+        DraftItem::Joint(joint) => joint.name.clone(),
+        DraftItem::Pattern(pattern) => pattern.name.clone(),
+        DraftItem::Explosion(explosion) => explosion.name.clone(),
+    };
+    format!("{does} {name}")
+}
 
 /// Why the toolbar greys out while a dialog is open.
 pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
@@ -319,8 +351,9 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Whether `message` only looks at the data, moves the view, selects or shows and hides,
-    /// so it works while the tab shows an earlier state in History.
+    /// Whether `message` only looks at the data, moves the view, selects, shows and hides or gives
+    /// up an edit, so it works while the tab only reads. It does so in History, and in a project
+    /// whose host lets this user only view, where a dialog may be open since before.
     pub(crate) const fn reads(message: &Message) -> bool {
         use workspace_kit::parameters::ParamMessage as Param;
         use RowMessage as Row;
@@ -347,6 +380,12 @@ impl AssemblyWorkspace {
                     Param::Select(_) | Param::ShowUses(_) | Param::CancelDelete
                 )
             }
+            Message::Draft(draft) => matches!(
+                draft,
+                DraftMessage::Cancel
+                    | DraftMessage::CancelOffsetBox
+                    | DraftMessage::CancelTyping(_)
+            ),
             Message::Animation(animation) => {
                 matches!(
                     animation,
@@ -370,7 +409,8 @@ impl AssemblyWorkspace {
                     | Message::OpenParamsPanel
                     // The user's hint state in the library, not the project.
                     | Message::DismissJointIntro
-                    // What Enter confirms, a picker or a draft, cannot be open in History.
+                    | Message::Picker(PickerMessage::Close)
+                    // Enter refuses itself where it would accept something.
                     | Message::Confirm
                     | Message::Escape
                     | Message::DialogResized(..)
@@ -726,7 +766,7 @@ impl AssemblyWorkspace {
             .filter(|d| !d.parameters_only)
             .and_then(|_| Self::draft_instance(cx))
             .filter(|i| !i.grounded)
-            .or_else(|| self.free_selection(cx).filter(|_| !cx.read_only))
+            .or_else(|| self.free_selection(cx).filter(|_| cx.read_only.is_none()))
             .map(|instance| {
                 let pivot =
                     isometry(&instance.placement).rotation * self.part_middle(cx, instance.id);
@@ -1217,7 +1257,7 @@ impl AssemblyWorkspace {
                 )
                 .into(),
             ],
-            empty_state: (empty && !cx.read_only).then(|| {
+            empty_state: (empty && cx.read_only.is_none()).then(|| {
                 icara::empty_state_with(
                     "Start with a new part, or insert one from this project",
                     [
@@ -1556,9 +1596,9 @@ impl Workspace for AssemblyWorkspace {
                 || cx.project.can_redo_in(cx.data),
                 |d| !d.draft.redo.is_empty(),
             ),
-            undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP),
+            undo_tip: draft.is_some().then_some(OPEN_DIALOG_TIP.into()),
             redo_tip: (draft.is_some() && cx.project.can_redo_in(cx.data))
-                .then_some(OPEN_DIALOG_TIP),
+                .then_some(OPEN_DIALOG_TIP.into()),
             undo_name: reopens.or_else(|| {
                 draft
                     .is_none()
@@ -1808,6 +1848,52 @@ impl Workspace for AssemblyWorkspace {
         }
         kept.reopen(&data, held, cb);
         Ok(())
+    }
+
+    fn shares_draft(view: &ProjectView, data: DataId) -> bool {
+        view.open_data_by_id::<AssemblyModule>(data)
+            .is_some_and(|data| {
+                data.session_data.draft.is_some() || !data.session_data.drag.is_empty()
+            })
+    }
+
+    fn shared_draft(view: &ProjectView, data: DataId) -> Option<serde_json::Value> {
+        let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
+        serde_json::to_value(OthersDraft::of(assembly.session_data)?).ok()
+    }
+
+    fn read_draft(draft: &serde_json::Value) -> Option<workspace::ReadDraft> {
+        let draft = <OthersDraft as serde::Deserialize>::deserialize(draft).ok()?;
+        Some(Arc::new(draft))
+    }
+
+    fn show_drafts(
+        view: &ProjectView,
+        data: DataId,
+        drafts: &[workspace::OthersDraft],
+        cb: &mut ChangeBuilder,
+    ) -> Vec<(Uuid, String)> {
+        let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) else {
+            return Vec::new();
+        };
+        let mut shown = std::collections::BTreeMap::new();
+        let mut names = Vec::new();
+        for one in drafts {
+            let Some(draft) = one.draft.downcast_ref::<OthersDraft>() else {
+                continue;
+            };
+            let Some(item) = draft.item().filter(|_| draft.fits(assembly.persistent)) else {
+                continue;
+            };
+            names.push((one.id, what_it_does(view, &assembly, item)));
+            if !one.hidden {
+                shown.insert(one.id, draft.clone());
+            }
+        }
+        if assembly.shared_data.drafts != shown {
+            assembly.apply_shared(SharedChange::ShowDrafts(shown), cb);
+        }
+        names
     }
 
     #[cfg(debug_driver)]

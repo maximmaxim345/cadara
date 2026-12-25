@@ -114,7 +114,7 @@ pub struct MergeReview {
     /// The names of what did not build, so its problems may be missing.
     unbuilt: Vec<String>,
     /// Length of the project's log when it was looked at last.
-    log_len: usize,
+    log_mark: (u64, usize),
     state: State,
     follow: Follow<Option<State>>,
     /// The data the view shows, or would where the state has it.
@@ -162,7 +162,7 @@ impl MergeReview {
             progress: None,
             checks_on: false,
             unbuilt: Vec::new(),
-            log_len: 0,
+            log_mark: (0, 0),
             state: State::Result,
             follow: Follow::new(None),
             data,
@@ -526,6 +526,7 @@ impl App {
             }
         }
         let document = self.document_name();
+        let log_mark = self.log_mark();
         let Some(tab) = self.tabs.get_mut(index) else {
             return;
         };
@@ -548,7 +549,7 @@ impl App {
         let name = |branch| history.branch_name(branch).to_owned();
         let names = [name(history.open), from.map_or_default(name)];
         let mut review = MergeReview::new(from, names, data, document);
-        review.log_len = self.project.log_len();
+        review.log_mark = log_mark;
         let copy = Box::new(copy);
         let step = match from {
             Some(from) => Step::Propose(copy, from),
@@ -565,12 +566,12 @@ impl App {
 
     /// Goes on with the review of the tab on screen at `index`, `false` where none is open.
     pub(super) fn go_on_reviewing(&mut self, index: usize) -> bool {
+        let log_mark = self.log_mark();
         let Some(review) = review_in(&mut self.tabs, index) else {
             return false;
         };
-        let log_len = self.project.log_len();
-        if review.log_len != log_len {
-            review.log_len = log_len;
+        if review.log_mark != log_mark {
+            review.log_mark = log_mark;
             review.changed = true;
             let branches = self.project.branches(&self.reg).unwrap_or_default();
             let with_id = |id| branches.iter().find(|branch| branch.id == id);

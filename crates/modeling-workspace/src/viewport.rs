@@ -17,6 +17,7 @@ pub mod layout_memo;
 pub mod manipulator;
 mod model_picks;
 pub mod navigation;
+pub mod others_drafts;
 pub mod outbox;
 mod overlay_layer;
 pub mod overlays;
@@ -29,7 +30,7 @@ pub mod point_drag;
 pub mod point_pick;
 pub mod reference_images;
 mod rendering;
-pub use overlay_layer::{dimension_lines, Segment, AXIS_COLORS};
+pub use overlay_layer::{dimension_lines, Segment, AXIS_COLORS, OTHERS_EDGE_COLOR};
 pub use rendering::{RenderPrimitive, RAY_QUERY_SHADER};
 pub mod pattern_handles;
 mod round_edges;
@@ -214,6 +215,29 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .expect("just created the nodes");
     graph
         .connect(materials_node.output(), render_node.input_materials())
+        .expect("just created the nodes");
+    let others_node = graph
+        .add_node(
+            others_drafts::OthersDraftsNode {
+                data_uuid: self.data_uuid,
+                cache: self.cache.clone(),
+            },
+            "others_drafts".to_string(),
+        )
+        .unwrap();
+    let others_ghost_node = graph
+        .add_node(
+            others_drafts::OthersGhostNode {
+                cache: self.cache.clone(),
+            },
+            "others_ghost".to_string(),
+        )
+        .unwrap();
+    graph
+        .connect(others_node.output(), others_ghost_node.input_drafts())
+        .expect("just created the nodes");
+    graph
+        .connect(others_ghost_node.output(), render_node.input_others())
         .expect("just created the nodes");
     let sketch_overlay_node = graph
         .add_node(

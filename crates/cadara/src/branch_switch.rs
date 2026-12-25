@@ -42,7 +42,7 @@ pub struct ForkPoint {
 }
 
 /// The project, view and autosave of the open project at `path`.
-fn parts<'a>(
+pub fn parts<'a>(
     project: &'a mut project::Project,
     view: &'a mut Arc<project::ProjectView>,
     autosave: &'a mut Option<storage::files::Autosave>,
@@ -64,6 +64,9 @@ fn parts<'a>(
 fn shows_now(gone: &str, shown: &str) -> String {
     format!("{gone} was deleted there, so the project shows {shown} now.")
 }
+
+/// Why the project stays on its branch.
+const NOT_SAVED: &str = "The project stays on this branch, since saving it failed.";
 
 impl App {
     pub(crate) fn update_branches(&mut self, message: &BranchMessage) {
@@ -139,7 +142,7 @@ impl App {
     ) -> Result<(), String> {
         let branch = project::BranchId::new();
         self.starting_branch = Some(name.trim().to_string());
-        let left = self.leave_branch(path);
+        let left = self.leave_branch(path, NOT_SAVED);
         self.starting_branch = None;
         let Some(left) = left else {
             return Ok(());
@@ -409,7 +412,7 @@ impl App {
         {
             return;
         }
-        let Some(left) = self.leave_branch(path) else {
+        let Some(left) = self.leave_branch(path, NOT_SAVED) else {
             return;
         };
         // Leaving may have taken in the log of another window, which deleted the branch.
@@ -440,17 +443,18 @@ impl App {
     }
 
     /// Takes every tab of the project at `path` out of History, lets the one on screen leave and
-    /// writes the project with the drafts of its open branch, which it returns.
+    /// writes the project with the drafts of its open branch, which it returns. `stays` tells the
+    /// user what doesn't happen when that fails.
     ///
     /// A failed write leaves the project on its branch, `None`: autosave writes only the drafts
     /// of the open branch again, so those of a branch left unwritten would miss their last edits.
     /// A write held back for the log of another window first takes that in, which may have
     /// deleted a branch. A deleted branch still open, since saving failed, comes back when it
     /// has a draft.
-    fn leave_branch(&mut self, path: &Path) -> Option<project::BranchId> {
+    pub(crate) fn leave_branch(&mut self, path: &Path, stays: &str) -> Option<project::BranchId> {
         self.list_open_draft(path);
         for _ in 0..crate::project_io::MAX_JOINS {
-            let left = self.leave_and_write(path)?;
+            let left = self.leave_and_write(path, stays)?;
             let held =
                 |autosave: &storage::files::Autosave| autosave.path() == path && autosave.held();
             if !self.autosaves().any(held) {
@@ -461,7 +465,7 @@ impl App {
                 break;
             }
         }
-        self.leave_and_write(path)
+        self.leave_and_write(path, stays)
     }
 
     /// Lists the open branch of the project at `path` again when it was deleted and has a draft,
@@ -485,7 +489,7 @@ impl App {
     }
 
     /// One try of [`Self::leave_branch`].
-    fn leave_and_write(&mut self, path: &Path) -> Option<project::BranchId> {
+    fn leave_and_write(&mut self, path: &Path, stays: &str) -> Option<project::BranchId> {
         for index in 0..self.tabs.len() {
             let tab = &self.tabs[index];
             if tab.path != path || tab.history.is_none() {
@@ -512,10 +516,7 @@ impl App {
         let left = project.current_branch();
         if let Err(e) = flushed {
             log::error!("autosave before a switch of branch failed: {e}");
-            self.report_error_on(
-                format!("The project stays on this branch, since saving it failed. {e}"),
-                crate::project_io::ErrorOn::Saving,
-            );
+            self.report_error_on(format!("{stays} {e}"), crate::project_io::ErrorOn::Saving);
             if shown {
                 self.with_workspace(WorkspaceState::enter);
             }
@@ -528,9 +529,14 @@ impl App {
     /// Makes the tabs of the project at `path` again from the view of `opened`, closing those
     /// whose data it lacks until `left` opens again and reopening those `opened` closed. Editing
     /// a part in place ends, a draft stays with the part.
-    fn enter_branch(&mut self, path: &Path, left: project::BranchId, opened: project::BranchId) {
-        self.preview_guards.open_branch(path, opened);
+    pub(crate) fn enter_branch(
+        &mut self,
+        path: &Path,
+        left: project::BranchId,
+        opened: project::BranchId,
+    ) {
         if left == opened {
+            self.preview_guards.open_branch(path, opened);
             if self.active_tab == home::ActiveTab::Document
                 && self.tab().is_some_and(|tab| tab.path == path)
             {
@@ -538,6 +544,17 @@ impl App {
             }
             return;
         }
+        self.enter_changed(path, left, opened);
+    }
+
+    /// Like [`App::enter_branch`], also where the project changed on the same branch.
+    pub(crate) fn enter_changed(
+        &mut self,
+        path: &Path,
+        left: project::BranchId,
+        opened: project::BranchId,
+    ) {
+        self.preview_guards.open_branch(path, opened);
         let (Some(view), Some(cache)) = (
             self.project_view_of(path).cloned(),
             self.model_cache_of(path).cloned(),

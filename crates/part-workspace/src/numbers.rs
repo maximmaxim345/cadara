@@ -14,6 +14,9 @@ use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::ruler::Measure;
 use std::borrow::Cow;
 
+/// The notice when the document keeps its units.
+const UNITS_KEPT: &str = "The units stay, an expression is too long to write them into it.";
+
 /// A number input of the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
@@ -224,15 +227,18 @@ impl PartWorkspace {
         });
     }
 
-    /// Switches the document units, keeping every value.
+    /// Switches the document units, keeping every value. An expression that would get longer than
+    /// another peer takes keeps the units it has, and so does the document.
     pub(crate) fn set_units(&mut self, cx: &mut Cx<'_>, units: Units) {
         let data = Self::persistent(&cx.read());
         let scope = Self::scope_parameters(&cx.read());
         let parameters = data.parameters();
+        let too_long = std::cell::Cell::new(false);
         let explicit = |expression: &Expression, unit: Option<Unit>| {
             (expression.units != units)
                 .then(|| expression.explicit(unit, &scope))
                 .flatten()
+                .inspect(|text| too_long.set(too_long.get() || text.len() > project::MAX_TEXT))
                 .map(|text| Expression::new(text, units))
         };
         let mut persistent: Vec<ModelingTransaction> = parameters
@@ -271,6 +277,10 @@ impl PartWorkspace {
                 (*number, text)
             })
             .collect();
+        if too_long.get() {
+            cx.request(workspace::Request::Notice(UNITS_KEPT.into()));
+            return;
+        }
         Self::commit(cx, |data, cb| {
             crate::draft::record_persistent(data, cb, persistent);
             for tx in draft {

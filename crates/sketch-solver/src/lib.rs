@@ -42,6 +42,7 @@ mod solve;
 pub mod sparse;
 mod system;
 pub mod transform;
+mod work;
 
 use math::mul_add;
 
@@ -50,3 +51,4 @@ pub use constraint::Constraint;
 pub use plan::Plan;
 pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
 pub use system::{OffsetCurve, PointHandle, ScalarHandle, System};
+pub use work::MAX_WORK;

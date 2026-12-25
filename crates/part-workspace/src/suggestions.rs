@@ -1361,6 +1361,8 @@ fn sketch_candidates(
             (SolveStatus::Converged, Some(ConstraintState::FullyConstrained)) => {
                 "Fully defined".into()
             }
+            (SolveStatus::Converged, None) => "Solved".into(),
+            (SolveStatus::TooLarge, _) => "Too large to solve".into(),
             _ => "Over defined".into(),
         };
         let free = !shown

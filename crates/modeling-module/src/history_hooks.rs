@@ -19,7 +19,7 @@ use crate::persistent_data::{
 use crate::ModelingModule;
 use project::{
     Around, BuiltOn, EditsObjects, Followed, Naming, Put, SolvesParts, StandIn, StandIns,
-    TakenObject, TextAt, Went,
+    TakenObject, TextAt, Went, MAX_TEXT,
 };
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -362,16 +362,27 @@ fn corner_in(step_id: &Uuid, id: Uuid, sharp: Uuid) -> Value {
     json!({ "step": step_id, "sketch": id, "corner": sharp })
 }
 
-/// `text` with the names in it as `now` has them.
+/// `text` with the names in it as `now` has them. Where that makes it longer than a text of
+/// another peer may be, it names them as gone, and where that does too, only as `?`.
 fn follow_text(text: &str, now: &StandIns) -> String {
-    expression::replace_names(text, |name| match now.get(name)? {
+    // No expression evaluates with it, whatever gets the name later.
+    let gone = |name: &str| Cow::Owned(format!("{name}?"));
+    let followed = expression::replace_names(text, |name| match now.get(name)? {
         StandIn::Name(name) => Some(Cow::Borrowed(name.as_str())),
         StandIn::Left(left) | StandIn::Leaves(left) => {
             left.get("value")?.as_str().map(Cow::Borrowed)
         }
-        // No expression evaluates with it, whatever gets the name later.
-        StandIn::Nothing => Some(Cow::Owned(format!("{name}?"))),
-    })
+        StandIn::Nothing => Some(gone(name)),
+    });
+    let fits = |followed: &String| followed.len() <= MAX_TEXT.max(text.len());
+    if fits(&followed) {
+        return followed;
+    }
+    let marked = expression::replace_names(text, |name| now.get(name).map(|_| gone(name)));
+    if fits(&marked) {
+        return marked;
+    }
+    expression::replace_names(text, |name| now.get(name).map(|_| Cow::Borrowed("?")))
 }
 
 /// `expression` with the names in it as `now` has them.

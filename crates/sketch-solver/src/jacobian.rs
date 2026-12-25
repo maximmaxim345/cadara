@@ -4,6 +4,7 @@ use crate::constraint::{held_gaps, Equations, Vec2};
 use crate::real::Dual;
 use crate::sparse::Symbolic;
 use crate::system::{PointHandle, ScalarHandle, System};
+use crate::work::{product, Work};
 
 /// The residual rows of one constraint and the free columns they read.
 #[derive(Debug, Clone)]
@@ -20,6 +21,10 @@ pub struct Structure {
     pub blocks: Vec<Block>,
     /// Number of free columns.
     columns: usize,
+    /// The work of evaluating the residuals once.
+    pub residual_work: u64,
+    /// The work of one Jacobian and of adding up its normal equations.
+    assemble_work: u64,
 }
 
 /// Derivatives of each block's rows, row by row over its columns.
@@ -40,47 +45,68 @@ pub struct Normal {
 
 impl Structure {
     /// The structure of the constraints of `sys` over `free`.
-    pub fn new(sys: &System, free: &[usize]) -> Self {
+    pub fn new(sys: &System, free: &[usize], work: &Work) -> Option<Self> {
+        let evaluating = sys.residual_work();
+        let residual_work: u64 = evaluating.iter().sum();
+        work.spend(residual_work.saturating_mul(2))?;
         let mut column = vec![usize::MAX; sys.vars.len()];
         for (at, &slot) in free.iter().enumerate() {
             column[slot] = at;
         }
         let mut values = Vec::new();
+        let mut assemble_work = 0_u64;
         let blocks = sys
             .constraints
             .iter()
-            .map(|c| {
+            .zip(evaluating)
+            .map(|(c, evaluating)| {
                 let first_row = values.len();
                 c.residuals(sys, &mut values);
                 let mut columns: Vec<usize> = sys.reads(c).into_iter().map(|s| column[s]).collect();
                 columns.sort_unstable();
                 columns.dedup();
-                Block {
+                let (rows, count) = (values.len() - first_row, columns.len());
+                let differences = evaluating.saturating_mul(2 * count as u64);
+                assemble_work = assemble_work
+                    .saturating_add(differences)
+                    .saturating_add(product(rows * count, count + 3) / 2);
+                work.holds(assemble_work)?;
+                Some(Block {
                     first_row,
-                    rows: values.len() - first_row,
+                    rows,
                     columns,
-                }
+                })
             })
-            .collect();
-        Self {
+            .collect::<Option<Vec<Block>>>()?;
+        Some(Self {
             blocks,
             columns: free.len(),
-        }
+            residual_work,
+            assemble_work,
+        })
+    }
+
+    /// The work of a new Jacobian and its products.
+    pub const fn assemble_work(&self) -> u64 {
+        self.assemble_work
     }
 }
 
 impl Normal {
-    pub fn new(structure: &Structure, metric: &Metric) -> Self {
+    /// The normal equations of `structure`, `None` when solving them `steps` times takes more than `work`.
+    pub fn new(structure: &Structure, metric: &Metric, steps: u64, work: &Work) -> Option<Self> {
         let n = structure.columns;
         let metric_columns: Vec<[usize; 2]> = metric.iter().map(|&(a, b, _)| [a, b]).collect();
-        let symbolic = Symbolic::new(
+        let symbolic = Symbolic::within(
             n,
             structure
                 .blocks
                 .iter()
                 .map(|b| b.columns.as_slice())
                 .chain(metric_columns.iter().map(<[usize; 2]>::as_slice)),
-        );
+            steps,
+            work,
+        )?;
         let stored = |a: usize, b: usize| {
             symbolic
                 .entry(a, b)
@@ -103,11 +129,27 @@ impl Normal {
             .iter()
             .map(|&(a, b, value)| (stored(a, b), value))
             .collect();
-        Self {
+        Some(Self {
             symbolic,
             pairs,
             metric,
-        }
+        })
+    }
+
+    /// The work of a new Jacobian and the normal equations it gives.
+    pub const fn assemble_work(&self, structure: &Structure) -> u64 {
+        structure
+            .assemble_work
+            .saturating_add(self.symbolic.entries() as u64)
+    }
+
+    /// The work of one step: damping, factoring, solving and judging it.
+    pub const fn step_work(&self, structure: &Structure) -> u64 {
+        let entries = (3 * self.symbolic.entries() + self.metric.len()) as u64;
+        self.symbolic
+            .work()
+            .saturating_add(entries)
+            .saturating_add(structure.residual_work)
     }
 
     /// The stored values of `J^T J` and the gradient `J^T r`.

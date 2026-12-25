@@ -1635,6 +1635,13 @@ impl super::Store for BrowserStore {
         Box::pin(read_blob(path))
     }
 
+    fn read_stored(
+        &self,
+        path: PathBuf,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<Vec<u8>>> + '_>> {
+        Box::pin(async move { read_stored(&path).await })
+    }
+
     fn poll_writes(&self) -> Option<Result<(), String>> {
         poll_writes()
     }

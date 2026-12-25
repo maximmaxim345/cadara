@@ -1521,3 +1521,28 @@ fn a_random_history_equals_one_replayed_whole_at_each_position() {
         check_random_history(seed, seed % 2 == 0);
     }
 }
+
+#[test]
+fn an_entry_is_named_without_a_replay_like_in_the_history() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Leg", "Shelf"]);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(3))]);
+    let view = project.create_view(&reg).unwrap();
+    let leg = view.owner_of(data[0]).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_document(leg).unwrap().rename(&mut cb, "Foot");
+    project.apply_changes(cb, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_document(leg).unwrap().delete(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let history = project.history(&reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let label = |entry| project::entry_label(entry, &project, &view, &reg);
+    for entry in project.log() {
+        let position = history.position_of(entry.key()).unwrap();
+        assert_eq!(label(entry), history.entry(position).unwrap().label);
+    }
+    let deletion = project.log().last().unwrap();
+    assert_eq!(label(deletion), "Delete Foot");
+}

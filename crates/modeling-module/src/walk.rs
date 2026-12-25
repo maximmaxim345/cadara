@@ -3,6 +3,7 @@
 
 use crate::body::{Body, BodyId, Marked, PartId, PieceMark, Pieces};
 use crate::built_model::{BuiltModel, ToolPreview, WallThread};
+use crate::expression::Values;
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
 use crate::operation::combine::CombineChange;
 use crate::operation::datum_axis::WorldLine;
@@ -205,10 +206,11 @@ impl PersistentData {
         state.part_names = self.body_names().to_vec();
         let outer = sources.outer_parameters(&self.outer_names(steps));
         let parameters = self.parameters().scoped(&outer);
+        let values = Values::new(&parameters);
         let resolved: Vec<_> = plan
             .steps
             .iter()
-            .map(|(s, _)| s.resolved(&parameters))
+            .map(|(s, _)| s.resolved(&values))
             .collect();
         let mut before = 0;
         let planned: Vec<cache::Planned<'_, '_>> = plan

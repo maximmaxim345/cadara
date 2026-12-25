@@ -17,6 +17,17 @@ impl AttachmentId {
     pub fn of(bytes: &[u8]) -> Self {
         Self(*blake3::hash(bytes).as_bytes())
     }
+
+    /// The id with this hash, for messages of another peer.
+    #[must_use]
+    pub const fn from_bytes(hash: [u8; blake3::OUT_LEN]) -> Self {
+        Self(hash)
+    }
+
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; blake3::OUT_LEN] {
+        &self.0
+    }
 }
 
 impl fmt::Display for AttachmentId {
