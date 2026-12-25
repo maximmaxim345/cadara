@@ -21,6 +21,7 @@ pub mod example;
 mod explorer;
 mod export_notice;
 mod gallery;
+mod goals;
 #[cfg(debug_driver)]
 #[doc(hidden)]
 pub mod harness;
@@ -93,6 +94,8 @@ struct App {
     title_height: f32,
     /// Measured height of the toolbar header without tabs, on Compact.
     toolbar_height: f32,
+    /// What the page shows around the card of a lesson or goal.
+    around: lessons::around::Around,
     /// Which top-level tab is showing.
     active_tab: home::ActiveTab,
     /// Page inside the Projects tab.
@@ -166,6 +169,7 @@ struct App {
     /// What tells a screen reader the page.
     #[cfg(target_os = "linux")]
     reader: reader::Reader,
+    goals: goals::Goals,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(debug_driver)]
     debug: Option<debug_driver::DebugDriver>,
@@ -212,6 +216,8 @@ enum Message {
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
     ColumnResized(iced::Size),
+    /// A hint that shares the page with the card of a lesson or goal got its size.
+    Around(lessons::around::AroundMessage),
     Workspace(workspace_kit::kinds::WorkspaceMessage),
     /// A key press no widget captured.
     Key(iced::keyboard::Key, iced::keyboard::Modifiers),
@@ -282,6 +288,7 @@ enum Message {
     ModalSheet(layout::SheetMessage),
     Sheet(layout::SheetMessage),
     Lesson(lessons::LessonMessage),
+    Goal(goals::GoalMessage),
     WindowResized(iced::Size),
     /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
     #[cfg(debug_driver)]
@@ -396,6 +403,7 @@ impl App {
             export: export_notice::ExportState::default(),
             title_height: 40.0,
             toolbar_height: 0.0,
+            around: lessons::around::Around::default(),
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
@@ -432,6 +440,7 @@ impl App {
             lessons: lessons::Lessons::new(library_state.lessons),
             #[cfg(target_os = "linux")]
             reader: reader::Reader::default(),
+            goals: goals::Goals::default(),
             #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -532,6 +541,7 @@ impl App {
                 self.dialog_shown(key, modal);
                 if sheet && !modal {
                     self.fold_lesson();
+                    self.fold_goal();
                 }
             }
             Message::NoDialog => {
@@ -541,6 +551,8 @@ impl App {
             }
             Message::Sheet(message) => self.sheet.update(self.page(), message),
             Message::Lesson(message) => self.update_lesson(&message),
+            Message::Goal(message) => return self.update_goal(&message),
+            Message::Around(message) => self.around.update(message),
             Message::ModalSheet(message) => self.modal_sheet.update(self.modal_page(), message),
             Message::WindowResized(size) => self.resize_window(size),
             #[cfg(debug_driver)]

@@ -47,6 +47,7 @@ fn page_in(window: iced::Size) -> Page {
         safe_area: iced::Padding::ZERO,
         history: false,
         card: None,
+        card_at: None,
     };
     Page {
         panels: !page.small(),
@@ -1834,6 +1835,36 @@ impl Drop for WorkspaceHarness {
     }
 }
 
+/// A goal of the tool search and the controls its steps name.
+#[derive(Debug)]
+pub struct GoalText {
+    pub title: String,
+    /// The kind of document its first step starts in, `None` for either.
+    pub kind: Option<Kind>,
+    /// The web app leaves it out.
+    pub desktop: bool,
+    pub steps: usize,
+    /// The names that are tools of the toolbar.
+    pub tools: Vec<String>,
+    /// The names listed as other controls.
+    pub others: Vec<String>,
+}
+
+impl GoalText {
+    fn of(goal: &crate::goals::Goal) -> Self {
+        let names = goal.names().into_iter();
+        let (tools, others): (Vec<_>, Vec<_>) = names.partition(|name| crate::goals::is_tool(name));
+        Self {
+            title: goal.title.clone(),
+            kind: goal.start.kind(),
+            desktop: goal.desktop,
+            steps: goal.step_count(),
+            tools: tools.into_iter().map(String::from).collect(),
+            others: others.into_iter().map(String::from).collect(),
+        }
+    }
+}
+
 /// The shell without a window, over a projects folder of its own.
 ///
 /// Touch density is process wide, and starting a shell points `CADARA_PROJECTS_DIR` at its
@@ -2230,6 +2261,29 @@ impl ShellHarness {
                 (low.min(min[2]), high.max(max[2]))
             });
         (low <= high).then_some(high - low)
+    }
+
+    /// The part of the window the scene of the tab on screen fills, `None` before the view has one.
+    #[must_use]
+    pub fn scene_on_screen(&self) -> Option<iced::Rectangle> {
+        let state = self
+            .app
+            .tab()?
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?;
+        let (min, max) = state.view.scene_bounds?;
+        let corners: Vec<glam::Vec3> = (0..8)
+            .map(|i| {
+                glam::Vec3::select(
+                    glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
+                    max,
+                    min,
+                )
+            })
+            .collect();
+        let window = iced::Rectangle::with_size(self.app.window);
+        state.view.camera.screen_box(&corners, window)
     }
 
     /// The instance the tab on screen edits in place, with its assembly.
@@ -2883,34 +2937,52 @@ impl ShellHarness {
     /// Draws the window without input until a frame sends no message, whether it gets there within
     /// 50 frames.
     pub fn comes_to_rest(&mut self) -> bool {
-        self.draw_to_rest(iced_runtime::user_interface::Cache::default())
-            .is_some()
+        self.draw_frames(
+            self.app.window,
+            50,
+            iced_runtime::user_interface::Cache::default(),
+        )
+        .is_some()
     }
 
     /// Runs `msg NAME` between two waits as in [`Self::comes_to_rest`] in the same window, where
     /// the dialog on screen does not count as opened anew.
     pub fn msg_at_rest(&mut self, name: &str) -> bool {
-        let Some(cache) = self.draw_to_rest(iced_runtime::user_interface::Cache::default()) else {
+        let Some(cache) = self.draw_frames(
+            self.app.window,
+            50,
+            iced_runtime::user_interface::Cache::default(),
+        ) else {
             return false;
         };
         self.msg(name);
-        self.draw_to_rest(cache).is_some()
+        self.draw_frames(self.app.window, 50, cache).is_some()
     }
 
-    /// Draws the window kept in `cache` until a frame sends no message, `None` after 50 frames.
-    fn draw_to_rest(
+    /// Resizes the window to `width` by `height` in the order iced does: the widgets draw up to
+    /// three frames in the new size before the shell hears of it. Then draws until the camera
+    /// stands.
+    pub fn turn(&mut self, width: f32, height: f32) {
+        let size = iced::Size::new(width, height);
+        self.draw_frames(size, 3, iced_runtime::user_interface::Cache::default());
+        self.run(crate::Message::WindowResized(size));
+        self.draw_frames(size, 50, iced_runtime::user_interface::Cache::default());
+        self.settle();
+    }
+
+    /// Draws the window kept in `cache` at `size` without input until a frame sends no message,
+    /// `None` when it does not get there within `most` frames.
+    fn draw_frames(
         &mut self,
+        size: iced::Size,
+        most: usize,
         mut cache: iced_runtime::user_interface::Cache,
     ) -> Option<iced_runtime::user_interface::Cache> {
         let mut renderer = headless_renderer();
-        for _ in 0..50 {
+        for _ in 0..most {
             let mut messages = Vec::new();
-            let mut ui = iced_runtime::UserInterface::build(
-                self.app.view(),
-                self.app.window,
-                cache,
-                &mut renderer,
-            );
+            let mut ui =
+                iced_runtime::UserInterface::build(self.app.view(), size, cache, &mut renderer);
             let frame = iced::window::Event::RedrawRequested(iced::time::Instant::now());
             let _ = ui.update(
                 &[iced::Event::Window(frame)],
@@ -3490,10 +3562,81 @@ impl ShellHarness {
     /// The tools the tool search lists for `text`, each with whether it takes a press.
     #[must_use]
     pub fn found_tools(&self, text: &str) -> Vec<(String, bool)> {
-        self.app
-            .found_tools(text)
-            .into_iter()
-            .map(|tool| (tool.label, tool.on_press.is_some()))
+        let rows = self.app.found(text).into_iter();
+        rows.filter_map(|row| match row {
+            crate::tool_search::Found::Tool(tool) => Some((tool.label, tool.on_press.is_some())),
+            crate::tool_search::Found::Goal(_) => None,
+        })
+        .collect()
+    }
+
+    /// The titles of the goals the tool search lists for `text`.
+    #[must_use]
+    pub fn found_goals(&self, text: &str) -> Vec<String> {
+        let rows = self.app.found(text).into_iter();
+        rows.filter_map(|row| match row {
+            crate::tool_search::Found::Tool(_) => None,
+            crate::tool_search::Found::Goal(goal) => Some(goal.title.clone()),
+        })
+        .collect()
+    }
+
+    /// The rows the tool search shows, each with whether it is a goal and highlighted.
+    #[must_use]
+    pub fn search_rows(&self) -> Vec<(String, bool, bool)> {
+        let Some(search) = &self.app.tool_search else {
+            return Vec::new();
+        };
+        let rows = self.app.found(&search.text).into_iter().enumerate();
+        rows.map(|(row, found)| {
+            let highlighted = row == search.highlight;
+            match found {
+                crate::tool_search::Found::Tool(tool) => (tool.label, false, highlighted),
+                crate::tool_search::Found::Goal(goal) => (goal.title.clone(), true, highlighted),
+            }
+        })
+        .collect()
+    }
+
+    /// The controls the lines before the first step of a goal name.
+    #[must_use]
+    pub fn first_names() -> Vec<String> {
+        crate::goals::first_names().map(String::from).collect()
+    }
+
+    /// Every goal the tool search knows, in its order.
+    #[must_use]
+    pub fn goals() -> Vec<GoalText> {
+        crate::goals::texts()
+            .goals
+            .iter()
+            .map(GoalText::of)
+            .collect()
+    }
+
+    /// The open goal, as the debug driver's `dump` logs it.
+    #[must_use]
+    pub fn goal(&self) -> String {
+        self.app.debug_goal()
+    }
+
+    /// The control of the page the goal draws a ring around.
+    #[must_use]
+    pub fn goal_ring(&self) -> Option<iced::Rectangle> {
+        self.app.goals.ringed()
+    }
+
+    /// The names of the tools the document on screen has and of their variants, those greyed now
+    /// too.
+    #[must_use]
+    pub fn tool_names(&self) -> Vec<String> {
+        let groups = self.app.listed_groups();
+        let tools = groups.into_iter().flat_map(|group| group.tools);
+        tools
+            .flat_map(|tool| {
+                let variants = tool.variants.into_iter().map(|variant| variant.label);
+                std::iter::once(tool.label).chain(variants)
+            })
             .collect()
     }
 
@@ -3513,11 +3656,12 @@ impl ShellHarness {
     /// The tools the tool search lists for `text`, each with the key it shows.
     #[must_use]
     pub fn found_tool_keys(&self, text: &str) -> Vec<(String, Option<&'static str>)> {
-        self.app
-            .found_tools(text)
-            .into_iter()
-            .map(|tool| (tool.label, tool.key))
-            .collect()
+        let rows = self.app.found(text).into_iter();
+        rows.filter_map(|row| match row {
+            crate::tool_search::Found::Tool(tool) => Some((tool.label, tool.key)),
+            crate::tool_search::Found::Goal(_) => None,
+        })
+        .collect()
     }
 
     /// Saves as the browser does when the page hides.

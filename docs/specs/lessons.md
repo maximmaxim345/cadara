@@ -71,7 +71,7 @@ state (`saved-format.md` section 9).
 ## 4. The card
 
 - It is 260 px wide, at the right under the view cube and its `View`
-  button. It holds the lesson's name, a mark for each step, the step and
+  button, or beside the cube in a window lower than 560 px. It holds the lesson's name, a mark for each step, the step and
   its text. `[Rect]` in a text draws as a small button and names a control
   as the app labels it.
 - The text is for the pointer used last: clicks and keys, or taps.
@@ -88,16 +88,18 @@ state (`saved-format.md` section 9).
 - While a dialog is open and in every sketch the card is short: the number
   and title of the step and its text. It narrows beside a floating dialog.
   The number stands alone while `Show me` is beside it.
-- On a phone it is one line at the left under the sketch's chip,
-  `2/7 Draw the outline`. A tap opens it, and a touch on the view or a tap
-  on its title folds it again. So does a sheet that opens, which leaves the
-  part no room beside the card.
+- On a phone it is one line at the left under the sketch's chip and its
+  prompt, `2/7 Draw the outline`. A tap opens it, and a touch on the view or
+  a tap on its title folds it again. So does a sheet that opens, which leaves
+  the part no room beside the card. A window narrower than 1280 px and lower
+  than 560 px, such as a large phone held sideways, folds the card as well.
 - It never covers a dialog, the suggestion bar, a sheet or the view cube.
   Where little height is left its text scrolls. Menus, the drawer and the
   tool gallery draw above it.
 - The card counts as covered for framing (`framing.md`), so a part is
-  framed beside it. In a sketch and on a phone it doesn't, so it never
-  moves the drawing.
+  framed beside it. In a sketch, on a phone and in a window lower than
+  560 px it doesn't, so it never moves the drawing or takes the little room
+  there is.
 - `Show me` beside `Skip` or `Done` scrolls to the control the text names and
   draws a ring around it. Pressing it again goes to the next one the text
   names, starting over with another step or text. The next press anywhere
@@ -111,6 +113,28 @@ state (`saved-format.md` section 9).
   their meaning. F6 and Tab reach it as a part of the page (`ux-core.md` 6.5),
   and Esc hides it while the ring is in it. The offer stays on Esc.
 - Its cross hides it. The title menu then has `Show lesson`.
+
+### 4.1 Who moves
+
+One rule holds for the card of a lesson and of a goal, open or folded, at every
+size of window: what the app says about the work in hand keeps its place, and
+the card makes room (`lessons/around.rs`).
+
+| Hint | The card |
+|---|---|
+| The prompt under a sketch's chip on a phone, such as "Pick a plane or a flat face in the view." | lies under it, and moves up again once the prompt goes |
+| A notice, the notice of a long build or the banner of a file error at the bottom | ends above it |
+| The words and buttons in the middle of an empty Assembly | ends above them |
+| The prompt and status of a dialog or sheet | lies beside or above the dialog, as before |
+
+- It makes room only for what lies above or below it, so on a wide window a
+  notice in the middle leaves it as it is. Its text scrolls in the height that
+  stays, and it keeps at least 96 px. Where a notice leaves an open card less
+  and the card folds, it shows its line until the notice goes.
+- The value box of a handle is the exception, since it moves with its handle
+  anyway: it keeps clear of the card like of a panel (`ux-core.md` 2.4,
+  `Layout::card`), also in a sketch and on a phone, where the view is not
+  framed beside the card.
 
 ## 5. The Learning Center
 

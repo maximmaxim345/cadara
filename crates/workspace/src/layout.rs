@@ -3,6 +3,8 @@
 /// The shell's floating panels over the view, in logical pixels of the window's safe area.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
+    /// The size of the window's safe area the panels are laid out in.
+    pub window: iced::Size,
     /// The edges of the window a notch or rounded corners cover, which the view runs under and
     /// the panels keep clear of.
     pub safe_area: iced::Padding,
@@ -24,8 +26,8 @@ pub struct Layout {
     pub bottom: f32,
     /// Side of the square the view cube draws in at the top right corner.
     pub cube: f32,
-    /// The size of a card the shell shows under the view cube, which the view is framed beside.
-    pub card: Option<iced::Size>,
+    /// The card of a lesson or goal the shell shows over the view.
+    pub card: Option<Card>,
     /// Size of the suggestion bar.
     pub bar: iced::Size,
     /// Size of the suggestion bar beside the dialog's side sheet.
@@ -122,6 +124,14 @@ impl DialogPlace {
     pub const fn is_sheet(self) -> bool {
         matches!(self, Self::Bottom { .. } | Self::Side { .. })
     }
+}
+
+/// A card over the view, which a value box keeps clear of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Card {
+    pub at: iced::Rectangle,
+    /// The view is framed beside it.
+    pub framed: bool,
 }
 
 /// The side panels' left edge and width.

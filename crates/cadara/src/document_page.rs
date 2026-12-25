@@ -2,6 +2,7 @@
 //! the workspace's panels and dialogs floating above it.
 
 use crate::layout::{Gallery, Page, SheetMessage, SizeClass, STRIP_GAP};
+use crate::lessons::around::{AroundMessage, Hints, Room};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::floating::FLOATING_HEIGHT;
@@ -64,7 +65,8 @@ impl App {
         // panels, headers, and disabled buttons never reach the viewport.
         let empty = panels
             .empty_state
-            .map(|empty| container(map(empty)).center(Fill));
+            .map(|empty| container(around(map(empty), AroundMessage::Start)).center(Fill));
+        let start = empty.is_some();
         let below = panels
             .annotations
             .into_iter()
@@ -85,6 +87,12 @@ impl App {
             Some(workspace::DialogPlace::Side { width, .. }) => width,
             _ => 0.0,
         };
+        // The prompt lies under the chip while its popover is closed.
+        let chip = panels
+            .dialog
+            .as_ref()
+            .and_then(|dialog| dialog.content.chip.as_ref());
+        let prompt = !self.sheet.chip_open && chip.is_some_and(|chip| chip.note.is_some());
         let strip: Vec<icara::Tool<Message>> = panels
             .strip
             .into_iter()
@@ -105,7 +113,6 @@ impl App {
         } else {
             SUGGESTION_BAR_GAP
         } + layout.bottom;
-        let lesson = self.lesson_layer(page, place, notice_bottom);
         let candidates = self.gallery_candidates(panels.bar.as_ref());
         let menu = self.menu_layer(title_entries, &strip);
         let (suggestions, bar) = self.suggestion_bar(
@@ -144,7 +151,24 @@ impl App {
                     notice
                 }
             });
-        let notice = self.notice_and_file_error(notice, sheet);
+        let notice = self
+            .notice_and_file_error(notice, sheet)
+            .map(|notice| around(notice, AroundMessage::Notice));
+        let room = Room::new(
+            page,
+            place,
+            self.sheet_height(page, place),
+            notice_bottom,
+            Hints {
+                prompt,
+                notice: notice.is_some(),
+                start,
+            },
+            &self.around,
+        );
+        let guide = self
+            .goal_layer(page, &room)
+            .or_else(|| self.lesson_layer(page, &room));
         let (notice, sheet_notice) = if sheet_shown {
             (None, notice)
         } else {
@@ -252,7 +276,7 @@ impl App {
             .map(under)
             .chain(
                 [
-                    lesson,
+                    guide,
                     timeline.map(|timeline| self.page_part(Part::View, timeline)),
                     self.history_tag(page, place),
                     panels
@@ -335,7 +359,8 @@ impl App {
             (self.gallery != Some(Gallery::Suggestions)).then_some(Gallery::Suggestions),
         );
         let shape = page.bar_place(sheet, false).0;
-        let bar = shield(icara::suggestion_bar(
+        let tools = |tools| shield(container(tools).id(icara::TOOLS));
+        let bar = tools(icara::suggestion_bar(
             icara::SuggestionBar {
                 label: bar.label,
                 detail: bar.detail,
@@ -369,7 +394,7 @@ impl App {
                 let strip = icara::tool_strip(strip, shape.width(), |tool, at| {
                     Message::OpenMenu(ShellMenu::Strip(tool), at)
                 });
-                self.page_part(Part::Toolbar, shield(strip))
+                self.page_part(Part::Toolbar, tools(strip))
             });
             let bar = column![].push(strip).push(bar).spacing(STRIP_GAP);
             let bar = column![].push(controls).push(bar);
@@ -460,7 +485,11 @@ impl App {
         } else {
             let button =
                 icara::panel_button(false, icara::PanelButton::Floating, Message::TogglePanels);
-            container(self.page_part(Part::Title, shield(button))).padding(iced::Padding {
+            container(self.page_part(
+                Part::Title,
+                shield(container(button).id(crate::goals::PANELS_BUTTON)),
+            ))
+            .padding(iced::Padding {
                 top: PANEL_TOP + TITLE_INSET,
                 left: workspace_kit::view_frame::COLUMN_MARGIN + TITLE_INSET,
                 right: 0.0,
@@ -632,11 +661,12 @@ impl App {
             0.0
         } + if back.is_some() { BACK_WIDTH } else { 0.0 };
         let waiting = |button| icara::waiting_button(button, live != Live::All);
-        let panels = shield(icara::panel_button(
+        let panels = icara::panel_button(
             page.panels,
             icara::PanelButton::Round,
             Message::TogglePanels,
-        ));
+        );
+        let panels = shield(container(panels).id(crate::goals::PANELS_BUTTON));
         let left = row![icara::waiting_button(panels, live == Live::History)]
             .push((!upright_drawer).then(|| waiting(shield(self.switcher_button(beside)))))
             .push(back.filter(|_| !upright_drawer).map(waiting))
@@ -668,12 +698,16 @@ impl App {
             });
             row![]
                 .push(finish)
-                .push(button(
-                    "Undo",
-                    icara::Icon::Undo,
-                    history.can_undo,
-                    Message::Undo,
-                ))
+                .push(
+                    // The goals look for the icon by this name.
+                    container(button(
+                        "Undo",
+                        icara::Icon::Undo,
+                        history.can_undo,
+                        Message::Undo,
+                    ))
+                    .id("Undo"),
+                )
                 .push(button(
                     "Redo",
                     icara::Icon::Redo,
@@ -824,7 +858,14 @@ impl App {
             2.0f32.mul_add(-CHIP_GAP, bar_top - at.y - FLOATING_HEIGHT),
         );
         let under_chip = |size: iced::Size| Message::Sheet(SheetMessage::UnderChip(size.height));
-        let below = below.map(|below| shield(dialog_area(below, key, false)));
+        let below = below.map(|below| {
+            let below = shield(dialog_area(below, key, false));
+            if self.sheet.chip_open {
+                below
+            } else {
+                around(below, AroundMessage::Prompt)
+            }
+        });
         let below = iced::widget::sensor(container(below))
             .key(key)
             .on_show(under_chip)
@@ -855,6 +896,18 @@ impl App {
         };
         iced::widget::stack![outside, chip].into()
     }
+}
+
+/// `hint` telling the size it takes, which the card of a lesson or goal keeps clear of.
+fn around(
+    hint: iced::Element<'_, Message>,
+    message: fn(iced::Size) -> AroundMessage,
+) -> iced::Element<'_, Message> {
+    let measured = move |size| Message::Around(message(size));
+    iced::widget::sensor(hint)
+        .on_show(measured)
+        .on_resize(measured)
+        .into()
 }
 
 /// Where `dialog` shows: as its chip where the window shows chips, else where the page puts dialogs.

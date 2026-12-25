@@ -1,4 +1,4 @@
-//! What a guided lesson can ask about a document.
+//! What a guided lesson or a goal can ask about a document.
 
 /// The document as it stands, with the sketch being drawn, filled in by its workspace.
 ///
@@ -15,8 +15,10 @@ pub struct Facts {
     pub sketches: usize,
     /// A sketch is being drawn.
     pub sketching: bool,
-    /// The dialog of a step other than a sketch is open.
+    /// The dialog of a step is open, but no sketch is being drawn.
     pub drafting: bool,
+    /// That step is a new sketch that waits for its plane.
+    pub placing_sketch: bool,
     /// Sketches hold curves, but no closed shape.
     pub loose_curves: bool,
     /// Closed shapes in the sketches.
@@ -25,6 +27,10 @@ pub struct Facts {
     pub openings: usize,
     /// Steps that make a solid.
     pub solids: usize,
+    /// Bodies the part on screen has, also those read from a file.
+    pub bodies: usize,
+    /// Parts placed in an Assembly.
+    pub placed: usize,
     /// Fillets and chamfers, of edges and inside sketches.
     pub rounded: usize,
     /// Name of the sketch the first solid is made from, else of the first sketch.

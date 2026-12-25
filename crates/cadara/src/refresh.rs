@@ -30,6 +30,7 @@ impl App {
         let refreshed = self.with_workspace(WorkspaceState::refresh);
         self.poll_export();
         self.sync_lesson();
+        self.sync_goal();
         let Some(task) = refreshed else {
             self.model_cache.retain(&self.project_view);
             return iced::Task::none();

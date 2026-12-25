@@ -1,28 +1,42 @@
 //! Which box around a label `point_out` takes for the control.
 
-use icara::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};
+use icara::{point_out, PointOut, Pointed, NO_CONTROL, TOOLS, USER_NAMES};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
 use iced::time::Instant;
-use iced::widget::{button, column, container, row, space, text};
-use iced::{window, Element, Event, Font, Pixels, Rectangle, Size};
+use iced::widget::Id;
+use iced::widget::{button, column, container, row, scrollable, space, stack, text};
+use iced::{window, Element, Event, Font, Pixels, Point, Rectangle, Size};
 
 const WINDOW: Size = Size::new(400.0, 300.0);
 
-/// Where `label` is found on `page`.
-fn found(page: Element<'static, Pointed>, label: &str) -> Option<Rectangle> {
+/// What the app is told of `label` on `page`.
+fn told(page: Element<'static, Pointed>, label: &str) -> Vec<Pointed> {
+    let wanted = PointOut {
+        labels: vec![label.to_owned()],
+        ring: true,
+        ..PointOut::default()
+    };
+    told_of(page, wanted)
+}
+
+fn told_of(page: Element<'static, Pointed>, wanted: PointOut) -> Vec<Pointed> {
+    told_after(page, wanted, None)
+}
+
+/// What the app is told of `wanted`, and of a press at `press` once the ring is drawn.
+fn told_after(
+    page: Element<'static, Pointed>,
+    wanted: PointOut,
+    press: Option<Point>,
+) -> Vec<Pointed> {
     let renderer = iced::futures::executor::block_on(iced::Renderer::new(
         Font::DEFAULT,
         Pixels(16.0),
         Some("tiny-skia"),
     ))
     .expect("tiny-skia renders headless");
-    let wanted = PointOut {
-        labels: vec![label.to_owned()],
-        turn: 0,
-        ring: true,
-    };
     let mut element = point_out(page, wanted, |pointed| pointed);
     let mut tree = Tree::new(&element);
     let limits = layout::Limits::new(Size::ZERO, WINDOW);
@@ -30,19 +44,32 @@ fn found(page: Element<'static, Pointed>, label: &str) -> Option<Rectangle> {
         .as_widget_mut()
         .layout(&mut tree, &renderer, &limits);
     let mut messages = Vec::new();
-    element.as_widget_mut().update(
-        &mut tree,
-        &Event::Window(window::Event::RedrawRequested(Instant::now())),
-        Layout::new(&node),
-        mouse::Cursor::Unavailable,
-        &renderer,
-        &mut clipboard::Null,
-        &mut Shell::new(&mut messages),
-        &Rectangle::with_size(WINDOW),
-    );
-    messages.into_iter().find_map(|message| match message {
+    let redraw = Event::Window(window::Event::RedrawRequested(Instant::now()));
+    let button = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let press = press.map(|at| (button, mouse::Cursor::Available(at)));
+    for (event, cursor) in [(redraw, mouse::Cursor::Unavailable)]
+        .into_iter()
+        .chain(press)
+    {
+        element.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&node),
+            cursor,
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &Rectangle::with_size(WINDOW),
+        );
+    }
+    messages
+}
+
+/// Where `label` is found on `page`.
+fn found(page: Element<'static, Pointed>, label: &str) -> Option<Rectangle> {
+    told(page, label).into_iter().find_map(|told| match told {
         Pointed::Found(at) => at,
-        Pointed::Pressed => None,
+        Pointed::Pressed | Pointed::Missing => None,
     })
 }
 
@@ -81,8 +108,92 @@ fn a_button_beside_another_in_its_frame_is_found_alone() {
 }
 
 #[test]
+fn a_tool_is_looked_for_among_the_tools_alone() {
+    let tool = || PointOut {
+        labels: vec!["Offset".to_owned()],
+        ring: true,
+        tools: true,
+        ..PointOut::default()
+    };
+    let button = || button(text("Offset")).width(60).height(40);
+    let page = column![button(), container(button()).id(TOOLS)];
+    let at = bounds(0.0, 40.0, 60.0, 40.0);
+    assert_eq!(told_of(page.into(), tool()), [Pointed::Found(at)]);
+    assert_eq!(told_of(button().into(), tool()), [Pointed::Missing]);
+}
+
+#[test]
+fn an_icon_is_found_by_the_name_of_its_container() {
+    let icon = || container(space().width(30).height(30));
+    let page = column![icon(), icon().id("Undo")];
+    let at = bounds(0.0, 30.0, 30.0, 30.0);
+    assert_eq!(found(page.into(), "Undo"), at);
+}
+
+#[test]
+fn the_ring_lies_on_the_way_to_a_control_the_page_does_not_show() {
+    let (drawer, name) = (Id::new("drawer"), Id::new("name"));
+    let wanted = || PointOut {
+        labels: vec!["History".to_owned()],
+        ring: true,
+        way: vec![drawer.clone(), name.clone()],
+        ..PointOut::default()
+    };
+    let stop = |id: &Id| container(space().width(50).height(40)).id(id.clone());
+    let at = |y| Pointed::Found(bounds(0.0, y, 50.0, 40.0));
+
+    // The last one there is the next to press, wherever it lies.
+    let page = column![stop(&name), stop(&drawer)];
+    assert_eq!(told_of(page.into(), wanted()), [at(0.0)]);
+    let history = button(text("History")).width(50).height(40);
+    let page = column![stop(&name), stop(&drawer), history];
+    assert_eq!(told_of(page.into(), wanted()), [at(80.0)]);
+    assert_eq!(told_of(space().into(), wanted()), [Pointed::Missing]);
+
+    // A press on it goes on to the next one, any other ends the ring.
+    let press = |y| told_after(stop(&drawer).into(), wanted(), Some(Point::new(10.0, y)));
+    assert_eq!(press(10.0), [at(0.0)]);
+    assert_eq!(press(200.0), [at(0.0), Pointed::Pressed]);
+}
+
+#[test]
+fn a_button_is_found_before_a_field_of_the_same_name_in_its_dialog() {
+    let segment = || button(text("Angle")).width(60).height(40);
+    let field = || container(text("Angle")).width(200).height(30);
+    let dialog = container(column![segment(), field()]).width(200);
+    let page = container(dialog).width(WINDOW.width).height(WINDOW.height);
+    assert_eq!(found(page.into(), "Angle"), bounds(0.0, 0.0, 60.0, 40.0));
+    // Of two layers the one on top counts.
+    let layer = |content| container(content).width(WINDOW.width).height(WINDOW.height);
+    let below = layer(container(segment()).width(80));
+    let page = stack![below, layer(field())];
+    assert_eq!(found(page.into(), "Angle"), bounds(0.0, 0.0, 200.0, 30.0));
+}
+
+#[test]
+fn a_control_scrolls_into_view_past_a_text_that_scrolls_itself() {
+    let card = container(scrollable(text("Press Slot")).height(20)).id(NO_CONTROL);
+    let tool = |label| button(text(label)).width(300).height(40);
+    let strip = icara::side_scroll::side_scroll(row![tool("Line"), tool("Rect"), tool("Slot")]);
+    let slot = found(column![card, strip].into(), "Slot").expect("the tool");
+    assert!(
+        slot.x >= 0.0 && slot.x + slot.width <= WINDOW.width,
+        "{slot:?}"
+    );
+}
+
+#[test]
+fn a_link_in_the_header_of_a_panel_is_found_alone() {
+    let link = Some(("+ Parameter", Some(Pointed::Pressed), ""));
+    let panel = icara::collapsible_panel("Parameters", false, Pointed::Pressed, link, "None");
+    let panel = container(panel).width(200);
+    let link = found(panel.into(), "+ Parameter").expect("the link");
+    assert!(link.x >= 60.0 && link.width <= 110.0, "{link:?}");
+}
+
+#[test]
 fn a_label_that_is_not_on_the_page_is_not_found() {
-    assert_eq!(found(text("Line").into(), "Rect"), None);
+    assert_eq!(told(text("Line").into(), "Rect"), [Pointed::Missing]);
 }
 
 #[test]

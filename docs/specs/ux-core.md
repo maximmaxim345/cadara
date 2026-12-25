@@ -346,8 +346,8 @@ suggestion bar can never disagree with the toolbar.
   The snap step is not shown, it shows in how the value moves.
 - The box (`crates/part-workspace/src/value_box.rs`) sits 16 px beside the tip, on the side
   away from the arrow's screen direction, and stays inside the viewport,
-  clear of the panels and floating buttons like the Joint's Offset box
-  (`view_frame::box_covers`). On touch it sits above the finger.
+  clear of the panels, the card of a lesson or goal and the floating buttons
+  like the Joint's Offset box (`view_frame::box_covers`). On touch it sits above the finger.
 - Clicking or tapping the box makes it a text field holding the number with
   the dialog field's rules (expressions, parameters, units). Enter commits,
   Esc restores the value it had. The box shows the value the preview
@@ -488,7 +488,9 @@ suggestion bar can never disagree with the toolbar.
   them as numbered chips in pick order in place of the other tiles
   (`constrain::next_picks`): picked ones ticked, the next one outlined in
   `ACCENT`.
-- A two-finger undo notice shows above it.
+- A two-finger undo notice shows above it. The card of a lesson or goal makes
+  room for the notices there and for a sketch's prompt on Phone
+  (`lessons.md` section 4.1).
 - The shell's file banner (file errors, and the notices of `saved-format.md`
   sections 3 and 12) sits above it and the bottom buttons too, where the
   workspace's notices sit, below a notice that shows at the same time, and
@@ -905,10 +907,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   beside it.
 - A Search button with a magnifier opens it too: on Medium and Compact
   right before `All tools`, on Wide at the right end of the toolbar,
-  where `All tools` would be. Its tip says `Find a tool (Space)`. Phone
+  where `All tools` would be. Its tip says `Find a tool or a how-to (Space)`. Phone
   has no header, so its search is the gallery's field.
 - The tool gallery (5.3) has a search field at its top on every size,
-  `Find a tool`, which stays under the title while the tools scroll, so
+  `Find a tool, or what to make`, which stays under the title while the tools scroll, so
   touch reaches the search through `All tools` and `More`, also on
   Phone. The field takes the focus only on a press or a
   typed key, so the system keyboard stays down while the gallery opens.
@@ -979,12 +981,13 @@ switcher next to the panel button, on the Projects page too (5.6).
   button does. It has search names of its own, color, appearance, density,
   mass and weight, and is greyed while the part has no body.
 - Field and list are one panel. An empty field lists nothing. The list
-  under it shows at most eight tools, each a row with the tool's glyph,
+  under it shows at most eight rows, the tools before the goals of
+  `goals.md`. A tool is a row with the tool's glyph,
   its name and its group, or, for a tool that can't run, greyed with its
   reason in place of the group. A tool that can run and has a key shows it
   at the right edge of its row (`FoundTool::key`), of a tool with variants
   the variant the key runs.
-  Nothing found says `No tool named like this`.
+  Nothing found says `No tool or goal like this`.
 - The first tool that can run is highlighted, so Space, a few letters
   and Enter run it. Up and Down move the highlight over every row, greyed ones
   included.
@@ -1383,7 +1386,7 @@ Each step in its own command file with a short sleep, as the other specs.
     and `key s` open no search.
 27. Medium and Compact: Search sits right before `All tools`, on Wide at
     the right end of the toolbar, and a press opens the search. Its tip
-    says `Find a tool (Space)`.
+    says `Find a tool or a how-to (Space)`.
 28. Phone, box with an edge selected: `More`, a press on the gallery's
     field and `fil` show Fillet highlighted in place of the tiles, a tap
     on it opens Fillet with the edge picked and closes the gallery. In an

@@ -445,7 +445,7 @@ pub struct Show<'a> {
     pub shown: bool,
     pub layout: workspace::Layout,
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
-    pub in_place: Option<workspace::InPlace>,
+    pub in_place: Option<&'a workspace::InPlace>,
     pub read_only: bool,
 }
 
@@ -467,7 +467,7 @@ impl<'a> Show<'a> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
-            in_place: self.in_place,
+            in_place: self.in_place.copied(),
             read_only: self.read_only,
         }
     }

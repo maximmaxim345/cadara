@@ -111,7 +111,7 @@ pub use floating::{
 };
 pub use gallery::{all_tools_button, find_tools, search_tools_button, tool_gallery, FoundTool};
 pub use grab::{grab, under_grabs};
-pub use guide::{guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
+pub use guide::{guide_links, guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
 pub use held_height::held_height_top;
 pub use hit_area::{hit_area, touch_target};
 pub use icon::{
@@ -128,7 +128,7 @@ pub use panel::{
     error_banner, folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
-pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};
+pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, TOOLS, USER_NAMES};
 pub use scroll_lock::scroll_lock;
 pub use search::{
     breadcrumb, breadcrumb_room, results_dropdown, results_list, search_field, SearchField,

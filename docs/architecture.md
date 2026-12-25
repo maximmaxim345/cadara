@@ -1812,14 +1812,23 @@ through the parts (`overlay_layer/ghosts.rs`).
   `crates/part-workspace/src/facts.rs`, empty by default) and compares each
   step's goal with them, so the shell knows no sketch or step and nothing
   goes into the project. What lasts is `LessonsState` in the library
-  state. The card's size goes into `workspace::Layout::card`, one more
-  cover to `view_frame.rs`. `Show me` finds the control by the label the
+  state. The card's place goes into `workspace::Layout::card`, one more
+  cover to `view_frame.rs`, which only value boxes keep clear of where the
+  view isn't framed beside it. `lessons/around.rs` keeps the measured sizes of the
+  prompts and notices the card makes room for. `Show me` finds the control by the label the
   text names: `icara::point_out` wraps the document page, looks for the
   label among its widgets on each frame of a step, scrolls to it and draws
   the ring, so no tool knows of the lessons. `icara::NO_CONTROL` marks a
   container whose text is only a name and `icara::USER_NAMES` one holding
   names the user gives, which are searched last. Spec:
   `docs/specs/lessons.md`.
+- **Goals.** `goals.rs` finds the goals the tool search lists beside the
+  tools and keeps the open one, `goals/card.rs` draws its card in the
+  lesson card's corner, and `assets/goals/en.json` holds every text, so a
+  new goal is one entry there. The ring is `icara::point_out` again, which
+  looks for a tool only in the containers marked `icara::TOOLS` (toolbar,
+  gallery, suggestion bar). What comes before the first step is read from
+  `workspace::Facts`. Nothing is saved. Spec: `docs/specs/goals.md`.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
   browser IndexedDB, memory) and `layout.rs` (the projects root and the

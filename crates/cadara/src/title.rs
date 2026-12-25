@@ -479,7 +479,7 @@ fn title_box<'a>(
         .radius(|_theme| icara::theme::RADIUS_MD.into());
     let row = iced::widget::row![]
         .push(lead)
-        .push(name)
+        .push(iced::widget::container(name).id(crate::goals::DOCUMENT_NAME))
         .spacing(2)
         .align_y(iced::Alignment::Center);
     iced::widget::container(iced::widget::column![].push(back).push(row).spacing(2))

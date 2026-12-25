@@ -8,7 +8,7 @@ use modeling_workspace::viewport::manipulator::Handle;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use viewport::gesture::Pointer;
-use workspace::DialogPlace;
+use workspace::{Card, DialogPlace};
 
 /// Gap between the floating panels and the window edge.
 pub const MARGIN: f32 = 10.0;
@@ -39,6 +39,14 @@ pub fn below_cube(layout: &workspace::Layout) -> f32 {
     layout.top + layout.cube + view_controls()
 }
 
+/// The card the view is framed beside.
+fn framed_card(layout: &workspace::Layout) -> Option<iced::Rectangle> {
+    layout
+        .card
+        .filter(|card| card.framed)
+        .map(|Card { at, .. }| at)
+}
+
 /// Viewport margins under the floating header, the side panels, the floating buttons and the view cube.
 #[must_use]
 pub fn column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
@@ -63,6 +71,14 @@ fn safe_size(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced:
         (bounds.width - safe.left - safe.right).max(0.0),
         (bounds.height - safe.top - safe.bottom).max(0.0),
     )
+}
+
+/// Whether `layout` lays the panels out for the size the view has. A resized window draws the
+/// view at its new size before the shell hears of it.
+fn laid_out(viewport: &viewport::Viewport, layout: &workspace::Layout) -> bool {
+    let size = safe_size(viewport, layout);
+    (size.width - layout.window.width).abs() <= 1.0
+        && (size.height - layout.window.height).abs() <= 1.0
 }
 
 /// Margins beside the view cube, or below it and its buttons when that leaves more of the view,
@@ -91,14 +107,14 @@ fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
     [
         iced::Padding {
             right: VIEW_CUBE_MARGIN
-                + layout
-                    .card
-                    .map_or(layout.cube, |card| card.width.max(layout.cube))
+                + framed_card(layout).map_or(layout.cube, |card| card.width.max(layout.cube))
                 + MARGIN,
             ..open
         },
         iced::Padding {
-            top: below_cube(layout) + MARGIN + layout.card.map_or(0.0, |card| card.height + MARGIN),
+            top: below_cube(layout)
+                + MARGIN
+                + framed_card(layout).map_or(0.0, |card| card.height + MARGIN),
             ..open
         },
     ]
@@ -407,14 +423,7 @@ fn panel_covers(viewport: &viewport::Viewport, layout: &workspace::Layout) -> Ve
             layout.cube,
             layout.cube + view_controls(),
         )])
-        .chain(layout.card.map(|card| {
-            fraction(
-                bounds.width - VIEW_CUBE_MARGIN - card.width,
-                below_cube(layout) + MARGIN,
-                card.width,
-                card.height,
-            )
-        }))
+        .chain(framed_card(layout).map(|card| fraction(card.x, card.y, card.width, card.height)))
         .chain(safe_strips(view, safe))
         .collect()
 }
@@ -600,7 +609,7 @@ pub fn request_moved_fit(
         .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
-/// The dialog on screen, framing the scene beside it once its height is known and when it closes.
+/// The dialog on screen, framing the scene beside it once its height is known, when it closes and when the window's size changes.
 #[derive(Debug, Default)]
 pub struct DialogFrame<K> {
     shown: K,
@@ -608,6 +617,8 @@ pub struct DialogFrame<K> {
     pending: bool,
     framing: bool,
     closed: bool,
+    /// The view's size the last request saw.
+    size: iced::Size,
 }
 
 impl<K: PartialEq> DialogFrame<K> {
@@ -670,7 +681,47 @@ impl<K: PartialEq> DialogFrame<K> {
         if dialog_height > 0.0 && std::mem::take(&mut self.pending) {
             request_fit(viewport, layout, draft, dialog_height);
         }
+        if laid_out(viewport, layout) && self.resized(viewport.bounds().size()) && !self.pending {
+            let covers = if self.framing {
+                let bar = bar.then(|| suggestion_bar_cover(viewport, layout, Some(dialog_height)));
+                let mut covers = covers(viewport, layout, dialog_height);
+                covers.extend(bar);
+                covers
+            } else {
+                idle_covers(viewport, layout, bar)
+            };
+            request_resized_fit(viewport, covers);
+        }
     }
+
+    /// Whether the view has another `size` than at the last call. A change of the height alone
+    /// after a touch is the on-screen keyboard of a browser, which comes and goes.
+    fn resized(&mut self, size: iced::Size) -> bool {
+        let was = std::mem::replace(&mut self.size, size);
+        let keyboard = was.width.total_cmp(&size.width).is_eq()
+            && icara::pointer::last_kind() == icara::pointer::Kind::Touch;
+        was != size && was != iced::Size::ZERO && !keyboard
+    }
+}
+
+/// Asks the viewport to bring the scene out from under `covers` in a resized window, unless the
+/// user placed the view. A request still waiting only learns the new `covers`.
+fn request_resized_fit(viewport: &viewport::Viewport, covers: Vec<iced::Rectangle>) {
+    viewport
+        .state
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            if let Some(waiting) = &mut s.inbox.fit_if_covered {
+                waiting.covers = covers;
+                return;
+            }
+            s.inbox.fit_if_covered = Some(FitIfCovered {
+                covers,
+                zoom_out: true,
+                pan_first: true,
+                resized: true,
+                ..FitIfCovered::default()
+            });
+        });
 }
 
 /// Saves the camera of the data on screen for this user when it moved
@@ -755,6 +806,14 @@ pub fn box_covers(
             layout.bottom,
         ));
     }
+    let card = layout.card.map(|Card { at: card, .. }| {
+        let origin = glam::Vec2::new(
+            bounds.x + layout.safe_area.left,
+            bounds.y + layout.safe_area.top,
+        );
+        let min = origin + glam::Vec2::new(card.x, card.y);
+        (min, min + glam::Vec2::new(card.width, card.height))
+    });
     covers
         .into_iter()
         .map(|f| {
@@ -767,6 +826,7 @@ pub fn box_covers(
                 min + glam::Vec2::new(f.width * bounds.width, f.height * bounds.height),
             )
         })
+        .chain(card)
         .collect()
 }
 

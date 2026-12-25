@@ -31,7 +31,7 @@ impl App {
             }
         }
         let search = container(icara::search_tools_button(
-            crate::tool_search::SEARCH_TIP,
+            crate::goals::texts().search_tip.as_str(),
             Message::ToolSearch(ToolSearchMessage::Open),
         ))
         .id(SEARCH_BUTTON_ID);
@@ -49,14 +49,14 @@ impl App {
             icara::scrolling_toolbar(&groups, icara::waiting_panel(end, history_only), on_open);
         let band = self.page_part(Part::Toolbar, band);
         let band = container(band)
+            .id(icara::TOOLS)
             .width(iced::Length::Fill)
             .padding(8)
             .style(icara::theme::header_band_style);
-        let tabs = || container(self.tab_bar()).id(icara::NO_CONTROL);
         if page.tabs() && history_only {
-            icara::tab_strip(icara::inert(tabs()), band)
+            icara::tab_strip(icara::inert(self.tab_bar()), band)
         } else if page.tabs() {
-            icara::tab_strip(self.page_part(Part::Tabs, tabs()), band)
+            icara::tab_strip(self.page_part(Part::Tabs, self.tab_bar()), band)
         } else {
             band.into()
         }

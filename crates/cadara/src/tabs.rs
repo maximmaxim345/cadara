@@ -40,8 +40,8 @@ pub struct Tab {
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
 pub struct Host {
     pub document: project::DocumentId,
-    pub data: project::DataId,
-    pub instance: uuid::Uuid,
+    /// The assembly and the instance edited in it.
+    pub at: workspace::InPlace,
     pub workspace: WorkspaceState,
     /// The assembly's viewport with its camera and selection, as it was left.
     pub viewport: viewport::Viewport,
@@ -79,16 +79,13 @@ impl Tab {
         self.host
             .as_ref()
             .map_or((self.document, self.data), |host| {
-                (host.document, host.data)
+                (host.document, host.at.host)
             })
     }
 
     /// Where the tab's part is edited in place, `None` in its own tab.
     pub fn in_place(&self) -> Option<workspace::InPlace> {
-        self.host.as_ref().map(|host| workspace::InPlace {
-            host: host.data,
-            instance: host.instance,
-        })
+        self.host.as_ref().map(|host| host.at)
     }
 }
 
@@ -433,7 +430,7 @@ impl App {
         }
         let closed = self.tabs.remove(index);
         if let (Some(host), Some(cache)) = (&closed.host, self.model_cache_of(&closing_path)) {
-            cache.release_hosting(host.data, host.instance);
+            cache.release_hosting(host.at.host, host.at.instance);
         }
         let home = closed.home();
         drop(closed);
@@ -478,7 +475,7 @@ impl App {
                 (
                     view.and_then(|view| view.owner_of(tab.data)),
                     view.zip(tab.host.as_ref())
-                        .and_then(|(view, host)| view.owner_of(host.data)),
+                        .and_then(|(view, host)| view.owner_of(host.at.host)),
                 )
             })
             .collect();
@@ -853,13 +850,14 @@ impl App {
                 on_projects,
                 Some(Message::Home(home::HomeMessage::Show))
             )),
-            iced::widget::mouse_area(tabs).on_scroll(|delta| {
-                let lines = match delta {
-                    iced::mouse::ScrollDelta::Lines { x, y } => x + y,
-                    iced::mouse::ScrollDelta::Pixels { x, y } => (x + y) / 40.0,
-                };
-                Message::Tab(TabMessage::Scroll(lines < 0.0))
-            }),
+            iced::widget::mouse_area(iced::widget::container(tabs).id(icara::NO_CONTROL))
+                .on_scroll(|delta| {
+                    let lines = match delta {
+                        iced::mouse::ScrollDelta::Lines { x, y } => x + y,
+                        iced::mouse::ScrollDelta::Pixels { x, y } => (x + y) / 40.0,
+                    };
+                    Message::Tab(TabMessage::Scroll(lines < 0.0))
+                }),
         ]
         .spacing(TAB_GAP)
         .width(iced::Length::Fill);

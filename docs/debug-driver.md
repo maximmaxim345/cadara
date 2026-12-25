@@ -125,6 +125,8 @@ those lines drawn):
   Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
   It also waits for a running export, which `shot` and `dump` do not, so
   they show the dialog or the notice while it runs.
+  On the Projects page it doesn't wait for the camera or the ray traced view
+  of the tab behind it, which move on only while the tab is on screen.
 - `tick [N]`: run the lines after it N ticks later (1 without N, at once
   with 0), so the
   lines of one file spread over frames like a gesture of a hand
@@ -1282,6 +1284,19 @@ control the step names. `dump` logs `debug dump lesson:` with `none`,
 `offer`, `hidden`, or the lesson, the step on screen and the steps done
 (`key-tag at hole, done start-sketch outline`, `again` behind the step
 that comes up a second time).
+
+## Goals
+
+`msg goal:open:<title>` opens the card of the goal with that title as its
+row in the tool search does, `msg goal:show:<name>` presses the name of a
+tool or button, any the goals name while a card is open, which draws the ring (`_` types a space in both),
+and `msg goal:close`, `msg goal:fold` and `msg goal:unfold` close, fold and
+open the card, the last two on a phone. `dump` logs `debug dump goal:` with
+`none` or the title, what comes before the first step, a pressed name the
+page doesn't show and where the ring lies (`"Make a hollow box", ring around
+Shell at 318 700`), which for `History` is what the user presses next to get
+to it. The tool search logs the goals it lists as rows
+like the tools.
 
 ## Section, Measure and Export
 
