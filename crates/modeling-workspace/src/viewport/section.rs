@@ -45,7 +45,7 @@ fn cross_section(mesh: &RichMesh, plane: &ClipPlane) -> Vec<[Vec3; 2]> {
     let mut segments = Vec::new();
     for triangle in mesh.mesh.indices.as_chunks::<3>().0 {
         let corners = triangle.map(|v| mesh.mesh.vertices[v as usize]);
-        let side = corners.map(|p| plane.normal.dot(p) - plane.distance);
+        let side = corners.map(|p| plane.side(p));
         let mut crossings = (0..3).filter_map(|a| {
             let b = (a + 1) % 3;
             ((side[a] < 0.0) != (side[b] < 0.0)).then(|| {
@@ -98,10 +98,7 @@ pub(super) fn clipped<'a>(
 ) -> Option<[Vec3; 2]> {
     let (mut start, mut end) = (0.0_f32, 1.0_f32);
     for plane in planes {
-        let (da, db) = (
-            plane.normal.dot(a) - plane.distance,
-            plane.normal.dot(b) - plane.distance,
-        );
+        let (da, db) = (plane.side(a), plane.side(b));
         if da > 0.0 && db > 0.0 {
             return None;
         }

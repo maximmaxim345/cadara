@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::camera::Camera;
 use super::gesture::BOX_HOLD;
 use super::model_picks::{edge_pick, face_pick};
-use super::picking::face_triangles;
+use super::picking::{cut_away, face_triangles, triangles_beside};
 use super::section::clipped;
 use super::shared::Shared;
 use super::sketch_mode::{entity_strokes, SketchPick};
@@ -564,6 +564,7 @@ impl Grid {
         let edge = |u: Vec2, v: Vec2, p: Vec2| (v - u).perp_dot(p - u);
         let area = edge(a, b, c);
         let keeps_all = clip.planes().is_empty();
+        let outward = (world[1] - world[0]).cross(world[2] - world[0]);
         let sample = |p: Vec2, grid: &mut Self| -> bool {
             let weights = if area.abs() < 1e-9 {
                 [1.0 / 3.0; 3]
@@ -590,7 +591,7 @@ impl Grid {
                     (world[0] * (wa / da) + world[1] * (wb / db) + world[2] * (wc / dc)) / inverse,
                 )
             };
-            if !keeps_all && !clip.keeps(point) {
+            if !keeps_all && !clip.keeps_face(point, outward) {
                 return true;
             }
             let cell = ((p - grid.origin) / CELL_PX).floor();
@@ -726,6 +727,7 @@ fn model_items(
             continue;
         };
         let points: Vec<Vec3> = face_triangles(mesh, face)
+            .filter(|[a, b, c]| clip.reaches([*a, *b, *c], (b - a).cross(c - a)))
             .flat_map(|triangle| kept(triangle, clip))
             .collect();
         if points.is_empty() {
@@ -748,6 +750,15 @@ fn model_items(
         .iter()
         .filter(|e| e.name.tag != NameTag::Inserted)
     {
+        let mut pieces = edge.polyline.array_windows::<2>();
+        if pieces.clone().all(|ends| clip.touches(*ends))
+            && pieces.next().is_some_and(|ends| {
+                let beside = triangles_beside(mesh, edge, ends[0].midpoint(ends[1]));
+                cut_away(&beside, *ends, &clip)
+            })
+        {
+            continue;
+        }
         let mut item = Item::new(Target::Pick(edge_pick(edge)));
         item.span = span_of(
             view,
@@ -912,7 +923,7 @@ fn lift(frame: &ResolvedFrame, p: modeling_module::operation::sketch::Point2D) -
 fn kept(triangle: [Vec3; 3], clip: Clip) -> Vec<Vec3> {
     let mut polygon = triangle.to_vec();
     for plane in clip.planes() {
-        let side = |p: Vec3| plane.normal.dot(p) - plane.distance;
+        let side = |p: Vec3| plane.side(p);
         let mut next = Vec::with_capacity(polygon.len() + 1);
         for (i, &p) in polygon.iter().enumerate() {
             let q = polygon[(i + 1) % polygon.len()];

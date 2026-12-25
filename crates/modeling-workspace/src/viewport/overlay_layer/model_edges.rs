@@ -1,9 +1,11 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use iced::wgpu;
 
 use crate::viewport::overlay_layer::strokes::{Segment, Stroke, StrokeBuffer};
 use model_mesh::rich_mesh::{MeshPiece, RichMesh};
+use scene::clip::Clip;
 
 /// The edges of each drawable piece of a mesh.
 #[derive(Debug)]
@@ -23,8 +25,17 @@ pub(super) struct PieceEdges {
     threads: Option<StrokeBuffer>,
     /// The segments of `strokes`.
     segments: Vec<Segment>,
-    /// The normals of the triangles beside each of `segments`, found once a cut asks.
-    beside: OnceLock<Vec<Vec<glam::Vec3>>>,
+    /// The triangles beside each of `segments`, found once a cut asks.
+    beside: OnceLock<Vec<Vec<Beside>>>,
+}
+
+/// A triangle with a side on an edge's segment.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Beside {
+    /// The way out of the body, of any length.
+    pub(super) normal: glam::Vec3,
+    /// The corner off the segment.
+    third: glam::Vec3,
 }
 
 impl ModelEdges {
@@ -72,11 +83,34 @@ impl ModelEdges {
             .filter_map(|piece| piece.threads.as_ref())
     }
 
-    /// The segments of every edge with the normals of the triangles beside them in `mesh`, the mesh these edges are of.
+    /// The segments on a plane of `clip` that bound only what it removes, as where a removed body
+    /// touches a kept one.
+    pub(super) fn cut_away(&self, mesh: &RichMesh, clip: &Clip) -> HashSet<SideKey> {
+        let on_plane = || {
+            self.segments(mesh)
+                .filter(|(segment, beside)| {
+                    !beside.is_empty() && clip.touches([segment.a, segment.b])
+                })
+                .map(|(segment, beside)| {
+                    let reaches = beside.iter().any(|triangle| {
+                        clip.reaches([segment.a, segment.b, triangle.third], triangle.normal)
+                    });
+                    (side_key(segment.a, segment.b), reaches)
+                })
+        };
+        // The two bodies' edges often coincide, and the kept one's stays.
+        let kept: HashSet<_> = on_plane().filter(|(_, kept)| *kept).map(|e| e.0).collect();
+        on_plane()
+            .map(|(key, _)| key)
+            .filter(|key| !kept.contains(key))
+            .collect()
+    }
+
+    /// The segments of every edge with the triangles beside them in `mesh`, the mesh these edges are of.
     pub(super) fn segments<'a>(
         &'a self,
         mesh: &'a RichMesh,
-    ) -> impl Iterator<Item = (&'a Segment, &'a [glam::Vec3])> {
+    ) -> impl Iterator<Item = (&'a Segment, &'a [Beside])> {
         self.pieces.iter().flat_map(move |edges| {
             let beside = mesh
                 .pieces
@@ -123,15 +157,15 @@ impl PieceEdges {
         }
     }
 
-    /// The normals of the triangles beside each segment, `piece` being this piece in `mesh`.
-    fn beside(&self, mesh: &RichMesh, piece: &MeshPiece) -> &[Vec<glam::Vec3>] {
+    /// The triangles beside each segment, `piece` being this piece in `mesh`.
+    fn beside(&self, mesh: &RichMesh, piece: &MeshPiece) -> &[Vec<Beside>] {
         self.beside.get_or_init(|| {
             let vertices = &mesh.mesh.vertices[piece.vertices.clone()];
-            let normals = side_normals(vertices, &local_indices(mesh, piece), &self.segments);
+            let sides = triangles_on(vertices, &local_indices(mesh, piece), &self.segments);
             self.segments
                 .iter()
                 .map(|segment| {
-                    normals
+                    sides
                         .get(&side_key(segment.a, segment.b))
                         .cloned()
                         .unwrap_or_default()
@@ -152,9 +186,9 @@ pub(super) fn local_indices(mesh: &RichMesh, piece: &MeshPiece) -> Vec<u32> {
 }
 
 /// A triangle side by the exact coordinates of its ends, in either order.
-type SideKey = [[u32; 3]; 2];
+pub(super) type SideKey = [[u32; 3]; 2];
 
-fn side_key(a: glam::Vec3, b: glam::Vec3) -> SideKey {
+pub(super) fn side_key(a: glam::Vec3, b: glam::Vec3) -> SideKey {
     let (a, b) = (
         a.to_array().map(f32::to_bits),
         b.to_array().map(f32::to_bits),
@@ -166,19 +200,19 @@ fn side_key(a: glam::Vec3, b: glam::Vec3) -> SideKey {
     }
 }
 
-/// The outward normals of the triangles on each side of every segment.
+/// The triangles on each side of every segment.
 /// Edge polylines run through the triangulation's own points, so their
 /// segments share the triangles' sides.
-fn side_normals(
+fn triangles_on(
     vertices: &[glam::Vec3],
     indices: &[u32],
     segments: &[Segment],
-) -> std::collections::HashMap<SideKey, Vec<glam::Vec3>> {
-    let mut normals: std::collections::HashMap<SideKey, Vec<glam::Vec3>> = segments
+) -> HashMap<SideKey, Vec<Beside>> {
+    let mut on: HashMap<SideKey, Vec<Beside>> = segments
         .iter()
         .map(|segment| (side_key(segment.a, segment.b), Vec::new()))
         .collect();
-    let ends: std::collections::HashSet<[u32; 3]> = segments
+    let ends: HashSet<[u32; 3]> = segments
         .iter()
         .flat_map(|segment| [segment.a, segment.b])
         .map(|end| end.to_array().map(f32::to_bits))
@@ -189,18 +223,25 @@ fn side_normals(
         .collect();
     for triangle in indices.as_chunks::<3>().0 {
         let [first, second, third] = triangle.map(|i| i as usize);
-        let sides = [(first, second), (second, third), (third, first)]
-            .map(|(from, to)| (on_edge[from] && on_edge[to]).then_some((from, to)));
+        let sides = [
+            (first, second, third),
+            (second, third, first),
+            (third, first, second),
+        ]
+        .map(|side| (on_edge[side.0] && on_edge[side.1]).then_some(side));
         if sides.iter().all(Option::is_none) {
             continue;
         }
         let [a, b, c] = [first, second, third].map(|i| vertices[i]);
         let normal = (b - a).cross(c - a);
-        for (from, to) in sides.into_iter().flatten() {
-            if let Some(beside) = normals.get_mut(&side_key(vertices[from], vertices[to])) {
-                beside.push(normal);
+        for (from, to, off) in sides.into_iter().flatten() {
+            if let Some(beside) = on.get_mut(&side_key(vertices[from], vertices[to])) {
+                beside.push(Beside {
+                    normal,
+                    third: vertices[off],
+                });
             }
         }
     }
-    normals
+    on
 }
