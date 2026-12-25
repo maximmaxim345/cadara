@@ -631,7 +631,9 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(sweep.mode)));
             }
             ModelingOperation::Loft(loft) => {
-                panel = panel.push(self.pick_field(cx, PickField::Sections, &step.operation));
+                panel = panel
+                    .push(self.pick_field(cx, PickField::Sections, &step.operation))
+                    .push(self.section_list(cx, loft));
                 panel = panel.push(icara::checkbox("Closed", loft.closed, |_| {
                     Message::Draft(DraftMessage::ToggleLoftClosed)
                 }));

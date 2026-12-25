@@ -126,6 +126,22 @@ impl Loft {
         self.closed && self.centerline.curves.is_empty() && self.sections.len() < 3
     }
 
+    /// The sections with the one at `from` put at `to`, `None` where that puts one more point between two others.
+    #[must_use]
+    pub fn reordered(&self, from: usize, to: usize) -> Option<Vec<Uuid>> {
+        let mut sections = self.sections.clone();
+        if from.max(to) >= sections.len() {
+            return None;
+        }
+        let moved = sections.remove(from);
+        sections.insert(to, moved);
+        let between = |order: &[Uuid]| {
+            let inner = order.iter().skip(1).take(order.len().saturating_sub(2));
+            inner.filter(|id| self.point_of(**id).is_some()).count()
+        };
+        (between(&sections) <= between(&self.sections)).then_some(sections)
+    }
+
     /// How many of the sections are regions.
     #[must_use]
     pub fn region_count(&self) -> usize {

@@ -313,6 +313,7 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::LoftSections);
             return;
         };
+        self.names.note_loft(step);
         self.merge_feature_tool(step, parts, l.mode, ProfileFeature::Loft, None, None);
     }
 }

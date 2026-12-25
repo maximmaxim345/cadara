@@ -65,7 +65,7 @@ those lines drawn):
   field's floating suggestion list take each event first, as the runtime
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
-- `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
+- `key NAME [cmd|ctrl|shift|alt]...`: key press (`Escape`, `Delete`,
   `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `ArrowLeft`,
   `ArrowRight`, `Home`, `End`, `F2`, `F6`, `F10`, `Menu`, `Space` (which types
   a space into a focused field), or a character, e.g. `key f`) replayed into the
@@ -237,8 +237,10 @@ Pick again beside the warning or error of that field.
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
 empty), and the text of its number fields as they show it (`debug dump
-numbers: Depth="6"`). While a Loft is Closed it gives the number each section
-shows and where it lies in the window (`debug dump sections: 1=(620, 410)`). The counts in the `debug dump:` line are the view's own picks
+numbers: Depth="6"`). For a Loft it gives the number each section
+shows and where it lies in the window (`debug dump sections: 1=(620, 410)`), and the
+rows of its section list, the selected one starred (`debug dump section list:
+"1. Sketch 1" "2. Sketch 3 point"*`). The counts in the `debug dump:` line are the view's own picks
 (`selected` faces and edges, `picked_regions`, `picked_curves`), which a
 dialog may hold elsewhere.
 
@@ -659,7 +661,9 @@ and `msg pnewbody` toggles New body for copied bodies.
 toggles its Keep tools, and `msg field:target` and `msg field:tools` pick
 into its Target and Tools (a face click or `msg part:<n>` picks a body).
 `msg chain` toggles Chain selection under the Sweep dialog's Path field,
-`msg closed` the Closed checkbox of the Loft dialog.
+`msg closed` the Closed checkbox of the Loft dialog, whose section list
+`msg sectionup:<n>` and `msg sectiondown:<n>` click the arrows of row n of, counted
+from 0. `key ArrowUp` and `key ArrowDown` select a row there, with `alt` they move it.
 `msg loftstart:<free|tangent>` and `msg loftend:<free|tangent>` set the Start
 and End of the Loft dialog, `msg value:start_weight=<factor>` and
 `msg value:end_weight=<factor>` type their weights.

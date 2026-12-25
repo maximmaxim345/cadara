@@ -93,6 +93,11 @@ impl Writer {
             shape: placing.not().then(|| self.shape(&model.shape)),
             occurrences,
             names,
+            lofts: if placing {
+                BTreeSet::new()
+            } else {
+                model.names.lofts().clone()
+            },
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
@@ -286,7 +291,10 @@ impl Reader {
             })
             .collect::<Option<Vec<_>>>()?;
         let (shape_of_all, names) = match model.shape {
-            Some(index) => (shape(index)?, NameRegistry::from_entries(names).into()),
+            Some(index) => (
+                shape(index)?,
+                NameRegistry::from_entries(names, model.lofts).into(),
+            ),
             None => placed(&occurrences)?,
         };
         let read_bodies = |bodies: Vec<WrittenBody>| {
@@ -379,6 +387,7 @@ struct Model {
     shape: Option<usize>,
     occurrences: Vec<PlacedSource>,
     names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
+    lofts: BTreeSet<Uuid>,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,

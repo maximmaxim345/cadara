@@ -21,7 +21,6 @@ use modeling_module::persistent_data::{BuiltModel, Derived, Lookups};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
 use modeling_module::step_error::{InputError, StepError};
-use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
 use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
@@ -745,7 +744,7 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
         }
     }
     let body = built.body(id).ok_or(SourceError::MissingBody)?.clone();
-    let mut names = NameRegistry::default();
+    let mut names = built.names.emptied();
     let subshapes = body
         .shape
         .faces()

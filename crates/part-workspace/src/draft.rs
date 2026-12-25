@@ -173,6 +173,7 @@ impl PartWorkspace {
         self.face_clicks = Vec::new();
         self.dialog = StepDialog::default();
         self.size_list = None;
+        self.loft_rows = crate::loft_sections::LoftRows::default();
         self.number_target = None;
         self.number_edit = None;
         self.focused_number = None;

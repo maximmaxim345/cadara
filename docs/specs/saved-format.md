@@ -716,7 +716,9 @@ promise covers more than the bytes:
   one whose subshape no longer matches its stored fingerprint takes the one
   subshape numbered alike that does, warning that it was repaired. A pick of
   a piece of a cut subshape (`SplitPiece`) or of a twin does the same, unless
-  its neighbors speak for the named one (`naming.md` section 10).
+  its neighbors speak for the named one (`naming.md` section 10). On a loft
+  a pick that finds no such match keeps the subshape its number leads to, and
+  warns unless that one is clearly the nearest (`naming.md` section 19).
 - Face normals: a face plane, a face extrude, a joint snap and the axis
   of a Revolve, Coil, Pattern or Angle datum saved without
   `PlaneFrame::oriented`, `Extrude::faces_oriented`, `Snap::oriented` or

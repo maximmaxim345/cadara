@@ -402,6 +402,9 @@ impl PartWorkspace {
             if !sections.is_empty() {
                 lines.push(format!("debug dump sections: {}", sections.join(" ")));
             }
+            if let Some(list) = self.section_rows(cx) {
+                lines.push(format!("debug dump section list: {list}"));
+            }
             if let ModelingOperation::Hole(hole) = &draft.item.operation {
                 lines.push(hole.size.as_ref().map_or_else(
                     || "debug dump size: custom".into(),
@@ -1071,6 +1074,12 @@ impl PartWorkspace {
                     _ => return None,
                 },
             )),
+            "sectionup" | "sectiondown" => {
+                Message::Loft(crate::loft_sections::LoftMessage::Shift {
+                    from: arg.parse().ok()?,
+                    later: head == "sectiondown",
+                })
+            }
             "flip" if self.analysis.section_shown() => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }

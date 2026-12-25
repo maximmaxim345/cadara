@@ -180,8 +180,8 @@ halves of the path are swept on their own there and joined.
   origin are taken, as the field takes no body geometry.
 - A point can be the first section, the last one or both, with a region in
   between. A point further inside says "A point can only be the first or the
-  last section. Pick the sections again in the order the loft runs." in the
-  status block, with Pick again. One region with two points always lies
+  last section. Move it to an end of the list, or pick the sections again." in
+  the status block, with Pick again. One region with two points always lies
   between them, whatever was picked first. Clicking a picked section takes it
   out, and clicking it once more puts it last. A picked point can be clicked
   out also when its sketch holds more by now.
@@ -190,6 +190,31 @@ halves of the path are swept on their own there and joined.
   two sections, or points only, the status block says "Pick at least two
   sections: a region per sketch, or a sketch's Point at either end." and
   Accept waits.
+- From two sections on, a list under the field shows them in loft order, as
+  "1. Sketch 1" with a Point greyed as "point" behind its name. The view shows
+  the same numbers on the sections while the dialog is open.
+  - The arrows of a row move it one place up or down. A row can also be
+    dragged like a step in the Design tree, by finger after a long press, and
+    Esc puts a dragged row back. The arrow keys select a row, and Alt+Up and
+    Alt+Down move the selected one, and the list scrolls to it. A moved row
+    stays selected. While a parameter or a number is being typed, or a delete
+    waits for its confirm, these keys do nothing in the list.
+  - A row dragged to the edge of the list scrolls it, in a sheet with all its
+    inputs. An Undo or another move of the sections during the drag ends it,
+    and the row stays.
+  - Each move is one Undo in the dialog, and the preview follows at once. A
+    move never changes which sketches the loft has. A section picked in the
+    view goes to the end of the list, as before.
+  - A Point can't go between two sections: the arrow is grey and its tip says
+    "A point can only be the first or the last section", the line of a drag
+    turns red and a drop there changes nothing and says the same. A Point's
+    own arrow takes it to the other end, and its tip says so. Where a loft
+    already has a Point in the middle, its arrows bring it to an end.
+  - The sketch of the row under the pointer, else of the selected row, is
+    highlighted in the view.
+  - In the floating dialog the list scrolls on its own past five sections, at
+    touch density past four, so Accept stays in the window. In a sheet it
+    scrolls with the other inputs.
 - A loft to a point works with every Operation, and along a centerline with
   one region. With more regions it says "A loft to a point follows a
   centerline only with one region. Leave out the centerline, or use one
@@ -202,15 +227,14 @@ halves of the path are swept on their own there and joined.
 - Below Sections, a `Closed` checkbox, off for a new loft (Fusion's Closed).
   Checked, the loft runs on from the last section to the first and makes a
   ring without end faces, as smooth where it closes as at every other
-  section. The sections are picked in their order around the ring, whichever
-  comes first. While it is checked, each picked section shows its place in
-  that order as a number in the view.
+  section. The sections are in their order around the ring, whichever comes
+  first.
 - A closed loft takes three sections or more. With fewer it builds nothing, the
   status block says "Pick at least three sections for a closed loft, a region
   per sketch in their order around the ring." and Accept waits. With a point it
   says "A loft that ends at a point can't close. Take the point out, or clear
-  Closed." A ring that crosses itself, as one whose sections were picked out of
-  order does, says "The closed loft comes out broken. Pick the sections in
+  Closed." A ring that crosses itself, as one whose sections are out of
+  order does, says "The closed loft comes out broken. Put the sections in
   their order around the ring, or use sections that are more alike." Sections
   that all lie on one plane say that the loft has no volume. When the kernel
   can't tell whether the ring crosses itself, it is refused too, with "Whether
@@ -290,6 +314,9 @@ halves of the path are swept on their own there and joined.
 `Loft` gains `centerline: CurveChain`, empty for none, changed by
 `LoftChange::SetCenterline`. Like the sweep's fields it reads as empty when
 missing and is left out of the saved step while empty.
+
+A move in the list writes the same `LoftChange::SetSections` as a pick, so it
+saves nothing new. `points` names its sketches and has no order of its own.
 
 It also gains `points: Vec<LoftPoint>`, a sketch and the id of its Point for
 each of `sections` that is a point, changed by `LoftChange::SetPoints` and
@@ -457,8 +484,9 @@ every side face.
 - An end that also matches how the faces beside it curve (Fusion's Smooth, G2),
   an end at a right angle to its section or at a typed one (Fusion's Direction),
   and picking the faces an end goes on from.
-- A corner of a body or the origin as a loft's point, and changing the order
-  of the sections other than by picking them again.
+- A corner of a body or the origin as a loft's point.
+- Taking a section out in the list, turning the whole order around and sorting
+  the sections by where they lie.
 - Twist and taper on a closed path. A twist there must turn the profile onto
   itself where the path closes (a whole turn, or half a turn for a
   rectangle) and a taper must end at the size it started, so both need their

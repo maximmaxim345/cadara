@@ -149,6 +149,7 @@ pub enum Message {
     Draft(params::DraftMessage),
     /// Opens or closes the list of the Hole dialog's Size field.
     ToggleSizeList,
+    Loft(crate::loft_sections::LoftMessage),
     ReferenceImage(reference_images::ImageMessage),
     Analysis(workspace_kit::analysis::AnalysisMessage),
     Views(workspace_kit::views::ViewsMessage),
@@ -331,6 +332,7 @@ impl PartWorkspace {
                     return crate::fillet_sets::show_last_set();
                 }
             }
+            Message::Loft(message) => return self.update_loft_sections(cx, &message),
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),

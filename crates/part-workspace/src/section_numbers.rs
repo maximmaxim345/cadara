@@ -1,29 +1,36 @@
-//! The numbers a closed loft shows on its sections, in the order the ring runs through them.
+//! The numbers a loft shows on its sections while its dialog is open, in the order it runs through them.
 
 use crate::{Message, PartWorkspace, ViewCx};
-use modeling_module::operation::ModelingOperation;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
 
 impl PartWorkspace {
-    /// The number of each picked section of the open closed loft with where it shows in the window.
+    /// The number of each picked section of the open loft with where it shows in the window.
     pub(crate) fn section_numbers(cx: &ViewCx<'_>) -> Vec<(usize, iced::Point)> {
-        let sections = match Self::draft(cx).map(|draft| &draft.item.operation) {
-            Some(ModelingOperation::Loft(loft)) if loft.closed => &loft.sections,
-            _ => return Vec::new(),
+        let Some(loft) = Self::drafted_loft(cx) else {
+            return Vec::new();
         };
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
         let (Some(state), Some(model)) = (state, Self::shown_model(cx)) else {
             return Vec::new();
         };
         let bounds = cx.viewport.bounds();
-        let spot = |sketch| {
-            let (_, _, profile) = state
-                .view
-                .sketch_profiles
-                .iter()
-                .find(|(id, ..)| id == sketch)?;
+        let steps = Self::steps(cx);
+        let spot = |sketch: &Uuid| {
             let (_, frame) = model.sketch_frames.iter().find(|(id, _)| id == sketch)?;
-            let at = frame.lift(profile.regions.first()?.probe);
+            let on_sketch = if let Some(point) = loft.point_of(*sketch) {
+                crate::selection::sketch_of(&steps, *sketch)?
+                    .points
+                    .iter()
+                    .find(|(id, _)| *id == point)?
+                    .1
+                    .pos
+            } else {
+                let mut profiles = state.view.sketch_profiles.iter();
+                let (_, _, profile) = profiles.find(|(id, ..)| id == sketch)?;
+                profile.regions.first()?.probe
+            };
+            let at = frame.lift(on_sketch);
             state
                 .view
                 .camera
@@ -31,7 +38,7 @@ impl PartWorkspace {
                 .filter(|at| bounds.contains(*at))
         };
         (1..)
-            .zip(sections)
+            .zip(&loft.sections)
             .filter_map(|(number, sketch)| Some((number, spot(sketch)?)))
             .collect()
     }

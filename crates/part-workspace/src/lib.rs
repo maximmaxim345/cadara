@@ -28,6 +28,7 @@ mod glyphs;
 mod history;
 mod in_place;
 mod keys;
+mod loft_sections;
 mod manipulator;
 mod material_dialog;
 mod material_view;
@@ -123,6 +124,8 @@ pub struct PartWorkspace {
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
+    /// The rows of the Loft dialog's section list.
+    loft_rows: crate::loft_sections::LoftRows,
     /// The extrude whose Accept waits for its build.
     accept_on_land: Option<modeling_module::operation::ModelingOperation>,
     /// The open list of the Hole dialog's Size field.
@@ -302,6 +305,7 @@ impl PartWorkspace {
             numbers_edited: std::collections::BTreeSet::new(),
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
+            loft_rows: crate::loft_sections::LoftRows::default(),
             accept_on_land: None,
             calibration: None,
             rows: crate::row_selection::RowSelection::default(),
