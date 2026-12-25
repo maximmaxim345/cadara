@@ -403,11 +403,68 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   such as 7 mm with a radius of 5 mm, until Stop or Cancel ends the build. A
   slightly different thickness builds.
 
-## Bodies that overlap each other
+## Adds that touch the body only along a line
+
+- The flat end of a handle that lies against a round neck touches it only
+  along a line, as do two round posts side by side. Such an Extrude,
+  Revolve, Sweep, Loft or Pattern isn't joined along that line.
+- When the kernel's own result there is wrong, as it is for most handles
+  that reach past the rim of the neck, the added solid is moved about
+  0.000001 mm off the line and joined where else it reaches the body. The
+  step warns "This touches the body only along a line, so it isn't joined
+  there. Move it into the body." What reaches the body nowhere else stays
+  a part of its own.
+- The move never opens or shifts a face lying flat on a face of the body.
+  Where it would, or where the moved solid gives a wrong result as well,
+  the step fails with "This can't be joined where it touches the body only
+  along a line. Move it into the body or away from it." and the model
+  stays as it was before the step. A Pattern fails with its usual message
+  for a copy that can't be combined.
+- A result counts as wrong when the kernel finds it invalid, its volume
+  isn't that of the body and the added solid together, or it crosses
+  itself near the added solid and the body didn't before. When that volume
+  can't be computed, a valid result stays. While a handle of the step is
+  dragged, this check waits for the release, and the step says nothing
+  about what it adds.
+- A saved step whose result was right builds as before. One whose result
+  was wrong builds the new one or fails.
+- An Add that reaches two bodies touching each other, and a Coil, have
+  their own checks and don't move. A Combine that joins bodies moves its
+  tools the same way (`combine.md`).
+
+## Bodies that overlap or touch each other
 
 - Extrude, Revolve, Sweep, Loft, Coil, Rib, Contour flange, Hole and Pattern take bodies that
   overlap each other like bodies that touch: an Add fuses every body it
   touches into one, and a cut cuts each body it reaches.
+- An Add over bodies that touch each other fuses every body as its own
+  shape, which leaves no wall between them inside the solid. A step saved
+  before version 31 of the Part data (`saved-format.md`) fuses them as one
+  shape and can keep that wall, as two faces lying on each other, with a
+  line across the faces outside where the bodies meet. The wall shows in
+  Section. It stays when the step is edited and goes when the step is made
+  again.
+  A New body that keeps its faces (`naming.md`) stays a body of its own
+  where the tool meets it only along a line.
+- Either way the solids it made are checked: the kernel has to find them
+  valid if it found every body valid before, and their volume has to be
+  that of the bodies and the tool together. When a way fails, the other one
+  is taken. When both fail, the bodies fused as one shape stay, with the
+  warning "The result isn't a sound solid, so later steps and exports may
+  fail." While a handle of the Add is dragged, the bodies are fused as one
+  shape and the check waits for the release. A Coil has its own check and
+  fails in place of that (`coil.md`).
+- A cut over bodies that touch each other checks what it left the same way,
+  against the volume of the bodies without the tool. When that fails, or a
+  small cut through large bodies misses one, every body is cut on its own, and
+  when that fails too, the first result stays with the same warning. A cutting
+  Coil only has its own check, and fails when that refuses the bodies cut as
+  one shape. A cut that leaves nothing of the model fails, also when the
+  bodies touch.
+- A Pattern of a feature that added to or cut touching bodies copies what
+  the feature changed, without the wall between the bodies. What it added
+  and removed has to explain how the volume of the bodies changed.
+- A copied cut that runs through touching bodies cuts every body it reaches.
 
 ## Revolve extent
 
@@ -802,6 +859,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the other features.".
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
+- A Pattern copy that lies wholly inside the body adds nothing, without a
+  line, since the body already fills its place.
 - A Pattern copy that lands on its original adds nothing and shows an info
   line: "The mirrored copy lands on the original, so this adds nothing.",
   "Every copy lands on the original, so this adds nothing." when all copies

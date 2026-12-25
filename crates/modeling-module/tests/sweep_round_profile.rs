@@ -508,6 +508,7 @@ fn handles_sit_at_the_start((mut path, curves): (Sketch, Vec<Uuid>)) {
                 expressions: vec![],
                 suppressed: false,
                 piece_marks: vec![],
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

@@ -724,6 +724,17 @@ impl Shape {
         ))
     }
 
+    /// [`Shape::fuse_all_op`] that leaves this shape and `tools` as they are, where the other booleans may
+    /// raise tolerances in them. Treats gaps and overlaps up to `fuzzy` as touching.
+    #[must_use]
+    pub fn fuse_all_intact_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_fuse_all_intact_op(
+            &self.0,
+            &shape_list(tools),
+            fuzzy,
+        ))
+    }
+
     /// [`Shape::subtract_all_op`] that treats gaps and overlaps up to `fuzzy` as touching.
     #[must_use]
     pub fn subtract_all_fuzzy_op(&self, tools: &[Self], fuzzy: f64) -> ShapeOperation {

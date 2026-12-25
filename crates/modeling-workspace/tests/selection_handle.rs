@@ -78,6 +78,7 @@ fn cube_with_post() -> RichMesh {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }

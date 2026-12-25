@@ -1126,6 +1126,7 @@ fn shared_part() -> (Project, ModuleRegistry, DataId) {
         operation: ModelingOperation::Sketch(edited([])),
         part_number: None,
         folder: None,
+        joins_touching: true,
     });
     commit(&mut project, &reg, data, vec![create]);
     (project, reg, data)

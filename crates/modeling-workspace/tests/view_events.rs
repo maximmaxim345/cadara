@@ -167,6 +167,7 @@ fn plate(shown_circles: u32) -> (Project, project::DataId) {
             name: name.to_string(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }

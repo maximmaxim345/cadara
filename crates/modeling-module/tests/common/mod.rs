@@ -76,6 +76,7 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
 }
@@ -272,6 +273,16 @@ pub fn end_of(built: &BuiltModel, step: Uuid, side: CapSide) -> [f64; 3] {
     NameRegistry::fingerprint(&cap.expect("the end has a name")).centroid
 }
 
+/// `pd` as saved before `Step::joins_touching`.
+pub fn saved_before_joining(pd: &PersistentData) -> PersistentData {
+    let mut saved = serde_json::to_value(pd).expect("the data serializes");
+    let steps = saved["steps"].as_array_mut().expect("the steps are a list");
+    for step in steps {
+        let step = step.as_object_mut().expect("a step is an object");
+        assert_eq!(step.remove("joins_touching"), Some(true.into()));
+    }
+    serde_json::from_value(saved).expect("data without the field reads")
+}
 /// A session with a new step running `operation` in its open dialog, which previews.
 pub fn drafting(operation: ModelingOperation) -> SessionData {
     SessionData {
@@ -284,6 +295,7 @@ pub fn drafting(operation: ModelingOperation) -> SessionData {
                 expressions: vec![],
                 suppressed: false,
                 piece_marks: vec![],
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

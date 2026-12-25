@@ -381,6 +381,12 @@ pub mod ffi {
         fn Shape_subtract_all_op(a: &Shape, tools: &ShapeList)
             -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn Shape_fuse_all_intact_op(
+            a: &Shape,
+            tools: &ShapeList,
+            fuzzy: f64,
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
         fn Shape_fuse_all_fuzzy_op(
             a: &Shape,
             tools: &ShapeList,

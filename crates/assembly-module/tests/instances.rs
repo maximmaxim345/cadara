@@ -299,6 +299,7 @@ fn redraw(source: &mut PersistentData, base: u128, lines: std::ops::Range<u128>)
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
         folder: None,
+        joins_touching: false,
     }));
 }
 

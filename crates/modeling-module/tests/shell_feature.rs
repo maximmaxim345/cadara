@@ -370,6 +370,7 @@ fn shell_opening_a_face_with_a_hole_says_so() {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -712,6 +713,7 @@ fn drafted_shell(
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),

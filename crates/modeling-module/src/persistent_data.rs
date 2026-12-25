@@ -45,6 +45,10 @@ pub struct Step {
     pub expressions: Vec<(Input, Expression)>,
     /// Whether the walk skips this step.
     pub suppressed: bool,
+    /// Leaves no wall between bodies that touch each other where this step adds to them, which steps
+    /// saved before it can keep inside the solid.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joins_touching: bool,
     /// What tells the picked pieces of cut bodies from the pieces beside them, none for a body
     /// picked before version 26 stored it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -631,6 +635,7 @@ impl DataSection for PersistentData {
                     expressions: vec![],
                     suppressed: false,
                     piece_marks: vec![],
+                    joins_touching: c.joins_touching,
                 };
                 self.place(step, c.before, c.folder);
             }

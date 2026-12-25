@@ -98,6 +98,7 @@ pub fn create(
         operation,
         part_number: None,
         folder: None,
+        joins_touching: false,
     }));
 }
 

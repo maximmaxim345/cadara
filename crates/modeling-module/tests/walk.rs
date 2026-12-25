@@ -19,6 +19,7 @@ fn add(pd: &mut PersistentData, id: Uuid, op: ModelingOperation) {
         name: "x".into(),
         operation: op,
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
 }

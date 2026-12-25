@@ -171,6 +171,7 @@ fn image_on(plane: SketchPlane) -> Step {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        joins_touching: true,
         piece_marks: vec![],
     }
 }
@@ -187,6 +188,7 @@ fn scales(sketch: Sketch, steps: &[Step]) -> bool {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            joins_touching: true,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),

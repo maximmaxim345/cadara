@@ -298,6 +298,7 @@ fn a_size_keeps_the_depth_of_a_hole_opened_again() {
         operation: ModelingOperation::Hole(counterbore()),
         part_number: None,
         folder: None,
+        joins_touching: true,
     }));
     let mut session = SessionData::default();
     let committed = persistent.steps()[0].clone();

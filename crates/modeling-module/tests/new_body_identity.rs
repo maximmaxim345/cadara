@@ -524,6 +524,7 @@ fn owns_after(operation: &ModelingOperation, accepted: bool, modes: &[ExtrudeMod
                     expressions: vec![],
                     suppressed: false,
                     piece_marks: vec![],
+                    joins_touching: true,
                 },
                 origin: DraftOrigin::New(None),
                 preview: true,

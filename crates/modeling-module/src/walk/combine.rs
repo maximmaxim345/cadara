@@ -1,5 +1,7 @@
+use super::join::{join, Join};
 use super::{
-    overlaps, sound_boolean, touches, unify_same_domain, Shared, WalkState, SHARED_TOLERANCE,
+    compound_of, overlaps, sound_boolean, touches, unify_same_domain, FuseError, Shared, WalkState,
+    SHARED_TOLERANCE,
 };
 use crate::body::{Body, Heir};
 use crate::operation::combine::{Combine, CombineMode};
@@ -7,9 +9,10 @@ use crate::step_error::{CombineError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, FaceVolumes, OperationError, Shape, ShapeOperation};
+use std::rc::Rc;
 use uuid::Uuid;
 
-fn boolean(
+pub(super) fn boolean(
     mode: CombineMode,
     target: &Shape,
     tools: &[Shape],
@@ -80,6 +83,10 @@ impl WalkState<'_> {
             })
             .map(|body| body.shape)
             .collect();
+        if c.mode == CombineMode::Join {
+            self.join_bodies(step, c, (target, &tools), &operands, (copy_names, &others));
+            return;
+        }
         let removes =
             c.mode != CombineMode::Cut || operands.iter().any(|tool| overlaps(&target.shape, tool));
         // Intersect keeps what the Target shares with every Tool, so it takes them one at a time.
@@ -102,10 +109,6 @@ impl WalkState<'_> {
             };
             let (op, result) = (checked.op, checked.result);
             pieces = result.solids();
-            if c.mode == CombineMode::Join && c.keep_tools {
-                // A copy that fused with nothing would lie on its kept tool.
-                pieces.retain(|piece| touches(piece, &target.shape));
-            }
             if c.mode == CombineMode::Intersect && total(&self.volumes, &pieces) <= 1e-9 {
                 self.fail(step, intersect_error(&target.shape, &operands));
                 return;
@@ -122,41 +125,114 @@ impl WalkState<'_> {
             names.apply_history(&op, &model);
             combined = result;
         }
-        match c.mode {
-            CombineMode::Join => {
-                let tools_volume = total(&self.volumes, &operands);
-                let added = total(&self.volumes, &pieces) - self.volume_of(&target.shape);
-                let message = if pieces.len() > 1 || combined.solids().len() > pieces.len() {
-                    Some("A tool doesn't touch the target, so it stays a separate part.")
-                } else if added <= tools_volume * 1e-6 {
-                    Some("This adds nothing.")
-                } else {
-                    None
-                };
-                if let Some(message) = message {
-                    self.warn(step, message);
-                }
-            }
-            CombineMode::Cut if pieces.is_empty() => {
+        if c.mode == CombineMode::Cut {
+            if pieces.is_empty() {
                 self.fail(step, CombineError::RemovesTarget);
                 return;
             }
-            CombineMode::Cut if !removes => self.warn(step, "This cut removes nothing."),
-            CombineMode::Cut | CombineMode::Intersect => {}
+            if !removes {
+                self.warn(step, "This cut removes nothing.");
+            }
         }
         self.preview_combine(step, c.mode, &target.shape, &operands, &combined);
+        let beside = total(&self.volumes, &others) + total(&self.volumes, &pieces)
+            - self.volumes.volume(&combined);
+        self.take_combined(names, model, (c, target, &tools), &operands, beside);
+    }
+
+    /// Joins the `operands`, which are the tools or copies of them, into the target.
+    fn join_bodies(
+        &mut self,
+        step: Uuid,
+        c: &Combine,
+        (target, tools): (Body, &[Body]),
+        operands: &[Shape],
+        (copy_names, others): (NameRegistry, &[Shape]),
+    ) {
+        // The order the tools were picked in must not matter.
+        let bodies = self.bodies.bodies();
+        let age = |tool: &Body| bodies.iter().position(|body| body.id == tool.id);
+        let mut oldest_first: Vec<(&Body, &Shape)> = tools.iter().zip(operands).collect();
+        oldest_first.sort_by_key(|(tool, _)| age(tool));
+        let oldest_first: Vec<Shape> = oldest_first.into_iter().map(|(_, s)| s.clone()).collect();
+        let joined = match join(&target.shape, operands, &oldest_first, &self.volumes) {
+            Ok(joined) => joined,
+            Err(error) => {
+                let error = match error {
+                    FuseError::Kernel => CombineError::Boolean,
+                    FuseError::LineContact => CombineError::LineContact,
+                };
+                self.fail(step, error);
+                return;
+            }
+        };
+        let Join {
+            steps,
+            stepped_aside,
+        } = joined;
+        let mut names = self.names.clone();
+        names.merge(copy_names);
+        let mut pieces = Vec::new();
+        let mut apart = false;
+        let mut dropped = 0.0;
+        let mut model = self.body.clone();
+        let last = steps.len() - 1;
+        for (i, (op, solids)) in steps.into_iter().enumerate() {
+            pieces = solids;
+            if i == last {
+                apart = pieces.len() > 1;
+                if c.keep_tools {
+                    let made = total(&self.volumes, &pieces);
+                    // A copy that fused with nothing would lie on its kept tool.
+                    pieces.retain(|piece| {
+                        touches(piece, &target.shape)
+                            && (!stepped_aside || overlaps(piece, &target.shape))
+                    });
+                    dropped = made - total(&self.volumes, &pieces);
+                }
+            }
+            model = compound_of(&[pieces.as_slice(), others].concat());
+            names.apply_history(&op, &model);
+        }
+        let tools_volume = total(&self.volumes, operands);
+        let added = total(&self.volumes, &pieces) - self.volume_of(&target.shape);
+        let message = if stepped_aside {
+            Some("The bodies touch only along a line, so they aren't joined there. Move one into the other.")
+        } else if apart {
+            Some("A tool doesn't touch the target, so it stays a separate part.")
+        } else if added <= tools_volume * 1e-6 {
+            Some("This adds nothing.")
+        } else {
+            None
+        };
+        if let Some(message) = message {
+            self.warn(step, message);
+        }
+        self.preview_combine(step, c.mode, &target.shape, operands, &model);
+        let beside = total(&self.volumes, others) - dropped;
+        self.take_combined(names, model, (c, target, tools), operands, beside);
+    }
+
+    /// Makes `model` the bodies, with the faces the Combine left side by side merged.
+    /// `beside` is the volume `model` has besides what the Combine makes of the target and the `operands`.
+    fn take_combined(
+        &mut self,
+        names: NameRegistry,
+        model: Shape,
+        (c, target, tools): (&Combine, Body, &[Body]),
+        operands: &[Shape],
+        beside: f64,
+    ) {
         self.names = names;
         let before = self.body.clone();
+        let volumes = Rc::clone(&self.volumes);
         let agrees = |volume: f64| {
-            let beside = total(&self.volumes, &others) + total(&self.volumes, &pieces)
-                - self.volumes.volume(&combined);
-            combined_volume(&self.volumes, c.mode, &target.shape, &operands).is_some_and(|right| {
-                (volume - beside - right).abs()
-                    <= total(&self.volumes, &operands) * SHARED_TOLERANCE
+            combined_volume(&volumes, c.mode, &target.shape, operands).is_some_and(|right| {
+                (volume - beside - right).abs() <= total(&volumes, operands) * SHARED_TOLERANCE
             })
         };
-        self.body = unify_same_domain(&mut self.names, model, &before, &self.volumes, agrees);
-        self.heir = Some(heir(c, target, &tools));
+        self.body = unify_same_domain(&mut self.names, model, &before, &volumes, agrees);
+        self.heir = Some(heir(c, target, tools));
     }
 
     /// The target and the distinct tools of `c` other than it, failing `step` when one is gone.

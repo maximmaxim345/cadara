@@ -73,6 +73,20 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
   as a warning, since a Join is picked to join, where an Extrude that
   touches no body only says so in an info line (`sketch.md`), and "This
   adds nothing." when every tool lies inside the Target.
+- Join of bodies that touch only along a line, as the flat end of a handle
+  lies against a round neck: when the kernel's own result is wrong, as it is
+  for most handles that reach past the rim of the neck, the tool is moved
+  about 0.000001 mm off the line and joined where else it reaches the
+  Target. The Combine warns "The bodies touch only along a line, so they
+  aren't joined there. Move one into the other." What reaches the Target
+  nowhere else stays a separate part. When that gives no right result, or
+  the move would open a flat contact, the same is tried with the Target and
+  the Tool the other way round. When that doesn't help either, the Combine
+  fails with "The bodies can't be joined where they touch only along a line.
+  Move one into the other or away from it." What counts as wrong is the same
+  as for an Add
+  (`steps.md`, Adds that touch the body only along a line). A Join that was
+  right builds as before.
 - Cut: "This cut removes nothing." as a warning, like Extrude's, when no
   tool overlaps the Target, and "This cut would remove the whole target.
   Pick other tools, or delete the target instead." as an error when
@@ -126,7 +140,9 @@ tree refuses to move it above them, like a Move.
 
 - Join and Cut make one boolean of the Target with every Tool
   (`Shape::fuse_all_op`, `subtract_all_op`), which takes the Tools as one
-  group, so the picking order doesn't matter. Intersect intersects the
+  group, so the picking order doesn't matter. Only when bodies touch along
+  a line and that boolean is wrong does a Join fuse the Tools one after
+  another, the oldest first (`walk/join.rs`). Intersect intersects the
   Target with one Tool after another, each boolean keeping the names of
   the one before, and a test shows that the order of the Tools changes
   neither the result nor its names.

@@ -212,6 +212,7 @@ fn a_finished_draft_builds_without_its_preview() {
                 part_number: None,
                 expressions: Vec::new(),
                 suppressed: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
@@ -508,6 +509,7 @@ fn adding() -> (PersistentData, SessionData) {
         expressions: Vec::new(),
         suppressed: false,
         piece_marks: vec![],
+        joins_touching: true,
     };
     let session = SessionData {
         draft: Some(Draft {

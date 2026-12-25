@@ -898,7 +898,28 @@ coplanar faces with `unify_same_domain` and remaps names through it.
 `checked_boolean` judges every boolean of the walk, by the `Check` of a Coil
 or by `Sound`, and retries it with a fuzzy value. The merge shapes the
 names, so it belongs to the compatibility promise as much as the solver
-does. Failures are data: `WalkState::fail` pushes a `StepError`.
+does. The kernel doesn't compare the solids of one argument with each other,
+so touching ones keep the wall between them. A step with
+`Step::joins_touching` gives each solid as an argument of its own, one saved
+before that flag gives them as one, since the two ways name faces and edges
+differently. `src/walk/touching.rs` checks the merged result and its volume
+against what the solids and the tool fill together, and takes the other way
+when the first is unsound. `subtract_from_body` cuts touching solids as one
+argument and each on its own only when that check fails, or when the tool is so
+small that the rounding of the solids could hide a missed one. The check measures
+with `Shape::measures`, since `Shape::volume` can be off by 1% on a twisted
+sweep. A tool that touches one body only along a line of a round face, which
+the kernel often gets wrong, goes through `src/walk/line_contact.rs`. It judges
+the fuse the same way, looks for crossings near the tool and, on a bad result,
+fuses the tool again a tiny step off the line, unless that would open a flat
+contact. The Join of a Combine does the same through `src/walk/join.rs`, tool by
+tool when it has several. A Pattern copies what its features changed. For touching
+bodies `touching::changes` can't trust a plain cut, which can put the wall or a
+whole body into both sides. It drops the pieces that lie inside the other
+state, found by points inside each piece, and what is left has to explain how
+the volume changed, measured against the size of the feature. A saved Pattern
+keeps the plain cuts, and the names they gave, where its result is the same.
+Failures are data: `WalkState::fail` pushes a `StepError`.
 
 **The walk cache.** `WalkCache` (`src/walk/cache.rs`) keeps one chain of
 `Link`s per part: for each step of the part's last walk, the resolved step,
@@ -3375,6 +3396,8 @@ tools.
   versus session" in section 4).
 - A tool writes changes as transactions through a `ChangeBuilder`, never
   as edited JSON, so every replay gives the same state.
+- A tool that makes a new step without `StepTool` sets
+  `Create::joins_touching`, else the step builds like one saved before it.
 - Nothing locks a project. The app keeps an open project's log in memory
   and autosave rewrites the whole file (`Autosave`, `Save`), but
   only over the log it read or wrote, and joins one another writer stored

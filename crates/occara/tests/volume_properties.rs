@@ -141,6 +141,19 @@ fn hole_takes_its_volume_and_adds_its_wall() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn measures_hold_where_two_cylinders_cross() {
+    wasm_libc::init();
+    let along = |start: Point, direction: Direction| {
+        Shape::cylinder(&start.plane_axis_with(&direction), 1.0, 4.0).unwrap()
+    };
+    let shared = along(Point::new(0.0, 0.0, -2.0), Direction::z())
+        .intersect(&along(Point::new(-2.0, 0.0, 0.0), Direction::x()))
+        .unwrap();
+    let volume = shared.measures().unwrap().volume;
+    assert!((volume - 16.0 / 3.0).abs() < 1e-5, "{volume}");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn separate_solids_add_up() {
     wasm_libc::init();
     let moved = cuboid(2.0, 1.0, 1.0)

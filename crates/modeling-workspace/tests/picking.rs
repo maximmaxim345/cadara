@@ -68,6 +68,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     pd.apply(ModelingTransaction::Create(Create {
@@ -86,6 +87,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
             taper: 0.0,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     pd
@@ -144,6 +146,7 @@ fn cylinder() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -205,6 +208,7 @@ fn drilled_box() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -741,6 +745,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -832,6 +837,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -1086,6 +1092,7 @@ fn face_click_in_an_edge_field_leaves_out_its_smooth_edges() {
             }]),
         )),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let built = pd.build();
@@ -1629,6 +1636,7 @@ fn rich_mesh_carries_walk_errors() {
             taper: 0.0,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let mesh = common::drawn(pd.build());
@@ -1666,6 +1674,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
         part_number: None,
+        joins_touching: true,
         folder: None,
     });
 
@@ -1770,6 +1779,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     data.apply_session(SessionChange::EnterSketch(sketch_id));
@@ -1860,6 +1870,7 @@ fn jittery_touchpad_click_still_draws() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(Sketch::default()),
         part_number: None,
+        joins_touching: true,
         folder: None,
     });
     let mut reg = project::ModuleRegistry::new();
@@ -1980,6 +1991,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     pd.apply(ModelingTransaction::Create(Create {
@@ -1998,6 +2010,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
             taper: 0.0,
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let built = pd.build();
@@ -2059,6 +2072,7 @@ impl RectangleSketch {
             name: "sketch".into(),
             operation: ModelingOperation::Sketch(Sketch::default()),
             part_number: None,
+            joins_touching: true,
             folder: None,
         });
         let mut reg = project::ModuleRegistry::new();
@@ -2322,6 +2336,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     })];
     if with_extrude {
@@ -2341,6 +2356,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
                 taper: 0.0,
             }),
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -2821,6 +2837,7 @@ fn faces_click_on_a_small_hole_picks_its_wall() {
             ..Hole::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let state = ModelingViewportState {
@@ -2865,6 +2882,7 @@ fn faces_click_beside_a_large_bore_picks_the_flat_face() {
             ..Hole::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let state = ModelingViewportState {
@@ -2933,6 +2951,7 @@ fn axis_click_beside_a_bore_takes_its_rim() {
             ..Hole::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let state = ModelingViewportState {
@@ -3000,6 +3019,7 @@ fn hidden_datums_never_pick() {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let state = ModelingViewportState {
@@ -3149,6 +3169,7 @@ fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     // Looking down at the far quarter of the datum through the XZ and YZ planes.
@@ -3203,6 +3224,7 @@ fn a_datum_parallel_to_an_origin_plane_competes_with_it_by_depth() {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     let mesh = rich_mesh(&pd.build());
@@ -3532,6 +3554,7 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(sketch),
         part_number: None,
+        joins_touching: true,
         folder: None,
     });
 
@@ -3623,6 +3646,7 @@ fn box_under_a_datum() -> Vec<ModelingTransaction> {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
         folder: None,
     }));
     txs

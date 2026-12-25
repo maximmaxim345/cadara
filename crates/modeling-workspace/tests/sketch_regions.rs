@@ -166,6 +166,7 @@ impl Part {
                 operation: ModelingOperation::Sketch(sketch),
                 part_number: None,
                 folder: None,
+                joins_touching: false,
             }));
         }
         part

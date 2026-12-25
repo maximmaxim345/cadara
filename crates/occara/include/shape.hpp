@@ -390,6 +390,9 @@ struct ShapeOperation {
   // A positive `fuzzy` treats gaps and overlaps up to that size as touching.
   static ShapeOperation fuse_all(const Shape &a, const ShapeList &tools,
                                  double fuzzy = 0.0);
+  // The other booleans may raise tolerances in the shapes they are given.
+  static ShapeOperation fuse_all_intact(const Shape &a, const ShapeList &tools,
+                                        double fuzzy);
   static ShapeOperation subtract_all(const Shape &a, const ShapeList &tools,
                                      double fuzzy = 0.0);
   static ShapeOperation intersect_all(const Shape &a, const ShapeList &tools,

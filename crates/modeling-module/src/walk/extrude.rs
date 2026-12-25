@@ -7,7 +7,7 @@ use super::references::{choose_regions, ChosenRegions};
 use super::split_face::SplitWords;
 use super::{
     body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, sound_boolean,
-    united, Check, CutError, WalkState,
+    united, Check, CutError, FuseError, LastFuse, WalkState,
 };
 use crate::built_model::{NextSide, Turned};
 use crate::operation::coil::{CoilChange, CoilProfile};
@@ -572,6 +572,9 @@ impl WalkState<'_> {
                 });
                 let fused = self.fuse_into_body(step, tool, new_names, check);
                 fused.map(|fused| {
+                    if self.last_fuse == LastFuse::Unchecked {
+                        return;
+                    }
                     let Some((solids, volume, added)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
@@ -617,7 +620,8 @@ impl WalkState<'_> {
                             Some(Turn::Inside) | None => "",
                         };
                         warn(&mut self.warnings, format!("This adds nothing.{hint}"));
-                    } else if fused.solids().len() > solids.len() {
+                    } else if fused.solids().len() > solids.len() && self.last_fuse != LastFuse::SteppedAside
+                    {
                         self.notes.push(StepNote {
                             step,
                             message: "Doesn't touch the body, so this becomes a separate part."
@@ -670,13 +674,15 @@ impl WalkState<'_> {
                         }
                         Ok(())
                     }
-                    Err(CutError::Kernel) => Err(OperationError::Invalid),
+                    Err(CutError::Kernel) => Err(FuseError::Kernel),
                 }
             }
             ExtrudeMode::NewBody => self.add_bodies(step, tool, new_names),
         };
-        if combined.is_err() {
-            self.fail(step, ProfileError::Boolean(feature));
+        match combined {
+            Ok(()) => {}
+            Err(FuseError::Kernel) => self.fail(step, ProfileError::Boolean(feature)),
+            Err(FuseError::LineContact) => self.fail(step, ProfileError::LineContact),
         }
     }
 

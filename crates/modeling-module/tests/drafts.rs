@@ -48,6 +48,7 @@ impl Fixture {
                     name: "Sketch 1".into(),
                     operation: ModelingOperation::Sketch(Sketch::default()),
                     part_number: None,
+                    joins_touching: true,
                     folder: None,
                 }),
                 cb,
@@ -114,6 +115,7 @@ fn new_fillet_draft(id: Uuid) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            joins_touching: true,
             piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
@@ -243,6 +245,7 @@ fn session_build_walks_up_to_the_draft() {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -255,6 +258,7 @@ fn session_build_walks_up_to_the_draft() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::Edit { edits: vec![] },
@@ -302,6 +306,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -319,6 +324,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
                 piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
@@ -1050,6 +1056,7 @@ fn a_draft_reads_only_the_steps_before_where_it_goes() {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        joins_touching: true,
         piece_marks: vec![],
     };
     let steps = [step(1), step(2), step(3)];
@@ -1114,6 +1121,7 @@ fn assert_accepts_as_shown(
                 operation,
                 part_number: None,
                 folder: None,
+                joins_touching: true,
             }),
             ModelingTransaction::SetExpression {
                 step_id,

@@ -86,6 +86,7 @@ fn plate() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }
@@ -296,6 +297,7 @@ fn halved_plate() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            joins_touching: true,
             folder: None,
         }));
     }

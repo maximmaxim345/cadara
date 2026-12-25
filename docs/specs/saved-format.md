@@ -228,6 +228,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     its pieces. Older args and drafts read unchanged.
   - 45 of the Part module: the Scale step (`scale.md`) and its factor as
     an input an expression can set. Older args and drafts read unchanged.
+  - 46 of the Part module: `Step::joins_touching` (section 11). Older args
+    and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -762,6 +764,17 @@ promise covers more than the bytes:
   flag. A build from before the flag ends a step carrying it flat, without
   a sign, and refuses a log holding `SetEndsOnPlane` as not a valid
   project.
+- Touching bodies: a step saved without `Create::joins_touching` that adds
+  to bodies touching each other can keep the wall between them inside the
+  solid, and names the faces and edges there as it did (`steps.md`). A new
+  step sets the flag, except one from a draft that a build before the flag
+  left in the recovery file, and one from an open edit of such a step whose
+  step was deleted meanwhile. It belongs to the step for good: editing the
+  step leaves it as it was saved, and only making the step again sets it. A
+  saved Pattern keeps its way of copying, and the names it gave, only where
+  that gives the same body as copying without the wall, so a copied cut can
+  now cut a body it left whole before. A build from before the flag refuses
+  the file (modeling version 31).
 - Bodies sharing a face: an Extrude with New body from a flat face or up to
   a side with its own outline, and an Extrude, a Revolve short of a full
   turn or a Loft with New body from a sketch region another body was made
@@ -998,6 +1011,9 @@ message:
   built at 1c67acd4b (solids, faces, edges, vertices, volume and bounds,
   each number within 1e-6 of its size, and the flat end's corners), until
   another End face is picked.
+- `crates/modeling-module/tests/touching_bodies.rs`: a part of two touching
+  boxes and a slab across them, saved by main at 1b8a3654a, builds the
+  solids, faces, edges and names it built there.
 - `crates/modeling-module/tests/new_body_identity.rs`: a New body saved
   before `owns_faces` still becomes another body when a later step changes
   it, and one with it stays the same body, with the names and ids of the
