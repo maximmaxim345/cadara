@@ -578,7 +578,8 @@ impl Walls {
                 let edges = outer.iter().flat_map(Shape::edges);
                 self.ending_at(&edges.map(|e| Shape::from_edge(&e)).collect::<Vec<_>>())
             }
-            SnapGeometry::EdgeMidpoint(_)
+            SnapGeometry::SphereCenter(_)
+            | SnapGeometry::EdgeMidpoint(_)
             | SnapGeometry::Vertex { .. }
             | SnapGeometry::Origin { .. } => None,
         };
