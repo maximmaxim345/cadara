@@ -27,7 +27,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
-use modeling_module::profile::RegionRef;
+use modeling_module::profile::{shown_profile, Profile, ProfileRegion, RegionLookup, RegionRef};
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::{datum, extrude, StepTool};
@@ -42,6 +42,7 @@ use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, Picks, PointPick, SelectedPick, ShownAxis, SnapPick, ViewState,
 };
 use std::borrow::Cow;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// A step input picked in the viewport.
@@ -2399,7 +2400,7 @@ fn read_newest_pick(
 /// A reference to the first region of a sketch, to show a loft section, without a boundary while the sketch shows no regions.
 fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
     let sketch = sketch_of(steps, sketch_id)?;
-    let key = match modeling_module::profile::shown_profile(sketch_id, sketch) {
+    let key = match shown_profile(sketch_id, sketch) {
         Some(profile) => profile.regions.first()?.key.clone(),
         None => RegionKey {
             sketch: sketch_id,
@@ -2407,13 +2408,7 @@ fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
             ordinal: 0,
         },
     };
-    Some(RegionRef {
-        boundary: key.boundary.clone(),
-        key,
-        probe: Point2D::new(0.0, 0.0),
-        pattern: None,
-        accepted: Vec::new(),
-    })
+    Some(RegionRef::new(key, Point2D::new(0.0, 0.0)))
 }
 
 fn profile_summary(regions: &RegionSelection) -> Option<String> {
@@ -2449,6 +2444,66 @@ fn unpick_pulled_sources(state: &mut ModelingViewportState, draft_id: Uuid) {
     }
 }
 
+/// The picks of a step in its sketch as it is now.
+struct HeldRegions {
+    /// The regions each pick covers now, none for a copy its pattern no longer makes, `None` when it is lost.
+    covered: Vec<Option<Vec<RegionRef>>>,
+    /// Every region of the sketch.
+    regions: Vec<RegionKey>,
+}
+
+/// What the picks `held` cover in a sketch with its regions.
+fn held_regions((sketch, profile): (&Sketch, Profile), held: &[RegionRef]) -> HeldRegions {
+    let mut lookup = RegionLookup::new(&profile, sketch);
+    let mut covered = |r: &RegionRef| {
+        let as_ref = |region: &ProfileRegion| RegionRef {
+            pattern: r.pattern,
+            ..RegionRef::new(region.key.clone(), region.probe)
+        };
+        Some(lookup.pick(r)?.regions.into_iter().map(as_ref).collect())
+    };
+    HeldRegions {
+        covered: held.iter().map(&mut covered).collect(),
+        regions: profile.regions.iter().map(|r| r.key.clone()).collect(),
+    }
+}
+
+/// Drops a `held` pick the sketch lost for each region picked anew, so picking again repairs the step, and the copies a pattern it follows no longer makes.
+fn replace_lost(picks: &mut Vec<(Uuid, RegionRef)>, held: &[RegionRef], now: &HeldRegions) {
+    let (mut lost, mut dropped, mut covered) = (Vec::new(), Vec::new(), Vec::new());
+    for (r, regions) in held.iter().zip(&now.covered) {
+        match regions {
+            None => lost.push(&r.key),
+            Some(regions) if regions.is_empty() => dropped.push(&r.key),
+            Some(regions) => covered.extend(regions.iter().map(|region| &region.key)),
+        }
+    }
+    // A pick from before the sketch changed may name no region now, only one clicked since does.
+    let anew = |r: &RegionRef| !covered.contains(&&r.key) && now.regions.contains(&r.key);
+    let mut replaced = picks.iter().filter(|(_, r)| anew(r)).count();
+    picks.retain(|(_, r)| {
+        let replace = replaced > 0 && lost.contains(&&r.key);
+        replaced -= usize::from(replace);
+        !replace && !dropped.contains(&&r.key)
+    });
+}
+
+/// The sketch `sketch_id` as the walk built it, with its regions unless it has too many crossings to show them.
+fn sketch_profile<'a>(
+    state: &'a ModelingViewportState,
+    sketch_id: Uuid,
+    steps: &'a [Step],
+) -> Option<(&'a Sketch, Profile)> {
+    let walked = state
+        .tools
+        .walked_sketches
+        .iter()
+        .find(|(id, _, _)| *id == sketch_id)
+        .map(|(_, _, walked)| walked);
+    let sketch = walked.or_else(|| sketch_of(steps, sketch_id))?;
+    Some((sketch, shown_profile(sketch_id, sketch)?))
+}
+
 /// The picked regions of the latest pick's sketch, marked with the patterns they cover, and that sketch.
 ///
 /// A `held` reference found again stays as it is while every region it covers now stays picked.
@@ -2464,6 +2519,17 @@ fn read_profiles(
         .last()
         .map_or(sketch_id, |(sketch, _)| *sketch);
     state.view.picked_regions.retain(|(s, _)| *s == sketch);
+    let held = match held {
+        RegionSelection::Regions(held) if sketch == sketch_id => held.as_slice(),
+        _ => &[],
+    };
+    let now = (!held.is_empty())
+        .then(|| sketch_profile(state, sketch, steps))
+        .flatten()
+        .map(|shown| held_regions(shown, held));
+    if let Some(now) = &now {
+        replace_lost(&mut state.view.picked_regions, held, now);
+    }
     let mut refs: Vec<RegionRef> = state
         .view
         .picked_regions
@@ -2478,22 +2544,17 @@ fn read_profiles(
         .find(|(id, _, _)| *id == sketch)
         .map(|(_, _, walked)| walked);
     if let Some(source) = walked.or_else(|| sketch_of(steps, sketch)) {
-        source.mark_pattern_regions(sketch, &mut refs);
+        refs = source.region_picks(sketch, refs);
     }
-    if let (true, RegionSelection::Regions(held)) = (sketch == sketch_id, held) {
-        for stored in held {
-            let covered = seed_regions(state, sketch, std::slice::from_ref(stored), steps);
-            let found_again = covered.iter().all(|(_, r)| r.key != stored.key);
-            let kept = |key: &RegionKey| refs.iter().position(|r| r.key == *key);
-            if found_again && covered.iter().all(|(_, r)| kept(&r.key).is_some()) {
-                let at = covered
-                    .iter()
-                    .filter_map(|(_, r)| kept(&r.key))
-                    .min()
-                    .expect("every covered region is picked");
-                refs.retain(|r| covered.iter().all(|(_, c)| c.key != r.key));
-                refs.insert(at.min(refs.len()), stored.clone());
-            }
+    for (stored, covered) in held.iter().zip(now.into_iter().flat_map(|now| now.covered)) {
+        let covered = covered.unwrap_or_default();
+        let found_again = covered.iter().all(|r| r.key != stored.key);
+        let kept = |key: &RegionKey| refs.iter().position(|r| r.key == *key);
+        if found_again && !covered.is_empty() && covered.iter().all(|r| kept(&r.key).is_some()) {
+            let at = (covered.iter().filter_map(|r| kept(&r.key)).min())
+                .expect("every covered region is picked");
+            refs.retain(|r| covered.iter().all(|c| c.key != r.key));
+            refs.insert(at.min(refs.len()), stored.clone());
         }
     }
     (sketch, RegionSelection::Regions(refs))
@@ -2506,47 +2567,29 @@ fn seed_regions(
     list: &[RegionRef],
     steps: &[Step],
 ) -> Vec<(Uuid, RegionRef)> {
-    let walked = state
-        .tools
-        .walked_sketches
-        .iter()
-        .find(|(id, _, _)| *id == sketch_id)
-        .map(|(_, _, walked)| walked);
-    let sketch = walked.or_else(|| sketch_of(steps, sketch_id));
-    regions_in(sketch, sketch_id, list)
+    regions_in(sketch_profile(state, sketch_id, steps), sketch_id, list)
 }
 
-/// The regions the picks `list` cover in `sketch`, the picks themselves without one.
+/// The regions the picks `list` cover in the sketch `shown` with its regions, the picks themselves without one.
 fn regions_in(
-    sketch: Option<&Sketch>,
+    shown: Option<(&Sketch, Profile)>,
     sketch_id: Uuid,
     list: &[RegionRef],
 ) -> Vec<(Uuid, RegionRef)> {
-    let Some(profile) =
-        sketch.and_then(|sketch| modeling_module::profile::shown_profile(sketch_id, sketch))
-    else {
+    let Some(now) = shown.map(|shown| held_regions(shown, list)) else {
         return list.iter().map(|r| (sketch_id, r.clone())).collect();
     };
     let mut seeded: Vec<(Uuid, RegionRef)> = Vec::new();
-    for r in list {
-        let covered = profile.covered_by(r);
-        if covered.is_empty() || covered.iter().any(|region| region.key == r.key) {
-            seeded.push((sketch_id, r.clone()));
-            continue;
-        }
-        for region in covered {
-            if seeded.iter().all(|(_, s)| s.key != region.key) {
-                seeded.push((
-                    sketch_id,
-                    RegionRef {
-                        key: region.key.clone(),
-                        probe: region.probe,
-                        boundary: region.key.boundary.clone(),
-                        pattern: r.pattern,
-                        accepted: Vec::new(),
-                    },
-                ));
+    for (r, covered) in list.iter().zip(now.covered) {
+        match covered {
+            Some(covered) if covered.iter().all(|region| region.key != r.key) => {
+                for region in covered {
+                    if seeded.iter().all(|(_, s)| s.key != region.key) {
+                        seeded.push((sketch_id, region));
+                    }
+                }
             }
+            _ => seeded.push((sketch_id, r.clone())),
         }
     }
     seeded
@@ -2711,7 +2754,7 @@ fn chain_picks(chain: &CurveChain) -> Vec<(Uuid, Uuid)> {
     chain.curves.iter().map(|c| (chain.sketch, *c)).collect()
 }
 
-fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {
+fn sketch_of(steps: &[Step], id: Uuid) -> Option<&Sketch> {
     steps.iter().find_map(|s| match &s.operation {
         ModelingOperation::Sketch(sketch) if s.id == id => Some(sketch),
         _ => None,
@@ -3334,6 +3377,8 @@ impl PartWorkspace {
                 .map(|(_, s)| s)
         };
         let steps: Vec<Uuid> = Self::steps(cx).iter().map(|s| s.id).collect();
+        // The open step keeps its lost regions, so it goes on failing until they are picked again.
+        let in_profiles = self.active_field == Some(PickField::Profiles);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -3342,11 +3387,19 @@ impl PartWorkspace {
                         .selected
                         .retain(|p| !picked_on.names.resolve_or_twins(&p.name).is_empty());
                 }
+                let mut profiles: HashMap<Uuid, Option<Profile>> = HashMap::new();
+                for (id, _) in s.view.picked_regions.iter().filter(|_| !in_profiles) {
+                    (profiles.entry(*id))
+                        .or_insert_with(|| sketch(*id).and_then(|s| shown_profile(*id, s)));
+                }
+                let mut lookups: HashMap<Uuid, RegionLookup> = (profiles.iter())
+                    .filter_map(|(id, p)| Some((*id, RegionLookup::new(p.as_ref()?, sketch(*id)?))))
+                    .collect();
                 s.view.picked_regions.retain(|(id, region)| {
-                    sketch(*id).is_some_and(|sketch| {
-                        modeling_module::profile::shown_profile(*id, sketch)
-                            .is_none_or(|profile| !profile.covered_by(region).is_empty())
-                    })
+                    let found = |lookup: &mut RegionLookup| {
+                        (lookup.pick(region)).is_some_and(|picked| !picked.regions.is_empty())
+                    };
+                    sketch(*id).is_some() && lookups.get_mut(id).is_none_or(found)
                 });
                 s.view.picked_curves.retain(|(id, curve)| {
                     sketch(*id)
@@ -3404,7 +3457,8 @@ impl PartWorkspace {
         if regions.iter().any(|r| r.key.sketch != sketch_id) {
             return;
         }
-        let picks = regions_in(Some(walked), sketch_id, regions);
+        let shown = shown_profile(sketch_id, walked).map(|profile| (walked, profile));
+        let picks = regions_in(shown, sketch_id, regions);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {

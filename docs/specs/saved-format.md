@@ -203,6 +203,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 33 of the Part module: the snap of a Lid with the names of its faces
     (`lid.md`). Older args and drafts read unchanged.
+  - 34 of the Part module: `RegionRef::must_keep_half` (section 11). Older
+    args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -799,6 +801,13 @@ promise covers more than the bytes:
   lost doesn't count. A step with an edge without a side is unfinished: it
   builds with a face the app chooses and warns, and how the app chooses may
   change in any version.
+- Region picks: a pick saved without `RegionRef::must_keep_half` takes the
+  region at its stored point when no region keeps half of its boundary, and
+  warns. A new pick sets the flag and is found by the sides of its walls or
+  lost, failing its step with Pick again (`naming.md` section 12). The flag
+  belongs to the pick, not the step: editing a step or adding a pick to it
+  leaves the picks it holds as they were saved, picking a region again sets it.
+  A build from before the flag refuses the file (modeling version 31).
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -963,6 +972,11 @@ message:
   sketch line under it was deleted and drawn again.
 - `crates/cadara/tests/saved_projection.rs`: the chosen projection opens
   again, also from a view nobody moved.
+- `crates/cadara/tests/region_pick_saved_before.rs`: an Extrude of a circle
+  picked before `RegionRef::must_keep_half`, whose floor's corner radius
+  then changes, builds what main built at 53ca3bdc5 (the warning, solids,
+  faces, edges, vertices, volume and bounds, each number within 1e-6 of its
+  size), also after its step was edited, and beside a new pick that is lost.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
   at its target as a 60 degree lens did and saves back alike, a face view
   reopens orthographic as it showed, one

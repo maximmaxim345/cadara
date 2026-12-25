@@ -330,7 +330,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   without regions on a sketch nothing builds from yet picks its filled
   region when it has exactly one. A region inside an odd number of hole
   loops stays out and one inside an even number (an island in a hole) is
-  picked, so holes stay holes until clicked.
+  picked, so holes stay holes until clicked. Picks in every copy of a sketch
+  pattern follow its count, like clicked ones (`sketch-patterns.md`
+  section 3).
 - When the drawn curves alone close a region, pattern copies counted as
   drawn, Finish and extrude picks only the regions lying in a filled region
   of the drawn curves alone (`Profile::drawn_filled_regions`), so ribs

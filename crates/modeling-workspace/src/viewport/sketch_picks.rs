@@ -131,13 +131,7 @@ pub fn regions_under<'a>(
             Some((
                 t,
                 visible.step_id,
-                RegionRef {
-                    key: region.key.clone(),
-                    probe: point,
-                    boundary: region.key.boundary.clone(),
-                    pattern: None,
-                    accepted: Vec::new(),
-                },
+                RegionRef::new(region.key.clone(), point),
             ))
         })
         .collect();

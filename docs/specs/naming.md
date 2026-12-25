@@ -383,9 +383,9 @@ Trimming arcs and circles uses `SetEntity` too.
 ## 12. Region split keeps both halves (decided)
 
 When the exact key is gone, `Profile::covered_by` starts from the region
-holding the probe (else the region keeping at least half of the stored
-boundary fragments) and adds neighboring regions across fragments of entities that
-did not bound the picked region, never across one that did. When a stored
+holding the probe when it keeps at least half of the stored boundary
+fragments (else the region keeping the most of them, at least half) and adds
+neighboring regions across fragments of entities that did not bound the picked region, never across one that did. When a stored
 wall bounds none of them, the start region absorbed a neighbor and is chosen
 alone. All of them are chosen, `merge_regions` unions them, and the cap keeps the stored key
 (section 6), so the body does not change. The stored reference stays as it
@@ -407,13 +407,69 @@ touch the circle or a chord is drawn inside a hole. Where a curve with a lower
 id named a piece, it still warns. Looks right on
 that warning stores the regions it covers now beside the
 reference (`RegionRef::accepted`, empty in older saves), which ends the
-warning until they change and renames nothing. A probe that moved geometry
-left in a neighboring region repairs onto that region, so the step builds
-wrong but warns. The dialog seeds each stored reference as the
+warning until they change and renames nothing.
+
+That start is the rule for picks saved before `RegionRef::must_keep_half`. A
+new pick is found by the sides of its walls (`profile/region_walls.rs`). A side
+is the regions joined across curves that did not bound the pick, never across
+one that did, nor two regions sharing a piece of one, since those lie on its two
+sides. Joining must not put more new curves around them, which would mean the
+search left the pick through a gap in its walls, as past the arc of a fillet.
+When a stored wall bounds none of them any more, only regions with a stored
+piece join. The side keeping the most walls is the pick, and it has to keep at
+least half. Both sides of a wall keep it, so between equals it is the side with
+the fewest new curves around it when that holds the picked point or all walls
+still stand, or else the only one that stored curves enclose completely. A
+moved pick is so found where it went. Without such a side the pick is lost: the
+step fails with "A picked region is no longer in its sketch. Pick the regions
+again." instead of taking the region its probe happens to lie in. The count is
+of stored walls that have a fragment standing for them. Stored pieces along
+lines lying on each other are one wall there, since rounding decides how often
+such lines cut each other. A fragment stands for a wall as in the stored outline
+above, by another curve lying on it or crossing where it starts, and one region
+with the stored outline is found without the half. A circle the pick held whole
+counts once the regions hold all of its pieces.
+Copies the pattern no longer makes are left out of that count, and so are the
+pieces of other curves that start where such a copy cut them, so a plate around
+six slots or with eight notches in its edge keeps its pick when their count
+drops. The curves left must enclose the regions at the probe alone, so a pad
+around a hole, whose outer square was such a copy, is lost and does not become
+the plate. A deleted curve or pattern still counts against the pick.
+Where the cuts of a closed spline got new numbers (section 7) and no side
+keeps half, the regions at the probe are the pick, with the warning, as long as
+its curves and no others enclose them.
+
+Before all that, a new pick is looked for beside trims
+(`profile/trim_gaps.rs`). A trim in the middle of a curve moves its rest onto a
+new curve (section 11), so a wall there gets another id and the cuts are
+counted anew. Nothing saved says which curve it was cut from, but the sketch
+shows it: the new curve comes later in it, runs on along the same line or
+circle in the same direction, and starts behind a gap, or touches when the old
+one was extended back. While no region has the outline of the pick, the walls
+of the sketch as it is are named as if the gaps in the curves of the pick were
+closed. The regions with all its walls under those names are the pick, without
+a warning when it is one with the stored outline, so a chamfered corner still
+warns. All gaps are closed first, then only the newest ones, eight sets at
+most (`CLOSED_PER_PICK`). Of older curves that end at the same place the one
+the pick names was trimmed, else the oldest. So a trim neither loses nor moves
+a pick whose region it leaves as it was, and one it changed goes by the rule
+above. Not found this way is a pick whose old curve is deleted after the trim,
+or no longer in line with the new one. `tests/trim_picks.rs` of
+`modeling-module` trims every curve of a few layouts in the middle.
+
+The stored pick does not say on which side of a wall it lay. So a washer whose
+rim is deleted can build its hole, with the warning: standing alone, or on a
+plate once a line crosses it. One whose rim is drawn again is lost, since the
+ring and the hole keep the same wall. `tests/data/region_edits.txt` of
+`modeling-module` lists what ordinary edits do to new and saved picks.
+A pick saved before `RegionRef::must_keep_half` counts its fragments by their
+exact keys and still takes the region at its probe, so the step builds wrong
+but warns. The dialog seeds each stored reference as the
 regions it covers, so both halves show selected and clicking one keeps the
 other as its own reference.
 
-- Saved format: none.
+- Saved format: `RegionRef::must_keep_half`, set on every new pick, false when
+  absent (`saved-format.md` section 11).
 - User sees: a line drawn across an extruded region no longer shrinks the
   body to one half. `tests/regions.rs`
   `region_reference_survives_added_intersection` changes to assert the full

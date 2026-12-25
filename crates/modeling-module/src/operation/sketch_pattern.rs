@@ -8,7 +8,7 @@ use super::sketch_polygon::{polygon_part, PolygonPart};
 use super::sketch_spline::SplinePoint;
 use crate::number::Number;
 use crate::profile::{Profile, RegionRef};
-use crate::topo::name::{CurveFragmentKey, FragmentStart};
+use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::collections::{HashMap, HashSet};
@@ -258,6 +258,18 @@ pub struct PatternRegion {
     pub pattern: Uuid,
     /// Picked in every instance, so it follows the count.
     pub follows: bool,
+}
+
+/// What the pattern mark of a pick decides about it.
+pub(crate) enum CopyPick {
+    /// It picks the regions with the boundaries `all`, one per instance, `own` in its own.
+    Family {
+        own: Vec<CurveFragmentKey>,
+        all: Vec<Vec<CurveFragmentKey>>,
+    },
+    /// A copy a followed pattern no longer makes: the rest of its family covers it.
+    Dropped,
+    Gone,
 }
 
 const COPY_SALT: u128 = 0x3c6e_f372_fe94_f82b_a54f_f53a_5f1d_36f1;
@@ -1199,113 +1211,230 @@ impl Sketch {
         copying.next().filter(|_| copying.next().is_none())
     }
 
-    /// The instance of pattern `id` a region boundary belongs to, with the boundary of its instance 0.
-    fn region_instance(
+    /// What the pattern mark of `r` decides about it in a sketch with the regions `keys`, `None` when its curves decide.
+    pub(crate) fn copy_pick<'a>(
         &self,
-        id: Uuid,
-        boundary: &[CurveFragmentKey],
-    ) -> Option<(u32, Vec<CurveFragmentKey>)> {
-        let pattern = self.pattern(id)?;
-        let copies: HashMap<Uuid, PatternCopy> = self
-            .pattern_copies()
-            .into_iter()
-            .filter(|(_, c)| c.pattern == id)
-            .collect();
-        let mut instance = None;
-        let mut sources = Vec::new();
-        for key in boundary {
-            let (index, source) = if pattern.sources.contains(&key.entity) {
-                (0, key.entity)
+        r: &RegionRef,
+        keys: impl Iterator<Item = &'a RegionKey>,
+    ) -> Option<CopyPick> {
+        let PatternRegion { pattern, follows } = r.pattern?;
+        let keys: Vec<&RegionKey> = keys.collect();
+        if let Some(family) = follows
+            .then(|| Instances::of(self, pattern)?.family(r, &keys))
+            .flatten()
+        {
+            return Some(family);
+        }
+        // A removed copy is gone, never repaired onto the region that now covers its probe, unless it was a side of a copied polygon.
+        let boundary = &r.key.boundary;
+        let gone = boundary
+            .iter()
+            .any(|k| self.entities.iter().all(|(id, _)| *id != k.entity))
+            && self
+                .following_polygon(&r.key, keys.iter().copied())
+                .is_none();
+        let dropped = || {
+            follows
+                && boundary
+                    .iter()
+                    .any(|k| self.removed_copy_of(k.entity) == Some(pattern))
+        };
+        gone.then(|| {
+            if dropped() {
+                CopyPick::Dropped
             } else {
-                let copy = copies.get(&key.entity)?;
-                (copy.index, copy.source)
+                CopyPick::Gone
+            }
+        })
+    }
+
+    /// The references a step stores for `picks`, clicked or made by a tool itself, each marked with the pattern it is an instance of and whether it follows its count.
+    #[must_use]
+    pub fn region_picks(&self, sketch_id: Uuid, mut picks: Vec<RegionRef>) -> Vec<RegionRef> {
+        let mut marks: Vec<Option<PatternRegion>> = vec![None; picks.len()];
+        for (pattern, _) in &self.patterns {
+            let Some(instances) = Instances::of(self, *pattern) else {
+                continue;
             };
-            if *instance.get_or_insert(index) != index {
+            let count = instances.indices().count();
+            for whole in [false, true] {
+                let regions: Vec<Option<(u32, Vec<CurveFragmentKey>)>> = picks
+                    .iter()
+                    .map(|r| {
+                        (r.key.sketch == sketch_id)
+                            .then(|| instances.region(&r.key.boundary, whole))
+                            .flatten()
+                    })
+                    .collect();
+                let mut held: HashMap<&[CurveFragmentKey], HashSet<u32>> = HashMap::new();
+                for (r, region) in picks.iter().zip(&regions) {
+                    if let Some((index, sources)) = region {
+                        if whole || instances.boundary(sources, *index) == r.key.boundary {
+                            held.entry(sources).or_default().insert(*index);
+                        }
+                    }
+                }
+                for ((mark, r), region) in marks.iter_mut().zip(&picks).zip(&regions) {
+                    let Some((index, sources)) = region
+                        .as_ref()
+                        .filter(|_| mark.is_none() && r.must_keep_half == whole)
+                    else {
+                        continue;
+                    };
+                    let follows = held
+                        .get(sources.as_slice())
+                        .is_some_and(|instances| instances.len() == count);
+                    *mark = (follows || *index != 0).then_some(PatternRegion {
+                        pattern: *pattern,
+                        follows,
+                    });
+                }
+            }
+        }
+        for (r, mark) in picks.iter_mut().zip(marks) {
+            if r.key.sketch == sketch_id {
+                r.pattern = mark;
+            }
+        }
+        picks
+    }
+}
+
+/// The instances of one pattern of a sketch, to tell its regions apart.
+struct Instances<'a> {
+    id: Uuid,
+    pattern: &'a SketchPattern,
+    copies: HashMap<Uuid, PatternCopy>,
+}
+
+impl<'a> Instances<'a> {
+    fn of(sketch: &'a Sketch, id: Uuid) -> Option<Self> {
+        Some(Self {
+            id,
+            pattern: sketch.pattern(id)?,
+            copies: sketch
+                .pattern_copies()
+                .into_iter()
+                .filter(|(_, copy)| copy.pattern == id)
+                .collect(),
+        })
+    }
+
+    /// Every instance, the sources as 0 first.
+    fn indices(&self) -> impl Iterator<Item = u32> {
+        std::iter::once(0).chain(self.pattern.kind.instances())
+    }
+
+    /// The instance the curve `entity` belongs to and the source it copies.
+    fn curve(&self, entity: Uuid) -> Option<(u32, Uuid)> {
+        if self.pattern.sources.contains(&entity) {
+            return Some((0, entity));
+        }
+        let copy = self.copies.get(&entity)?;
+        Some((copy.index, copy.source))
+    }
+
+    /// The instance a region boundary belongs to, with the boundary of its instance 0, `whole` leaving out cuts by curves outside the instance, which may miss other copies.
+    fn region(
+        &self,
+        boundary: &[CurveFragmentKey],
+        whole: bool,
+    ) -> Option<(u32, Vec<CurveFragmentKey>)> {
+        let (instance, _) = self.curve(boundary.first()?.entity)?;
+        let mut sources = Vec::with_capacity(boundary.len());
+        let mut cut_from_outside = Vec::new();
+        for key in boundary {
+            let (index, entity) = self.curve(key.entity)?;
+            if index != instance {
                 return None;
             }
             let start = match key.start {
-                FragmentStart::Cut { by, nth } => FragmentStart::Cut {
-                    by: copies.get(&by).map_or(by, |copy| copy.source),
-                    nth,
-                },
                 FragmentStart::Own => FragmentStart::Own,
+                FragmentStart::Cut { by, nth } => match self.curve(by) {
+                    Some((index, by)) if !whole || index == instance => {
+                        FragmentStart::Cut { by, nth }
+                    }
+                    None if !whole => key.start,
+                    _ => {
+                        cut_from_outside.push(entity);
+                        continue;
+                    }
+                },
             };
-            sources.push(CurveFragmentKey {
-                entity: source,
-                start,
-            });
+            sources.push(CurveFragmentKey { entity, start });
+        }
+        // Such a piece continues the one before it, a circle cut nowhere else has only such pieces.
+        for entity in cut_from_outside {
+            if sources.iter().all(|k| k.entity != entity) {
+                sources.push(CurveFragmentKey {
+                    entity,
+                    start: FragmentStart::Own,
+                });
+            }
         }
         sources.sort_unstable();
-        Some((instance?, sources))
+        Some((instance, sources))
     }
 
-    /// The boundaries of a region in every instance of pattern `id`, `None` when it is no instance region.
-    #[must_use]
-    pub fn pattern_family(
-        &self,
-        id: Uuid,
-        boundary: &[CurveFragmentKey],
-    ) -> Option<Vec<Vec<CurveFragmentKey>>> {
-        let (_, sources) = self.region_instance(id, boundary)?;
-        let pattern = self.pattern(id)?;
-        let sources_of = &pattern.sources;
-        let instances = pattern.kind.instances();
-        Some(
-            std::iter::once(sources.clone())
-                .chain(instances.into_iter().map(|index| {
-                    let mut keys: Vec<CurveFragmentKey> = sources
-                        .iter()
-                        .map(|k| CurveFragmentKey {
-                            entity: pattern.copy_id(id, k.entity, index),
-                            start: match k.start {
-                                FragmentStart::Cut { by, nth } => FragmentStart::Cut {
-                                    by: if sources_of.contains(&by) {
-                                        pattern.copy_id(id, by, index)
-                                    } else {
-                                        by
-                                    },
-                                    nth,
-                                },
-                                FragmentStart::Own => FragmentStart::Own,
-                            },
-                        })
-                        .collect();
-                    keys.sort_unstable();
-                    keys
-                }))
-                .collect(),
-        )
-    }
-
-    /// Records on the references of sketch `sketch_id` which pattern instance they pick and whether they follow its count.
-    pub fn mark_pattern_regions(&self, sketch_id: Uuid, refs: &mut [RegionRef]) {
-        let marks: Vec<Option<PatternRegion>> = refs
+    /// The boundary in instance `index` of the region bounded by `sources` in instance 0.
+    fn boundary(&self, sources: &[CurveFragmentKey], index: u32) -> Vec<CurveFragmentKey> {
+        if index == 0 {
+            return sources.to_vec();
+        }
+        let mut keys: Vec<CurveFragmentKey> = sources
             .iter()
-            .map(|r| {
-                if r.key.sketch != sketch_id {
-                    return r.pattern;
-                }
-                self.patterns.iter().find_map(|(id, _)| {
-                    let (index, _) = self.region_instance(*id, &r.key.boundary)?;
-                    let follows = self
-                        .pattern_family(*id, &r.key.boundary)
-                        .is_some_and(|family| {
-                            family.iter().all(|boundary| {
-                                refs.iter().any(|other| {
-                                    other.key.sketch == sketch_id && other.key.boundary == *boundary
-                                })
-                            })
-                        });
-                    (follows || index != 0).then_some(PatternRegion {
-                        pattern: *id,
-                        follows,
-                    })
-                })
+            .map(|k| CurveFragmentKey {
+                entity: self.pattern.copy_id(self.id, k.entity, index),
+                start: match k.start {
+                    FragmentStart::Cut { by, nth } => FragmentStart::Cut {
+                        by: if self.pattern.sources.contains(&by) {
+                            self.pattern.copy_id(self.id, by, index)
+                        } else {
+                            by
+                        },
+                        nth,
+                    },
+                    FragmentStart::Own => FragmentStart::Own,
+                },
             })
             .collect();
-        for (r, mark) in refs.iter_mut().zip(marks) {
-            r.pattern = mark;
+        keys.sort_unstable();
+        keys
+    }
+
+    /// The region of `r` in every instance among the regions `keys`, `None` when it is no instance region.
+    fn family(&self, r: &RegionRef, keys: &[&RegionKey]) -> Option<CopyPick> {
+        // Picks saved before `must_keep_half` build as they did, also where a cut loses a copy.
+        let whole = r.must_keep_half;
+        let (own, sources) = self.region(&r.key.boundary, whole)?;
+        let mut all: Vec<Vec<CurveFragmentKey>> = self
+            .indices()
+            .map(|index| self.boundary(&sources, index))
+            .collect();
+        let at = self.indices().position(|index| index == own)?;
+        if whole {
+            let made: HashSet<&[CurveFragmentKey]> =
+                keys.iter().map(|key| key.boundary.as_slice()).collect();
+            if all.iter().any(|b| !made.contains(b.as_slice())) {
+                let cut: HashMap<u32, &RegionKey> = keys
+                    .iter()
+                    .filter_map(|key| {
+                        let (index, bounds) = self.region(&key.boundary, whole)?;
+                        (bounds == sources).then_some((index, *key))
+                    })
+                    .collect();
+                for (index, boundary) in self.indices().zip(&mut all) {
+                    if let Some(key) = cut
+                        .get(&index)
+                        .filter(|_| !made.contains(boundary.as_slice()))
+                    {
+                        boundary.clone_from(&key.boundary);
+                    }
+                }
+            }
         }
+        let own = all[at].clone();
+        Some(CopyPick::Family { own, all })
     }
 }
 

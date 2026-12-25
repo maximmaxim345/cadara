@@ -7,10 +7,11 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::pattern::{Axis, AxisRef, WorldAxis};
 use modeling_module::operation::revolve::Revolve;
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
+    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint, X_AXIS,
 };
+use modeling_module::operation::sketch_pattern::{PatternKind, PatternRow, SketchPattern};
 use modeling_module::operation::sweep::Sweep;
-use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{SessionChange, SessionData};
@@ -94,13 +95,7 @@ fn block(hole: Option<(f64, f64)>, projected: &[u128], drawn: Sketch) -> Persist
         .expect("the base sketch builds")
         .filled_regions()
         .iter()
-        .map(|region| RegionRef {
-            key: region.key.clone(),
-            probe: region.probe,
-            boundary: region.key.boundary.clone(),
-            pattern: None,
-            accepted: Vec::new(),
-        })
+        .map(|region| RegionRef::new(region.key.clone(), region.probe))
         .collect();
     add(
         &mut pd,
@@ -231,6 +226,31 @@ fn a_new_step_picks_an_uncut_only_region_like_a_click() {
 
     assert_eq!(picks.len(), 1);
     assert_eq!(picks[0].accepted, []);
+    assert_step_builds(&pd, 25.0 * PI * 5.0);
+}
+
+#[test]
+fn a_projected_edge_cuts_the_only_region_of_a_pattern_of_one() {
+    let mut drawn = circle((20.0, 0.0), 5.0);
+    drawn.apply_change(SketchChange::SetPattern {
+        id: id(3300),
+        pattern: SketchPattern::new(
+            vec![id(CIRCLE)],
+            PatternKind::Linear {
+                first: PatternRow {
+                    direction: X_AXIS,
+                    count: 1,
+                    spacing: 15.0,
+                },
+                second: None,
+            },
+        ),
+    });
+    let mut pd = block(None, &[BOTTOM], drawn);
+    let picks = open(&mut pd, extrude());
+
+    assert_eq!(picks.len(), 1);
+    assert_eq!(picks[0].accepted.len(), 2, "it covers both halves");
     assert_step_builds(&pd, 25.0 * PI * 5.0);
 }
 

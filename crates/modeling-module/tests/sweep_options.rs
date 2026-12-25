@@ -349,13 +349,7 @@ fn ring_region(sketch: &Sketch) -> RegionRef {
         .iter()
         .find(|r| r.key == region.key)
         .expect("computed regions cover the profile");
-    RegionRef {
-        key: hit.key.clone(),
-        probe,
-        boundary: hit.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }
+    RegionRef::new(hit.key.clone(), probe)
 }
 
 #[test]

@@ -7,7 +7,7 @@ use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
-use modeling_module::profile::{shown_profile, Profile, ProfileRegion};
+use modeling_module::profile::{shown_profile, Profile, ProfileRegion, RegionLookup};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -31,7 +31,7 @@ impl Shapes {
         } else {
             fills
                 .iter()
-                .map(|selection| open_holes(&filled(&profile, selection)))
+                .map(|selection| open_holes(&filled(&sketch, &profile, selection)))
                 .sum()
         };
         Self {
@@ -43,11 +43,21 @@ impl Shapes {
     }
 }
 
-/// The regions of `profile` a solid made from `selection` fills.
-fn filled<'a>(profile: &'a Profile, selection: &RegionSelection) -> Vec<&'a ProfileRegion> {
+/// The regions of `profile`, made from `sketch`, a solid made from `selection` fills.
+fn filled<'a>(
+    sketch: &Sketch,
+    profile: &'a Profile,
+    selection: &RegionSelection,
+) -> Vec<&'a ProfileRegion> {
     match selection {
         RegionSelection::All => profile.regions.iter().collect(),
-        RegionSelection::Regions(refs) => refs.iter().flat_map(|r| profile.covered_by(r)).collect(),
+        RegionSelection::Regions(refs) => {
+            let mut lookup = RegionLookup::new(profile, sketch);
+            refs.iter()
+                .filter_map(|r| lookup.pick(r))
+                .flat_map(|picked| picked.regions)
+                .collect()
+        }
     }
 }
 

@@ -14,7 +14,7 @@ use crate::operation::sketch::{
 };
 use crate::operation::sweep::CurveChain;
 use crate::persistent_data::Step;
-use crate::profile::ProfileRegion;
+use crate::profile::{ProfileRegion, RegionLookup};
 use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{GeometryKey, LidPart, TopoName, TopoRef};
 use crate::topo::registry::{Neighbors, Surroundings};
@@ -711,7 +711,10 @@ impl BuiltModel {
         let regions: Vec<&ProfileRegion> = match &profile.regions {
             RegionSelection::All => shown.regions.iter().collect(),
             RegionSelection::Regions(list) => {
-                list.iter().flat_map(|r| shown.covered_by(r)).collect()
+                let mut lookup = RegionLookup::new(&shown, sketch);
+                (list.iter().filter_map(|r| lookup.pick(r)))
+                    .flat_map(|picked| picked.regions)
+                    .collect()
             }
         };
         let (low, high) = regions

@@ -776,14 +776,20 @@ impl<'a> StepTool<'a> {
     }
 }
 
-/// `region` with the regions it covers in `shown` accepted, none while it is there as it is.
+/// `region` with the regions it covers in `shown` accepted, none while it is there as it is. In the
+/// one instance of a pattern it stops following the count once projected edges divide it, as no
+/// copy of it could be found.
 fn with_pieces(mut region: RegionRef, shown: &Sketch) -> RegionRef {
-    region.accepted = shown_profile(region.key.sketch, shown).map_or_else(Vec::new, |profile| {
-        let covered = profile.covered_by(&region).into_iter();
-        covered.map(|piece| piece.key.clone()).collect()
-    });
-    if region.accepted == [region.key.clone()] {
-        region.accepted.clear();
+    region.accepted.clear();
+    let Some(profile) = shown_profile(region.key.sketch, shown) else {
+        return region;
+    };
+    if profile.picked_by(shown, &region).is_none() {
+        region.pattern = None;
+    }
+    let picked = profile.picked_by(shown, &region).unwrap_or_default();
+    if picked.iter().all(|piece| piece.key != region.key) {
+        region.accepted = picked.into_iter().map(|piece| piece.key.clone()).collect();
     }
     region
 }

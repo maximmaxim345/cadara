@@ -3,14 +3,15 @@
 
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::SketchChange;
 use modeling_module::operation::sketch::{
-    compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
+    compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity,
 };
 use modeling_module::operation::sketch::{PlaneFrame, SketchPlane};
 use modeling_module::operation::{sketch_edit, ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::profile::build_profile;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::Rollback;
@@ -23,14 +24,11 @@ use std::f64::consts::PI;
 use uuid::Uuid;
 
 mod common;
+use common::picks::{
+    add_step, draw_line, edit_sketch, found_again, inner_block, lost, model_with_selected_region,
+    pt, region_ref_at, saved_before, DEPTH, EXTRUDE_STEP, SKETCH_STEP,
+};
 use common::{rect_sketch, saved_part_at};
-
-fn pt(x: f64, y: f64) -> SketchPoint {
-    SketchPoint {
-        pos: Point2D::new(x, y),
-        fixed: false,
-    }
-}
 
 fn sketch_id() -> Uuid {
     Uuid::from_u128(2000)
@@ -169,68 +167,6 @@ fn square_with_hole_boundaries_are_attributed() {
         .find(|r| r.key.boundary.len() == 1)
         .expect("disk bounded by the circle only");
     assert_eq!(disk.key.boundary[0].entity, circle);
-}
-
-const SKETCH_STEP: u128 = 100;
-const EXTRUDE_STEP: u128 = 200;
-const DEPTH: f64 = 0.5;
-
-fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-        folder: None,
-    }));
-}
-
-/// Region reference for the region of `sketch` containing `probe`.
-fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
-    let regions = compute_regions(
-        Uuid::from_u128(SKETCH_STEP),
-        sketch,
-        &ResolvedFrame::world(Plane::XY),
-    )
-    .unwrap();
-    let profile = modeling_module::profile::build_profile(Uuid::from_u128(SKETCH_STEP), sketch);
-    let region = profile
-        .region_containing(probe)
-        .expect("a region contains the probe");
-    let hit = regions
-        .iter()
-        .find(|r| r.key == region.key)
-        .expect("computed regions cover the profile");
-    RegionRef {
-        key: hit.key.clone(),
-        probe,
-        boundary: hit.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }
-}
-
-fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData {
-    let reference = region_ref_at(&sketch, probe);
-    let mut pd = PersistentData::default();
-    add_step(&mut pd, SKETCH_STEP, ModelingOperation::Sketch(sketch));
-    add_step(
-        &mut pd,
-        EXTRUDE_STEP,
-        ModelingOperation::Extrude(Extrude {
-            sketch_id: Uuid::from_u128(SKETCH_STEP),
-            extent: ExtrudeExtent::Blind { depth: DEPTH },
-            picked_mode: Some(ExtrudeMode::Add),
-            owns_faces: false,
-            regions: RegionSelection::Regions(vec![reference]),
-            faces: Vec::new(),
-            faces_oriented: true,
-            ends_on_plane: true,
-            taper: 0.0,
-        }),
-    );
-    pd
 }
 
 #[test]
@@ -376,44 +312,6 @@ fn region_reference_survives_added_intersection() {
     assert!((mass - ring).abs() < 1e-6, "ring mass: {mass} vs {ring}");
 }
 
-/// An outer 10 x 10 rectangle around an inner 4 x 4 one, with the inner one extruded.
-fn inner_block() -> PersistentData {
-    let mut sketch = rect_sketch(SketchPlane::World(Plane::XY), 1, (0.0, 0.0), (10.0, 10.0));
-    let inner = rect_sketch(SketchPlane::World(Plane::XY), 101, (3.0, 3.0), (7.0, 7.0));
-    sketch.points.extend(inner.points);
-    sketch.entities.extend(inner.entities);
-    model_with_selected_region(sketch, Point2D::new(4.5, 4.0))
-}
-
-fn draw_line(pd: &mut PersistentData, id: u128, from: (f64, f64), to: (f64, f64)) {
-    for (point, at) in [(id, from), (id + 1, to)] {
-        edit_sketch(
-            pd,
-            SketchChange::AddPoint {
-                id: Uuid::from_u128(point),
-                point: pt(at.0, at.1),
-            },
-        );
-    }
-    edit_sketch(
-        pd,
-        SketchChange::AddEntity {
-            id: Uuid::from_u128(id + 2),
-            entity: SketchEntity::Line {
-                start: Uuid::from_u128(id),
-                end: Uuid::from_u128(id + 1),
-            },
-        },
-    );
-}
-
-fn found_again(built: &BuiltModel) -> bool {
-    built
-        .warnings
-        .iter()
-        .any(|w| w.step == Uuid::from_u128(EXTRUDE_STEP) && w.message.contains("region changed"))
-}
-
 #[test]
 fn a_picked_inner_rectangle_stays_the_block_when_a_line_crosses_it() {
     let lines = [
@@ -424,13 +322,199 @@ fn a_picked_inner_rectangle_stays_the_block_when_a_line_crosses_it() {
     for (from, to) in lines {
         let mut pd = inner_block();
         draw_line(&mut pd, 500, from, to);
-        let built = pd.build();
-        let mass = built.shape.volume();
-        assert!(
-            (mass - 16.0 * DEPTH).abs() < 1e-6,
-            "the inner block, not the frame, after a line from {from:?} to {to:?}: {mass}"
+        for pd in [saved_before(&pd), pd] {
+            let built = pd.build();
+            let mass = built.shape.volume();
+            assert!(
+                (mass - 16.0 * DEPTH).abs() < 1e-6,
+                "the inner block, not the frame, after a line from {from:?} to {to:?}: {mass}"
+            );
+            assert!(found_again(&built), "{:?}", built.warnings);
+        }
+    }
+}
+
+const CROSS: [((f64, f64), (f64, f64)); 2] = [((5.0, 3.0), (5.0, 7.0)), ((3.0, 5.0), (7.0, 5.0))];
+
+/// The inner rectangle of `inner_block` without the outer one, picked.
+fn lone_block() -> PersistentData {
+    model_with_selected_region(
+        rect_sketch(SketchPlane::World(Plane::XY), 101, (3.0, 3.0), (7.0, 7.0)),
+        Point2D::new(4.5, 4.0),
+    )
+}
+
+#[test]
+fn a_picked_rectangle_cut_in_four_keeps_all_pieces() {
+    let past_the_corners = [((5.0, 2.0), (5.0, 8.0)), ((2.0, 5.0), (8.0, 5.0))];
+    for lines in [CROSS, past_the_corners] {
+        let mut lone = lone_block();
+        let mut framed = inner_block();
+        for (id, (from, to)) in [500, 510].into_iter().zip(lines) {
+            draw_line(&mut lone, id, from, to);
+            draw_line(&mut framed, id, from, to);
+        }
+        let on_main = saved_before(&lone).build();
+        assert!(on_main.errors.is_empty() && found_again(&on_main));
+        assert_eq!(names(&lone.build()), names(&on_main));
+        for pd in [lone, framed] {
+            let built = pd.build();
+            assert!(built.errors.is_empty(), "{:?}", built.errors);
+            assert!(found_again(&built), "{:?}", built.warnings);
+            let volume = built.shape.volume();
+            assert!((volume - 16.0 * DEPTH).abs() < 1e-6, "{volume}");
+        }
+    }
+}
+
+/// `lone_block` picked with `count` lines ending on its walls from outside, which are deleted, and then cut in four.
+fn cut_in_four_after_losing_starts(count: usize) -> BuiltModel {
+    let mut sketch = rect_sketch(SketchPlane::World(Plane::XY), 101, (3.0, 3.0), (7.0, 7.0));
+    let touching = [
+        ((4.0, 3.0), (4.0, 1.0)),
+        ((7.0, 4.0), (9.0, 4.0)),
+        ((6.0, 7.0), (6.0, 9.0)),
+        ((3.0, 6.0), (1.0, 6.0)),
+        ((6.0, 3.0), (6.0, 1.0)),
+    ];
+    let ids: Vec<u128> = (0..count as u128).map(|i| 600 + 10 * i).collect();
+    for (id, (from, to)) in ids.iter().zip(touching) {
+        push_line(&mut sketch, *id, from, to);
+    }
+    let mut pd = model_with_selected_region(sketch, Point2D::new(4.5, 4.0));
+    for id in ids {
+        edit_sketch(
+            &mut pd,
+            SketchChange::DeleteEntity {
+                id: Uuid::from_u128(id + 2),
+            },
         );
-        assert!(found_again(&built), "{:?}", built.warnings);
+    }
+    for (id, (from, to)) in [500, 510].into_iter().zip(CROSS) {
+        draw_line(&mut pd, id, from, to);
+    }
+    pd.build()
+}
+
+#[test]
+fn pieces_keeping_less_than_half_together_are_lost() {
+    let half = cut_in_four_after_losing_starts(4);
+    assert!(half.errors.is_empty(), "{:?}", half.errors);
+    assert!((half.shape.volume() - 16.0 * DEPTH).abs() < 1e-6);
+    let less = cut_in_four_after_losing_starts(5);
+    assert!(lost(&less), "{:?}", less.errors);
+}
+
+#[test]
+fn a_picked_rectangle_moved_away_and_cut_in_four_is_found_where_it_went() {
+    let mut pd = inner_block();
+    // Both lines cut the frame in four too, around all four walls of the rectangle.
+    draw_line(&mut pd, 500, (7.5, -1.0), (7.5, 11.0));
+    draw_line(&mut pd, 510, (-1.0, 7.5), (11.0, 7.5));
+    for corner in 0..4u128 {
+        let (x, y) = [(6.0, 6.0), (9.0, 6.0), (9.0, 9.0), (6.0, 9.0)][corner as usize];
+        edit_sketch(
+            &mut pd,
+            SketchChange::MovePoint {
+                id: Uuid::from_u128(101 + corner),
+                pos: Point2D::new(x, y),
+            },
+        );
+    }
+    let saved = saved_before(&pd).build();
+    assert!(saved.shape.volume() > 9.0 * DEPTH + 1.0);
+    let built = pd.build();
+    assert!(found_again(&built), "{:?}", built.errors);
+    assert!((built.shape.volume() - 9.0 * DEPTH).abs() < 1e-6);
+}
+
+#[test]
+fn a_picked_circle_or_washer_cut_across_keeps_both_halves() {
+    let mut washer = lone_circle();
+    washer.entities.push((
+        Uuid::from_u128(12),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(1),
+            radius: 0.5,
+        },
+    ));
+    let whole = std::f64::consts::PI * DEPTH;
+    let mut on_a_plate = lone_circle();
+    let plate = rect_sketch(SketchPlane::World(Plane::XY), 101, (-2.0, -2.0), (2.0, 2.0));
+    on_a_plate.points.extend(plate.points);
+    on_a_plate.entities.extend(plate.entities);
+    for (sketch, volume) in [
+        (lone_circle(), whole),
+        (washer, 0.75 * whole),
+        (on_a_plate, whole),
+    ] {
+        for y in [0.1, -0.7] {
+            let mut pd = model_with_selected_region(sketch.clone(), Point2D::new(0.6, 0.5));
+            draw_line(&mut pd, 500, (-3.0, y), (3.0, y));
+            for pd in [saved_before(&pd), pd] {
+                let built = pd.build();
+                assert!(built.errors.is_empty(), "{:?}", built.errors);
+                assert!(found_again(&built), "{:?}", built.warnings);
+                let found = built.shape.volume();
+                assert!((found - volume).abs() < 1e-6, "{found} vs {volume}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_drawn_circle_an_edge_beside_it_cuts_is_kept_until_it_is_deleted() {
+    // Picked in the sketch as drawn, before the edges projected into it cut the circle.
+    let mut pd = model_with_selected_region(lone_circle(), Point2D::new(0.5, 0.5));
+    let corners = [(-3.0, 0.1), (3.0, 0.1), (3.0, 4.0), (-3.0, 4.0)];
+    for i in 0..4 {
+        let (from, to) = (corners[i], corners[(i + 1) % 4]);
+        draw_line(&mut pd, 500 + 10 * i as u128, from, to);
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!((built.shape.volume() - std::f64::consts::PI * DEPTH).abs() < 1e-6);
+    edit_sketch(
+        &mut pd,
+        SketchChange::DeleteEntity {
+            id: Uuid::from_u128(11),
+        },
+    );
+    let saved = saved_before(&pd).build();
+    assert!((saved.shape.volume() - 6.0 * 3.9 * DEPTH).abs() < 1e-6);
+    let built = pd.build();
+    assert!(lost(&built), "{:?}", built.warnings);
+    assert_eq!(built.shape.solids().len(), 0);
+}
+
+#[test]
+fn a_circle_cut_across_that_left_the_picked_point_is_found_where_it_went() {
+    let mut sketch = rect_sketch(SketchPlane::World(Plane::XY), 101, (-2.0, -2.0), (2.0, 2.0));
+    sketch.points.push((Uuid::from_u128(1), pt(-0.5, -0.5)));
+    sketch.entities.push((
+        Uuid::from_u128(11),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(1),
+            radius: 1.0,
+        },
+    ));
+    // Once over the plate's edge, once all on the plate, which a line through the circle cuts in two.
+    for to in [(-2.0, -1.8), (-0.9, -0.9)] {
+        let mut pd = model_with_selected_region(sketch.clone(), Point2D::new(0.3, 0.0));
+        draw_line(&mut pd, 500, (-3.0, -0.9), (3.0, -0.9));
+        edit_sketch(
+            &mut pd,
+            SketchChange::MovePoint {
+                id: Uuid::from_u128(1),
+                pos: Point2D::new(to.0, to.1),
+            },
+        );
+        let saved = saved_before(&pd).build();
+        assert!(saved.errors.is_empty() && found_again(&saved));
+        let built = pd.build();
+        assert!(found_again(&built), "{to:?}: {:?}", built.errors);
+        let found = built.shape.volume();
+        assert!((found - PI * DEPTH).abs() < 1e-6, "{to:?}: {found}");
     }
 }
 
@@ -638,10 +722,68 @@ fn a_picked_circle_that_no_longer_bounds_it_whole_warns() {
         through_hole,
     ];
     for (i, pd) in cases.iter().enumerate() {
+        let built = saved_before(pd).build();
+        assert!(
+            built.errors.is_empty(),
+            "saved case {i}: {:?}",
+            built.errors
+        );
+        assert!(found_again(&built), "saved case {i}: {:?}", built.warnings);
+        // Of the two pieces of the crescent the ring keeps none.
         let built = pd.build();
-        assert!(built.errors.is_empty(), "case {i}: {:?}", built.errors);
-        assert!(found_again(&built), "case {i}: {:?}", built.warnings);
+        assert_eq!(lost(&built), i == 0, "case {i}: {:?}", built.errors);
+        assert_eq!(
+            found_again(&built),
+            i != 0,
+            "case {i}: {:?}",
+            built.warnings
+        );
     }
+}
+
+#[test]
+fn a_pattern_of_a_step_whose_pick_is_lost_fails_too() {
+    let mut pd = model_with_selected_region(overlapping_circles(), Point2D::new(-0.7, 0.0));
+    let pattern = Uuid::from_u128(900);
+    add_step(
+        &mut pd,
+        900,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(EXTRUDE_STEP)]),
+            direction: Axis::world(WorldAxis::Y),
+            count: 3,
+            spacing: 5.0,
+        }),
+    );
+    let whole = pd.build();
+    assert!(whole.errors.is_empty(), "{:?}", whole.errors);
+    assert_eq!(whole.shape.solids().len(), 3);
+    edit_sketch(
+        &mut pd,
+        SketchChange::SetCircleRadius {
+            id: Uuid::from_u128(12),
+            radius: 0.3,
+        },
+    );
+    let saved = saved_before(&pd).build();
+    assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+    assert_eq!(saved.shape.solids().len(), 3);
+    let built = pd.build();
+    let failed: Vec<Uuid> = built.errors.iter().map(|e| e.step).collect();
+    assert_eq!(failed, [Uuid::from_u128(EXTRUDE_STEP), pattern]);
+    assert_eq!(built.shape.solids().len(), 0);
+}
+
+#[test]
+fn the_flag_of_a_new_pick_is_stored_and_a_saved_pick_reads_without_it() {
+    let new = region_ref_at(&lone_circle(), Point2D::new(0.0, 0.0));
+    let stored = serde_json::to_value(&new).unwrap();
+    assert_eq!(stored["must_keep_half"], true);
+    let mut older = stored.clone();
+    older.as_object_mut().unwrap().remove("must_keep_half");
+    let saved: RegionRef = serde_json::from_value(older.clone()).unwrap();
+    assert!(!saved.must_keep_half);
+    assert_eq!(serde_json::to_value(&saved).unwrap(), older);
 }
 
 #[test]
@@ -784,13 +926,6 @@ fn square() -> Sketch {
     sketch.entities.retain(|(id, _)| *id != Uuid::from_u128(15));
     sketch.points.retain(|(id, _)| *id != Uuid::from_u128(5));
     sketch
-}
-
-fn edit_sketch(pd: &mut PersistentData, change: SketchChange) {
-    pd.apply(ModelingTransaction::Edit {
-        step_id: Uuid::from_u128(SKETCH_STEP),
-        change: ModelingChange::Sketch(change),
-    });
 }
 
 #[test]

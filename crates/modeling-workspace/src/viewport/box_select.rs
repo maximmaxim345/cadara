@@ -812,13 +812,7 @@ fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) 
             .collect();
         let mut item = Item::new(Target::Region(
             shown.step_id,
-            RegionRef {
-                key: region.key.clone(),
-                probe: region.probe,
-                boundary: region.key.boundary.clone(),
-                pattern: None,
-                accepted: Vec::new(),
-            },
+            RegionRef::new(region.key.clone(), region.probe),
         ));
         item.span = span_of(view, world.iter().copied());
         item.shown = samples(view, &world).map(|(_, at, _)| at).collect();

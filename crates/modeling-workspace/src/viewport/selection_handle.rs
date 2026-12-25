@@ -105,15 +105,15 @@ fn region_anchor(
     sketch_frames: &[(uuid::Uuid, ResolvedFrame)],
 ) -> Option<(Vec3, Vec3)> {
     let (sketch, region) = state.view.picked_regions.last()?;
-    let (_, _, profile) = state
+    let (_, drawn, profile) = state
         .view
         .sketch_profiles
         .iter()
         .find(|(id, ..)| id == sketch)?;
     let probe = profile
-        .covered_by(region)
-        .first()
-        .map_or(region.probe, |r| r.probe);
+        .picked_by(drawn, region)
+        .and_then(|covered| covered.first().map(|r| r.probe))
+        .unwrap_or(region.probe);
     let (_, frame) = sketch_frames.iter().find(|(id, _)| id == sketch)?;
     let world = frame.origin + frame.x_axis * probe.x + frame.y_axis * probe.y;
     #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
