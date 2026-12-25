@@ -397,4 +397,6 @@ baselines! {
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
     rib: "rib",
+    contour_flange: "contour-flange",
+    flange: "flange",
 }

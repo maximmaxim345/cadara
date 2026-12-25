@@ -8,6 +8,7 @@ use crate::operation::{
     datum::DatumKind,
     extrude::ExtrudeExtent,
     fillet::Fillet,
+    flange::{Flange, Relief},
     hole::{Drill, Hole, HoleKind, HoleTip},
     lid::Lid,
     move_body::MoveBody,
@@ -47,7 +48,7 @@ pub enum Number {
     RotateX,
     RotateY,
     RotateZ,
-    /// A reference image's size across.
+    /// A reference image's size across, or how wide a contour flange is.
     Width,
     /// A reference image's turn in its plane.
     Rotation,
@@ -99,6 +100,19 @@ pub enum Number {
     Gap,
     /// How far a lid's snap sticks out of its lip.
     SnapSize,
+    /// The inside radius of a sheet's bends.
+    BendRadius,
+    /// How long a flange is.
+    Length,
+    /// How far a flange turns out of its sheet.
+    BendAngle,
+    /// What a flange leaves free at the start of its edge.
+    StartInset,
+    EndInset,
+    ReliefWidth,
+    ReliefDepth,
+    /// What two flanges leave open at their corner.
+    CornerGap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,7 +140,11 @@ impl Number {
             Self::SecondDistance => "Distance 2",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
-            Self::Angle | Self::DatumAngle | Self::DraftAngle | Self::ChamferAngle => "Angle",
+            Self::Angle
+            | Self::DatumAngle
+            | Self::DraftAngle
+            | Self::ChamferAngle
+            | Self::BendAngle => "Angle",
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
@@ -157,6 +175,13 @@ impl Number {
             Self::LipThickness => "Lip thickness",
             Self::Gap => "Gap",
             Self::SnapSize => "Snap size",
+            Self::BendRadius => "Inside radius",
+            Self::Length => "Length",
+            Self::StartInset => "Start inset",
+            Self::EndInset => "End inset",
+            Self::ReliefWidth => "Relief width",
+            Self::ReliefDepth => "Relief depth",
+            Self::CornerGap => "Corner gap",
         }
     }
 
@@ -256,7 +281,8 @@ impl Number {
             | Self::Twist
             | Self::DatumAngle
             | Self::DraftAngle
-            | Self::ChamferAngle => Unit::Degree,
+            | Self::ChamferAngle
+            | Self::BendAngle => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity => Unit::Percent,
@@ -287,7 +313,14 @@ impl Number {
             | Self::LipHeight
             | Self::LipThickness
             | Self::Gap
-            | Self::SnapSize => Unit::Millimeter,
+            | Self::SnapSize
+            | Self::BendRadius
+            | Self::Length
+            | Self::StartInset
+            | Self::EndInset
+            | Self::ReliefWidth
+            | Self::ReliefDepth
+            | Self::CornerGap => Unit::Millimeter,
         }
     }
 
@@ -398,6 +431,10 @@ impl Number {
                 Self::SectionSize,
             ],
             ModelingOperation::Draft(_) => &[Self::DraftAngle],
+            ModelingOperation::ContourFlange(_) => {
+                &[Self::Width, Self::Thickness, Self::BendRadius]
+            }
+            ModelingOperation::Flange(f) => Self::of_flange(f),
             _ => &[],
         }
     }
@@ -482,6 +519,10 @@ impl Number {
             (Self::LipThickness, ModelingOperation::Lid(l)) => Some(l.lip_thickness),
             (Self::Gap, ModelingOperation::Lid(l)) => Some(l.gap),
             (Self::SnapSize, ModelingOperation::Lid(l)) => Some(l.snap_size),
+            (Self::Width, ModelingOperation::ContourFlange(f)) => Some(f.width),
+            (Self::Thickness, ModelingOperation::ContourFlange(f)) => Some(f.thickness),
+            (Self::BendRadius, ModelingOperation::ContourFlange(f)) => Some(f.bend_radius),
+            (_, ModelingOperation::Flange(f)) => self.get_flange(f),
             (Self::Pitch, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
@@ -607,6 +648,10 @@ impl Number {
             (Self::LipThickness, ModelingOperation::Lid(l)) => l.lip_thickness = value,
             (Self::Gap, ModelingOperation::Lid(l)) => l.gap = value,
             (Self::SnapSize, ModelingOperation::Lid(l)) => l.snap_size = value,
+            (Self::Width, ModelingOperation::ContourFlange(f)) => f.width = value,
+            (Self::Thickness, ModelingOperation::ContourFlange(f)) => f.thickness = value,
+            (Self::BendRadius, ModelingOperation::ContourFlange(f)) => f.bend_radius = value,
+            (_, ModelingOperation::Flange(f)) => self.set_flange(f, value),
             (Self::Pitch, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Pitch { pitch } = &mut c.size {
                     *pitch = value;
@@ -625,6 +670,56 @@ impl Number {
                     None => {}
                 }
             }
+            _ => {}
+        }
+    }
+
+    /// The numbers of a flange: its reliefs only where it leaves some of an edge free, the gap only between two edges.
+    const fn of_flange(flange: &Flange) -> &'static [Self] {
+        let has_reliefs = flange.is_set_in() && !matches!(flange.relief, Relief::None);
+        macro_rules! with_reliefs {
+            ($($n:expr),*) => {
+                match (has_reliefs, flange.edges.len()) {
+                    (false, 0 | 1) => &[$($n),*],
+                    (false, _) => &[$($n,)* Self::CornerGap],
+                    (true, 0 | 1) => &[$($n,)* Self::ReliefWidth, Self::ReliefDepth],
+                    (true, _) => &[$($n,)* Self::ReliefWidth, Self::ReliefDepth, Self::CornerGap],
+                }
+            };
+        }
+        with_reliefs!(
+            Self::Length,
+            Self::BendAngle,
+            Self::BendRadius,
+            Self::StartInset,
+            Self::EndInset
+        )
+    }
+
+    const fn get_flange(self, flange: &Flange) -> Option<f64> {
+        Some(match self {
+            Self::Length => flange.length,
+            Self::BendAngle => flange.angle.to_degrees(),
+            Self::BendRadius => flange.bend_radius,
+            Self::StartInset => flange.inset[0],
+            Self::EndInset => flange.inset[1],
+            Self::ReliefWidth => flange.relief_width,
+            Self::ReliefDepth => flange.relief_depth,
+            Self::CornerGap => flange.gap,
+            _ => return None,
+        })
+    }
+
+    const fn set_flange(self, flange: &mut Flange, value: f64) {
+        match self {
+            Self::Length => flange.length = value,
+            Self::BendAngle => flange.angle = value.to_radians(),
+            Self::BendRadius => flange.bend_radius = value,
+            Self::StartInset => flange.inset[0] = value,
+            Self::EndInset => flange.inset[1] = value,
+            Self::ReliefWidth => flange.relief_width = value,
+            Self::ReliefDepth => flange.relief_depth = value,
+            Self::CornerGap => flange.gap = value,
             _ => {}
         }
     }
@@ -848,9 +943,19 @@ impl Number {
             | Self::SectionSize
             | Self::LipHeight
             | Self::LipThickness
-            | Self::SnapSize => value > 1e-12,
+            | Self::SnapSize
+            | Self::BendRadius
+            | Self::Length
+            | Self::ReliefWidth
+            | Self::ReliefDepth
+            | Self::CornerGap => value > 1e-12,
             // The kernel takes a gap of less than 1e-4 for none.
             Self::Gap => value == 0.0 || value >= 1e-3,
+            Self::StartInset | Self::EndInset => value >= 0.0,
+            Self::BendAngle => {
+                let [least, most] = Flange::ANGLES;
+                (least - 1e-9..=most + 1e-9).contains(&value)
+            }
             Self::Revolutions => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::ChamferAngle => (1.0..180.0).contains(&value),
@@ -915,8 +1020,15 @@ impl Number {
             | Self::SectionSize
             | Self::LipHeight
             | Self::LipThickness
-            | Self::SnapSize => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::SnapSize
+            | Self::BendRadius
+            | Self::Length
+            | Self::ReliefWidth
+            | Self::ReliefDepth
+            | Self::CornerGap => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::Gap => "Enter 0 for no gap, or a length from 0.001 mm up, like 0.2 mm.",
+            Self::StartInset | Self::EndInset => "Enter 0 or a length above it, like 5 mm.",
+            Self::BendAngle => "Enter an angle from 2 to 170, like 90 or 45 deg.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."

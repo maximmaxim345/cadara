@@ -20,7 +20,9 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::sketch_spline::named_by_curves;
 use modeling_module::operation::{
     coil::CoilSection,
+    contour_flange::WidthSide,
     extrude::ExtrudeMode,
+    flange::{FlangePosition, Relief},
     hole_size::{HoleFit, ISO_METRIC},
     pattern::WorldAxis,
     rib::RibSide,
@@ -443,8 +445,9 @@ impl PartWorkspace {
                     .map_or_else(|| "draft".to_string(), |i| i.to_string());
                 if let Some(error) = s.outbox.step_errors.iter().find(|e| e.step == step.id) {
                     lines.push(format!(
-                        "debug dump step: {row} {} error: {error}",
-                        step.name
+                        "debug dump step: {row} {} error: {}",
+                        step.name,
+                        error.text(Self::units(cx))
                     ));
                 }
                 if let Some(warning) = s
@@ -743,7 +746,7 @@ impl PartWorkspace {
                 .map(|e| {
                     let step =
                         Self::step(cx, e.step).map_or_else(|| e.step.to_string(), |s| s.name);
-                    format!("{step}: {e}")
+                    format!("{step}: {}", e.text(Self::units(cx)))
                 })
                 .collect()
         };
@@ -951,6 +954,8 @@ impl PartWorkspace {
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
                 "coil" => StepKind::Coil,
+                "contourflange" => StepKind::ContourFlange,
+                "flange" => StepKind::Flange,
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
@@ -1108,6 +1113,31 @@ impl PartWorkspace {
                 "equal" => ChamferType::Equal,
                 "two" => ChamferType::Two,
                 "angle" => ChamferType::Angle,
+                _ => return None,
+            })),
+
+            "flip"
+                if Self::draft(cx).is_some_and(|d| {
+                    matches!(d.item.operation, ModelingOperation::ContourFlange(_))
+                }) =>
+            {
+                Message::Draft(DraftMessage::FlipSheet)
+            }
+            "widthside" => Message::Draft(DraftMessage::SetWidthSide(match arg {
+                "one" => WidthSide::One,
+                "symmetric" => WidthSide::Symmetric,
+                "other" => WidthSide::Other,
+                _ => return None,
+            })),
+            "position" => Message::Draft(DraftMessage::SetFlangePosition(match arg {
+                "beyond" => FlangePosition::Beyond,
+                "flush" => FlangePosition::Flush,
+                _ => return None,
+            })),
+            "relief" => Message::Draft(DraftMessage::SetRelief(match arg {
+                "square" => Relief::Square,
+                "round" => Relief::Round,
+                "none" => Relief::None,
                 _ => return None,
             })),
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {

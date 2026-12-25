@@ -164,7 +164,7 @@ pub struct BeforeDraftNode {
 }
 
 #[node(BeforeDraftNode)]
-/// The model before a previewed Fillet, Chamfer, Hole or Sweep draft, whose edges its field picks, once it is built.
+/// The model before a previewed Fillet, Chamfer, Flange, Hole or Sweep draft, whose edges its field picks, once it is built.
 fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let part = project.open_data_by_id::<ModelingModule>(self.data_uuid)?;
     let draft = part.session_data().draft.as_ref()?;
@@ -172,6 +172,7 @@ fn run(&self, project: &ProjectState) -> Option<SharedModel> {
         draft.item.operation,
         ModelingOperation::Fillet(_)
             | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Flange(_)
             | ModelingOperation::Hole(_)
             | ModelingOperation::Sweep(_)
     );

@@ -494,6 +494,90 @@ impl Solid {
         })
     }
 
+    /// How thick the sheet is in the bend one side of which is the round `face`, `None` when no
+    /// other side turns with it.
+    fn bend_thickness(&self, face: usize) -> Option<f64> {
+        let own = self.faces[face].surface;
+        let Surface::Round {
+            axis,
+            radius,
+            convex,
+            ..
+        } = own
+        else {
+            return None;
+        };
+        let reach = |face: usize| {
+            let edges = self.faces[face].edges.iter();
+            let along = edges.flat_map(|edge| &self.edges[*edge].points);
+            along.fold([f64::MAX, f64::MIN], |[low, high], p| {
+                let at = p.coords.dot(&axis);
+                [low.min(at), high.max(at)]
+            })
+        };
+        let [low, high] = reach(face);
+        let depths = self.faces.iter().enumerate().filter_map(|(at, side)| {
+            let Surface::Round {
+                radius: r,
+                convex: c,
+                ..
+            } = side.surface
+            else {
+                return None;
+            };
+            let depth = if convex { radius - r } else { r - radius };
+            let turns = c != convex && depth > CLOSE && own.coaxial(&side.surface);
+            let [from, to] = if turns { reach(at) } else { return None };
+            (to.min(high) - from.max(low) > CLOSE).then_some(depth)
+        });
+        depths.min_by(f64::total_cmp)
+    }
+
+    /// How thick the sheet is in the bend with the round `face`, when that is not `thickness`.
+    pub(super) fn other_bend(&self, face: usize, thickness: f64) -> Option<f64> {
+        let here = self.bend_thickness(face)?;
+        ((here - thickness).abs() > CLOSE).then_some(here)
+    }
+
+    /// The face that the `wall` standing on the sheet at `at` leads up to and how thick the part is
+    /// there, when that is a thicker sheet and no rib or boss.
+    fn thicker(&self, wall: usize, (at, normal): (P3, V3), thickness: f64) -> Option<(usize, f64)> {
+        self.faces[wall].edges.iter().find_map(|edge| {
+            let top = self.beyond(wall, *edge)?;
+            let depth = match self.faces[top].surface {
+                Surface::Flat { at: p, normal: n }
+                    if turned(&normal, &n) < PARALLEL && (p - at).dot(&normal) > CLOSE =>
+                {
+                    let depths = self.behind(top, |_| true).into_iter();
+                    let depth = depths.map(|(_, depth, _)| depth).min_by(f64::total_cmp)?;
+                    self.is_sheet(top, depth).then_some(depth)
+                }
+                Surface::Round { .. } => self.bend_thickness(top),
+                _ => None,
+            };
+            let depth = depth.filter(|depth| *depth > thickness + CLOSE)?;
+            Some((top, depth))
+        })
+    }
+
+    /// Whether the material `depth` deep under the flat `face` is a sheet: a bend of that thickness
+    /// goes on from it, or it is at least twice as wide.
+    fn is_sheet(&self, face: usize, depth: f64) -> bool {
+        let bends = self.faces[face].edges.iter().any(|edge| {
+            let next = self.beyond(face, *edge);
+            let bend = next.and_then(|next| self.bend_thickness(next));
+            bend.is_some_and(|bend| (bend - depth).abs() < CLOSE)
+        });
+        let wide = || {
+            let Surface::Flat { at, normal } = self.faces[face].surface else {
+                return false;
+            };
+            let ring = self.outline(face, &plane_frame(at, normal));
+            ring.is_some_and(|ring| ring.width() + CLOSE > 2.0 * depth)
+        };
+        bends || wide()
+    }
+
     /// Whether `wall` meets the plane of the flat `face`, as both sides of a rib standing on it do.
     fn stands_on(&self, wall: usize, face: usize) -> bool {
         let Surface::Flat { at, normal } = self.faces[face].surface else {
@@ -637,6 +721,15 @@ impl Solid {
                 return Ok(Over::Down);
             }
             let why = self.why_sharp(face, edge, other, thickness);
+            if let Some((top, here)) =
+                (self.thicker(other, (at, normal), thickness)).filter(|_| why == Refused::Raised)
+            {
+                let why = Refused::Thickness {
+                    thickness,
+                    here: Some(here),
+                };
+                return Ok(Over::Rises(UnfoldError::at(why, [self.face(top)])));
+            }
             let shown = match why {
                 Refused::Sharp { .. } => self.edge(edge),
                 _ => self.face(other),
@@ -668,6 +761,11 @@ impl Solid {
                     Refused::Uneven {
                         inside: radius,
                         outside: radius + thickness,
+                    }
+                } else if let Some(here) = self.other_bend(other, thickness) {
+                    Refused::Thickness {
+                        thickness,
+                        here: Some(here),
                     }
                 } else {
                     Refused::Raised

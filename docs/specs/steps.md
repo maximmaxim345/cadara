@@ -247,7 +247,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   warns, naming the sketch ("Sketch 3 has errors, so Extrude 4 may be
   wrong."), and one whose sketch failed names it in its error ("Sketch 3
   failed, so Extrude 4 can't build.").
-- A Fillet or Chamfer that lost some of its edges rounds the rest and warns
+- A Fillet, Chamfer or Flange that lost some of its edges builds the rest and warns
   how many it lost, with Pick again, and fails only with none left. Edges
   on a suppressed step count as lost, and the warning names the step: "1 of
   3 picked edges is on Extrude 2, which is suppressed."
@@ -405,7 +405,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 ## Bodies that overlap each other
 
-- Extrude, Revolve, Sweep, Loft, Coil, Rib, Hole and Pattern take bodies that
+- Extrude, Revolve, Sweep, Loft, Coil, Rib, Contour flange, Hole and Pattern take bodies that
   overlap each other like bodies that touch: an Add fuses every body it
   touches into one, and a cut cuts each body it reaches.
 
@@ -766,8 +766,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 - A previewed draft draws what it adds green and what it removes red, both
   translucent.
-- Extrude, Revolve, Sweep, Loft, Coil, Rib, Lid, Thicken, Pattern, Hole and Combine record
-  their tool, every other step (Fillet, Chamfer, Shell, Draft, Move, Delete
+- Extrude, Revolve, Sweep, Loft, Coil, Rib, Lid, Contour flange, Thicken, Pattern, Hole and Combine record
+  their tool, every other step (Fillet, Chamfer, Flange, Shell, Draft, Move, Delete
   face, Offset face) records the difference of the body before and after it,
   and when those volumes don't add up its faces are tinted instead.
 - The removed volume and its edges also draw faded where the model hides
@@ -778,7 +778,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   sits (`ToolPreview::handle`).
 - The Parts panel lists the parts the previewed step makes, also while
   editing a step, unless it adds more than once like a pattern's copies.
-- Fillet and Chamfer keep their preview on while their Edges field picks
+- Fillet, Chamfer and Flange keep their preview on while their Edges field picks
   (`edge-pick-preview.md`).
 
 ## Pattern and Fillet specifics

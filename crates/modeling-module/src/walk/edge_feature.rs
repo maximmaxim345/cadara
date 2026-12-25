@@ -626,7 +626,7 @@ impl WalkState<'_> {
 
     /// Fails `step` with `error` when no picked edge is left, else warns how many of the `picked` were lost,
     /// naming a suppressed step they lie on.
-    fn report_lost_edges(
+    pub(super) fn report_lost_edges(
         &mut self,
         step: Uuid,
         picked: &[TopoRef],
@@ -860,7 +860,10 @@ impl WalkState<'_> {
 }
 
 /// The edges each picked reference resolves to, with the reference's place in the pick list.
-fn resolve_picks(names: &NameRegistry, refs: &[TopoRef]) -> (Vec<Edge>, Vec<Option<usize>>, bool) {
+pub(super) fn resolve_picks(
+    names: &NameRegistry,
+    refs: &[TopoRef],
+) -> (Vec<Edge>, Vec<Option<usize>>, bool) {
     let mut edges = Vec::new();
     let mut picks = Vec::new();
     let mut unresolved = false;

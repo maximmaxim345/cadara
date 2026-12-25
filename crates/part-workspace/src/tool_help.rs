@@ -112,6 +112,16 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Grows a cover or a liner of one thickness on faces. Pick the faces, then drag \
                    the arrow or type the thickness.",
         },
+        StepKind::ContourFlange => ToolHelp {
+            frames: &[d::CONTOUR_FLANGE_1, d::CONTOUR_FLANGE_2],
+            text: "Bends a sheet along an open sketch line and rounds its corners. Pick a line, \
+                   then set the width and the thickness.",
+        },
+        StepKind::Flange => ToolHelp {
+            frames: &[d::FLANGE_1, d::FLANGE_2],
+            text: "Bends a wall up from a sheet. Pick the edges it starts at, then set its \
+                   height and angle.",
+        },
         StepKind::Import => return None,
     };
     Some(help)

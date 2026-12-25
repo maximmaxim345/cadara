@@ -58,6 +58,7 @@ pub enum NameTag {
     // unchanged: ExtrudeCap, ExtrudeSide, ExtrudeCapEdge, ExtrudeSpineEdge,
     // FaceExtrude*, FilletFace, ChamferFace, HoleWall, ShellInnerFace,
     // SweepSide, LoftSide, PatternInstance, Imported, Inserted, SplitPiece
+    // added with their steps: Contour* (contour-flange.md), Flange* (flange.md)
     /// Face no step names on purpose. Parents: its named neighbor faces.
     FaceAmong { index: u32 },
     /// Edge no step names on purpose. Parents: the two faces it lies between.
@@ -467,7 +468,9 @@ selects both.
 - Pieces a later boolean splits a face or edge into still share its name.
   A pick stands for the piece nearest its fingerprint
   (`ModelingViewportState::pick_is`), so a click selects and highlights one
-  piece and a click on the other adds it.
+  piece and a click on the other adds it. A step that names what it makes after
+  a picked edge has to tell the pieces apart itself. Flange does so with a
+  stored number per pick (`flange.md`, Face names).
 
 ### Later twins
 
@@ -599,6 +602,16 @@ without saying so. Shell and Extrude of faces follow these rules
 - Saved format: none.
 - Tests: `tests/shell_split_face.rs`, `tests/extrude_split_face.rs`,
   `tests/hole_split_face.rs`.
+
+Sheet metal steps name every face they make, and their edges get the fallback
+names of section 2:
+
+- Contour flange: `ContourLeg`, `ContourBend`, `ContourEnd` and
+  `ContourFlank`, by the sketch curves they come from and no index
+  (`contour-flange.md`, Face names).
+- Flange: `FlangeLeg`, `FlangeBend`, `FlangeTip`, `FlangeFlank`,
+  `FlangeBendFlank` and `FlangeRelief`, with the picked edge as their only
+  parent (`flange.md`, Face names).
 
 ## 14. Extrude ends on a curved face
 

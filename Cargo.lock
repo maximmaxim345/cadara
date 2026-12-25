@@ -2617,6 +2617,7 @@ dependencies = [
  "glam 0.34.4",
  "model-cache",
  "modeling-module",
+ "module",
  "modules",
  "nalgebra",
  "occara",

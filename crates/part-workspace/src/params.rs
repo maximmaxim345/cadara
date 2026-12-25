@@ -15,11 +15,13 @@ use crate::suggestions::Preset;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
+    contour_flange::{ContourFlange, WidthSide},
     datum::{DatumKind, NEW_ANGLE},
     datum_axis::DatumAxis,
     datum_point::DatumPoint,
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
+    flange::{Flange, FlangePosition, Relief},
     hole::{Drill, Hole, HoleKind, HoleTip},
     hole_size::{HoleFit, HoleSize},
     move_body::{default_pivot, MoveBody},
@@ -31,7 +33,8 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::placement::Placement;
-use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::session_data::{DraftOrigin, Rollback, SessionChange};
+use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::topo::name::{NameTag, TopoRef};
@@ -331,6 +334,11 @@ pub enum DraftMessage {
     ToggleConnectedFaces,
     /// The Side of a Thicken, into the body or out of it.
     SetThickenInside(bool),
+    /// Moves the sheet of a contour flange to the other side of its curve.
+    FlipSheet,
+    SetWidthSide(WidthSide),
+    SetFlangePosition(FlangePosition),
+    SetRelief(Relief),
 }
 
 impl PartWorkspace {
@@ -347,6 +355,15 @@ impl PartWorkspace {
                 it.next().map(|s| s.id)
             }
         }
+    }
+
+    /// The sheet of the newest contour flange or flange before the open new step, or before the one added next.
+    pub(crate) fn last_sheet(cx: &ViewCx<'_>) -> Option<Sheet> {
+        let before = match Self::draft(cx).map(|draft| &draft.origin) {
+            Some(DraftOrigin::New(before)) => *before,
+            _ => Self::new_step_position(cx),
+        };
+        Self::tool(cx).last_sheet(before, &Self::outer_parameters(cx))
     }
 
     /// Parameter-panel message handling: add steps, edit values, pick flows.
@@ -623,6 +640,26 @@ impl PartWorkspace {
             DraftMessage::SetRibSide(side) => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Rib(r) = op {
                     r.side = *side;
+                }
+            }),
+            DraftMessage::FlipSheet => self.edit_draft(cx, |op| {
+                if let ModelingOperation::ContourFlange(f) = op {
+                    f.flip();
+                }
+            }),
+            DraftMessage::SetWidthSide(side) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::ContourFlange(f) = op {
+                    f.side = *side;
+                }
+            }),
+            DraftMessage::SetFlangePosition(position) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Flange(f) = op {
+                    f.position = *position;
+                }
+            }),
+            DraftMessage::SetRelief(relief) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Flange(f) = op {
+                    f.relief = *relief;
                 }
             }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
@@ -947,6 +984,11 @@ impl PartWorkspace {
                 ModelingOperation::Thicken(modeling_module::operation::thicken::Thicken::default()),
                 "Thicken",
             ),
+            StepKind::ContourFlange => (
+                ModelingOperation::ContourFlange(ContourFlange::default()),
+                "Contour flange",
+            ),
+            StepKind::Flange => (ModelingOperation::Flange(Flange::default()), "Flange"),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })
@@ -963,7 +1005,7 @@ impl PartWorkspace {
         let parsed = self.parse_field(&cx.read(), crate::numbers::Field::Step(number), &text);
         let expression = Self::typed_expression(&cx.read(), &text);
         self.numbers.insert(number, text);
-        self.numbers_edited = true;
+        self.numbers_edited.insert(number);
         let held = Self::preview_held(&cx.read());
         // Preview the typed value while the field keeps picking.
         let preview_typed = |app: &Self, cx: &ViewCx<'_>| {

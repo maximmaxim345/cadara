@@ -75,6 +75,10 @@ pub enum Icon {
     Rib,
     /// A block with one side leaning away from the upright it had.
     DraftFaces,
+    /// A bent sheet seen from its end, the curve it follows on its outside.
+    ContourFlange,
+    /// A sheet seen from its end with a wall bent up at its edge.
+    Flange,
     Hole,
     Pattern,
     Mirror,
@@ -227,6 +231,8 @@ impl Icon {
             Self::Coil => outlines::COIL,
             Self::Rib => outlines::RIB,
             Self::DraftFaces => outlines::DRAFT_FACES,
+            Self::ContourFlange => outlines::CONTOUR_FLANGE,
+            Self::Flange => outlines::FLANGE,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,

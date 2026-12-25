@@ -7,8 +7,8 @@
 //! with its reason and [`StepTool::refusal`] says what blocks Accept. Builds include the open
 //! draft while its preview is on, and [`StepTool::status`] reads the errors, warnings and info
 //! lines a build gave the draft's step. What the dialog keeps beside the draft between actions
-//! lives in a [`StepDialog`] its caller holds. [`extrude`] and [`datum`] have the inputs of Extrude
-//! and Datum, [`hole`] what Accept of a Hole waits for.
+//! lives in a [`StepDialog`] its caller holds. [`extrude`], [`contour_flange`] and [`datum`] have
+//! the inputs of those steps, [`hole`] what Accept of a Hole waits for.
 //!
 //! ```
 //! use modeling_module::tool::{self, StepDialog, StepTool};
@@ -33,8 +33,10 @@
 //! assert!(!writes.is_empty());
 //! ```
 
+pub mod contour_flange;
 pub mod datum;
 pub mod extrude;
+pub mod flange;
 pub mod hole;
 pub mod sizes;
 
@@ -237,6 +239,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Coil(_)
                 | ModelingOperation::Thicken(_)
                 | ModelingOperation::Lid(_)
+                | ModelingOperation::ContourFlange(_)
                 | ModelingOperation::Pattern(_)
         ) {
             return None;
@@ -537,6 +540,7 @@ impl<'a> StepTool<'a> {
             }
             ModelingOperation::Coil(c) => c.mode = mode,
             ModelingOperation::Thicken(t) => t.mode = mode,
+            ModelingOperation::ContourFlange(f) => f.mode = mode,
             _ => {}
         }
         Some(operation)

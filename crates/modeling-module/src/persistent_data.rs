@@ -127,6 +127,7 @@ impl Step {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.as_slice()
             }
+            ModelingOperation::Flange(f) => &f.edges,
             _ => return None,
         };
         Some(&edges.get(error.named_edge()?)?.name)
@@ -608,10 +609,14 @@ impl DataSection for PersistentData {
                 if self.steps.iter().any(|s| s.id == c.id) {
                     return;
                 }
+                let mut operation = c.operation;
+                if let ModelingOperation::Flange(flange) = &mut operation {
+                    flange.number_edges();
+                }
                 let step = Step {
                     id: c.id,
                     name: c.name,
-                    operation: c.operation,
+                    operation,
                     part_number: c.part_number,
                     expressions: vec![],
                     suppressed: false,

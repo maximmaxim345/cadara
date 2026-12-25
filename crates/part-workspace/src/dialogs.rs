@@ -18,10 +18,12 @@ use modeling_module::number::{LOOSE_GAP, SLIDING_GAP, TIGHT_GAP};
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{Coil, CoilSection, CoilSize},
+    contour_flange::{ContourFlange, WidthSide},
     datum::DatumKind,
     datum_axis::DatumAxis,
     datum_point::DatumPoint,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
+    flange::{Flange, FlangePosition, Relief},
     hole::{Hole, HoleKind, HoleTip},
     lid::Lid,
     pattern::PatternSource,
@@ -121,6 +123,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| (s.outbox.step_errors.clone(), s.outbox.step_warnings.clone()));
+        let units = Self::units(cx);
         let mut lines = Vec::new();
         let status = Self::tool(cx).status(step, &self.dialog, &step_errors, &step_warnings, &[]);
         let (lost, errors): (Vec<_>, Vec<_>) = status
@@ -161,10 +164,11 @@ impl PartWorkspace {
             ));
         }
         for error in errors {
+            let text = error.text(units);
             let line = match self.failed_input(cx, &error.error, step) {
-                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
+                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {text}"))
                     .action("Pick again", repair),
-                None => icara::StatusLine::error(error.to_string()),
+                None => icara::StatusLine::error(text),
             };
             let named = step.named_edge(&error.error).cloned();
             lines.push(match named {
@@ -371,6 +375,8 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
             modeling_module::operation::ModelingOperation::OffsetFace(_) => "Offset face",
             modeling_module::operation::ModelingOperation::Thicken(_) => "Thicken",
+            modeling_module::operation::ModelingOperation::ContourFlange(_) => "Contour flange",
+            modeling_module::operation::ModelingOperation::Flange(_) => "Flange",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -419,6 +425,16 @@ impl PartWorkspace {
                 panel = panel.push(self.axis_field(cx, &step.operation));
                 panel = panel.push(self.coil_fields(cx, &step.operation, coil));
                 panel = panel.push(caption("Operation", mode_row(coil.mode)));
+            }
+            ModelingOperation::ContourFlange(flange) => {
+                panel = panel.push(self.pick_field(cx, PickField::Curve, &step.operation));
+                panel = panel.push(sheet_rows(flange));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(caption("Operation", mode_row(flange.mode)));
+            }
+            ModelingOperation::Flange(flange) => {
+                panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
+                panel = panel.push(self.flange_fields(cx, &step.operation, flange));
             }
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
@@ -1220,6 +1236,53 @@ impl PartWorkspace {
         .into()
     }
 
+    /// The Position row and the numbers of a flange, with the Relief row where it leaves some of an edge free.
+    fn flange_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        flange: &Flange,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row};
+        let position = |label, position| {
+            icara::segment_button(
+                label,
+                flange.position == position,
+                Some(Message::Draft(DraftMessage::SetFlangePosition(position))),
+            )
+        };
+        let relief = |label, relief| {
+            icara::segment_button(
+                label,
+                flange.relief == relief,
+                Some(Message::Draft(DraftMessage::SetRelief(relief))),
+            )
+        };
+        let mut fields = column![caption(
+            "Position",
+            row![
+                position("Beyond edge", FlangePosition::Beyond),
+                position("Flush", FlangePosition::Flush),
+            ],
+        )]
+        .spacing(4);
+        for number in Number::of(operation) {
+            fields = fields.push(self.step_number_field(cx, operation, number));
+            // The rows a set in flange adds come below the insets, so no field above them moves.
+            if number == Number::EndInset && flange.is_set_in() {
+                fields = fields.push(caption(
+                    "Relief",
+                    row![
+                        relief("Square", Relief::Square),
+                        relief("Round", Relief::Round),
+                        relief("None", Relief::None),
+                    ],
+                ));
+            }
+        }
+        fields.into()
+    }
+
     /// The numbers under the Tip row of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
     fn through_hole_fields<'a>(
         &'a self,
@@ -1378,6 +1441,8 @@ impl PartWorkspace {
             {
                 Some(PickField::Profiles)
             }
+            ModelingOperation::ContourFlange(f) if f.curve.is_empty() => Some(PickField::Curve),
+            ModelingOperation::Flange(f) if f.edges.is_empty() => Some(PickField::Edges),
             ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Thicken(t) if t.faces.is_empty() => Some(PickField::OpenFaces),
@@ -1481,6 +1546,35 @@ fn rib_rows<'a>(rib: &Rib) -> iced::Element<'a, Message> {
                 side("Both sides", RibSide::Both),
                 side("One side", RibSide::One),
                 side("Other side", RibSide::Other),
+            ],
+        ),
+    ]
+    .spacing(3)
+    .into()
+}
+
+/// The Sheet side and Direction rows of the contour flange dialog.
+fn sheet_rows<'a>(flange: &ContourFlange) -> iced::Element<'a, Message> {
+    use iced::widget::{column, row};
+    let side = |label, side| {
+        icara::segment_button(
+            label,
+            flange.side == side,
+            Some(Message::Draft(DraftMessage::SetWidthSide(side))),
+        )
+    };
+    column![
+        caption(
+            "Sheet side",
+            // Never lit, since the sheet starts on whichever side the curve turns to.
+            icara::segment_button("Flip", false, Some(Message::Draft(DraftMessage::FlipSheet))),
+        ),
+        caption(
+            "Direction",
+            row![
+                side("One side", WidthSide::One),
+                side("Symmetric", WidthSide::Symmetric),
+                side("Other side", WidthSide::Other),
             ],
         ),
     ]

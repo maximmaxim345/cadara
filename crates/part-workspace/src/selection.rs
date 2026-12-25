@@ -9,6 +9,7 @@ use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
     chamfer::{ChamferSide, ChamferTarget},
     coil::{CoilProfile, CoilSection},
+    contour_flange::ContourFlange,
     datum::{DatumKind, DatumPlane, POINTS},
     datum_axis::{DatumAxis, AXIS_POINTS},
     datum_point::DatumPoint,
@@ -16,10 +17,12 @@ use modeling_module::operation::{
     draft::DraftFaces,
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
+    flange::Flange,
     hole::{EdgeDistance, EdgeLine, Hole, SketchPoints},
     offset_face::OffsetFace,
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     point::PointRef,
+    rib::Rib,
     shell::Shell,
     sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
     sweep::{CurveChain, PathCurve, Sweep},
@@ -30,7 +33,7 @@ use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
-use modeling_module::tool::{datum, extrude, StepTool};
+use modeling_module::tool::{contour_flange, datum, extrude, flange, StepTool};
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
@@ -81,7 +84,7 @@ pub enum PickField {
     Target,
     /// The bodies a Combine merges into its target.
     Tools,
-    /// The open curve of a Rib.
+    /// The open curve of a Rib or Contour flange.
     Curve,
     /// The flat face a lid lies on, or one of its edges.
     Rim,
@@ -117,9 +120,10 @@ impl PickField {
     #[allow(clippy::too_many_lines)]
     pub fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
-            ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
-            ExtentError, FilletError, HoleError, LidError, MoveError, OffsetFaceError,
-            PatternError, ProfileError, ProfileFeature, RibError, ShellError, ThickenError,
+            ChamferError, CoilError, CombineError, ContourFlangeError, DatumError, DeleteFaceError,
+            DraftFacesError, ExtentError, FilletError, FlangeError, HoleError, LidError, MoveError,
+            OffsetFaceError, PatternError, ProfileError, ProfileFeature, RibError, ShellError,
+            ThickenError,
         };
         let picks_edges = |error: &FilletError| {
             matches!(
@@ -152,6 +156,9 @@ impl PickField {
                 | ChamferError::MissingSide { .. }
                 | ChamferError::Corner(_)
                 | ChamferError::Touched(_),
+            )
+            | WalkError::Flange(
+                FlangeError::MissingEdge | FlangeError::Edge { .. } | FlangeError::Meet { .. },
             ) => Self::Edges,
             WalkError::Shell(
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
@@ -221,9 +228,11 @@ impl PickField {
                 missing: ProfileError::MissingCenterline,
                 ..
             } => Self::Centerline,
-            WalkError::Profile(ProfileError::MissingRibCurve)
+            WalkError::Profile(
+                ProfileError::MissingRibCurve | ProfileError::MissingFlangeCurve,
+            )
             | WalkError::InputFailed {
-                missing: ProfileError::MissingRibCurve,
+                missing: ProfileError::MissingRibCurve | ProfileError::MissingFlangeCurve,
                 ..
             }
             | WalkError::Rib(
@@ -236,6 +245,14 @@ impl PickField {
                 | RibError::EndPastBody
                 | RibError::Open
                 | RibError::InsideBody,
+            )
+            | WalkError::ContourFlange(
+                ContourFlangeError::Gap
+                | ContourFlangeError::Spline
+                | ContourFlangeError::Closed
+                | ContourFlangeError::MeetsItself
+                | ContourFlangeError::ArcCorner
+                | ContourFlangeError::MissingEdge,
             ) => Self::Curve,
             WalkError::Profile(
                 ProfileError::MissingPathSketch
@@ -530,6 +547,9 @@ impl PickField {
                 ModelingOperation::Chamfer(_) => {
                     "Pick the edges to chamfer, or faces for all their edges."
                 }
+                ModelingOperation::Flange(_) => {
+                    "Pick the edges of the sheet to bend flanges up at."
+                }
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
             Self::Centers => "Pick a face or sketch points for the hole.",
@@ -586,6 +606,9 @@ impl PickField {
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
             Self::Tools => "Pick the tool bodies.",
+            Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
+                "Pick a sketch curve for the sheet."
+            }
             Self::Curve => "Pick a sketch curve for the rib.",
             Self::Rim => "Pick the flat rim around an opening.",
         }
@@ -604,7 +627,9 @@ impl PickField {
                 PatternSource::Bodies { .. } => Self::Bodies,
             }),
             ModelingOperation::Hole(_) => Some(Self::Centers),
-            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
+            ModelingOperation::Fillet(_)
+            | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Flange(_) => Some(Self::Edges),
             ModelingOperation::Shell(_)
             | ModelingOperation::Draft(_)
             | ModelingOperation::DeleteFace(_)
@@ -613,7 +638,7 @@ impl PickField {
             ModelingOperation::Lid(_) => Some(Self::Rim),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
-            ModelingOperation::Rib(_) => Some(Self::Curve),
+            ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => Some(Self::Curve),
             _ => None,
         }
     }
@@ -657,7 +682,7 @@ impl PickField {
                 fields
             }
             ModelingOperation::Fillet(f) => crate::fillet_sets::fields(f),
-            ModelingOperation::Chamfer(_) => vec![Self::Edges],
+            ModelingOperation::Chamfer(_) | ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::Shell(_)
             | ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
@@ -682,7 +707,7 @@ impl PickField {
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::Move(_) => vec![Self::MoveBody],
             ModelingOperation::Combine(_) => vec![Self::Target, Self::Tools],
-            ModelingOperation::Rib(_) => vec![Self::Curve],
+            ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::Draft(_) => vec![Self::OpenFaces, Self::Plane],
             _ => vec![],
         }
@@ -808,6 +833,7 @@ impl PickField {
                 let ChamferTarget::Edges(edges) = &c.target;
                 count(edges.len(), "edge", "edges")
             }
+            (Self::Edges, ModelingOperation::Flange(f)) => count(f.edges.len(), "edge", "edges"),
             (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
             (Self::OpenFaces, ModelingOperation::Draft(d)) => count(d.faces.len(), "face", "faces"),
             (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => {
@@ -829,6 +855,9 @@ impl PickField {
             (Self::Tools, ModelingOperation::Combine(c)) => count(c.tools.len(), "body", "bodies"),
             (Self::Curve, ModelingOperation::Rib(r)) => {
                 count(r.curve.curves.len(), "curve", "curves")
+            }
+            (Self::Curve, ModelingOperation::ContourFlange(f)) => {
+                count(f.curve.curves.len(), "curve", "curves")
             }
             _ => None,
         }
@@ -860,6 +889,7 @@ impl PickField {
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 c.target = ChamferTarget::Edges(vec![]);
             }
+            (Self::Edges, ModelingOperation::Flange(f)) => f.edges.clear(),
             (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::OpenFaces, ModelingOperation::Draft(d)) => d.faces.clear(),
             (Self::Plane, ModelingOperation::Draft(d)) => d.neutral = None,
@@ -913,6 +943,7 @@ impl PickField {
             (Self::Target, ModelingOperation::Combine(c)) => c.target = None,
             (Self::Tools, ModelingOperation::Combine(c)) => c.tools.clear(),
             (Self::Curve, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
+            (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
@@ -1008,6 +1039,12 @@ impl PickField {
                     .view
                     .selected
                     .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
+            }
+            (Self::Edges, ModelingOperation::Flange(f)) => {
+                state
+                    .view
+                    .selected
+                    .extend(f.edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
             }
             (
                 Self::OpenFaces,
@@ -1111,6 +1148,9 @@ impl PickField {
             }
             (Self::Curve, ModelingOperation::Rib(r)) => {
                 state.view.picked_curves = chain_picks(&r.curve);
+            }
+            (Self::Curve, ModelingOperation::ContourFlange(f)) => {
+                state.view.picked_curves = chain_picks(&f.curve);
             }
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 state.view.picked_regions = l
@@ -1402,6 +1442,12 @@ impl PickField {
                 state,
                 steps,
             ),
+            (Self::Curve, ModelingOperation::ContourFlange(f)) => read_chain(
+                (&mut f.curve.sketch, &mut f.curve.curves),
+                Some(Sketch::drawn_chain),
+                state,
+                steps,
+            ),
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 // One section per sketch, in pick order.
                 let mut sections: Vec<Uuid> = Vec::new();
@@ -1544,6 +1590,9 @@ impl PickField {
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 let ChamferTarget::Edges(current) = &c.target;
                 c.target = ChamferTarget::Edges(refs(state, SubshapeKind::Edge, current));
+            }
+            (Self::Edges, ModelingOperation::Flange(f)) => {
+                f.edges = refs(state, SubshapeKind::Edge, &f.edges);
             }
             (
                 Self::OpenFaces,
@@ -3309,7 +3358,7 @@ impl PartWorkspace {
             return;
         };
         let model = shown.model();
-        // A previewed Fillet, Chamfer, Hole or Sweep picks on the body before it, `None` until that lands.
+        // A previewed Fillet, Chamfer, Flange, Hole or Sweep picks on the body before it, `None` until that lands.
         let picked_on = if matches!(
             self.active_field,
             Some(
@@ -3661,7 +3710,7 @@ impl PartWorkspace {
 
     /// Whether the draft is a new Coil whose numbers still follow the circle or cylinder its axis takes.
     pub(crate) fn wraps_coil(&self, cx: &ViewCx<'_>) -> bool {
-        !self.numbers_edited
+        self.numbers_edited.is_empty()
             && Self::draft(cx).is_some_and(|d| {
                 matches!(d.origin, DraftOrigin::New(_))
                     && matches!(d.item.operation, ModelingOperation::Coil(_))
@@ -3887,7 +3936,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Draws the edges of the open Fillet, Chamfer or Sweep as picked while the field holding them
+    /// Draws the edges of the open Fillet, Chamfer, Flange or Sweep as picked while the field holding them
     /// does not pick, and the bodies of a Combine's Target or Tools while the other one picks.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
@@ -3911,6 +3960,7 @@ impl PartWorkspace {
                         })
                         .collect()
                 }
+                ModelingOperation::Flange(f) => f.edges.clone(),
                 _ => Vec::new(),
             })
             .iter()
@@ -4136,10 +4186,17 @@ impl PartWorkspace {
             }
             return;
         }
-        // Fillet and chamfer keep the size their dialog shows, like Fusion.
-        let first_pick = (field.summary(&draft.item.operation).is_none()
+        // Fillet and chamfer keep the size their dialog shows, like Fusion. A contour flange and a
+        // flange size the numbers nobody typed yet.
+        let first_pick = ((field.summary(&draft.item.operation).is_none()
+            || matches!(&draft.item.operation, ModelingOperation::Flange(f)
+                if Self::flange_thickness(&cx.read(), f).is_none()))
             && matches!(draft.origin, DraftOrigin::New(_))
-            && !self.numbers_edited
+            && (self.numbers_edited.is_empty()
+                || matches!(
+                    operation,
+                    ModelingOperation::ContourFlange(_) | ModelingOperation::Flange(_)
+                ))
             && !matches!(
                 operation,
                 ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
@@ -4147,8 +4204,13 @@ impl PartWorkspace {
             || self.wraps_coil(&cx.read());
         if first_pick {
             Self::size_to_first_pick(&cx.read(), &mut operation);
+            for number in &self.numbers_edited {
+                if let Some(typed) = number.get(&draft.item.operation) {
+                    number.set(&mut operation, typed);
+                }
+            }
         }
-        Self::grow_to_body(&cx.read(), Some(&draft.item.operation), &mut operation);
+        Self::settle_curve(&cx.read(), Some(&draft.item.operation), &mut operation);
         self.edit_draft_picking(cx, None, &found, |op| *op = operation);
         if first_pick {
             self.load_numbers();
@@ -4160,7 +4222,15 @@ impl PartWorkspace {
         }
     }
 
+    /// How thick the sheet is at the first edge of `flange` that lies at the rim of one.
+    fn flange_thickness(cx: &ViewCx<'_>, flange: &Flange) -> Option<f64> {
+        let built = Self::model_in_view(cx);
+        let mut edges = flange.edges.iter();
+        edges.find_map(|edge| built.sheet_thickness(edge))
+    }
+
     /// Scales a new draft's default size to what was picked first.
+    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
     pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         match operation {
             ModelingOperation::Coil(coil) if coil.section == CoilSection::Sketch => {
@@ -4180,6 +4250,16 @@ impl PartWorkspace {
             ModelingOperation::Rib(rib) => {
                 if let Some(chain) = Self::model_in_view(cx).open_chain(&rib.curve) {
                     rib.thickness = modeling_module::tool::sizes::round_nice(chain.length() / 10.0);
+                }
+            }
+            ModelingOperation::ContourFlange(flange) => {
+                if let Some(chain) = Self::model_in_view(cx).open_chain(&flange.curve) {
+                    contour_flange::size_to_curve(flange, &chain, Self::last_sheet(cx));
+                }
+            }
+            ModelingOperation::Flange(f) => {
+                if let Some(thickness) = Self::flange_thickness(cx, f) {
+                    flange::size_to_sheet(f, thickness, Self::last_sheet(cx));
                 }
             }
             ModelingOperation::Extrude(e) => {
@@ -4267,19 +4347,37 @@ impl PartWorkspace {
     }
 
     /// Grows a rib that took another curve than `before` held to the side the body lies nearer on.
-    pub(crate) fn grow_to_body(
-        cx: &ViewCx<'_>,
-        before: Option<&ModelingOperation>,
-        operation: &mut ModelingOperation,
-    ) {
-        let ModelingOperation::Rib(rib) = operation else {
-            return;
-        };
+    fn grow_to_body(cx: &ViewCx<'_>, before: Option<&ModelingOperation>, rib: &mut Rib) {
         if matches!(before, Some(ModelingOperation::Rib(b)) if b.curve == rib.curve) {
             return;
         }
         if let Some(right) = Self::model_in_view(cx).rib_grows_right(&rib.curve) {
             rib.flipped = right;
+        }
+    }
+
+    /// Settles the side of a rib or contour flange that took another curve than `before` held.
+    pub(crate) fn settle_curve(
+        cx: &ViewCx<'_>,
+        before: Option<&ModelingOperation>,
+        operation: &mut ModelingOperation,
+    ) {
+        if let ModelingOperation::Rib(rib) = operation {
+            Self::grow_to_body(cx, before, rib);
+            return;
+        }
+        let ModelingOperation::ContourFlange(flange) = operation else {
+            return;
+        };
+        let before = match before {
+            Some(ModelingOperation::ContourFlange(before)) => before.clone(),
+            _ => ContourFlange::default(),
+        };
+        if before.curve == flange.curve {
+            return;
+        }
+        if let Some(chain) = Self::model_in_view(cx).open_chain(&flange.curve) {
+            contour_flange::take_curve(flange, &before, &chain);
         }
     }
 

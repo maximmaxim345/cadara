@@ -32,6 +32,7 @@ mod chain_ends;
 mod chamfer_sides;
 mod coil;
 mod combine;
+mod contour_flange;
 mod crossing;
 mod datum;
 mod delete_face;
@@ -41,10 +42,12 @@ mod edge_feature;
 mod edge_sets;
 mod end_face;
 mod extrude;
+mod flange;
 mod hole;
 mod offset_face;
 mod overlaps;
 pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
+pub use flange::sheet_thickness;
 mod import;
 mod lid;
 mod loft;
@@ -52,6 +55,7 @@ mod move_body;
 mod naming;
 mod pattern;
 mod preview;
+mod prism;
 mod reference_image;
 mod references;
 mod revolve;
@@ -629,6 +633,21 @@ impl<'a> WalkState<'a> {
         names: NameRegistry,
         check: Option<Check>,
     ) -> Result<Shape, OperationError> {
+        // Fusing the whole model would also merge the bodies that only touch each other.
+        let pieces = tool.solids();
+        let picks = |solid: &Shape| pieces.iter().any(|piece| touches(solid, piece));
+        self.fuse_into_solids(step, tool, names, check, picks)
+    }
+
+    /// [`Self::fuse_into_body`] with only the solids of the body that `picks` accepts.
+    fn fuse_into_solids(
+        &mut self,
+        step: Uuid,
+        tool: Shape,
+        names: NameRegistry,
+        check: Option<Check>,
+        picks: impl Fn(&Shape) -> bool,
+    ) -> Result<Shape, OperationError> {
         if body_is_empty(&self.body) {
             if self.preview_adds(step, &tool) {
                 self.keep_preview_model(&tool, names, &[]);
@@ -638,11 +657,7 @@ impl<'a> WalkState<'a> {
             }
             return Ok(tool);
         }
-        // Fusing the whole model would also merge the bodies that only touch each other.
-        let pieces = tool.solids();
-        let (reached, untouched) = split_reached(&self.body, |solid| {
-            pieces.iter().any(|piece| touches(solid, piece))
-        });
+        let (reached, untouched) = split_reached(&self.body, picks);
         if reached.is_empty() {
             let result = Compound::builder().add(&self.body).add(&tool).build();
             if self.preview_adds(step, &tool) {
@@ -682,7 +697,7 @@ impl<'a> WalkState<'a> {
                 .judged_body(arguments.as_ref(), &untouched)
                 .ok_or(OperationError::Invalid)?;
             let tool_volume = check.volume;
-            let samples = ToolSamples::new(&check, &body);
+            let samples = ToolSamples::new(&check, &target);
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
             let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
@@ -766,6 +781,24 @@ impl<'a> WalkState<'a> {
         names: NameRegistry,
         check: Option<Check>,
     ) -> Result<(), CutError> {
+        // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
+        let (reached, _) = split_reached(&self.body, |solid| {
+            tools.iter().any(|tool| overlaps(solid, tool))
+                || check.as_ref().is_some_and(|check| check.reaches(solid))
+        });
+        let picks = |solid: &Shape| reached.iter().any(|r| r.is_same(solid));
+        self.subtract_from_solids(step, tools, names, check, picks)
+    }
+
+    /// [`Self::subtract_from_body`] from only the solids of the body that `picks` accepts.
+    fn subtract_from_solids(
+        &mut self,
+        step: Uuid,
+        tools: &[Shape],
+        names: NameRegistry,
+        check: Option<Check>,
+        picks: impl Fn(&Shape) -> bool,
+    ) -> Result<(), CutError> {
         let body = self.body.clone();
         let volumes = Rc::clone(&self.volumes);
         let body_volume = self.volume_of(&body);
@@ -773,11 +806,7 @@ impl<'a> WalkState<'a> {
             || tools.iter().map(|tool| self.volume_of(tool)).sum(),
             |check| check.volume,
         );
-        // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
-        let (reached, untouched) = split_reached(&self.body, |solid| {
-            tools.iter().any(|tool| overlaps(solid, tool))
-                || check.as_ref().is_some_and(|check| check.reaches(solid))
-        });
+        let (reached, untouched) = split_reached(&self.body, picks);
         let target = if let ([_], []) = (reached.as_slice(), untouched.as_slice()) {
             self.body.clone()
         } else {
@@ -865,7 +894,7 @@ impl<'a> WalkState<'a> {
             let sound = Sound::new(inputs, &untouched, balance, &volumes);
             sound.checked(cut, Some(&body), CutError::Kernel)?
         };
-        self.preview_cuts(step, tools);
+        self.preview_cuts(step, &target, tools);
         self.take_checked(names, checked);
         Ok(())
     }
@@ -1111,6 +1140,8 @@ impl<'a> WalkState<'a> {
             ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
             ModelingOperation::Thicken(t) => self.apply_thicken(step.id, t),
             ModelingOperation::Lid(l) => self.apply_lid(step.id, l),
+            ModelingOperation::ContourFlange(f) => self.apply_contour_flange(step.id, f),
+            ModelingOperation::Flange(f) => self.apply_flange(step.id, f),
         }
         if let Some(name) = step
             .operation

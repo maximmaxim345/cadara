@@ -4,6 +4,7 @@ use std::{fmt::Debug, hash::Hash};
 pub mod chamfer;
 pub mod coil;
 pub mod combine;
+pub mod contour_flange;
 pub mod datum;
 pub mod datum_axis;
 pub mod datum_point;
@@ -11,6 +12,7 @@ pub mod delete_face;
 pub mod draft;
 pub mod extrude;
 pub mod fillet;
+pub mod flange;
 pub mod hole;
 pub mod hole_size;
 pub mod import;
@@ -78,6 +80,8 @@ pub enum ModelingOperation {
     OffsetFace(offset_face::OffsetFace),
     Thicken(thicken::Thicken),
     Lid(lid::Lid),
+    ContourFlange(contour_flange::ContourFlange),
+    Flange(flange::Flange),
 }
 
 /// A change to the operation of one step.
@@ -108,6 +112,8 @@ pub enum ModelingChange {
     OffsetFace(offset_face::OffsetFaceChange),
     Thicken(thicken::ThickenChange),
     Lid(lid::LidChange),
+    ContourFlange(contour_flange::ContourFlangeChange),
+    Flange(flange::FlangeChange),
 }
 
 impl ModelingChange {
@@ -137,6 +143,8 @@ impl ModelingChange {
             Self::OffsetFace(c) => c.undo_name(),
             Self::Thicken(c) => c.undo_name(),
             Self::Lid(c) => c.undo_name(),
+            Self::ContourFlange(c) => c.undo_name(),
+            Self::Flange(c) => c.undo_name(),
         }
     }
 
@@ -168,6 +176,8 @@ impl ModelingChange {
             (Self::OffsetFace(a), Self::OffsetFace(b)) => kind(a) == kind(b),
             (Self::Thicken(a), Self::Thicken(b)) => kind(a) == kind(b),
             (Self::Lid(a), Self::Lid(b)) => kind(a) == kind(b),
+            (Self::ContourFlange(a), Self::ContourFlange(b)) => kind(a) == kind(b),
+            (Self::Flange(a), Self::Flange(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -213,6 +223,8 @@ impl Operation for ModelingOperation {
             (Self::OffsetFace(op), ModelingChange::OffsetFace(c)) => op.apply_change(c),
             (Self::Thicken(op), ModelingChange::Thicken(c)) => op.apply_change(c),
             (Self::Lid(op), ModelingChange::Lid(c)) => op.apply_change(c),
+            (Self::ContourFlange(op), ModelingChange::ContourFlange(c)) => op.apply_change(c),
+            (Self::Flange(op), ModelingChange::Flange(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -262,6 +274,10 @@ impl Operation for ModelingOperation {
             }
             (Self::Thicken(a), Self::Thicken(b)) => wrap(a.changes_to(b), ModelingChange::Thicken),
             (Self::Lid(a), Self::Lid(b)) => wrap(a.changes_to(b), ModelingChange::Lid),
+            (Self::ContourFlange(a), Self::ContourFlange(b)) => {
+                wrap(a.changes_to(b), ModelingChange::ContourFlange)
+            }
+            (Self::Flange(a), Self::Flange(b)) => wrap(a.changes_to(b), ModelingChange::Flange),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))
@@ -286,6 +302,7 @@ impl ModelingOperation {
             Self::Loft(l) => Some(l.mode),
             Self::Coil(c) => Some(c.mode),
             Self::Thicken(t) => Some(t.mode),
+            Self::ContourFlange(f) => Some(f.mode),
             _ => None,
         }
     }

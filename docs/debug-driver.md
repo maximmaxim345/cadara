@@ -230,7 +230,7 @@ of a Revolve, Pattern, Coil or Angle datum, the Line or First line of the
 other datums), `secondaxis` (the Second line of a datum point), `points`, `point` and `cylinder` (of the Datum types of those names), `centers`, `references`, `plane` (the Plane field of a Datum,
 Mirror or Image), `secondplane` (the Second plane of a Midway datum or a datum axis), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
-`tools`, `curve` (a rib's Curve) and `set<n>` (the Edges of the n-th set of
+`tools`, `curve` (a rib's or contour flange's Curve) and `set<n>` (the Edges of the n-th set of
 a Fillet with several radii, counted from 1). `msg pickagain:NAME` presses
 Pick again beside the warning or error of that field.
 
@@ -580,7 +580,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
+`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `contourflange`, `flange`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken` and `lid`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -621,6 +621,14 @@ Flip and `msg value:thickness=<mm>` types its Thickness.
 A Draft takes the faces clicked next with `msg field:faces`, its Neutral plane
 with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip and
 `msg value:angle=<deg>` types its Angle.
+`msg flip` also presses the Contour flange's Flip, `msg widthside:<one|symmetric|other>`
+sets its Direction, `msg emode:` its Operation, and its numbers type as
+`msg value:width=<mm>`, `msg value:thickness=<mm>` and `msg value:inside_radius=<mm>`.
+`msg position:<beyond|flush>` sets a Flange's Position and
+`msg relief:<square|round|none>` its Relief, `msg field:edges` takes the edges
+clicked next, and its numbers type as `msg value:length=<mm>`, `angle` (degrees),
+`inside_radius`, `start_inset`, `end_inset`, `relief_width`, `relief_depth` and
+`corner_gap`.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axes drawn in the view (`shown`) and the one under the cursor
@@ -669,7 +677,7 @@ shape may be wrong" warning, keeping the repaired picks, and `msg looksright:<n>
 presses the n-th Looks right of the step, counted from 0.
 
 Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
-Chamfer, Shell, Lid, Draft, Offset face or Thicken shows a drag handle on its number (an arrow, or a knob
+Chamfer, Shell, Lid, Draft, Offset face, Thicken or Flange shows a drag handle on its number (an arrow, or a knob
 on the arc of a Revolve or Draft). `dump` logs the label and value its box shows and its `grab` point: drag it
 with `move`/`press`/`move`/`release` split over several command files. Drags
 snap to steps by the distance dragged, the value and zoom (see `docs/specs/ux-core.md` section 2.5), Shift drags freely. The

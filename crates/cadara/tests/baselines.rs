@@ -802,3 +802,13 @@ fn copies_of_copies_sharing_an_id_build_as_recorded() {
 fn copies_of_copies_that_follow_build_as_recorded() {
     check("settled-copies");
 }
+
+#[test]
+fn contour_flange_project_builds_as_recorded() {
+    check("contour-flange");
+}
+
+#[test]
+fn flange_project_builds_as_recorded() {
+    check("flange");
+}

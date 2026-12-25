@@ -28,6 +28,8 @@ pub enum StepKind {
     DeleteFace,
     OffsetFace,
     Thicken,
+    ContourFlange,
+    Flange,
 }
 
 /// Step kind of an operation, for icons and per-kind tree controls.
@@ -55,6 +57,8 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::DeleteFace(_) => StepKind::DeleteFace,
         ModelingOperation::OffsetFace(_) => StepKind::OffsetFace,
         ModelingOperation::Thicken(_) => StepKind::Thicken,
+        ModelingOperation::ContourFlange(_) => StepKind::ContourFlange,
+        ModelingOperation::Flange(_) => StepKind::Flange,
     }
 }
 
@@ -83,5 +87,7 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::DeleteFace => Icon::DeleteFace,
         StepKind::OffsetFace => Icon::OffsetFace,
         StepKind::Thicken => Icon::Thicken,
+        StepKind::ContourFlange => Icon::ContourFlange,
+        StepKind::Flange => Icon::Flange,
     }
 }

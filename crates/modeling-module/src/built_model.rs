@@ -779,6 +779,13 @@ impl BuiltModel {
         })
     }
 
+    /// How thick the sheet is at its rim along `edge` in mm, `None` where no flange can be bent.
+    #[must_use]
+    pub fn sheet_thickness(&self, edge: &TopoRef) -> Option<f64> {
+        let edge = self.names.resolve_single(edge)?.as_edge()?;
+        crate::walk::sheet_thickness(&self.shape, &edge)
+    }
+
     /// References to the named faces of the body `id`.
     #[must_use]
     pub fn body_faces(&self, id: &crate::body::BodyId) -> Vec<TopoRef> {

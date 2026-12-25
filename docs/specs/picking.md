@@ -289,13 +289,14 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   section of a Loft, the first body the Target of a Combine and the first
   line, edge or face the Axis. A box adds what it catches after the picks
   before it. Steps saved before keep the order they store.
-- Faces stand for their edges in Fillet and Chamfer (only the sharp ones
+- Faces stand for their edges in Fillet, Chamfer and Flange (only the sharp ones
   when a face has any), at the face's place among the clicks, also when clicked while the Edges field picks (a
   click on a face whose edges are all picked drops them), and a Fillet or
   Chamfer keeps the size its open dialog shows when edges are picked into
   it, like Fusion. A Chamfer of two sizes puts its Distance on a face picked
   this way, and of two picked edges on one chain the first says where the
-  Distance lies (`edge-pick-preview.md`).
+  Distance lies (`edge-pick-preview.md`). A Flange takes its sizes from the sheet at the
+  first edge (`flange.md`).
 - One selected face brings the faces of its hole, pocket, boss or run of
   fillets into Delete face (`delete-face.md`). Every selected face brings
   those it runs smoothly into to Offset face (`offset-face.md`).
@@ -310,6 +311,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   sketch yet. While the tree is rolled back only the steps above the
   rollback marker count, also for the tools greyed for want of a sketch or
   a body.
+- Selected sketch curves seed the Curve field of Contour flange with the chain
+  of the last one (`contour-flange.md`).
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
 - Datum picks its Method from the selection before filling its fields

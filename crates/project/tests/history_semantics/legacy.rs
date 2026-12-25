@@ -413,6 +413,8 @@ baselines!(
     "tester-b-limits",
     "tester-b",
     "rib",
+    "contour-flange",
+    "flange",
 );
 
 /// Every baseline of format version 1 is read. Those of version 2 replay in `crates/replay-check`,

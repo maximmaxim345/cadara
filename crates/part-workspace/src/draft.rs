@@ -169,7 +169,7 @@ impl PartWorkspace {
         };
         let step = draft.item.id;
         let name = draft.item.name.clone();
-        self.numbers_edited = false;
+        self.numbers_edited.clear();
         self.face_clicks = Vec::new();
         self.dialog = StepDialog::default();
         self.size_list = None;
@@ -214,7 +214,7 @@ impl PartWorkspace {
         }
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
-            Self::grow_to_body(&cx.read(), None, &mut operation);
+            Self::settle_curve(&cx.read(), None, &mut operation);
         }
         // A datum whose other fields the selection filled still picks its base plane.
         let reads_base =
@@ -291,6 +291,12 @@ impl PartWorkspace {
         match operation {
             ModelingOperation::Extrude(extrude) => {
                 modeling_module::tool::extrude::start(extrude, built);
+            }
+            ModelingOperation::ContourFlange(flange) => {
+                modeling_module::tool::contour_flange::start(flange, Self::last_sheet(cx));
+            }
+            ModelingOperation::Flange(flange) => {
+                modeling_module::tool::flange::start(flange, Self::last_sheet(cx));
             }
             ModelingOperation::Revolve(revolve) => {
                 if let Some(sketch) = last_sketch {

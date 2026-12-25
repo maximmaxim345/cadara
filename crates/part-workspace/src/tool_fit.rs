@@ -62,6 +62,8 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::DeleteFace => "Delete face takes faces",
         StepKind::OffsetFace => "Offset face takes faces",
         StepKind::Thicken => "Thicken takes faces",
+        StepKind::ContourFlange => "Contour flange takes a sketch curve",
+        StepKind::Flange => "Flange takes edges",
     }
 }
 
@@ -73,6 +75,7 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Sweep
         | StepKind::Loft
         | StepKind::Coil
+        | StepKind::ContourFlange
         | StepKind::Import => true,
         StepKind::Sketch
         | StepKind::Fillet
@@ -89,7 +92,8 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Draft
         | StepKind::DeleteFace
         | StepKind::OffsetFace
-        | StepKind::Thicken => false,
+        | StepKind::Thicken
+        | StepKind::Flange => false,
     }
 }
 
@@ -214,13 +218,18 @@ impl PartWorkspace {
                 Some("Make two bodies first")
             }
             StepKind::Extrude if !has_sketch() && !has_solid() => Some("Draw a sketch first"),
-            StepKind::Revolve | StepKind::Sweep | StepKind::Loft | StepKind::Rib
+            StepKind::Revolve
+            | StepKind::Sweep
+            | StepKind::Loft
+            | StepKind::Rib
+            | StepKind::ContourFlange
                 if !has_sketch() =>
             {
                 Some("Draw a sketch first")
             }
             StepKind::Fillet
             | StepKind::Chamfer
+            | StepKind::Flange
             | StepKind::Shell
             | StepKind::Lid
             | StepKind::Hole

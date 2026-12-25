@@ -348,6 +348,7 @@ impl PartWorkspace {
         } else {
             Self::document_name(cx)
         };
+        let name = workspace_kit::export::files::stem(&name);
         Some(format!("{name} flat pattern"))
     }
 

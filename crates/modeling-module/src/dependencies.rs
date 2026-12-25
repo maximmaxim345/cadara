@@ -3,6 +3,7 @@
 use crate::body::{replace_ids, BodyId};
 use crate::operation::chamfer::ChamferTarget;
 use crate::operation::coil::{Coil, CoilSection};
+use crate::operation::contour_flange::ContourFlange;
 use crate::operation::datum::{DatumKind, DatumPlane};
 use crate::operation::datum_axis::DatumAxis;
 use crate::operation::datum_point::DatumPoint;
@@ -18,9 +19,9 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
-    ExtentError, FilletError, HoleError, LidError, MoveError, OffsetFaceError, PatternError,
-    PickedEdge, PlaneError, PointError, ProfileError, ShellError, SketchError, ThickenError,
-    WalkError,
+    ExtentError, FilletError, FlangeError, HoleError, LidError, MoveError, OffsetFaceError,
+    PatternError, PickedEdge, PlaneError, PointError, ProfileError, ShellError, SketchError,
+    ThickenError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use std::ops::Range;
@@ -50,6 +51,7 @@ impl ModelingOperation {
             Self::Coil(coil) => coil_sketch(coil).into_iter().collect(),
             // A cleared curve keeps its sketch in view to pick another one.
             Self::Rib(rib) if !rib.curve.sketch.is_nil() => vec![rib.curve.sketch],
+            Self::ContourFlange(flange) => flange_sketch(flange).into_iter().collect(),
             _ => vec![],
         }
     }
@@ -121,6 +123,11 @@ impl ModelingOperation {
                 let ends = fillet.ends().flat_map(|end| end.start.references());
                 refs.steps.extend(ends.map(|r| r.name.step));
             }
+            Self::Flange(flange) => {
+                for edge in &flange.edges {
+                    topo_refs(edge, &mut refs);
+                }
+            }
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &chamfer.target;
                 for reference in edges.iter().chain(chamfer.sides().iter().map(|s| &s.face)) {
@@ -149,7 +156,9 @@ impl ModelingOperation {
                     }
                 }
             }
-            Self::Loft(_) | Self::Rib(_) => refs.steps = self.consumed_sketches(),
+            Self::Loft(_) | Self::Rib(_) | Self::ContourFlange(_) => {
+                refs.steps = self.consumed_sketches();
+            }
             Self::Pattern(pattern) => {
                 match pattern.source() {
                     PatternSource::Features(steps) => refs.steps.extend(steps),
@@ -233,6 +242,12 @@ fn datum_refs<'a>(datum: &'a DatumPlane, refs: &mut Refs<'a>) {
     }
 }
 
+/// The sketch of a contour flange's curve, also after the curve is cleared to pick another one.
+fn flange_sketch(flange: &ContourFlange) -> Option<Uuid> {
+    let sketch = flange.curve.sketch;
+    (!sketch.is_nil()).then_some(sketch)
+}
+
 /// The sketch a coil sweeps the regions of, read only under [`CoilSection::Sketch`].
 fn coil_sketch(coil: &Coil) -> Option<Uuid> {
     coil.profile
@@ -302,6 +317,7 @@ impl ModelingOperation {
                     })
                     .into()
             }
+            Self::Flange(_) => FlangeError::MissingEdge.into(),
             Self::Shell(_) => ShellError::MissingFace.into(),
             Self::Draft(draft) if draft.faces.contains(reference) => {
                 DraftFacesError::MissingFace.into()
@@ -370,6 +386,10 @@ impl ModelingOperation {
 
     /// Puts `to` in place of every reference equal to `from`.
     pub(crate) fn replace_reference(&mut self, from: &TopoRef, to: &TopoRef) {
+        if let Self::Flange(flange) = self {
+            flange.replace_edge(from, to);
+            return;
+        }
         for reference in self.topo_references_mut() {
             if reference == from {
                 reference.clone_from(to);
@@ -466,6 +486,7 @@ impl ModelingOperation {
                     refs.extend([&mut side.edge, &mut side.face]);
                 }
             }
+            Self::Flange(flange) => refs.extend(&mut flange.edges),
             Self::Datum(datum) => {
                 if datum.kind.reads_base() {
                     plane_refs_mut(&mut datum.base, &mut refs);
@@ -554,7 +575,12 @@ impl ModelingOperation {
                     PathCurve::Sketch { .. } => None,
                 }));
             }
-            Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) | Self::Rib(_) => {}
+            Self::Loft(_)
+            | Self::Import(_)
+            | Self::Move(_)
+            | Self::Combine(_)
+            | Self::Rib(_)
+            | Self::ContourFlange(_) => {}
         }
         refs
     }
@@ -581,6 +607,7 @@ impl ModelingOperation {
             Self::Coil(coil) => Some(coil.mode),
             Self::Thicken(thicken) => Some(thicken.mode),
             Self::Lid(_) => Some(ExtrudeMode::NewBody),
+            Self::ContourFlange(flange) => Some(flange.mode),
             _ => None,
         }
     }

@@ -392,6 +392,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `branches.md`: branches of a project in History, switching, Branch from here and the merge review
 - `coil.md`: the Coil step, springs and helical cuts around an axis
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
+- `contour-flange.md`: the Contour flange step, a bent sheet along an open sketch curve
 - `delete-face.md`: the Delete face step removing holes, pockets, bosses, fillets and chamfers of any body
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
 - `document-kinds.md`: Part, Assembly and Drawing documents, their data, inline parts and the workspace boundary
@@ -404,6 +405,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `edit-in-place.md`: editing a placed part with the Part's tools inside its Assembly, with each placement's overrides
 - `export.md`: STEP, STL, 3MF and OBJ export of Parts and Assemblies, DXF export of a flat face, a sketch or a view
 - `flat-pattern.md`: the Flat pattern tool, which lays a bent sheet flat, its warnings and its DXF file
+- `flange.md`: the Flange step, walls bent up from the edges of a sheet with their reliefs and corners
 - `framing.md`: when the camera frames the scene on its own, and the free area
 - `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step

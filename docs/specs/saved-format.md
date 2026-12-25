@@ -203,6 +203,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 33 of the Part module: the snap of a Lid with the names of its faces
     (`lid.md`). Older args and drafts read unchanged.
+  - 34 of the Part module: the Contour flange step and its names. Older args
+    and drafts read unchanged.
+  - 35 of the Part module: the Flange step and its names. Older args and
+    drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -887,7 +891,12 @@ message:
   (`joint-conflict`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
-  (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
+  (`delete-face`), moved (`offset-face`) or thickened (`thicken`), bent sheets along
+  lines with an added corner, along a drawn arc and cut out of a plate
+  (`contour-flange`), flanges as a tray on a plate made thinner later,
+  flush between reliefs, on another flange, on a bent sheet and on both pieces
+  of a split edge with a fillet on the second one, whose first piece was
+  dropped later (`flange`), a Part and an Assembly with two
   named views each (`named-views`) and an Assembly with three exploded
   views, one with steps whose part was deleted (`exploded-views`), and
   drawings of a part with holes and of an assembly (`drawing`), these three
