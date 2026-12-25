@@ -705,7 +705,7 @@ What changes per class:
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
-| History group | Undo, Redo, Export, Print | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
+| History group | Undo, Redo, Export, 3D print | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
 | Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Right above the floating buttons | Between the floating buttons |
 | View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
@@ -715,7 +715,7 @@ Export is in the document menu (5.4) on every size and in the tool
 gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
 While the document has nothing to export (no body and no selected sketch, no
 placed part or none with a body) Export is greyed with what to do as its
-tip. Hidden parts count, since its dialog offers them (`export.md`). Print
+tip. Hidden parts count, since its dialog offers them (`export.md`). 3D print
 (`print.md`) stands beside Export in all these places and is greyed while
 there is no body.
 
@@ -874,7 +874,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   the selection or the width.
 - `All tools` in the toolbar and the suggestion bar's `More` open the
   tool gallery: a search field (5.3.1), then every toolbar group with every tool in toolbar order, starting with the Document group
-  (Undo, Redo, Export, Print), so a desktop user finds Export where the toolbar
+  (Undo, Redo, Export, 3D print), so a desktop user finds Export where the toolbar
   has it. Every tile has one size.
   `Invalid` tools are greyed with their reason under them, on up to two
   lines, and the whole reason on a press, the armed tool's tile draws armed
@@ -921,7 +921,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   close the gallery with its field, a right or middle press leaves it
   open.
 - It searches what the tool gallery lists, in the same order: the
-  history group (Undo, Redo and, outside a sketch, Export and Print) and every
+  history group (Undo, Redo and, outside a sketch, Export and 3D print) and every
   toolbar group of the workspace on screen, so the Part's tools in a
   Part, the sketch tools in a sketch and the Assembly's tools in an
   Assembly. A tool with variants
@@ -957,7 +957,7 @@ switcher next to the panel button, on the Projects page too (5.6).
     lock.
   - Part and Assembly: Section by cross section, clipping. Measure by
     distance, ruler. Export by step, stl, 3mf, obj, save as,
-    download. Print by 3d print, printer, slicer, 3mf, plate.
+    download. 3D print by printer, slicer, 3mf, plate.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
   way, found by their own names and search names, here those of the tool,
   each right after the tool: `Offset datum` (offset plane, parallel plane),
@@ -1029,7 +1029,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 ### 5.4 Document menu and switcher
 
 - The title box keeps its document menu on every size (Rename, the
-  workspace's entries, Show in project) and gets Export, Print and History
+  workspace's entries, Show in project) and gets Export, 3D print and History
   (`history.md`). In History the timeline takes the suggestion bar's place,
   which hides, floating at the bottom on Wide and Medium and as a bottom
   sheet carrying the floating buttons on Compact and Phone, collapsed to

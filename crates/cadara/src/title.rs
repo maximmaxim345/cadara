@@ -331,7 +331,7 @@ impl App {
             };
             [
                 entry("Export", history.export, history.export_tip),
-                entry("Print", history.print, history.print_tip),
+                entry("3D print", history.print, history.print_tip),
             ]
         });
         let read_only = self.shown_history().is_some();

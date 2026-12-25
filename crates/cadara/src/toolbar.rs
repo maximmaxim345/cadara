@@ -11,6 +11,9 @@ use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Gap between the toolbar and the Search and `All tools` buttons at its end.
 const TOOLBAR_SPACING: f32 = 10.0;
+/// What 3D print does and Export doesn't.
+const PRINT_TIP: &str =
+    "Lays parts flat for a 3D printer and hands them to your slicer. Export saves files as modeled.";
 pub const SEARCH_BUTTON_ID: &str = "tool-search-button";
 
 impl App {
@@ -141,15 +144,15 @@ impl App {
             tools.push(
                 Tool::new(
                     icara::Icon::Print,
-                    "Print",
+                    "3D print",
                     false,
                     history
                         .print_tip
                         .is_none()
                         .then_some(Message::Workspace(print)),
                 )
-                .search_names(&["3d print", "printer", "slicer", "3mf", "plate"])
-                .tip(history.print_tip),
+                .search_names(&["printer", "slicer", "3mf", "plate"])
+                .tip(history.print_tip.or(Some(PRINT_TIP))),
             );
         }
         std::iter::once(ToolGroup::new(history.label, tools).narrows_last())

@@ -282,7 +282,7 @@ fn tab_visits_every_control_of_a_sketch_dialog() {
 
 #[test]
 fn tab_visits_every_control_of_the_dialogs_that_look_and_export() {
-    for name in ["section", "measure", "export"] {
+    for name in ["section", "measure", "export", "print"] {
         let mut part = part_with_a_box();
         part.ui_msg(name);
         walk(&mut part, name);
@@ -301,6 +301,21 @@ fn up_and_down_step_through_the_formats_of_export() {
     assert!(part.ui_text("Quality").is_none());
     part.ui_key("ArrowUp");
     assert_eq!(part.ui_ring().as_deref(), Some("Format"));
+}
+
+#[test]
+fn up_and_down_step_through_the_slicers_of_print_and_never_ask_for_another() {
+    let mut part = part_with_a_box();
+    part.ui_msg("print");
+    part.ui_msg("printslicer:/nowhere/Slic3r");
+    ring_to(&mut part, "Slicer");
+    // `Choose…` comes next, which would open the system's file picker.
+    part.ui_key("ArrowDown");
+    assert!(part.ui_text("Slic3r").is_some());
+    part.ui_key("ArrowUp");
+    assert!(part.ui_text("System default").is_some());
+    part.ui_key("ArrowDown");
+    assert!(part.ui_text("Slic3r").is_some(), "it is still listed");
 }
 
 #[test]
