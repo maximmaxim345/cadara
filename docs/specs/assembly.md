@@ -354,7 +354,7 @@ Rules:
   held before the typing, and Esc in the field puts that value back. The
   Parameters fields of a placed part keep the last value they took.
 - Fields show their value rounded, so the shown text stands for the value
-  itself: 10 mm shows as 0.394 in, and a field or the Offset box opened and
+  itself: 10 mm shows as 0.3937 in, and a field or the Offset box opened and
   left, Esc, refused text and the shown text typed again all keep 10 mm.
   Motion links and the joint positions of a flexible part do the same.
 - Once both snaps are picked and no field picks, an arrow on the joint axis

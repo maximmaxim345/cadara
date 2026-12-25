@@ -212,7 +212,7 @@ fn a_joint_shows_and_takes_its_sizes_in_the_unit_of_the_assembly() {
     assert_close(offset(&assembly), 50.8);
     assembly.msg("value:offset=10 mm");
     assert_close(offset(&assembly), 10.0);
-    assert_shows(&mut assembly, &["0.394"]);
+    assert_shows(&mut assembly, &["0.3937"]);
 
     assembly.msg("jtype:slider");
     assembly.msg("jlimit:maximum_offset");
@@ -328,7 +328,7 @@ fn a_formula_keeps_its_size_and_shows_the_unit_it_was_typed_in() {
     assembly.msg("units:in");
     assert_close(offset(&assembly), 9.0);
     assert_eq!(drafted(&assembly).expressions, typed);
-    assert_shows(&mut assembly, &["(gap + 5) mm", "= 0.354 in"]);
+    assert_shows(&mut assembly, &["(gap + 5) mm", "= 0.3543 in"]);
     assembly.show_side_panels();
     assembly.msg("openparams");
     assert_shows(&mut assembly, &["4 mm"]);
@@ -363,7 +363,7 @@ fn inline_parts_follow_the_assembly_and_switch_it_from_their_own_tab() {
 
     assembly.show_tab_of(inline);
     assembly.msg("edit:1");
-    assert_shows(&mut assembly, &["height mm", "= 1.181 in"]);
+    assert_shows(&mut assembly, &["height mm", "= 1.1811 in"]);
     assembly.msg("value:2");
     assembly.msg("accept");
     assert_close(height(&assembly, inline), 50.8);

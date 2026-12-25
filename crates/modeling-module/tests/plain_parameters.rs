@@ -212,13 +212,16 @@ const SHAPES: &[Shape] = &[
 ];
 
 /// The values typed into the row of `w`, with their number and the millimeters of their unit.
-const TYPED: [(&str, f64, Option<f64>); 6] = [
+const TYPED: [(&str, f64, Option<f64>); 9] = [
     ("2", 2.0, None),
     ("-2", -2.0, None),
     ("1/2", 0.5, None),
+    ("-1 1/2", -1.5, None),
     ("1 + 1", 2.0, None),
     ("2 in", 2.0, Some(25.4)),
     ("2 mm", 2.0, Some(1.0)),
+    ("3/8 in", 0.375, Some(25.4)),
+    ("1 1/2\"", 1.5, Some(25.4)),
 ];
 
 impl Shape {
@@ -748,7 +751,10 @@ fn a_typed_value_is_stored_so_that_every_reader_takes_it_in_the_new_unit() {
         type_into(&mut part, typed).expression.text
     };
     assert_eq!(stored("2", "w", METRIC), "2 in");
-    assert_eq!(stored("1/2", "w", METRIC), "(1/2) in");
+    assert_eq!(stored("1/2", "w", METRIC), "1/2 in");
+    assert_eq!(stored("1 1/2", "w", METRIC), "1 1/2 in");
+    assert_eq!(stored("-1/2", "w", METRIC), "(-1/2) in");
+    assert_eq!(stored("1/2\"", "w mm", METRIC), "12.7");
     assert_eq!(stored("2", "w", INCHES), "2");
     assert_eq!(stored("2 cm", "w", METRIC), "2 cm");
     assert_eq!(stored("2", "w * 5 mm", METRIC), "2");

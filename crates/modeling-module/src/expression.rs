@@ -363,6 +363,9 @@ fn tokens(text: &str) -> Result<Vec<(Token, Range<usize>)>, ExpressionError> {
             } else {
                 out.push((Token::Name(name), start..i));
             }
+        } else if matches!(c, '"' | '\u{201d}' | '\u{2033}') {
+            i += c.len_utf8();
+            out.push((Token::Symbol('"'), start..i));
         } else if "+-*/()\u{b0}".contains(c) {
             i += c.len_utf8();
             out.push((Token::Symbol(c), start..i));
@@ -379,7 +382,7 @@ fn unit_quantity(name: &str) -> Option<Quantity> {
         "mm" => (1.0, 1, 0),
         "cm" => (10.0, 1, 0),
         "m" => (1000.0, 1, 0),
-        "in" => (25.4, 1, 0),
+        "in" | "\"" => (25.4, 1, 0),
         "deg" | "\u{b0}" => (1.0, 0, 1),
         "rad" => (180.0 / std::f64::consts::PI, 0, 1),
         _ => return None,
@@ -395,6 +398,7 @@ fn unit_quantity(name: &str) -> Option<Quantity> {
 fn unit_suffix(token: &Token) -> Option<&'static str> {
     match token {
         Token::Symbol('\u{b0}') => Some("deg"),
+        Token::Symbol('"') => Some("in"),
         Token::Name(name) => ["mm", "cm", "m", "in", "deg", "rad"]
             .into_iter()
             .find(|suffix| suffix == name),
@@ -454,8 +458,8 @@ pub fn is_literal(text: &str) -> bool {
         [Token::Symbol('-'), unsigned @ ..] | unsigned => unsigned,
     };
     match unsigned {
-        [Token::Number(_)] | [Token::Number(_), Token::Symbol('\u{b0}')] => true,
-        [Token::Number(_), Token::Name(unit)] => unit_quantity(unit).is_some(),
+        [Token::Number(_)] => true,
+        [Token::Number(_), unit] => unit_suffix(unit).is_some(),
         _ => false,
     }
 }
@@ -531,6 +535,8 @@ struct Parser<'a> {
     parameters: &'a [Parameter],
     /// Parameters being evaluated, to find cycles.
     visiting: &'a mut Vec<String>,
+    /// The first value of the product being read, where `1/2 in` is half an inch.
+    lead: usize,
     /// Token ranges of plain values read in `units`, with the unit they took.
     adopted: Vec<(Range<usize>, Unit)>,
     /// Token ranges of plain values a unit is written after, with its suffix.
@@ -610,6 +616,12 @@ impl Parser<'_> {
 
     fn product(&mut self) -> Result<Quantity, ExpressionError> {
         let start = self.at;
+        let signs = self.tokens[self.at..]
+            .iter()
+            .take_while(|(t, _)| matches!(t, Token::Symbol('+' | '-')))
+            .count();
+        self.lead = self.at + signs;
+        let fraction = self.is_unit_fraction(self.lead);
         let mut total = self.unary()?;
         let mut factors = vec![(start..self.at, false)];
         loop {
@@ -627,13 +639,16 @@ impl Parser<'_> {
                 return Ok(total);
             };
             let start = self.at;
+            // `1/2 in / 3/4 in` would divide by 3 and then by 4 in.
+            if fraction && self.is_unit_fraction(self.at) {
+                return Err(ExpressionError::UnitInDivisor);
+            }
             let next = self.unary()?;
             factors.push((start..self.at, divide));
             if divide && next.value == 0.0 {
                 return Err(ExpressionError::DivisionByZero);
             }
-            let unit_written = self.tokens[self.at - 1].0 == Token::Symbol('\u{b0}')
-                || matches!(&self.tokens[self.at - 1].0, Token::Name(name) if is_unit(name));
+            let unit_written = unit_suffix(&self.tokens[self.at - 1].0).is_some();
             // A unit binds to the number before it, so `10 / 2 mm` divides by a length.
             if divide && total.is_plain() && unit_written {
                 return Err(ExpressionError::UnitInDivisor);
@@ -683,12 +698,7 @@ impl Parser<'_> {
 
     /// Applies a unit written right after a value, like `5 mm` or `(a + 2) in`.
     fn with_unit(&mut self, value: Quantity) -> Result<Quantity, ExpressionError> {
-        let unit = match self.peek() {
-            Some(Token::Name(name)) => unit_quantity(name),
-            Some(Token::Symbol('\u{b0}')) => unit_quantity("\u{b0}"),
-            _ => None,
-        };
-        let Some(unit) = unit else {
+        let Some(unit) = self.peek().and_then(unit_suffix).and_then(unit_quantity) else {
             return Ok(value);
         };
         if !value.is_plain() {
@@ -701,11 +711,44 @@ impl Parser<'_> {
         })
     }
 
+    /// Whether the tokens from `at` on are a fraction and its unit, like `1/2 in`.
+    fn is_unit_fraction(&self, at: usize) -> bool {
+        matches!(
+            self.tokens.get(at..at + 4),
+            Some([(Token::Number(_), _), (Token::Symbol('/'), _), (Token::Number(_), _), (unit, _)])
+                if unit_suffix(unit).is_some()
+        )
+    }
+
+    /// The number starting with `first`, just read: `1 1/2`, `1/2` before a unit, or `first` alone.
+    fn number(&mut self, first: f64) -> Result<f64, ExpressionError> {
+        let start = self.at - 1;
+        let mixed = self.tokens.get(start..start + 4).is_some_and(one_number);
+        let (whole, over) = if mixed {
+            (first, self.at)
+        } else if start == self.lead && self.is_unit_fraction(start) {
+            (0.0, start)
+        } else {
+            return Ok(first);
+        };
+        let (Token::Number(top), Token::Number(bottom)) =
+            (&self.tokens[over].0, &self.tokens[over + 2].0)
+        else {
+            return Err(ExpressionError::Invalid);
+        };
+        if *bottom == 0.0 {
+            return Err(ExpressionError::DivisionByZero);
+        }
+        let value = whole + top / bottom;
+        self.at = over + 3;
+        Ok(value)
+    }
+
     fn primary(&mut self) -> Result<Quantity, ExpressionError> {
         let token = self.peek().cloned().ok_or(ExpressionError::Invalid)?;
         self.at += 1;
         match token {
-            Token::Number(n) => Ok(Quantity::plain(n)),
+            Token::Number(n) => self.number(n).map(Quantity::plain),
             Token::Symbol('(') => {
                 let inner = self.sum()?;
                 if self.eat(')') {
@@ -735,6 +778,7 @@ fn parse_text<'a>(
         units,
         parameters,
         visiting,
+        lead: 0,
         adopted: vec![],
         written: vec![],
         products: vec![],
@@ -966,9 +1010,21 @@ pub(crate) fn without_suffix(text: &str, suffix: &str) -> Option<String> {
     Some(inner.unwrap_or(rest).to_string())
 }
 
+/// Whether `tokens` are one number: `2`, a fraction `1/2` or a whole number and a fraction below 1, `1 1/2`.
+fn one_number(tokens: &[(Token, Range<usize>)]) -> bool {
+    match tokens {
+        [(Token::Number(_), _)]
+        | [(Token::Number(_), _), (Token::Symbol('/'), _), (Token::Number(_), _)] => true,
+        [(Token::Number(whole), _), (Token::Number(top), _), (Token::Symbol('/'), _), (Token::Number(bottom), _)] => {
+            [whole, top, bottom].iter().all(|n| n.fract() == 0.0) && top < bottom
+        }
+        _ => false,
+    }
+}
+
 /// Whether `tokens` are one number, name or parenthesized group, which a unit can follow.
 fn one_primary(tokens: &[(Token, Range<usize>)]) -> bool {
-    if tokens.len() == 1 {
+    if tokens.len() == 1 || one_number(tokens) {
         return true;
     }
     if tokens.first().map(|(t, _)| t) != Some(&Token::Symbol('(')) {

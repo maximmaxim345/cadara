@@ -209,6 +209,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     args and drafts read unchanged.
   - 35 of the Part module: where a pick lay (`RefSelector::Near`, section
     11). Older args and drafts read unchanged.
+  - 36 of the Part module: fractions with a unit, whole numbers with a
+    fraction and `"` in the text of an expression (`sketch.md` section 6),
+    which an older build can't read. Every text of an older version that
+    evaluated keeps its value, so older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -260,6 +264,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 16 of the Assembly module: joint snaps at the center of a sphere. Older
     args and drafts read unchanged.
+  - 17 of the Assembly module: fractions with a unit, whole numbers with a
+    fraction and `"` in the text of an expression (`sketch.md` section 6),
+    which an older build can't read. Every text of an older version that
+    evaluated keeps its value, so older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.

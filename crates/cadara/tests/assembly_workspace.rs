@@ -182,6 +182,20 @@ fn click_last_field(assembly: &mut WorkspaceHarness) {
 }
 
 #[test]
+fn fractions_place_a_part_and_set_its_parameters() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    assembly.msg("override:knob_h=1/2 in");
+    assert_eq!(drafted(&assembly).1, ["1/2 in"]);
+
+    let mut assembly = assembly_with_a_free_box();
+    assembly.msg("move:1");
+    assembly.msg("value:x=1 1/2\"");
+    let (placed, _) = drafted(&assembly);
+    assert!((placed.translation[0] - 38.1).abs() < 1e-9, "{placed:?}");
+}
+
+#[test]
 fn a_part_parameter_field_keeps_the_keys_after_its_first_sets_an_override() {
     let mut assembly = assembly_with_a_part_parameter();
     assembly.ui_msg("partparams:0");

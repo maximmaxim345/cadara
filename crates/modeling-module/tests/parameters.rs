@@ -74,7 +74,7 @@ fn expressions_read_units_parameters_and_the_typed_default_unit() {
         Err(ExpressionError::WrongKind("a length"))
     );
     assert_eq!(
-        eval("10 / 2 mm", Unit::Millimeter, mm),
+        eval("n / 2 mm", Unit::Millimeter, mm),
         Err(ExpressionError::UnitInDivisor)
     );
     assert_eq!(
