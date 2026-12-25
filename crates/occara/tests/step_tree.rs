@@ -296,7 +296,7 @@ fn a_placement_whose_axes_mirror_gives_the_mirrored_solid() {
         assert_close(&[placed[0].scale], &[read_scale]);
 
         let solid = &tree.flat.solids[0].shape;
-        let (found, volume) = solid.centroid_and_volume().unwrap();
+        let (found, volume) = solid.measures().map(|m| (m.center, m.volume)).unwrap();
         assert_close(&found, &center);
         let whole = 2.0 * std::f64::consts::PI * scale.powi(3);
         assert!((volume - whole).abs() < 1e-3, "{axes:?}: {volume}");

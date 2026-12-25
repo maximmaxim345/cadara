@@ -60,6 +60,7 @@ pub mod workspaces;
 
 use keys::app_event;
 
+#[allow(clippy::struct_excessive_bools, reason = "each stands for itself")]
 struct App {
     project: project::Project,
     project_view: Arc<project::ProjectView>,

@@ -505,6 +505,7 @@ impl PartWorkspace {
     /// showing, then an active pick field stops, then an unchanged draft or
     /// the open dialog closes. Only Cancel
     /// discards a changed draft, which Esc says. `false` when there was none of them.
+    #[allow(clippy::too_many_lines, reason = "one check per level")]
     pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) -> bool {
         if self.escape_flat_pattern(&cx.read()) {
             return true;

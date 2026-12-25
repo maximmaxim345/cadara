@@ -143,8 +143,12 @@ fn a_nested_assembly_keeps_its_tree_and_its_places() {
     let solids = built.shape.solids();
     assert_eq!(solids.len(), file.solids.len());
     for (solid, expected) in solids.iter().zip(&file.solids) {
-        let (at, volume) = solid.centroid_and_volume().unwrap();
-        let (expected_at, expected_volume) = expected.shape.centroid_and_volume().unwrap();
+        let (at, volume) = solid.measures().map(|m| (m.center, m.volume)).unwrap();
+        let (expected_at, expected_volume) = expected
+            .shape
+            .measures()
+            .map(|m| (m.center, m.volume))
+            .unwrap();
         assert!((volume - expected_volume).abs() < 1e-6 * expected_volume);
         for axis in 0..3 {
             assert!(
@@ -313,7 +317,7 @@ fn a_mirrored_and_a_scaled_placement_become_parts_of_their_own() {
         .shape
         .solids()
         .iter()
-        .map(|s| s.centroid_and_volume().unwrap())
+        .map(|s| s.measures().map(|m| (m.center, m.volume)).unwrap())
         .map(|(at, volume)| (at[0], volume))
         .collect();
     let (min, max) = common::cube(10.0).bounding_box().unwrap();

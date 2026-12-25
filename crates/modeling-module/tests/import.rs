@@ -313,7 +313,7 @@ fn a_step_saved_before_keeps_its_mirrored_and_scaled_parts_and_warns() {
         let centers: Vec<_> = built
             .bodies
             .iter()
-            .map(|body| body.shape.centroid_and_volume().unwrap())
+            .map(|body| body.shape.measures().map(|m| (m.center, m.volume)).unwrap())
             .collect();
         (centers, built.warnings)
     };

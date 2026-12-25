@@ -370,7 +370,7 @@ impl PartWorkspace {
         self.export_dialog(cx)
             .or_else(|| {
                 let side = || {
-                    section()
+                    self.section_dialog(cx)
                         .or_else(|| self.flat_pattern_dialog(cx))
                         .or_else(|| self.material_dialog(cx))
                 };

@@ -16,6 +16,7 @@ use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Entry, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::operation::import::{self, Outline, Replacement, Revision};
 use modeling_module::persistent_data::BuiltModel;
@@ -897,6 +898,21 @@ impl Replica {
             report: None,
             read: VecDeque::new(),
         }
+    }
+
+    /// Keeps at most `bytes` of the meshes of older models placing others.
+    #[must_use]
+    pub fn keeping(mut self, bytes: usize) -> Self {
+        self.cache = self.cache.keeping(bytes);
+        self
+    }
+
+    /// About how many bytes the meshes of older models placing others take.
+    #[must_use]
+    pub fn older_meshes(&self) -> usize {
+        crate::older_placing(&self.cache.lock())
+            .map(|(_, model)| model.derived.size())
+            .sum()
     }
 
     /// Lets `report` hear the step each walk starts, and `None` once it ended.

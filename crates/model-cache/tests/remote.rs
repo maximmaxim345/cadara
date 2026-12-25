@@ -3,9 +3,7 @@ use assembly_module::assembly::{
 };
 use assembly_module::session::SessionChange;
 use assembly_module::AssemblyModule;
-use model_cache::{
-    Copies, Halt, ModelCache, PartStep, ReadState, Remote, Replica, Soon, WalkedStep,
-};
+use model_cache::{Copies, Halt, ModelCache, ReadState, Remote, Replica, Soon};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::number::{Input, Number};

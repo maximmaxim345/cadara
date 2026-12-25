@@ -6,11 +6,11 @@ use cadara_lib::harness::ShellHarness;
 use modeling_module::operation::import::KEPT_FROM;
 use std::future::Future;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
-use storage::fs::{Blob, Changed, DiskStore, Entry, GuardedWriteError, Revision, Store};
+use storage::fs::{Blob, Changed, DiskStore, Entry, GuardedWriteError, Revision, Rewrite, Store};
 
 const PLATE: &[u8] = include_bytes!("../../occara/tests/data/plate.step");
 
@@ -72,6 +72,10 @@ impl Store for Stuck {
         DiskStore.write_guarded(path, bytes, base, backup)
     }
 
+    fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()> {
+        DiskStore.rewrite(path, rewrite)
+    }
+
     fn take_changed(&self) -> Vec<Changed> {
         DiskStore.take_changed()
     }
@@ -82,6 +86,10 @@ impl Store for Stuck {
 
     fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
         DiskStore.list(dir)
+    }
+
+    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
+        DiskStore.create_folder(path, file)
     }
 
     fn create_dir(&self, path: &Path) -> io::Result<()> {

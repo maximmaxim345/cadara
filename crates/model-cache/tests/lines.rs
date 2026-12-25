@@ -74,6 +74,12 @@ impl Remote for Wire {
         self.forgotten.lock().unwrap().push(id);
     }
 
+    fn read(&self, _id: u64, _file: &[u8], _to_store: bool) {}
+
+    fn drop_read(&self, _id: u64) {}
+
+    fn compare(&self, _id: u64, _request: Vec<u8>) {}
+
     fn restart(&self) {}
 }
 
@@ -344,7 +350,10 @@ fn a_new_replica_leaves_a_stopped_step_out_of_the_lines() {
     cache.stop(part);
     let mut first = Replica::new(modules::kinds());
     let (id, request) = take(&wire.builds);
-    cache.land(id, Some(&first.serve(&request, f.registry()).unwrap()));
+    let served = first.serve(&request, f.registry(), &mut |reply| {
+        cache.land(id, Some(&reply));
+    });
+    served.unwrap();
     cache.replica_died();
 
     let parts = bodies(&cache, &view, part);
