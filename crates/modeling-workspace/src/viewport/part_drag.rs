@@ -10,6 +10,7 @@ use super::joint_handle::JointHandle;
 use super::manipulator::{along_axis, on_plane};
 use super::picking::{face_hit, screen_ray, Ray};
 use super::state::{ModelingViewportState, PickMode};
+use super::turn_start::finger_on_axis;
 use super::value_handle::{angle_step, length_floor, length_step};
 use model_mesh::rich_mesh::RichMesh;
 
@@ -79,7 +80,11 @@ pub enum PartMotion {
     },
     /// Loops hold the part, which `joint` places: the application solves where the joints of the
     /// loops go from [`PartDrag::sight`].
-    Linkage { joint: Uuid },
+    Linkage {
+        joint: Uuid,
+        /// The axis along Z it turns about and nothing else, `None` for any other motion.
+        turns_about: Option<Isometry3<f64>>,
+    },
 }
 
 /// A part drag in progress.
@@ -97,6 +102,8 @@ pub struct PartDrag {
     /// Whether the drag sets values without snapping.
     fine: bool,
     touch: bool,
+    /// A finger that pressed near the axis has not left it yet, so nothing turns.
+    on_axis: bool,
     /// The direction off the axis the turn counts from, `None` while the grab and cursor lie on the axis.
     from: Option<Vec3>,
     /// Unsnapped turn of the last update without wrapping, in radians.
@@ -120,6 +127,13 @@ pub struct PartDrag {
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
 fn vec3(v: nalgebra::Vector3<f64>) -> Vec3 {
     Vec3::new(v.x as f32, v.y as f32, v.z as f32)
+}
+
+/// The point of `axis` beside `at`, and the direction of the axis along its Z.
+fn hub(axis: &Isometry3<f64>, at: Vec3) -> (Vec3, Vec3) {
+    let origin = vec3(axis.translation.vector);
+    let z = vec3(axis.rotation * nalgebra::Vector3::z());
+    (origin + z * (at - origin).dot(z), z)
 }
 
 /// Where `ray` meets the cylinder of `radius` about the line through `origin` along `z`,
@@ -207,6 +221,18 @@ impl PartDrag {
             } => (angle_deg, offset, across.map_or([0.0; 2], |a| a.offsets)),
             PartMotion::Free { .. } | PartMotion::Linkage { .. } => (0.0, 0.0, [0.0; 2]),
         };
+        let axis = match &motion {
+            PartMotion::Joint { axis, turns, .. } => turns.then_some(axis),
+            PartMotion::Linkage { turns_about, .. } => turns_about.as_ref(),
+            PartMotion::Free { .. } => None,
+        };
+        // Seen from the side a turn follows the front of the part, which has only one way to go.
+        let on_axis = touch
+            && axis.is_some_and(|axis| {
+                let (center, z) = hub(axis, grab);
+                screen_ray(camera, cursor, bounds).dir.dot(z).abs() >= EDGE_ON
+                    && finger_on_axis(camera, bounds, center, cursor)
+            });
         Self {
             path,
             motion,
@@ -216,6 +242,7 @@ impl PartDrag {
             per_px: camera.world_per_pixel_at(grab, bounds.height),
             fine: false,
             touch,
+            on_axis,
             from: None,
             turned: 0.0,
             angle_deg,
@@ -238,6 +265,16 @@ impl PartDrag {
     ) {
         let ray = screen_ray(camera, cursor, bounds);
         let per_px = camera.world_per_pixel_at(self.grab, bounds.height);
+        if let (true, PartMotion::Linkage { turns_about, .. }) = (self.on_axis, self.motion) {
+            let (center, z) =
+                turns_about.map_or((self.grab, Vec3::Z), |axis| hub(&axis, self.grab));
+            if finger_on_axis(camera, bounds, center, cursor) {
+                return;
+            }
+            // Out here the finger holds the part by the point under it, as if it were that large.
+            self.grab = on_plane(&ray, center, z).unwrap_or(self.grab);
+            self.on_axis = false;
+        }
         (self.ray, self.per_px, self.fine) = (Some(ray), per_px, fine);
         match self.motion {
             PartMotion::Linkage { .. } => {}
@@ -290,7 +327,13 @@ impl PartDrag {
                 if let Some(ball) = ball.filter(|_| self.rolls()) {
                     self.roll_to(&ray, &ball, per_px);
                 }
-                if self.turns() {
+                if self.turns() && self.on_axis {
+                    let (center, _) = hub(&axis, self.grab + z * raw_slide);
+                    self.on_axis = finger_on_axis(camera, bounds, center, cursor);
+                    // The turn counts from where the finger leaves the axis, not from the grab.
+                    self.from =
+                        (on_plane(&ray, center, z).map(|at| at - center)).filter(|_| !self.on_axis);
+                } else if self.turns() {
                     self.turn_to(&ray, origin, z, raw_slide, per_px, angle_deg, fine);
                     let [low, high] = angle_range;
                     self.angle_deg = self.angle_deg.min(high).max(low);

@@ -688,7 +688,7 @@ impl AssemblyWorkspace {
                 state.inbox.part_motions.len(),
                 (state.tools.part_drag.as_ref())
                     .and_then(|d| match d.motion {
-                        PartMotion::Linkage { joint } => self.linkage_value(joint),
+                        PartMotion::Linkage { joint, .. } => self.linkage_value(joint),
                         _ => None,
                     })
                     .map(|own| (own.joint, own.angle_deg, own.offset, own.across)),
@@ -701,6 +701,16 @@ impl AssemblyWorkspace {
                     d.handle
                 )),
                 self.part_drag_text(cx),
+            ));
+            let place = |at: iced::Rectangle| {
+                [at.x, at.y, at.x + at.width, at.y + at.height].map(f32::round)
+            };
+            let label =
+                (self.part_drag_text(cx)).and_then(|label| self.part_drag_label_at(cx, &label));
+            lines.push(format!(
+                "debug dump drag label: at={:?} lock={:?}",
+                label.map(place),
+                self.lock_mark_at(cx).map(place),
             ));
             let bounds = cx.viewport.bounds();
             let arrow = self.offset_handle(cx).and_then(|handles| {

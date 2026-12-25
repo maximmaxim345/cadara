@@ -26,6 +26,10 @@ use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::units::with_unit;
+use workspace_kit::view_frame::clear_spot;
+
+/// How far right of and below the cursor the label of a part drag sits.
+const LABEL_PX: glam::Vec2 = glam::Vec2::new(14.0, 18.0);
 
 /// A part dragged through the loops that hold it.
 #[derive(Debug, Clone)]
@@ -74,6 +78,9 @@ fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
                 == (other, other_turns, other_slides, other_angle, other_offset)
                 && across.map(|a| a.offsets) == other_across.map(|a| a.offsets)
                 && ball.map(|b| b.swing_deg) == other_ball.map(|b| b.swing_deg)
+        }
+        (PartMotion::Linkage { joint, .. }, PartMotion::Linkage { joint: other, .. }) => {
+            joint == other
         }
         _ => a == b,
     }
@@ -271,7 +278,10 @@ impl Motions<'_, '_> {
             Freedom::Free { .. } if path.len() > 1 => None,
             Freedom::Held => None,
             Freedom::Free { root } => Some(PartMotion::Free { root }),
-            Freedom::Linkage { joint } => Some(PartMotion::Linkage { joint }),
+            Freedom::Linkage { joint, turns_about } => Some(PartMotion::Linkage {
+                joint,
+                turns_about: turns_about.map(|axis| around.placement * axis),
+            }),
             Freedom::Joint {
                 joint,
                 axis,
@@ -741,19 +751,46 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'_>,
     ) -> Option<iced::Element<'a, M>> {
         let label = self.part_drag_text(cx)?;
-        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let bounds = cx.viewport.bounds();
-        let at = state.view.cursor_position;
+        let at = self.part_drag_label_at(cx, &label)?;
         Some(
             iced::widget::container(icara::tip(label))
                 .padding(iced::Padding {
-                    top: bounds.y + at.y + 18.0,
-                    left: bounds.x + at.x + 14.0,
+                    top: at.y,
+                    left: at.x,
                     right: 0.0,
                     bottom: 0.0,
                 })
                 .into(),
         )
+    }
+
+    /// Where `label` of the part drag shows: right below the cursor, on its other side where the
+    /// view ends, and clear of the lock mark of a held part around the dragged one.
+    pub(crate) fn part_drag_label_at(
+        &self,
+        cx: &ViewCx<'_>,
+        label: &str,
+    ) -> Option<iced::Rectangle> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let bounds = cx.viewport.bounds();
+        let size = icara::tip_size(label);
+        let half = glam::Vec2::new(size.width, size.height) / 2.0;
+        let cursor = state.view.cursor_position;
+        let cursor = glam::Vec2::new(bounds.x + cursor.x, bounds.y + cursor.y);
+        let low = glam::Vec2::new(bounds.x, bounds.y) + half;
+        let high = (low + glam::Vec2::new(bounds.width, bounds.height) - 2.0 * half).max(low);
+        let [right, left] = [1.0, -1.0].map(|side| {
+            cursor + glam::Vec2::new(side * (LABEL_PX.x + half.x), LABEL_PX.y + half.y)
+        });
+        let fits = right.x <= high.x || left.x < low.x;
+        let spots = if fits { [right, left] } else { [left, right] };
+        let mark = self.lock_mark_at(cx).map(|mark| {
+            let corner = glam::Vec2::new(mark.x, mark.y);
+            (corner, corner + glam::Vec2::new(mark.width, mark.height))
+        });
+        let spots = spots.map(|at| at.clamp(low, high));
+        let at = clear_spot(spots, half, mark.as_slice(), low, high) - half;
+        Some(iced::Rectangle::new(iced::Point::new(at.x, at.y), size))
     }
 
     /// What [`Self::part_drag_label`] reads.
@@ -792,7 +829,7 @@ impl AssemblyWorkspace {
                 let across = across.into_iter().flatten();
                 joint_label(units, axis, angle.into_iter().chain(offset).chain(across))
             }
-            PartMotion::Linkage { joint } => {
+            PartMotion::Linkage { joint, .. } => {
                 if let Some(waits) = self.linkage_waits(units) {
                     return Some(waits);
                 }

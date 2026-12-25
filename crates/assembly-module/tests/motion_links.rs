@@ -313,9 +313,13 @@ fn accept_of_an_edited_joint_stores_the_linked_one_too() {
 fn a_drag_of_either_part_moves_the_other_past_a_full_turn() {
     let f = rack().link(link((FIRST, Angle, 360.0), (SECOND, Offset, 10.0)));
     let start = f.build();
-    let linked = |joint| Freedom::Linkage { joint: id(joint) };
-    assert_eq!(start.freedom(id(ONE)), linked(FIRST));
-    assert_eq!(start.freedom(id(TWO)), linked(SECOND));
+    // The pinion turns where it is, the rack slides.
+    for (part, by, turns) in [(ONE, FIRST, true), (TWO, SECOND, false)] {
+        let Freedom::Linkage { joint, turns_about } = start.freedom(id(part)) else {
+            panic!("a link moves {part}");
+        };
+        assert_eq!((joint, turns_about.is_some()), (id(by), turns));
+    }
 
     let mut drag = grab(&start, ONE);
     turn(&mut drag, 20.0, 450.0);

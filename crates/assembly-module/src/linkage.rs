@@ -505,7 +505,7 @@ impl<'a> Bodies<'a> {
     }
 
     /// The body `joint` hangs the body it places on.
-    fn parent(&self, joint: usize) -> Body {
+    pub fn parent(&self, joint: usize) -> Body {
         let placed = self.parts.moves[joint]
             .1
             .expect("only joints that place a part hang it on another");

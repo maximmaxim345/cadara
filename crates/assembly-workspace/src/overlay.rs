@@ -500,7 +500,7 @@ impl AssemblyWorkspace {
         };
         let around = &moving.around;
         let of = |known| self.joint_at(cx, &moving.way, &around.built, known);
-        let (Freedom::Joint { joint: id, .. } | Freedom::Linkage { joint: id }) =
+        let (Freedom::Joint { joint: id, .. } | Freedom::Linkage { joint: id, .. }) =
             around.built.freedom(moving.part)
         else {
             return;
@@ -681,7 +681,26 @@ impl AssemblyWorkspace {
 
     /// The lock mark on the selected part while nothing lets it move, its tip naming what holds it.
     pub(crate) fn lock_mark<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        let (id, reason) = self.held_selection(cx)?;
+        let (_, reason) = self.held_selection(cx)?;
+        let at = self.lock_mark_at(cx)?;
+        Some(
+            iced::widget::container(icara::tooltip(
+                icara::icon_mark(icara::Icon::Lock, at.width),
+                reason,
+            ))
+            .padding(iced::Padding {
+                top: at.y,
+                left: at.x,
+                right: 0.0,
+                bottom: 0.0,
+            })
+            .into(),
+        )
+    }
+
+    /// Where the lock mark shows in the window.
+    pub(crate) fn lock_mark_at(&self, cx: &ViewCx<'_>) -> Option<Rectangle> {
+        let (id, _) = self.held_selection(cx)?;
         let built = self.built(cx)?;
         let center = built
             .model
@@ -699,18 +718,7 @@ impl AssemblyWorkspace {
             .camera
             .world_to_screen([center.x, center.y, center.z], cx.viewport.bounds())?;
         let side = LOCK_PX * state.handle_scale();
-        Some(
-            iced::widget::container(icara::tooltip(
-                icara::icon_mark(icara::Icon::Lock, side),
-                reason,
-            ))
-            .padding(iced::Padding {
-                top: (at.y - side / 2.0).max(0.0),
-                left: (at.x - side / 2.0).max(0.0),
-                right: 0.0,
-                bottom: 0.0,
-            })
-            .into(),
-        )
+        let corner = Point::new((at.x - side / 2.0).max(0.0), (at.y - side / 2.0).max(0.0));
+        Some(Rectangle::new(corner, iced::Size::new(side, side)))
     }
 }

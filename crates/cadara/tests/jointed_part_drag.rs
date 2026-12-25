@@ -947,6 +947,50 @@ fn pulling_a_leaf_opens_the_door_of_a_flexible_instance_alone() {
     assert_eq!(rest, placed, "one undo step shuts the door");
 }
 
+/// The corners of the label of a part drag and of the lock mark, in window pixels.
+fn label_and_lock(harness: &WorkspaceHarness) -> [[f32; 4]; 2] {
+    let line = &lines(harness, "debug dump drag label:")[0];
+    let corners = |name: &str| {
+        let (_, rest) = line.split_once(&format!("{name}=Some([")).unwrap();
+        let (numbers, _) = rest.split_once(']').unwrap();
+        let numbers: Vec<f32> = numbers.split(", ").map(|n| n.parse().unwrap()).collect();
+        numbers.try_into().unwrap()
+    };
+    ["at", "lock"].map(corners)
+}
+
+#[test]
+fn the_label_of_a_drag_inside_a_held_instance_never_meets_its_lock_mark() {
+    let mut harness = cabinet(door());
+    harness.msg("partflexible:0");
+    let held = assembly(&harness).instances()[0].id;
+    harness.select_parts(&[held]);
+    let end = |angle: f64| {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        [44.0 * cos, 44.0 * sin, 10.0]
+    };
+    harness.move_to(harness.on_screen(end(30.0)));
+    harness.press();
+    let mut moved = 0;
+    for angle in (-30..=80).rev() {
+        let cursor = harness.on_screen(end(f64::from(angle)));
+        harness.move_to(cursor);
+        let [label, lock] = label_and_lock(&harness);
+        let apart = label[2] <= lock[0]
+            || label[0] >= lock[2]
+            || label[3] <= lock[1]
+            || label[1] >= lock[3];
+        assert!(apart, "at {angle} degrees {label:?} meets {lock:?}");
+        let usual = [cursor.x + 14.0, cursor.y + 18.0];
+        moved += u32::from((label[0] - usual[0]).hypot(label[1] - usual[1]) > 2.0);
+    }
+    harness.release();
+    assert!(
+        (5..105).contains(&moved),
+        "it left its usual place {moved} times"
+    );
+}
+
 /// Where the part inside instance `index` that lies on top of it stands.
 fn stands(harness: &WorkspaceHarness, index: usize) -> Isometry3<f64> {
     let id = assembly(harness).instances()[index].id;

@@ -54,9 +54,7 @@ pub(super) fn start_drag(
     state.tools.tool_drag = false;
     state.tools.manipulator_hover = None;
     state.tools.value_handle_hover = false;
-    if state.inbox.pick_mode != PickMode::Calibrate
-        && grab_manipulator(state, bounds, state.grab_px(touch))
-    {
+    if state.inbox.pick_mode != PickMode::Calibrate && grab_manipulator(state, bounds, touch) {
         return;
     }
     if !in_sketch_mode

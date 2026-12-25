@@ -352,3 +352,25 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
     assert!(moved.placement.translation[1] > 0.0);
     assert!(state.tools.manipulator_drag.is_none());
 }
+
+#[test]
+fn a_finger_turns_a_ring_only_once_clear_of_its_axis() {
+    // Seen steeply from the side a ring passes close to its axis on screen.
+    let camera = camera(StandardView::Top);
+    let manipulator = on_axes(Placement::default(), None);
+    let at = |right: f32, up: f32| {
+        let unit = camera.world_per_pixel_at(Vec3::ZERO, 800.0);
+        screen(&camera, Vec3::new(right, up, 0.0) * unit)
+    };
+    let press = at(10.0, 0.0);
+    let ring = Drag::new(Handle::Ring(2), &manipulator, &camera, bounds(), press);
+    let turned = |mut drag: Drag| {
+        [(-8.0, -1.0), (-20.0, 0.0), (0.0, -20.0)].map(|(right, up)| {
+            let _ = drag.update(&camera, bounds(), at(right, up), false, Uuid::nil(), None);
+            drag.value
+        })
+    };
+    let finger = ring.clone().by_finger(&camera, bounds(), press);
+    assert_eq!(turned(finger), [0.0, 0.0, 90.0]);
+    assert_eq!(turned(ring), [-180.0, -180.0, -90.0]);
+}
