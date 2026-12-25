@@ -21,6 +21,9 @@ pub enum SnapGeometry {
     /// The end of a cylindrical face at its closed circular edge `rim`, Z along the normal of
     /// the flat face across the rim, else along the axis away from the face.
     CylinderEnd { face: Box<TopoRef>, rim: TopoRef },
+    /// Center of a spherical face, Z and X along the axes of its surface, Z reversed in a hollow
+    /// one, so a ball faces its socket as both were drawn while their axes run the same way.
+    SphereCenter(TopoRef),
     /// Middle of a straight edge, X into `on` across the edge.
     EdgeMidpoint(TopoRef),
     /// A vertex of `edge`, straight or curved, X into `on` across the edge.
@@ -35,6 +38,7 @@ impl SnapGeometry {
     pub fn map(&self, f: impl Fn(&TopoRef) -> TopoRef) -> Self {
         match self {
             Self::FaceCenter(r) => Self::FaceCenter(f(r)),
+            Self::SphereCenter(r) => Self::SphereCenter(f(r)),
             Self::CircleCenter(r) => Self::CircleCenter(f(r)),
             Self::CylinderAxis(r) => Self::CylinderAxis(f(r)),
             Self::EdgeMidpoint(r) => Self::EdgeMidpoint(f(r)),
@@ -57,6 +61,7 @@ impl SnapGeometry {
             Self::FaceCenter(r)
             | Self::CircleCenter(r)
             | Self::CylinderAxis(r)
+            | Self::SphereCenter(r)
             | Self::EdgeMidpoint(r) => {
                 vec![r]
             }
@@ -76,7 +81,10 @@ impl SnapGeometry {
                 frame(origin, z)
             }
             Self::CylinderAxis(_) => frame(origin, upward(z)),
-            Self::EdgeMidpoint(_) | Self::Vertex { .. } | Self::Origin { .. } => own,
+            Self::SphereCenter(_)
+            | Self::EdgeMidpoint(_)
+            | Self::Vertex { .. }
+            | Self::Origin { .. } => own,
         }
     }
 }
@@ -125,7 +133,9 @@ impl<'a> Used<'a> {
             }
         };
         match at {
-            SnapGeometry::FaceCenter(r) | SnapGeometry::CylinderAxis(r) => Self {
+            SnapGeometry::FaceCenter(r)
+            | SnapGeometry::SphereCenter(r)
+            | SnapGeometry::CylinderAxis(r) => Self {
                 face: pieces(r).first().copied(),
                 ..Self::default()
             },
@@ -406,6 +416,8 @@ pub enum SnapError {
     NotCylindrical,
     #[error("A cylinder end needs a cylindrical face. Pick another snap.")]
     NotCylinder,
+    #[error("A sphere center needs a spherical face. Pick another snap.")]
+    NotSpherical,
     #[error("An edge snap needs a straight edge. Pick another snap.")]
     NotStraight,
     #[error("An edge snap needs the face it was picked on. Pick the snap again.")]
@@ -569,6 +581,23 @@ pub fn open_cylinder_end(
     })
 }
 
+/// Whether the sphere center snap `at` sits in a ball rather than a socket, with Z of its frame in
+/// the part. `None` for other snaps or one that doesn't resolve.
+#[must_use]
+pub fn snapped_sphere(
+    names: &NameRegistry,
+    shape: &Shape,
+    at: &SnapGeometry,
+) -> Option<(bool, Vector3<f64>)> {
+    let SnapGeometry::SphereCenter(_) = at else {
+        return None;
+    };
+    let face = face_in(shape, Used::of(names, at, None).face).ok()?;
+    let boss = face.sphere_axes()?.boss;
+    let frame = frame_at(names, shape, at, None, FaceNormal::Outward).ok()?;
+    Some((boss, frame * Vector3::z()))
+}
+
 /// The face `found` of `shape`, oriented as the part uses it.
 fn face_in(shape: &Shape, found: Option<&Shape>) -> Result<Face, SnapError> {
     let found = found.ok_or(SnapError::FaceGone)?;
@@ -645,6 +674,7 @@ pub fn way_out(
             end.flat.then_some(end.out)
         }
         SnapGeometry::CylinderAxis(_)
+        | SnapGeometry::SphereCenter(_)
         | SnapGeometry::EdgeMidpoint(_)
         | SnapGeometry::Vertex { .. }
         | SnapGeometry::Origin { .. } => None,
@@ -700,6 +730,11 @@ pub fn frame_at(
             let is_rounded = used.rounding.is_some();
             let end = rim_end(shape, &face()?, &edge()?, is_rounded, face_normal)?;
             Ok(frame(end.at, end.out))
+        }
+        SnapGeometry::SphereCenter(_) => {
+            let axes = face()?.sphere_axes().ok_or(SnapError::NotSpherical)?;
+            let z = Vector3::from(axes.z) * if axes.boss { 1.0 } else { -1.0 };
+            Ok(frame_from(axes.center.into(), z, axes.x.into()))
         }
         SnapGeometry::EdgeMidpoint(_) => {
             across_edge(&edge()?, picked_from, |[a, b]| Ok(a + (b - a) / 2.0))

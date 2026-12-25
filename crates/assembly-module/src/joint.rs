@@ -8,7 +8,7 @@ use modeling_module::expression::Parameter;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::{
-    open_cylinder_end, picked_in, settled, FaceNormal, SnapError, SnapGeometry,
+    open_cylinder_end, picked_in, settled, snapped_sphere, FaceNormal, SnapError, SnapGeometry,
 };
 use modeling_module::topo::name::TopoRef;
 use modeling_module::topo::registry::NameRegistry;
@@ -482,6 +482,22 @@ impl Joint {
             across: self.across(),
             swing: self.swing,
         }
+    }
+
+    /// The `flip` that holds a ball in a socket turned less than a quarter turn against how both
+    /// lie in their parts, `None` unless one snap is the center of a ball and the other one of a
+    /// socket, `occurrences` holding their parts.
+    #[must_use]
+    pub fn flip_as_drawn(&self, occurrences: &[Occurrence]) -> Option<bool> {
+        let sphere = |snap: &Snap| {
+            let part = occurrences.iter().find(|o| o.id == snap.instance)?;
+            let at = snap.at.map(|r| part.placed_reference(r));
+            snapped_sphere(&part.source.names, &part.source.shape, &at)
+        };
+        let (first_boss, first_z) = sphere(self.first.as_deref()?)?;
+        let (second_boss, second_z) = sphere(self.second.as_deref()?)?;
+        // The joint turns the two against each other.
+        (first_boss != second_boss).then(|| first_z.dot(&second_z) > 1e-9)
     }
 
     /// The changes a drag to `angle_deg` and to `offset` mm along the joint axis makes, none for values it keeps.

@@ -31,6 +31,7 @@ pub const fn at_label(at: &SnapGeometry) -> &'static str {
         SnapGeometry::EdgeMidpoint(_) => "edge midpoint",
         SnapGeometry::CylinderAxis(_) => "cylinder axis",
         SnapGeometry::CylinderEnd { .. } => "cylinder end",
+        SnapGeometry::SphereCenter(_) => "sphere center",
         SnapGeometry::Vertex { .. } => "corner",
         SnapGeometry::Origin { .. } => "origin",
     }
@@ -44,6 +45,7 @@ pub const fn kind_label(kind: SnapKind) -> &'static str {
         SnapKind::CylinderAxis => "Cylinder axis",
         SnapKind::CylinderEnd => "Cylinder end",
         SnapKind::EdgeMidpoint => "Edge midpoint",
+        SnapKind::SphereCenter => "Sphere center",
         SnapKind::EdgeEnd(_) => "Corner",
     }
 }
@@ -114,6 +116,7 @@ impl AssemblyWorkspace {
         self.close_analysis(&cx.read());
         self.open_dialog(cx, true, writes);
         self.joint_dialog.axis_chosen = true;
+        self.joint_dialog.flip_chosen = true;
     }
 
     /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers. A joint
@@ -234,7 +237,10 @@ impl AssemblyWorkspace {
             .as_ref()
             .and_then(|pick| pick.snap(model.as_deref()?));
         let edits = if let Some(snap) = snap {
-            match Self::tool(&cx.read()).pick_snap(&self.joint_dialog, field, snap) {
+            let read = cx.read();
+            let picked =
+                Self::tool(&read).pick_snap(&mut self.joint_dialog, model.as_deref(), field, snap);
+            match picked {
                 Ok(edits) => edits,
                 Err(refusal) => {
                     let (SnapRefusal::SamePart { instance }
@@ -362,7 +368,7 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn toggle_joint_flip(&mut self, cx: &mut Cx<'_>) {
-        let edits = Self::tool(&cx.read()).flipped();
+        let edits = Self::tool(&cx.read()).flipped(&mut self.joint_dialog);
         self.edit_draft(cx, None, edits);
     }
 

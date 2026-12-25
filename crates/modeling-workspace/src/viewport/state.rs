@@ -1678,6 +1678,7 @@ impl SnapPick {
                 face: Box::new(on.take()?),
                 rim: reference,
             },
+            SnapKind::SphereCenter => SnapGeometry::SphereCenter(reference),
             SnapKind::EdgeMidpoint => SnapGeometry::EdgeMidpoint(reference),
             SnapKind::EdgeEnd(end) => SnapGeometry::Vertex {
                 vertex: Box::new(vertex_at(part_model(instance, built)?, &reference, end)?),
@@ -1723,6 +1724,7 @@ impl SnapPick {
             SnapGeometry::CircleCenter(r) => (SnapKind::CircleCenter, r),
             SnapGeometry::CylinderAxis(r) => (SnapKind::CylinderAxis, r),
             SnapGeometry::CylinderEnd { rim, .. } => (SnapKind::CylinderEnd, rim),
+            SnapGeometry::SphereCenter(r) => (SnapKind::SphereCenter, r),
             SnapGeometry::EdgeMidpoint(r) => (SnapKind::EdgeMidpoint, r),
             SnapGeometry::Vertex { vertex, edge } => {
                 let part = built.occurrences.iter().find(|o| o.id == snap.instance)?;

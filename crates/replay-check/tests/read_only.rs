@@ -189,6 +189,7 @@ baselines! {
     merged_peers: "merged-peers",
     lid_snap: "lid-snap",
     pin_in_hole: "pin-in-hole",
+    ball_in_socket: "ball-in-socket",
     polygons: "polygons",
     settled_angle: "settled-angle",
     settled_copies: "settled-copies",

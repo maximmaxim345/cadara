@@ -12,7 +12,7 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops, `drawing` and the gears.
+//! scripts that built the four projects with joint loops, `drawing`, the gears and `ball-in-socket`.
 
 mod common;
 use common::{baseline_path, open_baseline};
@@ -509,6 +509,11 @@ fn sweep_along_single_curves_builds_as_recorded() {
 #[test]
 fn pin_seated_by_cylinder_ends_builds_as_recorded() {
     check("pin-in-hole");
+}
+
+#[test]
+fn ball_held_in_a_socket_by_sphere_centers_builds_as_recorded() {
+    check("ball-in-socket");
 }
 
 #[test]

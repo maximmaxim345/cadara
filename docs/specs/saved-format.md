@@ -258,6 +258,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 15 of the Assembly module: where a pick of a joint's snap lay
     (`RefSelector::Near`, section 11). Older args and drafts read
     unchanged.
+  - 16 of the Assembly module: joint snaps at the center of a sphere. Older
+    args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -740,12 +742,12 @@ promise covers more than the bytes:
   its neighbors speak for the named one (`naming.md` section 10).
 - Repair of lost picks: a pick saved with `RefSelector::Single` is repaired
   to the best candidate however far away it is, with its warning, so a
-  saved project builds as it did. One made from modeling version 31 on
+  saved project builds as it did. One made from modeling version 35 on
   holds its place (`RefSelector::Near`) and is only repaired to what lies
   there (`naming.md` section 10). A saved pick takes the new rule when it
   is picked again or accepted with Looks right, one that is only edited
   around keeps its own. The snaps of a joint do the same from assembly
-  version 10 on.
+  version 15 on.
 - Face normals: a face plane, a face extrude, a joint snap and the axis
   of a Revolve, Coil, Pattern or Angle datum saved without
   `PlaneFrame::oriented`, `Extrude::faces_oriented`, `Snap::oriented` or
@@ -925,7 +927,8 @@ message:
   (`tester-a`), the example project a fresh library got before the desk
   lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order, a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
-  (`pin-in-hole`), drilled holes of every type and extent (`holes`),
+  (`pin-in-hole`), a ball on a stem turning in a tilted socket by sphere center
+  snaps (`ball-in-socket`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
   (`settled-angle`), a tilted side with a fillet after it (`draft`), a

@@ -426,7 +426,7 @@ directions.
 hint, and counting them would block reordering and deleting the steps next
 to every pick.
 
-- Saved format: the variant `RefSelector::Near` (modeling version 31).
+- Saved format: the variant `RefSelector::Near` (modeling version 35).
 - User sees: picks survive edits that move or resize the picked face, and
   one drawn again as long as its neighbors are still there. A pick never
   moves to another side of the part: the step says it is lost. A pick on one half of a cut body, or

@@ -332,7 +332,7 @@ fn cylinder(face: &occara::shape::Face) -> Option<Cylinder> {
     })
 }
 
-/// A planar face's center, or the middle of a cylindrical or conical face's axis.
+/// The center of a planar or spherical face, or the middle of a cylindrical or conical face's axis.
 fn face_anchor(face: &occara::shape::Face, planar: bool) -> Option<Anchor> {
     if planar {
         let center = modeling_module::snap::face_center(face)?;
@@ -340,6 +340,9 @@ fn face_anchor(face: &occara::shape::Face, planar: bool) -> Option<Anchor> {
             SnapKind::FaceCenter,
             [center.x, center.y, center.z],
         ));
+    }
+    if let Some(axes) = face.sphere_axes() {
+        return Some(Anchor::Face(SnapKind::SphereCenter, axes.center));
     }
     face.revolution_axis()
         .map(|axis| Anchor::Face(SnapKind::CylinderAxis, exact(&axis.location())))

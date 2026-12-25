@@ -1,0 +1,19 @@
+Socket (Part)
+     7  +  0:00:08  other  ● Create Untitled 1
+     8  +  0:00:08  other  ● Rename to Socket
+     9  +  0:00:10  other  ● Create
+    10  +  0:00:11  other  ● Create
+    11  +  0:00:14  other  ● Create
+    12  +  0:00:16  other  ● Create
+Stem (Part)
+     1  +  0:00:00  other  ● Create Untitled 1
+     2  +  0:00:00  other  ● Rename to Stem
+     3  +  0:00:03  other  ● Create
+     4  +  0:00:05  other  ● Create
+     5  +  0:00:06  other  ● Create
+     6  +  0:00:07  other  ● Create
+Untitled 1 (Assembly)
+    13  +  0:00:17  other  ● Create Untitled 1
+    15  +  0:00:19  other  ● Insert
+    16  +  0:00:20  other  ● Insert
+    17  +  0:00:24  other  ● Add joint
