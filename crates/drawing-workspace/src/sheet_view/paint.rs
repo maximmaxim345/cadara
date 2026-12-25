@@ -2,7 +2,7 @@
 //! the eye only writes where its strokes start.
 
 use super::{Place, SheetState, BINDING, BORDER};
-use crate::lines::Picture;
+use crate::lines::{Pen, Picture, DASH, SPACE};
 use iced::wgpu::{self, util::DeviceExt};
 use iced::widget::shader;
 use std::sync::Arc;
@@ -20,6 +20,8 @@ const FRAME_GAP: f32 = 6.0;
 
 const INK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const PAPER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// Hidden lines, lighter than the others since their dashes run together from afar.
+const HIDDEN_INK: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
 
 pub(super) const SHADER: &str = include_str!("sheet.wgsl");
 
@@ -33,15 +35,18 @@ struct Stroke {
     width: f32,
     /// 1 ends square, 0 round.
     square: f32,
+    /// Millimeters of paper from the start of a dash to `a`, below zero for a solid line.
+    run: f32,
 }
 
 impl Stroke {
-    const ATTRIBS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+    const ATTRIBS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
         0 => Float32x2,
         1 => Float32x2,
         2 => Float32x4,
         3 => Float32,
         4 => Float32,
+        5 => Float32,
     ];
 
     const fn line([a, b]: [[f32; 2]; 2], width: f32, color: [f32; 4]) -> Self {
@@ -51,6 +56,7 @@ impl Stroke {
             color,
             width,
             square: 0.0,
+            run: -1.0,
         }
     }
 
@@ -63,6 +69,7 @@ impl Stroke {
             color,
             width: high[1] - low[1],
             square: 1.0,
+            run: -1.0,
         }
     }
 
@@ -80,7 +87,8 @@ struct Layer {
     viewport: [f32; 2],
     paper: f32,
     screen: f32,
-    padding: [f32; 2],
+    /// Millimeters of paper of a dash and of the space after it.
+    dash: [f32; 2],
 }
 
 /// The strokes of one layer.
@@ -99,7 +107,8 @@ pub(super) struct SheetPrimitive {
     layers: Vec<(iced::Point, Strokes)>,
     /// Logical pixels of a millimeter of paper.
     zoom: f32,
-    pen: f32,
+    /// The widths of the thick and the thin pen.
+    pens: [f32; 2],
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]
@@ -111,7 +120,7 @@ impl SheetPrimitive {
     pub(super) fn of(state: &SheetState) -> Self {
         let sheet = &state.sheet;
         let size = single(sheet.size);
-        let [pen, thin] = if sheet.size[0].max(sheet.size[1]) > LARGE_ABOVE {
+        let pens = if sheet.size[0].max(sheet.size[1]) > LARGE_ABOVE {
             LARGE_PENS
         } else {
             PENS
@@ -127,17 +136,13 @@ impl SheetPrimitive {
             paper.extend(Stroke::outline(
                 single([BINDING, BORDER]),
                 single(inside),
-                thin * 2.0,
+                pens[0],
                 INK,
             ));
             layers.push((state.on_screen([0.0; 2]), Strokes::Made(paper)));
         }
         for view in &sheet.views {
-            let at = match state.drag {
-                Some(drag) if drag.view == view.id => drag.at,
-                _ => view.at,
-            };
-            let origin = state.on_screen(at);
+            let origin = state.on_screen(state.place_of(view));
             if let Some(picture) = &view.picture.0 {
                 layers.push((origin, Strokes::Kept(Arc::clone(picture))));
             }
@@ -152,12 +157,12 @@ impl SheetPrimitive {
                 None
             };
             if let Some((width, ink)) = frame {
-                let half = single(view.size()).map(|side| side / 2.0 + FRAME_GAP / zoom);
+                let half = single(view.size).map(|side| side / 2.0 + FRAME_GAP / zoom);
                 let frame = Stroke::outline(half.map(|h| -h), half, width, color(ink));
                 layers.push((origin, Strokes::Made(frame.to_vec())));
             }
         }
-        Self { layers, zoom, pen }
+        Self { layers, zoom, pens }
     }
 }
 
@@ -213,14 +218,18 @@ struct SheetPainter {
     /// The [`Layer`] of every draw and how many it has room for.
     layers: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
     kept: Vec<KeptPicture>,
-    draws: Vec<(wgpu::Buffer, u32)>,
+    /// By layer.
+    draws: Vec<Uploaded>,
 }
+
+/// Buffers with the strokes of a layer and how many each holds.
+type Uploaded = Vec<(wgpu::Buffer, u32)>;
 
 #[derive(Debug)]
 struct KeptPicture {
     picture: Arc<Picture>,
-    pen: f32,
-    strokes: wgpu::Buffer,
+    pens: [f32; 2],
+    strokes: Uploaded,
 }
 
 // The app draws on one thread in a browser, where wgpu's types hold objects of its page.
@@ -309,7 +318,7 @@ impl SheetPainter {
         scale_factor: f32,
     ) {
         let shows = |kept: &KeptPicture| {
-            kept.pen.to_bits() == sheet.pen.to_bits()
+            kept.pens.map(f32::to_bits) == sheet.pens.map(f32::to_bits)
                 && (sheet.layers.iter()).any(|(_, strokes)| {
                     matches!(strokes, Strokes::Kept(picture) if Arc::ptr_eq(picture, &kept.picture))
                 })
@@ -328,12 +337,12 @@ impl SheetPainter {
                 ],
                 paper: sheet.zoom * scale_factor,
                 screen: scale_factor,
-                padding: [0.0; 2],
+                dash: single([DASH, SPACE]),
             };
             layer[..size_of::<Layer>()].copy_from_slice(bytemuck::bytes_of(&placed));
             let draw = match strokes {
                 Strokes::Made(strokes) => uploaded(device, strokes),
-                Strokes::Kept(picture) => self.kept(device, picture, sheet.pen),
+                Strokes::Kept(picture) => self.kept(device, picture, sheet.pens),
             };
             self.draws.push(draw);
         }
@@ -367,26 +376,27 @@ impl SheetPainter {
     }
 
     /// The lines of `picture` on the graphics card, sent there the first time.
-    fn kept(
-        &mut self,
-        device: &wgpu::Device,
-        picture: &Arc<Picture>,
-        pen: f32,
-    ) -> (wgpu::Buffer, u32) {
-        let count = u32::try_from(picture.strokes.len()).unwrap_or(u32::MAX);
+    fn kept(&mut self, device: &wgpu::Device, picture: &Arc<Picture>, pens: [f32; 2]) -> Uploaded {
         if let Some(kept) = (self.kept.iter()).find(|k| Arc::ptr_eq(&k.picture, picture)) {
-            return (kept.strokes.clone(), count);
+            return kept.strokes.clone();
         }
         let strokes: Vec<_> = (picture.strokes.iter())
-            .map(|&ends| Stroke::line(ends, pen, INK))
+            .map(|line| match line.pen {
+                Pen::Visible => Stroke::line(line.ends, pens[0], INK),
+                Pen::Smooth => Stroke::line(line.ends, pens[1], INK),
+                Pen::Hidden => Stroke {
+                    run: line.run,
+                    ..Stroke::line(line.ends, pens[1], HIDDEN_INK)
+                },
+            })
             .collect();
-        let (strokes, _) = uploaded(device, &strokes);
+        let strokes = uploaded(device, &strokes);
         self.kept.push(KeptPicture {
             picture: Arc::clone(picture),
-            pen,
+            pens,
             strokes: strokes.clone(),
         });
-        (strokes, count)
+        strokes
     }
 
     fn draw(
@@ -424,10 +434,9 @@ impl SheetPainter {
         );
         pass.set_scissor_rect(view.x, view.y, view.width, view.height);
         pass.set_pipeline(&self.pipeline);
-        for ((strokes, count), offset) in self.draws.iter().zip((0..).step_by(self.stride as usize))
-        {
-            if *count > 0 {
-                pass.set_bind_group(0, layers, &[offset]);
+        for (draws, offset) in self.draws.iter().zip((0..).step_by(self.stride as usize)) {
+            pass.set_bind_group(0, layers, &[offset]);
+            for (strokes, count) in draws {
                 pass.set_vertex_buffer(0, strokes.slice(..));
                 pass.draw(0..6, 0..*count);
             }
@@ -435,11 +444,22 @@ impl SheetPainter {
     }
 }
 
-fn uploaded(device: &wgpu::Device, strokes: &[Stroke]) -> (wgpu::Buffer, u32) {
-    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("sheet strokes"),
-        contents: bytemuck::cast_slice(strokes),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    (buffer, u32::try_from(strokes.len()).unwrap_or(u32::MAX))
+/// `strokes` on the graphics card, in as many buffers as its limit asks for.
+fn uploaded(device: &wgpu::Device, strokes: &[Stroke]) -> Uploaded {
+    pieces(strokes, device.limits().max_buffer_size)
+        .map(|piece| {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("sheet strokes"),
+                contents: bytemuck::cast_slice(piece),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            (buffer, u32::try_from(piece.len()).unwrap_or(u32::MAX))
+        })
+        .collect()
+}
+
+/// `items` in pieces that each fit a buffer of `limit` bytes, and none without any.
+pub fn pieces<T>(items: &[T], limit: u64) -> std::slice::Chunks<'_, T> {
+    let most = limit.min(u64::from(u32::MAX)) / size_of::<T>().max(1) as u64;
+    items.chunks(usize::try_from(most).unwrap_or(usize::MAX).max(1))
 }

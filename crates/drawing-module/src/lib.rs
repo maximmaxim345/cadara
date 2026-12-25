@@ -37,12 +37,14 @@
 //! ```
 
 mod drawing;
+mod layout;
 mod number;
 mod sheet;
 mod transaction;
 mod view;
 
 pub use drawing::{Drawing, LengthUnit, ProjectionAngle};
+pub use layout::Seen;
 pub use number::{Finite, NotFinite};
 pub use sheet::{Paper, Scale, Sheet, TitleBlock, TitleField};
 pub use transaction::{DrawingTransaction, SheetChange, ViewChange};

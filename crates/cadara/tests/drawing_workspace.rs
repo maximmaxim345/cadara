@@ -9,7 +9,10 @@
 
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTarget};
 use cadara_lib::harness::ShellHarness;
-use drawing_module::{Direction, Drawing, DrawingModule, Shows};
+use drawing_module::{
+    Direction, Drawing, DrawingModule, DrawingTransaction, ProjectionAngle, Scale, Shows, Side,
+    ViewChange,
+};
 use iced::{mouse, touch, Point};
 use modeling_module::operation::hole::Hole;
 use modeling_module::operation::sketch::{Point2D, SketchPlane};
@@ -464,6 +467,7 @@ fn the_sheet_lies_clear_of_the_panels_and_the_bar_at_every_size() {
         );
     }
 }
+
 /// Presses the mouse or a finger on the view at `at`, moves it along `by` in steps and lets go,
 /// pressing Esc after the first half when `escape`.
 fn swipe(shell: &mut ShellHarness, touch: bool, at: Point, by: [f32; 2], escape: bool) {
@@ -822,5 +826,516 @@ fn a_tap_with_two_fingers_says_what_it_undid() {
     assert_eq!(shell.notice().as_deref(), Some("Undid delete view"));
     while shell.project_view().is_some() && shell.notice().as_deref() != Some("Nothing to undo") {
         tap(&mut shell);
+    }
+}
+
+/// Width and height the dump gives the view `name`.
+fn size(shell: &ShellHarness, name: &str) -> [f64; 2] {
+    pair(&line(shell, name), "size=(")
+}
+
+/// Where the dump places the middle of the view `name`.
+fn at(shell: &ShellHarness, name: &str) -> [f64; 2] {
+    pair(&line(shell, name), "at=(")
+}
+
+fn pair(line: &str, key: &str) -> [f64; 2] {
+    let rest = &line[line.find(key).expect("the pair is there")..];
+    [number(rest, key), number(rest, ", ")]
+}
+
+/// Adds the side `side` of the view `of` with the dialog.
+fn add_side(shell: &mut ShellHarness, of: usize, side: &str) {
+    shell.workspace_msg(&format!("selectview:{of}"));
+    shell.workspace_msg("sideview");
+    shell.workspace_msg(&format!("viewside:{side}"));
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+}
+
+/// The shell with a new drawing of the plate, its front view and the view from the right of it.
+fn with_side() -> ShellHarness {
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    add_side(&mut shell, 0, "right");
+    shell
+}
+
+#[test]
+fn a_side_view_shows_the_side_in_line_with_its_view() {
+    let _serial = serial();
+    let mut shell = with_side();
+    assert_eq!(size(&shell, "Right"), [50.0, 8.0]);
+    let (front, right) = (at(&shell, "Front"), at(&shell, "Right"));
+    // First angle: across from the side it shows, 20 mm away.
+    assert_eq!(right, [front[0] - 40.0 - 20.0 - 25.0, front[1]]);
+
+    shell.workspace_msg("sideview");
+    assert!(shell.shows_text("Side view"));
+    shell.workspace_msg("cancel");
+    // A side of the side view.
+    add_side(&mut shell, 1, "above");
+    let after = drawing(&shell);
+    let sides = after.sheets()[0]
+        .views()
+        .iter()
+        .filter(|v| v.side_of().is_some());
+    assert_eq!(sides.count(), 2);
+    assert_eq!(size(&shell, "From above"), [50.0, 80.0]);
+    assert!(at(&shell, "From above")[0] == right[0], "in line with it");
+    shell.msg("undo");
+    shell.msg("undo");
+    assert_eq!(drawing(&shell).sheets()[0].views().len(), 1);
+}
+
+#[test]
+fn sides_move_along_with_their_view_and_alone_only_toward_it() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let asked = asks(&shell);
+    let zoom = number(&shell.dump()[0], "zoom=");
+    let (front, right) = (at(&shell, "Front"), at(&shell, "Right"));
+    let drag = |shell: &mut ShellHarness, name: &str, by: [f32; 2]| {
+        let from = on_screen(shell, name);
+        let path = (0..=10u8).map(|n| f32::from(n) / 10.0);
+        let path: Vec<_> = path
+            .map(|part| Point::new(from.x + by[0] * part, from.y + by[1] * part))
+            .collect();
+        shell.drag_view(&path);
+        shell.settle();
+    };
+    drag(&mut shell, "Front", [50.0, 30.0]);
+    let moved = |now: [f64; 2], before: [f64; 2]| [now[0] - before[0], now[1] - before[1]];
+    let by = moved(at(&shell, "Front"), front);
+    assert!((by[0] - 50.0 / zoom).abs() < 0.02, "{by:?}");
+    let along = moved(at(&shell, "Right"), right);
+    assert!(
+        (0..2).all(|i| (along[i] - by[i]).abs() < 0.02),
+        "{along:?} not {by:?}"
+    );
+
+    // Only the gap follows a drag of the side view.
+    let before = at(&shell, "Right");
+    drag(&mut shell, "Right", [-30.0, 40.0]);
+    let by = moved(at(&shell, "Right"), before);
+    assert!(
+        (by[0] + 30.0 / zoom).abs() < 0.02 && by[1].abs() < 1e-9,
+        "{by:?}"
+    );
+    // It stops where it touches the view it belongs to.
+    drag(&mut shell, "Right", [400.0, 0.0]);
+    let gap = match drawing(&shell).sheets()[0].views()[1].shows {
+        Shows::Side { gap, .. } => gap.get(),
+        Shows::Model { .. } => panic!("the second view is a side view"),
+    };
+    assert!(gap.abs() < 1e-9, "{gap}");
+    assert_eq!(asks(&shell), asked, "no drag asks for lines");
+}
+
+#[test]
+fn the_angle_and_the_scale_of_the_sheet_move_views_and_ask_for_no_lines() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let before = drawing(&shell);
+    let asked = asks(&shell);
+    let (front, right) = (at(&shell, "Front"), at(&shell, "Right"));
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("angle:third");
+    shell.settle();
+    let across = [2.0 * front[0] - right[0], right[1]];
+    assert_eq!(at(&shell, "Right"), across, "previewed before Accept");
+    shell.workspace_msg("scale:1:2");
+    shell.settle();
+    assert_eq!(size(&shell, "Right"), [25.0, 4.0]);
+    assert_eq!(drawing(&shell), before, "nothing is written yet");
+    shell.workspace_msg("accept");
+    shell.settle();
+    let after = drawing(&shell);
+    assert_eq!(after.angle(), ProjectionAngle::Third);
+    assert_eq!(after.sheets()[0].scale, Scale::new(1, 2).unwrap());
+    assert_eq!(after.sheets()[0].views(), before.sheets()[0].views());
+    assert_eq!(asks(&shell), asked);
+    shell.msg("undo");
+    assert_eq!(drawing(&shell), before);
+}
+
+#[test]
+fn a_view_can_have_its_own_scale_which_its_sides_take() {
+    let _serial = serial();
+    let mut shell = with_side();
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("typescale:3:");
+    shell.workspace_msg("typescale:3:4");
+    shell.settle();
+    assert_eq!(size(&shell, "Front"), [60.0, 6.0]);
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(size(&shell, "Right"), [37.5, 6.0]);
+    let views = drawing(&shell).sheets()[0].views().to_vec();
+    assert_eq!(views[0].scale, Scale::new(3, 4));
+    assert_eq!(views[1].scale, None);
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("scale");
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(
+        size(&shell, "Front"),
+        [80.0, 8.0],
+        "that of the sheet again"
+    );
+}
+
+#[test]
+fn hidden_lines_add_the_holes_and_keep_the_view_in_place() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let asked = asks(&shell);
+    let before = line(&shell, "Front");
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("hidden:on");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    let after = line(&shell, "Front");
+    // The sides of two holes, the other two lying behind them.
+    assert!(number(&after, "strokes=") >= number(&before, "strokes=") + 4.0);
+    let place =
+        |line: &str| line[line.find("at=").unwrap()..line.find(" strokes=").unwrap()].to_owned();
+    assert_eq!(place(&after), place(&before));
+    assert_eq!(asks(&shell), asked, "hidden lines come with the others");
+    add_side(&mut shell, 0, "above");
+    let views = drawing(&shell).sheets()[0].views().to_vec();
+    let hidden: Vec<_> = views.iter().map(|view| view.hidden).collect();
+    assert_eq!(
+        hidden,
+        [true, false, true],
+        "a new side view takes after its view"
+    );
+}
+
+#[test]
+fn an_iso_view_has_no_sides_and_a_view_with_sides_never_turns_iso() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    // Front, Top and Iso.
+    shell.workspace_msg("selectview:2");
+    shell.workspace_msg("sideview");
+    assert!(!shell.shows_text("Side of"));
+    add_side(&mut shell, 0, "left");
+    shell.workspace_msg("editview:0");
+    assert!(shell.shows_text("Iso is off, since this view has side views."));
+    let sides = drawing(&shell).sheets()[0].views().to_vec();
+    assert!(matches!(
+        sides[3].shows,
+        Shows::Side {
+            side: Side::Left,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn new_side_views_go_around_their_view_clear_of_the_others() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    for _ in 0..4 {
+        shell.workspace_msg("sideview");
+        shell.settle();
+        shell.workspace_msg("accept");
+        shell.settle();
+    }
+    let sides: Vec<_> = (drawing(&shell).sheets()[0].views()[1..].iter())
+        .map(|view| match view.shows {
+            Shows::Side { side, .. } => side,
+            Shows::Model { .. } => panic!("only side views were added"),
+        })
+        .collect();
+    assert_eq!(sides, [Side::Right, Side::Above, Side::Left, Side::Below]);
+    // The right side of the view from the right would lie on the front view.
+    shell.workspace_msg("selectview:1");
+    shell.workspace_msg("sideview");
+    shell.settle();
+    let (draft, front) = (at(&shell, "draft"), at(&shell, "Front"));
+    assert_ne!(draft, front);
+}
+
+#[test]
+fn a_short_sheet_offers_the_side_and_the_direction_of_a_view() {
+    let _serial = serial();
+    for (width, height) in [(390.0, 844.0), (820.0, 1180.0)] {
+        let mut shell = showing("Plate");
+        shell.msg("newdrawing");
+        shell.settle();
+        shell.resize(width, height);
+        for (tool, choice) in [("sideview", "Above"), ("baseview", "Bottom")] {
+            shell.workspace_msg(tool);
+            shell.settle();
+            shell.comes_to_rest();
+            shell.click_text(choice);
+            shell.settle();
+            shell.workspace_msg("accept");
+            shell.settle();
+        }
+        let shown: Vec<_> = (drawing(&shell).sheets()[0].views()[1..].iter())
+            .map(|view| match view.shows {
+                Shows::Side { side, .. } => format!("{side:?}"),
+                Shows::Model { direction, .. } => format!("{direction:?}"),
+            })
+            .collect();
+        assert_eq!(shown, ["Above", "Bottom"], "{width} x {height}");
+    }
+}
+
+/// Applies `change` to the drawing on screen as another person's.
+fn change_drawing(shell: &mut ShellHarness, change: DrawingTransaction) {
+    let data = shell.tab_data().expect("a tab is on screen");
+    shell.change_project(|view, cb| {
+        let drawing = view.open_data_by_id::<DrawingModule>(data);
+        let drawing = drawing.expect("the tab shows a drawing");
+        drawing.apply_persistent(change, cb);
+    });
+    shell.settle();
+}
+
+#[test]
+fn deleting_a_view_takes_its_sides_along_and_closes_their_dialog() {
+    let _serial = serial();
+    // The dialog of a side view that is there, and that of a new one.
+    for open in ["editview:1", "sideview"] {
+        let mut shell = with_side();
+        let front = drawing(&shell).sheets()[0].views()[0].id;
+        shell.workspace_msg(open);
+        assert!(shell.shows_text("Seen from"), "{:#?}", shell.texts());
+        change_drawing(&mut shell, DrawingTransaction::RemoveView(front));
+        assert_eq!(drawing(&shell).sheets()[0].views().len(), 0);
+        assert!(!shell.shows_text("Seen from"), "{open}");
+    }
+    let mut shell = with_side();
+    shell.workspace_msg("deleteview:0");
+    assert_eq!(drawing(&shell).sheets()[0].views().len(), 0);
+    shell.msg("undo");
+    shell.settle();
+    assert_eq!(drawing(&shell).sheets()[0].views().len(), 2, "one step");
+}
+
+#[test]
+fn a_new_side_view_goes_when_its_view_turns_iso() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let front = drawing(&shell).sheets()[0].views()[0].id;
+    shell.workspace_msg("selectview:0");
+    shell.workspace_msg("sideview");
+    assert!(shell.shows_text("Seen from"));
+    let change = ViewChange::SetDirection(Direction::Iso);
+    change_drawing(
+        &mut shell,
+        DrawingTransaction::EditView { id: front, change },
+    );
+    assert!(!shell.shows_text("Seen from"), "{:#?}", shell.texts());
+}
+
+/// What the views of the first sheet are sides of and which side, `None` for a base view.
+fn sides(shell: &ShellHarness) -> Vec<Option<(uuid::Uuid, Side)>> {
+    (drawing(shell).sheets()[0].views().iter())
+        .map(|view| match view.shows {
+            Shows::Side { of, side, .. } => Some((of, side)),
+            Shows::Model { .. } => None,
+        })
+        .collect()
+}
+
+#[test]
+fn another_view_to_be_a_side_of_picks_the_side_and_the_lines_again() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let ids: Vec<_> = (drawing(&shell).sheets()[0].views().iter())
+        .map(|view| view.id)
+        .collect();
+    for change in ["hidden:on", "tangent:on"] {
+        shell.workspace_msg("editview:1");
+        shell.workspace_msg(change);
+        shell.settle();
+        shell.workspace_msg("accept");
+        shell.settle();
+    }
+    // The left side of the view from the right would lie on the front view.
+    shell.workspace_msg("selectview:0");
+    shell.workspace_msg("sideview");
+    shell.workspace_msg("viewside:left");
+    shell.workspace_msg("tangent:on");
+    shell.workspace_msg("tangent:off");
+    shell.workspace_msg("viewof:1");
+    shell.settle();
+    let (draft, front) = (at(&shell, "draft"), at(&shell, "Front"));
+    assert_ne!(draft, front);
+    shell.workspace_msg("accept");
+    shell.settle();
+    let after = drawing(&shell).sheets()[0].views().to_vec();
+    let (of, side) = sides(&shell)[2].expect("a side view");
+    assert_eq!(of, ids[1]);
+    assert_ne!(side, Side::Left);
+    assert!(after[2].hidden, "taken from the view it belongs to");
+    assert!(!after[2].smooth, "set in the dialog");
+}
+
+#[test]
+fn a_typed_scale_is_one_step_and_a_refused_one_changes_nothing() {
+    const WRONG: &str = "A scale like 3:4 or 1:2.5, up to 1000 in whole numbers.";
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let before = drawing(&shell);
+    let width = |shell: &ShellHarness| size(shell, "Front")[0];
+    let type_in = |shell: &mut ShellHarness, typed: &str| {
+        shell.workspace_msg(&format!("typescale:{typed}"));
+        shell.settle();
+    };
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("viewlist:scales");
+    for (typed, wide) in [
+        ("1", 80.0),
+        ("1:", 80.0),
+        ("1:1", 80.0),
+        ("1:12", 6.67),
+        ("1:125", 0.64),
+        ("1:1250", 80.0),
+    ] {
+        type_in(&mut shell, typed);
+        assert!(
+            (width(&shell) - wide).abs() < 1e-9,
+            "{typed}: {}",
+            width(&shell)
+        );
+    }
+    assert!(shell.shows_text(WRONG), "{:#?}", shell.texts());
+    for key in ["accept", "submitscale"] {
+        shell.workspace_msg(key);
+        shell.settle();
+        assert_eq!(drawing(&shell), before);
+        assert!(shell.shows_text(WRONG), "{key} keeps it in sight");
+    }
+
+    type_in(&mut shell, "1:2.5");
+    assert!((width(&shell) - 32.0).abs() < 1e-9);
+    shell.workspace_msg("submitscale");
+    assert!(!shell.shows_text("Other") && shell.shows_text("2:5"));
+    shell.msg("undo");
+    shell.settle();
+    assert!((width(&shell) - 80.0).abs() < 1e-9, "all of it is one step");
+    assert_eq!(shell.undo_tips()[0], None);
+    shell.msg("redo");
+    shell.settle();
+    assert!((width(&shell) - 32.0).abs() < 1e-9);
+
+    // Esc takes back what was typed and leaves no step.
+    shell.workspace_msg("viewlist:scales");
+    type_in(&mut shell, "1:5");
+    shell.key("Escape");
+    shell.settle();
+    assert!((width(&shell) - 32.0).abs() < 1e-9);
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(drawing(&shell).sheets()[0].scale, Scale::new(2, 5).unwrap());
+}
+
+#[test]
+fn typed_scales_are_read_as_whole_numbers() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let before = drawing(&shell).sheets()[0].scale;
+    for (typed, wanted) in [
+        ("3:4", Scale::new(3, 4)),
+        ("2:4", Scale::new(2, 4)),
+        (" 1 / 2.5 ", Scale::new(2, 5)),
+        ("2.5:1", Scale::new(5, 2)),
+        ("1:12.5", Scale::new(2, 25)),
+        ("0.5:1.25", Scale::new(2, 5)),
+        ("1:0.001", Scale::new(1000, 1)),
+        ("1:0.0001", None),
+        ("1:3.1415", None),
+        ("0:1", None),
+        ("1:0.0", None),
+        ("-3:4", None),
+        ("+3:4", None),
+        ("1:1001", None),
+        ("1:.", None),
+        ("1:2.5.1", None),
+        ("1:1e2", None),
+        ("99999999999999999999:1", None),
+        ("0.00000000000000000000001:1", None),
+    ] {
+        shell.workspace_msg("editsheet");
+        shell.workspace_msg(&format!("typescale:{typed}"));
+        shell.workspace_msg("accept");
+        let scale = drawing(&shell).sheets()[0].scale;
+        assert_eq!(scale, wanted.unwrap_or(before), "{typed}");
+        if wanted.is_some() {
+            shell.msg("undo");
+        }
+    }
+}
+
+#[test]
+fn a_dialog_names_the_view_that_passes_the_border() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let says = |shell: &mut ShellHarness, scale: &str| {
+        shell.workspace_msg(&format!("scale:{scale}"));
+        shell.settle();
+        let mut texts = shell.texts().into_iter();
+        texts.find(|text| text.contains("passes the border"))
+    };
+    // The side view lies left of the front view, 80 and 50 mm wide on a sheet of 297.
+    shell.workspace_msg("editview:0");
+    assert_eq!(says(&mut shell, "1:1"), None);
+    let side = Some("Right passes the border of the sheet.".to_owned());
+    assert_eq!(says(&mut shell, "3:2"), side);
+    let own = Some("It passes the border of the sheet.".to_owned());
+    assert_eq!(says(&mut shell, "5:1"), own);
+    shell.workspace_msg("cancel");
+    shell.workspace_msg("editview:1");
+    assert_eq!(says(&mut shell, "3:1"), own);
+    shell.workspace_msg("cancel");
+    shell.workspace_msg("editsheet");
+    assert_eq!(says(&mut shell, "3:2"), side);
+    assert_eq!(says(&mut shell, "1:1"), None);
+}
+
+#[test]
+fn only_the_pictures_on_the_sheet_are_kept() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let pictures = |shell: &ShellHarness| number(&shell.dump()[0], "pictures=");
+    let shown = pictures(&shell);
+    assert!((shown - 2.0).abs() < 0.1, "{shown}");
+    shell.workspace_msg("editview:0");
+    for scale in ["1:2", "1:5", "2:1", "1:10"] {
+        for hidden in ["on", "off"] {
+            shell.workspace_msg(&format!("scale:{scale}"));
+            shell.workspace_msg(&format!("hidden:{hidden}"));
+            shell.settle();
+            assert!(
+                (pictures(&shell) - shown).abs() < 0.1,
+                "{scale}, hidden {hidden}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_failed_step_marks_a_view_and_its_sides_and_moves_neither() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let part = source_of(&shell, "Plate");
+    let before = ["Front", "Right"].map(|name| line(&shell, name));
+    add_failing_hole(&mut shell, part);
+    shell.settle();
+    for (name, before) in ["Front", "Right"].into_iter().zip(before) {
+        let marked = line(&shell, name);
+        assert!(marked.starts_with(&before), "{marked}, not {before}");
+        assert!(marked.contains("trouble=Part(Step"), "{marked}");
     }
 }

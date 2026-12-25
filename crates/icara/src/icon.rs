@@ -49,6 +49,8 @@ pub enum Icon {
     Drawing,
     /// The outline of a part seen from one side, for the views of a drawing.
     BaseView,
+    /// A wide and a narrow outline in line, for a view beside another.
+    SideView,
     /// A pencil, for a draft kept for later.
     Draft,
     /// A cross, for closing and clearing.
@@ -208,6 +210,7 @@ impl Icon {
             Self::Assembly => outlines::ASSEMBLY,
             Self::Drawing => outlines::DRAWING,
             Self::BaseView => outlines::BASE_VIEW,
+            Self::SideView => outlines::SIDE_VIEW,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,
             Self::Delete => outlines::DELETE,

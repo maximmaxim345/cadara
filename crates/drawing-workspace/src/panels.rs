@@ -4,7 +4,7 @@ use crate::lines::Trouble;
 use crate::sheet_view::SheetState;
 use crate::view_dialog::direction_name;
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Paper, Scale, Shows, View};
+use drawing_module::{Drawing, Paper, Scale, Seen, Sheet, Shows, Side, View};
 use iced::widget::{column, container, pin, scrollable, text};
 use iced::{Element, Length};
 use uuid::Uuid;
@@ -14,7 +14,7 @@ use workspace::{Panels, Read, Suggestion, SuggestionBar, Workspace};
 const NOTE_SIDE: f32 = 110.0;
 
 /// A small grey line.
-pub fn note<'a, Message: 'a>(words: &'a str) -> Element<'a, Message> {
+pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(words)
         .size(icara::theme::TEXT_SMALL)
         .color(icara::theme::DISABLED_INK)
@@ -41,12 +41,35 @@ pub fn scale_name(scale: Scale) -> String {
     format!("{}:{}", scale.paper, scale.model)
 }
 
-/// What the row of `view` calls it.
-pub fn view_name(view: &View) -> &'static str {
-    match view.shows {
-        Shows::Model { direction, .. } => direction_name(direction),
-        Shows::Side { .. } => "Side view",
+/// What `view` of `drawing` is called: the direction it shows, or the side when that turns the
+/// model in a way no direction does.
+pub fn view_name(drawing: &Drawing, view: &View) -> &'static str {
+    let seen = drawing.seen(view.id);
+    match (
+        seen.and_then(|(_, seen)| Seen::direction(seen)),
+        &view.shows,
+    ) {
+        (Some(direction), _) | (None, &Shows::Model { direction, .. }) => direction_name(direction),
+        (None, Shows::Side { side, .. }) => match side {
+            Side::Left => "Left side",
+            Side::Right => "Right side",
+            Side::Above => "From above",
+            Side::Below => "From below",
+        },
     }
+}
+
+/// The views of `sheet` with each side view after the one it belongs to, and how deep it lies.
+fn tree(sheet: &Sheet) -> Vec<(&View, u8)> {
+    fn below<'a>(sheet: &'a Sheet, of: Option<Uuid>, depth: u8, rows: &mut Vec<(&'a View, u8)>) {
+        for view in sheet.views().iter().filter(|view| view.side_of() == of) {
+            rows.push((view, depth));
+            below(sheet, Some(view.id), depth.saturating_add(1), rows);
+        }
+    }
+    let mut rows = Vec::new();
+    below(sheet, None, 1, &mut rows);
+    rows
 }
 
 impl DrawingWorkspace {
@@ -64,7 +87,7 @@ impl DrawingWorkspace {
             side: vec![self.sheets_panel(cx)],
             side_folded: None,
             view_controls: None,
-            dialog: self.view_dialog(cx),
+            dialog: self.dialog_panel(cx),
             overlays: self.menu_layer(cx).into_iter().collect(),
             title_menu: Vec::new(),
             bar: self.dialog.is_none().then(|| self.bar(cx)),
@@ -116,10 +139,14 @@ impl DrawingWorkspace {
             rows = rows.push(
                 icara::tree_row(icara::RowIcon::Icon(icara::Icon::Drawing), name)
                     .selected(sheets.len() > 1 && shown == Some(sheet.id))
-                    .on_press(Message::ShowSheet(sheet.id)),
+                    .on_press(Message::ShowSheet(sheet.id))
+                    .on_double_click(Message::EditSheet(sheet.id)),
             );
-            let views = (sheet.views().iter()).map(|view| self.view_row(cx, view, selected));
-            rows = rows.push(container(column(views)).padding(iced::Padding::ZERO.left(16)));
+            for (view, depth) in tree(sheet) {
+                let row = self.view_row(cx, view, selected);
+                let indent = f32::from(depth.min(4)) * 16.0;
+                rows = rows.push(container(row).padding(iced::Padding::ZERO.left(indent)));
+            }
         }
         rows = rows.push(icara::link_button(
             "+ Base view",
@@ -144,13 +171,17 @@ impl DrawingWorkspace {
         selected: Option<Uuid>,
     ) -> Element<'a, Message> {
         let id = view.id;
-        let shown = match view.shows {
-            Shows::Model { source, .. } => workspace_kit::documents::source_name(cx.view, source),
-            Shows::Side { .. } => String::new(),
-        };
+        let drawing = Self::drawing(cx.view, self.data);
+        let shown = (drawing.seen(id)).map_or_else(String::new, |(source, _)| {
+            workspace_kit::documents::source_name(cx.view, source)
+        });
         let trouble = self.status(id).map(|trouble| trouble.text(&shown, cx.view));
-        let name = icara::NameCell::Noted(view_name(view).into(), shown);
-        let row = icara::tree_row(icara::RowIcon::Icon(icara::Icon::BaseView), name)
+        let name = icara::NameCell::Noted(view_name(drawing, view).into(), shown);
+        let icon = match view.shows {
+            Shows::Model { .. } => icara::Icon::BaseView,
+            Shows::Side { .. } => icara::Icon::SideView,
+        };
+        let row = icara::tree_row(icara::RowIcon::Icon(icon), name)
             .error(trouble.is_some())
             .selected(selected == Some(id))
             .on_press(Message::SelectView(id))
@@ -191,8 +222,10 @@ impl DrawingWorkspace {
 
     fn bar(&self, cx: &ViewCx<'_>) -> SuggestionBar<Message> {
         let state = Self::state(cx);
-        let selected = (state.as_ref().and_then(|s| s.selected))
-            .and_then(|id| Some(Self::drawing(cx.view, self.data).view(id)?.1));
+        let drawing = Self::drawing(cx.view, self.data);
+        let selected =
+            (state.as_ref().and_then(|s| s.selected)).and_then(|id| Some(drawing.view(id)?.1));
+        let has_sides = self.side_parent(cx).is_some();
         let tile = |label: &str, icon, message| {
             let refused = cx.read_only && !self.reads_only(&message);
             Suggestion {
@@ -208,14 +241,16 @@ impl DrawingWorkspace {
                 ("Nothing selected".to_owned(), vec![add])
             },
             |view| {
-                (
-                    view_name(view).to_owned(),
-                    vec![
-                        tile("Edit", icara::Icon::BaseView, Message::EditView(view.id)),
-                        tile("Open", icara::Icon::Part, Message::OpenSource(view.id)),
-                        tile("Delete", icara::Icon::Delete, Message::DeleteView(view.id)),
-                    ],
-                )
+                let side = tile("Side view", icara::Icon::SideView, Message::AddSide);
+                let mut tiles = vec![
+                    tile("Edit", icara::Icon::BaseView, Message::EditView(view.id)),
+                    tile("Open", icara::Icon::Part, Message::OpenSource(view.id)),
+                    tile("Delete", icara::Icon::Delete, Message::DeleteView(view.id)),
+                ];
+                if has_sides {
+                    tiles.insert(1, side);
+                }
+                (view_name(drawing, view).to_owned(), tiles)
             },
         );
         SuggestionBar {

@@ -2,13 +2,13 @@
 
 use crate::sizes::{measure, Sides};
 use drawing_module::{
-    Direction, DrawingModule, DrawingTransaction, Finite, Paper, Scale, Sheet, Shows, View,
+    Direction, DrawingModule, DrawingTransaction, Finite, Paper, Scale, Seen, Sheet, Shows, View,
 };
 use modeling_module::persistent_data::BuiltModel;
 use project::{ChangeBuilder, DataId, DocumentId, ProjectView};
 
 /// The scales drawings are made at, largest first, as paper and model.
-const SCALES: [(u32, u32); 10] = [
+pub const SCALES: [(u32, u32); 10] = [
     (10, 1),
     (5, 1),
     (2, 1),
@@ -62,7 +62,7 @@ pub fn first_sheet(
 ) -> Result<(Sheet, View), NoShape> {
     let mut sheet = Sheet::new("Sheet 1", Paper::A4, Scale::FULL);
     sheet.landscape = true;
-    let [width, height, depth] = extent(sides.ok_or(NoShape)?, direction);
+    let [width, height, depth] = extent(sides.ok_or(NoShape)?, direction.into());
     sheet.scale = fitting([width + depth, height + depth], sheet.size());
     let view = View::new(Shows::Model {
         source,
@@ -91,9 +91,9 @@ fn fitting(size: [f64; 2], sheet: [f64; 2]) -> Scale {
         .unwrap_or(Scale::FULL)
 }
 
-/// Width, height and depth of a box with `sides` seen from `direction`.
-pub fn extent(sides: [f64; 3], direction: Direction) -> [f64; 3] {
-    let frame = crate::lines::frame_of(direction).frame();
+/// Width, height and depth of a box with `sides` as it is `seen`.
+pub fn extent(sides: [f64; 3], seen: Seen) -> [f64; 3] {
+    let frame = crate::lines::frame_of(seen);
     [frame.right(), frame.up(), frame.toward_viewer()]
         .map(|axis| (0..3).map(|i| sides[i] * axis[i].abs()).sum())
 }

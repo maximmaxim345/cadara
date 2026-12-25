@@ -18,8 +18,8 @@ mod common;
 use common::{baseline_path, open_baseline};
 
 use assembly_module::AssemblyModule;
-use drawing_module::{DrawingModule, Shows};
-use drawing_workspace::lines::Lines;
+use drawing_module::DrawingModule;
+use drawing_workspace::lines::{Lines, Subject};
 use model_cache::ModelCache;
 use model_io::mesh_export::{Refinement, ShadedTriangles};
 use modeling_module::session_data::Rollback;
@@ -263,18 +263,15 @@ fn drawing_record(
         (sheet.views().iter())
             .map(|shown| {
                 let scale = drawing.scale_of(shown.id);
-                let Shows::Model {
-                    source, direction, ..
-                } = shown.shows
-                else {
-                    panic!("no baseline has a side view")
+                let (source, seen) = drawing.seen(shown.id).expect("the view shows a model");
+                let subject = Subject {
+                    source,
+                    seen,
+                    smooth: shown.smooth,
                 };
-                lines.catch_up(&cache, view, &[(shown.id, (source, direction))]);
-                let drawn = lines.drawn(
-                    shown.id,
-                    (source, direction),
-                    scale.expect("the view is on a sheet"),
-                );
+                lines.catch_up(&cache, view, &[(shown.id, subject)]);
+                let scale_now = scale.expect("the view is on a sheet");
+                let drawn = lines.drawn(shown.id, subject, scale_now, shown.hidden);
                 ViewRecord {
                     shows: shown.shows.clone(),
                     scale,

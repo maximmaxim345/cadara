@@ -1154,23 +1154,30 @@ the Assembly, `dump` logs each instance whose part keeps a draft
 ## Drawings
 
 `msg newdrawing` makes a drawing of the Part or Assembly on screen like `New
-drawing` in its title menu. In a Drawing: `msg baseview` (opens the View dialog
-for a new view), `msg viewsource` (toggles its list of what the view can show),
-`msg viewsource:<n>` (picks the n-th by name), `msg viewfrom:<direction>`
-(`front`, `back`, `top`, `bottom`, `left`, `right`, `iso`), `msg accept`,
-`msg cancel`, `msg selectview:<n>`, `msg editview:<n>`, `msg deleteview:<n>`,
+drawing` in its title menu. In a Drawing: `msg baseview` and `msg sideview`
+(open the View dialog for a new view), `msg viewlist:<sources|views|scales>`
+(toggles a list of the dialog), `msg viewsource:<n>` (what the view shows, the
+n-th by name), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
+`left`, `right`, `iso`), `msg viewof:<n>` and `msg viewside:<side>` (`right`,
+`above`, `left`, `below`) for a side view, `msg hidden:<on|off>`,
+`msg tangent:<on|off>`, `msg scale:<paper>:<model>` (`msg scale` takes that of
+the sheet or the view it belongs to), `msg typescale:<text>` and
+`msg submitscale` (Enter in the field of a typed scale), `msg editsheet`
+(opens the Sheet dialog, which takes `scale` too), `msg angle:<first|third>`,
+`msg accept`, `msg cancel`, `msg selectview:<n>`, `msg editview:<n>`, `msg deleteview:<n>`,
 `msg opensource:<n>` (opens what the n-th view shows, views count from 0 over
 all sheets) and `msg fit`. Mouse and touch lines drag views and pan the sheet.
 
 `dump` prints the number of sheets, the size of the one on screen in
-millimeters, the zoom in pixels per millimeter and how often the tab asked for
-lines, which dragging a view must not raise:
+millimeters, the zoom in pixels per millimeter, how often the tab asked for
+lines, which dragging a view must not raise, and how many pictures of them it
+keeps, one per view on screen:
 
-    sheets=1 shown=[297.0, 210.0] zoom=3.271 line asks=1
+    sheets=1 shown=[297.0, 210.0] zoom=3.271 line asks=1 pictures=1
 
 and a line per view of that sheet with its scale, its middle and size in
 millimeters of paper, its number of strokes, where its middle shows in the
-window, and `selected` or `trouble=` where they apply:
+window, and `side of`, `selected` or `trouble=` where they apply:
 
     view Front scale=2:1 at=(148.50, 105.00) size=(80.00, 40.00) strokes=14 screen=(800.0, 450.0)
 

@@ -17,18 +17,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use uuid::Uuid;
-use view_lines::{Direction, Options, Placed, Solid, ViewLine, Work};
+use view_lines::{Frame, Options, Placed, Solid, ViewLine, Work};
 use web_time::Instant;
 
 /// How long the lines are worked out between two looks at whether anyone still wants them.
 const SLICE: Duration = Duration::from_millis(8);
-
-/// Edges between tangent faces are left out, as drawings do. Hidden lines are cheap to have, so
-/// that showing them asks for nothing again.
-const SHOWN: Options = Options {
-    smooth: false,
-    hidden: true,
-};
 
 // Else reading the triangles would write into a shape other threads read.
 const _: () = assert!(view_lines::DEFLECTION >= modeling_module::VIEW_DEFLECTION);
@@ -189,14 +182,16 @@ struct Question {
     data: DataId,
     build: Build,
     parts: ViewParts,
-    from: Direction,
+    from: Frame,
+    smooth: bool,
     /// The steps the build leaves out, which a new replica has not heard of.
     halts: Vec<(PartStep, Halt)>,
 }
 
 impl ModelCache {
     /// Works out the visible and hidden lines of `parts` of `data` seen from `from` as `view`
-    /// builds it, without the edges between tangent faces.
+    /// builds it, with the edges between tangent faces when they are to be `smooth`.
+    ///
     /// `None` when `data` is of no kind of the cache.
     ///
     /// # Panics
@@ -206,7 +201,8 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         data: DataId,
         parts: ViewParts,
-        from: Direction,
+        from: Frame,
+        smooth: bool,
     ) -> Option<Soon<AskedLines>> {
         let build = parts.build(self, view, data)?;
         let shown = match self.soon(view, (data, build), Duration::ZERO) {
@@ -222,6 +218,7 @@ impl ModelCache {
                 build,
                 parts,
                 from,
+                smooth,
                 halts: self.listed_halts(),
             };
             let question = serde_json::to_vec(&question).expect("ids serialize to JSON");
@@ -237,6 +234,7 @@ impl ModelCache {
         let task = LinesTask {
             parts: Some(parts.placed(&shown)),
             from,
+            smooth,
         };
         match self.background.clone() {
             Some(background) => {
@@ -309,7 +307,8 @@ impl ModelCache {
 pub struct LinesTask {
     /// The shapes with where each of them stands, `None` when the model did not build.
     parts: Option<Vec<(Shape, Vec<Location>)>>,
-    from: Direction,
+    from: Frame,
+    smooth: bool,
 }
 
 impl LinesTask {
@@ -345,7 +344,12 @@ impl LinesTask {
                 Placed::new(solid, at).expect("an instance is only turned and moved")
             })
         });
-        let mut work = Work::new(placed, self.from.frame(), SHOWN);
+        // Hidden lines are cheap to have, and showing them then asks for nothing again.
+        let options = Options {
+            smooth: self.smooth,
+            hidden: true,
+        };
+        let mut work = Work::new(placed, self.from, options);
         loop {
             if !go_on().await {
                 return None;
@@ -394,6 +398,7 @@ impl Replica {
         Ok(LinesTask {
             parts: shown.map(|shown| question.parts.placed(&shown)),
             from: question.from,
+            smooth: question.smooth,
         })
     }
 }

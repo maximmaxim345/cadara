@@ -1,9 +1,11 @@
 //! Debug driver messages and dumps of the Drawing workspace.
 
 use crate::boundary::DialogMessage;
+use crate::dialog::List;
 use crate::panels::{scale_name, view_name};
-use crate::view_dialog::DIRECTIONS;
+use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
+use drawing_module::{ProjectionAngle, Scale};
 use uuid::Uuid;
 
 impl DrawingWorkspace {
@@ -23,19 +25,52 @@ impl DrawingWorkspace {
                     .id,
             )
         };
+        let view = |message| Message::Dialog(DialogMessage::View(message));
+        let on = || match arg {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        };
+        let named = |name: &str| name.eq_ignore_ascii_case(arg);
         Some(match name {
             "baseview" => Message::AddView,
-            "viewsource" if arg.is_empty() => Message::Dialog(DialogMessage::List),
+            "sideview" => Message::AddSide,
+            "editsheet" => Message::EditSheet(self.sheet(cx)?.id),
+            "viewlist" => Message::Dialog(DialogMessage::List(match arg {
+                "sources" => List::Sources,
+                "views" => List::Views,
+                "scales" => List::Scales,
+                _ => return None,
+            })),
             "viewsource" => {
                 let documents = Self::drawable(cx);
                 let (_, data, _) = documents.get(arg.parse::<usize>().ok()?)?;
-                Message::Dialog(DialogMessage::Show(*data))
+                view(ViewMessage::Show(*data))
             }
             "viewfrom" => {
-                let (_, direction) =
-                    (DIRECTIONS.iter()).find(|(name, _)| name.eq_ignore_ascii_case(arg))?;
-                Message::Dialog(DialogMessage::From(*direction))
+                let (_, direction) = DIRECTIONS.iter().find(|(name, _)| named(name))?;
+                view(ViewMessage::From(*direction))
             }
+            "viewside" => {
+                let (_, side) = SIDES.iter().find(|(name, _)| named(name))?;
+                view(ViewMessage::Side(*side))
+            }
+            "viewof" => view(ViewMessage::Of(nth()?)),
+            "hidden" => view(ViewMessage::Hidden(on()?)),
+            "tangent" => view(ViewMessage::Smooth(on()?)),
+            "scale" if arg.is_empty() => Message::Dialog(DialogMessage::Scale(None)),
+            "scale" => {
+                let (paper, model) = arg.split_once(':')?;
+                let scale = Scale::new(paper.parse().ok()?, model.parse().ok()?)?;
+                Message::Dialog(DialogMessage::Scale(Some(scale)))
+            }
+            "typescale" => Message::Dialog(DialogMessage::TypeScale(arg.into())),
+            "submitscale" => Message::Dialog(DialogMessage::SubmitScale),
+            "angle" => Message::Dialog(DialogMessage::Angle(match arg {
+                "first" => ProjectionAngle::First,
+                "third" => ProjectionAngle::Third,
+                _ => return None,
+            })),
             "accept" => Message::Dialog(DialogMessage::Accept),
             "cancel" => Message::Dialog(DialogMessage::Cancel),
             "selectview" => Message::SelectView(nth()?),
@@ -51,29 +86,33 @@ impl DrawingWorkspace {
         let Some(state) = Self::state(cx) else {
             return Vec::new();
         };
-        let drawing = Self::drawing(cx.view, self.data);
+        let saved = Self::drawing(cx.view, self.data);
+        let drawing = self.preview(cx);
         let mut out = vec![format!(
-            "sheets={} shown={:?} zoom={:.3} line asks={}",
+            "sheets={} shown={:?} zoom={:.3} line asks={} pictures={}",
             drawing.sheets().len(),
             state.sheet.size,
             state.looking().zoom,
             self.lines.asks,
+            self.lines.pictures(),
         )];
         for view in &state.sheet.views {
-            let saved = drawing.view(view.id);
+            let of =
+                (view.rail).and_then(|rail| Some(view_name(&drawing, drawing.view(rail.of)?.1)));
             let middle = state.on_screen(view.at);
             let lines = view.picture.0.as_ref();
             out.push(format!(
-                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}",
-                saved.map_or("draft", |(_, saved)| view_name(saved)),
+                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}",
+                (saved.view(view.id)).map_or("draft", |(_, view)| view_name(saved, view)),
                 drawing.scale_of(view.id).map_or_else(|| "sheet".into(), scale_name),
                 view.at[0],
                 view.at[1],
-                view.size()[0],
-                view.size()[1],
+                view.size[0],
+                view.size[1],
                 lines.map_or(0, |picture| picture.strokes.len()),
                 middle.x,
                 middle.y,
+                of.map_or_else(String::new, |of| format!(" side of {of}")),
                 if state.selected == Some(view.id) { " selected" } else { "" },
                 self.status(view.id)
                     .map_or_else(String::new, |trouble| format!(" trouble={trouble:?}")),

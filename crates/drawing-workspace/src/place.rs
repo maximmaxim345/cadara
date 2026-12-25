@@ -17,6 +17,15 @@ pub struct Taken {
 }
 
 impl Taken {
+    /// Whether the two overlap.
+    #[must_use]
+    pub fn covers(&self, other: &Self) -> bool {
+        (0..2).all(|axis| {
+            let reach = self.size[axis].midpoint(other.size[axis]);
+            (self.at[axis] - other.at[axis]).abs() < reach - 1e-6
+        })
+    }
+
     /// Whether the two lie closer than [`GAP`] to each other.
     fn near(&self, other: &Self) -> bool {
         (0..2).all(|axis| {
@@ -25,6 +34,18 @@ impl Taken {
             (self.at[axis] - other.at[axis]).abs() < reach - 1e-6
         })
     }
+}
+
+/// Whether a view of `size` at `at` lies inside the border of `sheet`.
+#[must_use]
+pub fn inside(sheet: [f64; 2], at: Place, size: [f64; 2]) -> bool {
+    within([BINDING, BORDER], sheet.map(|side| side - BORDER), at, size)
+}
+
+fn within(low: Place, high: Place, at: Place, size: [f64; 2]) -> bool {
+    (0..2).all(|axis| {
+        at[axis] - size[axis] / 2.0 >= low[axis] && at[axis] + size[axis] / 2.0 <= high[axis]
+    })
 }
 
 /// The place inside the border of `sheet` for a new view of `size`, clear of the views in
@@ -39,9 +60,7 @@ pub fn clear_place(sheet: [f64; 2], taken: &[Taken], size: [f64; 2]) -> Place {
     let high = sheet.map(|side| side - BORDER - INSET);
     let clear = |at: &Place| {
         let new = Taken { at: *at, size };
-        (0..2).all(|axis| {
-            at[axis] - size[axis] / 2.0 >= low[axis] && at[axis] + size[axis] / 2.0 <= high[axis]
-        }) && !taken.iter().any(|other| other.near(&new))
+        within(low, high, *at, size) && !taken.iter().any(|other| other.near(&new))
     };
     let beside = taken.last().and_then(|last| {
         let away = [0, 1].map(|axis| last.size[axis].midpoint(size[axis]) + GAP);

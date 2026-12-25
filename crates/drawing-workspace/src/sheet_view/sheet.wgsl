@@ -5,7 +5,8 @@ struct Layer {
     // Physical pixels of a millimeter of paper and of a logical pixel.
     paper: f32,
     screen: f32,
-    padding: vec2<f32>,
+    // Millimeters of paper of a dash and of the space after it.
+    dash: vec2<f32>,
 }
 
 @group(0) @binding(0)
@@ -20,6 +21,8 @@ struct Stroke {
     @location(3) width: f32,
     // 1 ends square at the ends of the stroke, 0 round past them.
     @location(4) square: f32,
+    // Millimeters of paper from the start of a dash to `a`, below zero for a solid line.
+    @location(5) run: f32,
 }
 
 struct StrokeOutput {
@@ -30,6 +33,10 @@ struct StrokeOutput {
     @location(2) @interpolate(flat) half_width: f32,
     @location(3) @interpolate(flat) square: f32,
     @location(4) @interpolate(flat) color: vec4<f32>,
+    // Physical pixels from the start of a dash to the middle of the stroke, and of a dash and of
+    // the space after it, both zero for a solid line.
+    @location(5) @interpolate(flat) run: f32,
+    @location(6) @interpolate(flat) dash: vec2<f32>,
 }
 
 @vertex
@@ -73,7 +80,16 @@ fn vs_stroke(@builtin(vertex_index) index: u32, stroke: Stroke) -> StrokeOutput 
     out.half_width = half_width;
     out.square = stroke.square;
     out.color = stroke.color;
+    out.run = stroke.run * layer.paper + half_length;
+    out.dash = select(vec2<f32>(0.0, 0.0), layer.dash * layer.paper, stroke.run >= 0.0);
     return out;
+}
+
+// How much of a dashed line is drawn from the start of a dash up to `along`.
+fn drawn(along: f32, dash: vec2<f32>) -> f32 {
+    let period = dash.x + dash.y;
+    let whole = floor(along / period);
+    return whole * dash.x + min(along - whole * period, dash.x);
 }
 
 @fragment
@@ -82,6 +98,13 @@ fn fs_stroke(in: StrokeOutput) -> @location(0) vec4<f32> {
     let round = length(vec2<f32>(max(past, 0.0), in.at.y)) - in.half_width;
     let square = max(past, abs(in.at.y) - in.half_width);
     let outside = select(round, square, in.square > 0.5);
-    let covered = clamp(0.5 - outside, 0.0, 1.0);
+    var covered = clamp(0.5 - outside, 0.0, 1.0);
+    if (in.dash.y > 0.0) {
+        // The share of the pixel the dashes take, which stays even from afar.
+        let period = in.dash.x + in.dash.y;
+        let along = in.run + in.at.x;
+        let at = along - floor(along / period) * period;
+        covered *= drawn(at + 0.5, in.dash) - drawn(at - 0.5, in.dash);
+    }
     return vec4<f32>(in.color.rgb, in.color.a * covered);
 }
