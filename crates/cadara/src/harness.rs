@@ -2250,6 +2250,37 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Turns the wheel over the view of the tab on screen at `at` by `notches`, which zooms in
+    /// for a positive number.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn wheel_view(&mut self, at: iced::Point, notches: f32) {
+        use iced::mouse::{Event, ScrollDelta};
+        let bounds = iced::Rectangle::with_size(self.app.window);
+        let delta = ScrollDelta::Lines { x: 0.0, y: notches };
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::WheelScrolled { delta },
+        ] {
+            let changed = self
+                .app
+                .tab()
+                .expect("a tab is on screen")
+                .viewport
+                .update_at(
+                    &iced::Event::Mouse(event),
+                    bounds,
+                    iced::mouse::Cursor::Available(at),
+                    iced::time::Instant::now(),
+                );
+            if changed {
+                self.run(crate::Message::ViewportChanged);
+            }
+        }
+        self.frame();
+    }
+
     /// Where the camera of the tab on screen shows the world point `at` in millimeters.
     ///
     /// # Panics
@@ -2873,7 +2904,7 @@ impl ShellHarness {
     }
 
     /// Draws the window without input until a frame sends no message, whether it gets there within
-    /// 50 frames.
+    /// 50 frames. They lie at least 16 ms apart, so a camera glide ends in them however fast they draw.
     pub fn comes_to_rest(&mut self) -> bool {
         self.draw_to_rest(iced_runtime::user_interface::Cache::default())
             .is_some()
@@ -2895,6 +2926,7 @@ impl ShellHarness {
         mut cache: iced_runtime::user_interface::Cache,
     ) -> Option<iced_runtime::user_interface::Cache> {
         let mut renderer = headless_renderer();
+        let mut now = iced::time::Instant::now();
         for _ in 0..50 {
             let mut messages = Vec::new();
             let mut ui = iced_runtime::UserInterface::build(
@@ -2903,7 +2935,8 @@ impl ShellHarness {
                 cache,
                 &mut renderer,
             );
-            let frame = iced::window::Event::RedrawRequested(iced::time::Instant::now());
+            now = (now + std::time::Duration::from_millis(16)).max(iced::time::Instant::now());
+            let frame = iced::window::Event::RedrawRequested(now);
             let _ = ui.update(
                 &[iced::Event::Window(frame)],
                 iced::mouse::Cursor::Unavailable,
