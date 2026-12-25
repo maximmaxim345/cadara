@@ -5,7 +5,8 @@ use super::name::{
     RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use super::split_pieces::{SplitPiece, SplitPieces};
-use occara::shape::{CurveType, Shape, ShapeCopy, ShapeHistory, SurfaceType};
+use nalgebra::Point3;
+use occara::shape::{CurveType, Face, Shape, ShapeCopy, ShapeHistory, SurfaceType};
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -85,6 +86,90 @@ impl NameRegistry {
             })
             .min_by_key(|(index, ..)| *index)
             .map(|(_, name, fingerprint)| (name, fingerprint))
+    }
+
+    /// Every name holding `sub`, in registration order.
+    #[must_use]
+    pub fn names_of(&self, sub: &Shape) -> Vec<&TopoName> {
+        let holders = self.by_shape.get(&sub.identity_hash());
+        let mut holders = holders.cloned().unwrap_or_default();
+        holders.sort_unstable();
+        holders
+            .into_iter()
+            .map(|index| &self.entries[index])
+            .filter(|(_, live)| live.iter().any(|s| s.shape.is_same(sub)))
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    /// The faces whose common axis `r` reads: the strips a thread left of the piece of the wall `r` means,
+    /// else the face `r` resolves to.
+    #[must_use]
+    pub fn faces_around_axis(&self, r: &TopoRef) -> Vec<Face> {
+        let runs = self.wall_runs(&r.name);
+        if runs.iter().all(|run| run.thread.is_empty()) {
+            let single = self.resolve_single(r).and_then(Shape::as_face);
+            return single.into_iter().collect();
+        }
+        let [x, y, z] = r.fingerprint.centroid;
+        let picked = Point3::new(x, y, z);
+        let ranked = runs.into_iter().map(|run| {
+            let faces = run.strips.iter().chain(&run.thread);
+            let faces: Vec<Shape> = faces.map(Shape::from_face).collect();
+            let beside = r.adjacency.iter().filter(|name| {
+                let live = self.resolve_or_twins(name);
+                live.iter()
+                    .any(|l| faces.iter().any(|face| touches(face, &l.shape)))
+            });
+            let middle = crate::snap::axis_around(&run.strips);
+            let off = middle.map_or(f64::INFINITY, |(at, _)| (at - picked).norm());
+            (beside.count(), off, run.strips)
+        });
+        let nearest = ranked.min_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
+        nearest.map_or_else(Vec::new, |(_, _, strips)| strips)
+    }
+
+    /// The faces of the wall `name`, those one thread runs between together, whatever later steps cut the wall into.
+    #[must_use]
+    pub fn wall_runs(&self, name: &TopoName) -> Vec<WallRun> {
+        let live = self.resolve_or_twins(name);
+        let strips: Vec<Face> = live.iter().filter_map(|l| l.shape.as_face()).collect();
+        let walls: HashSet<&TopoName> = strips
+            .iter()
+            .flat_map(|face| self.names_of(&Shape::from_face(face)))
+            .collect();
+        let cut = self
+            .entries
+            .iter()
+            .filter(|(name, _)| walls.iter().any(|wall| name.is_cut_into(wall)))
+            .flat_map(|(_, live)| live.iter().filter_map(|l| l.shape.as_face()));
+        let mut runs: Vec<WallRun> = strips
+            .into_iter()
+            .map(|strip| WallRun {
+                edges: edges_of(&strip),
+                strips: vec![strip],
+                thread: Vec::new(),
+            })
+            .collect();
+        for face in cut {
+            let mut joined = WallRun {
+                edges: edges_of(&face),
+                strips: Vec::new(),
+                thread: vec![face],
+            };
+            let (touching, others): (Vec<_>, Vec<_>) = runs
+                .into_iter()
+                .partition(|run| !run.edges.is_disjoint(&joined.edges));
+            for run in touching {
+                joined.edges.extend(run.edges);
+                joined.strips.extend(run.strips);
+                joined.thread.extend(run.thread);
+            }
+            runs = others;
+            runs.push(joined);
+        }
+        runs.retain(|run| !run.strips.is_empty());
+        runs
     }
 
     /// Registers a subshape created by the current step. Ignores duplicates under
@@ -1605,4 +1690,22 @@ impl Measured {
             .collect();
         sort_by_fingerprint(live, |l| l.fingerprint)
     }
+}
+
+/// A piece of a wall with the thread around it.
+#[derive(Debug, Clone)]
+pub struct WallRun {
+    /// What is left of the wall, one face without a thread.
+    pub strips: Vec<Face>,
+    /// The faces the thread cut into it.
+    pub thread: Vec<Face>,
+    /// The edges of all of them, by identity.
+    edges: HashSet<u64>,
+}
+
+fn edges_of(face: &Face) -> HashSet<u64> {
+    let edges = face.edges();
+    edges
+        .map(|edge| Shape::from_edge(&edge).identity_hash())
+        .collect()
 }

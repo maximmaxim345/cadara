@@ -31,6 +31,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   it hit (`ModelingViewportState::pick_is`, name and fingerprint), so a
   click on another piece adds it. Hover lights only the piece under the
   cursor too.
+- All faces and edges of a real thread pick as one, standing for the wall it
+  was cut into (`thread.md`, A click on a thread).
 - Outside sketch mode, regions and curves of visible sketches are pickable
   too, a curve within 5 px wins over the region it bounds, and the nearest
   one under the cursor wins over a face it is not behind.
@@ -333,6 +335,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   the only body it starts with.
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
+- A Thread takes the round faces of the selection and fits its numbers to
+  the first (`thread.md`).
 - Datum picks its Method from the selection before filling its fields
   (`steps.md`, Datum planes, axes and points), and Coil turns its Section to Sketch when
   sketch regions are selected (`coil.md`, A section drawn in a sketch).

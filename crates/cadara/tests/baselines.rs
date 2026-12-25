@@ -12,7 +12,7 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops and `drawing`, and
+//! scripts that built `thread` and the four projects with joint loops and `drawing`, and
 //! the ones that built `flat-loft` and the gears.
 
 mod common;
@@ -488,6 +488,11 @@ fn split_bars_with_assigned_materials_build_as_recorded() {
 #[test]
 fn an_assembly_with_exploded_views_builds_as_recorded() {
     check("exploded-views");
+}
+
+#[test]
+fn threads_build_as_recorded() {
+    check("thread");
 }
 
 #[test]

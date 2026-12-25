@@ -3924,6 +3924,7 @@ dependencies = [
  "module",
  "modules",
  "nalgebra",
+ "occara",
  "project",
  "render-setup",
  "serde",
@@ -3931,6 +3932,7 @@ dependencies = [
  "uuid",
  "wasm-bindgen-test",
  "wasm-libc",
+ "web-time",
  "zip",
 ]
 

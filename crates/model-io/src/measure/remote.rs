@@ -22,6 +22,8 @@ enum Outline {
 #[derive(Serialize, Deserialize)]
 enum Kind {
     Face,
+    /// The wall strips of a thread, so many faces.
+    Thread(usize),
     Edge,
     Part,
     Point([f64; 3]),
@@ -55,6 +57,12 @@ pub fn write(question: &Question) -> Result<Vec<u8>, OperationError> {
                     Target::Face(face) => {
                         shapes.add(&Shape::from_face(face));
                         Kind::Face
+                    }
+                    Target::Thread(strips) => {
+                        for strip in strips {
+                            shapes.add(&Shape::from_face(strip));
+                        }
+                        Kind::Thread(strips.len())
                     }
                     Target::Edge(edge) => {
                         shapes.add(&Shape::from_edge(edge));
@@ -107,6 +115,11 @@ fn read(bytes: &[u8]) -> Result<(Question, Option<f64>), AnswerError> {
             .map(|kind| {
                 Some(match kind {
                     Kind::Face => Target::Face(shapes.next()?.as_face()?),
+                    Kind::Thread(strips) => Target::Thread(
+                        (0..strips)
+                            .map(|_| shapes.next()?.as_face())
+                            .collect::<Option<_>>()?,
+                    ),
                     Kind::Edge => Target::Edge(shapes.next()?.as_edge()?),
                     Kind::Part => Target::Part(shapes.next()?),
                     Kind::Point(at) => Target::Point(at),

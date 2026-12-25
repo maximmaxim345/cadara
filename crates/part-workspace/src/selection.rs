@@ -32,6 +32,7 @@ use modeling_module::operation::{
     split::{Split, SplitTool},
     sweep::{CurveChain, PathCurve, Sweep},
     thicken::Thicken,
+    thread_step::{ByHand, ThreadKind, ThreadStep},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
@@ -62,7 +63,8 @@ pub enum PickField {
     Edges,
     /// The edges of a Fillet's further set with this id.
     SetEdges(Uuid),
-    OpenFaces,
+    /// The faces a Shell opens, a Thread is cut into or another step takes.
+    Faces,
     /// The axis of a Revolve or Coil, or the axis or direction of a Pattern.
     Axis,
     /// Where a Gear sits.
@@ -114,7 +116,7 @@ impl PickField {
             Self::Profiles => PickMode::Regions,
             Self::Sections => PickMode::Sections,
             Self::EndFace => PickMode::FacesOrDatums,
-            Self::OpenFaces
+            Self::Faces
             | Self::Features
             | Self::Bodies
             | Self::MoveBody
@@ -144,11 +146,13 @@ impl PickField {
             DeleteFaceError, DraftFacesError, ExtentError, FilletError, FlangeError, GearError,
             HoleError, LidError, MoveError, OffsetFaceError, PatternError, ProfileError,
             ProfileFeature, RibError, ScaleError, ShellError, SplitError, ThickenError,
+            ThreadError,
         };
         let picks_edges = |error: &FilletError| {
             matches!(
                 error,
                 FilletError::MissingTarget
+                    | FilletError::OnThread
                     | FilletError::SmoothEdge
                     | FilletError::TooLarge { .. }
                     | FilletError::Meets { .. }
@@ -170,6 +174,7 @@ impl PickField {
             },
             WalkError::Chamfer(
                 ChamferError::MissingTarget
+                | ChamferError::OnThread
                 | ChamferError::SmoothEdge
                 | ChamferError::TooLarge { .. }
                 | ChamferError::Meets { .. }
@@ -214,7 +219,10 @@ impl PickField {
             )
             | WalkError::Thicken(
                 ThickenError::MissingFace | ThickenError::Tip | ThickenError::Kernel,
-            ) => Self::OpenFaces,
+            )
+            | WalkError::Thread(
+                ThreadError::MissingFace | ThreadError::NotRound | ThreadError::PartOfTurn,
+            ) => Self::Faces,
             WalkError::Lid(
                 LidError::MissingRim | LidError::NotRim | LidError::Broken | LidError::Blocked,
             ) => Self::Rim,
@@ -432,13 +440,17 @@ impl PickField {
         )
     }
 
-    /// Whether picking into the field turns the preview off. Fields of a datum and fields picking whole features, bodies, edges, a path or hole centers keep it.
+    /// Whether picking into the field turns the preview off. Fields of a datum, the faces of a thread and fields picking whole features, bodies, edges, a path or hole centers keep it.
     pub const fn hides_preview(self, operation: &ModelingOperation) -> bool {
         // The pieces a previewed Split shows can't be the bodies it splits.
         if matches!(operation, ModelingOperation::Split(_)) {
             return true;
         }
         !matches!(operation, ModelingOperation::Datum(_))
+            && !matches!(
+                (self, operation),
+                (Self::Faces, ModelingOperation::Thread(_))
+            )
             && self.picks_model()
             && !matches!(
                 self,
@@ -526,18 +538,19 @@ impl PickField {
             Self::Profiles => "Profiles",
             Self::EndFace => "End face",
             Self::Edges | Self::SetEdges(_) => "Edges",
-            Self::OpenFaces
+            Self::Faces
                 if matches!(
                     operation,
                     ModelingOperation::Draft(_)
                         | ModelingOperation::DeleteFace(_)
                         | ModelingOperation::OffsetFace(_)
                         | ModelingOperation::Thicken(_)
+                        | ModelingOperation::Thread(_)
                 ) =>
             {
                 "Faces"
             }
-            Self::OpenFaces => "Faces to remove",
+            Self::Faces => "Faces to remove",
             Self::Axis
                 if matches!(
                     operation,
@@ -589,7 +602,8 @@ impl PickField {
             Self::Sections => "Pick a region or point per sketch",
             Self::Centerline => "Optional, pick a sketch curve",
             Self::Edges | Self::SetEdges(_) => "Pick edges",
-            Self::OpenFaces => "Pick faces",
+            Self::Faces if matches!(operation, ModelingOperation::Thread(_)) => "Pick round faces",
+            Self::Faces => "Pick faces",
             Self::Axis | Self::SecondAxis => "Pick a line, edge or face",
             Self::Points if makes_axis(operation) => "Pick two points",
             Self::Points => "Pick three points",
@@ -691,19 +705,22 @@ impl PickField {
             Self::Cylinder => "Pick the round face the plane touches.",
             Self::Plane => "Pick the plane.",
             Self::SecondPlane => "Pick the second plane.",
-            Self::OpenFaces if matches!(operation, ModelingOperation::Draft(_)) => {
+            Self::Faces if matches!(operation, ModelingOperation::Draft(_)) => {
                 "Pick the faces to tilt."
             }
-            Self::OpenFaces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
+            Self::Faces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
                 "Pick the faces to delete."
             }
-            Self::OpenFaces if matches!(operation, ModelingOperation::OffsetFace(_)) => {
+            Self::Faces if matches!(operation, ModelingOperation::OffsetFace(_)) => {
                 "Pick the faces to move."
             }
-            Self::OpenFaces if matches!(operation, ModelingOperation::Thicken(_)) => {
+            Self::Faces if matches!(operation, ModelingOperation::Thicken(_)) => {
                 "Pick the faces to thicken."
             }
-            Self::OpenFaces => "Pick the faces to remove.",
+            Self::Faces if matches!(operation, ModelingOperation::Thread(_)) => {
+                "Pick the side of a rod or the wall of a hole."
+            }
+            Self::Faces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
             Self::Tools => "Pick the tool bodies.",
@@ -738,7 +755,8 @@ impl PickField {
             | ModelingOperation::Draft(_)
             | ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
-            | ModelingOperation::Thicken(_) => Some(Self::OpenFaces),
+            | ModelingOperation::Thicken(_)
+            | ModelingOperation::Thread(_) => Some(Self::Faces),
             ModelingOperation::Lid(_) => Some(Self::Rim),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
@@ -793,7 +811,8 @@ impl PickField {
             ModelingOperation::Shell(_)
             | ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
-            | ModelingOperation::Thicken(_) => vec![Self::OpenFaces],
+            | ModelingOperation::Thicken(_)
+            | ModelingOperation::Thread(_) => vec![Self::Faces],
             ModelingOperation::Lid(_) => vec![Self::Rim],
             ModelingOperation::Datum(d) => match &d.kind {
                 DatumKind::Offset => vec![Self::Plane],
@@ -816,7 +835,7 @@ impl PickField {
             ModelingOperation::Combine(_) => vec![Self::Target, Self::Tools],
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::Split(_) => vec![Self::Bodies, Self::Splitter],
-            ModelingOperation::Draft(_) => vec![Self::OpenFaces, Self::Plane],
+            ModelingOperation::Draft(_) => vec![Self::Faces, Self::Plane],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
             ModelingOperation::Scale(Scale {
                 center: ScaleCenter::Vertex(_),
@@ -972,16 +991,17 @@ impl PickField {
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
                 count(c.bends.len(), "edge", "edges")
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
-            (Self::OpenFaces, ModelingOperation::Draft(d)) => count(d.faces.len(), "face", "faces"),
-            (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => {
+            (Self::Faces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
+            (Self::Faces, ModelingOperation::Draft(d)) => count(d.faces.len(), "face", "faces"),
+            (Self::Faces, ModelingOperation::DeleteFace(d)) => {
                 count(d.faces.len(), "face", "faces")
             }
-            (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => {
+            (Self::Faces, ModelingOperation::OffsetFace(o)) => {
                 count(o.faces.len(), "face", "faces")
             }
-            (Self::OpenFaces, ModelingOperation::Thicken(t)) => {
-                count(t.faces.len(), "face", "faces")
+            (Self::Faces, ModelingOperation::Thicken(t)) => count(t.faces.len(), "face", "faces"),
+            (Self::Faces, ModelingOperation::Thread(t)) => {
+                count(t.faces.len(), "round face", "round faces")
             }
             (Self::Rim, ModelingOperation::Lid(l)) => l.rim.as_ref().map(|_| "1 rim".into()),
             (Self::MoveBody, ModelingOperation::Move(m)) => {
@@ -1042,12 +1062,13 @@ impl PickField {
                 c.bends.clear();
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
-            (Self::OpenFaces, ModelingOperation::Draft(d)) => d.faces.clear(),
+            (Self::Faces, ModelingOperation::Shell(s)) => s.faces.clear(),
+            (Self::Faces, ModelingOperation::Draft(d)) => d.faces.clear(),
             (Self::Plane, ModelingOperation::Draft(d)) => d.neutral = None,
-            (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
-            (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
-            (Self::OpenFaces, ModelingOperation::Thicken(t)) => t.faces.clear(),
+            (Self::Faces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
+            (Self::Faces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
+            (Self::Faces, ModelingOperation::Thicken(t)) => t.faces.clear(),
+            (Self::Faces, ModelingOperation::Thread(t)) => t.faces.clear(),
             (Self::Rim, ModelingOperation::Lid(l)) => l.rim = None,
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
@@ -1207,12 +1228,13 @@ impl PickField {
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => show_edges(state, &c.bends),
             (
-                Self::OpenFaces,
+                Self::Faces,
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::Draft(DraftFaces { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
                 | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
-                | ModelingOperation::Thicken(Thicken { faces, .. }),
+                | ModelingOperation::Thicken(Thicken { faces, .. })
+                | ModelingOperation::Thread(ThreadStep { faces, .. }),
             ) => {
                 state
                     .view
@@ -1869,7 +1891,7 @@ impl PickField {
                 c.bends = refs(state, SubshapeKind::Edge, &c.bends);
             }
             (
-                Self::OpenFaces,
+                Self::Faces,
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::Draft(DraftFaces { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
@@ -1883,6 +1905,10 @@ impl PickField {
                 if let Some(pick) = read_newest_pick(state, current) {
                     l.rim = Some(pick.reference());
                 }
+            }
+            (Self::Faces, ModelingOperation::Thread(t)) => {
+                state.view.selected.retain(|p| (context.round)(p));
+                t.faces = refs(state, SubshapeKind::Face, &t.faces);
             }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 // A pick on another body than the current one replaces it.
@@ -1963,6 +1989,8 @@ struct ReadContext<'a> {
     hole_center: &'a dyn Fn(&Hole, &ResolvedFrame) -> Option<Point2D>,
     /// What a hole at the center of a circular edge sits on, on the given flat face or the one it bounds.
     circle_center: &'a dyn Fn(&TopoRef, Option<&TopoRef>) -> Option<PointPick>,
+    /// Whether the pick is the wall of a rod or a hole.
+    round: &'a dyn Fn(&SelectedPick) -> bool,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
     body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
     vertex_of: &'a dyn Fn(&SnapPick) -> Option<TopoRef>,
@@ -2121,6 +2149,36 @@ impl Preselection {
     pub const fn with_row(mut self, row: Option<Uuid>) -> Self {
         self.row = row;
         self
+    }
+
+    /// The picks with the step of each picked thread beside the step of its wall, so a pattern repeats a
+    /// hole together with its thread.
+    fn with_threads(&self, model: &BuiltModel) -> Self {
+        let mut picks = self.picks.clone();
+        let threads: Vec<Uuid> = picks
+            .view
+            .selected
+            .iter()
+            .filter_map(|pick| {
+                // A copy of the thread already comes with the step that copied it.
+                let own = |name: &&TopoName| {
+                    name.thread_face().is_some() && Some(name.step) == pick.thread
+                };
+                pick.adjacency.iter().find(own)
+            })
+            .map(|flank| flank.step)
+            .collect();
+        for step in threads {
+            if picks.view.selected.iter().all(|p| p.name.step != step) {
+                let face = model.face_of_step(step);
+                (picks.view.selected).extend(face.map(|face| to_pick(&face, SubshapeKind::Face)));
+            }
+        }
+        Self {
+            picks,
+            body: self.body.clone(),
+            row: self.row,
+        }
     }
 
     /// Fills the pick fields of `operation` in dialog order, each with the picks
@@ -3425,6 +3483,23 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
     }
 }
 
+/// Fits `thread` to its first face in `model`, but for what was chosen `by_hand`. A thread that becomes
+/// another kind takes the play that kind had last.
+pub fn fit_thread(
+    model: &BuiltModel,
+    thread: &mut ThreadStep,
+    by_hand: ByHand,
+    last: &crate::draft::LastSizes,
+) {
+    let wall = thread.faces.first().and_then(|face| model.round_wall(face));
+    let Some(wall) = wall else { return };
+    let kind = thread.kind;
+    thread.fit_wall(&wall, by_hand);
+    if thread.kind != kind && !by_hand.play {
+        thread.play = last.play(thread.kind);
+    }
+}
+
 /// `placed` with its numbers to the finest steps their handles snap to, the distance never 0
 /// and the angle at most half a turn either way.
 fn rounded(placed: OnCylinder) -> OnCylinder {
@@ -3618,6 +3693,7 @@ pub fn to_pick(reference: &TopoRef, kind: SubshapeKind) -> SelectedPick {
         fingerprint: reference.fingerprint,
         planar: true,
         adjacency: reference.adjacency.clone(),
+        thread: None,
     }
 }
 
@@ -3682,6 +3758,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = field.mode(&draft.item.operation);
+                s.inbox.thread_faces = field == PickField::Features;
                 clear_picks(s);
                 if seed_now {
                     field.seed(
@@ -3727,6 +3804,9 @@ impl PartWorkspace {
             return Filled::default();
         }
         let model = Self::model_in_view(cx);
+        let threaded = matches!(operation, ModelingOperation::Pattern(_))
+            .then(|| preselection.with_threads(&model));
+        let preselection = threaded.as_ref().unwrap_or(preselection);
         let row_face = preselection.row.and_then(|step| model.face_of_step(step));
         let steps = Self::steps(cx);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
@@ -3743,6 +3823,11 @@ impl PartWorkspace {
             |hole: &Hole, frame: &ResolvedFrame| model.hole_center(hole, frame, &steps);
         let circle_center =
             |edge: &TopoRef, face: Option<&TopoRef>| circle_center(&model, &steps, edge, face);
+        let round = |pick: &SelectedPick| {
+            pick.kind == SubshapeKind::Face
+                && !pick.planar
+                && model.round_wall(&pick.reference()).is_some()
+        };
         let body_of = |face: &TopoName| model.body_of_face(face).cloned();
         let body_faces = |body: &BodyId| model.body_faces(body);
         let vertex_of = |corner: &SnapPick| corner.vertex(&model);
@@ -3768,6 +3853,7 @@ impl PartWorkspace {
                 is_round: &is_round,
                 hole_center: &hole_center,
                 circle_center: &circle_center,
+                round: &round,
                 body_of: &body_of,
                 body_faces: &body_faces,
                 edge_chain: &edge_chain,
@@ -3850,7 +3936,7 @@ impl PartWorkspace {
             return;
         };
         let model = shown.model();
-        // A previewed Fillet, Chamfer, Flange, Convert to sheet, Hole or Sweep picks on the body before it, `None` until that lands.
+        // A previewed Fillet, Chamfer, Flange, Convert to sheet, Hole, Sweep or Thread picks on the body before it, `None` until that lands.
         let picked_on = if matches!(
             self.active_field,
             Some(
@@ -4012,6 +4098,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Off;
+                s.inbox.thread_faces = false;
                 clear_picks(s);
             });
     }
@@ -4029,7 +4116,7 @@ impl PartWorkspace {
     }
 
     /// The model as the view shows it once built, with the overrides of its instance in place.
-    fn shown_ready(&self, cx: &ViewCx<'_>) -> Option<model_cache::Shown> {
+    pub(crate) fn shown_ready(&self, cx: &ViewCx<'_>) -> Option<model_cache::Shown> {
         Self::placed(cx).map_or_else(
             || self.cache.shown_ready(cx.view, cx.data),
             |placed| self.cache.placed_ready(cx.view, cx.data, placed),
@@ -4060,7 +4147,12 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         field: PickField,
     ) -> std::sync::Arc<BuiltModel> {
-        let before = matches!(field, PickField::Centers | PickField::References)
+        // The thread in the view has cut up the wall its field holds.
+        let threaded = || {
+            Self::draft(cx)
+                .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Thread(_)))
+        };
+        let before = (matches!(field, PickField::Centers | PickField::References) || threaded())
             .then(|| self.model_before_draft(cx))
             .flatten();
         before.unwrap_or_else(|| Self::model_in_view(cx))
@@ -4131,6 +4223,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Normal;
+                s.inbox.thread_faces = false;
                 clear_picks(s);
             });
     }
@@ -4150,7 +4243,7 @@ impl PartWorkspace {
             put_plane(field, op, plane);
             settle_datum(op, &before, saved.as_ref(), &model);
         });
-        let filled = self.active_field == Some(PickField::OpenFaces)
+        let filled = self.active_field == Some(PickField::Faces)
             && Self::draft(&cx.read())
                 .is_some_and(|d| PickField::opening(&d.item.operation).is_none());
         if self.active_field == Some(field) || filled {
@@ -4190,7 +4283,8 @@ impl PartWorkspace {
             .into_iter()
             .find(|f| matches!(f, PickField::Point | PickField::SecondAxis) && f.waits(&operation));
         if wraps {
-            Self::size_to_first_pick(&cx.read(), &mut operation);
+            let model = Self::model_in_view(&cx.read());
+            Self::size_to_first_pick(&cx.read(), &model, &mut operation);
         }
         self.edit_draft(cx, |op| *op = operation);
         if wraps {
@@ -4220,8 +4314,8 @@ impl PartWorkspace {
             AxisRef::Edge(edge) => built.names.resolve_single(edge)?.as_edge()?.circle_radius(),
             AxisRef::Face(face) => built
                 .names
-                .resolve_single(face)?
-                .as_face()?
+                .faces_around_axis(face)
+                .first()?
                 .cylinder_radius(),
             _ => None,
         }?;
@@ -4274,7 +4368,11 @@ impl PartWorkspace {
                 format!("Line of {}", step_name(*sketch, "sketch"))
             }
             AxisRef::Edge(edge) => format!("Edge of {}", step_name(edge.name.step, "step")),
-            AxisRef::Face(face) => format!("Face of {}", step_name(face.name.step, "step")),
+            AxisRef::Face(face) => {
+                let flank = face.name.flank_on(&face.adjacency);
+                Self::thread_label(cx, flank.and_then(TopoName::thread_step))
+                    .unwrap_or_else(|| format!("Face of {}", step_name(face.name.step, "step")))
+            }
         }
     }
 
@@ -4291,6 +4389,18 @@ impl PartWorkspace {
         };
         let step = Self::step(cx, step).map_or_else(|| "a deleted step".into(), |s| s.name);
         format!("{what} of {step}")
+    }
+
+    /// What a thread the step `thread` made is called.
+    pub(crate) fn thread_label(cx: &ViewCx<'_>, thread: Option<Uuid>) -> Option<String> {
+        let step = Self::step(cx, thread?)?;
+        let ModelingOperation::Thread(thread) = step.operation else {
+            return None;
+        };
+        Some(match thread.kind {
+            ThreadKind::Screw => format!("Thread {}", thread.label()),
+            ThreadKind::JarLid => thread.label(),
+        })
     }
 
     /// Whether the step holding `axis` is gone.
@@ -4571,6 +4681,11 @@ impl PartWorkspace {
             |hole: &Hole, frame: &ResolvedFrame| built.hole_center(hole, frame, &steps);
         let circle_center =
             |edge: &TopoRef, face: Option<&TopoRef>| circle_center(&built, &steps, edge, face);
+        let round = |pick: &SelectedPick| {
+            pick.kind == SubshapeKind::Face
+                && !pick.planar
+                && built.round_wall(&pick.reference()).is_some()
+        };
         let body_of = |face: &TopoName| built.body_of_face(face).cloned();
         let body_faces = |id: &BodyId| built.body_faces(id);
         let vertex_of = |corner: &SnapPick| corner.vertex(&built);
@@ -4642,6 +4757,7 @@ impl PartWorkspace {
                 is_round: &is_round,
                 hole_center: &hole_center,
                 circle_center: &circle_center,
+                round: &round,
                 body_of: &body_of,
                 body_faces: &body_faces,
                 edge_chain: &edge_chain,
@@ -4764,6 +4880,7 @@ impl PartWorkspace {
                     ModelingOperation::ContourFlange(_)
                         | ModelingOperation::Flange(_)
                         | ModelingOperation::ConvertToSheet(_)
+                        | ModelingOperation::Thread(_)
                 ))
             && !matches!(
                 operation,
@@ -4771,10 +4888,19 @@ impl PartWorkspace {
             ))
             || self.wraps_coil(&cx.read());
         if first_pick {
-            Self::size_to_first_pick(&cx.read(), &mut operation);
-            for number in &self.numbers_edited {
-                if let Some(typed) = number.get(&draft.item.operation) {
-                    number.set(&mut operation, typed);
+            if let ModelingOperation::Thread(thread) = &mut operation {
+                fit_thread(
+                    &built,
+                    thread,
+                    self.thread_by_hand(&cx.read()),
+                    &cx.shared.last_sizes,
+                );
+            } else {
+                Self::size_to_first_pick(&cx.read(), &built, &mut operation);
+                for number in &self.numbers_edited {
+                    if let Some(typed) = number.get(&draft.item.operation) {
+                        number.set(&mut operation, typed);
+                    }
                 }
             }
         }
@@ -4810,12 +4936,16 @@ impl PartWorkspace {
         edges.find_map(|edge| built.sheet_thickness(edge))
     }
 
-    /// Scales a new draft's default size to what was picked first.
+    /// Scales a new draft's default size to what was picked first on `model`.
     #[expect(clippy::too_many_lines, reason = "one arm per operation")]
-    pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
+    pub(crate) fn size_to_first_pick(
+        cx: &ViewCx<'_>,
+        model: &BuiltModel,
+        operation: &mut ModelingOperation,
+    ) {
         match operation {
             ModelingOperation::Coil(coil) if coil.section == CoilSection::Sketch => {
-                if let Some(length) = Self::model_in_view(cx).coil_profile_length(coil) {
+                if let Some(length) = model.coil_profile_length(coil) {
                     coil.set_pitch(length * 2.0);
                 }
             }
@@ -4828,8 +4958,11 @@ impl PartWorkspace {
                     coil.wrap(diameter);
                 }
             }
+            ModelingOperation::Thread(thread) => {
+                fit_thread(model, thread, ByHand::default(), &cx.shared.last_sizes);
+            }
             ModelingOperation::Rib(rib) => {
-                if let Some(chain) = Self::model_in_view(cx).open_chain(&rib.curve) {
+                if let Some(chain) = model.open_chain(&rib.curve) {
                     rib.thickness = modeling_module::tool::sizes::round_nice(chain.length() / 10.0);
                 }
             }
@@ -4861,10 +4994,10 @@ impl PartWorkspace {
                 extrude::size_to_profiles(e, sketch.as_ref());
             }
             ModelingOperation::OffsetFace(o) => {
-                o.offset = within_bends(&Self::model_in_view(cx), &o.faces, o.offset);
+                o.offset = within_bends(model, &o.faces, o.offset);
             }
             ModelingOperation::Thicken(t) if cx.shared.last_sizes.thicken.is_none() => {
-                t.thickness = within_bends(&Self::model_in_view(cx), &t.faces, t.thickness);
+                t.thickness = within_bends(model, &t.faces, t.thickness);
             }
             ModelingOperation::Fillet(f) if cx.shared.last_sizes.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {

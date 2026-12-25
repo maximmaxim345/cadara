@@ -105,6 +105,8 @@ pub enum WalkError {
     #[error(transparent)]
     Thicken(#[from] ThickenError),
     #[error(transparent)]
+    Thread(#[from] ThreadError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     #[error(transparent)]
     Rib(#[from] RibError),
@@ -723,6 +725,8 @@ impl Corner {
 pub enum FilletError {
     #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingTarget,
+    #[error("The edges of a thread can't be rounded. Pick other edges, or put this step before the thread.")]
+    OnThread,
     #[error(
         "Every picked edge joins its faces smoothly, so there is no corner to round. Pick a sharp edge instead."
     )]
@@ -832,6 +836,10 @@ impl Distances {
 pub enum ChamferError {
     #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingTarget,
+    #[error(
+        "The edges of a thread can't be cut. Pick other edges, or put this step before the thread."
+    )]
+    OnThread,
     #[error(
         "Every picked edge joins its faces smoothly, so there is no corner to cut. Pick a sharp edge instead."
     )]
@@ -1102,7 +1110,38 @@ pub enum CoilError {
     ProfileTurnsOverlapByHeight,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+/// Why a thread could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ThreadError {
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error("A thread needs a round face, like the side of a rod or the wall of a hole. Pick the faces again.")]
+    NotRound,
+    #[error("A picked face goes only partly around. Pick the side of a whole rod or hole.")]
+    PartOfTurn,
+    #[error("The face is too thin for this thread. Pick a smaller size.")]
+    TooThin,
+    #[error("The hole is too wide for this thread. Pick a larger size.")]
+    TooWide,
+    #[error("The pitch is too coarse for this diameter. Enter a smaller pitch.")]
+    TooCoarse,
+    #[error("The thread is too short for its pitch. Make it longer or enter a smaller pitch.")]
+    TooShort,
+    #[error("The thread has more than 100 turns. Make it shorter or enter a larger pitch.")]
+    TooLong,
+    #[error("Something stands on the face where the thread runs, like a rib or a key. Set a Distance that ends before it, or put this step before the one that adds it.")]
+    Blocked,
+    #[error("The groove cuts through the material behind the face. Pick a smaller size, leave more material there, or chamfer the end after the thread.")]
+    CutThrough,
+    #[error("The play leaves nothing of the thread. Enter less play or a larger pitch.")]
+    NoRidge,
+    #[error("The raised thread needs a whole wall under it, without holes, flats or grooves. Set a Distance that ends before them, or pick another face.")]
+    NoWall,
+    #[error("The thread could not be built. Try another length or play.")]
+    Kernel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum CombineError {
     #[error("The target body is no longer in the model. Pick it again.")]
     MissingTarget,

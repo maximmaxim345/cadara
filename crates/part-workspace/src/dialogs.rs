@@ -410,6 +410,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
             modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
             modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
+            modeling_module::operation::ModelingOperation::Thread(_) => "Thread",
             modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
             modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
             modeling_module::operation::ModelingOperation::Lid(_) => "Lid",
@@ -601,7 +602,7 @@ impl PartWorkspace {
                 ));
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 let sizes = column![
-                    self.hole_size_rows(cx, hole),
+                    self.hole_size_rows(cx, &step.operation, hole),
                     self.step_number_field(cx, &step.operation, width_of(hole)),
                 ]
                 .spacing(3);
@@ -628,8 +629,12 @@ impl PartWorkspace {
                     panel = panel.push(fields);
                 }
             }
+            ModelingOperation::Thread(thread) => {
+                panel = panel.push(self.pick_field(cx, PickField::Faces, &step.operation));
+                panel = panel.push(self.thread_rows(cx, &step.operation, thread));
+            }
             ModelingOperation::Shell(_) | ModelingOperation::OffsetFace(_) => {
-                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Faces, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Rib(rib) => {
@@ -638,7 +643,7 @@ impl PartWorkspace {
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Draft(draft) => {
-                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Faces, &step.operation));
                 panel = panel.push(self.pick_field(cx, PickField::Plane, &step.operation));
                 panel = panel.push(
                     row![
@@ -658,7 +663,7 @@ impl PartWorkspace {
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Thicken(thicken) => {
-                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Faces, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
                 let side = |label, inside| {
                     icara::segment_button(
@@ -674,7 +679,7 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(thicken.mode)));
             }
             ModelingOperation::DeleteFace(_) => {
-                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Faces, &step.operation));
                 panel = panel.push(icara::checkbox(
                     "Connected faces",
                     !self.dialog.single_faces,
@@ -1751,6 +1756,7 @@ impl PartWorkspace {
                     HoleInput::EndFace => PickField::EndFace,
                 })
             }
+            ModelingOperation::Thread(t) if t.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Sweep(sw) if sw.round.is_some() => {
                 (sw.path_len() == 0).then_some(PickField::Path)
             }
@@ -1765,7 +1771,7 @@ impl PartWorkspace {
                     None
                 }
             }
-            ModelingOperation::Shell(s) if s.faces.is_empty() => Some(PickField::OpenFaces),
+            ModelingOperation::Shell(s) if s.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Loft(l)
                 if l.sections.len() < 2 || l.region_count() == 0 || l.closes_too_few() =>
             {
@@ -1777,7 +1783,7 @@ impl PartWorkspace {
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),
             ModelingOperation::Split(s) if s.bodies.is_empty() => Some(PickField::Bodies),
             ModelingOperation::Split(s) if s.tool.is_none() => Some(PickField::Splitter),
-            ModelingOperation::Draft(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
+            ModelingOperation::Draft(d) if d.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Draft(d) if d.neutral.is_none() => Some(PickField::Plane),
             ModelingOperation::Scale(s) if s.bodies.is_empty() => Some(PickField::Bodies),
             ModelingOperation::Scale(s) if s.center == ScaleCenter::Vertex(None) => {
@@ -1808,9 +1814,9 @@ impl PartWorkspace {
             ModelingOperation::ContourFlange(f) if f.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Flange(f) if f.edges.is_empty() => Some(PickField::Edges),
             ModelingOperation::ConvertToSheet(c) if c.face.is_none() => Some(PickField::Face),
-            ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
-            ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::OpenFaces),
-            ModelingOperation::Thicken(t) if t.faces.is_empty() => Some(PickField::OpenFaces),
+            ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::Faces),
+            ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::Faces),
+            ModelingOperation::Thicken(t) if t.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Rib(r) if r.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Datum(d) => datum::missing(d).map(|input| match input {
                 DatumInput::Axis => PickField::Axis,

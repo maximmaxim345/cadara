@@ -1,9 +1,9 @@
-//! The lines a threaded hole draws on its wall and around its openings.
+//! What a thread leaves in the mesh: the lines a marked hole draws and the faces and edges a click takes together.
 
-use model_mesh::rich_mesh::{rich_mesh, RichMesh};
+use model_mesh::rich_mesh::{rich_mesh, PickableFace, RichMesh};
 use modeling_module::body::BodyId;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::hole::{Drill, Hole, HoleTip};
+use modeling_module::operation::hole::{Drill, Hole, HoleKind, HoleTip};
 use modeling_module::operation::hole_size::{HoleFit, HoleSize};
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
@@ -13,6 +13,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::split::{Split, SplitTool};
+use modeling_module::operation::thread_step::{ThreadKind, ThreadLength, ThreadSize, ThreadStep};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
     BuiltModel, Create, ModelingTransaction, PersistentData, Step,
@@ -21,7 +22,8 @@ use modeling_module::placement::Placement;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
-use occara::shape::Shape;
+use occara::shape::{Face, Shape};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -65,10 +67,18 @@ fn through(hole: Hole, center: Point2D) -> ModelingOperation {
 
 /// The plate without a hole.
 fn blank() -> PersistentData {
+    let mut pd = PersistentData::default();
+    let ground = SketchPlane::World(Plane::XY);
+    let outline = rectangle(ground, (0.0, 0.0), (40.0, 20.0));
+    extrude(&mut pd, 2, outline, THICKNESS, ExtrudeMode::Add);
+    pd
+}
+
+fn rectangle(plane: SketchPlane, min: (f64, f64), max: (f64, f64)) -> Sketch {
     let id = |i: usize| Uuid::from_u128(100 + i as u128);
-    let corners = [(0.0, 0.0), (40.0, 0.0), (40.0, 20.0), (0.0, 20.0)];
-    let sketch = Sketch {
-        plane: SketchPlane::World(Plane::XY),
+    let corners = [min, (max.0, min.1), max, (min.0, max.1)];
+    Sketch {
+        plane,
         points: corners
             .iter()
             .enumerate()
@@ -94,16 +104,19 @@ fn blank() -> PersistentData {
             })
             .collect(),
         ..Sketch::default()
-    };
-    let mut pd = PersistentData::default();
-    add(&mut pd, 1, ModelingOperation::Sketch(sketch));
+    }
+}
+
+/// Extrudes `sketch` as `step`, the sketch being the step before it.
+fn extrude(pd: &mut PersistentData, step: u128, sketch: Sketch, depth: f64, mode: ExtrudeMode) {
+    add(pd, step - 1, ModelingOperation::Sketch(sketch));
     add(
-        &mut pd,
-        2,
+        pd,
+        step,
         ModelingOperation::Extrude(Extrude {
-            sketch_id: Uuid::from_u128(1),
-            extent: ExtrudeExtent::Blind { depth: THICKNESS },
-            picked_mode: Some(ExtrudeMode::Add),
+            sketch_id: Uuid::from_u128(step - 1),
+            extent: ExtrudeExtent::Blind { depth },
+            picked_mode: Some(mode),
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
@@ -112,7 +125,6 @@ fn blank() -> PersistentData {
             taper: 0.0,
         }),
     );
-    pd
 }
 
 fn m5(threaded: bool) -> Hole {
@@ -272,6 +284,184 @@ fn a_thread_shows_three_quarters_of_a_circle_around_both_openings() {
 fn a_hole_without_a_thread_draws_no_lines_of_one() {
     let mesh = meshed(&plate(m5(false), middle()).build());
     assert!(mesh.thread_lines.is_empty());
+}
+
+/// The plate with a real M5 thread in its marked hole, step 4.
+fn cut_thread() -> PersistentData {
+    let mut pd = plate(m5(true), middle());
+    thread_lowest_wall(&mut pd, 4);
+    pd
+}
+
+/// Cuts an M5 thread into the lowest piece of the hole's wall.
+fn thread_lowest_wall(pd: &mut PersistentData, step: u128) {
+    let mut thread = ThreadStep {
+        // This little play keeps the wall as wide as it was drilled.
+        play: 0.0,
+        ..ThreadStep::default()
+    };
+    thread.pick_size(Some(ThreadSize::metric("M5")));
+    put_on_lowest_wall(pd, step, thread);
+}
+
+/// Puts `thread` on the lowest piece of the hole's wall.
+fn put_on_lowest_wall(pd: &mut PersistentData, step: u128, thread: ThreadStep) {
+    let built = pd.build();
+    let walls = built
+        .shape
+        .faces()
+        .filter(|f| f.cylinder_radius().is_some());
+    let height = |face: &Face| face.cylinder_span().map_or(0.0, |s| s.start[2] + s.end[2]);
+    let wall = walls.min_by(|a, b| height(a).total_cmp(&height(b)));
+    let wall = Shape::from_face(&wall.expect("the hole has a wall"));
+    let wall = built.names.reference(&wall, &built.shape);
+    let thread = ThreadStep {
+        faces: vec![wall.expect("the wall has a name")],
+        ..thread
+    };
+    add(pd, step, ModelingOperation::Thread(thread));
+}
+
+#[test]
+fn a_thread_on_one_piece_of_a_wall_leaves_the_snap_of_the_other() {
+    let mut pd = plate(m5(true), middle());
+    // A hollow around the middle of the hole parts its wall in two.
+    let plane = SketchPlane::Offset {
+        base: Box::new(SketchPlane::World(Plane::XY)),
+        distance: 3.5,
+    };
+    let hollow = rectangle(plane, (5.0, 5.0), (15.0, 15.0));
+    extrude(&mut pd, 6, hollow, 0.5, ExtrudeMode::Subtract);
+    thread_lowest_wall(&mut pd, 7);
+    let mesh = meshed(&pd.build());
+    let walls = mesh.faces.iter().filter(|face| face.cylinder.is_some());
+    let heights: Vec<f32> = walls
+        .filter_map(|face| face.snap)
+        .map(|snap| snap.at.z)
+        .collect();
+    let upper = heights.iter().filter(|z| (**z - 6.0).abs() < 1e-4).count();
+    assert_eq!(upper, 1, "{heights:?}");
+    assert!(heights.len() > 2 && heights.iter().all(|z| *z < 3.5 || (*z - 6.0).abs() < 1e-4));
+}
+
+#[test]
+fn a_wall_with_a_real_thread_draws_no_lines_of_one() {
+    assert!(meshed(&cut_thread().build()).thread_lines.is_empty());
+}
+
+#[test]
+fn a_real_thread_draws_no_line_between_its_turns_nor_do_its_copies() {
+    let mut pd = cut_thread();
+    let drawn = |pd: &PersistentData| {
+        let built = pd.build();
+        let mesh = meshed(&built);
+        assert!(mesh.thread_lines.is_empty(), "the copy draws the mark");
+        // The plate has 12 edges of its own.
+        let drawn = mesh.edges.len() + mesh.unnamed_edges.len() - 12;
+        (drawn, built.shape.edges().count() - 12)
+    };
+    let (one, edges) = drawn(&pd);
+    // Each of the ten turns meets the next in some edges.
+    assert!(one + 20 < edges, "{one} of {edges} edges");
+    let sources = [HOLE, 4].map(Uuid::from_u128).to_vec();
+    let row = Pattern::Linear {
+        source: PatternSource::Features(sources),
+        direction: Axis::world(WorldAxis::X),
+        count: 2,
+        spacing: 15.0,
+    };
+    add(&mut pd, 5, ModelingOperation::Pattern(row));
+    let (two, _) = drawn(&pd);
+    assert_eq!(two, 2 * one);
+}
+
+/// The faces of each thread by the one standing for it, which is among them.
+fn threads(mesh: &RichMesh) -> BTreeMap<usize, Vec<usize>> {
+    let mut threads: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (index, face) in mesh.faces.iter().enumerate() {
+        if let Some(of) = face.thread {
+            threads.entry(of.stands).or_default().push(index);
+        }
+    }
+    threads
+}
+
+#[test]
+fn the_faces_and_edges_of_a_thread_belong_to_one_strip_of_its_wall() {
+    let mesh = meshed(&cut_thread().build());
+    let threads = threads(&mesh);
+    assert_eq!(threads.len(), 1);
+    let (strip, members) = threads.first_key_value().unwrap();
+    assert!(mesh.faces[*strip].cylinder.is_some() && members.contains(strip));
+    let made = |face: &PickableFace| face.name.step == Uuid::from_u128(4);
+    assert!(mesh.faces.iter().all(|f| !made(f) || f.thread.is_some()));
+    // Only the six sides of the plate are left.
+    assert_eq!(mesh.faces.len() - members.len(), 6);
+    let inside = |p: &glam::Vec3| p.z > 0.01 && p.z < 7.99 && from_axis(p, &middle()) < 3.0;
+    for edge in &mesh.edges {
+        let own = edge.polyline.iter().any(inside);
+        let stands = edge.thread.map(|of| of.stands);
+        assert_eq!(stands, own.then_some(*strip), "{:?}", edge.name);
+    }
+}
+
+#[test]
+fn each_copy_of_a_thread_has_its_own_strip() {
+    let mut pd = cut_thread();
+    let row = Pattern::Linear {
+        source: PatternSource::Features([HOLE, 4].map(Uuid::from_u128).to_vec()),
+        direction: Axis::world(WorldAxis::X),
+        count: 2,
+        spacing: 15.0,
+    };
+    add(&mut pd, 5, ModelingOperation::Pattern(row));
+    let mesh = meshed(&pd.build());
+    let threads: Vec<Vec<usize>> = threads(&mesh).into_values().collect();
+    assert_eq!(threads.len(), 2);
+    assert_eq!(threads[0].len(), threads[1].len());
+}
+
+#[test]
+fn a_shorter_thread_leaves_the_rest_of_its_wall_alone() {
+    let mut pd = plate(m5(true), middle());
+    let mut thread = ThreadStep {
+        length: ThreadLength::Distance { length: 4.0 },
+        ..ThreadStep::default()
+    };
+    thread.pick_size(Some(ThreadSize::metric("M5")));
+    put_on_lowest_wall(&mut pd, 4, thread);
+    let mesh = meshed(&pd.build());
+    let walls = mesh.faces.iter().filter(|face| face.cylinder.is_some());
+    let bare =
+        walls.filter(|face| face.thread.is_none() && face.name.step == Uuid::from_u128(HOLE));
+    assert_eq!(bare.count(), 1);
+    assert_eq!(threads(&mesh).len(), 1);
+}
+
+#[test]
+fn the_ridge_of_a_jar_lid_belongs_to_its_wall() {
+    let mut pd = blank();
+    let wide = Hole {
+        kind: HoleKind::Simple { diameter: 16.0 },
+        ..Hole::default()
+    };
+    add(&mut pd, HOLE, through(wide, middle()));
+    let lid = ThreadStep {
+        kind: ThreadKind::JarLid,
+        pitch: 3.0,
+        ..ThreadStep::default()
+    };
+    put_on_lowest_wall(&mut pd, 4, lid);
+    let mesh = meshed(&pd.build());
+    assert_eq!(threads(&mesh).len(), 1);
+    let ridge = |face: &&PickableFace| face.name.step == Uuid::from_u128(4);
+    assert!(mesh.faces.iter().filter(ridge).count() > 2);
+    assert!(mesh.faces.iter().filter(ridge).all(|f| f.thread.is_some()));
+}
+
+#[test]
+fn a_marked_wall_is_no_thread_of_its_own() {
+    assert!(threads(&meshed(&plate(m5(true), middle()).build())).is_empty());
 }
 
 #[test]

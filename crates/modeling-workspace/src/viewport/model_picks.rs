@@ -60,6 +60,7 @@ pub(super) fn model_hit(
             state.edge_pick_radius(),
         )
     };
+    let whole = |hit| state.whole_thread(mesh, hit);
     let hit = match state.inbox.pick_mode {
         PickMode::Off
         | PickMode::Plane
@@ -125,13 +126,16 @@ pub(super) fn model_hit(
                             fingerprint: face.fingerprint,
                             planar: false,
                             adjacency: face.adjacency.clone(),
+                            thread: None,
                             t: edge.t,
                         })
+                        // Off the model an edge of a thread stands for all of it.
+                        .or_else(|| Some(whole(edge)).filter(|hit| hit.kind == SubshapeKind::Face))
                 })
             }
             hit => hit,
         }
-        .map(ModelHit::Pick)
+        .map(|hit| ModelHit::Pick(whole(hit)))
         .or_else(|| {
             (state.inbox.pick_mode == PickMode::FacesOrDatums)
                 .then(|| datum_hit(state, mesh, position, bounds))
@@ -230,7 +234,7 @@ pub(super) fn model_hit(
             );
         }
         PickMode::Measure => {
-            let Some(hit) = topo() else {
+            let Some(hit) = topo().map(whole) else {
                 return datum_hit(state, mesh, position, bounds);
             };
             let near = |at: glam::Vec3| {
@@ -263,7 +267,7 @@ pub(super) fn model_hit(
                 hit.filter(|h| h.kind == SubshapeKind::Face)
                     .or_else(|| face_hit(mesh, &screen_ray(camera, position, bounds), clip))
             } else {
-                hit
+                hit.map(whole)
             };
             // The nearest curve or region wins unless a face is in front of
             // it, which only sketches drawn through the model ignore.
@@ -332,6 +336,8 @@ fn datum_hit(
 /// The face a joint pick takes its snaps from, and whether the hover lights it.
 struct SnapFace<'m> {
     face: &'m PickableFace,
+    /// The face under the cursor when `face` stands for the thread it belongs to, whose own rim goes first.
+    on_thread: Option<&'m PickableFace>,
     lit: bool,
 }
 
@@ -359,7 +365,11 @@ fn snap_face<'m>(
         face.name.tag == NameTag::Inserted && state.inbox.snaps_skip == Some(face.name.step)
     };
     let found = if let Some(face) = face_at(position) {
-        SnapFace { face, lit: true }
+        SnapFace {
+            face,
+            on_thread: None,
+            lit: true,
+        }
     } else {
         let near = near_edges(
             mesh,
@@ -381,12 +391,22 @@ fn snap_face<'m>(
             .flatten()
             .filter(|face| face.edges.contains(&edge.name));
         match shown {
-            Some(face) => SnapFace { face, lit: true },
+            Some(face) => SnapFace {
+                face,
+                on_thread: None,
+                lit: true,
+            },
             None => SnapFace {
                 face: edge_face(mesh, edge, None, screen_ray(camera, position, bounds).dir)?,
+                on_thread: None,
                 lit: false,
             },
         }
+    };
+    let found = SnapFace {
+        face: mesh.whole(found.face),
+        on_thread: found.face.thread.map(|_| found.face),
+        ..found
     };
     (!skipped(found.face)).then_some(found)
 }
@@ -432,7 +452,7 @@ fn snap_hit(
     let radius = state.edge_pick_radius();
     let snap = snap_at(
         mesh,
-        face.face,
+        face,
         snaps,
         &state.view.camera,
         position,
@@ -446,16 +466,22 @@ fn snap_hit(
 /// The snap of `snaps` a joint pick takes on `face`: on a flat face the nearest of its snaps within
 /// [`SNAP_MARKER_PX`], else the center of its circular edge within `radius`, else its center,
 /// on a cylinder or cone the center of the rim [`rim_snap`] finds, else its axis, on another
-/// curved face the nearest of its snaps.
+/// curved face the nearest of its snaps. On a thread the rim of its face under the cursor goes first.
 fn snap_at(
     mesh: &RichMesh,
-    face: &PickableFace,
+    face: &SnapFace<'_>,
     snaps: &[FaceSnap<'_>],
     camera: &super::camera::Camera,
     position: iced::Point,
     bounds: iced::Rectangle,
     radius: f32,
 ) -> Option<SnapPick> {
+    let rim = |face| rim_snap(mesh, face, camera, position, bounds);
+    let of_part = face.on_thread.filter(|part| part.axial);
+    if let Some(snap) = of_part.and_then(rim) {
+        return Some(snap);
+    }
+    let face = face.face;
     let near = |snap: &FaceSnap<'_>| {
         to_screen(camera, bounds, snap.point.at).map_or(f32::INFINITY, |p| {
             p.distance(glam::Vec2::new(position.x, position.y))
@@ -482,7 +508,7 @@ fn snap_at(
             .map(pick)
     };
     if !face.planar && face.snap.is_some() {
-        return rim_snap(mesh, face, camera, position, bounds).or_else(own);
+        return rim(face).or_else(own);
     }
     let nearest = snaps
         .iter()
@@ -668,6 +694,7 @@ pub(super) fn face_pick(face: &PickableFace) -> SelectedPick {
         fingerprint: face.fingerprint,
         planar: face.planar,
         adjacency: face.adjacency.clone(),
+        thread: None,
     }
 }
 
@@ -843,6 +870,7 @@ pub(super) fn edge_pick(edge: &PickableEdge) -> SelectedPick {
         fingerprint: edge.fingerprint,
         planar: true,
         adjacency: edge.adjacency.clone(),
+        thread: None,
     }
 }
 
@@ -865,6 +893,7 @@ pub(super) fn selected_pick(hit: super::picking::PickHit) -> SelectedPick {
         fingerprint: hit.fingerprint,
         planar: hit.planar,
         adjacency: hit.adjacency,
+        thread: hit.thread,
     }
 }
 

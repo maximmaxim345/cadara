@@ -54,6 +54,7 @@ mod sketch_polygons;
 mod sketch_transforms;
 mod step_kind;
 mod suggestions;
+mod thread_dialog;
 mod tool_fit;
 mod tool_help;
 mod toolbar;
@@ -127,8 +128,11 @@ pub struct PartWorkspace {
     /// The rows of the Loft dialog's section list.
     loft_rows: crate::loft_sections::LoftRows,
     /// The extrude whose Accept waits for its build.
+    /// The new Thread step and the Hole step whose walls it takes once the model holds them.
+    printable: Option<(Uuid, Uuid)>,
+    /// The To next extrude whose Accept waits for its build.
     accept_on_land: Option<modeling_module::operation::ModelingOperation>,
-    /// The open list of the Hole dialog's Size field.
+    /// The open list of the Hole or Thread dialog's Size field.
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
@@ -234,6 +238,8 @@ pub struct PartWorkspace {
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
+    /// The walls the end model leaves without the real thread of a Hole step.
+    unthreaded: std::cell::RefCell<crate::thread_dialog::Unthreaded>,
     /// The sketch and pattern the pattern dialog last judged, with its answers.
     judged_pattern: std::cell::RefCell<Option<crate::sketch_patterns::JudgedPattern>>,
     transform_built: std::cell::RefCell<crate::sketch_transforms::TransformState>,
@@ -357,10 +363,12 @@ impl PartWorkspace {
             lesson_shapes: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
+            unthreaded: std::cell::RefCell::default(),
             judged_pattern: std::cell::RefCell::default(),
             transform_built: std::cell::RefCell::default(),
             number_edit: None,
             size_list: None,
+            printable: None,
             number_target: None,
             timeline_hovered: false,
             shown_rows: crate::design_panel::ShownRows::default(),

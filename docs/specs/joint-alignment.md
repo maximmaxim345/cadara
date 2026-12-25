@@ -64,7 +64,7 @@ turn open.
 |---|---|---|---|
 | `FaceCenter(face)` | centroid of the area inside the face's outer loop | outward normal | part X laid onto the face |
 | `CircleCenter(edge)` | circle center | outward normal of `on`, else of the planar face it bounds, else the circle axis | part X laid onto the circle plane |
-| `CylinderAxis(face)` | the axis point at the middle of the face's extent along it | the cylinder's or cone's axis | part X laid across the axis |
+| `CylinderAxis(face)` | the axis point at the middle of the face's extent along it, on a threaded wall of all its strips (`thread.md`, Names) | the cylinder's or cone's axis | part X laid across the axis |
 | `EdgeMidpoint(edge)` | edge midpoint | outward normal of `on` at the origin | across the edge into `on` |
 | `Vertex { vertex, edge }` | the vertex | outward normal of `on` at the origin | across `edge` into `on` |
 | `CylinderEnd { face, rim }` | the center of the cylinder's rim, `joint-snaps.md` | out of the material | part X laid across the axis |

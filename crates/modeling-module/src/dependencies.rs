@@ -24,7 +24,7 @@ use crate::step_error::{
     AxisError, ChamferError, CoilError, CombineError, ConvertError, DatumError, DeleteFaceError,
     DraftFacesError, ExtentError, FilletError, FlangeError, GearError, HoleError, LidError,
     MoveError, OffsetFaceError, PatternError, PickedEdge, PlaneError, PointError, ProfileError,
-    ScaleError, ShellError, SketchError, SplitError, ThickenError, WalkError,
+    ScaleError, ShellError, SketchError, SplitError, ThickenError, ThreadError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use std::ops::Range;
@@ -250,6 +250,11 @@ impl ModelingOperation {
                     topo_refs(face, &mut refs);
                 }
             }
+            Self::Thread(thread) => {
+                for face in &thread.faces {
+                    topo_refs(face, &mut refs);
+                }
+            }
         }
         refs
     }
@@ -425,6 +430,7 @@ impl ModelingOperation {
                 ..
             }) => GearError::MissingEdge.into(),
             Self::Gear(_) => GearError::MissingFace.into(),
+            Self::Thread(_) => ThreadError::MissingFace.into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
@@ -610,6 +616,7 @@ impl ModelingOperation {
             }
             Self::Shell(shell) => refs.extend(&mut shell.faces),
             Self::Lid(lid) => refs.extend(&mut lid.rim),
+            Self::Thread(thread) => refs.extend(&mut thread.faces),
             Self::Revolve(revolve) => {
                 if let Some(axis) = &mut revolve.axis {
                     axis_refs_mut(&mut axis.reference, &mut refs);

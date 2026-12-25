@@ -59,6 +59,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Datum => "Datum takes flat faces or planes",
         StepKind::Image => "Image takes a flat face or plane",
         StepKind::Hole => "Hole takes a click on a face or sketch points",
+        StepKind::Thread => "Thread takes the round face of a rod or a hole",
         StepKind::Import => "Import picks a file",
         StepKind::Rib => "Rib takes a sketch curve",
         StepKind::Draft => "Draft takes faces and a plane",
@@ -101,7 +102,8 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::OffsetFace
         | StepKind::Thicken
         | StepKind::Flange
-        | StepKind::ConvertToSheet => false,
+        | StepKind::ConvertToSheet
+        | StepKind::Thread => false,
     }
 }
 
@@ -245,6 +247,7 @@ impl PartWorkspace {
             | StepKind::Shell
             | StepKind::Lid
             | StepKind::Hole
+            | StepKind::Thread
             | StepKind::Pattern
             | StepKind::Move
             | StepKind::Rib

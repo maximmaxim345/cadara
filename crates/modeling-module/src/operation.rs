@@ -52,6 +52,7 @@ pub mod split;
 pub mod sweep;
 pub mod thicken;
 pub mod thread;
+pub mod thread_step;
 
 pub trait Operation:
     Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync
@@ -92,6 +93,7 @@ pub enum ModelingOperation {
     Flange(flange::Flange),
     ConvertToSheet(convert_to_sheet::ConvertToSheet),
     Scale(scale::Scale),
+    Thread(thread_step::ThreadStep),
 }
 
 /// A change to the operation of one step.
@@ -128,6 +130,7 @@ pub enum ModelingChange {
     Flange(flange::FlangeChange),
     ConvertToSheet(convert_to_sheet::ConvertToSheetChange),
     Scale(scale::ScaleChange),
+    Thread(thread_step::ThreadChange),
 }
 
 impl ModelingChange {
@@ -163,6 +166,7 @@ impl ModelingChange {
             Self::Flange(c) => c.undo_name(),
             Self::ConvertToSheet(c) => c.undo_name(),
             Self::Scale(c) => c.undo_name(),
+            Self::Thread(c) => c.undo_name(),
         }
     }
 
@@ -200,6 +204,7 @@ impl ModelingChange {
             (Self::Split(a), Self::Split(b)) => kind(a) == kind(b),
             (Self::Scale(a), Self::Scale(b)) => kind(a) == kind(b),
             (Self::Gear(a), Self::Gear(b)) => kind(a) == kind(b),
+            (Self::Thread(a), Self::Thread(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -251,6 +256,7 @@ impl Operation for ModelingOperation {
             (Self::Flange(op), ModelingChange::Flange(c)) => op.apply_change(c),
             (Self::ConvertToSheet(op), ModelingChange::ConvertToSheet(c)) => op.apply_change(c),
             (Self::Scale(op), ModelingChange::Scale(c)) => op.apply_change(c),
+            (Self::Thread(op), ModelingChange::Thread(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -310,6 +316,7 @@ impl Operation for ModelingOperation {
                 wrap(a.changes_to(b), ModelingChange::ConvertToSheet)
             }
             (Self::Scale(a), Self::Scale(b)) => wrap(a.changes_to(b), ModelingChange::Scale),
+            (Self::Thread(a), Self::Thread(b)) => wrap(a.changes_to(b), ModelingChange::Thread),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

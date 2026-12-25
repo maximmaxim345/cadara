@@ -213,6 +213,50 @@ pub enum NameTag {
     GearEnd { side: CapSide },
     /// Face of a ring or rack away from its teeth.
     GearBack { side: GearSide },
+    /// Face of a thread, on turn `turn` of its groove counted from its start. The first
+    /// parent is the wall it is cut into.
+    Thread { face: ThreadFace, turn: u32 },
+}
+
+/// The faces a thread makes, their sides counted from the end it starts at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ThreadFace {
+    /// What a turned wall leaves between the turns, which takes the wall's own name when it has one.
+    Crest,
+    Flank {
+        side: CapSide,
+    },
+    /// The bottom of the groove.
+    Root,
+    /// The cone at a free end.
+    LeadIn {
+        side: CapSide,
+    },
+    /// The cone the groove fades out along, or an end of a raised ridge.
+    RunOut {
+        side: CapSide,
+    },
+    /// The step from the turned part to the rest of the wall.
+    Shoulder {
+        side: CapSide,
+    },
+    /// The outer strip of a raised ridge.
+    Tip,
+    /// The rounding between a flank of a raised ridge and its tip.
+    Corner {
+        side: CapSide,
+    },
+}
+
+impl ThreadFace {
+    /// Whether the face lies in the groove or on the ridge, rather than on what the wall was turned to.
+    #[must_use]
+    pub const fn in_groove(self) -> bool {
+        matches!(
+            self,
+            Self::Flank { .. } | Self::Root | Self::RunOut { .. } | Self::Tip | Self::Corner { .. }
+        )
+    }
 }
 
 /// The faces of one tooth of a gear, seen against the way the gear grows with the tooth pointing up.
@@ -452,6 +496,97 @@ impl TopoName {
         let mut told = self.twin(0);
         told.parents.push(neighbor);
         told
+    }
+
+    /// The face of a thread this names, also on the copy of a pattern.
+    #[must_use]
+    pub fn thread_face(&self) -> Option<ThreadFace> {
+        match self.tag {
+            NameTag::Thread { face, .. } => Some(face),
+            _ if self.is_copy() => self.parents.first()?.thread_face(),
+            _ => None,
+        }
+    }
+
+    /// Whether this names the same strip of a thread as `other`, maybe on another turn.
+    #[must_use]
+    pub fn same_strip(&self, other: &Self) -> bool {
+        match (&self.tag, &other.tag) {
+            (NameTag::Thread { face, .. }, NameTag::Thread { face: of, .. }) => {
+                face == of && self.step == other.step && self.parents == other.parents
+            }
+            _ => self.is_same_copy(other, Self::same_strip),
+        }
+    }
+
+    /// Whether this names a face of a thread cut into `wall`, also when both are copies.
+    #[must_use]
+    pub fn is_cut_into(&self, wall: &Self) -> bool {
+        match self.tag {
+            NameTag::Thread { .. } => self.parents.first() == Some(wall),
+            _ => self.is_same_copy(wall, Self::is_cut_into),
+        }
+    }
+
+    /// The step that made the thread this names a face of, also on the copy of a pattern.
+    #[must_use]
+    pub fn thread_step(&self) -> Option<Uuid> {
+        match self.tag {
+            NameTag::Thread { .. } => Some(self.step),
+            _ if self.is_copy() => self.parents.first()?.thread_step(),
+            _ => None,
+        }
+    }
+
+    /// A flank among `around`, the faces next to this wall, of a thread cut into it.
+    #[must_use]
+    pub fn flank_on<'a>(&self, around: &'a [Self]) -> Option<&'a Self> {
+        around.iter().find(|face| {
+            matches!(face.thread_face(), Some(ThreadFace::Flank { .. })) && face.is_cut_into(self)
+        })
+    }
+
+    /// The Hole step whose bore this names, also a copy or a piece of it.
+    #[must_use]
+    pub fn bored_by(&self) -> Option<Uuid> {
+        match self.tag {
+            NameTag::HoleWall { section, .. } => {
+                (section == hole_section::BORE).then_some(self.step)
+            }
+            NameTag::PatternInstance { .. }
+            | NameTag::Inserted
+            | NameTag::CombineTool
+            | NameTag::SplitPiece { .. }
+            | NameTag::SplitOff { .. }
+            | NameTag::Twin { .. }
+            | NameTag::Thread { .. } => self.parents.first()?.bored_by(),
+            // Made beside a wall, like the inside of a shell.
+            _ => None,
+        }
+    }
+
+    /// Whether this names a subshape after the one it was copied or split from.
+    const fn is_copy(&self) -> bool {
+        matches!(
+            self.tag,
+            NameTag::PatternInstance { .. }
+                | NameTag::Inserted
+                | NameTag::SplitPiece { .. }
+                | NameTag::SplitOff { .. }
+                | NameTag::CombineTool
+        )
+    }
+
+    /// Whether this and `other` are copies made alike whose sources are `alike`.
+    fn is_same_copy(&self, other: &Self, alike: impl Fn(&Self, &Self) -> bool) -> bool {
+        self.is_copy()
+            && self.tag == other.tag
+            && self.step == other.step
+            && self
+                .parents
+                .first()
+                .zip(other.parents.first())
+                .is_some_and(|(a, b)| alike(a, b))
     }
 
     /// Whether `shared` is this name with every [`NameTag::Twin`] replaced by

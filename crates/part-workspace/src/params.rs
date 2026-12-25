@@ -12,6 +12,7 @@ use crate::selection::PickField;
 use crate::selection::Preselection;
 use crate::step_kind::StepKind;
 use crate::suggestions::Preset;
+use crate::thread_dialog::ThreadEdit;
 use modeling_module::body::BodyId;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
@@ -34,7 +35,10 @@ use modeling_module::operation::{
     scale::{Scale, ScaleCenter},
     sketch::{Sketch, SketchChange, SketchPlane},
     split::Split,
-    sweep::{PartLength, PathEnd, Sweep, SweepGuide, SweepOrientation, SweepPart},
+    sweep::{
+        thread_step::{ThreadKind, ThreadStep},
+        PartLength, PathEnd, Sweep, SweepGuide, SweepOrientation, SweepPart,
+    },
     ModelingOperation,
 };
 use modeling_module::persistent_data::{HandleAnchor, ModelingTransaction};
@@ -351,6 +355,8 @@ pub enum DraftMessage {
     SetHoleFit(HoleFit),
     /// Gives the hole the thread of its screw, or takes it away.
     SetHoleThreaded(bool),
+    /// Accepts the threaded hole and opens the Thread step that cuts its thread.
+    MakePrintable,
     SetSweepOrientation(SweepOrientation),
     /// The sweep's Profile: regions of a sketch, or a round one.
     SetSweepRound(bool),
@@ -380,6 +386,7 @@ pub enum DraftMessage {
     SetWidthSide(WidthSide),
     SetFlangePosition(FlangePosition),
     SetRelief(Relief),
+    Thread(ThreadEdit),
 }
 
 impl PartWorkspace {
@@ -470,7 +477,8 @@ impl PartWorkspace {
                     c.section = *section;
                     if resize {
                         c.set_pitch(Coil::default().pitch());
-                        Self::size_to_first_pick(&cx.read(), &mut operation);
+                        let model = Self::model_in_view(&cx.read());
+                        Self::size_to_first_pick(&cx.read(), &model, &mut operation);
                     }
                 }
                 self.edit_draft(cx, |op| *op = operation);
@@ -582,6 +590,8 @@ impl PartWorkspace {
                 let edits = Self::tool(&cx.read()).thread_edits(*threaded);
                 self.size_hole(cx, edits);
             }
+            DraftMessage::MakePrintable => self.make_printable(cx),
+            DraftMessage::Thread(edit) => self.edit_thread(cx, *edit),
             DraftMessage::SetSweepOrientation(orientation) => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {
                     s.orientation = *orientation;
@@ -1158,6 +1168,7 @@ impl PartWorkspace {
                 "Chamfer",
             ),
             StepKind::Hole => (ModelingOperation::Hole(Hole::default()), "Hole"),
+            StepKind::Thread => (ModelingOperation::Thread(ThreadStep::default()), "Thread"),
             StepKind::Datum => (
                 ModelingOperation::Datum(modeling_module::operation::datum::DatumPlane::default()),
                 "Datum",
@@ -1263,6 +1274,13 @@ impl PartWorkspace {
         let expression = Self::typed_expression(&cx.read(), &text);
         self.numbers.insert(number, text);
         self.numbers_edited.insert(number);
+        let mut by_hand = self.thread_by_hand(&cx.read());
+        match number {
+            Number::Diameter | Number::Pitch => by_hand.size = true,
+            Number::ThreadLength => by_hand.length = true,
+            Number::Play => by_hand.play = true,
+            _ => {}
+        }
         let held = Self::preview_held(&cx.read());
         // Preview the typed value while the field keeps picking.
         let preview_typed = |app: &Self, cx: &ViewCx<'_>| {
@@ -1278,6 +1296,7 @@ impl PartWorkspace {
         }
         let Some(mut value) = parsed else {
             self.put_back_typed_number(cx, number);
+            self.choose_by_hand(cx, by_hand);
             return;
         };
         let mut expression = expression;
@@ -1292,6 +1311,7 @@ impl PartWorkspace {
         if let Some(step_id) = Self::draft(&cx.read()).map(|d| d.item.id) {
             self.type_draft_expression(cx, Some(batch), step_id, Input::Number(number), expression);
         }
+        self.choose_by_hand(cx, by_hand);
     }
 
     /// Writes `value` into the draft's `number`, one undo step while `batch` runs.
@@ -1782,6 +1802,7 @@ impl PartWorkspace {
             let step = Self::step(cx, id)?;
             let subtractive = match &step.operation {
                 ModelingOperation::Hole(_) | ModelingOperation::Shell(_) => true,
+                ModelingOperation::Thread(thread) => thread.kind == ThreadKind::Screw,
                 ModelingOperation::Sketch(_) | ModelingOperation::Datum(_) => return None,
                 operation => operation.mode() == Some(ExtrudeMode::Subtract),
             };

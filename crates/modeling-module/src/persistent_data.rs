@@ -11,6 +11,7 @@ use crate::operation::{
     loft::{LoftChange, LoftEnd},
     on_cylinder::AxisEnd,
     sketch::SketchChange,
+    thread_step::ThreadChange,
     ModelingChange, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
@@ -210,6 +211,10 @@ impl Step {
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
                     ) | crate::operation::ModelingChange::Fillet(
                         FilletChange::RemoveSet(_) | FilletChange::SetEnd { end: None, .. }
+                    ) | crate::operation::ModelingChange::Thread(
+                        ThreadChange::SetKind(_)
+                            | ThreadChange::SetSize(_)
+                            | ThreadChange::SetLength(_)
                     ) | crate::operation::ModelingChange::Chamfer(ChamferChange::SetUneven(_))
                         | crate::operation::ModelingChange::ToFillet
                         | crate::operation::ModelingChange::Combine(CombineChange::SetMode(_))

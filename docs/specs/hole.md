@@ -234,6 +234,8 @@ frames (sketch.md).
    Another size brings its own thread, a clearance fit takes the thread
    away, and a typed diameter keeps it, so a printed hole can be drilled a
    little wider. The next new hole is threaded like the last one.
+   `Make printable` under it opens a Thread step that cuts the real thread
+   (`thread.md`, From a hole).
 12. Every number has its label and unit in the dialog. Diameter takes
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
@@ -656,8 +658,8 @@ has no floor.
     are wider than those of slotted and cross recessed screws (ISO 7046) at
     M3 and from M5 up. The largest M4 cross recessed head sits 0.1 mm high
     in it.
-13. A thread runs the full depth of the bore and is only drawn, never
-    modeled. Fusion's Tapped hole asks for a thread depth too and starts the
+13. A thread runs the full depth of the bore and is only drawn. The Thread
+    step models one (`thread.md`). Fusion's Tapped hole asks for a thread depth too and starts the
     same way, without a modeled thread. The thread is stored apart from the
     size with its own diameter and pitch, so a hole drilled wider keeps it.
 
@@ -753,8 +755,8 @@ and M18.
 - A screw hole in the floor of a nut pocket, nuts above M8, thin and lock
   nuts, square nuts, shafts with two flats and a key.
 - Pilot holes for wood screws, inserts above M5 and inch sizes of either.
-- Modeled threads, a thread depth, threads in a STEP file, fine pitches,
-  inch sizes and counterbores for a washer or a hexagon head.
+- A thread depth, threads in a STEP file, fine pitches, inch sizes and
+  counterbores for a washer or a hexagon head.
 - To a body, an offset from the To face, holes on cones, spheres and
   freeform faces, several holes at once on a cylinder, placement on vertices
   by a click, or by a drag of the center.

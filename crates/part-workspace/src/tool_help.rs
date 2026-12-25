@@ -52,6 +52,11 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
             text: "Drills a hole of an exact size. Pick the spot on a face, or points of a \
                    sketch.",
         },
+        StepKind::Thread => ToolHelp {
+            frames: &[d::THREAD_1, d::THREAD_2],
+            text: "Cuts a real screw thread that can be printed. Pick the side of a rod or the \
+                   wall of a hole.",
+        },
         StepKind::Fillet => ToolHelp {
             frames: &[d::FILLET_1, d::FILLET_2],
             text: "Rounds edges. Pick the edges, or a face for all of its edges.",

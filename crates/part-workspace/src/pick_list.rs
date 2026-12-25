@@ -113,7 +113,9 @@ impl PartWorkspace {
             name(step).map_or_else(|| kind.to_string(), |step| format!("{kind} of {step}"))
         };
         match candidate {
-            PickCandidate::Pick(hit) if hit.kind == SubshapeKind::Face => of("Face", hit.name.step),
+            PickCandidate::Pick(hit) if hit.kind == SubshapeKind::Face => {
+                Self::thread_label(cx, hit.thread).unwrap_or_else(|| of("Face", hit.name.step))
+            }
             PickCandidate::FaceEdges(face, _) => of("Face", face.name.step),
             PickCandidate::Pick(hit) => of("Edge", hit.name.step),
             PickCandidate::Body(face) => Self::body_of(cx, &face.name).map_or_else(

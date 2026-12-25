@@ -41,7 +41,7 @@ impl PickCandidate {
             Self::Pick(hit) | Self::FaceEdges(hit, _)
                 if hit.kind == SubshapeKind::Face && hit.name.tag != NameTag::Inserted =>
             {
-                Some(hit.name.step)
+                Some(hit.thread.unwrap_or(hit.name.step))
             }
             Self::Region(step, _)
             | Self::Curve(step, _)
@@ -133,6 +133,7 @@ fn clear_hover(state: &mut ModelingViewportState) {
 /// in plain selection, Measure and [`PickMode::FacesOrDatums`]).
 #[must_use]
 #[allow(clippy::too_many_lines, reason = "one block per kind of candidate")]
+#[allow(clippy::too_many_lines)]
 pub fn candidates(
     state: &ModelingViewportState,
     sketches: &[VisibleSketch],
@@ -144,7 +145,9 @@ pub fn candidates(
     let clip = state.clip(mesh);
     let ray = screen_ray(camera, at, bounds);
     let mode = state.inbox.pick_mode;
+    let whole = |hit| state.whole_thread(mesh, hit);
     let mut out = Vec::new();
+    let mut thread = None;
     if matches!(
         mode,
         PickMode::Normal
@@ -153,17 +156,20 @@ pub fn candidates(
             | PickMode::Rim
             | PickMode::Measure
     ) {
-        out.extend(
-            near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius())
-                .into_iter()
-                .map(|edge| PickCandidate::Pick(edge.hit)),
-        );
+        let edges = near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius());
+        let hits = edges.into_iter().map(|edge| whole(edge.hit));
+        let (edges, threads): (Vec<_>, Vec<_>) =
+            hits.partition(|hit| hit.kind == SubshapeKind::Edge);
+        thread = threads.into_iter().next();
+        out.extend(edges.into_iter().map(PickCandidate::Pick));
     }
-    // Only the face in front, which the cursor shows.
-    let face = face_hit(mesh, &ray, clip);
+    // Only the face in front, which the cursor shows, after the thread it is just beside.
+    let face = face_hit(mesh, &ray, clip).map(whole);
+    let same = |a: &PickHit, b: &PickHit| a.name == b.name && a.fingerprint == b.fingerprint;
+    let thread = thread.filter(|thread| face.as_ref().is_none_or(|face| !same(thread, face)));
     out.extend(match mode {
-        PickMode::Normal | PickMode::Measure => face
-            .into_iter()
+        PickMode::Normal | PickMode::Measure => (thread.into_iter())
+            .chain(face)
             .flat_map(|face| {
                 let body =
                     (face.name.tag != NameTag::Inserted).then(|| PickCandidate::Body(face.clone()));

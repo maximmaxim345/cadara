@@ -147,7 +147,7 @@ pub enum Message {
     /// A press some widget captured.
     PointerPressed,
     Draft(params::DraftMessage),
-    /// Opens or closes the list of the Hole dialog's Size field.
+    /// Opens or closes the list of the Hole or Thread dialog's Size field.
     ToggleSizeList,
     Loft(crate::loft_sections::LoftMessage),
     /// Lists the sizes of one group in the open list of the Size field.

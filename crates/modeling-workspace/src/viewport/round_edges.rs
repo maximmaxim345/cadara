@@ -61,6 +61,7 @@ pub(super) fn center_of(
             fingerprint: face.fingerprint,
             planar: true,
             adjacency: face.adjacency.clone(),
+            thread: None,
         }),
         at: center.as_dvec3().to_array(),
         round: Some(Box::new(selected_pick(edge.hit))),

@@ -15,6 +15,7 @@ use modeling_module::operation::{
     sketch::SketchPlane,
     sweep::{RoundProfile, Sweep},
     thread::Thread,
+    thread_step::ThreadKind,
     ModelingChange, ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
@@ -126,6 +127,8 @@ impl PartWorkspace {
                 .is_some_and(|f| f.hides_preview(&draft.item.operation))
         });
         let resume_preview = Self::end_preview_hold(cx) && !picks_model;
+        let depth = Self::draft(&cx.read()).map_or(0, |draft| draft.history.len());
+        self.dialog.thread_by_hand.forget_undone(depth);
         let writes = StepTool::edit(&mut self.dialog.batch, batch, edits, resume_preview);
         Self::commit_writes(cx, writes);
     }
@@ -245,7 +248,8 @@ impl PartWorkspace {
             crate::selection::bring_faces(&built, false, None, &mut operation);
         }
         if filled {
-            Self::size_to_first_pick(&cx.read(), &mut operation);
+            let model = Self::model_in_view(&cx.read());
+            Self::size_to_first_pick(&cx.read(), &model, &mut operation);
             Self::settle_curve(&cx.read(), None, &mut operation);
             self.settle_sheet(cx, None, &mut operation);
         }
@@ -397,6 +401,9 @@ impl PartWorkspace {
                     hole.thread.clone_from(&last.thread);
                     hole.pick_size(last.size.clone());
                 }
+            }
+            ModelingOperation::Thread(thread) => {
+                thread.play = cx.shared.last_sizes.play(thread.kind);
             }
             _ => {}
         }
@@ -639,6 +646,9 @@ pub struct LastSizes {
     /// The last lid without its rim.
     pub(crate) lid: Option<Lid>,
     pub(crate) thicken: Option<f64>,
+    /// The play of a thread, which fits one printer.
+    screw_play: Option<f64>,
+    lid_play: Option<f64>,
 }
 
 /// The diameter of the last hole, with the size it was picked for, its thread and its outline as a pocket.
@@ -651,6 +661,15 @@ pub struct LastHole {
 }
 
 impl LastSizes {
+    /// The play a new thread of `kind` starts with.
+    pub(crate) fn play(&self, kind: ThreadKind) -> f64 {
+        let last = match kind {
+            ThreadKind::Screw => self.screw_play,
+            ThreadKind::JarLid => self.lid_play,
+        };
+        last.unwrap_or_else(|| kind.usual_play())
+    }
+
     pub(crate) fn remember(&mut self, operation: &ModelingOperation) {
         match operation {
             ModelingOperation::Hole(hole) => {
@@ -671,6 +690,10 @@ impl LastSizes {
                 });
             }
             ModelingOperation::Thicken(thicken) => self.thicken = Some(thicken.thickness),
+            ModelingOperation::Thread(thread) => match thread.kind {
+                ThreadKind::Screw => self.screw_play = Some(thread.play),
+                ThreadKind::JarLid => self.lid_play = Some(thread.play),
+            },
             _ => {}
         }
     }

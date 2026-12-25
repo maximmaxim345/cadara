@@ -585,7 +585,7 @@ edited, so a set shot on another day can differ there.
 
 ## Steps
 
-`msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
+`msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`, `thread`,
 `datum`, `shell`, `draft`, `combine`, `split`, `revolve`, `sweep`, `loft`, `coil`, `gear`, `rib`, `contourflange`, `flange`, `converttosheet`, `pattern`, `move`, `deleteface`, `offsetface`, `thicken`, `lid` and `scale`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
@@ -604,7 +604,8 @@ options (`toface` then picks its End face), `msg flip` presses its Flip,
 to. `msg hsize:<m5|m3x5.7|4mm|m3nut|5x4.5mm|...|custom>` picks its Size, `msg hsize:list`
 opens or closes the list of sizes, `msg hsizes:<screw|insert|wood|nut>` presses
 one of its tabs, and `msg hfit:<close|normal|loose|tap>` sets its
-Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
+Fit, `msg hthread:<on|off>` its Threaded and `msg hprint` presses its
+Make printable. `dump` logs the first two
 (`debug dump size: M5 Normal`, `M3 x 5.7 Normal`, `M3 nut`,
 `5 x 4.5 mm D shaft`, `custom`) and the thread
 (`debug dump thread: M5 x 0.8`, `none`), and for a hexagon or D the direction
@@ -617,6 +618,14 @@ numbers type by label, such as `msg value:counterbore_depth=3` or
 `msg sweepprofile:<sketch|round>` sets the Sweep's Profile, and `msg hollow`
 toggles Hollow of a round one, whose sizes type as `msg value:diameter=<mm>`
 and `msg value:thickness=<mm>`.
+`msg tkind:<screw|jarlid>` picks a Thread's Kind,
+`msg tsize:<m5|...|custom>` its Size and `msg tsize:list` opens or closes
+its list, `msg tlength:<whole|distance>` sets its Extent, `msg tleft`
+presses Left hand and `msg flip` its Flip. `msg field:faces` takes the
+round faces clicked next, and its numbers type by label, such as
+`msg value:play=0.2`. `dump` logs its size (`debug dump size: M10`,
+`custom`) and the thread (`debug dump thread: M10 x 1.5`,
+`M10 x 1.5 left hand`, `Jar lid, 4 mm pitch`).
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
 picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
 Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
@@ -776,7 +785,9 @@ sends a tree key. `msg delete` deletes the selected rows. `msg rollback:<n>`
 puts the rollback marker below step `n` and `msg rollback:end` at the end.
 `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
-and `dump` lists the suppressed steps.
+and `dump` lists the suppressed steps. `msg rollback:<n>` drags the bar
+of the tree under the first `n` steps (0 is the top, a number past the last
+rolls to the end).
 
 `f<n>` names the n-th folder of the tree, counted from 0, in place of a step
 in `msg row`, `addrow`, `rowsto`, `selectmore`, `menu` and `rename`

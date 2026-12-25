@@ -81,6 +81,7 @@ mod split_face;
 mod sweep;
 mod sweep_path;
 mod thicken;
+mod thread;
 mod touching;
 
 pub use cache::{WalkCache, Walking};
@@ -809,7 +810,7 @@ impl<'a> WalkState<'a> {
                 None => fuse_checked(&tool, (!previewed).then_some(&body))?,
             }
         };
-        if self.preview_adds(step, &tool) {
+        if among.is_none() && self.preview_adds(step, &tool) {
             self.keep_preview_model(&checked.body, names, &checked.history());
             return Ok(checked.body);
         }
@@ -922,6 +923,19 @@ impl<'a> WalkState<'a> {
         check: Option<Check>,
         picks: impl Fn(&Shape) -> bool,
     ) -> Result<(), CutError> {
+        self.subtract_from_solids(step, tools, names, check, None)
+    }
+
+    /// [`Self::subtract_from_body`] that leaves every solid but the ones `among` lists alone.
+    #[allow(clippy::too_many_lines)]
+    fn subtract_from_solids(
+        &mut self,
+        step: Uuid,
+        tools: &[Shape],
+        names: NameRegistry,
+        check: Option<Check>,
+        among: Option<&[Shape]>,
+    ) -> Result<(), CutError> {
         let body = self.body.clone();
         let volumes = Rc::clone(&self.volumes);
         let body_volume = self.volume_of(&body);
@@ -966,7 +980,8 @@ impl<'a> WalkState<'a> {
             let (union, body_volume) = self
                 .judged_body(arguments.as_ref(), &untouched)
                 .ok_or(CutError::Kernel)?;
-            let samples = ToolSamples::new(&check, &body);
+            // What the tool shares with the solids left alone stays.
+            let samples = ToolSamples::new(&check, if among.is_some() { &target } else { &body });
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
             let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
@@ -1307,6 +1322,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Flange(f) => self.apply_flange(step.id, f),
             ModelingOperation::ConvertToSheet(c) => self.apply_convert_to_sheet(step.id, c),
             ModelingOperation::Scale(s) => self.apply_scale(step.id, s),
+            ModelingOperation::Thread(t) => self.apply_thread(step.id, t),
         }
         if let Some(name) = step
             .operation
@@ -1320,7 +1336,11 @@ impl<'a> WalkState<'a> {
         }
         self.warn_of_failed_sketches(step);
         // A Split changes no volume, and comparing the shapes takes several times as long as the cut.
-        if !matches!(step.operation, ModelingOperation::Split(_)) {
+        // A thread shows itself, since what it removes would cover it.
+        if !matches!(
+            step.operation,
+            ModelingOperation::Split(_) | ModelingOperation::Thread(_)
+        ) {
             self.preview_diff(step.id, &before);
         }
         let heir = self.heir.take();
@@ -1404,6 +1424,24 @@ struct Check {
 }
 
 impl Check {
+    const fn empty() -> Self {
+        Self {
+            volume: 0.0,
+            samples: Vec::new(),
+        }
+    }
+
+    /// Adds a tool of `volume`, whose `samples` weigh in proportion to it.
+    fn add(&mut self, volume: f64, samples: Vec<([f64; 3], f64)>) {
+        let total: f64 = samples.iter().map(|(_, weight)| weight).sum();
+        self.volume += volume;
+        self.samples.extend(
+            samples
+                .into_iter()
+                .map(|(point, weight)| (point, weight / total * volume)),
+        );
+    }
+
     /// Whether a sample lies in `solid`, which the overlap test can miss where the boolean does.
     fn reaches(&self, solid: &Shape) -> bool {
         let points: Vec<[f64; 3]> = self.samples.iter().map(|(point, _)| *point).collect();

@@ -206,6 +206,7 @@ pub fn plane_at(
                     fingerprint: face.fingerprint,
                     planar: face.planar,
                     adjacency: face.adjacency,
+                    thread: None,
                 }))
             })
         }

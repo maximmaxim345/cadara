@@ -26,6 +26,7 @@ pub mod fillets;
 pub mod hollow;
 pub mod plates;
 pub mod split;
+pub mod threads;
 pub mod twin_cases;
 
 /// A clock that stands still, so the trial builds explaining a failure never run out of time.

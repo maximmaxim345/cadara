@@ -19,6 +19,7 @@ use crate::operation::{
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
     sweep::{PartLength, RoundProfile, Sweep, SweepOrientation, SweepPart},
+    thread_step::{ThreadKind, ThreadLength, ThreadStep},
     ModelingOperation, Operation,
 };
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,9 @@ pub const LOOSE_GAP: f64 = 0.4;
 /// How far a new lid's snap sticks out in mm. A first guess, to be set by the test print of
 /// 0.4, 0.5 and 0.6 mm. A side has to give the size less the gap to let go.
 pub const SNAP_SIZE: f64 = 0.5;
+
+/// The most play a thread takes, in mm.
+const MAX_PLAY: f64 = 1.0;
 
 /// One numeric input of a step dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -144,8 +148,10 @@ pub enum Number {
     Module,
     /// How thick a ring or rack is behind its teeth.
     Back,
-    /// The play between two gears.
+    /// The play between two gears, or how far a thread moves away from its partner on each side.
     Play,
+    /// How far a thread runs from the end it starts at.
+    ThreadLength,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +235,7 @@ impl Number {
             Self::Module => "Module",
             Self::Back => "Back",
             Self::Play => "Play",
+            Self::ThreadLength => "Length",
         }
     }
 
@@ -381,6 +388,7 @@ impl Number {
             | Self::AcrossFlat
             | Self::FromEnd
             | Self::Module
+            | Self::ThreadLength
             | Self::Play => Unit::Millimeter,
         }
     }
@@ -528,6 +536,7 @@ impl Number {
             ModelingOperation::ConvertToSheet(_) => {
                 &[Self::BendRadius, Self::CornerGap, Self::Relief]
             }
+            ModelingOperation::Thread(t) => Self::of_thread(t),
             _ => &[],
         }
     }
@@ -645,6 +654,13 @@ impl Number {
             (Self::Back, ModelingOperation::Gear(g)) => Some(g.back),
             (Self::Play, ModelingOperation::Gear(g)) => Some(g.play),
             (Self::Turn, ModelingOperation::Gear(g)) => Some(g.turn.to_degrees()),
+            (Self::Diameter, ModelingOperation::Thread(t)) => Some(t.diameter),
+            (Self::Pitch, ModelingOperation::Thread(t)) => Some(t.pitch),
+            (Self::Play, ModelingOperation::Thread(t)) => Some(t.play),
+            (Self::ThreadLength, ModelingOperation::Thread(t)) => match t.length {
+                ThreadLength::Distance { length } => Some(length),
+                ThreadLength::WholeFace => None,
+            },
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => Some(placement.translation[i]),
@@ -802,6 +818,14 @@ impl Number {
             (Self::Back, ModelingOperation::Gear(g)) => g.back = value,
             (Self::Play, ModelingOperation::Gear(g)) => g.play = value,
             (Self::Turn, ModelingOperation::Gear(g)) => g.turn = value.to_radians(),
+            (Self::Diameter, ModelingOperation::Thread(t)) => t.diameter = value,
+            (Self::Pitch, ModelingOperation::Thread(t)) => t.pitch = value,
+            (Self::Play, ModelingOperation::Thread(t)) => t.play = value,
+            (Self::ThreadLength, ModelingOperation::Thread(t)) => {
+                if let ThreadLength::Distance { length } = &mut t.length {
+                    *length = value;
+                }
+            }
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,
@@ -905,6 +929,24 @@ impl Number {
                 with_part!([], [Self::Taper, Self::Twist])
             }
             (None, None, SweepOrientation::Parallel) => with_part!([], [Self::Taper]),
+        }
+    }
+
+    /// The diameter and the pitch come from the size, so only a thread without one types them. A jar lid has no diameter.
+    const fn of_thread(thread: &ThreadStep) -> &'static [Self] {
+        if matches!(thread.kind, ThreadKind::JarLid) {
+            return match thread.length {
+                ThreadLength::Distance { .. } => &[Self::Pitch, Self::ThreadLength, Self::Play],
+                ThreadLength::WholeFace => &[Self::Pitch, Self::Play],
+            };
+        }
+        match (&thread.size, thread.length) {
+            (None, ThreadLength::Distance { .. }) => {
+                &[Self::Diameter, Self::Pitch, Self::ThreadLength, Self::Play]
+            }
+            (None, ThreadLength::WholeFace) => &[Self::Diameter, Self::Pitch, Self::Play],
+            (Some(_), ThreadLength::Distance { .. }) => &[Self::ThreadLength, Self::Play],
+            (Some(_), ThreadLength::WholeFace) => &[Self::Play],
         }
     }
 
@@ -1178,10 +1220,11 @@ impl Number {
             | Self::Relief
             | Self::AcrossFlats
             | Self::AcrossFlat
-            | Self::FromEnd => value > 1e-12,
+            | Self::FromEnd
+            | Self::ThreadLength => value > 1e-12,
             // The kernel takes a gap of less than 1e-4 for none.
             Self::Gap => value == 0.0 || value >= 1e-3,
-            Self::StartInset | Self::EndInset => value >= 0.0,
+            Self::StartInset | Self::EndInset | Self::Play => value >= 0.0,
             Self::BendAngle => {
                 let [least, most] = Flange::ANGLES;
                 (least - 1e-9..=most + 1e-9).contains(&value)
@@ -1213,7 +1256,6 @@ impl Number {
                     && value.fract() == 0.0
             }
             Self::Module => Gear::MODULE.contains(&value),
-            Self::Play => value >= 0.0,
             Self::Count => value >= 2.0 && value.fract() == 0.0,
         }
     }
@@ -1222,7 +1264,8 @@ impl Number {
     #[must_use]
     pub fn refusal(self, operation: &ModelingOperation, value: f64) -> Option<&'static str> {
         let too_few = self.is_teeth_of_a_ring(operation) && value < f64::from(RingTooth::FEWEST);
-        if too_few || !self.accepts(value) {
+        let too_loose = self.is_play_of_a_thread(operation) && value > MAX_PLAY;
+        if too_few || too_loose || !self.accepts(value) {
             return Some(self.hint_in(operation));
         }
         let ModelingOperation::Revolve(revolve) = operation else {
@@ -1248,7 +1291,17 @@ impl Number {
         if self.is_teeth_of_a_ring(operation) {
             return "A ring takes a whole number from 20 to 200, like 40.";
         }
+        if self.is_play_of_a_thread(operation) {
+            return "Enter a length from 0 to 1, like 0.15 mm.";
+        }
         self.hint()
+    }
+
+    const fn is_play_of_a_thread(self, operation: &ModelingOperation) -> bool {
+        matches!(
+            (self, operation),
+            (Self::Play, ModelingOperation::Thread(_))
+        )
     }
 
     /// One line telling what the field accepts.
@@ -1286,7 +1339,8 @@ impl Number {
             | Self::Relief
             | Self::AcrossFlats
             | Self::AcrossFlat
-            | Self::FromEnd => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::FromEnd
+            | Self::ThreadLength => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::Gap => "Enter 0 for no gap, or a length from 0.001 mm up, like 0.2 mm.",
             Self::StartInset | Self::EndInset => "Enter 0 or a length above it, like 5 mm.",
             Self::BendAngle => "Enter an angle from 2 to 170, like 90 or 45 deg.",

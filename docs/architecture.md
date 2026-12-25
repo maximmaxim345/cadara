@@ -65,7 +65,7 @@ the browser.
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
 | `project-info` | What a project says about itself, its description and tags: one data of a module of its own that belongs to no document |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
-| `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
+| `replay-check` | Tests only: on every target the baseline projects replay as recorded natively and a printable screw fits its nut |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):
@@ -849,7 +849,7 @@ body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
 Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil, Gear, Rib,
 Draft, DeleteFace, OffsetFace, Thicken, Lid, ContourFlange,
-Flange, ConvertToSheet, Split, Scale.
+Flange, ConvertToSheet, Split, Scale, Thread.
 `ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
 suppresses and edits steps, sets expressions and parameters, and replaces

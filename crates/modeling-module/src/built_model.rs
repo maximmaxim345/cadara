@@ -14,6 +14,7 @@ use crate::operation::sketch::{
     PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane,
 };
 use crate::operation::sweep::CurveChain;
+use crate::operation::thread_step::{RoundWall, MIN_COVER};
 use crate::persistent_data::Step;
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
@@ -900,7 +901,7 @@ impl BuiltModel {
         else {
             return Vec::new();
         };
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         find(&solid, &face)
             .iter()
             .filter_map(|f| around.reference(&Shape::from_face(f)))
@@ -1171,6 +1172,84 @@ impl BuiltModel {
         Some((face, [center.x(), center.y(), center.z()]))
     }
 
+    /// The round wall `face` names, `None` for any other face.
+    #[must_use]
+    pub fn round_wall(&self, face: &TopoRef) -> Option<RoundWall> {
+        let face = self.names.resolve_single(face)?.as_face()?;
+        let span = face.cylinder_span()?;
+        let sub = Shape::from_face(&face);
+        let marked = self
+            .names
+            .name_of(&sub)
+            .and_then(|name| self.thread_on(name))
+            .map(|thread| [thread.diameter, thread.pitch]);
+        Some(RoundWall {
+            diameter: face.cylinder_radius()? * 2.0,
+            length: (Point3::from(span.end) - Point3::from(span.start)).norm(),
+            boss: span.boss,
+            marked,
+        })
+    }
+
+    /// The thread the hole wall `name` names is marked with, also on its copies in a pattern.
+    #[must_use]
+    pub fn thread_on(&self, name: &TopoName) -> Option<&WallThread> {
+        let hole = name.bored_by()?;
+        let (_, thread) = self.threads.iter().find(|(step, _)| *step == hole)?;
+        Some(thread)
+    }
+
+    /// The walls the thread of the Hole step `hole` marks and whether they go around whole, with their
+    /// copies in patterns. The outside a Shell gave such a wall is none, nor is its new inside.
+    fn drilled_walls(&self, hole: Uuid) -> impl Iterator<Item = (bool, Face)> + '_ {
+        let drilled = move |face: &Face| {
+            let name = self.names.name_of(&Shape::from_face(face))?;
+            let own = name.thread_face().is_none() && name.bored_by() == Some(hole);
+            let thread = self.thread_on(name).filter(|_| own)?;
+            let as_drilled = (face.cylinder_radius()? - thread.bore / 2.0).abs() < SAME_BORE;
+            (as_drilled && !face.cylinder_span()?.boss).then(|| goes_around(face))?
+        };
+        let faces = self.shape.faces();
+        faces.filter_map(move |face| Some((drilled(&face)?, face)))
+    }
+
+    /// How many whole walls the thread of the Hole step `hole` marks that no real thread is cut into.
+    #[must_use]
+    pub fn unthreaded_walls(&self, hole: Uuid) -> usize {
+        let walls: Vec<Face> = self
+            .drilled_walls(hole)
+            .filter_map(|(whole, face)| whole.then_some(face))
+            .collect();
+        if walls.is_empty() {
+            return 0;
+        }
+        let edges = |face: &Face| {
+            let edges = face.edges();
+            edges.map(|edge| Shape::from_edge(&edge).identity_hash())
+        };
+        let mut threaded: HashSet<u64> = HashSet::new();
+        for face in self.shape.faces() {
+            let name = self.names.name_of(&Shape::from_face(&face));
+            if name.is_some_and(|name| name.thread_face().is_some()) {
+                threaded.extend(edges(&face));
+            }
+        }
+        let bare = |wall: &&Face| edges(wall).all(|edge| !threaded.contains(&edge));
+        walls.iter().filter(bare).count()
+    }
+
+    /// The walls the thread of the Hole step `hole` marks, with their copies in patterns. One an edge of
+    /// the part cuts open takes no real thread, so it is left out while there are others.
+    #[must_use]
+    pub fn marked_walls(&self, hole: Uuid) -> Vec<TopoRef> {
+        let around = self.neighbors();
+        let walls = self.drilled_walls(hole);
+        let (whole, open): (Vec<_>, Vec<_>) = walls.partition(|(whole, _)| *whole);
+        let walls = if whole.is_empty() { open } else { whole };
+        let faces = walls.iter().map(|(_, face)| Shape::from_face(face));
+        faces.filter_map(|sub| around.reference(&sub)).collect()
+    }
+
     /// A point on the neutral plane of `draft` in this model and the direction it pulls, `None` when the plane doesn't resolve.
     #[must_use]
     pub fn pull_line(&self, draft: &DraftFaces) -> Option<([f64; 3], [f64; 3])> {
@@ -1259,7 +1338,7 @@ impl BuiltModel {
         faces: &[crate::topo::name::Fingerprint],
     ) -> Vec<Vec<TopoRef>> {
         let around = self.neighbors();
-        let smooth: std::collections::HashSet<u64> = self
+        let smooth: HashSet<u64> = self
             .shape
             .smooth_edges()
             .iter()
@@ -1350,6 +1429,17 @@ impl BuiltModel {
                 )
             })
     }
+}
+
+/// How far the radius of a wall may be off the hole that drilled it, in mm.
+const SAME_BORE: f64 = 1e-6;
+
+/// Whether the cylinder `face` goes around far enough for a thread, `None` for any other face.
+fn goes_around(face: &Face) -> Option<bool> {
+    let span = face.cylinder_span()?;
+    let length = (Point3::from(span.end) - Point3::from(span.start)).norm();
+    let whole = std::f64::consts::TAU * face.cylinder_radius()? * length;
+    Some(face.area()? >= whole * MIN_COVER)
 }
 
 /// The way an axis saved before [`Axis::oriented`] ran along `face` when it was picked, before its flip.

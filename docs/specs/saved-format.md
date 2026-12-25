@@ -246,6 +246,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     `SetType`, `SetBack`), its Back as an input an expression can set
     (`Number::Back`) and the names of the faces away from its teeth
     (`GearBack`). Older args and drafts read unchanged.
+  - 52 of the Part module: the Thread step and its names (`thread.md`).
+    Older args and drafts read unchanged.
+  - 53 of the Part module: the Jar lid kind of a Thread and the names of
+    its ridge (`thread.md`). Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -978,7 +982,7 @@ message:
   named views each (`named-views`) and an Assembly with three exploded
   views, one with steps whose part was deleted (`exploded-views`), and
   drawings of a part with holes and of an assembly (`drawing`), these three
-  saved as format version 2, all in
+  saved as format version 2, and a printed screw and its nut (`thread`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

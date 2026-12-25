@@ -51,6 +51,7 @@ use crate::operation::extrude::{
 use crate::operation::hole::{Hole, HoleKind};
 use crate::operation::hole_size::{HoleFit, HoleShape, HoleSize};
 use crate::operation::sketch::Sketch;
+use crate::operation::thread_step::ByHand;
 use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::profile::{shown_profile, RegionRef};
@@ -104,6 +105,33 @@ pub struct StepDialog {
     pub side_picked: bool,
     /// Subtract turned the new Extrude around into the body, so a typed depth runs that way too.
     pub cut_turned: bool,
+    /// What the user chose for a new thread, which its first face leaves alone.
+    pub thread_by_hand: ThreadByHand,
+}
+
+/// What the user chose for a new thread, each time with the undo steps the draft had then, so Undo
+/// takes a choice back.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThreadByHand(Vec<(usize, ByHand)>);
+
+impl ThreadByHand {
+    /// What is chosen while the draft has `depth` undo steps.
+    #[must_use]
+    pub fn at(&self, depth: usize) -> ByHand {
+        let chosen = self.0.iter().rev().find(|(then, _)| *then <= depth);
+        chosen.map_or_else(ByHand::default, |(_, by_hand)| *by_hand)
+    }
+
+    /// Holds `by_hand` for a draft with `depth` undo steps.
+    pub fn choose(&mut self, depth: usize, by_hand: ByHand) {
+        self.0.retain(|(then, _)| *then < depth);
+        self.0.push((depth, by_hand));
+    }
+
+    /// Forgets what was undone, once an edit follows on a draft with `depth` undo steps.
+    pub fn forget_undone(&mut self, depth: usize) {
+        self.0.retain(|(then, _)| *then <= depth);
+    }
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.
@@ -771,6 +799,25 @@ impl<'a> StepTool<'a> {
             })
         }));
         edits
+    }
+
+    /// The edits that drop the expressions of `numbers` in the draft.
+    #[must_use]
+    pub fn dropped_expressions(&self, numbers: &[Number]) -> Vec<ModelingTransaction> {
+        let Some(draft) = self.draft() else {
+            return vec![];
+        };
+        let step_id = draft.item.id;
+        let inputs = numbers.iter().map(|number| Input::Number(*number));
+        inputs
+            .filter(|input| self.expression_of(step_id, *input).is_some())
+            .map(|input| ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression: None,
+                settled: None,
+            })
+            .collect()
     }
 
     /// The draft's operation combining with the part as `mode`.

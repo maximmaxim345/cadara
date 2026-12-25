@@ -87,6 +87,7 @@ pub enum Icon {
     /// A box cut across, one corner bent and the other ripped open.
     ConvertToSheet,
     Hole,
+    Thread,
     Pattern,
     Mirror,
     Move,
@@ -245,6 +246,7 @@ impl Icon {
             Self::Flange => outlines::FLANGE,
             Self::ConvertToSheet => outlines::CONVERT_TO_SHEET,
             Self::Hole => outlines::HOLE,
+            Self::Thread => outlines::THREAD,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
             Self::Move => outlines::MOVE,

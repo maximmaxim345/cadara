@@ -15,7 +15,7 @@
 //!
 //! Shading normals are not recorded. Each vertex's is checked to be a unit
 //! vector, or zero where its surface has none, on the outer side of every
-//! triangle it belongs to.
+//! triangle it belongs to that is higher than the view's deflection.
 
 mod common;
 use common::{baseline_path, open_baseline};
@@ -25,6 +25,7 @@ use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::rich_mesh::RichMesh;
 use model_mesh::snap::SnapPoint;
 use modeling_module::persistent_data::Derive;
+use modeling_module::VIEW_DEFLECTION;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -371,8 +372,10 @@ fn assert_normals_face_out(name: &str, mesh: &RichMesh) {
     for triangle in mesh.mesh.indices.as_chunks::<3>().0 {
         let [a, b, c] = triangle.map(|i| mesh.mesh.vertices[i as usize]);
         let facet = (b - a).cross(c - a);
-        // Rounding decides the side of a triangle without area.
-        let facet = (facet.length() > 1e-9).then(|| facet.normalize());
+        let longest = (b - a).length().max((c - a).length()).max((c - b).length());
+        // The mesh strays from its surface by the deflection, so a triangle lower than that may lean anywhere.
+        #[allow(clippy::cast_possible_truncation)]
+        let facet = (facet.length() > longest * VIEW_DEFLECTION as f32).then(|| facet.normalize());
         for &vertex in triangle {
             let normal = mesh.normals[vertex as usize];
             if normal == glam::Vec3::ZERO {
@@ -652,4 +655,5 @@ baselines! {
     contour_flange: "contour-flange",
     flange: "flange",
     convert_to_sheet: "convert-to-sheet",
+    thread: "thread",
 }

@@ -16,6 +16,7 @@ use modeling_module::body::BodyId;
 use modeling_module::expression::{AngleUnit, Units};
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::topo::cut_thread::CutThread;
 use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName, NOISE};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, SelectedPick, SnapPick,
@@ -541,7 +542,16 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
             .shape
             .faces()
             .find(|f| is_pick(&Shape::from_face(f), entity))
-            .map(Target::Face),
+            .map(|face| {
+                let strip = Shape::from_face(&face);
+                let threads = entity
+                    .thread
+                    .map(|_| CutThread::all(&built.names, &built.shape));
+                let mut threads = threads.into_iter().flatten();
+                let own = threads.find(|thread| thread.holds(&strip));
+                own.filter(|thread| !thread.strips.is_empty())
+                    .map_or(Target::Face(face), |thread| Target::Thread(thread.strips))
+            }),
         Pick::Entity(entity) => built
             .shape
             .edges()
@@ -573,6 +583,7 @@ impl Analysis {
                 .picks
                 .iter()
                 .map(|pick| match pick {
+                    Pick::Entity(e) if e.thread.is_some() => "Thread".into(),
                     Pick::Entity(e) if e.kind == SubshapeKind::Face => "Face".into(),
                     Pick::Entity(_) => "Edge".into(),
                     Pick::Point(_) => "Point".into(),

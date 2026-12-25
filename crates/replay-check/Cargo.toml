@@ -29,3 +29,4 @@ uuid.workspace = true
 zip.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-libc.workspace = true
+web-time.workspace = true

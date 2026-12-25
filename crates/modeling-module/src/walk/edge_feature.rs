@@ -8,7 +8,7 @@ use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{
     ChamferError, Corner, Distances, FilletError, Length, PickedEdge, StepWarning, WalkError,
 };
-use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
+use crate::topo::name::{NameTag, SubshapeKind, ThreadFace, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::shape::{ChamferBuilder, Compound, Edge, Face, FilletBuilder, Shape, ShapeHistory};
@@ -162,6 +162,13 @@ impl EdgeFeature<'_> {
         match self {
             Self::Fillet { .. } => WalkError::Fillet(FilletError::SmoothEdge),
             Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::SmoothEdge),
+        }
+    }
+
+    const fn thread_error(self) -> WalkError {
+        match self {
+            Self::Fillet { .. } => WalkError::Fillet(FilletError::OnThread),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::OnThread),
         }
     }
 
@@ -731,9 +738,27 @@ impl WalkState<'_> {
         });
     }
 
+    /// Whether one of `edges` bounds the groove of a thread.
+    fn on_thread(&self, edges: &[Edge]) -> bool {
+        let edges: Vec<Shape> = edges.iter().map(Shape::from_edge).collect();
+        self.body.faces().any(|face| {
+            let grooved = |name: &TopoName| name.thread_face().is_some_and(ThreadFace::in_groove);
+            self.names
+                .name_of(&Shape::from_face(&face))
+                .is_some_and(grooved)
+                && face
+                    .edges()
+                    .any(|edge| edges.iter().any(|e| e.is_same(&Shape::from_edge(&edge))))
+        })
+    }
+
     /// Builds the feature on the edges of `sets`, at least one, and names the faces and boundary edges it creates.
     #[allow(clippy::too_many_lines)]
     pub(super) fn apply_edge_feature(&mut self, step: Uuid, sets: &[EdgeSet<'_>]) {
+        if let Some(set) = sets.iter().find(|set| self.on_thread(&set.edges)) {
+            self.fail(step, in_set(set.place, set.feature.thread_error()));
+            return;
+        }
         let feature = sets[0].feature;
         let chosen: Vec<Edge> = sets.iter().flat_map(|s| s.edges.clone()).collect();
         let edges: Vec<&Edge> = chosen.iter().collect();

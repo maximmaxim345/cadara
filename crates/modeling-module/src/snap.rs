@@ -231,6 +231,25 @@ pub fn open_cylinder_end(
     })
 }
 
+/// The middle of the axis `faces` share, and its direction, `None` without faces or for ones that have no axis.
+#[must_use]
+pub fn axis_around(faces: &[Face]) -> Option<(Point3<f64>, Vector3<f64>)> {
+    let first = faces.first()?;
+    let axis = first.revolution_axis()?;
+    let (at, along) = (point(&axis.location()), vector(&axis.direction()));
+    if faces.len() == 1 {
+        return Some((at, along));
+    }
+    let spans = faces.iter().filter_map(Face::cylinder_span);
+    let ends = spans.flat_map(|span| [span.start, span.end].map(Point3::from));
+    let (low, high) = ends
+        .map(|end| (end - at).dot(&along))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), end| {
+            (low.min(end), high.max(end))
+        });
+    Some((at + along * f64::midpoint(low, high), along))
+}
+
 /// The face `reference` names on `shape`, oriented as the part uses it.
 fn face_of(names: &NameRegistry, shape: &Shape, reference: &TopoRef) -> Result<Face, SnapError> {
     let resolved = names.resolve_single(reference).ok_or(SnapError::FaceGone)?;
@@ -350,13 +369,16 @@ pub fn frame_at(
             Ok(frame(point(&axis.location()), normal))
         }
         SnapGeometry::CylinderAxis(reference) => {
-            let axis = face_of(names, shape, reference)?
-                .revolution_axis()
-                .ok_or(SnapError::NotCylindrical)?;
-            Ok(frame(
-                point(&axis.location()),
-                upward(vector(&axis.direction())),
-            ))
+            let faces = names.faces_around_axis(reference);
+            let gone = |face: &Face| {
+                let face = Shape::from_face(face);
+                shape.faces().all(|f| !Shape::from_face(&f).is_same(&face))
+            };
+            if faces.first().is_none_or(gone) {
+                return Err(SnapError::FaceGone);
+            }
+            let (at, along) = axis_around(&faces).ok_or(SnapError::NotCylindrical)?;
+            Ok(frame(at, upward(along)))
         }
         SnapGeometry::CylinderEnd { face, rim } => {
             let face = face_of(names, shape, face)?;
