@@ -161,6 +161,7 @@ fn bodies_of_a_part_that_touch_go_out_and_come_back_as_they_were() {
 
     let back = file.with_file_name("back.stl");
     shell.workspace_msg(&format!("export:stl:{}", back.display()));
+    shell.finish_export();
     shell.import_into(&back);
     shell.settle();
     assert_shows(

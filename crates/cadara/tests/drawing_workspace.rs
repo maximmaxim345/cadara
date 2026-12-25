@@ -914,9 +914,9 @@ fn a_sheet_moved_or_a_view_dragged_beside_the_dialog_stays_where_it_was_put() {
     let mut shell = side_dialog();
     // Dropped half under the dialog.
     let from = on_screen(&shell, "draft");
-    swipe(&mut shell, false, from, [-150.0, 0.0], false);
+    swipe(&mut shell, false, from, [-120.0, 0.0], false);
     lay_out(&mut shell);
-    assert_near(travel(&shell, "draft", from), [-150.0, 0.0], "the view");
+    assert_near(travel(&shell, "draft", from), [-120.0, 0.0], "the view");
 
     let mut shell = side_dialog();
     let front = on_screen(&shell, "Front");
@@ -2189,7 +2189,7 @@ fn a_part_modeled_inside_an_assembly_gets_a_drawing_that_follows_it() {
     shell.msg("newdrawing");
     shell.settle();
     assert_eq!(shell.tab_kind(), Some("Drawing"));
-    assert_eq!(views(&shell), [(part, Direction::Front, [148.5, 105.0])]);
+    assert_eq!(views(&shell), [(part, Direction::Front, MIDDLE)]);
     let view = shell.project_view().unwrap();
     assert!(view.documents().any(|d| d.name() == "Rib drawing"));
     let before = line(&shell, "Front");

@@ -49,7 +49,9 @@ fn files(shell: &ShellHarness) -> BTreeSet<PathBuf> {
             if path.is_dir() {
                 walk(&path, found);
             }
-            if !path.ends_with("project.lock") && !path.ends_with("card.cache") {
+            // A save still under way.
+            let unfinished = path.extension().is_some_and(|end| end == "tmp");
+            if !unfinished && !path.ends_with("project.lock") && !path.ends_with("card.cache") {
                 found.insert(path);
             }
         }

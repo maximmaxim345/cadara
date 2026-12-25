@@ -833,14 +833,12 @@
                 "name": "bb9c5b36726967032d7e26717db65a11cca5e9e7364438c780beb32f0056a80d",
                 "operation": {
                   "Import": {
-                    "attachment": "6b420f3dd6f148dd5f7a81aa8ffec03d39a23d7b4e324e5812cd4d3e90dabf68",
-                    "file_name": "f8cfd84a107f01ee9586cbcec3b0635f95f817f6f21caad49cc16b17ff071a12",
-                    "names": "7dcfc0525eecfa177e02d1ac69fe117a3979240f11281cdf0d801e531a9b3c13",
-                    "part": {
-                      "nth": 3,
-                      "product": "70e41df6926ff4ab5dc3b2c08e57e5a850d6b1adcb15ecd636a83bf9e970628e",
-                      "scale": 2.25
-                    }
+                    "attachment": "7d3be80e99a4d96ae9d406875b9a334144039711a26c709529381129c15a868d",
+                    "file_name": "bf5d50295c849c3e716d355039ab27eef106c504921ba60d8256b8f18fc80704",
+                    "format": {
+                      "Stl": "Inch"
+                    },
+                    "names": "8fc759d3807a2710b7512fcb1d0df84c4278822c157c743ae13b025c42590dc8"
                   }
                 },
                 "part_number": 1,
