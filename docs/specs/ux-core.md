@@ -660,7 +660,7 @@ One `tool_fits` answer drives four things, so they never disagree:
 - The cube stays in the top right corner below the header, with hover
   highlights on a face, edge or corner, clicks on them that animate the
   camera to them and frame the scene, and drags that orbit, in sketch mode
-  too. Only the cube's own shape takes the pointer, the rest of its square
+  too. Only the cube's own shape takes the mouse, the rest of its square
   passes to the view. Clicking a face (or `msg view:` with a face) ends
   orthographic, and the first orbit afterwards returns to the chosen
   projection. Edge and corner clicks end in the chosen projection.
@@ -669,31 +669,38 @@ One `tool_fits` answer drives four things, so they never disagree:
   and the handles in the view. Straight ones that run along the pixels, as
   in the straight views, are sharp. The letters of its axes show whole.
 - One small button under it (`View ▾`, a toolbar group of one) opens a
-  menu:
-  - Home view
+  menu of seven rows, which fits a phone held upright without scrolling:
+  - Home view, Look at sketch in its place in sketch mode
   - Fit (F)
-  - Perspective, Orthographic (radio pair, O toggles)
-  - Look at sketch (only in sketch mode, in place of Home)
-  - Modeling and Ray traced, with Studio floor, Edges and grid and
-    Preview finish in Ray traced (see [the live view](ray-traced-view.md))
-  - Top, Bottom, Front, Back, Left, Right, Iso (standard views, for touch
-    where the cube's edges and corners are small targets, and for the sides
-    the cube hides)
-  - Save view and the document's named views by name, greyed in sketch
-    mode and left out in an inline part's tab
+  - Look from, a submenu of the standard views Top, Bottom, Front, Back,
+    Left and Right, for touch and for the sides the cube hides
+  - Orthographic (O), checked while it is on
+  - Ray traced, checked while it is on, then with Studio floor, Edges and
+    grid and the submenu Preview finish below it (see
+    [the live view](ray-traced-view.md))
+  - Save view, greyed in sketch mode and left out in an inline part's tab
     ([named views](named-views.md) section 1)
-  - the Scroll input choices (Automatic, Mouse wheel, Touchpad, 1.3), saved
-    for the user in the library state and applied to every tab
+  - Mouse and touch, a submenu of settings saved for the user in the
+    library state and applied to every tab: the Scroll input choices
+    (Automatic, Mouse wheel, Touchpad, 1.3) and Touch-sized controls (6.2)
+- The menu holds what changes the picture. The directions are on the cube
+  and in Look from, the named views in the Views panel (5.1), and a setting
+  goes into the submenu Mouse and touch.
+- A submenu opens to the right of its menu, to the left where the right
+  has no room, and moves to stay inside the window.
 - Home view animates back to the iso view.
-- Perspective and Orthographic (or `O`) switch the projection, saved with
-  the document's camera (`saved-format.md` section 6), also in a view that
-  was not moved. The menu checks the projection on
-  screen, and picking one after a face click makes it the choice. Sketch
-  mode always views its plane orthographically, leaves them out of the menu
-  and restores the choice when it ends.
+- Orthographic (or `O`) switches the projection, saved with the document's
+  camera (`saved-format.md` section 6), also in a view that was not moved.
+  Its check follows the projection on screen, so after a face click it is
+  checked and a press goes back to perspective. Sketch mode always views its
+  plane orthographically, leaves it out of the menu and restores the choice
+  when it ends.
 - On touch the cube takes taps on its faces, edges and corners like clicks,
   and one finger dragging on the cube orbits. On phones it is 64 px wide
-  instead of 96 px.
+  instead of 96 px. A finger's tap in the cube's square beside the cube
+  (100 px wide on phones) takes the face nearest to it of those the camera
+  sees, so a face takes a finger over more than it draws. In sketch mode
+  such a tap reaches the sketch.
 - F still fits, O still toggles the projection, a double tap on empty space
   fits.
 
@@ -716,7 +723,7 @@ What changes per class:
 
 | Part | Wide | Medium | Compact | Phone | Phone landscape |
 |---|---|---|---|---|---|
-| Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
+| Design, Parts, Views, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
@@ -751,9 +758,16 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ### 5.1 Panels and drawer
 
-- The side panels (the title box, Design, Parts and Parameters) scroll as
-  one list. On Wide they are today's column, on the smaller sizes a drawer
+- The side panels scroll as one list: the title box, then Design, Parts,
+  Views and Parameters in a Part, Parts, Joints, Views and Parameters in an
+  Assembly. On Wide they are today's column, on the smaller sizes a drawer
   over the view. Neither has a close button.
+- Views lists an Assembly's exploded views (`assembly.md` section 12), then
+  the user's sections (`section-measure.md`), then the document's named
+  views (`named-views.md`), each row with its own icon, eye and menu. It
+  shows once there is one of them.
+- Parameters without a row is only its title with `+ Parameter`, the one
+  way to the first parameter, also where the panels don't fit.
 - One panel button shows and hides them on every size: a sidebar glyph (a
   frame with a left column), not `☰`, since it hides a panel rather than
   opening a menu. It shows pressed while the panels are shown.
@@ -781,19 +795,24 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Selecting a row in the drawer selects in the view as on desktop. Editing
   a step from the drawer (double tap on its row) closes the drawer on
   Compact and Phone.
-- When the panels don't fit the left column or the drawer, a Part's
-  Parameters folds to its title row, which then shows its count (none
-  while it has no parameters), before any panel gives up height
-  (`ShareColumn::fold_last`). A press on that row, adding a parameter or
-  editing one opens it for the session, and the panels share the height
-  as before.
+- When the panels don't fit the left column or the drawer, Parameters
+  folds to its title row, which then shows its count, and Views too when
+  that is not enough, before any panel gives up height
+  (`ShareColumn::folding`, `workspace_kit::look_up`). While they fit,
+  nothing folds by itself.
+- A press on a folded title opens that panel and lets the other of the two
+  fold, for the session and every tab of the workspace. Adding or editing
+  a parameter opens Parameters the same way, saving or renaming a view
+  or an exploded view opens Views. A panel folded with its chevron stays folded until it is
+  opened.
 - When they still don't fit, the first panel (Design, an Assembly's Parts)
   keeps at least the lower of its content and 40 % of the column, and the
-  others give up height in proportion to their content down to 120 px
-  each (`icara::share_column`). When that doesn't fit either, the first
-  gives up its 40 % down to 120 px, no panel goes below the lower of its
-  content and 120 px, and a column still too short scrolls like the
-  drawer. A panel that gives up height scrolls inside itself.
+  others give up height in proportion to their content down to three rows
+  each (`icara::share_column`, `icara::panel::height_of_rows`). When that
+  doesn't fit either, the first gives up its 40 % down to three rows, no
+  panel goes below the lower of its content and three rows, and a column
+  still too short scrolls like the drawer. A panel that gives up height
+  scrolls inside itself.
 
 ### 5.2 Sheets
 

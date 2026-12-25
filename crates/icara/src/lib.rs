@@ -126,6 +126,7 @@ pub use overflow::{anchored, overflow};
 pub use panel::{
     action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,
     error_banner, folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
+    title_panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};

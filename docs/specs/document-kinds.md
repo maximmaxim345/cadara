@@ -586,10 +586,9 @@ pub struct Panels<'a, M> {
     /// On the viewport, under the header and the panels.
     pub annotations: Vec<Element<'a, M>>,
     pub empty_state: Option<Element<'a, M>>,
-    /// Under the shell's title box in the left column.
-    pub side: Vec<Element<'a, M>>,
-    /// The last side panel folded to its title row, shown in its place while the panels don't fit.
-    pub side_folded: Option<Element<'a, M>>,
+    /// Under the shell's title box in the left column, each with its folded
+    /// form where it folds while the panels don't fit.
+    pub side: Vec<SidePanel<'a, M>>,
     /// The controls under the view cube, which the shell's drawer covers.
     pub view_controls: Option<Element<'a, M>>,
     /// Above the panels, placed by the workspace, each kept in its slot while hidden.
@@ -606,6 +605,11 @@ pub struct Panels<'a, M> {
     pub strip: Vec<icara::Tool<M>>,
     /// A short notice the shell floats above the suggestion bar.
     pub notice: Option<String>,
+}
+pub struct SidePanel<'a, M> {
+    pub panel: Element<'a, M>,
+    /// The panel as its title row.
+    pub folded: Option<Element<'a, M>>,
 }
 pub struct History<M> {
     pub label: &'static str,

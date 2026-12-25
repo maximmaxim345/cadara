@@ -2,6 +2,7 @@
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
+use workspace_kit::look_up::LookUp;
 
 use crate::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
 use crate::flat_pattern::FlatMessage;
@@ -24,7 +25,6 @@ use uuid::Uuid;
 pub enum PanelMessage {
     ToggleStepVisibility(Uuid),
     ToggleDesignPanel,
-    ToggleSectionsPanel,
     TogglePartsPanel,
     TogglePartVisibility(modeling_module::body::PartId),
     /// Shows only this part, or every part again when it already is the only one shown.
@@ -32,8 +32,9 @@ pub enum PanelMessage {
     SelectPart(modeling_module::body::PartId),
     /// The pointer entered or left the row of a part.
     HoverPart(modeling_module::body::PartId, bool),
-    ToggleParamsPanel,
-    OpenParamsPanel,
+    /// Folds the Views or the Parameters panel to its title.
+    Fold(LookUp),
+    Open(LookUp),
 }
 
 impl PartWorkspace {
@@ -498,20 +499,12 @@ impl PartWorkspace {
                 cx.shared.design_collapsed = !cx.shared.design_collapsed;
                 self.forget_hovered_rows();
             }
-            PanelMessage::ToggleSectionsPanel => {
-                cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
-            }
             PanelMessage::TogglePartsPanel => {
                 cx.shared.parts_collapsed = !cx.shared.parts_collapsed;
                 self.forget_hovered_rows();
             }
-            PanelMessage::ToggleParamsPanel if !cx.shared.params_collapsed => {
-                cx.shared.params_collapsed = true;
-            }
-            PanelMessage::ToggleParamsPanel | PanelMessage::OpenParamsPanel => {
-                cx.shared.params_collapsed = false;
-                cx.shared.params_opened = true;
-            }
+            PanelMessage::Fold(panel) => cx.shared.look_ups.fold(panel),
+            PanelMessage::Open(panel) => cx.shared.look_ups.open(panel),
             PanelMessage::TogglePartVisibility(part) => {
                 self.menu = None;
                 let hide = !Self::part_hidden(&cx.read(), &part);

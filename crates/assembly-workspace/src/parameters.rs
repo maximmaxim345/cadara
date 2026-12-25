@@ -5,6 +5,7 @@ use crate::dialogs::Number;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::reading_parts;
+use workspace_kit::look_up::LookUp;
 use workspace_kit::parameters::{
     EditError, EditField, ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD,
 };
@@ -76,8 +77,7 @@ impl AssemblyWorkspace {
             ParamMessage::Add => {
                 self.params.menu = None;
                 self.params.edit = Some(ParamEdit::default());
-                cx.shared.params_collapsed = false;
-                cx.shared.params_opened = true;
+                cx.shared.look_ups.open(LookUp::Parameters);
                 return icara::system_keyboard::focus(NAME_FIELD);
             }
             ParamMessage::Edit(name) => return self.edit_parameter(cx, name, NAME_FIELD),
@@ -193,7 +193,7 @@ impl AssemblyWorkspace {
             expression: text,
             refused: false,
         });
-        cx.shared.params_opened = true;
+        cx.shared.look_ups.open(LookUp::Parameters);
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
     }
 
@@ -536,18 +536,11 @@ impl AssemblyWorkspace {
         )
     }
 
-    /// The Parameters panel folded to its title row with the number of parameters.
-    pub(crate) fn folded_parameters_panel<'a>(cx: &ViewCx<'_>) -> iced::Element<'a, Message> {
-        workspace_kit::parameters::folded_panel(
-            Self::assembly(cx).parameters().len(),
-            Message::OpenParamsPanel,
-        )
-    }
-
-    pub(crate) fn parameters_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        if cx.shared.params_collapsed {
-            return Self::folded_parameters_panel(cx);
-        }
+    /// The Parameters panel.
+    pub(crate) fn parameters_side<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> workspace::SidePanel<'a, Message> {
         let parameters = Self::assembly(cx).parameters();
         let reads = self.parameter_reads(cx);
         let edit = self.params.edit.as_ref();
@@ -563,11 +556,11 @@ impl AssemblyWorkspace {
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
             on_menu: Message::ParamMenu,
-            toggle: Message::ToggleParamsPanel,
+            toggle: Message::FoldLookUp(LookUp::Parameters),
             escape: Message::Escape,
             read_only: cx.read_only,
         }
-        .view()
+        .side(cx.shared.look_ups, Message::OpenLookUp(LookUp::Parameters))
     }
 
     /// The open parameter row menu.

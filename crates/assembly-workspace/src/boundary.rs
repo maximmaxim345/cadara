@@ -31,6 +31,7 @@ use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage, SectionEscape};
 use workspace_kit::history::KEEPS_CHANGES;
+use workspace_kit::look_up::LookUp;
 use workspace_kit::pick_list::PickListMessage;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
 
@@ -77,11 +78,9 @@ pub enum Message {
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
     ToggleJointsPanel,
-    ToggleExplosionsPanel,
-    ToggleSectionsPanel,
-    ToggleParamsPanel,
-    /// Opens the Parameters panel folded while the panels don't fit.
-    OpenParamsPanel,
+    /// Folds the Views or the Parameters panel to its title.
+    FoldLookUp(LookUp),
+    OpenLookUp(LookUp),
     DismissJointIntro,
     /// Enter outside text fields: inserts the picked document, else accepts the dialog.
     Confirm,
@@ -423,11 +422,9 @@ impl AssemblyWorkspace {
                     | Message::ParamMenu(..)
                     | Message::TogglePartsPanel
                     | Message::ToggleJointsPanel
-                    | Message::ToggleSectionsPanel
-                    | Message::ToggleExplosionsPanel
                     | Message::PutTogether
-                    | Message::ToggleParamsPanel
-                    | Message::OpenParamsPanel
+                    | Message::FoldLookUp(_)
+                    | Message::OpenLookUp(_)
                     // The user's hint state in the library, not the project.
                     | Message::DismissJointIntro
                     // What Enter confirms, a picker or a draft, cannot be open in History.
@@ -505,13 +502,8 @@ impl AssemblyWorkspace {
             Message::PickList(message) => workspace_kit::pick_list::update(cx.viewport, &message),
             Message::Params(message) => return self.update_parameters(cx, message),
             Message::ParamMenu(name, at) => self.params.menu = Some((name, at)),
-            Message::ToggleParamsPanel if !cx.shared.params_collapsed => {
-                cx.shared.params_collapsed = true;
-            }
-            Message::ToggleParamsPanel | Message::OpenParamsPanel => {
-                cx.shared.params_collapsed = false;
-                cx.shared.params_opened = true;
-            }
+            Message::FoldLookUp(panel) => cx.shared.look_ups.fold(panel),
+            Message::OpenLookUp(panel) => cx.shared.look_ups.open(panel),
             Message::NewPart => self.new_part(cx),
             Message::AddJoint => self.add_joint(cx),
             Message::AddPattern => self.add_pattern(cx),
@@ -527,14 +519,8 @@ impl AssemblyWorkspace {
             }
             Message::Explode => self.open_explode(cx, None),
             Message::PutTogether => Self::commit_session(cx, SessionChange::Explode(None)),
-            Message::ToggleExplosionsPanel => {
-                cx.shared.explosions_collapsed = !cx.shared.explosions_collapsed;
-            }
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
             Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
-            Message::ToggleSectionsPanel => {
-                cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
-            }
             Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
             Message::Confirm => self.confirm(cx),
             Message::Escape => _ = self.escape_key(cx),
@@ -1356,6 +1342,9 @@ impl AssemblyWorkspace {
         });
         let pill = |label, message| icara::pill_button(label, message);
         let exporting = self.export.is_some();
+        let waiting = |side: workspace::SidePanel<'a, Message>| {
+            side.each(|panel| icara::waiting_panel(panel, exporting))
+        };
         Panels {
             annotations: vec![
                 container(self.snap_overlay(cx)).into(),
@@ -1382,30 +1371,14 @@ impl AssemblyWorkspace {
                 )
             }),
             side: [
-                Some(self.parts_panel(cx)),
-                Some(icara::waiting_panel(self.joints_panel(cx), exporting)),
-                self.explosions_panel(cx)
-                    .map(|panel| icara::waiting_panel(panel, exporting)),
-                self.analysis
-                    .sections_panel(
-                        &Self::user(cx).sections,
-                        Self::draft(cx).is_some(),
-                        cx.shared.sections_collapsed,
-                        Message::ToggleSectionsPanel,
-                        Message::Analysis,
-                    )
-                    .map(|panel| icara::waiting_panel(panel, exporting)),
-                self.views_panel(cx)
-                    .map(|panel| icara::waiting_panel(panel, exporting)),
-                Some(icara::waiting_panel(self.parameters_panel(cx), exporting)),
+                Some(self.parts_panel(cx).into()),
+                Some(waiting(self.joints_panel(cx).into())),
+                self.views_side(cx).map(waiting),
+                Some(waiting(self.parameters_side(cx))),
             ]
             .into_iter()
             .flatten()
             .collect(),
-            side_folded: (!cx.shared.params_collapsed
-                && !cx.shared.params_opened
-                && self.params.edit.is_none())
-            .then(|| icara::waiting_panel(Self::folded_parameters_panel(cx), exporting)),
             view_controls: Some(
                 workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis),
             ),
@@ -2030,7 +2003,7 @@ const fn stops_animation(message: &Message) -> bool {
                     | AnalysisMessage::Studio(_)
                     | AnalysisMessage::Guides(_)
                     | AnalysisMessage::ToggleViewMenu
-                    | AnalysisMessage::HoverViewMenu
+                    | AnalysisMessage::HoverViewMenu(_)
             )
     )
 }

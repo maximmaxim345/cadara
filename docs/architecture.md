@@ -789,7 +789,7 @@ what a deleted view held, so a choice in the review can bring it back.
 `kind_view` reads the views ever saved from the project's log, so what a
 recall copied into the user's data is stored as what it copies.
 Both workspaces show the views through `workspace_kit::views::Views` (the
-`View ▾` entries, the Views panel and its row menu), which writes the
+`Save view` entry, their rows in the Views panel and the row menu), which writes the
 changes into the tab's scope and hands a recall's user changes back to the
 workspace, since a Part also mirrors shown steps and parts in its session.
 The camera of a view is `ModelingViewportState::named_view`, whose frame

@@ -8,6 +8,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::{instance_name, occurrence_name, source_name};
 use workspace_kit::history::Cancelled;
+use workspace_kit::look_up::LookUp;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
@@ -475,6 +476,9 @@ impl AssemblyWorkspace {
         }
         let built = self.standing(cx);
         let apart = self.finish_explosion(cx);
+        if apart.is_some() {
+            cx.shared.look_ups.open(LookUp::Views);
+        }
         let accepted = Self::tool(&cx.read()).accept(built.as_deref());
         let mut writes = crate::explode::and_then(accepted, apart);
         let id = draft.draft.item.id();

@@ -575,8 +575,8 @@ Rules:
 - A row opened and left with its text unchanged saves nothing.
 - The names sit in a column as wide as the widest of them, at most 90 px,
   past which a name ends in an ellipsis and its tip shows it whole.
-- How Parameters folds when the column is short is in `ux-core.md`
-  section 5.1.
+- How Parameters folds when the column is short, and what it shows without
+  a parameter, is in `ux-core.md` section 5.1.
 
 ## Document title and its menu
 

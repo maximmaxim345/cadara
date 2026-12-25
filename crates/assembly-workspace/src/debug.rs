@@ -12,6 +12,7 @@ use crate::slide::SlideMessage;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 use workspace_kit::documents::instance_name;
+use workspace_kit::look_up::LookUp;
 use workspace_kit::parameters::ParamMessage;
 use workspace_kit::pick_list::PickListMessage;
 
@@ -427,7 +428,8 @@ impl AssemblyWorkspace {
             "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
-            "openparams" => Message::OpenParamsPanel,
+            "openparams" => Message::OpenLookUp(LookUp::Parameters),
+            "openviews" => Message::OpenLookUp(LookUp::Views),
             _ => return None,
         })
     }

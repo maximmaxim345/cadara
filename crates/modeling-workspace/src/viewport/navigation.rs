@@ -1,13 +1,13 @@
 use super::{
     camera::{Camera, Projection},
-    gesture::{Gesture, GestureKind},
+    gesture::{Gesture, GestureKind, PointerKind},
     picking::{pick, screen_ray},
     state::{shift_into, FitIfCovered, ModelingViewportState},
 };
 use iced::time::{Duration, Instant};
 use model_mesh::rich_mesh::RichMesh;
 use uuid::Uuid;
-use view_cube::region_at;
+use view_cube::{region_at, region_tapped};
 
 pub mod view_cube;
 
@@ -546,12 +546,14 @@ pub(super) fn navigate(state: &mut ModelingViewportState, event: &iced::Event) {
 }
 
 /// Gestures over the view cube: hovering highlights a region, a tap turns
-/// the camera to it and a drag from it orbits. Returns whether the cube
-/// took the gesture.
+/// the camera to it and a drag from it orbits. A finger's tap beside the cube
+/// takes its nearest face, but while `sketching`, where it may draw. Returns
+/// whether the cube took the gesture.
 pub(super) fn view_cube_gesture(
     state: &mut ModelingViewportState,
     gesture: &Gesture,
     bounds: iced::Rectangle,
+    sketching: bool,
 ) -> bool {
     let rect = state.view_cube_rect(bounds);
     let at = gesture.position;
@@ -559,7 +561,12 @@ pub(super) fn view_cube_gesture(
         GestureKind::DragStart { from } => from,
         _ => at,
     };
-    let cube = region_at(&state.view.camera, rect, pressed);
+    let tap = matches!(gesture.kind, GestureKind::Tap | GestureKind::DoubleTap);
+    let cube = if tap && gesture.pointer == PointerKind::Touch && !sketching {
+        region_tapped(&state.view.camera, rect, at)
+    } else {
+        region_at(&state.view.camera, rect, pressed)
+    };
     if !matches!(gesture.kind, GestureKind::Hover) {
         state.view.view_cube_hover = None;
     }

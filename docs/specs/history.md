@@ -18,7 +18,7 @@ Not built yet:
 - A pinch on the timeline with a touchpad (sections 4 and 8): a pinch
   zooms it with touch, and on macOS a touchpad pinch reaches only the
   view. Ctrl or Cmd with the wheel zooms it there.
-- Present sections in the Sections panel (section 6): in History they
+- Present sections in the Views panel (section 6): in History they
   still take Edit and Delete, as temporary changes the present never
   sees.
 - Local times on Windows and other desktops that are not unix (section
@@ -309,7 +309,7 @@ proposal: where the text below depends on one, it names the open point.
   model shows, the line goes and the values read that model.
 - Section (`V`) opens a new section on the shown model. Accepted, it cuts
   the view until History ends and is never saved. Sections made in History
-  list in the Sections panel while the panel button shows the panels, and
+  list in the Views panel while the panel button shows the panels, and
   they are the only rows there that take Edit, Show or Hide and Delete. A
   section draft open in the present stays hidden, and `V` opens a second,
   temporary one.
@@ -325,10 +325,11 @@ proposal: where the text below depends on one, it names the open point.
   (`ux-core.md` section 5.3) with only the tools History allows (open
   point 2).
 - Interference in an Assembly: open point 8.
-- The eyes of the Exploded views panel show the parts of the Assembly apart
-  and together (`assembly.md` section 12). It opens together, and what shows
-  apart ends with History. The slider, Play and `Put together` are not
-  there, a second press on the eye puts the parts together.
+- The eyes of the exploded views in the Views panel show the parts of the
+  Assembly apart and together (`assembly.md` section 12). It opens
+  together, and what shows apart ends with History. The slider, Play and
+  `Put together` are not there, a second press on the eye puts the parts
+  together.
 - Everything that writes the project is greyed, with the tip "Viewing
   history. Back to present to edit.": the other tools of the toolbar and
   the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to

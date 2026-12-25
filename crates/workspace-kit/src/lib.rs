@@ -17,6 +17,7 @@ pub mod documents;
 pub mod export;
 pub mod history;
 pub mod kinds;
+pub mod look_up;
 pub mod materials;
 pub mod modifiers;
 pub mod parameters;

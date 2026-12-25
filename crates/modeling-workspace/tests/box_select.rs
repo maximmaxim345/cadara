@@ -325,6 +325,29 @@ fn a_held_mouse_press_released_within_the_slop_clicks() {
 }
 
 #[test]
+fn a_finger_beside_the_view_cube_turns_to_its_nearest_face_and_a_click_there_reaches_the_view() {
+    use iced::touch::{Event as Touch, Finger};
+    let view = View::new();
+    let square = view.state().view_cube_rect(BOUNDS);
+    let above = iced::Point::new(square.center_x(), square.y + 2.0);
+    let (id, position) = (Finger(1), above);
+    let tap = [
+        Touch::FingerPressed { id, position },
+        Touch::FingerLifted { id, position },
+    ]
+    .map(|event| (iced::Event::Touch(event), above));
+    let click = [
+        Mouse::CursorMoved { position },
+        Mouse::ButtonPressed(Button::Left),
+        Mouse::ButtonReleased(Button::Left),
+    ]
+    .map(|event| (iced::Event::Mouse(event), above));
+
+    assert!(view.run(view.state(), &tap).view.view_animation.is_some());
+    assert!(view.run(view.state(), &click).view.view_animation.is_none());
+}
+
+#[test]
 fn a_held_finger_lifted_in_place_keeps_the_selection() {
     use iced::touch::{Event as Touch, Finger};
     let view = View::new();

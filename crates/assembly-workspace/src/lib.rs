@@ -67,7 +67,7 @@ pub struct AssemblyWorkspace {
     outlines: workspace_kit::export::OutlineCache,
     /// Open row menu and where it opens.
     menu: Option<(panels::RowTarget, iced::Point)>,
-    /// Inline rename in progress in the Parts, Joints or Exploded views panel.
+    /// Inline rename in progress in the Parts, Joints or Views panel.
     renaming: Option<(panels::RowTarget, String)>,
     /// Instance waiting for the confirmation to delete it with its joints, or inline part with its instances.
     confirm_delete: Option<panels::RowTarget>,
@@ -248,14 +248,8 @@ pub struct Shared {
     pub parts_collapsed: bool,
     /// Joints panel collapsed to its heading.
     pub joints_collapsed: bool,
-    /// Exploded views panel collapsed to its heading.
-    pub explosions_collapsed: bool,
-    /// Sections panel collapsed to its heading.
-    pub sections_collapsed: bool,
-    /// Parameters panel collapsed to its heading.
-    pub params_collapsed: bool,
-    /// Parameters panel opened or worked in, so it stays open while the panels don't fit.
-    pub params_opened: bool,
+    /// The Views and Parameters panels folded or opened.
+    pub look_ups: workspace_kit::look_up::LookUps,
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.

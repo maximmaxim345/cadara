@@ -1,6 +1,7 @@
 //! Named views in an Assembly: the Views panel, its row menu and the `View` menu entries, and a
 //! recall setting the user's eyes and sections (`docs/specs/named-views.md`).
 
+use crate::panels::RowTarget;
 use crate::{AssemblyWorkspace, Cx, Message, ViewCx};
 use assembly_module::session::SessionChange;
 use assembly_module::user_data::UserChange;
@@ -8,6 +9,7 @@ use assembly_module::AssemblyModule;
 use module::DataSection;
 use render_setup::RenderSetup;
 use workspace::Read;
+use workspace_kit::look_up::LookUp;
 use workspace_kit::views::{self, ViewsMessage};
 
 impl AssemblyWorkspace {
@@ -16,10 +18,34 @@ impl AssemblyWorkspace {
         views::setup_of(cx.view, cx.document, cx.data)
     }
 
-    /// The Views panel, shown once the document has a view.
-    pub(crate) fn views_panel<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        self.views
-            .panel(Self::views_setup(cx), None, Message::Views)
+    /// The Views panel with the exploded views, the user's sections and the document's views, shown
+    /// once there is one.
+    pub(crate) fn views_side<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<workspace::SidePanel<'a, Message>> {
+        let setup = Self::views_setup(cx);
+        let sections = &Self::user(cx).sections;
+        views::panel(
+            [
+                self.explosion_rows(cx),
+                self.analysis
+                    .section_rows(sections, Self::draft(cx).is_some())
+                    .map(|rows| rows.map(Message::Analysis)),
+                self.views
+                    .rows(setup, None)
+                    .map(|rows| rows.map(Message::Views)),
+            ],
+            Self::assembly(cx).explosions().len()
+                + sections.len()
+                + setup.map_or(0, |setup| setup.views().len()),
+            cx.shared.look_ups,
+            self.views.renaming() || matches!(self.renaming, Some((RowTarget::Explosion(_), _))),
+            [
+                Message::FoldLookUp(LookUp::Views),
+                Message::OpenLookUp(LookUp::Views),
+            ],
+        )
     }
 
     /// The open row menu of a view.
@@ -34,7 +60,7 @@ impl AssemblyWorkspace {
         if !views::owns_views(cx.view, cx.document, cx.data) {
             return Vec::new();
         }
-        views::Views::menu_items(cx, Self::views_setup(cx), None)
+        views::Views::menu_items(cx, None)
             .into_iter()
             .map(|item| item.map(&Message::Views))
             .collect()
@@ -63,6 +89,7 @@ impl AssemblyWorkspace {
             self.recall_exploded(cx, &change);
         }
         if focus {
+            cx.shared.look_ups.open(LookUp::Views);
             views::focus_name()
         } else {
             iced::Task::none()

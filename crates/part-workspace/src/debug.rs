@@ -38,6 +38,7 @@ use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+use workspace_kit::look_up::LookUp;
 use workspace_kit::pick_list::PickListMessage;
 
 impl PartWorkspace {
@@ -1262,7 +1263,8 @@ impl PartWorkspace {
             "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
-            "openparams" => Message::Panel(PanelMessage::OpenParamsPanel),
+            "openparams" => Message::Panel(PanelMessage::Open(LookUp::Parameters)),
+            "openviews" => Message::Panel(PanelMessage::Open(LookUp::Views)),
             "tabkey" => Message::Number(NumberMessage::TabKey(icara::focus::Direction::Forward)),
             "units" => Message::Number(NumberMessage::SetUnits(workspace_kit::units::named(
                 Self::units(cx),

@@ -397,6 +397,9 @@ impl PartWorkspace {
         let bar = self.suggestion_bar(cx);
         let dialog = self.dialog(cx);
         let exporting = self.export.is_some();
+        let waiting = |side: workspace::SidePanel<'a, Message>| {
+            side.each(|panel| icara::waiting_panel(panel, exporting))
+        };
         let overlays: [Option<iced::Element<'a, Message>>; 12] = [
             self.ruler_overlay(cx),
             self.pick_tip(cx).filter(|_| !exporting),
@@ -431,28 +434,14 @@ impl PartWorkspace {
             ],
             empty_state: None,
             side: [
-                Some(icara::waiting_panel(self.design_panel(cx), exporting)),
-                self.analysis
-                    .sections_panel(
-                        &Self::user(cx).sections,
-                        Self::draft(cx).is_some(),
-                        cx.shared.sections_collapsed,
-                        Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
-                        Message::Analysis,
-                    )
-                    .map(|panel| icara::waiting_panel(panel, exporting)),
-                self.views_panel(cx)
-                    .map(|panel| icara::waiting_panel(panel, exporting)),
-                Some(self.parts_panel(cx)),
-                Some(icara::waiting_panel(self.parameters_panel(cx), exporting)),
+                Some(waiting(self.design_panel(cx).into())),
+                Some(self.parts_panel(cx).into()),
+                self.views_side(cx).map(waiting),
+                Some(waiting(self.parameters_side(cx))),
             ]
             .into_iter()
             .flatten()
             .collect(),
-            side_folded: (!cx.shared.params_collapsed
-                && !cx.shared.params_opened
-                && self.params.edit.is_none())
-            .then(|| icara::waiting_panel(Self::folded_parameters_panel(cx), exporting)),
             view_controls: Some(Self::view_controls(cx)),
             dialog,
             overlays: overlays

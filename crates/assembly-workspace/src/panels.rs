@@ -9,6 +9,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::{and_list, delete_part_question, emptied_sentence};
 use workspace_kit::kinds::Kind;
+use workspace_kit::look_up::LookUp;
 use workspace_kit::units::with_unit;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
@@ -792,7 +793,7 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Row actions of the Parts, Joints and Exploded views panels.
+    /// Row actions of the parts, joints and exploded views.
     #[expect(clippy::too_many_lines, reason = "one arm per row action")]
     pub(crate) fn update_rows(
         &mut self,
@@ -939,6 +940,9 @@ impl AssemblyWorkspace {
                         .map_or_default(|e| e.name.clone()),
                     RowTarget::Step(_) => return iced::Task::none(),
                 };
+                if matches!(target, RowTarget::Explosion(_)) {
+                    cx.shared.look_ups.open(LookUp::Views);
+                }
                 self.renaming = Some((target, text));
                 return icara::system_keyboard::focus(RENAME_FIELD)
                     .chain(iced::widget::operation::select_all(RENAME_FIELD));

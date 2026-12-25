@@ -260,7 +260,7 @@ and `up` in one command file, since a press held for 0.5 s becomes a long
 press. A long press is `down`, a `sleep` of at least 0.6 s, then `move`
 lines or `up`.
 
-`msg density:on` turns the touch density setting of the `View` menu on,
+`msg density:on` turns `Touch-sized controls` of the `View` menu on,
 `msg density:off` turns it off and forgets the touches of the session, so
 only a Compact or Phone window keeps touch density. `dump` logs the size
 class, the orientation, the window size, whether touch density is on, the
@@ -338,7 +338,7 @@ a second, so wait before a `shot`. A face (`msg cube:front`, `msg view:top`)
 ends orthographic until the next orbit. `msg projection` (or key `o`)
 switches to the other projection than the one on screen and makes it the
 choice, outside sketch mode, and `msg perspective` and `msg orthographic`
-pick one like the `View ▾` menu. `msg viewmenu` opens or closes that menu.
+pick one. `msg viewmenu` opens or closes the `View ▾` menu.
 `msg scrollinput:<auto|wheel|touchpad>` sets the Scroll input setting,
 saved in the library state of the projects root.
 
@@ -1149,8 +1149,8 @@ janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
 any other action stop it too.
 
 `msg explode` opens the Explode dialog with the selected parts,
-`msg explode:<n>` the n-th exploded view, counted from 0 in the Exploded
-views panel. In the dialog `msg part:<n>` and clicks on parts take parts
+`msg explode:<n>` the n-th exploded view, counted from 0 in the Views
+panel. In the dialog `msg part:<n>` and clicks on parts take parts
 into the open step or out of it, `msg along:<x|y|z>` sets the direction,
 `msg along` picks it from an edge or face (again stops picking), `msg flip`
 turns it, `msg value:distance=<mm>` types the distance, `msg nextstep`
@@ -1461,7 +1461,8 @@ into and save it (`key Enter` with the name focused moves on to the value of a
 new row), `msg delparam:<name>` deletes (or asks first when steps use
 it, `msg confirmdelparam` answers), `msg showuses:<name>` highlights the using
 steps and `msg parammenu:<name>` opens the row menu. `msg openparams` opens
-the panel like a press on its folded title row, and `dump` logs the
+the panel like a press on its folded title row, `msg openviews` the Views
+panel, and `dump` logs the
 selected row (`debug dump parameters: selected=Some("width")`). Number fields take
 expressions: `msg value:depth*2`, `msg dimval:width`, then `key Tab` takes
 the first completion shown under the field. `msg units:<mm|cm|m|in|deg|rad>`

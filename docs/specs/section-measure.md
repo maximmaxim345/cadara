@@ -125,8 +125,8 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 
 - Sections are saved per user in `PersistentUserData`, outside undo like
   the camera.
-- Each one is a row with an eye in the Sections panel, between Design and
-  Parts in a Part and after Joints in an Assembly, shown once one exists.
+- Each one is a row with an eye in the Views panel, above the named views
+  (`ux-core.md` section 5.1), which shows once one exists.
 - Shown sections cut together: the view keeps what every plane keeps. At
   most six cut at once, the open draft first, and the rows of the others
   say so.
