@@ -719,6 +719,9 @@ impl App {
         if self.active_tab == home::ActiveTab::Projects {
             subscriptions.push(time::every(time::Duration::from_secs(30)).map(|_| Message::Poll));
         }
+        if self.hides_scene() {
+            subscriptions.push(time::every(time::Duration::from_secs(10)).map(|_| Message::Poll));
+        }
         if self.thumbnail_outdated() {
             subscriptions.push(time::every(time::Duration::from_secs(1)).map(|_| Message::Poll));
         }

@@ -84,7 +84,7 @@ impl Writer {
                         .iter()
                         .map(|live| (self.shape(&live.shape), live.fingerprint))
                         .collect();
-                    (name.clone(), live)
+                    (name.as_ref().clone(), live)
                 })
                 .collect()
         };
@@ -284,7 +284,7 @@ impl Reader {
                         })
                     })
                     .collect::<Option<_>>()?;
-                Some((name, live))
+                Some((Arc::new(name), live))
             })
             .collect::<Option<Vec<_>>>()?;
         let (shape_of_all, names) = match model.shape {
@@ -483,7 +483,7 @@ impl Model {
                 .iter()
                 .zip(names)
                 .all(|((name, live), (own, own_live))| {
-                    name == own
+                    name == own.as_ref()
                         && live.len() == own_live.len()
                         && live
                             .iter()

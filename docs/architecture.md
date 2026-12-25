@@ -1717,16 +1717,28 @@ through the parts (`overlay_layer/ghosts.rs`).
   A tab that edits a part in place goes back to its Assembly (`Tab::home`).
 - **Tabs not shown.** Only the tab on screen gets `update` and `refresh`
   (`App::with_workspace`, `crates/cadara/src/workspaces.rs`) and draws its
-  viewport (`document_page.rs`). Every other tab keeps its workspace state
-  and its `Viewport`: the view state, the last `ProjectView` it was given
-  and its scene graph caches, which hold its last model and mesh. The GPU
-  buffers are not per tab (section 3.13). A tab catches up with the project
-  when it shows again. Closing a tab drops its `Tab` (`App::close_tab`),
-  but not its data's model cache entries or walk cache: those belong to the
-  project and stay while the data does, until the project is released once
-  no tab and no Projects page shows it (`release_unused_projects`,
-  `project_io.rs`), which drops its model cache and, on the web, ends its
-  worker. An open draft also survives the closed tab in session data.
+  viewport (`document_page.rs`). Every other tab keeps its workspace state and
+  its `Viewport`: the view state, the last `ProjectView` it was given and its
+  scene graph caches, which hold its last model and mesh. A tab of an Assembly
+  lets those caches go once it was off screen for a minute
+  (`App::let_hidden_scenes_go`, `ViewportState::drop_scene`), and the mesh
+  cache then drops the placed meshes no view holds (`MeshCache::drop_placed`).
+  The next frame of the tab places the kept source meshes again, or on the web
+  reads the mesh the worker sent, with the camera and selection of the view
+  state. On Linux the app then also gives the memory freed so far back to the
+  system (`background::return_freed_memory`), which glibc otherwise keeps for
+  its threads. The memory of a wasm instance never shrinks, so on the web the
+  freed part only serves what is made next. A hidden Part keeps its scene: it
+  takes 5 MB on the largest baseline part, whose mesh takes 75 ms to make
+  again. A Part edited in place lets its scene go with that of its assembly,
+  which its view draws around it. The GPU buffers are not per tab (section
+  3.13). A tab catches up with the project when it shows again. Closing a tab
+  drops its `Tab` (`App::close_tab`), but not its data's model cache entries
+  or walk cache: those belong to the project and stay while the data does,
+  until the project is released once no tab and no Projects page shows it
+  (`release_unused_projects`, `project_io.rs`), which drops its model cache
+  and, on the web, ends its worker. An open draft also survives the closed tab
+  in session data.
 - **Closed tabs.** `App::close_tab` keeps the project folder, document, data
   and index of each closed tab in `TabStrip::closed`, for the session only.
   `App::reopen_closed` (`src/reopen.rs`) opens the last one that is still
@@ -2220,7 +2232,11 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Walk cache** (`WalkCache`, `crates/modeling-module/src/walk/cache.rs`),
   one per part, kept by the model cache: the walk state after each step of
   the last walk that kept its steps, so it grows with steps times model
-  size. Dropped with the part's data (`retain`) and on Stop (`ModelCache::stop`).
+  size. Most of a state is its names: a step that changes none, such as a
+  sketch, shares them with the step before it, and one that does copies the
+  table but shares each name (`NameRegistry`). The baseline parts take at
+  most 3 MB, a plate of 202 steps and 100 bosses 122 MB. Dropped with the
+  part's data (`retain`) and on Stop (`ModelCache::stop`).
 - **Mesh cache** (`MeshCache`,
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
   model cache: the meshes of the models shown last, at most `KEPT`, and of
@@ -2243,11 +2259,13 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   edges and the names of its faces (`FaceNames`), so a drag places only the
   parts it moves.
 - **Meshes kept with a model** (`BuiltModel::derived`), only on the web: the
-  worker keeps the mesh it made of each model, the page the bytes it came
-  as. Of these, the older models placing others keep at most `OLDER_BYTES`
-  on each side (256 MB, `drop_older_meshes`). Beyond it the page places the
-  meshes of the sources again if the mesh cache holds none, and the worker
-  meshes such a model again before sending it (`Replica::collect`). The
+  worker keeps the mesh it made of each part, the page the bytes the mesh of
+  each model came as. The worker lets the mesh of a model placing others go
+  once it is sent (`Replica::serve`) and places it again from those of its
+  sources before sending it again (`Replica::collect`). On the page the
+  older models placing others keep at most `OLDER_BYTES` (256 MB,
+  `drop_older_meshes`). Beyond it the page places the
+  meshes of the sources again if the mesh cache holds none. The
   meshes of the parts themselves are outside this limit. A landed assembly
   places the parts and assemblies the page already keeps where they hold the
   same as the ones sent (`Reader::read_sharing`), so its older states share
@@ -2738,9 +2756,12 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    gives the same bits natively and on the web (section 4), while builds
    (the walk, regions) still use the platform's math library, so code that
    moves from a build into `apply` has to switch to `sketch_solver::math`.
-7. **The memory of the walk cache.** (user-visible, performance) Every link
-   keeps a full walk state, so memory grows with steps times model size
-   (`Link::after`).
+7. **The memory of the walk cache.** (user-visible on parts of 200 steps and
+   more) Every link keeps a full walk state (`Link::after`), and the names of
+   a step that changes any still take a table of their own, so memory grows
+   with steps times model size (section 3.13). Keeping every fourth state
+   would save about half of it, and an edit would walk up to three more
+   steps, which on the baseline parts take up to 0.6 s each.
 8. **Shape sharing is safe by a rule nothing checks.** (maintainer) The rule
    is "triangulate once before publishing, copy before writing"
    (section 4). A new path that meshes or edits a shared shape without
