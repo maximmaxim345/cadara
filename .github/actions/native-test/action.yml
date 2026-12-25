@@ -38,7 +38,7 @@ runs:
       uses: actions/cache/restore@v5
       with:
         path: ${{ steps.cargo.outputs.paths }}
-        key: cargo-v5-${{ runner.os }}-${{ steps.cargo.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
+        key: cargo-v6-${{ runner.os }}-${{ steps.cargo.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
     - name: Restore OpenCASCADE
       id: occt-cache
       if: env.CADARA_OCCT_PREBUILT == ''
