@@ -336,6 +336,8 @@ impl App {
         }
         self.keep_cards();
         self.receive_attachments();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.store_reads();
         for result in results {
             match result {
                 Ok(()) => self.end_save_error(),
@@ -692,7 +694,7 @@ impl App {
         let root = storage::layout::projects_root();
         for id in missing {
             if self.loading_attachments.insert(id) {
-                storage::fs::store().request_blob(&storage::layout::attachment_path(&root, id));
+                storage::layout::request_attachment(&root, id);
             }
         }
         self.close_vanished_tabs();
@@ -992,8 +994,7 @@ impl App {
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {
-                        storage::fs::store()
-                            .request_blob(&storage::layout::attachment_path(&root, id));
+                        storage::layout::request_attachment(&root, id);
                     }
                 }
                 // A viewer opens a project to look at it, so only an edit says why it can't.
@@ -1020,19 +1021,43 @@ impl App {
         }
     }
 
+    /// Stores what this session read from the large imported files of the open projects, for the
+    /// next session.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn store_reads(&self) {
+        let shown = self.autosave.as_ref().map(|_| &self.project);
+        let open = self.open_projects.iter().map(|open| &open.project);
+        for (id, file) in shown
+            .into_iter()
+            .chain(open)
+            .flat_map(project::Project::attachments)
+        {
+            let Some(read) = modeling_module::operation::import::unkept(file) else {
+                continue;
+            };
+            let root = storage::layout::projects_root();
+            workspace_kit::background::spawn_kernel_work(move || match read.to_bytes() {
+                Ok(bytes) => storage::layout::store_read(&root, id, &bytes),
+                Err(e) => log::warn!("{e}"),
+            });
+        }
+    }
+
     /// Hands the attachments storage read since the last call to the open projects missing them.
     fn receive_attachments(&mut self) {
-        let mut arrived: Vec<(project::AttachmentId, Vec<u8>)> = Vec::new();
-        for (path, read) in storage::fs::store().take_blobs() {
-            let Some(id) = path
+        let mut arrived = Vec::new();
+        for blob in storage::fs::store().take_blobs() {
+            let Some(id) = blob
+                .path
                 .file_name()
                 .and_then(|name| name.to_str()?.parse::<project::AttachmentId>().ok())
             else {
                 continue;
             };
             self.loading_attachments.remove(&id);
+            let read = blob.read;
             match read.and_then(|stored| storage::layout::stored_attachment(&stored)) {
-                Ok(bytes) => arrived.push((id, bytes)),
+                Ok(bytes) => arrived.push((id, bytes, blob.beside)),
                 Err(e) => log::error!("reading the attachment {id} failed: {e}"),
             }
         }
@@ -1053,10 +1078,13 @@ impl App {
         for (project, view, mut autosave) in projects {
             let missing = project.missing_attachments();
             let mut inserted = std::collections::BTreeSet::new();
-            for (id, bytes) in arrived.iter().filter(|(id, _)| missing.contains(id)) {
+            for (id, bytes, kept) in arrived.iter().filter(|(id, ..)| missing.contains(id)) {
                 match project.insert_attachment(*id, bytes.clone()) {
                     Ok(()) => {
                         inserted.insert(*id);
+                        if let (Some(file), Some(kept)) = (project.attachment(*id), kept) {
+                            file.keep_read(kept.clone());
+                        }
                         if let Some(autosave) = autosave.as_deref_mut() {
                             autosave.note_stored(*id);
                         }
@@ -1186,8 +1214,8 @@ impl App {
         }
     }
 
-    /// Writes and drops open projects that no tab and no page shows, except those holding user
-    /// state back until the user of the install is stored.
+    /// Writes and drops open projects that no tab and no page shows and no file is read for, except
+    /// those holding user state back until the user of the install is stored.
     pub(crate) fn release_unused_projects(&mut self) {
         let shown = self
             .home_view
@@ -1200,6 +1228,7 @@ impl App {
             let path = self.open_projects[index].autosave.path().to_path_buf();
             let used = shown.as_ref() == Some(&path)
                 || self.tabs.iter().any(|t| t.path == path)
+                || self.reads_into(&path)
                 || self.open_projects[index].project.holds_user_state();
             if used {
                 index += 1;
@@ -1331,8 +1360,7 @@ impl App {
                     let mut read = Vec::new();
                     let mut missing = 0;
                     for id in contents.missing {
-                        let path = storage::layout::attachment_path(&root, id);
-                        let blob = storage::fs::store().read_blob(&path).await;
+                        let blob = storage::layout::read_attachment(&root, id).await;
                         match blob.and_then(|stored| storage::layout::stored_attachment(&stored)) {
                             Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
                                 read.push((id, bytes));

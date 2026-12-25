@@ -790,7 +790,7 @@ the menu of the collection at the cursor), `msg renamecollection:<name>` (starts
 then `msg draft:<name>` and `msg submitdraft`), `msg delcollection:<name>` (asks to delete it,
 `msg confirmdelcollection` confirms, `_` types a space in each), `msg movetocollection:<n>:<collection>`
 (moves the n-th listed project into the collection, `_` types a space), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
-row), `msg opendoc:<n>` (n-th document of the shown project by name), `msg seldoc:<n>`
+row), `msg openfolder:<folder>` (shows a folder on its own page), `msg opendoc:<n>` (n-th document of the shown project by name), `msg seldoc:<n>`
 (selects its row, so Enter, F2 and Del act on it),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),
 `msg nav:<breadcrumb index>`, `msg home`, `msg recent` (opens or closes the recent documents),
@@ -811,8 +811,17 @@ the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, and
 `msg importproject:<path>` imports a `.cadara` archive
 without the picker. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`
-imports a STEP file as a new document in the shown project and folder,
-like `Import STEP…`, and opens it. `msg attach:<path>` adds the bytes of a file as an
+imports a STEP or STL file as a new document in the shown project and folder,
+like `Import STEP or STL…`, and opens it once it is read, which `shot` and `dump` wait
+for. A file with several parts opens its import dialog instead: `msg stepimport:assembly` and
+`msg stepimport:part` choose what it becomes, and an STL file one whose unit
+`msg stepimport:unit=mm` (`cm`, `m`, `in`) presses. `msg stepimport:accept` presses Import and
+`msg stepimport:cancel` Cancel. `msg stepimport:open` opens the dialog of the oldest file that waits
+in a notice. `msg replaceassembly:<path>` reads the file at `path` as the new file of the imported
+Assembly on screen, like `Replace file…` in its title menu. Its dialog takes the same `accept` and
+`cancel`, and `msg stepimport:gone=<n>` checks or unchecks the n-th thing the file no longer holds,
+counted from 0, and `msg stepimport:take=<n>` the n-th part that keeps a file of its own. `msg importinto:<path>` imports a file into the document on screen instead, like
+`Import` of a Part and `From file…` in the Insert dialog of an Assembly. `msg stopread` stops the oldest file being read. `msg attach:<path>` adds the bytes of a file as an
 attachment of the shown project, logging its id, and `dump` lists the shown
 project's attachments as held or missing and logs the data of the tab on
 screen with its kind (`Part`, `Assembly`, or `none` for a document that lost
@@ -1004,7 +1013,8 @@ instance).
 
 `msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
 `msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
-`msg insertsrc:<n>` opens the Insert draft of that document right away.
+`msg insertsrc:<n>` opens the Insert draft of that document right away and
+`msg insert:file` presses `From file…`, which opens the file picker.
 `msg value:x=<mm>` / `msg value:rotate_z=<deg>` type into the placement
 fields, the manipulator drags with `move`/`press`/`move`/`release`, and
 `msg accept` / `msg cancel` close the draft. `msg move` (key `m`) opens the
@@ -1238,6 +1248,11 @@ note:
     note ["Deburr all edges"] screen=(420.0, 610.0)
 
 ## Reference images
+
+`msg replacefile:<path>` reads the STEP file at `path` as the new file of the open Import dialog,
+like `Replace file…`, which `shot` and `dump` wait for, `msg replacefile:drop` goes back to the file
+the step has, and `msg replacepart:<n>` picks the n-th part of the new file, counted from 0. `dump`
+lists what the dialog says of it.
 
 `msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,
 without the file picker, and offers planes: `msg plane:<xy|yz|xz>` or a click

@@ -335,6 +335,7 @@ pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
         .font(crate::fonts::SERIF_SEMIBOLD)
         .size(TEXT_HEADING)
         .color(INK)
+        .wrapping(text::Wrapping::WordOrGlyph)
 }
 
 /// Non-blocking error notice shown over a page.

@@ -88,13 +88,19 @@ Builds on: the CRDT log of the `project` crate, attachments
   file per window, for the start after a crash (`pending-nodes.md`, After
   the app closed during a build). Never in a project, an export or the
   browser.
-- Attachments stay in the shared `.library/attachments/<blake3>` store,
+- Attachments stay in the shared `.library/attachments/<blake3>` store until
+  no log names them (`attachments-and-step-import.md`, Files nothing uses),
   since its blobs are content addressed and written once (deduplicated
   across projects), and in the browser they live outside the file mirror,
   so a folder rename (which moves only mirror records) would not move them.
-  Cost: deleting or hand-copying a project folder leaves its attachments
-  behind. A sweep of unused attachments can come later, sharing goes
-  through `.cadara`.
+  Cost: a project folder copied or moved elsewhere by hand comes without its
+  attachments, so sharing and putting away go through `.cadara`. Those of a
+  deleted project stay until a sweep removes them 30 days after it first
+  found them unused.
+- `.library/reads/<blake3>` holds what was read from a large attachment, so
+  the next session need not read it. It is a cache outside the compatibility
+  promise: any version may drop it and read the file again
+  (`attachments-and-step-import.md`, What was read from a large file).
 - The store deflates each attachment with the same codec as `project.log`
   (a zlib stream, no prefix), since STEP files are text and shrink a lot.
   The name stays the BLAKE3 hash of the uncompressed bytes, so ids and
@@ -205,6 +211,15 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 33 of the Part module: the snap of a Lid with the names of its faces
     (`lid.md`). Older args and drafts read unchanged.
+  - 34 of the Part module: `Import::placed_as_written` (section 11). Older
+    args and drafts read unchanged.
+  - 35 of the Part module: one part of a STEP file (`Import::part`). Older
+    args and drafts read unchanged.
+  - 36 of the Part module: a new file for an Import step (`Import::names` with the
+    attachment it refers to, `ImportChange::ReplaceFile`). Older args and
+    drafts read unchanged.
+  - 37 of the Part module: STL files (`Import::format`, left out of a STEP file).
+    Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -225,6 +240,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     it is off, and the change `SetTogether`. A joint saved without it keeps
     the loop solve of version 2 for its whole assembly. Older args and
     drafts read unchanged.
+  - 10 of the Assembly module: STEP files as Assemblies (`Assembly::files`
+    with `AddFile` and `Instance::origin`). Older args and drafts read
+    unchanged.
+  - 11 of the Assembly module: a new file for an imported Assembly (`ReplaceFile`,
+    `InstanceChange::SetOrigin`). Older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -726,6 +746,12 @@ promise covers more than the bytes:
   edit that leaves the axis alone leaves the flag alone. A build from
   before the flag leaves it out, so on a face whose plane axis points
   in, it runs an axis carrying the flag the other way.
+- Placements of an imported file: an Import step saved without
+  `Import::placed_as_written` keeps the parts its STEP file mirrors or
+  scales as the kernel read them, unmirrored and scaled by the inverse, and
+  warns to import the file again. A step saved before loses the bodies that lay
+  in another file and warns, as only the picked file is kept. New steps set the
+  flag (`attachments-and-step-import.md`).
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until
@@ -889,7 +915,12 @@ message:
   (`joint-conflict`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
-  (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
+  (`delete-face`), moved (`offset-face`) or thickened (`thicken`), two
+  imported STEP files with chamfered bodies (`step-import`), one of
+  mirrored and scaled parts (`step-import-mirrored`), two imported as
+  Assemblies, one placing a mirrored and scaled part (`step-assembly`), an
+  Import step whose file was replaced (`step-replaced`), an Assembly whose file
+  was (`step-assembly-replaced`), a Part and an Assembly with two
   named views each (`named-views`) and an Assembly with three exploded
   views, one with steps whose part was deleted (`exploded-views`), and
   drawings of a part with holes and of an assembly (`drawing`), these three

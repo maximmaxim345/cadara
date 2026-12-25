@@ -84,6 +84,16 @@ fn merging_a_replica_brings_its_attachments() {
 }
 
 #[test]
+fn the_deflated_bytes_are_kept_until_they_are_taken() {
+    let attachment = project::Attachment::new(b"abcabcabc".to_vec());
+    let deflated = project::format::deflate(b"abcabcabc");
+    assert_eq!(attachment.take_deflated(), deflated);
+    attachment.keep_deflated(b"kept".to_vec());
+    assert_eq!(attachment.take_deflated(), b"kept");
+    assert_eq!(attachment.take_deflated(), deflated);
+}
+
+#[test]
 fn memo_computes_once_per_type() {
     let reg = registry();
     let (project, id) = with_attachment(b"abc", &reg);
@@ -97,6 +107,44 @@ fn memo_computes_once_per_type() {
     };
     assert_eq!(*attachment.memo(len), 3);
     assert_eq!(*attachment.memo(len), 3);
+    assert_eq!(attachment.memoized::<usize>().as_deref(), Some(&3));
+    assert_eq!(attachment.memoized::<Option<u8>>(), None);
     assert_eq!(*attachment.memo(|bytes| bytes.first().copied()), Some(b'a'));
     assert_eq!(runs.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn threads_asking_for_a_memo_at_once_wait_for_one_to_compute_it() {
+    let attachment = Attachment::new(b"abc".to_vec());
+    let computed = AtomicUsize::new(0);
+    let length = || {
+        *attachment.memo(|bytes| {
+            computed.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            bytes.len()
+        })
+    };
+    std::thread::scope(|threads| {
+        let asked = [(); 4].map(|()| threads.spawn(length));
+        assert_eq!(asked.map(|thread| thread.join().unwrap()), [3; 4]);
+    });
+    assert_eq!(computed.into_inner(), 1);
+}
+
+#[test]
+fn a_shared_attachment_keeps_what_was_computed_from_it() {
+    let reg = registry();
+    let read = Arc::new(Attachment::new(b"file".to_vec()));
+    let length = read.memo(<[u8]>::len);
+    let mut project = Project::new();
+    let mut cb = ChangeBuilder::from(&project);
+    let id = cb.add_shared_attachment(Arc::clone(&read));
+    assert_eq!(id, AttachmentId::of(b"file"));
+    project.apply_changes(cb, &reg).unwrap();
+
+    let view = project.create_view(&reg).unwrap();
+    let held = view.attachment(id).unwrap();
+    assert!(Arc::ptr_eq(held, &read));
+    let kept = held.memo::<usize>(|_| panic!("the length is known"));
+    assert!(Arc::ptr_eq(&kept, &length));
 }

@@ -239,7 +239,7 @@ fn a_model_sent_to_the_app_keeps_its_thread() {
     let mut writer = Writer::new();
     let index = writer.model(&model);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     let read = reader.model(index).unwrap();
     assert_eq!(
         meshed(read).thread_lines.len(),

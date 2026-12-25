@@ -1,4 +1,5 @@
 use crate::expression::ExpressionError;
+use crate::operation::import::TRIANGLES;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
 use serde::{Deserialize, Serialize};
@@ -863,16 +864,65 @@ pub enum MoveError {
 }
 
 /// Why an import step brings in no solids.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ImportError {
     #[error("The imported file is missing from this project.")]
     MissingFile,
-    #[error("The imported file is not a readable STEP file.")]
+    #[error("The imported file is not a readable STEP or STL file.")]
     Unreadable,
-    #[error("The imported file holds no solids. Import another STEP file.")]
+    #[error("The imported file holds no solids. Import another file.")]
     NoSolids,
+    /// How many triangles an STL file has.
+    #[error(
+        "The mesh has {} triangles. CADara can turn up to {} into a solid. Export it with fewer.",
+        thousands(*.0),
+        thousands(TRIANGLES)
+    )]
+    ManyTriangles(usize),
+    /// How many edges of an STL file don't join two triangles.
+    #[error(
+        "The mesh is not closed, so it is no solid: {} of its edges {} not join two triangles. Repair it in the program it comes from.",
+        thousands(*.0),
+        if *.0 == 1 { "does" } else { "do" }
+    )]
+    OpenMesh(usize),
+    /// At how many edges of an STL file the triangles don't face the same side of the surface.
+    #[error(
+        "The mesh is no solid: at {} of its edges the triangles face different ways. Repair it in the program it comes from.",
+        thousands(*.0)
+    )]
+    TurnedTriangles(usize),
+    /// A surface of an STL file runs along the same edge twice.
+    #[error("The mesh is no solid: it touches itself along an edge. Leave a gap there or join the parts, then export it again.")]
+    MeetsItself,
+    /// Every surface of an STL file is thinner than its numbers round.
+    #[error("The mesh is thinner than its numbers are exact, so it is no solid. Export it closer to the origin or with more digits.")]
+    ThinMesh,
+    /// The files the parts of the imported one lie in.
+    #[error(
+        "The parts of the imported file lie in other files: {}. Import those instead.",
+        .0.join(", ")
+    )]
+    OtherFiles(Vec<String>),
+    #[error("The imported file holds no such part. Import the file again.")]
+    MissingPart,
+    #[error("The names saved for the replaced file don't fit it. Replace the file again.")]
+    Names,
     #[error("The imported solids could not be copied. Import the file again.")]
     Kernel,
+}
+
+/// `count` with a comma between thousands.
+fn thousands(count: usize) -> String {
+    let digits = count.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
 }
 
 /// Why a coil could not be built.

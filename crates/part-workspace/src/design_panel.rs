@@ -8,6 +8,7 @@ use workspace::Read;
 use crate::export::ExportMessage;
 use crate::folders::folder_signs;
 use crate::parts_panel::PanelMessage;
+use crate::replace_file::FileMessage;
 use crate::row_selection::RowSelection;
 use crate::step_kind::StepKind;
 use crate::step_kind::{step_icon, step_kind};
@@ -461,7 +462,7 @@ impl PartWorkspace {
     }
 
     /// Opens a step for editing: a sketch in sketch mode, other kinds in their draft dialog.
-    fn edit_step_from_tree(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+    pub(crate) fn edit_step_from_tree(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         let Some(step) = Self::steps(&cx.read()).into_iter().find(|s| s.id == id) else {
             return;
         };
@@ -844,6 +845,18 @@ impl PartWorkspace {
         ))
     }
 
+    /// The menu entry replacing the file of the step `id`, `None` for one that imports none.
+    fn replace_item(cx: &ViewCx<'_>, id: Uuid) -> Option<icara::MenuItem<Message>> {
+        let steps = Self::steps(cx);
+        let step = steps.iter().find(|step| step.id == id)?;
+        matches!(step.operation, ModelingOperation::Import(_)).then(|| {
+            menu_item(
+                "Replace file\u{2026}",
+                Some(Message::File(FileMessage::Replace(id))),
+            )
+        })
+    }
+
     /// The open popup menu as a full-window layer.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
@@ -884,6 +897,7 @@ impl PartWorkspace {
                 .shortcut("F2"),
             ]);
         }
+        items.extend(Self::replace_item(cx, id).filter(|_| one && folder.is_none()));
         if let Some((eyes, hide)) = self.eyes_to_set(cx) {
             items.push(
                 menu_item(

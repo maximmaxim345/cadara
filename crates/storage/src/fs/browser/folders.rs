@@ -319,6 +319,7 @@ pub(super) fn look(state: &mut State, path: &Path, write: Option<GuardedWrite>) 
             Err(e) => return missed(state, &path, write, &e),
         };
         if listed_again {
+            state.missing.insert(path.clone());
             state.folders.push(FolderChange::Restored {
                 from: project.clone(),
                 to: project.clone(),

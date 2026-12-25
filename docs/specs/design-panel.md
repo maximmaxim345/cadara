@@ -549,6 +549,8 @@ Replaces the always-visible text input.
   - `Description...` opens an inline multi-line field under the name
   - `Units: Millimeters ▸` submenu (mm, cm, m, in). Phase 2, shown greyed in
     phase 1 with tooltip "Coming soon"
+  - `Replace file…` after `Rename` for an Assembly imported from a file
+    (`attachments-and-step-import.md`, Part 4)
   - `History` after `Export` (`history.md`), greyed with "Finish the sketch
     first" while a sketch is open, and `Back to present` in its place while
     the tab is in History, where the title box's small line reads "Read

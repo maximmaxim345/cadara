@@ -100,7 +100,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - A [ray traced view](docs/specs/ray-traced-view.md) in Parts and Assemblies, with studio lighting, shadows and preview finishes on desktop and WebGPU
 - [Flat patterns](docs/specs/flat-pattern.md) of parts bent from sheet, with their size and bend lines, as DXF for a laser cutter
 - [Print](docs/specs/print.md), which lays parts flat on a 3D printer's plate and opens them in a slicer
-- STEP import, DXF import into a sketch, export as STEP, STL, 3MF and OBJ, flat faces, sketches and views as DXF, and project export and import as `.cadara` files
+- STEP and STL import, DXF import into a sketch, export as STEP, STL, 3MF and OBJ, flat faces, sketches and views as DXF, and project export and import as `.cadara` files
 - A desktop app (tested on macOS, Linux and Windows in CI) and a web app, with mouse, touchpad and touch input and layouts for phones and tablets
 
 ### Not There Yet

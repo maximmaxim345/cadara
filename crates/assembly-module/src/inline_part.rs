@@ -86,6 +86,7 @@ pub fn new_inline_part(
             grounded: host.persistent.instances().is_empty(),
             expressions: crate::number::Expressions::default(),
             overrides: ParameterOverrides::new(),
+            origin: None,
         }),
     ] {
         host.apply_persistent(tx, cb);

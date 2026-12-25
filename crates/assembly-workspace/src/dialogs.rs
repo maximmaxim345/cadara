@@ -1122,7 +1122,11 @@ impl AssemblyWorkspace {
                     || error.to_string(),
                     |j| self.joint_error_text(cx, j, error),
                 );
-                lines.push(icara::StatusLine::error(text));
+                let unground = (*error == assembly_module::build::JointError::BothGrounded)
+                    .then(|| Self::grounded_first(cx))
+                    .flatten()
+                    .map(|_| Message::Draft(DraftMessage::UngroundFirst));
+                lines.push(icara::StatusLine::error(text).action("Unground", unground));
             }
             for error in status.pattern_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));

@@ -2615,6 +2615,7 @@ dependencies = [
 name = "model-io"
 version = "0.1.0"
 dependencies = [
+ "assembly-module",
  "drawing-module",
  "flate2",
  "glam 0.34.4",

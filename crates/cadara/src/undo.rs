@@ -99,7 +99,8 @@ impl App {
     }
 
     /// The shell's notice until its time runs out, else the workspace's
-    /// `notice`, above the notices of an export and a long build. A `shielded` notice keeps
+    /// `notice`, above the notices of an export, of files being read and of a long build. A
+    /// `shielded` notice keeps
     /// presses from what lies under it.
     pub(crate) fn notice(
         &self,
@@ -117,7 +118,7 @@ impl App {
         above_each_other(text, self.running_notice(shielded, stops))
     }
 
-    /// The notices of the export and the build that run, for [`Self::export_notice`].
+    /// The notices of the export, the file reads and the build that run, for [`Self::export_notice`].
     pub(crate) fn running_notice(
         &self,
         shielded: bool,
@@ -125,7 +126,7 @@ impl App {
     ) -> Option<iced::Element<'_, Message>> {
         above_each_other(
             self.export_notice(shielded, stops),
-            self.build_notice(shielded),
+            above_each_other(self.read_notice(shielded), self.build_notice(shielded)),
         )
     }
 }

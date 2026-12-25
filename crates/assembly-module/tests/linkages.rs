@@ -291,7 +291,7 @@ fn every_bar_of_a_four_bar_moves_and_the_ground_is_held() {
 
     let mut writer = Writer::new();
     let written = built.write(&mut writer);
-    let bytes = writer.finish(&written).unwrap();
+    let bytes = writer.message(&written).unwrap();
     let (reader, written) = Reader::read(&bytes).unwrap();
     let written: assembly_module::build::WrittenAssembly = written;
     let read = written.read(&reader).unwrap();

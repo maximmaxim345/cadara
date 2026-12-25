@@ -36,7 +36,7 @@ pub use lines::{AskedLines, Lines, LinesError, LinesTask, ViewParts};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use notes::Notes;
 pub use part::PartKind;
-pub use remote::{Remote, Replica, ServeError, Soon};
+pub use remote::{ReadState, Remote, Replica, ServeError, Soon};
 
 use building::Building;
 use copies::Size;

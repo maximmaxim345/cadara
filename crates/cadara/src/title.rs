@@ -2,6 +2,7 @@
 
 use crate::explorer::{Item, DOC_TITLE_ID};
 use crate::history_mode::HistoryMessage;
+use crate::step_import::Place;
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
@@ -16,6 +17,8 @@ pub enum TitleMessage {
     ShowInProject,
     /// Opens the assembly holding the inline part on screen.
     ShowAssembly,
+    /// Asks for a new file for the imported Assembly on screen.
+    ReplaceFile,
     /// Moves the inline part on screen into a Part document of its own.
     MoveToOwnDocument,
     /// Copies the document on screen into a new tab.
@@ -38,6 +41,7 @@ impl App {
                 | TitleMessage::CommitDocRename
                 | TitleMessage::MoveToOwnDocument
                 | TitleMessage::NewDrawing
+                | TitleMessage::ReplaceFile
         );
         if writes && self.shown_history().is_some() {
             self.tabs[index].menu = None;
@@ -116,6 +120,7 @@ impl App {
                 let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
                 return self.duplicate(&path, document, true);
             }
+            TitleMessage::ReplaceFile => return self.replace_file_of(index),
             TitleMessage::MoveToOwnDocument => {
                 self.tabs[index].menu = None;
                 let Some((host, _, _)) = self.inline_of(&self.tabs[index]) else {
@@ -179,6 +184,14 @@ impl App {
             Some(Soon::Built(Ok(model))) if model.errors.is_empty() => Err("Model something first"),
             Some(Soon::Built(_) | Soon::Failed) => Err("The model could not be built"),
         }
+    }
+
+    /// Asks for the file that replaces the one the document of tab `index` was imported from.
+    fn replace_file_of(&mut self, index: usize) -> iced::Task<Message> {
+        let tab = &mut self.tabs[index];
+        tab.menu = None;
+        let (path, data) = (tab.path.clone(), tab.data);
+        self.pick_step(&path, Place::Replace(data))
     }
 
     /// The document name as plain text opening the document menu, or the
@@ -374,12 +387,22 @@ impl App {
                 Some(Message::Title(TitleMessage::Duplicate)),
             ))
         });
+        let imported = self
+            .tab()
+            .is_some_and(|tab| crate::replace_file::is_imported(&self.project_view, tab.data));
+        let replace = imported.then(|| {
+            writes(menu_item(
+                "Replace file\u{2026}",
+                Some(Message::Title(TitleMessage::ReplaceFile)),
+            ))
+        });
         std::iter::once(writes(menu_item(
             "Rename",
             Some(Message::Title(TitleMessage::StartDocRename)),
         )))
         .chain(duplicate)
         .chain(inline_entries)
+        .chain(replace)
         .chain(entries)
         .chain(self.new_drawing_item().map(writes))
         .chain(self.lesson_menu_item())

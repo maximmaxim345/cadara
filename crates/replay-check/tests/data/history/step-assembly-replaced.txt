@@ -1,0 +1,5 @@
+   0  +  0:00:00  local  Start session
+   1  +  0:00:00  local  Create Plate  [Plate, Rig, Screw, Screw 2, deleted]
+   2  +  0:00:00  local  Create  [Plate]
+   3  +  0:00:00  local  Add joint  [Rig]
+   4  +  0:00:00  local  Create Screw 3  [Cover, Plate, Rig, Screw, Screw 2, Screw 3, deleted]

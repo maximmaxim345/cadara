@@ -62,6 +62,7 @@ mod views;
 
 mod boundary;
 mod refresh;
+mod replace_file;
 
 #[cfg(debug_driver)]
 pub use boundary::event;
@@ -128,6 +129,8 @@ pub struct PartWorkspace {
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
+    /// The file picked to replace that of the open Import dialog.
+    new_file: Option<crate::replace_file::NewFile>,
     /// Rows selected in the Design panel.
     rows: crate::row_selection::RowSelection,
     /// Folders the rollback marker held open when its drag started, which stay open until it ends.
@@ -303,6 +306,7 @@ impl PartWorkspace {
             dialog: modeling_module::tool::StepDialog::default(),
             accept_on_land: None,
             calibration: None,
+            new_file: None,
             rows: crate::row_selection::RowSelection::default(),
             kept_open: None,
             body_selected: None,

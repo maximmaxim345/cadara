@@ -452,7 +452,7 @@ impl Replica {
     /// # Errors
     /// Returns [`ServeError`] when the request is not one [`ModelCache::view_lines`] sends.
     pub fn lines(&mut self, request: &[u8], reg: &ModuleRegistry) -> Result<LinesTask, ServeError> {
-        let (view, question) = self.read(request, reg)?;
+        let (view, question) = self.open(request, reg)?;
         let question: Question = serde_json::from_slice(question)?;
         self.leave_out(question.halts);
         let shown = self.build(&view, (question.data, question.build));

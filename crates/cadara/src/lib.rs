@@ -41,7 +41,9 @@ mod reader;
 mod recent;
 mod refresh;
 mod reopen;
+mod replace_file;
 mod search;
+mod step_dialog;
 mod step_import;
 mod tabs;
 mod thumbnails;
@@ -117,6 +119,18 @@ struct App {
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
     tab_strip: tabs::TabStrip,
+    /// STEP files being read for their import, oldest first.
+    step_reads: Vec<step_import::StepRead>,
+    /// Files read for an Assembly that still builds.
+    step_placings: Vec<step_import::StepPlacing>,
+    /// Files read that wait for the user to say how to import them.
+    step_imports: Vec<step_dialog::StepImport>,
+    /// The one of `step_imports` its dialog asks about where it is imported.
+    step_asked: Option<uuid::Uuid>,
+    /// The project and data the workspace on screen asked a file for.
+    file_wanted: Option<(std::path::PathBuf, project::DataId)>,
+    /// The document a file was imported into, whose view frames the scene once it is built.
+    import_fit: Option<project::DataId>,
     /// Document previews for tabs and the Projects tab.
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
@@ -179,11 +193,14 @@ enum Message {
     ModelLanded,
     /// Stops the build of the tab on screen.
     StopBuild,
+    /// Stops reading a STEP file, which is then not imported.
+    StopStepRead(uuid::Uuid),
     BuildAgain,
     /// Stops the export that runs without its dialog.
     StopExport,
     /// Closes the window though an export runs, or keeps it open.
     AnswerClosing(bool),
+    StepImport(step_dialog::StepImportMessage),
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
@@ -229,11 +246,11 @@ enum Message {
     /// The archive of an export to download under this name, and how many attachments it lacks.
     #[cfg(target_arch = "wasm32")]
     ProjectArchived(String, Result<Vec<u8>, String>, usize),
-    /// Name and bytes of the STEP file picked in the browser for a project folder.
+    /// Name and bytes of the STEP file picked in the browser for a place in a project.
     #[cfg(target_arch = "wasm32")]
     StepPicked(
         std::path::PathBuf,
-        project::FolderPath,
+        step_import::Place,
         Option<(String, Vec<u8>)>,
     ),
     Thumbnails(thumbnails::Event),
@@ -383,6 +400,12 @@ impl App {
             closed_by_switch: std::collections::HashMap::new(),
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
+            step_reads: Vec::new(),
+            step_placings: Vec::new(),
+            step_imports: Vec::new(),
+            step_asked: None,
+            file_wanted: None,
+            import_fit: None,
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             saving_fails: false,
@@ -475,9 +498,11 @@ impl App {
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
+            Message::StopStepRead(id) => self.stop_step_read(id),
             Message::BuildAgain => self.build_again(),
             Message::StopExport => self.stop_export(),
             Message::AnswerClosing(close) => return self.answer_closing(close),
+            Message::StepImport(message) => self.update_step_import(message),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.show_panels(!self.panels_shown()),
             Message::BackToHost => self.back_to_host(),
@@ -611,8 +636,8 @@ impl App {
             #[cfg(debug_driver)]
             Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
             #[cfg(target_arch = "wasm32")]
-            Message::StepPicked(path, folder, Some((name, bytes))) => {
-                self.import_step(&path, &folder, std::path::Path::new(&name), bytes);
+            Message::StepPicked(path, place, Some((name, bytes))) => {
+                self.read_step(&path, place, std::path::Path::new(&name), bytes);
             }
             #[cfg(target_arch = "wasm32")]
             Message::StepPicked(_, _, None) => {}
@@ -705,10 +730,11 @@ impl App {
         {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         } else if !self.model_cache.idle()
+            || workspace_kit::step_file::working()
             || self.tab().is_some_and(|tab| tab.viewport.state.pending())
             || workspace_kit::export::running()
         {
-            // Counts the seconds of the build notice and of an export.
+            // Counts the seconds of the build notice and of an export, and the percent of a read.
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }
@@ -772,6 +798,7 @@ pub fn run_cadara() {
             let store = storage::fs::platform();
             store.load().await;
             install_store(store);
+            wasm_bindgen_futures::spawn_local(sweep_unused());
             run_app();
         });
     }
@@ -780,6 +807,7 @@ pub fn run_cadara() {
     {
         tracing_subscriber::fmt::init();
         install_store(storage::fs::platform());
+        std::thread::spawn(sweep_unused);
         run_app();
         workspace_kit::background::exit();
     }
@@ -789,6 +817,30 @@ pub fn run_cadara() {
 fn install_store(store: Box<dyn storage::fs::Store>) {
     if storage::fs::install(store).is_err() {
         log::error!("a store was in use before the app started, keeping it");
+    }
+}
+
+/// Removes imported files no project names any more, once per start.
+#[cfg(not(target_arch = "wasm32"))]
+fn sweep_unused() {
+    let root = storage::layout::projects_root();
+    let now = storage::layout::now_secs();
+    log_sweep(storage::unused::sweep(storage::fs::store(), &root, now));
+}
+
+/// Removes imported files no project names any more, once per start.
+#[cfg(target_arch = "wasm32")]
+async fn sweep_unused() {
+    let root = storage::layout::projects_root();
+    let now = storage::layout::now_secs();
+    log_sweep(storage::fs::sweep_unused(&root, now).await);
+}
+
+fn log_sweep(swept: Result<storage::unused::Swept, storage::unused::SweepError>) {
+    match swept {
+        Ok(swept) if swept == storage::unused::Swept::default() => {}
+        Ok(swept) => log::info!("swept unused imported files: {swept:?}"),
+        Err(e) => log::warn!("{e}"),
     }
 }
 

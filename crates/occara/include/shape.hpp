@@ -157,6 +157,16 @@ struct Shape {
                         double radius, double height);
   static Shape cone(const occara::geom::PlaneAxis &axis, double radius1,
                     double radius2, double height);
+  // The solid of flat faces with straight edges between shared corners.
+  // `planes` holds a point and the outward normal of each face, `loops` for
+  // each face the number of its loops and for each loop the number of its
+  // corners and their indices, and `shells` the number of faces of each shell,
+  // the outer one first.
+  static Shape planar_solid(const std::vector<gp_Pnt> &corners,
+                            const std::vector<double> &tolerances,
+                            const std::vector<gp_Pln> &planes,
+                            const std::vector<std::uint32_t> &loops,
+                            const std::vector<std::uint32_t> &shells);
   Mesh mesh() const;
   MappedMesh mesh_mapped(double deflection, bool with_normals) const;
   void triangulate(double deflection) const;

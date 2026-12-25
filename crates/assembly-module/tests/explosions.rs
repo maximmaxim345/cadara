@@ -303,7 +303,7 @@ fn a_build_apart_survives_the_way_to_the_web_worker() {
     let built = assembly.build(Some(&apart(None)), &sources);
     let mut writer = Writer::new();
     let written = built.write(&mut writer);
-    let bytes = writer.finish(&written).unwrap();
+    let bytes = writer.message(&written).unwrap();
     let (reader, written): (Reader, WrittenAssembly) = Reader::read(&bytes).unwrap();
     let read = written.read(&reader).unwrap();
     assert_eq!(shown(&read), shown(&built));

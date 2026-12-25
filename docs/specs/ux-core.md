@@ -941,8 +941,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane, reference plane, and by axis and point with
     the same three words. Image by canvas, picture, photo, reference
-    image. Delete face by remove face, heal, defeature, fill hole.
-    Offset face by press pull, push pull, move face, resize hole.
+    image. Import by step file, stp, stl, insert file. Delete face by remove
+    face, heal, defeature, fill hole. Offset face by press pull, push pull, move face, resize hole.
     Thicken by thick, offset surface, cover, liner, grip.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
     Offset by inset. Construction by centerline. Project by include,

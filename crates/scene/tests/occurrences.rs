@@ -177,7 +177,7 @@ fn a_mesh_sent_from_the_worker_reads_the_source_meshes_the_worker_made() {
     let mut writer = Writer::new();
     let index = writer.model(&built);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     drop((worker, built));
     let page = shown(reader.model(index).unwrap());
 
@@ -192,7 +192,7 @@ fn sent(built: &Arc<BuiltModel>) -> Arc<RichMesh> {
     let mut writer = Writer::new();
     let index = writer.model(built);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     shown(reader.model(index).unwrap())
 }
 

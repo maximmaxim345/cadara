@@ -712,7 +712,7 @@ cd ../project
 rustup run nightly wasm-pack test --node --test history_semantics
 rustup run nightly wasm-pack test --node --test format_2
 cd ../model-io
-rustup run nightly wasm-pack test --node --test step_import
+rustup run nightly wasm-pack test --node --test step_import --test step_assembly --test kept_read --test stl_import
 cd ../workspace-kit
 rustup run nightly wasm-pack test --node --test export_worker
 cd ../view-lines

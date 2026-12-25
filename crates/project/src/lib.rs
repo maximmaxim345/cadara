@@ -218,7 +218,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 // Public reexports
-pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
+pub use attachment::{Attachment, AttachmentId, KeptRead, ParseAttachmentIdError};
 pub use beside::ReadBesideError;
 pub use branch::BranchId;
 pub use branches::{
@@ -384,11 +384,14 @@ impl ChangeBuilder {
 
     /// Plans adding `bytes` as an attachment, stored with the changes once applied.
     pub fn add_attachment(&mut self, bytes: Vec<u8>) -> AttachmentId {
-        let id = AttachmentId::of(&bytes);
-        self.changes.push(PendingChange::AddAttachment(
-            id,
-            Arc::new(Attachment::new(bytes)),
-        ));
+        self.add_shared_attachment(Arc::new(Attachment::new(bytes)))
+    }
+
+    /// Like [`Self::add_attachment`], keeping the values computed from `attachment` before.
+    pub fn add_shared_attachment(&mut self, attachment: Arc<Attachment>) -> AttachmentId {
+        let id = attachment.id();
+        self.changes
+            .push(PendingChange::AddAttachment(id, attachment));
         id
     }
 
@@ -960,6 +963,12 @@ impl Project {
     /// The attachments this replica holds.
     pub fn attachments(&self) -> impl Iterator<Item = (AttachmentId, &Arc<Attachment>)> {
         self.attachments.iter().map(|(id, a)| (*id, a))
+    }
+
+    /// The attachment `id`, `None` while its bytes are missing.
+    #[must_use]
+    pub fn attachment(&self, id: AttachmentId) -> Option<&Arc<Attachment>> {
+        self.attachments.get(&id)
     }
 
     /// Stores the bytes of an attachment the log adds without logging anything.

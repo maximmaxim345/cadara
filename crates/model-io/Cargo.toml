@@ -12,6 +12,7 @@ keywords.workspace = true
 publish = false
 
 [dependencies]
+assembly-module.workspace = true
 modeling-module.workspace = true
 occara.workspace = true
 project.workspace = true

@@ -5,6 +5,10 @@ use crate::shape::Shape;
 use crate::{ffi, KernelError};
 use std::pin::Pin;
 
+/// Changes with the kernel and the code that reads a STEP file, so what an earlier version read
+/// can be told from what this one reads.
+pub const READER: &str = env!("STEP_READER");
+
 /// The solids of a STEP file, flattened out of its assemblies in file order.
 #[derive(Debug, Clone)]
 pub struct StepModel {
@@ -25,15 +29,137 @@ pub struct StepSolid {
 
 /// Error returned when bytes cannot be read as STEP.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("The file is not a readable STEP file: {0}")]
-pub struct StepReadError(#[from] KernelError);
+pub enum StepReadError {
+    #[error("The file is not a readable STEP file: {0}")]
+    Kernel(#[from] KernelError),
+    #[error("Reading the file was stopped.")]
+    Stopped,
+}
+
+/// The products of a STEP file and where it places them.
+#[derive(Debug, Clone)]
+pub struct StepTree {
+    /// Every product once, in the order the file places them first.
+    pub products: Vec<TreeProduct>,
+    /// What the file places outside of any assembly.
+    pub roots: Vec<Occurrence>,
+    /// Every solid where the file places it, in file order.
+    pub flat: StepModel,
+    /// Names of the other files parts of this one lie in, without their folders. Their parts are left out.
+    pub missing_files: Vec<String>,
+    /// Whether the file mirrors or scales what it places, which [`read_tree_as_kernel`] reads wrong.
+    pub distorts: bool,
+}
+
+impl StepTree {
+    /// The name of the product at `index`, empty when the file gives none, and how many products
+    /// before it have the same.
+    #[must_use]
+    pub fn key(&self, index: usize) -> (&str, usize) {
+        let name = self.products[index].name.as_deref().unwrap_or_default();
+        let same = |product: &&TreeProduct| product.name.as_deref().unwrap_or_default() == name;
+        (name, self.products[..index].iter().filter(same).count())
+    }
+
+    /// The product [`Self::key`] gives `name` and `nth` for.
+    #[must_use]
+    pub fn product(&self, name: &str, nth: usize) -> Option<&TreeProduct> {
+        self.products
+            .iter()
+            .filter(|product| product.name.as_deref().unwrap_or_default() == name)
+            .nth(nth)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TreeProduct {
+    /// `None` when the file gives no name.
+    pub name: Option<String>,
+    pub content: TreeContent,
+}
+
+#[derive(Debug, Clone)]
+pub enum TreeContent {
+    Part {
+        solids: Vec<Shape>,
+        /// Shells and faces outside any solid.
+        skipped: usize,
+    },
+    Assembly(Vec<Occurrence>),
+}
+
+/// A product placed once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Occurrence {
+    /// `None` when the file gives no name.
+    pub name: Option<String>,
+    /// Index into [`StepTree::products`].
+    pub product: usize,
+    /// Where the product lies once scaled by `scale`.
+    pub location: Location,
+    /// The factor the product is scaled by before `location` places it, negative when mirrored through its origin.
+    pub scale: f64,
+}
+
+/// How far a read got, for other threads to see and to stop it.
+pub struct ReadWatch(cxx::UniquePtr<ffi::StepWatch>);
+
+impl ReadWatch {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::reporting(|_| {})
+    }
+
+    /// A watch that also calls `report` on the reading thread at each new percent.
+    #[must_use]
+    pub fn reporting(report: fn(u8)) -> Self {
+        Self(ffi::StepWatch_new(report))
+    }
+
+    /// How much of the file is read, in percent.
+    #[must_use]
+    pub fn percent(&self) -> u8 {
+        ffi::StepWatch_percent(&self.0)
+    }
+
+    /// Ends the read at its next check, with [`StepReadError::Stopped`].
+    pub fn stop(&self) {
+        ffi::StepWatch_stop(&self.0);
+    }
+
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        ffi::StepWatch_stopped(&self.0)
+    }
+}
+
+impl Default for ReadWatch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Debug for ReadWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReadWatch")
+            .field("percent", &self.percent())
+            .field("stopped", &self.stopped())
+            .finish()
+    }
+}
+
+// SAFETY: the C++ type holds two atomics and a function pointer, none of them tied to a thread.
+unsafe impl Send for ReadWatch {}
+
+// SAFETY: threads sharing the C++ type only load and store its atomics.
+unsafe impl Sync for ReadWatch {}
 
 /// Reads the solids of a STEP file and the names of their parts.
 ///
 /// # Errors
 /// Returns [`StepReadError`] when OCCT cannot read or transfer the file.
 pub fn read(bytes: &[u8]) -> Result<StepModel, StepReadError> {
-    solids(bytes, false)
+    Ok(read_tree(bytes, &ReadWatch::new())?.flat)
 }
 
 /// Like [`read`], also reading the color of each solid.
@@ -41,28 +167,115 @@ pub fn read(bytes: &[u8]) -> Result<StepModel, StepReadError> {
 /// # Errors
 /// Returns [`StepReadError`] when OCCT cannot read or transfer the file.
 pub fn read_colored(bytes: &[u8]) -> Result<StepModel, StepReadError> {
-    solids(bytes, true)
+    Ok(read_with(bytes, &ReadWatch::new(), false, true)?.flat)
 }
 
-fn solids(bytes: &[u8], colors: bool) -> Result<StepModel, StepReadError> {
-    let model = ffi::StepModel_read(bytes, colors).map_err(KernelError::from)?;
+/// Reads the products of a STEP file and where it places them, seen and stopped through `watch`.
+///
+/// # Errors
+/// Returns [`StepReadError`] when OCCT cannot read or transfer the file, or `watch` stopped it.
+pub fn read_tree(bytes: &[u8], watch: &ReadWatch) -> Result<StepTree, StepReadError> {
+    read_with(bytes, watch, false, false)
+}
+
+/// Like [`read_tree`], but with mirrored and scaled placements as the kernel reads them: without
+/// the mirror and with the inverse scale, left in the locations of the solids.
+///
+/// # Errors
+/// Returns [`StepReadError`] when OCCT cannot read or transfer the file, or `watch` stopped it.
+pub fn read_tree_as_kernel(bytes: &[u8], watch: &ReadWatch) -> Result<StepTree, StepReadError> {
+    read_with(bytes, watch, true, false)
+}
+
+fn read_with(
+    bytes: &[u8],
+    watch: &ReadWatch,
+    as_kernel: bool,
+    colors: bool,
+) -> Result<StepTree, StepReadError> {
+    let tree = ffi::StepTree_read(bytes, &watch.0, as_kernel, colors).map_err(|e| {
+        if watch.stopped() {
+            StepReadError::Stopped
+        } else {
+            KernelError::from(e).into()
+        }
+    })?;
+    let count = ffi::StepTree_products(&tree);
+    let products = (0..count)
+        .map(|index| {
+            let content = if ffi::StepTree_is_assembly(&tree, index)? {
+                TreeContent::Assembly(occurrences(&tree, index)?)
+            } else {
+                TreeContent::Part {
+                    solids: ffi::StepTree_solids(&tree, index)?
+                        .iter()
+                        .map(|solid| Shape(ffi::Shape_clone(solid)))
+                        .collect(),
+                    skipped: ffi::StepTree_skipped(&tree, index)?,
+                }
+            };
+            Ok(TreeProduct {
+                name: given_name(ffi::StepTree_product_name(&tree, index)?)
+                    .filter(|name| !is_kind(name)),
+                content,
+            })
+        })
+        .collect::<Result<_, cxx::Exception>>()
+        .map_err(KernelError::from)?;
+    let model = ffi::StepTree_flat(&tree).map_err(KernelError::from)?;
     let solids = ffi::StepModel_solids(&model)
         .iter()
         .enumerate()
         .map(|(index, shape)| StepSolid {
             shape: Shape(ffi::Shape_clone(shape)),
-            name: logged(ffi::StepModel_name(&model, index)).filter(|name| {
-                // OCCT's writer names unnamed parts after itself.
-                !name.is_empty() && !name.starts_with("Open CASCADE STEP translator")
-            }),
+            name: logged(ffi::StepModel_name(&model, index)).and_then(given_name),
             color: logged(ffi::StepModel_color(&model, index))
                 .and_then(|color| color.as_slice().try_into().ok()),
         })
         .collect();
-    Ok(StepModel {
-        solids,
-        skipped: ffi::StepModel_skipped(&model),
+    Ok(StepTree {
+        products,
+        roots: occurrences(&tree, count).map_err(KernelError::from)?,
+        flat: StepModel {
+            solids,
+            skipped: ffi::StepModel_skipped(&model),
+        },
+        distorts: ffi::StepTree_distorts(&tree),
+        missing_files: ffi::StepTree_missing_files(&tree)
+            .iter()
+            .filter_map(|file| file.rsplit(['/', '\\']).next())
+            .map(str::to_owned)
+            .collect(),
     })
+}
+
+/// What the product at `parent` places, or the file for the number of products.
+fn occurrences(tree: &ffi::StepTree, parent: usize) -> Result<Vec<Occurrence>, cxx::Exception> {
+    (0..ffi::StepTree_occurrences(tree, parent)?)
+        .map(|index| {
+            let placement = ffi::StepTree_occurrence_placement(tree, parent, index)?;
+            Ok(Occurrence {
+                name: given_name(ffi::StepTree_occurrence_name(tree, parent, index)?),
+                product: ffi::StepTree_occurrence_product(tree, parent, index)?,
+                location: std::array::from_fn(|row| {
+                    std::array::from_fn(|column| placement[row * 4 + column])
+                }),
+                scale: placement[12],
+            })
+        })
+        .collect()
+}
+
+/// Whether `name` is the kind of a shape, which the kernel names a product after that the file
+/// doesn't name. Bodies keep it in [`StepModel`], since saved imports show it.
+fn is_kind(name: &str) -> bool {
+    matches!(name, "SOLID" | "COMPOUND" | "COMPSOLID" | "SHELL")
+}
+
+/// `name`, unless it is empty or one OCCT's writer gives to unnamed parts and placements.
+fn given_name(name: String) -> Option<String> {
+    let placeholder = name.starts_with("Open CASCADE STEP translator") || name.starts_with("=>[");
+    (!name.is_empty() && !placeholder).then_some(name)
 }
 
 /// Rows of a 3x4 rigid placement, its last column the translation.
@@ -181,19 +394,28 @@ pub fn compose(outer: &Location, inner: &Location) -> Location {
 
 /// Error returned when products cannot be written as STEP.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("The model could not be written as a STEP file: {0}")]
-pub struct StepWriteError(#[from] KernelError);
+pub enum StepWriteError {
+    #[error("The model could not be written as a STEP file: {0}")]
+    Kernel(#[from] KernelError),
+    /// The kernel reads or writes one file at a time, and a read may take long.
+    #[error("A STEP file is being read. Try again once it is read, or stop it.")]
+    Reading,
+}
 
 /// The STEP file of `product`, each product named, each part in the color of its
 /// material and each assembly placing its products.
 ///
 /// # Errors
-/// Returns [`StepWriteError`] when a location is not rigid, a color is out of range or OCCT
-/// cannot write the products.
+/// Returns [`StepWriteError`] when a location is not rigid, a color is out of range, OCCT cannot
+/// write the products or another thread reads a STEP file.
 pub fn write(product: &Product) -> Result<Vec<u8>, StepWriteError> {
     let mut writer = ffi::StepWriter_new();
     add(writer.pin_mut(), product)?;
-    Ok(ffi::StepWriter_write(&writer).map_err(KernelError::from)?)
+    let file = ffi::StepWriter_write(&writer).map_err(KernelError::from)?;
+    if file.is_empty() {
+        return Err(StepWriteError::Reading);
+    }
+    Ok(file)
 }
 
 /// `text` with each character outside ASCII as an ISO 10303-21 `\X2\` or `\X4\` directive.

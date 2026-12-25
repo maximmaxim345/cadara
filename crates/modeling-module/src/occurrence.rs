@@ -10,6 +10,7 @@ use occara::shape::Shape;
 use occara::step::Location;
 use project::DataId;
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -78,13 +79,15 @@ pub fn isometry(placement: &Placement) -> Isometry3<f64> {
     Isometry3::from_parts(Translation3::new(tx, ty, tz), rotation)
 }
 
+/// How far the X axis may lean from Z, in radians, before X and Z rotations are told apart.
+const UPRIGHT: f64 = 1e-8;
+
 /// The placement whose [`isometry`] is `isometry`.
 #[must_use]
 pub fn placement(isometry: &Isometry3<f64>) -> Placement {
-    let rotation: [f64; 3] = isometry.rotation.euler_angles().into();
     Placement {
         translation: isometry.translation.vector.into(),
-        rotation_deg: rotation.map(f64::to_degrees),
+        rotation_deg: rotation_deg(&isometry.rotation),
     }
 }
 
@@ -93,6 +96,21 @@ pub fn placement(isometry: &Isometry3<f64>) -> Placement {
 pub fn location(isometry: &Isometry3<f64>) -> Location {
     let m = isometry.to_homogeneous();
     std::array::from_fn(|row| std::array::from_fn(|column| m[(row, column)]))
+}
+
+/// The rotations about the X, Y and Z axes in degrees that make `rotation`, Z zero when it puts
+/// the X axis on Z, where X and Z turn about the same line.
+#[must_use]
+pub fn rotation_deg(rotation: &UnitQuaternion<f64>) -> [f64; 3] {
+    let m = rotation.to_rotation_matrix();
+    // Both entries are rounding noise there, and so would be the angles read from them.
+    if math::hypot(m[(2, 1)], m[(2, 2)]) > UPRIGHT {
+        let angles: [f64; 3] = m.euler_angles().into();
+        return angles.map(f64::to_degrees);
+    }
+    // Subtracted from zero, as a minus sign would make zero into minus zero.
+    let turn = math::atan2(0.0 - m[(1, 2)], m[(1, 1)]);
+    [turn.to_degrees(), 90.0_f64.copysign(-m[(2, 0)]), 0.0]
 }
 
 /// Kernel transformations applying `isometry`, one rotation then one translation.

@@ -184,11 +184,21 @@ How it works:
   entry when that holds on the view asked for last, so an undo while the
   worker builds stays undone, as in a native background build.
 - A built model crosses as bytes: every shape it holds (bodies, preview,
-  named subshapes) as the children of one `BinTools` compound with its
-  triangles, so shared subshapes stay shared, the rest as JSON naming each
-  shape by its index. An assembly crosses without shapes or names of its
-  own, which the page makes from those of its sources. A source placed
-  twice crosses once.
+  named subshapes) as the children of one `BinTools` compound per message
+  with its triangles, so subshapes shared within a message stay shared, the
+  rest as JSON naming each shape by its index. A source placed twice crosses
+  once.
+- A build is answered by one message per part and assembly, the parts before
+  what places them. An assembly crosses without shapes or names of its own,
+  which the page makes from those of its sources, taking those it already
+  holds. The page takes in messages for 8 ms per
+  frame, at least one. The longest stop is the last message, which places every
+  part and joins their names, 0.4 to 0.7 s for 54 parts of a 49 MB file on a busy
+  computer. A hidden page draws no frames and takes them all at once.
+- Nothing of an answer shows and no entry is kept before its last message. A
+  Stop, a closed tab or a worker that dies in between drops what came, and a
+  worker that already sent all of the answer goes on to the next request. When
+  it dies then, the build is sent to the new one again.
 - The worker meshes each model it builds and sends the mesh along, which
   the view shows instead of meshing the model again. Thumbnails rasterize that
   mesh. The page keeps at most 256 MB of these for older assemblies. On Undo
@@ -207,7 +217,8 @@ What the user sees:
 - While the build of the tab on screen runs longer than 0.3 s, a notice at
   the bottom (`build_notice.rs`) names the step it walks or waits for ("Building Shell 1"), in an
   Assembly with its part ("Building Shell 1 in Bracket"), or says
-  "Building the model" outside a walk. From 2 s on it counts the seconds
+  "Building the model" outside a walk. On the web it says "Loading part 12 of
+  54" while the parts of an Assembly come in. From 2 s on it counts the seconds
   ("Building Shell 1, 4 s"), offers Stop (`msg build:stop`,
   `ModelCache::stop`), and says on a second line what
   Stop does: "Stop leaves this step out until it or a step before it
@@ -220,7 +231,8 @@ What the user sees:
   builds again once it or a step before it changes." The steps after it
   build on the model before it. The document, an open draft and its undo
   history stay as they were (`Halt`). On the web Stop ends the worker and
-  starts a new one.
+  starts a new one, or shows the model from before the change when the worker
+  is done and only its parts still come in.
 - In History (`history.md` section 5) Stop leaves out no step: the build
   of the selected point fails as a whole and the model on screen stays.
 - A change made while a build runs waits for it, so after an undo the

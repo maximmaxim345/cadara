@@ -781,6 +781,8 @@ pub(crate) struct BodyTracker {
     reserved: BTreeSet<u32>,
     /// Labels for the new bodies holding these faces.
     labels: Vec<(TopoName, String)>,
+    /// The seeds of the new bodies holding these faces, for those that lost their seed face.
+    seeds: Vec<(TopoName, TopoName)>,
     /// Whether a body numbered so far skipped `reserved`.
     read_reserved: bool,
     origins: Origins,
@@ -828,6 +830,7 @@ impl BodyTracker {
             taken: BTreeSet::new(),
             reserved,
             labels: Vec::new(),
+            seeds: Vec::new(),
             read_reserved: false,
             origins: Origins {
                 created: Vec::new(),
@@ -864,6 +867,11 @@ impl BodyTracker {
     /// Labels the body that holds `face` once a step creates it.
     pub(crate) fn label(&mut self, face: TopoName, label: String) {
         self.labels.push((face, label));
+    }
+
+    /// Gives the body that holds `face` the identity of `seed` once a step creates it.
+    pub(crate) fn identify(&mut self, face: TopoName, seed: TopoName) {
+        self.seeds.push((face, seed));
     }
 
     /// The body `candidate` claims: the body it still is, else the heir or the oldest earlier body it shares a face with.
@@ -978,7 +986,14 @@ impl BodyTracker {
         let mut previous: Option<BodyId> = None;
         let mut wanted = part_number.unwrap_or(1);
         for ((owner, candidate), from) in fresh.into_iter().zip(came_from) {
-            let seed = candidate.faces.first().cloned();
+            let seed = self
+                .seeds
+                .iter()
+                .find(|(face, _)| candidate.faces.binary_search(face).is_ok())
+                .map_or_else(
+                    || candidate.faces.first().cloned(),
+                    |(_, seed)| Some(seed.clone()),
+                );
             let index = previous
                 .as_ref()
                 .filter(|p| p.seed == seed)

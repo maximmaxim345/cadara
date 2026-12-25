@@ -5,6 +5,10 @@
 //! a model placing others only where, so it shares theirs. It holds
 //! the rest as JSON naming each shape by its index among those children,
 //! and what a viewer derived from each model as bytes of their own.
+//!
+//! Models may cross in several messages, the later ones naming models of the
+//! earlier ones. A model placing others crosses without its shape and names,
+//! which the reader makes of those it read.
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{
@@ -27,20 +31,22 @@ use std::ops::Not;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
-/// Where a model sits in a message.
+/// Where a model sits among those of a [`Writer`], counted over all its messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ModelIndex(usize);
 
-/// Writes built models and the shapes they hold into one message.
+/// Writes built models and the shapes they hold into messages.
 #[derive(Debug, Default)]
 pub struct Writer {
+    /// The shapes of the next message.
     shapes: Vec<Shape>,
+    /// The models of the next message.
     models: Vec<Model>,
-    /// What a viewer derived from the written models, in model order.
+    /// What a viewer derived from those models, in model order.
     derived: Vec<u8>,
-    /// The models written, kept alive so their addresses stay theirs.
+    /// The models of every message, kept alive so their addresses stay theirs.
     kept: Vec<Arc<BuiltModel>>,
-    /// Index in `models` of each written model, by its address.
+    /// Index in `kept` of each written model, by its address.
     written: HashMap<usize, usize>,
 }
 
@@ -56,7 +62,7 @@ impl Writer {
         if let Some(&index) = self.written.get(&address) {
             return ModelIndex(index);
         }
-        let occurrences = model
+        let occurrences: Vec<PlacedSource> = model
             .occurrences
             .iter()
             .map(|occurrence| PlacedSource {
@@ -121,7 +127,7 @@ impl Writer {
         };
         self.models.push(written);
         self.kept.push(Arc::clone(model));
-        let index = self.models.len() - 1;
+        let index = self.kept.len() - 1;
         self.written.insert(address, index);
         ModelIndex(index)
     }
@@ -144,40 +150,42 @@ impl Writer {
             .collect()
     }
 
-    /// The message holding `content`, which names the written models by their [`ModelIndex`].
+    /// The message holding `content` and the models written since the last message. `content`
+    /// names models by their [`ModelIndex`], also those of earlier messages.
     ///
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shapes.
     ///
     /// # Panics
     /// When `content` has no JSON form, such as a map with keys other than strings.
-    pub fn finish<T: Serialize>(self, content: &T) -> Result<Vec<u8>, OperationError> {
+    pub fn message<T: Serialize>(&mut self, content: &T) -> Result<Vec<u8>, OperationError> {
         let json = serde_json::to_vec(&Message {
-            models: self.models,
+            models: std::mem::take(&mut self.models),
             content,
         })
         .expect("models and their content serialize to JSON");
+        let derived = std::mem::take(&mut self.derived);
         let mut all = Compound::builder();
-        for shape in &self.shapes {
-            all.add(shape);
+        for shape in self.shapes.drain(..) {
+            all.add(&shape);
         }
         let shapes = all.build().write_binary()?;
-        let mut bytes = Vec::with_capacity(8 + json.len() + self.derived.len() + shapes.len());
+        let mut bytes = Vec::with_capacity(8 + json.len() + derived.len() + shapes.len());
         bytes.extend_from_slice(&(json.len() as u64).to_le_bytes());
         bytes.extend_from_slice(&json);
-        bytes.extend_from_slice(&self.derived);
+        bytes.extend_from_slice(&derived);
         bytes.extend_from_slice(&shapes);
         Ok(bytes)
     }
 }
 
-/// The models of a message [`Writer::finish`] wrote.
-#[derive(Debug)]
+/// The models of the messages a [`Writer`] wrote.
+#[derive(Debug, Default)]
 pub struct Reader {
     models: Vec<Arc<BuiltModel>>,
 }
 
-/// Error of [`Reader::read`].
+/// Error of [`Reader::take`].
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
     #[error("The message is cut short.")]
@@ -191,24 +199,35 @@ pub enum ReadError {
 }
 
 impl Reader {
-    /// Reads a message that [`Writer::finish`] of this same build wrote, with its content.
+    /// Reads the first message a [`Writer`] of this same build wrote, with its content.
+    ///
+    /// # Errors
+    /// Returns [`ReadError`] like [`Self::take`].
+    pub fn read<T: DeserializeOwned>(bytes: &[u8]) -> Result<(Self, T), ReadError> {
+        let mut reader = Self::default();
+        let content = reader.take(bytes)?;
+        Ok((reader, content))
+    }
+
+    /// Reads the message the [`Writer`] wrote after those read already, returning its content.
     ///
     /// # Errors
     /// Returns [`ReadError`] when the message is cut short, its JSON is not one
     /// `Writer` writes or the kernel can't read its shapes.
-    pub fn read<T: DeserializeOwned>(bytes: &[u8]) -> Result<(Self, T), ReadError> {
-        Self::read_sharing(bytes, |_| HashMap::new())
+    pub fn take<T: DeserializeOwned>(&mut self, bytes: &[u8]) -> Result<T, ReadError> {
+        self.take_sharing(bytes, |_| HashMap::new())
     }
 
-    /// Like [`Self::read`], but a written model `kept` gives one alike for is that one, also where
-    /// other models of the message place it, so models of several messages share their sources.
+    /// Like [`Self::take`], but a written model `kept` gives one alike for is that one, also where
+    /// other models of the messages place it, so what several writers wrote shares its sources.
     ///
     /// # Errors
-    /// As [`Self::read`].
-    pub fn read_sharing<T: DeserializeOwned>(
+    /// As [`Self::take`].
+    pub fn take_sharing<T: DeserializeOwned>(
+        &mut self,
         bytes: &[u8],
         kept: impl FnOnce(&T) -> HashMap<ModelIndex, Arc<BuiltModel>>,
-    ) -> Result<(Self, T), ReadError> {
+    ) -> Result<T, ReadError> {
         let (length, rest) = bytes.split_first_chunk::<8>().ok_or(ReadError::Short)?;
         let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ReadError::Short)?;
         if rest.len() < length {
@@ -225,26 +244,33 @@ impl Reader {
             rest = after;
         }
         let shapes = Shape::read_binary(rest)?.children();
+        let first = self.models.len();
         let mut compared = HashMap::new();
         let mut kept = kept(&message.content);
-        kept.retain(|index, kept| is_alike(&message.models, index.0, kept, &mut compared));
-        let mut reader = Self { models: Vec::new() };
+        kept.retain(|index, kept| {
+            is_alike(
+                (&self.models, &message.models),
+                index.0,
+                kept,
+                &mut compared,
+            )
+        });
         for (index, (model, derived)) in message.models.into_iter().zip(derived).enumerate() {
-            if let Some(alike) = kept.remove(&ModelIndex(index)) {
+            if let Some(alike) = kept.remove(&ModelIndex(first + index)) {
                 // The mesh of a part is read again by every assembly placing it.
                 if let Some(bytes) = derived.filter(|_| alike.occurrences.is_empty()) {
                     alike.derived.fill(bytes);
                 }
-                reader.models.push(alike);
+                self.models.push(alike);
                 continue;
             }
-            let mut model = reader.build(model, &shapes).ok_or(ReadError::Index)?;
+            let mut model = self.build(model, &shapes).ok_or(ReadError::Index)?;
             if let Some(bytes) = derived {
                 model.derived = Derived::read(bytes.to_vec());
             }
-            reader.models.push(Arc::new(model));
+            self.models.push(Arc::new(model));
         }
-        Ok((reader, message.content))
+        Ok(message.content)
     }
 
     #[must_use]
@@ -397,19 +423,23 @@ struct Model {
     preview: Option<Preview>,
 }
 
-/// Whether `built` holds the same as the written model at `index`, also in the models it places.
+/// Whether `built` holds the same as the model at `index`, also in the models it places. The first
+/// models are the ones of earlier messages, read already, the others those written in this one.
 /// `compared` holds the answers so far, by index and address.
 fn is_alike(
-    models: &[Model],
+    (read, written): (&[Arc<BuiltModel>], &[Model]),
     index: usize,
     built: &Arc<BuiltModel>,
     compared: &mut HashMap<(usize, *const BuiltModel), bool>,
 ) -> bool {
+    let Some(at) = index.checked_sub(read.len()) else {
+        return Arc::ptr_eq(&read[index], built);
+    };
     let pair = (index, Arc::as_ptr(built));
     if let Some(alike) = compared.get(&pair) {
         return *alike;
     }
-    let alike = models.get(index).is_some_and(|model| {
+    let alike = written.get(at).is_some_and(|model| {
         model.holds_as(built)
             && model
                 .occurrences
@@ -417,7 +447,7 @@ fn is_alike(
                 .zip(&built.occurrences)
                 // Sources are written before what places them.
                 .all(|(a, b)| {
-                    a.source.0 < index && is_alike(models, a.source.0, &b.source, compared)
+                    a.source.0 < index && is_alike((read, written), a.source.0, &b.source, compared)
                 })
     });
     compared.insert(pair, alike);

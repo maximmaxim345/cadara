@@ -113,6 +113,7 @@ impl PartWorkspace {
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.cancelled.take_if(|c| !c.holds(cx.project));
         self.turn_landed_cut(cx);
+        self.poll_new_file(cx);
         self.accept_landed(cx);
         self.land_export(cx);
         self.guard_sketch(cx);

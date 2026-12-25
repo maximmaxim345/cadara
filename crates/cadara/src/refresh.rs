@@ -11,6 +11,8 @@ impl App {
     /// Polls background work, then lets the workspace on screen catch up.
     pub(crate) fn refresh(&mut self) -> iced::Task<Message> {
         self.poll_autosave();
+        self.poll_step_reads();
+        self.poll_file_replaces();
         self.poll_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();
@@ -32,6 +34,7 @@ impl App {
         };
         self.poll_history();
         self.show_kept_view();
+        self.frame_import();
         self.sync_retained_images();
         task.map(Message::Workspace)
     }

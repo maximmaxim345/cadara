@@ -30,14 +30,14 @@ CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` and the
 workspaces it opens (`part-workspace`, `assembly-workspace` and
 `drawing-workspace`, on `workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
-`crates/model-io/tests/step_import.rs` and
-`crates/view-lines/tests/platforms.rs` also run as `#[wasm_bindgen_test]` in
-the browser.
+the import tests of `crates/model-io/tests/` and
+`crates/view-lines/tests/platforms.rs` also run as `#[wasm_bindgen_test]` on
+the web.
 
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
-| `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
+| `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
 | `drawing-workspace` | The Drawing workspace: views of parts and assemblies on a sheet of paper, the Sheets panel, its own view of the sheet |
@@ -52,7 +52,7 @@ the browser.
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
 | `drawing-module` | Drawing data: sheets with their views, dimensions and notes |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities and the documents a STEP or STL file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
@@ -189,6 +189,7 @@ flowchart TD
     model-cache --> model-mesh
     model-cache --> view-lines
     storage --> project
+    model-io --> assembly-module
     model-io --> modeling-module
     model-io --> occara
     model-io --> project
@@ -524,7 +525,10 @@ The complete list found, since it is the part most likely to matter:
   Undo and 0.1 to 0.3 s on the next ones, measured natively.
 
 What does not run there: walks (natively on build threads, on the web in
-the worker) and, natively, meshing of built models.
+the worker), reading a picked STEP file and comparing it with the imports it
+replaces (the same, `crates/workspace-kit/src/step_file.rs`, `Replica::read`,
+`Replica::compare`) and, natively, meshing
+of built models.
 
 ## 3. The areas
 
@@ -1021,16 +1025,19 @@ is built, their crossings from `src/curve_crossings.rs`, and its edits from
 `drag-constrain.md`, `sketch-splines.md`, `sketch-patterns.md`, `sketch-polygons.md`,
 `sketch-fillets.md`, `sketch-offset.md`, `sketch-transform.md`.
 
-**Transfer.** `src/transfer.rs` writes built models as one kernel compound
+**Transfer.** `src/transfer.rs` writes built models as kernel compounds
 plus JSON, so the web worker can hand them to the page with shared
-subshapes kept shared. The kernel writes and reads the triangles of a shape
-one number at a time, which took most of a transfer, so
+subshapes kept shared. It writes several messages in a row: a model names the
+sources of its occurrences in the messages before its own. A model placing
+others is written without a shape and
+names of its own, which the reader makes of theirs, and `Reader::take_sharing`
+puts models the page already holds in the place of those sent, so every state
+of an assembly shares its parts. The kernel writes and reads the triangles of
+a shape one number at a time, which took most of a transfer, so
 `Shape::write_binary` (`crates/occara/cpp/binary.cpp`) puts them behind the
-kernel's bytes as one block, with a flag in front that says whether they follow. The page needs them: without triangles the
-bounding box of a rounded body takes seconds. A model placing others is written without a shape and
-names of its own, which the reader makes of theirs, and
-`Reader::read_sharing` puts models the page already holds in the place of
-those sent, so every state of an assembly shares its parts.
+kernel's bytes as one block, with a flag in front that says whether they
+follow. The page needs them: without triangles the bounding box of a rounded
+body takes seconds.
 
 ### 3.4 Assembly module (`crates/assembly-module`)
 
@@ -1846,9 +1853,12 @@ through the parts (`overlay_layer/ghosts.rs`).
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
   write of a file only while none is there (`create_file`), the
   guarded write of a log with its base `Revision` and backup (`take_changed`
-  reports refusals), the write of a file made from what it holds
+  reports refusals, `found_missing` that the log was deleted meanwhile), the write of a file made from what it holds
   (`rewrite`), lists, folders, moves, deletes and the Trash, blobs for
-  attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
+  attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`,
+  and `storage::unused`, which removes those no saved file names), beside each
+  large one what was read from it (`store_read`, a cache no save waits for,
+  written with `write_cached`),
   and `poll_writes` and `busy` for writes that land later, with `unsettled`,
   `set_aside`, `aside` and `drop_aside` for a log whose window goes away
   before its write landed. Logs, the
@@ -2002,7 +2012,7 @@ through the parts (`overlay_layer/ghosts.rs`).
   projects build into it and hands what is left over to each new cache. Spec:
   `docs/specs/pending-nodes.md`, After the app closed during a build.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
-  `step_import.rs` (the file picker), and export (STEP, STL, 3MF, OBJ, DXF) in the
+  `step_import.rs` (the file picker and the reads ahead of an import), and export (STEP, STL, 3MF, OBJ, DXF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
   The dialog the Part and the Assembly workspace open is `export/dialog.rs` of `workspace-kit`
   (`ExportDialog`), generic over how a workspace names its parts: a
@@ -2019,8 +2029,16 @@ through the parts (`overlay_layer/ghosts.rs`).
   OBJ writers are in
   `crates/model-io/src/mesh_export.rs`. `export/objects.rs` groups the bodies
   of a part into the objects of a 3MF, by the boxes
-  `crates/model-io/src/together.rs` finds overlapping. The document a STEP file
-  imports as is in `crates/model-io/src/step_import.rs` (`add_document`).
+  `crates/model-io/src/together.rs` finds overlapping. The STL reader is
+  in `crates/modeling-module/src/operation/import/stl.rs`, where the walk of a
+  Part reads it too, and the documents a STEP or STL file
+  imports as are in `crates/model-io/src/step_import.rs` (`add_document` for one
+  Part, `add_assembly` for an Assembly, which `step_dialog.rs` asks about like
+  about the unit of an STL file,
+  `add_step` and `add_instance` for a file imported into an open document,
+  which its workspace asks for with `Request::ImportFile`). `replace_file.rs`
+  compares a new file with an imported Assembly and records
+  `step_import::replace::Plan`, which pairs parts and placements of both files.
   A DXF holds the face or sketch picked when the dialog opened, or a view of
   the checked parts. For a view `export/drawing.rs` asks the model cache for
   the lines (section 3.14) while the dialog shows, and
@@ -2203,14 +2221,15 @@ linear memory, so everything crosses as bytes. A request is the view changes
 data some section of which changed, whole, then the new attachments)
 followed by the build key and halts as JSON (`ModelCache::dispatch`,
 `crates/model-cache/src/remote.rs`). The worker applies them to its replica
-(`Replica::serve`), builds, and replies with every entry it built, its
+(`Replica::serve`), builds, and replies with a message per entry it built, its
 sources first: the kernel compound with the named subshapes
 (`crates/modeling-module/src/transfer.rs`), the mesh the worker's cache made
 (`model_mesh::rich_mesh::mesh_with`) and the record of what the build read. Both
 directions post a `Uint8Array` whose buffer is transferred, not copied, and
 each side copies it into or out of its own wasm memory. The page decodes the
-reply (`ModelCache::land`) and checks the reads against its own views like
-a build of its own. On the desktop none of this happens: build threads
+messages over several frames (`take_replies` in `worker.rs`,
+`ModelCache::land`), keeps the entries once the last one came and checks the
+reads against its own views like a build of its own. On the desktop none of this happens: build threads
 share the page's memory and take the `Arc<ProjectView>` and the built
 models directly. `crates/cadara/index.html` refuses browsers without
 wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
@@ -2264,10 +2283,10 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   as. Of these, the older models placing others keep at most `OLDER_BYTES`
   on each side (256 MB, `drop_older_meshes`). Beyond it the page places the
   meshes of the sources again if the mesh cache holds none, and the worker
-  meshes such a model again before sending it (`Replica::collect`). The
+  meshes such a model again before sending it (`Replica::answer`). The
   meshes of the parts themselves are outside this limit. A landed assembly
   places the parts and assemblies the page already keeps where they hold the
-  same as the ones sent (`Reader::read_sharing`), so its older states share
+  same as the ones sent (`Reader::take_sharing`), so its older states share
   them. A body placed on its own is a model of its own and is not shared.
 - **Compute graph caches** (`ComputationCache`,
   `crates/computegraph/src/lib.rs`), in each tab's viewport
@@ -3341,8 +3360,10 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   face or a sketch, `view_lines` and `model_io::view` for a view,
   `model_io::flat::unfold` for a bent sheet, `occara::step::write` and
   `model_io::measure`.
-- Import: `model_io::step_import::add_document` records a STEP file as a
-  new Part document whose Import step holds it as an attachment.
+- Import: `model_io::step_import::add_assembly` records a STEP file as an
+  Assembly and its Parts, `add_document` as a
+  new Part document whose Import step holds it as an attachment, and
+  `step_import::replace::Plan` plans and records a new file for an Assembly.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh
   (section 7.5), picked against its world triangles and named by the
   mesh's `faces`. The view's own picking is in `modeling-workspace`, a UI
@@ -3425,7 +3446,8 @@ tools.
   or an unknown module too (`ModuleRegistry::check_versions`), so a tool
   built against an older CADara cannot open newer projects.
 - Attachments are named by the BLAKE3 hash of their bytes and stored
-  deflated in `.library/attachments/` of the projects root.
+  deflated in `.library/attachments/` of the projects root. What
+  `.library/reads/` holds is a cache a tool can leave alone.
 
 **Exercise.**
 `an_archive_edited_and_saved_as_a_copy_keeps_its_attachment_history_and_picks`

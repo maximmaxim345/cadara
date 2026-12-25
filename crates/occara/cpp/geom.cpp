@@ -259,6 +259,10 @@ void Transformation::rotate(const Axis &axis, double angle) {
   transformation.SetRotation(axis.axis, angle);
 }
 
+void Transformation::scale(double factor) {
+  transformation.SetScale(gp::Origin(), factor);
+}
+
 // CylindricalSurface
 
 CylindricalSurface CylindricalSurface::create(const PlaneAxis &axis,

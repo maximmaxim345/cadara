@@ -260,3 +260,35 @@ fn the_bodies_of_a_part_are_placed_together_and_written_like_an_assembly() {
     );
     assert_eq!(read(&placed), read(&assembly));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_write_during_a_read_says_so_without_a_wait() {
+    use occara::geom::{Direction, Point};
+    use occara::shape::Shape;
+    use occara::step::{read_tree, write, Content, Product, ReadWatch, StepWriteError};
+    use std::sync::{Barrier, Once};
+    static HELD: Barrier = Barrier::new(2);
+    static ONCE: Once = Once::new();
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let rod = Product {
+        name: "Rod".into(),
+        content: Content::Part(Shape::cylinder(&base, 1.0, 2.0).unwrap(), None),
+    };
+    let reads = std::thread::spawn(|| {
+        let watch = ReadWatch::reporting(|percent| {
+            if percent > 0 {
+                ONCE.call_once(|| {
+                    HELD.wait();
+                    HELD.wait();
+                });
+            }
+        });
+        read_tree(include_bytes!("data/bracket.step"), &watch).unwrap();
+    });
+    HELD.wait();
+    assert_eq!(write(&rod).unwrap_err(), StepWriteError::Reading);
+    HELD.wait();
+    reads.join().unwrap();
+    assert!(write(&rod).is_ok());
+}

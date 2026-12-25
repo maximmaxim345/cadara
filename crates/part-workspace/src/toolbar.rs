@@ -42,6 +42,7 @@ pub const CREATE_TOOLS: [(&str, StepKind); 21] = [
     ("Move", StepKind::Move),
     ("Datum", StepKind::Datum),
     ("Image", StepKind::Image),
+    ("Import", StepKind::Import),
     ("Delete face", StepKind::DeleteFace),
     ("Offset face", StepKind::OffsetFace),
     ("Thicken", StepKind::Thicken),
@@ -96,11 +97,12 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
             "reference point",
         ],
         StepKind::Image => &["canvas", "picture", "photo", "reference image"],
+        StepKind::Import => &["step file", "stp", "stl", "insert file"],
         StepKind::Rib => &["web", "gusset", "stiffener"],
         StepKind::DeleteFace => &["remove face", "heal", "defeature", "fill hole"],
         StepKind::OffsetFace => &["press pull", "push pull", "move face", "resize hole"],
         StepKind::Thicken => &["thick", "offset surface", "cover", "liner", "grip"],
-        StepKind::Sketch | StepKind::Loft | StepKind::Import => &[],
+        StepKind::Sketch | StepKind::Loft => &[],
     }
 }
 
@@ -254,7 +256,7 @@ impl PartWorkspace {
             let Some(fit) = fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit) else {
                 return Tool::new(step_icon(kind), label, false, None)
                     .search_names(search_names(kind))
-                    .help(step_help(kind))
+                    .help(Some(step_help(kind)))
                     .search_entries(search_entries(kind))
                     .tip(open_tip)
                     .fit(icara::Fit::Partial);
@@ -267,7 +269,7 @@ impl PartWorkspace {
                     .then_some(Message::Draft(DraftMessage::AddStep(kind))),
             )
             .search_names(search_names(kind))
-            .help(step_help(kind))
+            .help(Some(step_help(kind)))
             .search_entries(search_entries(kind))
             .tip(fit.tip(kind))
             .fit(match fit {

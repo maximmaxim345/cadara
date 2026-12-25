@@ -76,6 +76,13 @@ impl Fixture {
         Arc::new(self.project.create_view(&self.reg).unwrap())
     }
 
+    pub fn attach(&mut self, file: Arc<project::Attachment>) -> project::AttachmentId {
+        let mut cb = ChangeBuilder::from(&*self.view());
+        let id = cb.add_shared_attachment(file);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        id
+    }
+
     pub fn document<M: module::Module>(&mut self) -> (DocumentId, DataId) {
         let view = self.view();
         let mut cb = ChangeBuilder::from(&*view);
@@ -382,6 +389,7 @@ pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
         grounded: false,
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
+        origin: None,
     }
 }
 

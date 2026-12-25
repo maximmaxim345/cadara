@@ -188,6 +188,7 @@ pub fn assembled(
             grounded: id == 1,
             expressions: Default::default(),
             overrides: Default::default(),
+            origin: None,
         }));
     }
     let session = AssemblySession {

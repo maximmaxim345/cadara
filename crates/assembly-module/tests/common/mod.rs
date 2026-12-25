@@ -53,6 +53,7 @@ pub fn instance(id: u128, source: project::DataId, x: f64, grounded: bool) -> In
         grounded,
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
+        origin: None,
     }
 }
 

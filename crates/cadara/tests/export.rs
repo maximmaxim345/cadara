@@ -3,8 +3,9 @@ use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis
 use assembly_module::AssemblyModule;
 use materials::{built_in_named, library_id, plan_use, srgb8, srgb_hex};
 use model_cache::ModelCache;
-use modeling_module::expression::ParameterOverrides;
+use modeling_module::expression::{LengthUnit, ParameterOverrides};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::import::FileFormat;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -13,7 +14,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, SetBodyMaterial};
 use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
-use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
+use project::{Attachment, ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace_kit::export::files::{archive, stems, write_each, Written};
@@ -152,6 +153,7 @@ impl Fixture {
                 grounded: false,
                 expressions: Default::default(),
                 overrides: ParameterOverrides::new(),
+                origin: None,
             }),
             &mut cb,
         );
@@ -159,13 +161,16 @@ impl Fixture {
     }
 }
 
+fn fixture() -> Fixture {
+    Fixture {
+        reg: modules::registry(),
+        project: Project::new(),
+    }
+}
+
 /// Two unnamed cubes, and a sub-assembly placing a cube named Lid, at their placements.
 fn table() -> (Fixture, DataId) {
-    let reg = modules::registry();
-    let mut f = Fixture {
-        reg,
-        project: Project::new(),
-    };
+    let mut f = fixture();
     let cube = f.cube("/cube");
     let assembly = f.document::<AssemblyModule>("/table");
     f.place(assembly, 1, cube, "", Placement::default());
@@ -227,7 +232,10 @@ const PAINTED: [Option<&str>; 5] = [Some("PLA"), None, Some("Steel"), Some("Stee
 
 /// Writes `assembly` as `format` and reads it back.
 fn export((f, assembly): &(Fixture, DataId), format: Format) -> Vec<u8> {
-    let assembly = *assembly;
+    exported(f, *assembly, format)
+}
+
+fn exported(f: &Fixture, assembly: DataId, format: Format) -> Vec<u8> {
     let product = assembly_product(
         &std::sync::Arc::new(ModelCache::new(modules::kinds())),
         &f.view(),
@@ -280,6 +288,40 @@ fn a_step_export_names_each_instance_where_it_is_placed() {
     assert_placed(step_solids(&file));
     let text = String::from_utf8_lossy(&file);
     assert!(text.contains("'table'") && text.contains("'sub'"), "{text}");
+}
+
+#[test]
+fn parts_of_an_assembly_that_touch_come_back_from_an_stl_file() {
+    let mut f = fixture();
+    let cube = f.cube("/cube");
+    let sub = f.document::<AssemblyModule>("/sub");
+    // Face on face, along an edge and at a corner.
+    let places = [[0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 2.0]];
+    for (id, translation) in (1..).zip(places) {
+        let rotation_deg = [0.0; 3];
+        let placement = Placement {
+            translation,
+            rotation_deg,
+        };
+        f.place(sub, id, cube, "", placement);
+    }
+    let tilted = f.document::<AssemblyModule>("/tilted");
+    let tilt = Placement {
+        translation: [3.0, -2.0, 5.0],
+        rotation_deg: [20.0, 35.0, 50.0],
+    };
+    f.place(tilted, 5, sub, "", tilt);
+    for assembly in [sub, tilted] {
+        let file = Attachment::new(exported(&f, assembly, Format::Stl));
+        let contents = FileFormat::Stl(LengthUnit::Millimeter).contents(&file);
+        let solids = &contents.as_ref().as_ref().unwrap().flat.solids;
+        assert_eq!(solids.len(), places.len());
+        for solid in solids {
+            assert!(solid.shape.is_valid());
+            assert_eq!(solid.shape.faces().count(), 6);
+            assert!((solid.shape.volume() - 1.0).abs() < 1e-5);
+        }
+    }
 }
 
 #[test]

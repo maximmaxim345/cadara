@@ -190,6 +190,7 @@ impl AssemblyWorkspace {
                 RowTarget::Copy(nth_copy(arg)?),
                 iced::Point::new(200.0, 300.0),
             ),
+            "insert" if arg == "file" => Message::Picker(PickerMessage::FromFile),
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),
             "jtype" => Message::Draft(DraftMessage::SetKind(match arg {

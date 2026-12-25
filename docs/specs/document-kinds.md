@@ -18,8 +18,9 @@ manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
 `edit-in-place.md`, a Drawing in `drawings.md`. Not in 0.1:
-flexible sub-assemblies, parameters in assemblies (see question 2), importing STEP
-assemblies as Assembly documents.
+flexible sub-assemblies, parameters in assemblies (see question 2).
+A STEP file with several parts imports as Assembly documents
+(`attachments-and-step-import.md` Part 3).
 
 ## Before this spec
 
