@@ -2,16 +2,21 @@
 
 use modeling_module::expression::Parameter;
 use modeling_module::number::Number;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
 use modeling_module::operation::fillet::{Fillet, FilletChange, RadiusSet};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::{ModelingOperation, Operation};
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::step_error::{FilletError, InputError, PickedEdge, WalkError};
-use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::name::{TopoName, TopoRef};
 use module::DataSection;
 use occara::shape::Shape;
 use uuid::Uuid;
 
 mod common;
+use common::add;
 use common::fillets::*;
 
 fn messages(built: &BuiltModel) -> Vec<&str> {
@@ -137,6 +142,88 @@ fn sets_meeting_across_a_face_name_both_edges_and_a_radius_that_builds() {
         format!("In set 2, the fillets on Edge 1 and Edge 1 of set 1 meet across the face between them. Try a radius of {builds} or less in this set, or a smaller one in set 1.")
     );
     assert_eq!(with(&pd, sets(builds.to_mm())).build().errors, []);
+}
+
+/// Adds `corners` drawn on XZ, `offset` from it, extruded by `depth` around their plane.
+fn slab(pd: &mut PersistentData, id: u128, offset: f64, corners: &[(f64, f64)], depth: f64) {
+    let point = |i: usize| Uuid::from_u128(id * 100 + (i % corners.len()) as u128);
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XZ).with_offset(offset),
+        points: corners
+            .iter()
+            .enumerate()
+            .map(|(i, &(x, y))| {
+                let pos = Point2D::new(x, y);
+                (point(i), SketchPoint { pos, fixed: false })
+            })
+            .collect(),
+        entities: (0..corners.len())
+            .map(|i| {
+                let (start, end) = (point(i), point(i + 1));
+                let line = Uuid::from_u128(id * 100 + 50 + i as u128);
+                (line, SketchEntity::Line { start, end })
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    add(pd, id, ModelingOperation::Sketch(sketch));
+    let extrude = Extrude {
+        sketch_id: Uuid::from_u128(id),
+        extent: ExtrudeExtent::Symmetric { depth },
+        ..Extrude::default()
+    };
+    add(pd, id + 1, ModelingOperation::Extrude(extrude));
+}
+
+/// The kernel refuses these radii with the large one first, though their fillets lie apart.
+#[test]
+fn sets_that_build_as_steps_of_their_own_build_together_in_any_order() {
+    let mut pd = PersistentData::default();
+    let angle = [
+        (0.0, 0.0),
+        (80.0, 0.0),
+        (80.0, 8.0),
+        (8.0, 8.0),
+        (8.0, 60.0),
+        (0.0, 60.0),
+    ];
+    slab(&mut pd, 1, 0.0, &angle, 50.0);
+    slab(
+        &mut pd,
+        3,
+        15.0,
+        &[(8.0, 50.0), (60.0, 8.0), (8.0, 8.0)],
+        5.0,
+    );
+    let tops = [[4.0, -25.0, 60.0], [4.0, 25.0, 60.0]];
+    let around_rib = [
+        [8.0, -21.25, 8.0],
+        [34.0, -17.5, 29.0],
+        [8.0, -17.5, 29.0],
+        [34.0, -17.5, 8.0],
+    ];
+    let mut steps = with(&pd, fillet(&pd, &[(8.0, &tops)]));
+    let second = fillet(&pd, &[(2.0, &around_rib)]);
+    add(&mut steps, FILLET + 1, ModelingOperation::Fillet(second));
+    let expected = volume(&steps.build());
+    for sets in [
+        [(8.0, tops.as_slice()), (2.0, around_rib.as_slice())],
+        [(2.0, around_rib.as_slice()), (8.0, tops.as_slice())],
+    ] {
+        let built = with(&pd, fillet(&pd, &sets)).build();
+        assert!((volume(&built) - expected).abs() < 1e-6);
+        let of_first = |name: &TopoName| {
+            let edge = edge_at(&pd, sets[0].1[0]).name;
+            name.step == Uuid::from_u128(FILLET) && name.parents == [edge]
+        };
+        let rounded = built
+            .shape
+            .faces()
+            .filter_map(|f| built.names.name_of(&Shape::from_face(&f)).cloned())
+            .filter(of_first)
+            .count();
+        assert_eq!(rounded, 1);
+    }
 }
 
 trait Resized {

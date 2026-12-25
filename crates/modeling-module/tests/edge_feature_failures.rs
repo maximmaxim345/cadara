@@ -530,7 +530,7 @@ fn advised(errors: &[WalkError]) -> Option<f64> {
         | WalkError::Chamfer(
             ChamferError::TooLarge { builds, .. }
             | ChamferError::Meets { builds, .. }
-            | ChamferError::Smaller { builds },
+            | ChamferError::Smaller { builds, .. },
         )] => Some(builds.to_mm()),
         _ => None,
     }

@@ -19,7 +19,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{
     BuiltModel, HandleAnchor, ModelingTransaction, PersistentData,
 };
-use modeling_module::step_error::{ChamferError, PickedEdge, WalkError};
+use modeling_module::step_error::{ChamferError, Distances, Length, PickedEdge, WalkError};
 use modeling_module::topo::name::{GeometryKey, NameTag, RefSelector, TopoName, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
@@ -854,27 +854,88 @@ fn an_angle_the_other_face_is_never_reached_at_names_the_widest() {
     );
 }
 
-#[test]
-fn a_second_distance_too_large_for_its_face_advises_one_that_builds() {
-    let pd = cube();
-    let error = error_of(&pd, two(&pd, &[FRONT], 2.0, 12.0));
-    let WalkError::Chamfer(ChamferError::TooLarge { edge, builds }) = error else {
+/// The distances the failed `chamfer` of the edge at [`FRONT`] says to lower, and to what.
+fn advice(pd: &PersistentData, chamfer: Chamfer) -> (Distances, f64) {
+    let error = error_of(pd, chamfer);
+    let WalkError::Chamfer(ChamferError::TooLarge {
+        edge,
+        lower,
+        builds,
+    }) = error
+    else {
         panic!("{error:?}");
     };
     assert_eq!(edge, PickedEdge(Some(0)));
-    let advised = two(&pd, &[FRONT], 2.0, builds.to_mm());
+    (lower, builds.to_mm())
+}
+
+#[test]
+fn a_distance_too_large_for_its_face_is_named_with_a_size_that_builds() {
+    let pd = cube();
+    let (lower, builds) = advice(&pd, two(&pd, &[FRONT], 2.0, 12.0));
+    assert_eq!(lower, Distances::Second);
+    assert!(builds > 8.0, "{builds}");
+    let advised = two(&pd, &[FRONT], 2.0, builds);
+    assert_eq!(with(&pd, advised).build().errors, []);
+
+    let (lower, builds) = advice(&pd, two(&pd, &[FRONT], 12.0, 2.0));
+    assert_eq!(lower, Distances::First);
+    let advised = two(&pd, &[FRONT], builds, 2.0);
+    assert_eq!(with(&pd, advised).build().errors, []);
+
+    let (lower, builds) = advice(&pd, two(&pd, &[FRONT], 12.0, 13.0));
+    assert_eq!(lower, Distances::Both);
+    let advised = two(&pd, &[FRONT], builds, builds);
+    assert_eq!(with(&pd, advised).build().errors, []);
+}
+
+#[test]
+fn the_advice_names_the_distance_in_the_words_of_its_field() {
+    let text = |lower| {
+        let builds = Length::mm(9.0);
+        WalkError::from(ChamferError::Smaller { lower, builds }).to_string()
+    };
+    assert_eq!(
+        [Distances::Only, Distances::First, Distances::Second, Distances::Both].map(text),
+        [
+            "The chamfer could not be built with this distance. Try a distance of 9 mm or less.",
+            "The chamfer could not be built with these distances. Try 9 mm or less for Distance.",
+            "The chamfer could not be built with these distances. Try 9 mm or less for Distance 2.",
+            "The chamfer could not be built with these distances. Try 9 mm or less for both distances.",
+        ]
+    );
+}
+
+/// The top is 5 deep, the front wall 10 high, so 6 fits only on the wall.
+#[test]
+fn a_second_distance_that_fits_is_left_alone_when_it_is_above_the_advice() {
+    let mut pd = PersistentData::default();
+    let outline = rect_sketch(SketchPlane::World(Plane::XY), 100, (0.0, 0.0), (10.0, 5.0));
+    add(&mut pd, 1, ModelingOperation::Sketch(outline));
+    let upward = Extrude {
+        sketch_id: Uuid::from_u128(1),
+        extent: ExtrudeExtent::Blind { depth: 10.0 },
+        ..Extrude::default()
+    };
+    add(&mut pd, 2, ModelingOperation::Extrude(upward));
+    let (lower, builds) = advice(&pd, two(&pd, &[FRONT], 8.0, 6.0));
+    assert_eq!(lower, Distances::First);
+    assert!(builds <= 5.0, "{builds}");
+    let advised = two(&pd, &[FRONT], builds, 6.0);
     assert_eq!(with(&pd, advised).build().errors, []);
 }
 
 #[test]
 fn a_distance_whose_angle_reaches_past_the_other_face_advises_one_that_builds() {
     let pd = cube();
-    let error = error_of(&pd, at_angle(&pd, &[FRONT], 6.0, 60.0));
-    let WalkError::Chamfer(ChamferError::TooLarge { builds, .. }) = error else {
-        panic!("{error:?}");
-    };
-    // At 60 degrees the cut reaches 10 mm down from a distance of 5.77 mm.
-    assert!((5.0..5.78).contains(&builds.to_mm()), "{builds:?}");
+    // The cut reaches 10 mm down from a distance of 5.77 mm at 60 degrees and of 1.76 mm at 80.
+    for (distance, degrees, room) in [(6.0, 60.0, 5.0..5.78), (3.0, 80.0, 1.5..1.77)] {
+        let (lower, builds) = advice(&pd, at_angle(&pd, &[FRONT], distance, degrees));
+        assert_eq!(lower, Distances::Only);
+        assert!(room.contains(&builds), "{builds}");
+        let advised = at_angle(&pd, &[FRONT], builds, degrees);
+        assert_eq!(with(&pd, advised).build().errors, []);
+    }
 }
 
 #[test]

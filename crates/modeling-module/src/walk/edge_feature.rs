@@ -6,7 +6,7 @@ use crate::number::Number;
 use crate::operation::chamfer::{Chamfer, ChamferTarget, SecondSize};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{
-    ChamferError, Corner, FilletError, Length, PickedEdge, StepWarning, WalkError,
+    ChamferError, Corner, Distances, FilletError, Length, PickedEdge, StepWarning, WalkError,
 };
 use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
@@ -74,26 +74,67 @@ impl EdgeFeature<'_> {
     }
 
     /// The feature with `size` at most, which is below the size it has.
-    pub(super) const fn resized(self, size: f64) -> Self {
+    pub(super) fn resized(self, size: f64) -> Self {
+        self.lowered(Distances::Both, size)
+    }
+
+    /// The feature with `size` at most for a fillet's radii or for the distances of a chamfer `lower` names.
+    fn lowered(self, lower: Distances, size: f64) -> Self {
         match self {
             Self::Fillet { radius, last } => Self::Fillet {
                 radius: radius.min(size),
                 last: last.min(size),
             },
-            Self::Chamfer { distance, second } => Self::Chamfer {
-                distance: distance.min(size),
-                second: match second {
-                    Some(Second {
-                        size: SecondSize::Distance(other),
-                        sides,
-                    }) => Some(Second {
-                        size: SecondSize::Distance(other.min(size)),
-                        sides,
-                    }),
-                    second => second,
-                },
-            },
+            Self::Chamfer { distance, second } => {
+                let distance = match lower {
+                    Distances::Second => distance,
+                    _ => distance.min(size),
+                };
+                let second = second.map(|second| Second {
+                    size: match second.size {
+                        SecondSize::Distance(other) if lower != Distances::First => off_square(
+                            distance,
+                            SecondSize::Distance(other.min(size)),
+                            second.sides,
+                        ),
+                        kept => kept,
+                    },
+                    sides: second.sides,
+                });
+                Self::Chamfer { distance, second }
+            }
         }
+    }
+
+    /// The distances to lower to `size`, at which the feature `builds` with every one of them lowered.
+    /// One alone where that builds too, the larger before the other.
+    fn to_lower(self, size: f64, builds: &dyn Fn(Self) -> bool) -> Distances {
+        let Self::Chamfer {
+            distance,
+            second:
+                Some(Second {
+                    size: SecondSize::Distance(other),
+                    ..
+                }),
+        } = self
+        else {
+            return Distances::Only;
+        };
+        if other <= size {
+            return Distances::First;
+        }
+        if distance <= size {
+            return Distances::Second;
+        }
+        let alone = if distance > other {
+            [Distances::First, Distances::Second]
+        } else {
+            [Distances::Second, Distances::First]
+        };
+        alone
+            .into_iter()
+            .find(|lower| builds(self.lowered(*lower, size)))
+            .unwrap_or(Distances::Both)
     }
 
     /// The plain failure, worded for one edge when `picks` hold the pieces of one pick.
@@ -117,14 +158,29 @@ impl EdgeFeature<'_> {
         }
     }
 
-    const fn too_large_error(self, edge: PickedEdge, builds: Length) -> WalkError {
+    const fn too_large_error(
+        self,
+        edge: PickedEdge,
+        lower: Distances,
+        builds: Length,
+    ) -> WalkError {
         match self {
             Self::Fillet { .. } => WalkError::Fillet(FilletError::TooLarge { edge, builds }),
-            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::TooLarge { edge, builds }),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::TooLarge {
+                edge,
+                lower,
+                builds,
+            }),
         }
     }
 
-    const fn meets_error(self, edge: PickedEdge, other: PickedEdge, builds: Length) -> WalkError {
+    const fn meets_error(
+        self,
+        edge: PickedEdge,
+        other: PickedEdge,
+        lower: Distances,
+        builds: Length,
+    ) -> WalkError {
         match self {
             Self::Fillet { .. } => WalkError::Fillet(FilletError::Meets {
                 edge,
@@ -134,15 +190,16 @@ impl EdgeFeature<'_> {
             Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::Meets {
                 edge,
                 other,
+                lower,
                 builds,
             }),
         }
     }
 
-    const fn smaller_error(self, builds: Length) -> WalkError {
+    const fn smaller_error(self, lower: Distances, builds: Length) -> WalkError {
         match self {
             Self::Fillet { .. } => WalkError::Fillet(FilletError::Smaller { builds }),
-            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::Smaller { builds }),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::Smaller { lower, builds }),
         }
     }
 
@@ -696,12 +753,8 @@ impl WalkState<'_> {
             // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
             let explained = !smooth && !self.handle_drag;
             let contours = builder.contours();
-            let retry = explained
-                .then(|| from_other_starts(&self.body, &parts, &contours))
-                .flatten();
-            if let Some(retry) = retry {
-                builder = retry;
-                built = builder.build(&self.body);
+            if explained {
+                (builder, built) = retried(&self.body, &parts, &contours, builder);
             }
             if built.is_none() {
                 untouched.restore();
@@ -820,6 +873,26 @@ fn resolve_picks(names: &NameRegistry, refs: &[TopoRef]) -> (Vec<Edge>, Vec<Opti
     (edges, picks, unresolved)
 }
 
+/// Another builder of `parts` with what it builds, after `failed` did not. It is the one to explain when none builds.
+fn retried(
+    body: &Shape,
+    parts: &[Part<'_>],
+    contours: &[Vec<Shape>],
+    failed: EdgeBuilder,
+) -> (EdgeBuilder, Option<Built>) {
+    let mut builder = failed;
+    if let Some(retry) = from_other_starts(body, parts, contours) {
+        builder = retry;
+        if let Some(result) = builder.build(body) {
+            return (builder, Some(result));
+        }
+    }
+    match smallest_first(body, parts) {
+        Some((retry, result)) => (retry, Some(result)),
+        None => (builder, None),
+    }
+}
+
 /// The builder of `parts` with their chains started from other edges, `None` when no chain has one.
 fn from_other_starts(
     body: &Shape,
@@ -849,6 +922,19 @@ fn from_other_starts(
         })
         .collect();
     builder(body, &restarted)
+}
+
+/// The builder of `parts` with the smallest size added first and what it builds, `None` when they come in that order already.
+/// The kernel can fail on a large radius beside a smaller one added after it, though their fillets lie apart.
+fn smallest_first(body: &Shape, parts: &[Part<'_>]) -> Option<(EdgeBuilder, Built)> {
+    if parts.is_sorted_by(|(a, _), (b, _)| a.size() <= b.size()) {
+        return None;
+    }
+    let mut sorted = parts.to_vec();
+    sorted.sort_by(|(a, _), (b, _)| a.size().total_cmp(&b.size()));
+    let mut builder = builder(body, &sorted)?;
+    let result = builder.build(body)?;
+    Some((builder, result))
 }
 
 /// The picked edges with each chain of tangent edges started from another of its edges, `None` when no chain has one.
@@ -1035,22 +1121,24 @@ pub(super) fn edge_feature_error(
         });
     }
     let narrowest = narrowest_reach(body, contours, feature);
+    let builds_as = |feature: EdgeFeature<'_>| {
+        let mut parts = vec![(feature, edges.to_vec())];
+        parts.extend_from_slice(beside);
+        builds(body, &parts)
+    };
     let Some(builds) = size_that_builds(
         feature.size(),
         narrowest.as_ref().map(|n| n.limit),
-        &|size| {
-            let mut parts = vec![(feature.resized(size), edges.to_vec())];
-            parts.extend_from_slice(beside);
-            builds(body, &parts)
-        },
+        &|size| builds_as(feature.resized(size)),
         time_left,
     ) else {
         return kernel_error;
     };
+    let lower = feature.to_lower(builds, &|lowered| time_left() && builds_as(lowered));
     let Some(n) =
         narrowest.filter(|n| builds <= n.limit * EXPLAINS && builds >= n.limit / EXPLAINS)
     else {
-        return feature.smaller_error(Length::mm(builds));
+        return feature.smaller_error(lower, Length::mm(builds));
     };
     let alone = contours.len() == 1
         || n.edge
@@ -1061,9 +1149,9 @@ pub(super) fn edge_feature_error(
         _ if alone && n.width < SLIVER => {
             feature.narrow_face_error(edge, Length::mm(round_down(n.width)))
         }
-        _ if alone => feature.too_large_error(edge, Length::mm(builds)),
-        Some(other) if other != edge => feature.meets_error(edge, other, Length::mm(builds)),
-        _ => feature.smaller_error(Length::mm(builds)),
+        _ if alone => feature.too_large_error(edge, lower, Length::mm(builds)),
+        Some(other) if other != edge => feature.meets_error(edge, other, lower, Length::mm(builds)),
+        _ => feature.smaller_error(lower, Length::mm(builds)),
     }
 }
 
