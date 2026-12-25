@@ -351,6 +351,29 @@ fn a_shape_started_on_a_curve_that_is_gone_restarts() {
 }
 
 #[test]
+fn clicks_that_only_give_a_place_stay_toward_their_shape() {
+    let sketch = Sketch::default();
+    let clicks = [
+        (
+            SketchTool::ThreePointCircle,
+            vec![(20.0, 12.0), (35.0, 12.0)],
+        ),
+        (
+            SketchTool::EllipticalArc,
+            vec![(20.0, 12.0), (35.0, 12.0), (20.0, 20.0), (36.0, 13.0)],
+        ),
+    ];
+    for (tool, clicks) in clicks {
+        let mut state = ToolState::default();
+        for (done, (x, y)) in clicks.into_iter().enumerate() {
+            let _ = tool_click(tool, &mut state, free(x, y), &sketch);
+            state.forget_missing(&sketch);
+            assert_eq!(state.pending.len(), done + 1, "{tool:?}");
+        }
+    }
+}
+
+#[test]
 fn closing_click_reuses_snapped_point() {
     let mut sketch = Sketch::default();
     let mut state = ToolState::default();

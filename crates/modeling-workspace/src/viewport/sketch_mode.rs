@@ -714,6 +714,8 @@ pub const CHECK_DOT_RADIUS: f32 = 11.0;
 pub struct ToolState {
     /// Points placed toward the current shape.
     pub pending: Vec<Placed>,
+    /// The points of `pending` the sketch holds, as opposed to those the shape brings and mere places.
+    stored: Vec<Uuid>,
     /// Polylines of what the next click adds, for the renderer.
     pub preview: Vec<(PreviewLine, Vec<Point2D>)>,
     /// First point of the line chain being drawn.
@@ -819,10 +821,7 @@ impl ToolState {
                 || shown.entity(id).is_some()
                 || self.pending.iter().any(|p| p.point == id)
         };
-        let lost = self
-            .pending
-            .iter()
-            .any(|p| p.changes.is_empty() && position(p.point).is_none())
+        let lost = self.stored.iter().any(|id| position(*id).is_none())
             || self.pending.iter().flat_map(|p| &p.changes).any(|c| {
                 matches!(c, SketchChange::AddConstraint { constraint, .. }
                     if !constraint.refs().iter().all(|id| holds(*id)))
@@ -836,6 +835,7 @@ impl ToolState {
         if self.chain_start.and_then(position).is_some() {
             while let Some(point) = self.chain.pop() {
                 if let Some(pos) = position(point) {
+                    self.stored = vec![point];
                     self.pending = vec![Placed {
                         point,
                         pos,
@@ -851,6 +851,7 @@ impl ToolState {
             }
         }
         self.pending.clear();
+        self.stored.clear();
         self.chain.clear();
         self.chain_start = None;
         self.carried = ModelSnaps::default();
@@ -1535,6 +1536,21 @@ fn on_check_dot(state: &ToolState, proposal: &Proposal, px_per_world: f64) -> bo
     })
 }
 
+/// The points of `pending` that `sketch` holds or `changes` add.
+fn stored_points(pending: &[Placed], sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid> {
+    let added = |point: Uuid| {
+        changes
+            .iter()
+            .any(|change| matches!(change, SketchChange::AddPoint { id, .. } if *id == point))
+    };
+    pending
+        .iter()
+        .filter(|p| p.changes.is_empty())
+        .map(|p| p.point)
+        .filter(|point| sketch.points.iter().any(|(id, _)| id == point) || added(*point))
+        .collect()
+}
+
 /// Feed one primary click at `cursor` into the active tool.
 #[must_use]
 pub fn tool_click(
@@ -1556,6 +1572,7 @@ pub fn tool_click(
     } else {
         ModelSnaps::default()
     };
+    let held = sketch;
     let sketch = &state.model.onto(sketch);
     let mut pool = std::mem::take(&mut state.ids);
     let mut classified = std::mem::take(&mut state.classified);
@@ -1617,6 +1634,7 @@ pub fn tool_click(
         .collect();
     state.carried = state.model.used_by(&pending);
     let mut out = proposal.output;
+    state.stored = stored_points(&state.pending, held, &out.changes);
     out.changes = state.model.stored_in(out.changes);
     out.changes.extend(mark_automatic(&out.inferred));
     if out.committed {
