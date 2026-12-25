@@ -654,8 +654,9 @@ One `tool_fits` answer drives four things, so they never disagree:
   - Look at sketch (only in sketch mode, in place of Home)
   - Modeling and Ray traced, with Studio floor, Edges and grid and
     Preview finish in Ray traced (see [the live view](ray-traced-view.md))
-  - Top, Front, Right, Iso (standard views, for touch where the cube's
-    edges and corners are small targets)
+  - Top, Bottom, Front, Back, Left, Right, Iso (standard views, for touch
+    where the cube's edges and corners are small targets, and for the sides
+    the cube hides)
   - Save view and the document's named views by name, greyed in sketch
     mode and left out in an inline part's tab
     ([named views](named-views.md) section 1)

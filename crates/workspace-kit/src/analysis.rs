@@ -317,7 +317,10 @@ impl Analysis {
         items.extend([
             menu_separator(),
             view("Top", StandardView::Top),
+            view("Bottom", StandardView::Bottom),
             view("Front", StandardView::Front),
+            view("Back", StandardView::Back),
+            view("Left", StandardView::Left),
             view("Right", StandardView::Right),
             view("Iso", StandardView::Iso),
         ]);
