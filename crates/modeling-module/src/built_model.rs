@@ -1221,14 +1221,16 @@ impl BuiltModel {
     pub fn round_wall(&self, face: &TopoRef) -> Option<RoundWall> {
         let face = self.names.resolve_single(face)?.as_face()?;
         let span = face.cylinder_span()?;
+        let diameter = face.cylinder_radius()? * 2.0;
         let sub = Shape::from_face(&face);
         let marked = self
             .names
             .name_of(&sub)
             .and_then(|name| self.thread_on(name))
+            .map(|thread| thread.on_wall(diameter))
             .map(|thread| [thread.diameter, thread.pitch]);
         Some(RoundWall {
-            diameter: face.cylinder_radius()? * 2.0,
+            diameter,
             length: (Point3::from(span.end) - Point3::from(span.start)).norm(),
             boss: span.boss,
             marked,

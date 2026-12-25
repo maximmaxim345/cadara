@@ -508,6 +508,27 @@ fn a_scaled_hole_shows_its_thread_as_large_as_its_wall() {
     }
 }
 
+/// What a new Thread step on the wall of the hole takes its size from.
+#[test]
+fn a_scaled_hole_proposes_a_thread_as_large_as_its_wall() {
+    let mut pd = plate(m5(true), middle());
+    scale(&mut pd, 4, 2.0);
+    let built = pd.build();
+    let walls = built
+        .shape
+        .faces()
+        .filter(|f| f.cylinder_radius().is_some());
+    let wall = walls
+        .filter_map(|face| {
+            built
+                .names
+                .reference(&Shape::from_face(&face), &built.shape)
+        })
+        .find_map(|wall| built.round_wall(&wall)?.marked);
+    let [diameter, pitch] = wall.expect("the hole is threaded");
+    assert!((diameter - 10.0).abs() < 1e-9 && (pitch - 1.6).abs() < 1e-9);
+}
+
 #[test]
 fn two_scales_in_a_row_both_count() {
     let mut pd = plate(m5(true), middle());
