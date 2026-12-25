@@ -937,6 +937,11 @@ impl AssemblyWorkspace {
         let joint = self
             .holding_joint(cx, id)
             .and_then(|joint| assembly.joint(joint));
+        let placed = built.model.occurrences.iter().any(|o| o.id == id);
+        // The model built last may lack the part, or still hold it by what let go of it since.
+        if self.cache.building(cx.data) && !(placed && joint.is_some()) {
+            return Some(crate::export::BUILDING.into());
+        }
         Some(joint.map_or_else(
             || "Held by its joints".into(),
             |joint| format!("Placed by {}", joint.name),

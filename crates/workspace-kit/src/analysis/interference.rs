@@ -333,10 +333,11 @@ impl Analysis {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.interference = mesh);
     }
 
-    /// The Interference panel, naming parts with `part_name`.
+    /// The Interference panel, naming parts with `part_name`, `building` while the model to check is not there yet.
     pub fn interference_panel(
         &self,
         units: Units,
+        building: bool,
         part_name: impl Fn(Uuid) -> String,
     ) -> Option<icara::Dialog<'_, AnalysisMessage>> {
         use iced::widget::{column, text};
@@ -354,7 +355,12 @@ impl Analysis {
         let scope = check.and_then(|c| scope_line(c, &tool.chosen, &part_name));
         let mut body = column![].spacing(6);
         let Some((check, scope)) = check.zip(scope) else {
-            body = body.push(note("Show two parts to check them.".into()));
+            let line = if building {
+                "The model is building"
+            } else {
+                "Show two parts to check them."
+            };
+            body = body.push(note(line.into()));
             return Some(dialog(body, None));
         };
         body = body.push(note(scope));

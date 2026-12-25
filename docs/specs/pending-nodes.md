@@ -246,7 +246,8 @@ What the user sees:
   steps never finish building opens, shows the notice and can be stopped.
   Until its model lands, the Parts panel of a Part and the tip of a greyed
   Export say "The model is building", in an Assembly also while its parts
-  get their first body.
+  get their first body. There a greyed Move and the Interference panel say
+  it too (`assembly.md`, `interference.md`).
 - On macOS and Linux, quitting while a stopped build still runs in the
   kernel ends the app at once, after it wrote what it keeps.
 

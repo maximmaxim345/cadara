@@ -99,6 +99,13 @@ impl AssemblyWorkspace {
         self.cache.shown_ready(cx.view, self.data)?.output()
     }
 
+    /// Whether the view still draws another model than the assembly's, which builds or just landed.
+    pub(crate) fn view_waits(&self, cx: &ViewCx<'_>) -> bool {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+        let drawn = state.is_some_and(|s| s.view.model.as_ref().is_some_and(|model| model.1));
+        self.cache.building(cx.data) || (!drawn && self.cache.shown_landed(cx.view, cx.data))
+    }
+
     /// The name of `source`: its document's, or the inline part's.
     pub(crate) fn source_name(cx: &ViewCx<'_>, source: DataId) -> String {
         source_name(cx.view, source)
