@@ -796,7 +796,7 @@ impl AssemblyWorkspace {
                 "debug dump handles: joint={:?} hover={:?} lock={:?}",
                 state.inbox.joint_handles.map(|h| h.instance),
                 state.tools.joint_handle_hover,
-                self.held_selection(cx),
+                self.held_part(cx),
             ));
         }
         lines.push(self.animation_dump(cx));

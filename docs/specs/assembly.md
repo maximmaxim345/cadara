@@ -143,6 +143,7 @@ Handles on a selected part:
 - Manipulator drags snap their travel (1 mm, 0.05 in where the Assembly shows inches, and 15 degrees), so a drag released back at the stored placement drops the draft and keeps the selection, like the Part's selection handles. Esc during the drag closes the draft it opened and selects the part again, else puts the part back where the drag found it.
 - A part placed by a joint, or fixed by Rigid joints to such a part, shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute and a Planar, the same about the part's own axis for a Ball, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
+- While a drag that started on such a part pans the view, that part shows its lock mark, selected or not and without its tip, and stops drawing hovered (`Tools::held_press`). The mark goes with the release.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
 - `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet or that doesn't build), which M on such a part shows as a notice. While the assembly builds, a part the last model lacks, or one nothing holds any more, says "The model is building" and shows no lock mark.
 - A Parts row reads `free` for a part no joint or grounding holds.
@@ -527,7 +528,7 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | Moved by a joint with a motion link (section 15) | moves with every part linked to it |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
 | Copy of a pattern | as the part it copies, seen from the copy (section 12) |
-| Grounded, Rigid on a grounded part, held by a loop | nothing, the drag pans |
+| Grounded, Rigid on a grounded part, held by a loop | nothing, the drag pans and the part shows its lock mark (section 2) |
 | Inside a flexible sub-assembly (section 14), where one of its joints leaves it motion | as in its own assembly, for this instance alone, and with the joints around that hold it |
 | Inside any other placed assembly | the whole assembly, by the row it is in |
 

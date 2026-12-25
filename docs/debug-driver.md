@@ -1164,8 +1164,9 @@ the cursor in px and its frame, the manipulator, the part drag (how many parts
 drag, for a part on a loop the joint that places it with its angle and
 offset, the dragged instance, the angle and offset it sets, its shift and the
 joint handle it grabbed, and the label beside the cursor, whose left, top, right and
-bottom in the window `debug dump drag label:` gives next to the lock mark's), the selected part's joint handles, the hovered one
-and the lock mark with what holds the part, the animation (what plays,
+bottom in the window `debug dump drag label:` gives next to the lock mark's), the selected part's
+joint handles, the hovered one and the lock mark with its part and what holds
+it, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), each pattern with its parts, kind, expressions,
 error, warning and the note of its row (`debug dump pattern:`), each copy with its pattern, freedom and placement

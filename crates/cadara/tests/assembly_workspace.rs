@@ -318,6 +318,39 @@ fn a_joint_picked_with_a_finger_is_dark_again_after_the_next_dialog() {
     assert_eq!(lit(&assembly), 0);
 }
 
+#[test]
+fn a_drag_that_pans_on_a_held_part_shows_its_lock_mark() {
+    for held in [true, false] {
+        let mut assembly = assembly_with_a_free_box();
+        if held {
+            assembly.msg("ground:1");
+        }
+        assembly.msg("fit");
+        // The middle of the second box, 40 x 25 x 10 mm at X 60.
+        let at = assembly.on_screen([80.0, 12.5, 5.0]);
+        let id = instances(&assembly)[1].id.to_string();
+        let locked = |assembly: &WorkspaceHarness| {
+            let dump = assembly.dump();
+            let handles = dump.iter().find(|line| line.contains("dump handles:"));
+            handles.is_some_and(|line| line.contains(&format!("lock=Some(({id}")))
+        };
+        let hovers = |assembly: &WorkspaceHarness| assembly.view_state().view.hovered.is_some();
+
+        assembly.move_to(at);
+        assert!(hovers(&assembly) && !locked(&assembly), "held={held}");
+        let camera = assembly.view_state().view.camera.clone();
+
+        assembly.press();
+        assembly.move_to(iced::Point::new(at.x + 40.0, at.y + 10.0));
+        let panned = assembly.view_state().view.camera != camera;
+        assert_eq!((panned, locked(&assembly)), (held, held), "held={held}");
+        assert!(!held || !hovers(&assembly), "the held part draws hovered");
+
+        assembly.release();
+        assert!(!locked(&assembly), "held={held}");
+    }
+}
+
 /// Types `text` into the dialog's text field `index`, then presses Enter, which keeps it.
 fn type_into(assembly: &mut WorkspaceHarness, index: usize, text: &str) {
     let field = assembly.ui_fields()[index];

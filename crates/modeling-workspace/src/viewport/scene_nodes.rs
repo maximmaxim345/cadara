@@ -869,6 +869,7 @@ pub fn run(
                 state.view.cursor_position = at;
                 state.tools.manipulator_drag = None;
                 state.tools.value_drag = None;
+                state.tools.held_press = None;
                 if let Some(drag) = state.tools.part_drag.take() {
                     state
                         .outbox
@@ -1268,6 +1269,7 @@ fn drop_drag(state: &mut ModelingViewportState) {
         state.outbox.replace(ViewRequest::ValueDragDropped);
     }
     state.tools.part_drag = None;
+    state.tools.held_press = None;
     state.tools.dimension_drag = None;
     state.view.view_cube_press = None;
     state.tools.box_drag = None;

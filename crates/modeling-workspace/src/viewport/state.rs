@@ -349,6 +349,8 @@ pub struct Tools {
     pub manipulator_hover: Option<super::manipulator::Handle>,
     pub manipulator_drag: Option<super::manipulator::Drag>,
     pub part_drag: Option<super::part_drag::PartDrag>,
+    /// The part that can't move under the press of a drag that pans.
+    pub held_press: Option<Uuid>,
     pub joint_handle_hover: Option<super::joint_handle::JointHandle>,
     /// The drag handle on the drafted step's number, placed from the last build.
     pub value_handle: Option<super::value_handle::ValueHandle>,
@@ -862,6 +864,7 @@ impl ModelingViewportState {
         self.tools.manipulator_drag = None;
         self.tools.value_drag = None;
         self.tools.part_drag = None;
+        self.tools.held_press = None;
         self.tools.box_hold = None;
         self.tools.box_drag = None;
         self.tools.pick_list = None;
