@@ -337,7 +337,7 @@ fn named_checkbox<'a, Message: 'a>(
                 Status::Disabled { is_checked } => checkbox_style(is_checked, false, true),
             }
         });
-    crate::touch_target(crate::first_input::input(
+    crate::hit_area::touch_tall(crate::first_input::input(
         stop(checkbox, name, Role::Check)
             .active(checked)
             .on_press_maybe(press)

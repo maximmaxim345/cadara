@@ -1152,8 +1152,10 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A small control right beside others, like the `▾` of a tool, a checkbox, the
   ✕ of a pick chip or a tab, or a value in the Parameters panel, takes its
   44 px in the layout (`icara::touch_target`, `density::padding`), so a near
-  miss never reaches its neighbor. The Extent choices of an Extrude take a
-  second line where the dialog is too narrow for them.
+  miss never reaches its neighbor. A checkbox takes only the height there and
+  reaches its 44 px over the label beside it, so the label stays in place when
+  a limit is checked. The Extent choices of an Extrude take a second line
+  where the dialog is too narrow for them.
 - Toolbar buttons draw at 48 x 52 px with 11 px labels, and the tool
   strip's at 54 x 54 px.
 

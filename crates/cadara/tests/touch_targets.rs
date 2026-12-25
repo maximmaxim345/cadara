@@ -163,6 +163,45 @@ fn every_extent_of_an_extrude_answers_a_finger_in_the_landscape_sheet() {
 }
 
 #[test]
+fn a_limit_keeps_its_label_in_place_and_its_box_a_finger_wide_when_checked() {
+    /// The box of a checkbox and the gap after it, which its text's bounds count in.
+    const BOX: f32 = 22.0;
+    let _serial = serial();
+    // A wide window shows the whole dialog at once, a phone only a short sheet of it.
+    for (width, height) in [(390.0, 844.0), (1400.0, 1100.0)] {
+        let mut shell = pair(width, height, 1);
+        shell.density(true);
+        shell.workspace_msg("editjoint:0");
+        let label = |shell: &ShellHarness| shell.text_bounds("Minimum angle").expect("the limit");
+        let unchecked = label(&shell);
+
+        shell.workspace_msg("jlimit:minimum_angle");
+        let checked = label(&shell);
+
+        assert!(
+            (checked.x - unchecked.x - BOX).abs() < 0.5,
+            "the label moved from {unchecked:?} to {checked:?} at {width} px"
+        );
+        if width < 600.0 {
+            continue;
+        }
+        let around = Rectangle::new(
+            iced::Point::new(checked.x - 60.0, checked.center_y() - 40.0),
+            iced::Size::new(100.0, 80.0),
+        );
+        let (_, toggle) = shell
+            .tap_regions(around, STEP)
+            .into_iter()
+            .find(|(message, _)| message.contains("ToggleLimit(MinAngle)"))
+            .expect("a tap on the box unchecks the limit");
+        assert!(
+            toggle.width >= FINGER && toggle.height >= FINGER,
+            "{toggle:?}"
+        );
+    }
+}
+
+#[test]
 fn the_logo_of_the_header_stays_level_under_touch_density() {
     let _serial = serial();
     let bottoms = [false, true].map(|touch| {
