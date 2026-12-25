@@ -76,20 +76,25 @@
           return;
         }
         const notice = document.createElement("dialog");
+        // Unlike a plain dialog, screen readers interrupt with an alert and read its text.
+        notice.setAttribute("role", "alertdialog");
         notice.setAttribute("aria-labelledby", "stopped-title");
         notice.setAttribute("aria-describedby", "stopped-text");
         notice.style.cssText = "box-sizing: border-box; max-width: min(26em, calc(100% - 32px)); padding: 20px; border: 2px solid #141414; border-radius: 14px; background: #efeeeb; color: #141414; font: 17px/1.5 system-ui, sans-serif";
         const title = document.createElement("h1");
         title.id = "stopped-title";
         title.style.cssText = "font: 600 24px/1.25 Georgia, serif; margin: 0 0 8px";
-        title.textContent = "CADara stopped";
+        title.textContent = "CADara has stopped working";
         const text = document.createElement("p");
         text.id = "stopped-text";
         text.style.margin = "0 0 16px";
-        text.textContent = "Your project is saved, except for what you did in the last second.";
+        // The app sets the attribute while its saves fail.
+        text.textContent = document.documentElement.hasAttribute("data-saving-fails")
+          ? "Your last changes could not be saved and will be missing. Reload the page, then open your project again."
+          : "Your project is saved. Only what you did in the last second may be missing. Reload the page, then open your project again.";
         const reload = document.createElement("button");
         reload.style.cssText = "min-height: 44px; padding: 0 24px; border: 2px solid #141414; border-radius: 10px; background: #fff; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation";
-        reload.textContent = "Reload";
+        reload.textContent = "Reload page";
         reload.addEventListener("click", function () { location.reload(); });
         notice.append(title, text, reload);
         document.body.appendChild(notice);

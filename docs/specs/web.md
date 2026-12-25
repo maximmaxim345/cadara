@@ -144,10 +144,17 @@ the served app.
 ## When the app stopped
 
 - When the app on the page stops for good, after a crash or an error it
-  can't go on from, a notice opens over the last picture: "CADara stopped",
-  "Your project is saved, except for what you did in the last second." and
-  a Reload button. The page never reloads on its own. The reason is in the
-  browser's console.
+  can't go on from, a notice opens over the last picture. It says what
+  happened, what is saved and what to do: "CADara has stopped working",
+  "Your project is saved. Only what you did in the last second may be
+  missing. Reload the page, then open your project again." and a `Reload
+  page` button. A reloaded page starts on the Projects page. The page never
+  reloads on its own. The reason is in the browser's console.
+- When the last save failed, the notice says "Your last changes could not be
+  saved and will be missing." instead of calling the project saved. The app
+  marks the page (`data-saving-fails` on its root element) from a failed
+  save until one works, also after the banner of the failed save was
+  dismissed or gave way to another error.
 - It also opens when the browser takes the WebGL context away, because the
   app can't draw again without a reload, even when the context comes back.
 - The page finds out by asking. After an uncaught error or rejected promise
@@ -155,5 +162,6 @@ the served app.
   questions stay without an answer. An error the app survives, a failed
   build worker or a page that was busy for long opens nothing.
 - The notice is a modal dialog of `index.html`, so the one file build has it
-  too. Reload has the keyboard focus and is at least 44 px high, Esc does
-  not close the notice, and it fits a phone.
+  too. `Reload page` has the keyboard focus and is at least 44 px high, Esc
+  does not close the notice, and it fits a phone. Its role is
+  `alertdialog`, so a screen reader reads title and text as it opens.

@@ -2706,6 +2706,12 @@ impl ShellHarness {
             .map(|(text, _, _)| text.as_str())
     }
 
+    /// Whether the last save failed, which the page reads when the web app stops.
+    #[must_use]
+    pub const fn saving_fails(&self) -> bool {
+        self.app.saving_fails
+    }
+
     /// Closes the file banner as its close button does.
     pub fn close_banner(&mut self) {
         self.run(crate::Message::File(

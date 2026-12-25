@@ -191,6 +191,33 @@ fn closing_a_read_only_project_after_only_looking_keeps_no_copy() {
         .contains("Bracket kept"));
 }
 
+#[test]
+#[cfg(unix)]
+fn saving_counts_as_failing_until_a_save_works_also_under_another_error() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("save");
+    assert!(!shell.saving_fails());
+    let project = shell.projects_dir().join("New project");
+    let read_only = ReadOnly::new(&project);
+    shell.msg("docrename");
+    shell.msg("docname:Bracket_kept");
+    shell.msg("doccommit");
+    shell.msg("save");
+    assert!(shell.saving_fails());
+    // Its error takes the banner until the next retry of the save fails.
+    shell.msg("renameproject:0");
+    shell.msg("draft:.hidden");
+    shell.msg("submitdraft");
+    assert!(shell.saving_fails(), "another error saves nothing");
+
+    drop(read_only);
+    shell.msg("save");
+    assert!(!shell.saving_fails());
+}
+
 /// The shell with a renamed Part in a new project whose folder and the folder above it take no
 /// file until `run` returns.
 #[cfg(unix)]

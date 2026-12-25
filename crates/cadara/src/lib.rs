@@ -121,6 +121,8 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
     file_error: Option<(String, bool, project_io::ErrorOn)>,
+    /// The last save failed, also while another error took its banner.
+    saving_fails: bool,
     /// What closing kept the window open for after a failed save, so closing again closes.
     close_refused: Option<project_io::Unsaved>,
     /// The window's logical size inside its safe area, zero until the window reports it.
@@ -383,6 +385,7 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
+            saving_fails: false,
             close_refused: None,
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
