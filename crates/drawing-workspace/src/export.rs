@@ -1,0 +1,420 @@
+//! The Export dialog: a sheet as PDF or DXF, and one of its views as DXF at full size.
+
+use crate::dialog::{drop_down, lines, segments};
+use crate::explosion::gone_text;
+use crate::lines::Trouble;
+use crate::panels::{paper_name, view_name};
+use crate::title_dialog::missing_letters;
+use crate::{Cx, DrawingWorkspace, Message, ViewCx};
+use drawing_module::{Drawing, Scale, Sheet, Shows, View};
+use iced::widget::column;
+use model_io::dxf::NotFinite;
+use model_io::page::{self, TextAs};
+use model_io::sheet::{scale_below, Frame};
+use model_io::view::ViewDrawing;
+use std::sync::Arc;
+use uuid::Uuid;
+use view_lines::{LineKind, ViewLine};
+use workspace::Read;
+use workspace_kit::export::files::stamped;
+use workspace_kit::save::{self, SaveError};
+use workspace_kit::ui::numbers::format_value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Format {
+    #[default]
+    Pdf,
+    Dxf,
+}
+
+impl Format {
+    pub(crate) const fn extension(self) -> &'static str {
+        match self {
+            Self::Pdf => "pdf",
+            Self::Dxf => "dxf",
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Pdf => "PDF",
+            Self::Dxf => "DXF",
+        }
+    }
+}
+
+/// The open Export dialog.
+#[derive(Debug, Default)]
+pub struct ExportDialog {
+    pub format: Format,
+    /// The view a DXF file holds at full size, `None` for the sheet.
+    pub view: Option<Uuid>,
+    text: TextAs,
+    /// Whether the list of views is open.
+    listing: bool,
+    /// Why the last export made no file, until a choice changes.
+    failed: Option<String>,
+    /// What the file name ends in, the date and time of an earlier state shown in History.
+    stamp: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ExportMessage {
+    Open,
+    Format(Format),
+    /// Opens the list of views, or closes it.
+    List,
+    /// `None` for the sheet.
+    View(Option<Uuid>),
+    Text(TextAs),
+    Save,
+    /// Writes to `path` without asking, with the other choices of the open dialog.
+    #[cfg(debug_driver)]
+    SaveTo(Format, std::path::PathBuf),
+    Close,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum ExportError {
+    #[error("Add a view first.")]
+    NoSheet,
+    #[error("The lines are still being worked out.")]
+    Working,
+    /// A view that shows nothing, with what is wrong with it.
+    #[error("{view} shows no lines. {why}")]
+    View { view: &'static str, why: String },
+    #[error(transparent)]
+    Number(#[from] NotFinite),
+    #[error(transparent)]
+    Save(#[from] SaveError),
+}
+
+/// What a file is made of.
+struct Contents<'a> {
+    sheet: &'a Sheet,
+    /// The views it holds with their lines.
+    views: Vec<(&'a View, Arc<Vec<ViewLine>>)>,
+    /// What to know before it is used.
+    warnings: Vec<String>,
+}
+
+impl ExportDialog {
+    /// Closes the open list of views, `false` without one.
+    pub(crate) const fn close_list(&mut self) -> bool {
+        std::mem::replace(&mut self.listing, false)
+    }
+
+    /// The view the file holds at full size.
+    fn alone(&self) -> Option<Uuid> {
+        self.view.filter(|_| self.format == Format::Dxf)
+    }
+}
+
+impl DrawingWorkspace {
+    /// Why there is nothing to export.
+    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        if self.dialog.is_some() {
+            return Some(crate::boundary::OPEN_DIALOG_TIP);
+        }
+        let views = self.sheet(cx).map_or(&[][..], Sheet::views);
+        views.is_empty().then_some("Add a view first")
+    }
+
+    // Only the message the debug driver adds is consumed.
+    #[cfg_attr(
+        not(debug_driver),
+        allow(
+            clippy::needless_pass_by_value,
+            clippy::match_wildcard_for_single_variants
+        )
+    )]
+    pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
+        let read = cx.read();
+        if matches!(message, ExportMessage::Open) {
+            if self.export_blocker(&read).is_none() {
+                self.export = Some(ExportDialog {
+                    stamp: cx.export_stamp.map(str::to_owned),
+                    ..ExportDialog::default()
+                });
+                cx.request(workspace::Request::ShowView);
+            }
+            return;
+        }
+        #[cfg(debug_driver)]
+        if let ExportMessage::SaveTo(format, path) = message {
+            let mut dialog = self.export.take().unwrap_or_default();
+            dialog.format = format;
+            self.save(cx, dialog, |_, bytes| Ok(Some(save::write(&path, bytes)?)));
+            return;
+        }
+        let Some(dialog) = &mut self.export else {
+            return;
+        };
+        dialog.failed = None;
+        let listing = std::mem::take(&mut dialog.listing);
+        match message {
+            ExportMessage::Format(format) => dialog.format = format,
+            ExportMessage::List => dialog.listing = !listing,
+            ExportMessage::View(view) => dialog.view = view,
+            ExportMessage::Text(text) => dialog.text = text,
+            ExportMessage::Save => {
+                if let Some(dialog) = self.export.take() {
+                    let format = dialog.format;
+                    let kind = (format.label(), format.extension());
+                    self.save(cx, dialog, |stem, bytes| save::save(stem, kind, bytes));
+                }
+            }
+            ExportMessage::Close => self.export = None,
+            _ => {}
+        }
+    }
+
+    /// Hands the file of `dialog` and its name without the extension to `write`. The dialog stays
+    /// open with what went wrong, or when the user chose no place.
+    fn save(
+        &mut self,
+        cx: &mut Cx<'_>,
+        mut dialog: ExportDialog,
+        write: impl FnOnce(&str, &[u8]) -> Result<Option<String>, SaveError>,
+    ) {
+        let read = cx.read();
+        let written = self.file(&read, &dialog).and_then(|bytes| {
+            let stem = self.file_stem(&read, &dialog);
+            Ok(write(&stem, &bytes)?)
+        });
+        match written {
+            Ok(Some(name)) => {
+                let verb = if cfg!(target_arch = "wasm32") {
+                    "Downloading"
+                } else {
+                    "Exported"
+                };
+                cx.request(workspace::Request::Notice(format!("{verb} {name}")));
+            }
+            // The dialog says that itself as long as it is so.
+            Ok(None) | Err(ExportError::Working) => self.export = Some(dialog),
+            Err(error) => {
+                dialog.failed = Some(format!("Export failed. {error}"));
+                self.export = Some(dialog);
+            }
+        }
+    }
+
+    /// What `dialog` writes, a refused view of it by name.
+    fn contents<'a>(
+        &self,
+        cx: &ViewCx<'a>,
+        dialog: &ExportDialog,
+    ) -> Result<Contents<'a>, ExportError> {
+        let drawing = Self::drawing(cx.view, self.data);
+        let sheet = self.sheet(cx).ok_or(ExportError::NoSheet)?;
+        let alone = dialog.alone();
+        let mut views = Vec::new();
+        let mut warnings = Vec::new();
+        for view in sheet.views() {
+            if alone.is_some_and(|alone| alone != view.id) {
+                continue;
+            }
+            let name = view_name(drawing, view);
+            let Some(subject) = Self::subject(drawing, view) else {
+                continue;
+            };
+            let why = |trouble: Trouble| {
+                let source = workspace_kit::documents::source_name(cx.view, subject.source);
+                trouble.text(&source, cx.view)
+            };
+            let (shown, failure) =
+                (self.lines.settled(subject)).map_err(|trouble| ExportError::View {
+                    view: name,
+                    why: why(trouble),
+                })?;
+            // A side view on the sheet leaves it to the view it belongs to.
+            let says = alone.is_some() || view.side_of().is_none();
+            if says && Self::misses_explosion(cx.view, drawing, view.id) {
+                warnings.push(gone_text(drawing, view.id));
+            }
+            warnings.extend(failure.map(|failure| why(Trouble::Part(failure))));
+            views.push((view, shown.ok_or(ExportError::Working)?));
+        }
+        if views.is_empty() {
+            return Err(ExportError::NoSheet);
+        }
+        warnings.dedup();
+        if alone.is_none() {
+            // The file cuts such a view off at the edge of the paper.
+            warnings.extend(self.misfits(cx));
+            warnings.extend(self.misplaced(cx, None).1);
+            let written = |dialog: &ExportDialog| {
+                dialog.format == Format::Pdf || dialog.text == TextAs::Lines
+            };
+            let words = self.frame.iter().flat_map(|(_, page, _)| &page.texts);
+            let words: String = words.map(page::Text::words).collect();
+            warnings.extend(missing_letters(&words).filter(|_| written(dialog)));
+        }
+        Ok(Contents {
+            sheet,
+            views,
+            warnings,
+        })
+    }
+
+    fn file(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
+        let Contents { sheet, views, .. } = self.contents(cx, dialog)?;
+        if let (Some(_), [(view, shown)]) = (dialog.alone(), views.as_slice()) {
+            // Edges between smooth faces are none a cutter should follow.
+            let sharp: Vec<_> = (shown.iter())
+                .filter(|line| line.kind != LineKind::Smooth)
+                .cloned()
+                .collect();
+            return Ok(ViewDrawing::of(&sharp).dxf(view.hidden)?.into_bytes());
+        }
+        let drawing = Self::drawing(cx.view, self.data);
+        let document = self.document_name(cx);
+        let page = page_of(drawing, sheet, &views, &document, |view| {
+            self.size_of(drawing, view)
+        });
+        Ok(match dialog.format {
+            Format::Pdf => page::pdf(&[page], &document)?,
+            Format::Dxf => page.dxf(dialog.text)?.into_bytes(),
+        })
+    }
+
+    fn file_stem(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> String {
+        let drawing = Self::drawing(cx.view, self.data);
+        let mut name = self.document_name(cx);
+        if let Some((_, view)) = dialog.alone().and_then(|id| drawing.view(id)) {
+            name = format!("{name} {}", view_name(drawing, view));
+        }
+        stamped(&name, dialog.stamp.as_deref())
+    }
+
+    pub(crate) fn export_dialog<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<workspace::Dialog<'a, Message>> {
+        let dialog = self.export.as_ref()?;
+        let formats = [Format::Pdf, Format::Dxf].map(|format| (format.label(), format));
+        let mut body = column![segments("Format", dialog.format, formats, |format| {
+            Some(ExportMessage::Format(format))
+        })]
+        .spacing(8);
+        if dialog.format == Format::Dxf {
+            body = body.push(self.contents_field(cx, dialog));
+            if dialog.alone().is_none() {
+                let ways = [("As text", TextAs::Text), ("As lines", TextAs::Lines)];
+                body = body.push(segments("Text", dialog.text, ways, |text| {
+                    Some(ExportMessage::Text(text))
+                }));
+            }
+        }
+        let contents = self.contents(cx, dialog);
+        let ready = contents.is_ok();
+        let says = match (&dialog.failed, contents) {
+            (Some(failed), _) => vec![failed.clone()],
+            (None, Err(error)) => vec![error.to_string()],
+            (None, Ok(contents)) => {
+                let file = format!(
+                    "{}.{}, {}.",
+                    self.file_stem(cx, dialog),
+                    dialog.format.extension(),
+                    self.measured(cx, &contents, dialog)
+                );
+                contents.warnings.into_iter().chain([file]).collect()
+            }
+        };
+        let content = icara::Dialog::new("Export", body)
+            .hint(lines(says))
+            .actions(
+                ("Cancel", Some(ExportMessage::Close.into())),
+                ("Export", ready.then_some(ExportMessage::Save.into())),
+            );
+        Some(workspace::Dialog::unmeasured(content).modal())
+    }
+
+    /// How large what `dialog` writes is.
+    fn measured(&self, cx: &ViewCx<'_>, contents: &Contents<'_>, dialog: &ExportDialog) -> String {
+        let across = |size: [f64; 2]| {
+            let [width, height] = size.map(format_value);
+            format!("{width} x {height} mm")
+        };
+        if let (Some(_), [(view, _)]) = (dialog.alone(), contents.views.as_slice()) {
+            let subject = Self::subject(Self::drawing(cx.view, self.data), view);
+            let size = subject.and_then(|subject| self.lines.size_of(subject, Scale::FULL));
+            return format!("{} at full size", across(size.unwrap_or_default()));
+        }
+        let (name, size) = (
+            paper_name(contents.sheet.paper),
+            across(contents.sheet.size()),
+        );
+        if name == size {
+            size
+        } else {
+            format!("{name}, {size}")
+        }
+    }
+
+    /// The row picking the sheet or one of its views.
+    fn contents_field<'a>(
+        &self,
+        cx: &ViewCx<'a>,
+        dialog: &ExportDialog,
+    ) -> iced::Element<'a, Message> {
+        let drawing = Self::drawing(cx.view, self.data);
+        let name = |view: &View| format!("{}, full size", view_name(drawing, view));
+        let row = |icon, name: String, view: Option<Uuid>| {
+            icara::tree_row(icara::RowIcon::Icon(icon), name)
+                .selected(dialog.view == view)
+                .on_press(ExportMessage::View(view).into())
+                .into()
+        };
+        let rows = || {
+            let views = self.sheet(cx).into_iter().flat_map(Sheet::views);
+            let views = views.map(|view| {
+                let icon = match view.shows {
+                    Shows::Model { .. } => icara::Icon::BaseView,
+                    Shows::Side { .. } => icara::Icon::SideView,
+                };
+                row(icon, name(view), Some(view.id))
+            });
+            std::iter::once(row(icara::Icon::Drawing, "Sheet".into(), None))
+                .chain(views)
+                .collect()
+        };
+        let now = dialog.view.and_then(|id| drawing.view(id));
+        let now = now.map_or_else(|| "Sheet".into(), |(_, view)| name(view));
+        let field = icara::selection_field("Contents", Some(now), "");
+        drop_down(
+            field,
+            ExportMessage::List.into(),
+            dialog.listing,
+            rows,
+            None,
+        )
+    }
+}
+
+/// `sheet` of `drawing` with the lines of its `views`, whose size `size_of` gives.
+fn page_of(
+    drawing: &Drawing,
+    sheet: &Sheet,
+    views: &[(&View, Arc<Vec<ViewLine>>)],
+    document: &str,
+    size_of: impl Fn(&View) -> [f64; 2],
+) -> page::Page {
+    let mut page = Frame::of(drawing, sheet, document).page();
+    for (id, at) in drawing.places(sheet.id, &size_of) {
+        let Some((view, lines)) = views.iter().find(|(view, _)| view.id == id) else {
+            continue;
+        };
+        let scale = drawing.scale_of(id).unwrap_or(sheet.scale);
+        (page.lines).extend(model_io::sheet::view(
+            lines,
+            scale.factor(),
+            at,
+            view.hidden,
+        ));
+        let below = scale_below(scale, sheet.scale, size_of(view));
+        page.texts.extend(below.map(|text| text.moved(at)));
+    }
+    page
+}

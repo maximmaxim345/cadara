@@ -44,7 +44,7 @@ mod transaction;
 mod view;
 
 pub use drawing::{Drawing, LengthUnit, ProjectionAngle};
-pub use layout::Seen;
+pub use layout::{Area, Rail, Seen, TITLE_BLOCK};
 pub use number::{Finite, NotFinite};
 pub use sheet::{Paper, Scale, Sheet, TitleBlock, TitleField};
 pub use transaction::{DrawingTransaction, SheetChange, ViewChange};
@@ -73,7 +73,7 @@ impl module::Module for DrawingModule {
     }
 
     fn version() -> u32 {
-        1
+        2
     }
 }
 

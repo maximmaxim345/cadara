@@ -4,8 +4,11 @@
 mod paint;
 
 use crate::lines::Picture;
+use crate::place::Misfit;
 use computegraph::{node, ComputeGraph};
+use drawing_module::{Area, Rail};
 use iced::{mouse, Point, Rectangle, Size, Vector};
+use model_io::page::Text;
 use paint::SheetPrimitive;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -23,21 +26,19 @@ pub fn shaders() -> Vec<(&'static str, &'static str)> {
 }
 
 #[doc(hidden)]
-pub use paint::pieces;
+pub use paint::{pieces, LAYER_SIZE};
 
 /// Millimeters of paper, X to the right and Y up.
 pub type Place = [f64; 2];
 
-/// Millimeters of paper between the left edge of a sheet, where it is bound, and its border.
-pub const BINDING: f64 = 20.0;
-/// Millimeters of paper between the other edges of a sheet and its border.
-pub const BORDER: f64 = 10.0;
 /// Pixels between a sheet framed whole and the edge of the free part of the view.
 const FRAME_GAP: f32 = 16.0;
 /// Pixels past a view that still hit it.
 const REACH: f64 = 6.0;
 /// Pixels of a millimeter of paper at the largest zoom.
 const LARGEST: f64 = 400.0;
+/// Millimeters of paper a drag has to move a view, half of what places are rounded to.
+const MOVED: f64 = 0.005;
 /// The smallest zoom, as a share of the one showing the whole sheet.
 const SMALLEST: f64 = 0.25;
 /// Size on paper of the frame of a view whose lines never landed.
@@ -49,6 +50,11 @@ pub struct Sheet {
     pub id: Option<Uuid>,
     /// Width and height, zero while there is no sheet.
     pub size: [f64; 2],
+    pub title: Option<Area>,
+    /// The border and the title block.
+    pub frame: Shown,
+    /// What is written into it.
+    pub texts: Vec<Text>,
     /// Bottom to top.
     pub views: Vec<PlacedView>,
 }
@@ -63,8 +69,32 @@ pub struct PlacedView {
     /// What holds a side view in line with the view it belongs to.
     pub rail: Option<Rail>,
     pub picture: Shown,
+    /// Its scale when the title block names another, placed from its middle.
+    pub label: Option<Text>,
     /// Something in what it shows failed, or keeps it from showing its lines.
     pub failed: bool,
+    /// Why the sheet does not show all of it, or shows it over the view it belongs to.
+    pub misfit: Option<Misfit>,
+    /// The exploded view it is to show is gone, so it shows the parts together.
+    pub gone: bool,
+}
+
+impl PlacedView {
+    /// Whether the sheet warns about it.
+    #[must_use]
+    pub const fn warns(&self) -> bool {
+        self.misfit.is_some() || self.gone
+    }
+
+    /// What it takes of the sheet, its label too.
+    #[must_use]
+    pub fn area(&self) -> Area {
+        let mut area = Area::around(self.at, self.size);
+        if let Some(label) = &self.label {
+            area.low[1] = self.at[1] + label.at[1];
+        }
+        area
+    }
 }
 
 /// The picture of a view, equal only to itself.
@@ -79,18 +109,6 @@ impl PartialEq for Shown {
             _ => false,
         }
     }
-}
-
-/// The line a side view moves along.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Rail {
-    /// The view it belongs to.
-    pub of: Uuid,
-    /// The axis of the sheet, X or Y, and the way along it, 1 or -1.
-    pub axis: usize,
-    pub way: f64,
-    /// Where on the axis it touches the view it belongs to.
-    pub least: f64,
 }
 
 /// Which part of the sheet shows, and how large.
@@ -109,6 +127,8 @@ pub enum SheetRequest {
     Moved(Uuid, Place),
     /// A double click on the view.
     Open(Uuid),
+    /// A double click on the title block.
+    OpenTitle,
     /// A tap with two fingers.
     Undo,
 }
@@ -209,14 +229,14 @@ impl SheetState {
         let Some(drag) = self.drag else {
             return view.at;
         };
-        let mut next = Some(view);
-        while let Some(at) = next {
-            if at.id == drag.view {
-                return [0, 1].map(|axis| view.at[axis] + drag.at[axis] - drag.start[axis]);
-            }
-            next = at.rail.and_then(|rail| self.placed(rail.of));
+        if drag.view == view.id {
+            return drag.at;
         }
-        view.at
+        let parent = view.rail.and_then(|rail| self.placed(rail.of));
+        match view.rail.zip(parent) {
+            Some((rail, parent)) => rail.place(self.place_of(parent), self.sheet.size),
+            None => view.at,
+        }
     }
 
     fn placed(&self, id: Uuid) -> Option<&PlacedView> {
@@ -225,12 +245,15 @@ impl SheetState {
 
     /// The topmost view at `at` of the view.
     fn hit(&self, at: Point) -> Option<Uuid> {
-        let place = self.under(at);
+        let under = Area::around(self.under(at), [0.0; 2]);
         let reach = REACH / self.looking().zoom;
-        let covers = |view: &&PlacedView| {
-            (0..2).all(|axis| (place[axis] - view.at[axis]).abs() <= view.size[axis] / 2.0 + reach)
-        };
+        let covers = |view: &&PlacedView| view.area().grown(reach).holds(&under);
         self.sheet.views.iter().rev().find(covers).map(|v| v.id)
+    }
+
+    fn on_title(&self, at: Point) -> bool {
+        let under = Area::around(self.under(at), [0.0; 2]);
+        self.sheet.title.is_some_and(|title| title.holds(&under))
     }
 
     fn pan(&mut self, by: Vector) {
@@ -283,10 +306,10 @@ impl SheetState {
         };
         drag.at = [0, 1]
             .map(|axis| (drag.start[axis] + place[axis] - drag.from[axis]).clamp(0.0, size[axis]));
-        if let Some(rail) = self.placed(drag.view).and_then(|view| view.rail) {
-            let away = ((drag.at[rail.axis] - rail.least) * rail.way).max(0.0);
-            drag.at = drag.start;
-            drag.at[rail.axis] = rail.way.mul_add(away, rail.least);
+        let rail = self.placed(drag.view).and_then(|view| view.rail);
+        if let Some((rail, parent)) = rail.and_then(|rail| Some((rail, self.placed(rail.of)?))) {
+            let gap = rail.gap_at(parent.at, drag.at);
+            drag.at = Rail { gap, ..rail }.place(parent.at, size);
         }
         self.drag = Some(drag);
     }
@@ -303,6 +326,7 @@ impl SheetState {
                     self.selected = Some(view);
                     self.requests.push(SheetRequest::Open(view));
                 }
+                None if self.on_title(at) => self.requests.push(SheetRequest::OpenTitle),
                 None => self.eye = None,
             },
             GestureKind::DragStart { from } => {
@@ -331,7 +355,9 @@ impl SheetState {
                     .map(|v| self.place_of(v))
                     .collect();
                 if let Some(drag) = self.drag.take() {
-                    if self.placed(drag.view).is_some() {
+                    // A side view held at the edge of the paper keeps the gap it is to have.
+                    let moved = (0..2).any(|i| (drag.at[i] - drag.start[i]).abs() > MOVED);
+                    if moved && self.placed(drag.view).is_some() {
                         for (view, at) in self.sheet.views.iter_mut().zip(places) {
                             view.at = at;
                         }

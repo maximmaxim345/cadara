@@ -358,6 +358,40 @@ impl BuiltAssembly {
         places
     }
 
+    /// Every placed part where it really stands.
+    #[must_use]
+    pub fn standing(&self) -> Vec<Occurrence> {
+        let mut parts = self.model.occurrences.clone();
+        for part in &mut parts {
+            part.placement = *self.together.get(&part.id).unwrap_or(&part.placement);
+        }
+        parts
+    }
+
+    /// Every placed part where the whole of `explosion` moves it, and the ways they took there,
+    /// each from the middle of its part, without any when `explosion` shows none.
+    #[must_use]
+    pub fn apart(&self, explosion: &Explosion) -> (Vec<Occurrence>, Vec<Vec<[f64; 3]>>) {
+        let mut parts = self.standing();
+        let places = places(&parts);
+        let middle = |part| self.middle(part);
+        let mut ways = explosion.trails(&places, Extent::APART, &middle);
+        ways.retain(|_, _| explosion.trails);
+        let shifts = explosion.shifts(&places, Extent::APART, &middle);
+        let mut trails = Vec::new();
+        for part in &mut parts {
+            let way = ways.get(&part.id).and_then(|way| -> Option<Vec<[f64; 3]>> {
+                let from = self.middle(part.id)?;
+                Some(way.iter().map(|by| (from + by).into()).collect())
+            });
+            trails.extend(way);
+            if let Some(shift) = shifts.get(&part.id) {
+                part.placement.translation.vector += shift;
+            }
+        }
+        (parts, trails)
+    }
+
     /// Whether an exploded view shows `part` away from where it stands.
     #[must_use]
     pub fn is_apart(&self, part: Uuid) -> bool {

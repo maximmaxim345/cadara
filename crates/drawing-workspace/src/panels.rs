@@ -1,17 +1,25 @@
 //! The Sheets panel, the menu of a view and what the sheet says in place of missing lines.
 
+use crate::explosion::{explosion_of, gone_text};
 use crate::lines::Trouble;
-use crate::sheet_view::SheetState;
+use crate::place::Misfit;
+use crate::sheet_view::{PlacedView, SheetState};
 use crate::view_dialog::direction_name;
+use crate::words::words;
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Drawing, Paper, Scale, Seen, Sheet, Shows, Side, View};
+use drawing_module::{Drawing, Paper, Seen, Sheet, Shows, Side, View};
 use iced::widget::{column, container, pin, scrollable, text};
 use iced::{Element, Length};
+use model_io::sheet::scale_name;
 use uuid::Uuid;
 use workspace::{Panels, Read, Suggestion, SuggestionBar, Workspace};
 
 /// Side of the square around what the sheet says in place of missing lines.
 const NOTE_SIDE: f32 = 110.0;
+/// Width of what the sheet warns of about a view, and the height kept for it.
+const WARNING_SIZE: [f32; 2] = [270.0, 64.0];
+/// Pixels between such a view and what the sheet says about it.
+const WARNING_GAP: f32 = 12.0;
 
 /// A small grey line.
 pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
@@ -21,24 +29,15 @@ pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, 
         .into()
 }
 
-const fn paper_name(paper: Paper) -> &'static str {
-    match paper {
-        Paper::A4 => "A4",
-        Paper::A3 => "A3",
-        Paper::A2 => "A2",
-        Paper::A1 => "A1",
-        Paper::A0 => "A0",
-        Paper::AnsiA => "ANSI A",
-        Paper::AnsiB => "ANSI B",
-        Paper::AnsiC => "ANSI C",
-        Paper::AnsiD => "ANSI D",
-        Paper::AnsiE => "ANSI E",
-        Paper::Custom { .. } => "Custom",
-    }
-}
-
-pub fn scale_name(scale: Scale) -> String {
-    format!("{}:{}", scale.paper, scale.model)
+/// What `paper` is called, a size of its own by it.
+pub fn paper_name(paper: Paper) -> String {
+    model_io::sheet::paper_name(paper).map_or_else(
+        || {
+            let [width, height] = paper.size().map(workspace_kit::ui::numbers::format_value);
+            format!("{width} x {height} mm")
+        },
+        str::to_owned,
+    )
 }
 
 /// What `view` of `drawing` is called: the direction it shows, or the side when that turns the
@@ -59,6 +58,45 @@ pub fn view_name(drawing: &Drawing, view: &View) -> &'static str {
     }
 }
 
+/// What the view `id` of `drawing` is called.
+pub fn name_of(drawing: &Drawing, id: Uuid) -> &'static str {
+    (drawing.view(id)).map_or("View", |(_, view)| view_name(drawing, view))
+}
+
+/// Why `view` of `drawing` does not fit on its sheet, and what helps.
+pub fn misfit_text(drawing: &Drawing, view: &PlacedView) -> Option<String> {
+    let name = name_of(drawing, view.id);
+    Some(match view.misfit? {
+        Misfit::TooLarge => {
+            format!("{name} is too large for the sheet. Choose a smaller scale or a larger sheet.")
+        }
+        Misfit::OffSheet { root } => {
+            let moved = if root == view.id {
+                "it"
+            } else {
+                name_of(drawing, root)
+            };
+            format!("Part of {name} lies off the sheet. Move {moved}, or choose a smaller scale.")
+        }
+        Misfit::NoRoom { of, root } => {
+            let moved = root.map_or_else(String::new, |root| {
+                format!(", or move {}", name_of(drawing, root))
+            });
+            let of = name_of(drawing, of);
+            format!("There is no room for {name} next to {of}. Choose a smaller scale or a larger sheet{moved}.")
+        }
+    })
+}
+
+/// What the sheet warns of about `view` of `drawing`, and what helps.
+fn warning_text(drawing: &Drawing, view: &PlacedView) -> Option<String> {
+    let gone = view.gone.then(|| gone_text(drawing, view.id));
+    let texts: Vec<_> = (gone.into_iter())
+        .chain(misfit_text(drawing, view))
+        .collect();
+    (!texts.is_empty()).then(|| texts.join(" "))
+}
+
 /// The views of `sheet` with each side view after the one it belongs to, and how deep it lies.
 fn tree(sheet: &Sheet) -> Vec<(&View, u8)> {
     fn below<'a>(sheet: &'a Sheet, of: Option<Uuid>, depth: u8, rows: &mut Vec<(&'a View, u8)>) {
@@ -77,7 +115,12 @@ impl DrawingWorkspace {
         let state = Self::state(cx);
         let blank = Self::drawing(cx.view, self.data).sheets().is_empty() && self.dialog.is_none();
         Panels {
-            annotations: state.map_or_default(|state| self.notes(&state)),
+            annotations: state.map_or_default(|state| {
+                let mut layers = vec![words(&state)];
+                layers.extend(self.notes(&state));
+                layers.extend(self.warning_note(cx, &state));
+                layers
+            }),
             empty_state: blank.then(|| {
                 icara::empty_state(
                     "Add a view of a part or an assembly.",
@@ -87,7 +130,7 @@ impl DrawingWorkspace {
             side: vec![self.sheets_panel(cx)],
             side_folded: None,
             view_controls: None,
-            dialog: self.dialog_panel(cx),
+            dialog: self.export_dialog(cx).or_else(|| self.dialog_panel(cx)),
             overlays: self.menu_layer(cx).into_iter().collect(),
             title_menu: Vec::new(),
             bar: self.dialog.is_none().then(|| self.bar(cx)),
@@ -114,6 +157,44 @@ impl DrawingWorkspace {
                     .into()
             })
             .collect()
+    }
+
+    /// What the sheet says below a view it warns about: the selected one, else the first. An open
+    /// dialog says it itself.
+    fn warning_note<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &SheetState,
+    ) -> Option<Element<'a, Message>> {
+        if self.dialog.is_some() || state.drag.is_some() {
+            return None;
+        }
+        let warned = || state.sheet.views.iter().filter(|view| view.warns());
+        let view =
+            (warned().find(|view| state.selected == Some(view.id))).or_else(|| warned().next())?;
+        let words = warning_text(Self::drawing(cx.view, self.data), view)?;
+        let note = container(icara::status_block([icara::StatusLine::warning(words)]))
+            .style(icara::theme::panel_style)
+            .padding(iced::Padding::from([8, 10]).bottom(0))
+            .width(WARNING_SIZE[0]);
+        let below = state.on_screen([view.at[0], view.at[1] - view.size[1] / 2.0]);
+        let free = state.free;
+        // Beside a view that leaves the window it stays in sight.
+        let within = |at: f32, low: f32, room: f32| at.min(low + room).max(low);
+        Some(
+            pin(note)
+                .x(within(
+                    below.x - WARNING_SIZE[0] / 2.0,
+                    free.x,
+                    free.width - WARNING_SIZE[0],
+                ))
+                .y(within(
+                    below.y + WARNING_GAP,
+                    free.y,
+                    free.height - WARNING_SIZE[1],
+                ))
+                .into(),
+        )
     }
 
     fn sheets_panel<'a>(&'a self, cx: &ViewCx<'a>) -> Element<'a, Message> {
@@ -172,10 +253,19 @@ impl DrawingWorkspace {
     ) -> Element<'a, Message> {
         let id = view.id;
         let drawing = Self::drawing(cx.view, self.data);
-        let shown = (drawing.seen(id)).map_or_else(String::new, |(source, _)| {
+        let source = drawing.seen(id).map(|(source, _)| source);
+        let mut shown = source.map_or_else(String::new, |source| {
             workspace_kit::documents::source_name(cx.view, source)
         });
         let trouble = self.status(id).map(|trouble| trouble.text(&shown, cx.view));
+        let explosion = source.zip(drawing.explosion(id));
+        if let Some(explosion) = explosion.and_then(|(of, id)| explosion_of(cx.view, of, id)) {
+            shown = format!("{shown}, {}", explosion.name);
+        }
+        let state = Self::state(cx);
+        let warning = (state.iter().flat_map(|state| &state.sheet.views))
+            .find(|placed| placed.id == id)
+            .and_then(|placed| warning_text(drawing, placed));
         let name = icara::NameCell::Noted(view_name(drawing, view).into(), shown);
         let icon = match view.shows {
             Shows::Model { .. } => icara::Icon::BaseView,
@@ -183,13 +273,16 @@ impl DrawingWorkspace {
         };
         let row = icara::tree_row(icara::RowIcon::Icon(icon), name)
             .error(trouble.is_some())
+            .warning(warning.is_some())
             .selected(selected == Some(id))
             .on_press(Message::SelectView(id))
             .on_double_click(Message::EditView(id))
             .on_right_press(move |at| Message::OpenMenu(id, at));
-        match trouble {
-            Some(trouble) => icara::tooltip(row, trouble),
-            None => row.into(),
+        let tip: Vec<_> = trouble.into_iter().chain(warning).collect();
+        if tip.is_empty() {
+            row.into()
+        } else {
+            icara::tooltip(row, tip.join(" "))
         }
     }
 

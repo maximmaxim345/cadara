@@ -75,6 +75,18 @@ impl Drawing {
         }
     }
 
+    /// The exploded view the view `id` shows its assembly as, that of the view it is a side of.
+    #[must_use]
+    pub fn explosion(&self, id: Uuid) -> Option<Uuid> {
+        let (_, mut view) = self.view(id)?;
+        loop {
+            match view.shows {
+                Shows::Model { explosion, .. } => return explosion,
+                Shows::Side { of, .. } => view = self.view(of)?.1,
+            }
+        }
+    }
+
     /// The parts and assemblies its views show, each once.
     #[must_use]
     pub fn sources(&self) -> Vec<DataId> {

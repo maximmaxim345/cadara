@@ -570,3 +570,116 @@ fn reading_a_built_part_meshes_nothing_again() {
     // Else it would write triangles into a shape other threads read.
     assert_eq!(view_lines::DEFLECTION, modeling_module::VIEW_DEFLECTION);
 }
+
+/// The pieces of `trails` seen from the front past `solids`, each hidden or not with where it
+/// starts and ends along X.
+fn trail_pieces(solids: &[Solid], trails: &[Vec<[f64; 3]>]) -> Vec<(bool, [f64; 2])> {
+    let work = Work::new(
+        solids.iter().map(Placed::from),
+        Direction::Front.frame(),
+        Options::default(),
+    );
+    let mut work = work.with_trails(trails);
+    let lines = loop {
+        if let Some(lines) = work.advance(|| true) {
+            break lines;
+        }
+    };
+    let mut pieces: Vec<_> = (lines.iter())
+        .filter(|line| line.kind == LineKind::Trail)
+        .map(|line| {
+            assert_eq!(line.from.solid, u32::MAX, "it belongs to no solid");
+            let Curve2::Line([a, b]) = line.curve else {
+                panic!("a trail is straight, not {:?}", line.curve);
+            };
+            assert!(near(a[1], b[1]), "it runs level");
+            (line.hidden, [a[0].min(b[0]), a[0].max(b[0])])
+        })
+        .collect();
+    pieces.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    pieces
+}
+
+#[test]
+fn a_trail_is_hidden_behind_and_inside_a_solid_and_not_before_it() {
+    let block = Solid::read_all(&common::block([0.0; 3], [40.0, 30.0, 20.0])).unwrap();
+    let along = |y: f64| vec![vec![[-20.0, y, 10.0], [60.0, y, 10.0]]];
+    for y in [50.0, 15.0] {
+        let pieces = trail_pieces(&block, &along(y));
+        let wanted = [
+            (false, [-20.0, 0.0]),
+            (true, [0.0, 40.0]),
+            (false, [40.0, 60.0]),
+        ];
+        assert_eq!(pieces.len(), 3, "{pieces:?}");
+        for (got, wanted) in pieces.iter().zip(wanted) {
+            // What hides a line reaches a little past its sides.
+            let same = (0..2).all(|end| (got.1[end] - wanted.1[end]).abs() < 1e-4);
+            assert!(
+                got.0 == wanted.0 && same,
+                "{got:?}, not {wanted:?} at y {y}"
+            );
+        }
+    }
+    let before = trail_pieces(&block, &along(-10.0));
+    assert_eq!(before, [(false, [-20.0, 60.0])]);
+}
+
+#[test]
+fn a_trail_over_a_hidden_edge_leaves_it_and_is_whole_itself() {
+    let read = |at, size| Solid::read_all(&common::block(at, size)).unwrap();
+    let mut solids = read([0.0; 3], [40.0, 10.0, 20.0]);
+    solids.extend(read([10.0, 20.0, 5.0], [20.0, 10.0, 10.0]));
+    // Before both, along the lower edges of the one behind.
+    let trail = vec![[5.0, -10.0, 5.0], [35.0, -10.0, 5.0]];
+    let twice = [trail.clone(), trail.clone()];
+    assert_eq!(trail_pieces(&solids, &twice), [(false, [5.0, 35.0])]);
+
+    for hidden in [true, false] {
+        let options = Options {
+            hidden,
+            ..Options::default()
+        };
+        let placed = solids.iter().map(Placed::from);
+        let mut work = Work::new(placed, Direction::Front.frame(), options)
+            .with_trails(std::slice::from_ref(&trail));
+        let mut lines = loop {
+            if let Some(lines) = work.advance(|| true) {
+                break lines;
+            }
+        };
+        let trails = lines.iter().filter(|line| line.kind == LineKind::Trail);
+        assert_eq!(trails.count(), 1, "hidden lines {hidden}");
+        lines.retain(|line| line.kind != LineKind::Trail);
+        assert_eq!(lines, sliced(&solids, Direction::Front, options));
+        let level = |line: &&ViewLine| {
+            let Curve2::Line([a, b]) = line.curve else {
+                return false;
+            };
+            line.hidden && near(a[1], 5.0) && near(b[1], 5.0)
+        };
+        assert_eq!(lines.iter().filter(level).count(), usize::from(hidden));
+    }
+}
+
+#[test]
+fn a_trail_toward_the_viewer_is_no_line_and_none_changes_the_others() {
+    let block = Solid::read_all(&common::block([0.0; 3], [40.0, 30.0, 20.0])).unwrap();
+    let toward = vec![vec![[50.0, 0.0, 10.0], [50.0, 90.0, 10.0]]];
+    assert_eq!(trail_pieces(&block, &toward), []);
+
+    let work = Work::new(
+        block.iter().map(Placed::from),
+        Direction::Iso.frame(),
+        Options::default(),
+    );
+    let mut work = work.with_trails(&[vec![[20.0, 15.0, 10.0], [20.0, 15.0, 80.0]]]);
+    let mut lines = loop {
+        if let Some(lines) = work.advance(|| true) {
+            break lines;
+        }
+    };
+    assert!(lines.iter().any(|line| line.kind == LineKind::Trail));
+    lines.retain(|line| line.kind != LineKind::Trail);
+    assert_eq!(lines, sliced(&block, Direction::Iso, Options::default()));
+}

@@ -1156,7 +1156,7 @@ When parts change:
   also in a named view, and Undo of the delete puts them back.
 - A placed assembly moves as one piece, its own exploded views don't show.
 
-Not built: exploded views on drawings.
+A drawing shows an exploded view with the way each part took (`drawings.md`).
 
 ## 13. Patterns of placed parts
 

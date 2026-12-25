@@ -2,15 +2,18 @@
 //! the drawing.
 
 use crate::dialog::{Dialog, List};
-use crate::lines::Trouble;
-use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
+use crate::export::{ExportDialog, ExportMessage};
+use crate::lines::{Picture, Trouble};
+use crate::place::{fine, misfit};
+use crate::sheet_dialog::SheetMessage;
+use crate::sheet_view::{PlacedView, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::{
-    Drawing, DrawingModule, DrawingTransaction, Finite, ProjectionAngle, Scale, Shows, View,
-    ViewChange,
+    Drawing, DrawingModule, DrawingTransaction, Scale, TitleField, View, ViewChange,
 };
 use iced::keyboard::{key::Named, Key, Modifiers};
+use model_io::sheet::{scale_below, Frame};
 use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -19,7 +22,7 @@ use workspace::{DialogPlace, Embedding, History, Panels, Read, RestoreError, Wor
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, MARGIN};
 
-const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
+pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
 const NO_SHEET_TIP: &str = "Add a view first, which brings the sheet";
 
 #[derive(Debug, Clone)]
@@ -32,6 +35,8 @@ pub enum Message {
     EditView(Uuid),
     /// Opens the dialog of the sheet.
     EditSheet(Uuid),
+    /// Opens the dialog of the title block of the sheet on screen.
+    EditTitle,
     DeleteView(Uuid),
     /// Opens what the view shows in a tab of its own.
     OpenSource(Uuid),
@@ -45,7 +50,20 @@ pub enum Message {
     Fit,
     Confirm,
     Dialog(DialogMessage),
+    Export(ExportMessage),
     DialogResized(f32),
+}
+
+impl From<DialogMessage> for Message {
+    fn from(message: DialogMessage) -> Self {
+        Self::Dialog(message)
+    }
+}
+
+impl From<ExportMessage> for Message {
+    fn from(message: ExportMessage) -> Self {
+        Self::Export(message)
+    }
 }
 
 /// Messages of the open dialog.
@@ -59,7 +77,9 @@ pub enum DialogMessage {
     Scale(Option<Scale>),
     TypeScale(String),
     View(ViewMessage),
-    Angle(ProjectionAngle),
+    Sheet(SheetMessage),
+    /// A key typed into a text of the title block.
+    Title(TitleField, String),
     Cancel,
     Accept,
 }
@@ -74,6 +94,7 @@ impl DrawingWorkspace {
             Message::AddView => self.add_view(cx),
             Message::AddSide => self.add_side(cx),
             Message::EditSheet(id) => self.edit_sheet(cx, id),
+            Message::EditTitle => self.edit_title(cx),
             Message::EditView(id) => self.edit_view(cx, id),
             Message::DeleteView(id) => self.delete_view(cx, id),
             Message::OpenSource(id) => {
@@ -103,6 +124,7 @@ impl DrawingWorkspace {
             Message::Confirm => self.update_dialog(cx, DialogMessage::Accept),
             Message::DialogResized(height) => self.dialog_height = height,
             Message::Dialog(message) => self.update_dialog(cx, message),
+            Message::Export(message) => self.update_export(cx, message),
         }
     }
 
@@ -149,13 +171,15 @@ impl DrawingWorkspace {
 
     /// Puts the view `id` where a drag dropped it.
     fn place(&mut self, cx: &mut Cx<'_>, id: Uuid, at: [f64; 2]) {
-        // Hundredths of a millimeter are finer than any printer.
-        let fine = |at: f64| Finite::try_from((at * 100.0).round() / 100.0).unwrap_or_default();
-        let rail = Self::state(&cx.read())
-            .and_then(|state| state.sheet.views.iter().find(|view| view.id == id)?.rail);
-        let change = rail.map_or_else(
+        let gap = Self::state(&cx.read()).and_then(|state| {
+            let views = &state.sheet.views;
+            let rail = views.iter().find(|view| view.id == id)?.rail?;
+            let parent = views.iter().find(|view| view.id == rail.of)?;
+            Some(rail.gap_at(parent.at, at))
+        });
+        let change = gap.map_or_else(
             || ViewChange::SetPlace(at.map(fine)),
-            |rail| ViewChange::SetGap(fine((at[rail.axis] - rail.least) * rail.way)),
+            |gap| ViewChange::SetGap(fine(gap)),
         );
         if let Some(dialog) = &mut self.dialog {
             if let Dialog::View(dialog) = dialog {
@@ -173,13 +197,16 @@ impl DrawingWorkspace {
     }
 
     /// The sheet of `drawing` on screen with its views `shown`.
-    fn placed(&mut self, drawing: &Drawing, shown: &[View]) -> Sheet {
+    fn placed(&mut self, project: &ProjectView, drawing: &Drawing, shown: &[View]) -> Sheet {
         let Some(sheet) = self.sheet_of(drawing) else {
             self.troubles.clear();
+            self.frame = None;
             return Sheet::default();
         };
+        let document = workspace_kit::documents::source_name(project, self.data);
+        let made_of = Frame::of(drawing, sheet, &document);
         let places = drawing.places(sheet.id, |view| self.size_of(drawing, view));
-        let (id, size) = (sheet.id, sheet.size());
+        let (id, size, title) = (sheet.id, sheet.size(), sheet.title_block());
         let mut views: Vec<PlacedView> = Vec::new();
         self.troubles.clear();
         for (view, (_, at)) in shown.iter().zip(places) {
@@ -188,21 +215,10 @@ impl DrawingWorkspace {
                 continue;
             };
             let size = self.size_of(drawing, view);
-            let rail = match view.shows {
-                Shows::Model { .. } => None,
-                Shows::Side { of, side, .. } => {
-                    views.iter().find(|view| view.id == of).map(|parent| {
-                        let (axis, way) = side.toward(drawing.angle());
-                        let beside = f64::midpoint(parent.size[axis], size[axis]);
-                        Rail {
-                            of,
-                            axis,
-                            way,
-                            least: way.mul_add(beside, parent.at[axis]),
-                        }
-                    })
-                }
-            };
+            let rail = view.side_of().and_then(|of| {
+                let parent = views.iter().find(|view| view.id == of)?;
+                drawing.rail(view, size, parent.size)
+            });
             let drawn = self.lines.drawn(view.id, subject, scale, view.hidden);
             self.troubles.push((view.id, drawn.trouble));
             views.push(PlacedView {
@@ -210,14 +226,33 @@ impl DrawingWorkspace {
                 at,
                 size,
                 rail,
+                label: (drawn.picture.as_ref()).and_then(|_| scale_below(scale, sheet.scale, size)),
                 picture: Shown(drawn.picture),
                 failed: drawn.trouble.is_some(),
+                misfit: None,
+                gone: view.side_of().is_none() && Self::misses_explosion(project, drawing, view.id),
             });
         }
+        let misfits: Vec<_> = (views.iter()).map(|v| misfit(size, &views, v)).collect();
+        for (view, misfit) in views.iter_mut().zip(misfits) {
+            view.misfit = misfit;
+        }
         self.lines.keep_shown();
+        let frame = match self.frame.take() {
+            Some(kept) if kept.0 == made_of => kept,
+            _ => {
+                let page = made_of.page();
+                let picture = Arc::new(Picture::around(&page));
+                (made_of, page, picture)
+            }
+        };
+        let (_, page, picture) = self.frame.insert(frame);
         Sheet {
             id: Some(id),
             size,
+            title: Some(title),
+            frame: Shown(Some(Arc::clone(picture))),
+            texts: page.texts.clone(),
             views,
         }
     }
@@ -244,6 +279,11 @@ impl DrawingWorkspace {
                         self.edit_view(cx, id);
                     }
                 }
+                SheetRequest::OpenTitle => {
+                    if !cx.refuses(false) {
+                        self.edit_title(cx);
+                    }
+                }
             }
         }
         // Another person, an undo or History can take away what a dialog edits.
@@ -252,6 +292,11 @@ impl DrawingWorkspace {
         self.dialog
             .take_if(|dialog| read_only || !dialog.applies_to(drawing));
         let read = cx.read();
+        let nothing = self.export_blocker(&read).is_some();
+        self.export.take_if(|_| nothing);
+        if let Some(export) = &mut self.export {
+            export.view.take_if(|id| drawing.view(*id).is_none());
+        }
         let mut drawing = self.preview(&read);
         let mut shown = self.views_on_screen(&drawing);
         let wanted: Vec<_> = (shown.iter())
@@ -263,14 +308,17 @@ impl DrawingWorkspace {
             drawing = self.preview(&read);
             shown = self.views_on_screen(&drawing);
         }
-        let sheet = self.placed(&drawing, &shown);
+        let sheet = self.placed(cx.view, &drawing, &shown);
         let edited = self.dialog.as_ref().and_then(Dialog::view);
-        let still = matches!(self.dialog, Some(Dialog::Sheet(_)));
+        let still = matches!(self.dialog, Some(Dialog::Sheet(_) | Dialog::Title(_)));
         let layout = cx.layout;
         let dialog = self.dialog.is_some().then_some(self.dialog_height);
         let fixed = cx.read_only || still;
         Self::on_sheet(cx, |s| {
             if s.sheet != sheet {
+                if s.sheet.size.map(f64::to_bits) != sheet.size.map(f64::to_bits) {
+                    s.eye = None;
+                }
                 s.sheet = sheet;
             }
             s.free = free(s.view_size(), &layout, dialog);
@@ -361,6 +409,13 @@ impl Workspace for DrawingWorkspace {
             matches!(self.dialog, Some(Dialog::Sheet(_))),
             sheet.clone().filter(|_| free),
         );
+        let title = icara::Tool::new(
+            icara::Icon::TitleBlock,
+            "Title block",
+            matches!(self.dialog, Some(Dialog::Title(_))),
+            (free && sheet.is_some()).then_some(Message::EditTitle),
+        );
+        let no_sheet = busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP));
         vec![
             icara::ToolGroup::new(
                 "Views",
@@ -375,9 +430,20 @@ impl Workspace for DrawingWorkspace {
             ),
             icara::ToolGroup::new(
                 "Sheet",
-                vec![paper
-                    .search_names(&["scale", "projection angle", "first angle", "third angle"])
-                    .tip(busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP)))],
+                vec![
+                    paper
+                        .search_names(&[
+                            "paper",
+                            "scale",
+                            "projection angle",
+                            "first angle",
+                            "third angle",
+                        ])
+                        .tip(no_sheet),
+                    title
+                        .search_names(&["author", "date", "number", "material"])
+                        .tip(no_sheet),
+                ],
             ),
         ]
     }
@@ -407,8 +473,8 @@ impl Workspace for DrawingWorkspace {
             redo_tip: held(true),
             undo_name: dialog.is_none().then(|| name(false)).flatten(),
             redo_name: dialog.is_none().then(|| name(true)).flatten(),
-            export: None,
-            export_tip: None,
+            export: Some(Message::Export(ExportMessage::Open)),
+            export_tip: self.export_blocker(cx),
             print: None,
             print_tip: None,
             finish: None,
@@ -432,6 +498,10 @@ impl Workspace for DrawingWorkspace {
 
     fn shortcut(&self, cx: &ViewCx<'_>, key: &Key, modifiers: Modifiers) -> Option<Message> {
         let plain = modifiers.is_empty();
+        if self.export.is_some() {
+            let enter = matches!(key, Key::Named(Named::Enter));
+            return enter.then_some(Message::Export(ExportMessage::Save));
+        }
         match key.as_ref() {
             Key::Named(Named::Enter) if self.dialog.is_some() => Some(Message::Confirm),
             Key::Named(Named::Delete | Named::Backspace) if plain && self.dialog.is_none() => {
@@ -469,7 +539,11 @@ impl Workspace for DrawingWorkspace {
     }
 
     fn escape(&mut self, cx: &mut Cx<'_>) -> bool {
-        let dropped = Self::on_sheet(cx, |s| s.drag.take().is_some()) == Some(true);
+        if self.export.as_mut().is_some_and(ExportDialog::close_list) {
+            return true;
+        }
+        let dropped = self.export.take().is_some()
+            || Self::on_sheet(cx, |s| s.drag.take().is_some()) == Some(true);
         if dropped || self.menu.take().is_some() || self.escape_dialog(cx) {
             return true;
         }
@@ -497,6 +571,7 @@ impl Workspace for DrawingWorkspace {
                 | Message::AddSide
                 | Message::EditView(_)
                 | Message::EditSheet(_)
+                | Message::EditTitle
                 | Message::DeleteView(_)
         )
     }

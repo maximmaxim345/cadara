@@ -26,6 +26,10 @@ pub enum Shows {
         direction: Direction,
         /// Where the middle of the box around its visible lines lies on the sheet.
         at: [Finite; 2],
+        /// The exploded view of the assembly it shows the parts apart as, together without one or
+        /// once the assembly has none of that id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        explosion: Option<Uuid>,
     },
     /// What another view of the sheet shows, seen from one of its sides and in line with it.
     ///

@@ -4,8 +4,9 @@
 use crate::remote::{Remote, ServeError};
 use crate::{shown_build, Build, Halt, ModelCache, PartStep, Replica, Shown, Soon};
 use assembly_module::build::BuiltAssembly;
+use assembly_module::AssemblyModule;
 use modeling_module::body::BodyId;
-use modeling_module::occurrence::location;
+use modeling_module::occurrence::{location, Occurrence};
 use modeling_module::persistent_data::BuiltModel;
 use occara::shape::Shape;
 use occara::step::{Location, IDENTITY};
@@ -39,13 +40,25 @@ pub enum ViewParts {
     /// Instances of an assembly where its session places them, also while an exploded view shows
     /// them apart.
     Instances(Vec<Uuid>),
+    /// Everything in an assembly built to its end, its parts apart as its exploded view of this id
+    /// shows them. They stand together once the assembly has none of that id.
+    Apart(Uuid),
+}
+
+/// What a view shows.
+#[derive(Debug, Default)]
+struct Scene {
+    /// The shapes with where each of them stands.
+    parts: Vec<(Shape, Vec<Location>)>,
+    /// The ways the parts took to stand apart.
+    trails: Vec<Vec<[f64; 3]>>,
 }
 
 impl ViewParts {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         match self {
-            Self::All => false,
+            Self::All | Self::Apart(_) => false,
             Self::Bodies(ids) => ids.is_empty(),
             Self::Instances(ids) => ids.is_empty(),
         }
@@ -53,20 +66,44 @@ impl ViewParts {
 
     fn build(&self, cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Option<Build> {
         match self {
-            Self::All => Some(Build::Built),
+            Self::All | Self::Apart(_) => Some(Build::Built),
             Self::Bodies(_) => Some(crate::rolled_back_build(view, data)),
             Self::Instances(_) => shown_build(&cache.kinds, view, data),
         }
     }
 
-    /// Their shapes in the model of `shown` and where each of them stands.
-    fn placed(&self, shown: &Shown) -> Vec<(Shape, Vec<Location>)> {
+    /// Them in `shown`, which `data` of `view` built to.
+    fn scene(&self, shown: &Shown, view: &ProjectView, data: DataId) -> Scene {
         let model = shown.model();
-        match self {
-            Self::All if model.occurrences.is_empty() => bodies(model, |_| true),
-            Self::All => instances(shown, |_| true),
+        let apart = || {
+            let Self::Apart(id) = self else {
+                return None;
+            };
+            let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
+            let explosion = assembly.persistent.explosion(*id)?;
+            Some(shown.output::<BuiltAssembly>()?.apart(explosion))
+        };
+        if let Some((occurrences, trails)) = apart() {
+            return Scene {
+                parts: instances(&occurrences, |_| true),
+                trails,
+            };
+        }
+        let parts = match self {
+            Self::All | Self::Apart(_) if model.occurrences.is_empty() => bodies(model, |_| true),
+            Self::All | Self::Apart(_) => instances(&model.occurrences, |_| true),
             Self::Bodies(ids) => bodies(model, |id| ids.contains(id)),
-            Self::Instances(ids) => instances(shown, |id| ids.contains(id)),
+            Self::Instances(ids) => {
+                let standing = shown
+                    .output::<BuiltAssembly>()
+                    .map(|built| built.standing());
+                let occurrences = standing.as_ref().unwrap_or(&model.occurrences);
+                instances(occurrences, |id| ids.contains(id))
+            }
+        };
+        Scene {
+            parts,
+            ..Scene::default()
         }
     }
 }
@@ -78,15 +115,13 @@ fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, V
         .collect()
 }
 
-fn instances(shown: &Shown, wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Vec<Location>)> {
-    let assembly = shown.output::<BuiltAssembly>();
+fn instances(
+    occurrences: &[Occurrence],
+    wanted: impl Fn(&Uuid) -> bool,
+) -> Vec<(Shape, Vec<Location>)> {
     let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
-    for occurrence in shown.model().occurrences.iter().filter(|o| wanted(&o.id)) {
-        let standing = assembly
-            .as_ref()
-            .and_then(|built| built.placement(occurrence.id));
-        let location = location(&standing.unwrap_or(occurrence.placement));
-        let source = &occurrence.source;
+    for occurrence in occurrences.iter().filter(|o| wanted(&o.id)) {
+        let (source, location) = (&occurrence.source, location(&occurrence.placement));
         match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
             Some((_, places)) => places.push(location),
             None => sources.push((source, vec![location])),
@@ -232,7 +267,7 @@ impl ModelCache {
         }
         let answer = Arc::clone(&asked.answer);
         let task = LinesTask {
-            parts: Some(parts.placed(&shown)),
+            scene: Some(parts.scene(&shown, view, data)),
             from,
             smooth,
         };
@@ -305,8 +340,8 @@ impl ModelCache {
 /// The lines of a view to be worked out.
 #[derive(Debug)]
 pub struct LinesTask {
-    /// The shapes with where each of them stands, `None` when the model did not build.
-    parts: Option<Vec<(Shape, Vec<Location>)>>,
+    /// `None` when the model did not build.
+    scene: Option<Scene>,
     from: Frame,
     smooth: bool,
 }
@@ -318,7 +353,7 @@ impl LinesTask {
     /// # Panics
     /// Panics when an instance is stretched or mirrored, which no placement does.
     pub async fn run(self, mut go_on: impl AsyncFnMut() -> bool) -> Option<Lines> {
-        let Some(parts) = self.parts else {
+        let Some(Scene { parts, trails }) = self.scene else {
             return Some(Err(LinesError::Model));
         };
         let mut solids = Vec::new();
@@ -349,7 +384,7 @@ impl LinesTask {
             smooth: self.smooth,
             hidden: true,
         };
-        let mut work = Work::new(placed, self.from, options);
+        let mut work = Work::new(placed, self.from, options).with_trails(&trails);
         loop {
             if !go_on().await {
                 return None;
@@ -396,7 +431,7 @@ impl Replica {
         self.leave_out(question.halts);
         let shown = self.build(&view, (question.data, question.build));
         Ok(LinesTask {
-            parts: shown.map(|shown| question.parts.placed(&shown)),
+            scene: shown.map(|shown| question.parts.scene(&shown, &view, question.data)),
             from: question.from,
             smooth: question.smooth,
         })

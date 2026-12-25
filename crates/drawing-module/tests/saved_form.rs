@@ -13,7 +13,7 @@ const CHANGES: &str = include_str!("data/changes.jsonl");
 const DRAWING: &str = include_str!("data/drawing.json");
 
 /// Every variant [`variants`] names. A new one goes here and into a line of the file.
-const ALL: [&str; 49] = [
+const ALL: [&str; 50] = [
     "A0",
     "A1",
     "A2",
@@ -49,6 +49,7 @@ const ALL: [&str; 49] = [
     "Right",
     "Right side",
     "SetDirection",
+    "SetExplosion",
     "SetGap",
     "SetHidden",
     "SetLandscape",
@@ -149,6 +150,7 @@ fn variants(change: &DrawingTransaction) -> Vec<&'static str> {
             ViewChange::SetScale(_) => vec!["SetScale"],
             ViewChange::SetHidden(_) => vec!["SetHidden"],
             ViewChange::SetSmooth(_) => vec!["SetSmooth"],
+            ViewChange::SetExplosion(_) => vec!["SetExplosion"],
         },
         DrawingTransaction::RemoveView(_) => vec!["RemoveView"],
     }

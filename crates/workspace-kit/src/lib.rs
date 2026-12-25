@@ -21,6 +21,7 @@ pub mod materials;
 pub mod modifiers;
 pub mod parameters;
 pub mod placements;
+pub mod save;
 pub mod ui;
 pub mod value_box;
 pub mod view_frame;

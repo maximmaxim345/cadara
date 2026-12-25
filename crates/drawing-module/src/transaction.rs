@@ -52,7 +52,8 @@ pub enum SheetChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ViewChange {
-    /// Does nothing to a side view, like the next two.
+    /// Does nothing to a side view, like the next two. Another source ends the exploded view, which
+    /// belongs to the old one.
     SetSource(DataId),
     /// [`Direction::Iso`] does nothing to a view that has sides either.
     SetDirection(Direction),
@@ -63,6 +64,8 @@ pub enum ViewChange {
     SetScale(Option<Scale>),
     SetHidden(bool),
     SetSmooth(bool),
+    /// Does nothing to a side view, which shows that of the view it is a side of.
+    SetExplosion(Option<Uuid>),
 }
 
 impl DrawingTransaction {
@@ -96,15 +99,26 @@ impl SheetChange {
             Self::SetPaper(_) => {}
             Self::SetLandscape(landscape) => sheet.landscape = landscape,
             Self::SetScale(scale) => sheet.scale = scale,
-            Self::SetTitle { field, text } => sheet.title.set(field, text),
+            Self::SetTitle { field, text } => sheet.title[field] = text,
         }
     }
 }
 
 impl ViewChange {
-    pub(crate) const fn apply(self, view: &mut View) {
+    pub(crate) fn apply(self, view: &mut View) {
         match (self, &mut view.shows) {
-            (Self::SetSource(new), Shows::Model { source, .. }) => *source = new,
+            (
+                Self::SetSource(new),
+                Shows::Model {
+                    source, explosion, ..
+                },
+            ) => {
+                if *source != new {
+                    *explosion = None;
+                }
+                *source = new;
+            }
+            (Self::SetExplosion(new), Shows::Model { explosion, .. }) => *explosion = new,
             (Self::SetDirection(new), Shows::Model { direction, .. }) => *direction = new,
             (Self::SetPlace(new), Shows::Model { at, .. }) => *at = new,
             (Self::SetSide(new), Shows::Side { side, .. }) => *side = new,
@@ -113,7 +127,10 @@ impl ViewChange {
             (Self::SetHidden(hidden), _) => view.hidden = hidden,
             (Self::SetSmooth(smooth), _) => view.smooth = smooth,
             (
-                Self::SetSource(_) | Self::SetDirection(_) | Self::SetPlace(_),
+                Self::SetSource(_)
+                | Self::SetDirection(_)
+                | Self::SetPlace(_)
+                | Self::SetExplosion(_),
                 Shows::Side { .. },
             )
             | (Self::SetSide(_) | Self::SetGap(_), Shows::Model { .. }) => {}

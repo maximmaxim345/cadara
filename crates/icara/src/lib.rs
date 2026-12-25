@@ -68,6 +68,7 @@ pub mod tab_to;
 mod tag_pill;
 pub mod tap_area;
 pub mod tap_outside;
+pub mod text_field;
 pub mod theme;
 pub mod tile_grid;
 pub mod timeline;
@@ -148,6 +149,7 @@ pub use tab_to::tab_to;
 pub use tag_pill::{removable_tag, tag_labels, tag_pill, tag_row};
 pub use tap_area::{tap_area, TapArea};
 pub use tap_outside::tap_outside;
+pub use text_field::{text_field, TextField};
 pub use theme::theme;
 pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};
 pub use toolbar::{

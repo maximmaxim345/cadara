@@ -268,6 +268,7 @@ fn drawing_record(
                     source,
                     seen,
                     smooth: shown.smooth,
+                    explosion: drawing.explosion(shown.id),
                 };
                 lines.catch_up(&cache, view, &[(shown.id, subject)]);
                 let scale_now = scale.expect("the view is on a sheet");

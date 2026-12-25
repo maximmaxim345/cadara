@@ -1,0 +1,522 @@
+//! Sheets as pages, and pages as PDF and DXF files.
+
+use drawing_module::{
+    Drawing, DrawingTransaction, Paper, ProjectionAngle, Scale, Sheet, SheetChange, TitleField,
+};
+use model_io::page::{pdf, Line, Page, Pen, TextAs};
+use model_io::{font, sheet};
+use module::DataSection;
+use std::io::Read;
+use view_lines::{Curve2, Item, LineKind, Source, ViewLine};
+
+/// An edge along `curve`.
+fn edge(curve: Curve2, hidden: bool) -> ViewLine {
+    ViewLine {
+        curve,
+        kind: LineKind::Edge,
+        hidden,
+        from: Source {
+            solid: 0,
+            item: Item::Edge(0),
+        },
+    }
+}
+
+/// A drawing of one sheet of `paper`, its long side level.
+fn drawing(paper: Paper, title: &[(TitleField, &str)]) -> Drawing {
+    let mut sheet = Sheet::new("Sheet 1", paper, Scale::new(1, 2).unwrap());
+    sheet.landscape = true;
+    let id = sheet.id;
+    let mut drawing = Drawing::default();
+    drawing.apply(DrawingTransaction::AddSheet(sheet));
+    for (field, text) in title {
+        drawing.apply(DrawingTransaction::EditSheet {
+            id,
+            change: SheetChange::SetTitle {
+                field: *field,
+                text: (*text).into(),
+            },
+        });
+    }
+    drawing
+}
+
+fn framed(drawing: &Drawing) -> Page {
+    sheet::Frame::of(drawing, &drawing.sheets()[0], "Bracket drawing").page()
+}
+
+/// The streams of `file`, unpacked.
+fn streams(file: &[u8]) -> Vec<Vec<u8>> {
+    let find = |from: usize, what: &[u8]| {
+        (file[from..].windows(what.len()).position(|w| w == what)).map(|at| from + at)
+    };
+    let mut streams = Vec::new();
+    let mut from = 0;
+    while let Some(start) = find(from, b"stream\n") {
+        let start = start + b"stream\n".len();
+        let end = find(start, b"\nendstream").unwrap();
+        let mut unpacked = Vec::new();
+        let packed = flate2::read::ZlibDecoder::new(&file[start..end]).read_to_end(&mut unpacked);
+        streams.push(match packed {
+            Ok(_) => unpacked,
+            Err(_) => file[start..end].to_vec(),
+        });
+        from = end + b"\nendstream".len();
+    }
+    streams
+}
+
+/// The operators of the only page of `file`.
+fn operators(file: &[u8]) -> Vec<String> {
+    let page = String::from_utf8_lossy(&streams(file)[0]).into_owned();
+    page.lines().map(str::to_owned).collect()
+}
+
+fn numbers(line: &str) -> Vec<f64> {
+    (line.split_whitespace())
+        .filter_map(|word| word.parse().ok())
+        .collect()
+}
+
+/// The words of `file` as a program searching it reads them, through the letters it says its
+/// numbers stand for.
+fn searched(file: &[u8]) -> Vec<String> {
+    let streams = streams(file);
+    let map = String::from_utf8(streams.last().unwrap().clone()).unwrap();
+    let mut letters = std::collections::HashMap::new();
+    for line in map.lines() {
+        let codes: Vec<_> = (line
+            .split(['<', '>'])
+            .filter(|code| !code.trim().is_empty()))
+        .collect();
+        if let (true, [number, letter]) = (line.starts_with('<'), codes.as_slice()) {
+            let units: Vec<u16> = (letter.as_bytes().chunks(4))
+                .map(|unit| u16::from_str_radix(std::str::from_utf8(unit).unwrap(), 16).unwrap())
+                .collect();
+            let number = u16::from_str_radix(number, 16).unwrap();
+            letters.insert(number, String::from_utf16(&units).unwrap());
+        }
+    }
+    let page = &streams[0];
+    let mut words = Vec::new();
+    let mut from = 0;
+    while let Some(end) = page[from..].windows(3).position(|w| w == b" Tj") {
+        let shown = &page[from..from + end];
+        let start = shown.iter().rposition(|byte| *byte == b'\n').unwrap_or(0);
+        words.push(
+            read(&shown[start..])
+                .iter()
+                .map(|number| letters[number].as_str())
+                .collect(),
+        );
+        from += end + 3;
+    }
+    words
+}
+
+/// The numbers of a PDF string, two bytes each.
+fn read(string: &[u8]) -> Vec<u16> {
+    let string = string.trim_ascii();
+    let bytes: Vec<u8> = if let Some(hex) = string.strip_prefix(b"<") {
+        (hex.strip_suffix(b">").unwrap().chunks(2))
+            .map(|two| u8::from_str_radix(std::str::from_utf8(two).unwrap(), 16).unwrap())
+            .collect()
+    } else {
+        let mut bytes = Vec::new();
+        let mut rest = string[1..string.len() - 1].iter();
+        while let Some(byte) = rest.next() {
+            bytes.push(match byte {
+                b'\\' => match rest.next().unwrap() {
+                    b'n' => b'\n',
+                    b'r' => b'\r',
+                    b't' => b'\t',
+                    b'b' => 8,
+                    b'f' => 12,
+                    first @ b'0'..=b'7' => {
+                        // The writer gives each number three digits.
+                        let more = [*first, *rest.next().unwrap(), *rest.next().unwrap()];
+                        more.iter().fold(0, |byte, digit| byte * 8 + (digit - b'0'))
+                    }
+                    other => *other,
+                },
+                other => *other,
+            });
+        }
+        bytes
+    };
+    bytes
+        .chunks(2)
+        .map(|two| u16::from_be_bytes([two[0], two[1]]))
+        .collect()
+}
+
+#[test]
+fn an_edge_of_100_mm_at_1_to_2_is_50_mm_in_the_pdf() {
+    let lines = [edge(Curve2::Line([[-20.0, 0.0], [80.0, 0.0]]), false)];
+    let drawing = drawing(Paper::A4, &[]);
+    let mut page = sheet::blank(&drawing.sheets()[0]);
+    let half = Scale::new(1, 2).unwrap().factor();
+    page.lines
+        .extend(sheet::view(&lines, half, [100.0, 80.0], false));
+    let file = pdf(&[page], "Bracket").unwrap();
+
+    let text = String::from_utf8_lossy(&file).into_owned();
+    let (_, paper) = text.split_once("/MediaBox [").unwrap();
+    let paper = numbers(paper.split_once(']').unwrap().0);
+    for (side, points) in [297.0, 210.0].into_iter().zip(&paper[2..]) {
+        assert!((points * 25.4 / 72.0 - side).abs() < 1e-4, "{paper:?}");
+    }
+    let page = operators(&file);
+    let unit = numbers(page.iter().find(|line| line.ends_with(" cm")).unwrap());
+    let from = numbers(page.iter().find(|line| line.ends_with(" m")).unwrap());
+    let to = numbers(page.iter().find(|line| line.ends_with(" l")).unwrap());
+    assert!((unit[0] * 25.4 / 72.0 - 1.0).abs() < 1e-6, "{unit:?}");
+    assert_eq!((from, to), (vec![75.0, 80.0], vec![125.0, 80.0]));
+}
+
+#[test]
+fn pens_are_as_wide_as_the_paper_asks_for() {
+    let line = |hidden, y| edge(Curve2::Line([[0.0, y], [50.0, y]]), hidden);
+    let lines = [line(false, 0.0), line(true, 10.0)];
+    for (paper, thick, thin, codes) in [
+        (Paper::A3, "0.5 w", "0.25 w", ["50", "25"]),
+        (Paper::AnsiB, "0.5 w", "0.25 w", ["50", "25"]),
+        (Paper::A2, "0.7 w", "0.35 w", ["70", "35"]),
+    ] {
+        let drawing = drawing(paper, &[]);
+        let mut page = sheet::blank(&drawing.sheets()[0]);
+        page.lines
+            .extend(sheet::view(&lines, 1.0, [100.0, 80.0], true));
+        let operators = operators(&pdf(std::slice::from_ref(&page), "Bracket").unwrap());
+        let widths: Vec<_> = operators
+            .iter()
+            .filter(|line| line.ends_with(" w"))
+            .collect();
+        assert_eq!(widths, [thin, thick], "{paper:?}");
+        assert!(operators.contains(&"[3 1] 0 d".to_owned()), "{operators:?}");
+
+        let file = page.dxf(TextAs::Text).unwrap();
+        for (layer, code) in ["VISIBLE", "HIDDEN"].into_iter().zip(codes) {
+            let (_, record) = file
+                .split_once(&format!("AcDbLayerTableRecord\n  2\n{layer}\n"))
+                .unwrap();
+            let record = record.split_once("\n  0\n").unwrap().0;
+            assert!(record.ends_with(&format!("370\n{code}")), "{record}");
+        }
+    }
+}
+
+/// Points along the curves of `operators`, which draw one line.
+fn drawn_points(operators: &[String]) -> Vec<[f64; 2]> {
+    let mut from = numbers(operators.iter().find(|line| line.ends_with(" m")).unwrap());
+    let mut points = Vec::new();
+    for line in operators.iter().filter(|line| line.ends_with(" c")) {
+        let ends = numbers(line);
+        for step in 0..=10 {
+            let t = f64::from(step) / 10.0;
+            let u = 1.0 - t;
+            points.push([0, 1].map(|axis| {
+                u * u * u * from[axis]
+                    + 3.0 * u * u * t * ends[axis]
+                    + 3.0 * u * t * t * ends[2 + axis]
+                    + t * t * t * ends[4 + axis]
+            }));
+        }
+        from = ends[4..].to_vec();
+    }
+    assert!(!points.is_empty());
+    points
+}
+
+#[test]
+fn a_circle_in_the_pdf_is_round_and_closed() {
+    let circle = Curve2::Arc {
+        center: [0.0, 0.0],
+        radius: 40.0,
+        start: 0.0,
+        sweep: std::f64::consts::TAU,
+    };
+    let drawing = drawing(Paper::A4, &[]);
+    let mut page = sheet::blank(&drawing.sheets()[0]);
+    // The middle of a view is that of its box, which is exact for straight lines.
+    let across = edge(Curve2::Line([[-50.0, -50.0], [50.0, 50.0]]), false);
+    let lines = [edge(circle, false), across];
+    page.lines
+        .extend(sheet::view(&lines, 1.0, [100.0, 80.0], false));
+    let operators = operators(&pdf(&[page], "Bracket").unwrap());
+    for at in drawn_points(&operators) {
+        let radius = (at[0] - 100.0).hypot(at[1] - 80.0);
+        assert!((radius - 40.0).abs() < 1e-3, "{radius}");
+    }
+    assert!(operators.contains(&"h".to_owned()));
+}
+
+#[test]
+fn an_ellipse_in_the_pdf_has_its_axes() {
+    let turn = 0.4_f64;
+    let ellipse = Curve2::Ellipse {
+        center: [100.0, 80.0],
+        major: [40.0 * turn.cos(), 40.0 * turn.sin()],
+        ratio: 0.3,
+        start: 0.0,
+        sweep: std::f64::consts::TAU,
+    };
+    let mut page = sheet::blank(&drawing(Paper::A4, &[]).sheets()[0]);
+    page.lines.push(Line {
+        pen: Pen::Visible,
+        curve: ellipse,
+    });
+    let points = drawn_points(&operators(&pdf(&[page], "Bracket").unwrap()));
+    for at in &points {
+        let [x, y] = [at[0] - 100.0, at[1] - 80.0];
+        let along = x.mul_add(turn.cos(), y * turn.sin()) / 40.0;
+        let across = y.mul_add(turn.cos(), -x * turn.sin()) / 12.0;
+        assert!((along.hypot(across) - 1.0).abs() < 1e-3, "{at:?}");
+    }
+    let far = |at: &[f64; 2]| (at[0] - 100.0).hypot(at[1] - 80.0);
+    assert!(points.iter().any(|at| (far(at) - 40.0).abs() < 1e-3));
+    assert!(points.iter().any(|at| (far(at) - 12.0).abs() < 1e-3));
+}
+
+#[test]
+fn letters_the_font_lacks_are_not_read_back_as_others() {
+    let title = [(TitleField::Title, "A 漢字")];
+    let file = pdf(&[framed(&drawing(Paper::A4, &title))], "Bracket").unwrap();
+    let words = searched(&file);
+    assert!(words.iter().any(|w| w == "A \u{FFFD}\u{FFFD}"), "{words:?}");
+}
+
+#[test]
+fn the_text_of_a_pdf_can_be_searched_in_german_and_polish() {
+    let drawing = drawing(
+        Paper::A4,
+        &[
+            (TitleField::Title, "Prüfstück, groß"),
+            (TitleField::Material, "Stal nierdzewna, żółć"),
+            // An accent typed after its letter, as macOS hands it over.
+            (TitleField::Author, "Zoe\u{308}"),
+        ],
+    );
+    let file = pdf(&[framed(&drawing)], "Bracket").unwrap();
+    let words = searched(&file);
+    for expected in [
+        "Prüfstück, groß",
+        "Stal nierdzewna, żółć",
+        "Zoë",
+        "1:2",
+        "1/1",
+        "A4",
+    ] {
+        assert!(
+            words.iter().any(|w| w == expected),
+            "{expected} in {words:?}"
+        );
+    }
+}
+
+#[test]
+fn the_same_text_in_a_dxf_file_is_plain_ascii() {
+    let title = [(TitleField::Title, "Prüfstück 漢 100%% ^")];
+    let file = framed(&drawing(Paper::A4, &title))
+        .dxf(TextAs::Text)
+        .unwrap();
+    assert!(file.is_ascii());
+    assert!(
+        file.contains("\nPr\\U+00FCfst\\U+00FCck \\U+6F22 100%%%%%% ^ \n"),
+        "{file}"
+    );
+    let lines = framed(&drawing(Paper::A4, &title))
+        .dxf(TextAs::Lines)
+        .unwrap();
+    assert!(
+        !lines.contains("\nTEXT\n  5\n"),
+        "no letters are left as text"
+    );
+    assert!(lines.matches("LWPOLYLINE").count() > 100);
+}
+
+#[test]
+fn an_empty_title_is_the_name_of_the_document() {
+    let words = |drawing: &Drawing| -> Vec<String> {
+        (framed(drawing).texts.iter())
+            .map(|text| text.words().to_owned())
+            .collect()
+    };
+    assert!(words(&drawing(Paper::A4, &[])).contains(&"Bracket drawing".to_owned()));
+    let named = words(&drawing(Paper::A4, &[(TitleField::Title, "Holder")]));
+    assert!(named.contains(&"Holder".to_owned()), "{named:?}");
+    assert!(!named.contains(&"Bracket drawing".to_owned()), "{named:?}");
+}
+
+#[test]
+fn everything_in_the_title_block_stays_inside_its_cells() {
+    let long =
+        "A very long text that no cell of a title block has room for, whatever its height is";
+    let every = [
+        TitleField::Title,
+        TitleField::Number,
+        TitleField::Author,
+        TitleField::Date,
+        TitleField::Material,
+    ];
+    let papers = [
+        Paper::A4,
+        Paper::A0,
+        Paper::AnsiA,
+        Paper::Custom {
+            width: 100.0.try_into().unwrap(),
+            height: 100.0.try_into().unwrap(),
+        },
+    ];
+    for paper in papers {
+        for landscape in [false, true] {
+            let mut drawing = drawing(paper, &every.map(|field| (field, long)));
+            let id = drawing.sheets()[0].id;
+            drawing.apply(DrawingTransaction::EditSheet {
+                id,
+                change: SheetChange::SetLandscape(landscape),
+            });
+            let sheet = &drawing.sheets()[0];
+            let (block, border) = (sheet.title_block(), sheet.border());
+            assert!(border.grown(1e-9).holds(&block), "{paper:?}");
+            let page = framed(&drawing);
+            // The lines that go up through the row the text stands in, each a side of a cell.
+            let sides: Vec<_> = (page.lines.iter())
+                .filter_map(|line| match line.curve {
+                    Curve2::Line([a, b]) if line.pen == Pen::Block && a[0] == b[0] => Some((a, b)),
+                    _ => None,
+                })
+                .collect();
+            let inside = |at: [f64; 2]| {
+                block.low[0] < at[0] && at[0] < block.high[0] && at[1] > block.low[1]
+            };
+            let texts: Vec<_> = page.texts.iter().filter(|text| inside(text.at)).collect();
+            assert!(texts.len() >= 14, "{paper:?} has {} texts", texts.len());
+            for text in texts {
+                let end = text.at[0] + font::width(text.words(), text.height);
+                assert!(end < block.high[0], "{} on {paper:?}", text.words());
+                assert!(text.at[1] + text.height < block.high[1]);
+                for (a, b) in &sides {
+                    let crosses = text.at[0] < a[0] && a[0] < end;
+                    let level = a[1].min(b[1]) < text.at[1] && text.at[1] < a[1].max(b[1]);
+                    assert!(!(crosses && level), "{} on {paper:?}", text.words());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_projection_symbol_has_its_circles_where_the_view_from_the_left_lies() {
+    for (angle, right) in [
+        (ProjectionAngle::First, true),
+        (ProjectionAngle::Third, false),
+    ] {
+        let mut drawing = drawing(Paper::A4, &[]);
+        drawing.apply(DrawingTransaction::SetAngle(angle));
+        let page = framed(&drawing);
+        let circle = page.lines.iter().find_map(|line| match line.curve {
+            Curve2::Arc { center, .. } => Some(center[0]),
+            _ => None,
+        });
+        // The cone is the only shape of the block with sides that are neither level nor upright.
+        let slanted: Vec<_> = (page.lines.iter())
+            .filter_map(|line| match line.curve {
+                Curve2::Line([a, b]) if a[0] != b[0] && a[1] != b[1] => Some([a, b]),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(slanted.len(), 2);
+        let cone = slanted[0][0][0].midpoint(slanted[0][1][0]);
+        assert_eq!(circle.unwrap() > cone, right, "{angle:?}");
+        // Both circles show, so they are seen from the small end, which faces left.
+        let [a, b] = slanted[0];
+        let (left, other) = if a[0] < b[0] { (a, b) } else { (b, a) };
+        let middle = (slanted.iter().flatten()).map(|at| at[1]).sum::<f64>() / 4.0;
+        assert!((left[1] - middle).abs() < (other[1] - middle).abs());
+    }
+}
+
+#[test]
+fn a_line_that_lies_nowhere_makes_no_file() {
+    let lost = edge(Curve2::Line([[0.0, 0.0], [f64::NAN, 1.0]]), false);
+    let mut page = sheet::blank(&drawing(Paper::A4, &[]).sheets()[0]);
+    page.lines
+        .extend(sheet::view(&[lost], 1.0, [100.0, 80.0], false));
+    assert!(pdf(std::slice::from_ref(&page), "Bracket").is_err());
+    assert!(page.dxf(TextAs::Text).is_err());
+}
+
+#[test]
+fn a_text_of_a_million_letters_is_cut_like_any_other() {
+    let long = "wide words ".repeat(100_000);
+    let title = [(TitleField::Title, &*long), (TitleField::Material, &*long)];
+    let page = framed(&drawing(Paper::A4, &title));
+    let cut: Vec<_> = (page.texts.iter())
+        .filter(|text| text.words().starts_with("wide"))
+        .collect();
+    // Two lines of the title, right of the material.
+    assert_eq!(cut.len(), 3);
+    for text in &cut {
+        let room = if text.at[0] > 167.0 { 63.0 } else { 57.0 };
+        let width = font::width(text.words(), text.height);
+        assert!((room - 15.0..=room).contains(&width), "{}", text.words());
+    }
+    assert_eq!(cut.iter().filter(|t| t.words().ends_with('…')).count(), 2);
+}
+
+#[test]
+fn only_a_view_with_another_scale_says_it_below() {
+    let scale = |paper, model| Scale::new(paper, model).unwrap();
+    let below = |own| sheet::scale_below(own, scale(1, 2), [60.0, 40.0]);
+    assert_eq!(below(scale(1, 2)), None);
+    assert_eq!(below(scale(2, 4)), None, "the same in other numbers");
+    let text = below(scale(1, 5)).unwrap();
+    assert_eq!(text.words(), "1:5");
+    let width = font::width("1:5", text.height);
+    assert!((text.at[0] + width / 2.0).abs() < 1e-9, "in the middle");
+    assert!(text.at[1] + text.height < -20.0, "clear of the view");
+}
+
+#[test]
+fn trails_are_thin_chain_lines_on_a_layer_of_their_own() {
+    let along = |y| Curve2::Line([[0.0, y], [50.0, y]]);
+    let trail = |hidden| ViewLine {
+        kind: LineKind::Trail,
+        ..edge(along(10.0), hidden)
+    };
+    let drawing = drawing(Paper::A4, &[]);
+    let page = |lines: &[ViewLine]| {
+        let mut page = sheet::blank(&drawing.sheets()[0]);
+        (page.lines).extend(sheet::view(lines, 1.0, [100.0, 80.0], true));
+        page
+    };
+    let edges = edge(along(0.0), false);
+    let with = page(&[edges.clone(), trail(false)]);
+    let operators = operators(&pdf(std::slice::from_ref(&with), "Bracket").unwrap());
+    let dashes = operators.iter().position(|line| line == "[6 1 1 1] 0 d");
+    assert!(dashes.is_some(), "{operators:?}");
+    assert!(operators.contains(&"0.25 w".to_owned()), "{operators:?}");
+
+    let file = with.dxf(TextAs::Text).unwrap();
+    assert!(
+        file.contains("AcDbLayerTableRecord\n  2\nTRAIL\n"),
+        "{file}"
+    );
+    let (_, line_type) = file
+        .split_once("AcDbLinetypeTableRecord\n  2\nCHAIN\n")
+        .unwrap();
+    let line_type = line_type.split_once("\n  0\n").unwrap().0;
+    let lengths: Vec<f64> = (line_type.split("\n 49\n").skip(1))
+        .map(|rest| rest.lines().next().unwrap().trim().parse().unwrap())
+        .collect();
+    assert_eq!(lengths, [6.0, -1.0, 1.0, -1.0]);
+
+    // One behind material is left out, so the file is the one without it.
+    let without = page(std::slice::from_ref(&edges))
+        .dxf(TextAs::Text)
+        .unwrap();
+    assert!(!without.contains("CHAIN") && !without.contains("TRAIL"));
+    let behind = page(&[edges, trail(true)]);
+    assert_eq!(behind.dxf(TextAs::Text).unwrap(), without);
+}

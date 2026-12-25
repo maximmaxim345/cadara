@@ -2,19 +2,21 @@
 //! writes it.
 
 use crate::boundary::DialogMessage;
-use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, List, Steps};
+use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, Dropped, List, Steps};
+use crate::explosion::{explosion_of, explosions_of, GONE};
 use crate::lines::{Subject, Trouble};
-use crate::panels::{note, scale_name, view_name};
-use crate::place::{clear_place, inside, Taken};
+use crate::panels::{misfit_text, name_of, note, view_name};
+use crate::place::{clear_place, over, Over};
 use crate::sheet_view::UNKNOWN;
 use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::{
-    Direction, Drawing, DrawingModule, DrawingTransaction, Finite, Scale, Sheet, Shows, Side, View,
-    ViewChange,
+    Area, Direction, Drawing, DrawingModule, DrawingTransaction, Finite, Scale, Sheet, Shows, Side,
+    View, ViewChange,
 };
 use iced::widget::{column, text};
 use iced::Element;
 use model_cache::Soon;
+use model_io::sheet::scale_name;
 use project::DataId;
 use uuid::Uuid;
 use workspace::Read;
@@ -56,6 +58,8 @@ pub enum Showing {
         direction: Direction,
         /// Where the view lies, `None` for a place clear of the other views.
         at: Option<[Finite; 2]>,
+        /// The exploded view it shows its assembly as.
+        explosion: Option<Uuid>,
     },
     Side {
         of: Uuid,
@@ -101,6 +105,8 @@ impl Choice {
 #[derive(Debug, Clone, Copy)]
 pub enum ViewMessage {
     Show(DataId),
+    /// The exploded view to show, `None` for the parts together.
+    Explode(Option<Uuid>),
     From(Direction),
     Of(Uuid),
     Side(Side),
@@ -116,9 +122,7 @@ pub struct ViewDialog {
     /// The view is not on the sheet yet.
     pub new: bool,
     pub choices: Steps<Choice>,
-    pub list: Option<List>,
-    /// The scale being typed.
-    pub typed: String,
+    pub dropped: Dropped,
     title: String,
 }
 
@@ -129,8 +133,7 @@ impl ViewDialog {
             sheet: Uuid::new_v4(),
             new,
             choices: Steps::new(choice),
-            list: None,
-            typed: String::new(),
+            dropped: Dropped::default(),
             title,
         }
     }
@@ -158,7 +161,16 @@ impl ViewDialog {
     pub fn update(&mut self, message: ViewMessage) {
         let mut choice = self.choices.now;
         match (message, &mut choice.showing) {
-            (ViewMessage::Show(new), Showing::Model { source, .. }) => *source = Some(new),
+            (
+                ViewMessage::Show(new),
+                Showing::Model {
+                    source, explosion, ..
+                },
+            ) => {
+                explosion.take_if(|_| *source != Some(new));
+                *source = Some(new);
+            }
+            (ViewMessage::Explode(new), Showing::Model { explosion, .. }) => *explosion = new,
             (ViewMessage::From(new), Showing::Model { direction, .. }) => *direction = new,
             (ViewMessage::Side(new), Showing::Side { side, .. }) => *side = new,
             (ViewMessage::Hidden(hidden), _) if hidden != choice.hidden => {
@@ -195,15 +207,20 @@ impl ViewDialog {
                     source,
                     direction,
                     at,
+                    explosion,
                 },
                 Showing::Model {
                     source: old_source,
                     direction: old_direction,
                     at: old_at,
+                    explosion: old_explosion,
                 },
             ) => {
                 let source = source.filter(|_| source != old_source);
                 changes.extend(source.map(ViewChange::SetSource));
+                changes.extend(
+                    (explosion != old_explosion).then_some(ViewChange::SetExplosion(explosion)),
+                );
                 changes.extend(
                     (direction != old_direction).then_some(ViewChange::SetDirection(direction)),
                 );
@@ -255,9 +272,10 @@ impl DrawingWorkspace {
             source,
             direction: Direction::Front,
             at: None,
+            explosion: None,
         });
         let mut dialog = ViewDialog::new(Uuid::new_v4(), true, "Base view".into(), choice);
-        dialog.list = source.is_none().then_some(List::Sources);
+        dialog.dropped.list = source.is_none().then_some(List::Sources);
         self.open_dialog(cx, dialog);
     }
 
@@ -326,13 +344,13 @@ impl DrawingWorkspace {
             choice = choice.taking_after(parent);
         }
         if let Some(Dialog::View(dialog)) = &mut self.dialog {
-            dialog.list = None;
+            dialog.dropped.list = None;
             dialog.choices.set(choice);
         }
     }
 
     /// The first side of the view `of` without a view where a new one at `scale`, `gap` away, lies
-    /// inside the border and clear of the others, else the first without a view.
+    /// inside the border, clear of the title block and the others, else the first without a view.
     fn free_side(&self, cx: &ViewCx<'_>, of: Uuid, gap: Finite, scale: Option<Scale>) -> Side {
         let drawing = Self::drawing(cx.view, self.data);
         let Some((sheet, _)) = drawing.view(of) else {
@@ -362,14 +380,15 @@ impl DrawingWorkspace {
             let mut own = None;
             for (placed, at) in tried.places(sheet.id, size) {
                 let size = tried.view(placed).map_or(UNKNOWN, |(_, view)| size(view));
+                let area = Area::around(at, size);
                 if placed == id {
-                    own = Some(Taken { at, size });
+                    own = Some(area);
                 } else {
-                    others.push(Taken { at, size });
+                    others.push(area);
                 }
             }
             own.is_some_and(|own| {
-                inside(sheet.size(), own.at, own.size) && !others.iter().any(|o| o.covers(&own))
+                over(sheet, &own).is_none() && !others.iter().any(|other| other.overlaps(&own))
             })
         };
         let free: Vec<_> = (SIDES.iter())
@@ -395,10 +414,12 @@ impl DrawingWorkspace {
                 source,
                 direction,
                 at,
+                explosion,
             } => Showing::Model {
                 source: Some(source),
                 direction,
                 at: Some(at),
+                explosion,
             },
             Shows::Side { of, side, gap } => Showing::Side { of, side, gap },
         };
@@ -464,6 +485,7 @@ impl DrawingWorkspace {
                 source: Some(source),
                 direction,
                 at,
+                explosion,
             } => {
                 let (sheet, free) = if let Some(sheet) = self.sheet(cx) {
                     let free = || self.default_place(cx, sheet, source, choice);
@@ -480,6 +502,7 @@ impl DrawingWorkspace {
                     source,
                     direction,
                     at: free,
+                    explosion,
                 };
                 (sheet, shows)
             }
@@ -531,6 +554,7 @@ impl DrawingWorkspace {
             source,
             seen,
             smooth: view.smooth,
+            explosion: drawing.explosion(view.id),
         })
     }
 
@@ -543,24 +567,27 @@ impl DrawingWorkspace {
         choice: Choice,
     ) -> [Finite; 2] {
         let drawing = Self::drawing(cx.view, self.data);
-        let Showing::Model { direction, .. } = choice.showing else {
+        let Showing::Model {
+            direction,
+            explosion,
+            ..
+        } = choice.showing
+        else {
             return start::middle(sheet);
         };
         let subject = Subject {
             source,
             seen: direction.into(),
             smooth: choice.smooth,
+            explosion,
         };
         let scale = choice.scale.unwrap_or(sheet.scale);
         let size = self.lines.size_of(subject, scale).unwrap_or(UNKNOWN);
         let size_of = |view: &View| self.size_of(drawing, view);
         let taken: Vec<_> = (drawing.places(sheet.id, size_of).into_iter())
-            .filter_map(|(id, at)| {
-                let size = size_of(drawing.view(id)?.1);
-                Some(Taken { at, size })
-            })
+            .filter_map(|(id, at)| Some(Area::around(at, size_of(drawing.view(id)?.1))))
             .collect();
-        clear_place(sheet.size(), &taken, size).map(|at| Finite::try_from(at).unwrap_or_default())
+        clear_place(sheet, &taken, size).map(|at| Finite::try_from(at).unwrap_or_default())
     }
 
     /// The parts and assemblies of the project by name, which a view can show.
@@ -591,22 +618,17 @@ impl DrawingWorkspace {
         let drawing = Self::drawing(cx.view, self.data);
         let choice = dialog.choices.now;
         let (what, scale) = match choice.showing {
-            Showing::Model {
-                source, direction, ..
-            } => {
+            Showing::Model { .. } => {
                 let sheet = self.sheet(cx).map(|sheet| scale_name(sheet.scale));
                 let follows = sheet.map_or_else(|| "Fits the sheet".into(), of_the("Sheet's"));
-                (
-                    self.model_rows(cx, dialog, source, direction),
-                    Some(follows),
-                )
+                (self.model_rows(cx, dialog), Some(follows))
             }
             Showing::Side { of, side, .. } => {
                 let parent = drawing.view(of).map(|(_, view)| view_name(drawing, view));
                 let parent = parent.unwrap_or("View");
                 let follows = drawing.scale_of(of).map(scale_name);
                 let field = if dialog.new {
-                    self.parent_field(cx, drawing, dialog.list, of, parent)
+                    self.parent_field(cx, drawing, dialog.dropped.list, of, parent)
                 } else {
                     text(format!("Side of {parent}"))
                         .size(icara::theme::TEXT_BODY)
@@ -625,7 +647,12 @@ impl DrawingWorkspace {
         let switch = [("Off", false), ("On", true)];
         let body = column![
             what,
-            scale_field(choice.scale, scale, dialog.list, &dialog.typed),
+            scale_field(
+                choice.scale,
+                scale,
+                dialog.dropped.list,
+                &dialog.dropped.typed
+            ),
             segments("Hidden lines", choice.hidden, switch, |on| {
                 Some(DialogMessage::View(ViewMessage::Hidden(on)))
             }),
@@ -667,14 +694,51 @@ impl DrawingWorkspace {
         drop_list(field, List::Views, open, rows, None)
     }
 
-    /// The Shows and Direction rows of a view of a model.
-    fn model_rows<'a>(
-        &self,
+    /// The row picking the exploded view `shown` of the assembly `source`, `None` when it has none
+    /// and the view shows none.
+    fn explosion_field<'a>(
         cx: &ViewCx<'a>,
-        dialog: &ViewDialog,
-        source: Option<DataId>,
-        direction: Direction,
-    ) -> Element<'a, Message> {
+        open: Option<List>,
+        source: DataId,
+        shown: Option<Uuid>,
+    ) -> Option<Element<'a, Message>> {
+        const TOGETHER: &str = "Assembled";
+        let explosions = explosions_of(cx.view, source);
+        if explosions.is_empty() && shown.is_none() {
+            return None;
+        }
+        let row = |icon, name: String, id: Option<Uuid>| {
+            let pick = DialogMessage::View(ViewMessage::Explode(id));
+            icara::tree_row(icara::RowIcon::Icon(icon), name)
+                .selected(shown == id)
+                .on_press(Message::Dialog(pick))
+                .into()
+        };
+        let rows = || {
+            let apart =
+                (explosions.iter()).map(|e| row(icara::Icon::Explode, e.name.clone(), Some(e.id)));
+            std::iter::once(row(icara::Icon::Assembly, TOGETHER.into(), None))
+                .chain(apart)
+                .collect()
+        };
+        let name = shown.map_or(TOGETHER, |id| {
+            explosion_of(cx.view, source, id).map_or("Gone", |shown| &shown.name)
+        });
+        let field = icara::selection_field("Exploded view", Some(name.to_owned()), "");
+        Some(drop_list(field, List::Explosions, open, rows, None))
+    }
+
+    /// The Shows, Exploded view and Direction rows of a view of a model.
+    fn model_rows<'a>(&self, cx: &ViewCx<'a>, dialog: &ViewDialog) -> Element<'a, Message> {
+        let Showing::Model {
+            source,
+            direction,
+            explosion,
+            ..
+        } = dialog.choices.now.showing
+        else {
+            return column![].into();
+        };
         let name = source.map(|source| workspace_kit::documents::source_name(cx.view, source));
         let field = icara::selection_field("Shows", name, "Pick a part or an assembly");
         let rows = || {
@@ -692,55 +756,92 @@ impl DrawingWorkspace {
                 })
                 .collect()
         };
-        let shows = drop_list(field, List::Sources, dialog.list, rows, None);
+        let shows = drop_list(field, List::Sources, dialog.dropped.list, rows, None);
         let views = Self::drawing(cx.view, self.data).sheets().iter();
         let has_sides = (views.flat_map(Sheet::views)).any(|v| v.side_of() == Some(dialog.id));
         let directions = segments("Direction", direction, DIRECTIONS, |direction| {
             (direction != Direction::Iso || !has_sides)
                 .then_some(DialogMessage::View(ViewMessage::From(direction)))
         });
-        column![shows, icara::short_end(directions)]
+        let explosions = source
+            .filter(|source| cx.view.module_of(*source).is_some())
+            .and_then(|of| Self::explosion_field(cx, dialog.dropped.list, of, explosion));
+        column![shows]
+            .push(explosions)
+            .push(icara::short_end(directions))
             .push(has_sides.then(|| note("Iso is off, since this view has side views.")))
             .spacing(8)
             .into()
     }
 
-    /// Says which view passes the border of the sheet, the first among `of` and the side views
-    /// that move with it, or among all without one.
-    pub(crate) fn outside(&self, cx: &ViewCx<'_>, of: Option<Uuid>) -> Option<String> {
-        let state = Self::state(cx)?;
+    /// What keeps a view from its place on the sheet, the first among `of` and the side views that
+    /// move with it, or among all without one: a warning for one the sheet has no room for, else a
+    /// note for one that passes the border or lies on the title block.
+    pub(crate) fn misplaced<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        of: Option<Uuid>,
+    ) -> (Option<icara::StatusLine<'a, Message>>, Option<String>) {
+        let preview = self.preview(cx);
+        let Some((state, sheet)) = Self::state(cx).zip(self.sheet_of(&preview)) else {
+            return (None, None);
+        };
         let mut along: Vec<Uuid> = of.into_iter().collect();
-        let passes = state.sheet.views.iter().find(|view| {
+        let mut views = state.sheet.views.clone();
+        views.retain(|view| {
             // A view comes before its sides.
             if view.rail.is_some_and(|rail| along.contains(&rail.of)) {
                 along.push(view.id);
             }
-            (of.is_none() || along.contains(&view.id))
-                && !inside(state.sheet.size, view.at, view.size)
-        })?;
-        if of == Some(passes.id) {
-            return Some("It passes the border of the sheet.".into());
+            of.is_none() || along.contains(&view.id)
+        });
+        if let Some(text) = views.iter().find_map(|view| misfit_text(&preview, view)) {
+            return (Some(icara::StatusLine::warning(text)), None);
         }
+        let over = (views.iter()).find_map(|view| Some((view.id, over(sheet, &view.area())?)));
+        let note = over.map(|(id, over)| {
+            let name = if of == Some(id) {
+                "It"
+            } else {
+                name_of(&preview, id)
+            };
+            let does = match over {
+                Over::Border => "passes the border of the sheet",
+                Over::TitleBlock => "lies on the title block",
+            };
+            format!("{name} {does}.")
+        });
+        (None, note)
+    }
+
+    /// Why each view the sheet on screen has no room for does not fit.
+    pub(crate) fn misfits(&self, cx: &ViewCx<'_>) -> Vec<String> {
         let preview = self.preview(cx);
-        let name = view_name(&preview, preview.view(passes.id)?.1);
-        Some(format!("{name} passes the border of the sheet."))
+        let state = Self::state(cx);
+        (state.iter().flat_map(|state| &state.sheet.views))
+            .filter_map(|view| misfit_text(&preview, view))
+            .collect()
     }
 
     /// What is wrong with the view of `dialog`, and why Accept is off.
     fn view_notes<'a>(&self, cx: &ViewCx<'a>, dialog: &ViewDialog) -> Option<Element<'a, Message>> {
         let trouble = self.status(dialog.id);
+        let preview = self.preview(cx);
         let status = trouble.map(|trouble| {
-            let preview = self.preview(cx);
             let source = preview.seen(dialog.id).map(|(source, _)| source);
             let name = source.map(|source| workspace_kit::documents::source_name(cx.view, source));
             icara::StatusLine::error(trouble.text(&name.unwrap_or_default(), cx.view))
         });
+        let gone = matches!(dialog.choices.now.showing, Showing::Model { .. })
+            && Self::misses_explosion(cx.view, &preview, dialog.id);
+        let gone = gone.then(|| icara::StatusLine::warning(GONE));
         // The status already says that what it showed is gone.
         let hint = (self.blocker(cx)).filter(|_| trouble != Some(Trouble::Gone));
-        let outside = self.outside(cx, Some(dialog.id));
+        let (misfit, passes) = self.misplaced(cx, Some(dialog.id));
         // Above the footer, so the inputs stay in place when a line comes or goes.
-        let below = lines(hint.map(str::to_owned).into_iter().chain(outside));
-        (status.is_some() || below.is_some())
+        let below = lines(hint.map(str::to_owned).into_iter().chain(passes));
+        let status: Vec<_> = (status.into_iter()).chain(gone).chain(misfit).collect();
+        (!status.is_empty() || below.is_some())
             .then(|| column![icara::status_block(status)].push(below).into())
     }
 }

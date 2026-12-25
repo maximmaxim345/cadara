@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::explosion::{Along, ExplodeStep, Explosion};
 use assembly_module::AssemblyModule;
 use model_cache::{PartStep, WalkedStep};
 use modeling_module::expression::{Expression, ParameterOverrides, Units};
@@ -400,4 +401,20 @@ pub fn max_z(shape: &occara::shape::Shape) -> f64 {
         .vertices()
         .iter()
         .fold(f64::NEG_INFINITY, |hi, v| hi.max(v.z()))
+}
+
+/// An exploded view `id` that moves the instance `part` by `by` with a trail.
+pub fn pulled_apart(id: Uuid, part: u128, by: [f64; 3]) -> AssemblyTransaction {
+    AssemblyTransaction::AddExplosion(Explosion {
+        id,
+        name: "Exploded 1".into(),
+        steps: vec![ExplodeStep {
+            id: Uuid::from_u128(1),
+            instances: [Uuid::from_u128(part)].into(),
+            along: Along::of_assembly(by),
+            distance: nalgebra::Vector3::from(by).norm(),
+            evenly: false,
+        }],
+        trails: true,
+    })
 }

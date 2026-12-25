@@ -313,6 +313,7 @@ A DXF file holds flat lines at full size, for a laser cutter, a router, a
 drawing or another CAD tool. CADara writes these files and does not read
 them. A part
 bent from sheet is laid flat first with its own tool (`flat-pattern.md`).
+The PDF and DXF files of a drawing's sheet are in `drawings.md`.
 
 With DXF chosen `Contents` says what the file holds: `Selection`, what was
 selected before the dialog opened, or `View`, parts seen from a side. It

@@ -14,6 +14,8 @@ mod boundary;
 #[cfg(debug_driver)]
 mod debug;
 mod dialog;
+mod explosion;
+mod export;
 mod failure;
 pub mod lines;
 mod panels;
@@ -22,10 +24,14 @@ mod sheet_dialog;
 pub mod sheet_view;
 mod sizes;
 mod start;
+mod title_dialog;
 mod view_dialog;
+mod words;
 
 pub use boundary::{DialogMessage, Message};
 pub use dialog::List;
+pub use export::ExportMessage;
+pub use sheet_dialog::SheetMessage;
 pub use start::{start, NoShape};
 pub use view_dialog::ViewMessage;
 
@@ -44,11 +50,19 @@ pub struct DrawingWorkspace {
     data: DataId,
     cache: Arc<model_cache::ModelCache>,
     lines: lines::Lines,
+    /// The border and the title block of the sheet on screen, what they were made from and what
+    /// draws them.
+    frame: Option<(
+        model_io::sheet::Frame,
+        model_io::page::Page,
+        Arc<lines::Picture>,
+    )>,
     /// What is wrong with the views of the sheet on screen, `None` for those that are fine.
     troubles: Vec<(Uuid, Option<lines::Trouble>)>,
     /// The sheet on screen, the first one while it is `None` or gone.
     sheet: Option<Uuid>,
     dialog: Option<dialog::Dialog>,
+    export: Option<export::ExportDialog>,
     dialog_height: f32,
     /// The open menu of a view's row and where it opens.
     menu: Option<(Uuid, iced::Point)>,
@@ -68,9 +82,11 @@ impl DrawingWorkspace {
             data,
             cache,
             lines: lines::Lines::default(),
+            frame: None,
             troubles: Vec::new(),
             sheet: None,
             dialog: None,
+            export: None,
             dialog_height: 0.0,
             menu: None,
         }
@@ -84,6 +100,10 @@ impl DrawingWorkspace {
 
     pub(crate) fn sheet<'a>(&self, cx: &ViewCx<'a>) -> Option<&'a drawing_module::Sheet> {
         self.sheet_of(Self::drawing(cx.view, self.data))
+    }
+
+    pub(crate) fn document_name(&self, cx: &ViewCx<'_>) -> String {
+        workspace_kit::documents::source_name(cx.view, self.data)
     }
 
     /// The sheet of `drawing` that is on screen.
