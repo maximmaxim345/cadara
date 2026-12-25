@@ -117,12 +117,12 @@ const KNOWN: &[Known] = &[
         shape: "spring",
         from: &[Front, Back, Left, Right],
         at_most: Differences {
-            visible_missing: 3.0,
+            visible_missing: 4.0,
             hidden_missing: 3.0,
             ..NONE
         },
         because: "The kernel draws the seam along the crest of the wire, here where it leaves the \
-                  outline.",
+                  outline. How much differs between platforms.",
     },
     Known {
         shape: "spring",

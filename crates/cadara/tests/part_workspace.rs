@@ -1409,7 +1409,14 @@ fn measure_takes_the_distance_from_a_face_to_a_datum() {
     part.msg("measure");
     part.click_world(ON_THE_TOP_FACE);
     part.click_world(ON_THE_DATUM);
-    let measured = dump_line(&part, "debug dump measure:");
+    let picked = std::time::Instant::now();
+    let measured = loop {
+        let measured = dump_line(&part, "debug dump measure:");
+        if measured.contains("computing=false") || picked.elapsed().as_secs() > 60 {
+            break measured;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
     assert!(
         measured.contains("picks=2 quantities=[Distance(20.0"),
         "{measured}"
