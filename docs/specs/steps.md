@@ -830,10 +830,16 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   translucent.
 - Extrude, Revolve, Sweep, Loft, Coil, Gear, Rib, Lid, Contour flange, Thicken, Pattern, Hole and Combine record
   their tool, every other step (Fillet, Chamfer, Flange, Convert to sheet, Shell, Draft, Move, Delete
-  face, Offset face, Split, Scale, Move face) records the difference of the body before and after it,
-  and when those volumes don't add up its faces are tinted instead.
+  face, Offset face, Split, Scale, Move face) records the difference of the body before and after it.
+  When those volumes don't add up its faces are tinted instead. The volume of
+  a freeform body (a loft, a sweep) is only known to about 1 in 10,000, more
+  than a small rounding on it holds, so there the difference counts when it
+  holds every face the step made, to within 1 % of its area.
   The faces of a Thread are always tinted, since what it removes would cover
   it (`thread.md`).
+- The difference leaves out a solid that takes a face the step only trimmed or
+  left as it was, so a cut that goes wrong in the kernel doesn't tint the
+  whole body.
 - The removed volume and its edges also draw faded where the model hides
   them, so a pocket's depth shows from outside.
 - While a handle drags, the faces are tinted and the difference shows on

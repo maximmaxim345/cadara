@@ -15,6 +15,9 @@ picking on the original edges.
   rounded or cut body, with the removed material in red and added material
   (a concave edge) in green, and the knob with its value box on the edge
   under the largest rounded or cut face.
+- This holds on freeform bodies (a loft, a sweep) too. Where the kernel can't
+  work out what the step removes, only the rounded or cut faces are tinted
+  (`docs/specs/steps.md`, Previews).
 - A click on a picked edge removes it, and the preview follows. Picking and
   removing edges is one undo step each in the dialog's own history, as
   today.
