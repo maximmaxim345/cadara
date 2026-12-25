@@ -1,7 +1,7 @@
 //! Hollow bodies the Convert to sheet step made into sheets, laid flat.
 #![cfg(not(target_arch = "wasm32"))]
 
-use model_io::flat::unfold::Unfolded;
+use model_io::flat::unfold::{Refused, Unfolded};
 use modeling_module::operation::convert_to_sheet::ConvertToSheet;
 use modeling_module::operation::sketch::Plane;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
@@ -11,7 +11,8 @@ use occara::shape::Shape;
 #[path = "../../modeling-module/tests/common/hollow.rs"]
 mod hollow;
 use hollow::{
-    assert_sound, boxed, converted, reference, shapes, sheet, tub, with, DOWN, FRONT, UP,
+    assert_sound, boxed, converted, inward, propose, reference, shapes, sheet, tub, with, DOWN,
+    FRONT, REFLEX, UP,
 };
 
 const K: f64 = 0.44;
@@ -159,4 +160,64 @@ fn a_small_bend_far_from_the_origin_is_round() {
         ..converted(&pd, DOWN)
     };
     assert_flat(&with(pd, convert).build(), 4, "far away");
+}
+
+#[test]
+fn what_is_proposed_at_inward_corners_lies_flat_at_any_size() {
+    for (name, pd) in inward() {
+        let built = pd.build();
+        for (bend_radius, gap) in [(2.0, 0.5), (0.2, 1.5), (5.0, 0.05)] {
+            let mut convert = ConvertToSheet {
+                bend_radius,
+                gap,
+                ..converted(&pd, DOWN)
+            };
+            propose(&built, &mut convert);
+            let made = with(pd.clone(), convert).build();
+            assert_sound(&made);
+            let unfolded = Unfolded::of(&made.shape, None, K);
+            let unfolded = unfolded.unwrap_or_else(|error| panic!("{name}: {}", error.why));
+            assert!(unfolded.doubts.is_empty(), "{name}: {:?}", unfolded.doubts);
+        }
+    }
+}
+
+/// Bends each `nth` choice of the edges of `pd` and checks that the step warns just where Flat pattern refuses.
+fn warned(pd: &PersistentData, walls: u32, nth: usize) -> [usize; 2] {
+    let convert = converted(pd, DOWN);
+    let built = pd.build();
+    let face = convert.face.as_ref().expect("it has a face");
+    let all = wall_edges(&built, face);
+    let sheet = built.hollow_sheet(face).expect("it is hollow");
+    let choices = (0u32..1 << all.len()).filter(|choice| choice.count_ones() == walls - 1);
+    let choices = choices.map(|choice| {
+        let bends = (0..all.len()).filter(|edge| choice >> edge & 1 == 1);
+        bends.map(|edge| all[edge].clone()).collect::<Vec<_>>()
+    });
+    let whole = choices.filter(|bends| sheet.settled(&[], bends).0.len() == bends.len());
+    let mut found = [0; 2];
+    for bends in whole.step_by(nth) {
+        let convert = ConvertToSheet {
+            bends,
+            ..convert.clone()
+        };
+        let made = with(pd.clone(), convert).build();
+        assert!(made.errors.is_empty(), "{}", made.errors[0]);
+        let overlaps = match Unfolded::of(&made.shape, None, K) {
+            Ok(_) => false,
+            Err(error) => {
+                assert_eq!(error.why, Refused::Overlap);
+                true
+            }
+        };
+        assert_eq!(made.warnings.len(), usize::from(overlaps));
+        found[usize::from(overlaps)] += 1;
+    }
+    found
+}
+
+#[test]
+fn a_choice_of_edges_warns_just_where_two_walls_would_share_a_spot() {
+    let found = warned(&tub(Plane::XY, &REFLEX, 40.0), 7, 9);
+    assert!(found[0] > 5 && found[1] > 5, "{found:?}");
 }

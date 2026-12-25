@@ -219,6 +219,32 @@ fn a_bracket_has_the_length_worked_out_by_hand_from_either_side() {
 }
 
 #[test]
+fn steps_in_the_rim_smaller_than_its_ends_are_joined_at_leave_no_gap() {
+    // Without the second of two such steps the lines beside them would lie too far apart to be joined.
+    let one = vec![[60.0, 20.0], [60.0005, 20.0]];
+    let two = vec![[60.0, 20.0], [60.0007, 20.0], [60.0012, 20.0005]];
+    let three = [two.clone(), vec![[60.002, 20.0005]]].concat();
+    for steps in [one, two, three] {
+        let end = steps[steps.len() - 1][0];
+        let corners = [
+            vec![[0.0, 0.0], [60.0, 0.0]],
+            steps,
+            vec![[end, 40.0], [0.0, 40.0]],
+        ];
+        let mut corners = corners.concat();
+        // Whichever of its edges comes first, and either way around.
+        for _ in 0..corners.len() {
+            corners.rotate_left(1);
+            for way in [1.0, -1.0] {
+                let plate = face(&corners, |[x, y]| [x * way, y, 0.0]);
+                let plate = plate.extrude(&Vector::new(0.0, 0.0, 2.0)).unwrap();
+                near(area(&unfold(&plate)), 2400.0, 0.05);
+            }
+        }
+    }
+}
+
+#[test]
 fn the_flat_sheet_lies_in_the_plane_of_its_base_with_the_bend_line_in_the_middle_of_the_bend() {
     let shape = bracket();
     let base = facing(&shape, [0.0, 0.0, 1.0]);

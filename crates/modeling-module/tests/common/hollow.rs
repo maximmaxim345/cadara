@@ -155,17 +155,24 @@ pub fn cut(plane: Plane, min: (f64, f64), max: (f64, f64), depth: f64) -> Persis
 pub fn converted(pd: &PersistentData, out: [f64; 3]) -> ConvertToSheet {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{}", built.errors[0]);
-    let face = reference(&built, &Shape::from_face(&face_to(&built, out)));
-    let bends = built.hollow_sheet(&face);
-    let bends = bends.map_or_else(Vec::new, |sheet| sheet.proposed());
-    ConvertToSheet {
-        face: Some(face),
-        bends,
+    let mut convert = ConvertToSheet {
+        face: Some(reference(&built, &Shape::from_face(&face_to(&built, out)))),
         bend_radius: RADIUS,
         gap: GAP,
         relief: RELIEF,
         ..ConvertToSheet::default()
-    }
+    };
+    propose(&built, &mut convert);
+    convert
+}
+
+/// Gives `convert` the edges its face proposes in `built`, none where it is no sheet.
+pub fn propose(built: &BuiltModel, convert: &mut ConvertToSheet) {
+    let sheet = convert
+        .face
+        .as_ref()
+        .and_then(|face| built.hollow_sheet(face));
+    convert.bends = sheet.map_or_else(Vec::new, |sheet| sheet.proposed(convert));
 }
 
 pub fn with(mut pd: PersistentData, convert: ConvertToSheet) -> PersistentData {
@@ -230,5 +237,120 @@ pub fn shapes() -> Vec<(&'static str, PersistentData)> {
         ("slanted in plan", tub(Plane::XY, &slanted, 40.0)),
         ("five walls", tub(Plane::XY, &five, 40.0)),
         ("eight walls", tub(Plane::XY, &eight, 30.0)),
+    ]
+}
+
+/// The outline of a floor with an inward corner.
+pub const REFLEX: [(f64, f64); 6] = [
+    (0.0, 0.0),
+    (100.0, 0.0),
+    (100.0, 30.0),
+    (50.0, 30.0),
+    (50.0, 80.0),
+    (0.0, 80.0),
+];
+
+/// A hollow L whose inward corner lies between an upright wall and one that ends at `top` instead of 50.
+pub fn leaning_notch(top: f64) -> PersistentData {
+    let corners = [(0.0, -80.0), (100.0, -80.0), (100.0, 0.0), (0.0, 0.0)];
+    let mut pd = solid(Plane::XY, &corners, SIZE[2]);
+    let notch = [(50.0, 0.0), (110.0, 0.0), (110.0, 40.0), (top, 40.0)];
+    extrude(
+        &mut pd,
+        20,
+        (Plane::XZ, &notch),
+        50.0,
+        ExtrudeMode::Subtract,
+    );
+    shell(&mut pd, &[UP]);
+    pd
+}
+
+/// The outline of a floor whose long side turns inwards by `deep` at X 110, a blunt inward corner.
+pub const fn dented(deep: f64) -> [(f64, f64); 5] {
+    [
+        (0.0, 0.0),
+        (200.0, 0.0),
+        (200.0, 100.0),
+        (110.0, 100.0 - deep),
+        (0.0, 100.0),
+    ]
+}
+
+/// Hollow bodies whose floor has inward corners.
+pub fn inward() -> Vec<(&'static str, PersistentData)> {
+    let floor = |corners: &[(f64, f64)]| tub(Plane::XY, corners, 25.0);
+    let t = [
+        (0.0, 0.0),
+        (120.0, 0.0),
+        (120.0, 30.0),
+        (80.0, 30.0),
+        (80.0, 70.0),
+        (45.0, 70.0),
+        (45.0, 30.0),
+        (0.0, 30.0),
+    ];
+    let u = [
+        (0.0, 0.0),
+        (110.0, 0.0),
+        (110.0, 70.0),
+        (75.0, 70.0),
+        (75.0, 30.0),
+        (30.0, 30.0),
+        (30.0, 70.0),
+        (0.0, 70.0),
+    ];
+    let z = [
+        (0.0, 0.0),
+        (70.0, 0.0),
+        (70.0, 30.0),
+        (110.0, 30.0),
+        (110.0, 90.0),
+        (40.0, 90.0),
+        (40.0, 60.0),
+        (0.0, 60.0),
+    ];
+    let plus = [
+        (30.0, 0.0),
+        (70.0, 0.0),
+        (70.0, 35.0),
+        (100.0, 35.0),
+        (100.0, 70.0),
+        (70.0, 70.0),
+        (70.0, 100.0),
+        (30.0, 100.0),
+        (30.0, 70.0),
+        (0.0, 70.0),
+        (0.0, 35.0),
+        (30.0, 35.0),
+    ];
+    let blunt = [
+        (0.0, 0.0),
+        (120.0, 0.0),
+        (120.0, 60.0),
+        (60.0, 45.0),
+        (0.0, 60.0),
+    ];
+    let sharp = [
+        (0.0, 0.0),
+        (120.0, 0.0),
+        (120.0, 90.0),
+        (60.0, 25.0),
+        (0.0, 90.0),
+    ];
+    let mut side = solid(Plane::XZ, &REFLEX, 40.0);
+    shell(&mut side, &[FRONT]);
+    vec![
+        ("L", tub(Plane::XY, &REFLEX, 40.0)),
+        ("T", floor(&t)),
+        ("U", floor(&u)),
+        ("Z", floor(&z)),
+        ("plus", floor(&plus)),
+        ("blunt corner", floor(&blunt)),
+        ("shallow corner", floor(&dented(5.0))),
+        ("sharp corner", floor(&sharp)),
+        ("notch leaning out", leaning_notch(60.0)),
+        ("notch leaning in", leaning_notch(42.0)),
+        ("L on its side", side),
     ]
 }

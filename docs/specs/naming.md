@@ -615,7 +615,8 @@ names of section 2:
   parent (`flange.md`, Face names).
 - Convert to sheet: `FlangeBend`, `FlangeFlank` and `FlangeRelief` for its
   bends, and `SheetRip` for the end of a wall at an edge, with both walls as
-  parents (`convert-to-sheet.md`, Face names).
+  parents, and at a blunt inward corner the wall past it as a third
+  (`convert-to-sheet.md`, Face names).
 
 ## 14. Extrude ends on a curved face
 

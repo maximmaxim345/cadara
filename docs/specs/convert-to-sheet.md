@@ -31,6 +31,9 @@ an Extrude, a Shell, a cut or an imported file.
    wall to wall until every wall hangs on one bend. Of several edges a wall can
    hang on it takes the one nearest to the face, then the longest. Edges of one
    length are told apart by their names, so every platform proposes the same.
+   Where that edge would lay the wall on another one once the sheet is flat, as
+   beside an inward corner of the floor, it takes the next one that doesn't. When
+   no choice of edges lies flat, it proposes the plain one and the step warns.
 5. A click on another edge bends it and rips the one it replaces, so every wall
    still hangs on one bend. A click on a bent edge takes it out. Either of the
    two sharp lines of an edge stands for it, the one inside or the one outside.
@@ -65,7 +68,8 @@ an Extrude, a Shell, a cut or an imported file.
 
 Flat walls of one thickness that meet at sharp edges, upright or leaning, open
 at any side or closed all around, with holes and notches in them. A slot across
-an edge splits its bend in two. Bodies of one bend, like an L, work too. What
+an edge splits its bend in two. Bodies of one bend, like an L, work too. The
+floor and every other wall may have inward corners, as an L, T or U has. What
 stands free on one side of a wall, like a boss on the floor, stays there. A
 pocket, a rim or another part of a wall that is thinner on one side only stays
 too, though Flat pattern then warns or refuses.
@@ -102,9 +106,6 @@ thickness, which is the same shape.
 - "Something stands on a wall where it is bent or ripped. Move that step after
   this one." for a boss at an edge, and for a chamfer between two walls that
   hang together over others too.
-- "At an inward corner both walls would lie on the same spot once the sheet is
-  flat. Cut one of the two walls off before this step and make it a part of its
-  own." for an L-shaped floor with walls all around.
 - "A wall hangs on no bend. Pick one of its edges."
 - "The bends and rips cut a piece of the part off. Enter a smaller inside
   radius, corner gap or relief." also where only a strip of a wall lies along a
@@ -123,8 +124,11 @@ The step still builds, with a warning:
 - "A hole reaches into the bend at Edge 1, so the bend is open there. Move the
   hole, or enter a smaller inside radius."
 
-A sheet that overlaps itself once unfolded builds without a word here. Flat
-pattern says so.
+- "Laid flat, the wall bent at Edge 1 would lie on another one. Click another of
+  its edges to bend it there instead." where both walls at an inward corner bend
+  from the floor, for example. Flat pattern refuses such a sheet. A body that no
+  choice of edges lays flat, like a floor with walls all around a hole, keeps the
+  warning whatever is clicked.
 
 ## What is stored
 
@@ -160,7 +164,8 @@ walls, also between two that both don't touch the picked face.
 - `FlangeRelief { side, wall }` is a wall of a relief, with the picked edge and
   the wall it is cut into as parents.
 - `SheetRip` is the end of a wall at an edge, with that wall and the other one
-  as parents, each by its face outside.
+  as parents, each by its face outside. At a blunt inward corner the end of the
+  floor beside the corner has the wall past the corner as a third parent.
 
 An edge has a direction of its own: it runs as the face outside of one of its
 walls has it on its left, that of the face with the smaller name. The start and
@@ -194,9 +199,27 @@ for a new pick.
 - What is left of both walls at a bend line gives the length of the bend, so a
   slot splits it. Then each plate gets its reliefs, and the bends, from their
   exact section, are joined to all plates in one go.
+- At an inward corner the cuts of both edges into the floor end on the line
+  where they meet, so no sliver of floor is left between them and no relief is
+  needed there. At a blunt one that line can lie before the corner, as a bend is
+  cut back further than a rip. The bend then goes on to the corner all the same,
+  and the floor gets a square end there. Only with a Corner gap of a few
+  hundredths of a millimeter a relief is cut beside it.
 - Two bends that meet at the corner of a wall share one relief, and each starts
   as far from the corner as Relief is wide. Where the walls of the relief would
   meet deeper than twice that, it ends as deep as it is wide.
+- The proposal and the warning lay the walls out flat around the picked face:
+  the outline of each wall, cut back at the edge it hangs on to where the bend
+  starts and at all others as for a rip, turned into the plane of the wall it
+  hangs on and moved by the length of the bend, with the K factor 0.44 Flat
+  pattern starts with. Two walls that share more than a hundredth of a millimeter
+  overlap. A hole counts as free room. The bends themselves and the reliefs are
+  left out of this.
+- The proposal hangs one wall after the other. When a wall lies free on none of
+  its edges, it goes back and tries the next edge of the wall before, up to
+  10,000 tries. Walls that touch no others but the picked one and each other, like
+  those of a hole, are tried by themselves first. When they never lie free the
+  search ends there.
 - The join is judged by its volume and by points in the bends, and tried again
   with a tolerance of 0.0001 mm. One that leaves two bodies fails the step.
 - A step that fails leaves the body as it was.
@@ -213,12 +236,13 @@ for a new pick.
    where the look of a tab's corner matters.
 5. The sheet keeps the outside size of the body. A box becomes the tray that
    Flange makes flush with the same numbers.
-6. Walls at an inward corner are refused, as bending both from the floor lays
-   them on the same spot.
+6. Two walls on the same spot warn and don't fail the step. The bent part is
+   right and can be exported, only its flat sheet isn't, and the next click on an
+   edge may settle it.
 
 ## Left out
 
-- Inward corners.
+- Cutting a sheet that can't lie flat into two parts.
 - Round reliefs, a relief width apart from its depth, a gap per edge.
 - Rips where one wall covers the end of the other.
 - Drag handles and Convert to sheet on the suggestion bar.
