@@ -48,17 +48,16 @@ impl AssemblyWorkspace {
     pub(crate) fn draft_pattern<'v>(cx: &ViewCx<'v>) -> Option<&'v InstancePattern> {
         match &Self::draft(cx)?.draft.item {
             DraftItem::Pattern(pattern) => Some(pattern),
-            DraftItem::Instance(_) | DraftItem::Joint(_) | DraftItem::Explosion(_) => None,
+            DraftItem::Instance(_)
+            | DraftItem::Joint(_)
+            | DraftItem::MotionLink(_)
+            | DraftItem::Explosion(_) => None,
         }
     }
 
     /// The patterns as the view shows them, the drafted one in its place.
     pub(crate) fn patterns(cx: &ViewCx<'_>) -> Vec<InstancePattern> {
-        let mut patterns = Self::assembly(cx).patterns().to_vec();
-        if let Some(draft) = Self::draft(cx) {
-            draft.splice_into(&mut Vec::new(), &mut Vec::new(), &mut patterns);
-        }
-        patterns
+        Self::items(cx).patterns
     }
 
     /// The copy selected alone as a whole part or by one of its faces.

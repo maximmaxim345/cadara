@@ -1034,30 +1034,32 @@ instance may hold overrides of its part's parameters, by
 `Parameter::id`, which `Sources::built` passes to the build of its part.
 When that build has errors, the assembly build also asks for the part
 with its own values and records in `BuiltAssembly::override_failures`
-the first step that fails only with the overrides, which the Parts panel
-and the dialog show without building.
+the first step that fails only with the overrides, and in
+`position_failures` the joints that fail only with the positions of a
+flexible instance, also inside one placed in it, which the Parts panel and
+the dialog show without building.
 Instances, joints and patterns keep the numbers typed as expressions beside their
 values (`src/number.rs`, `Numbered`), and the build resolves them against
 the table before it places and joins, recording what can't resolve in
 `input_errors`.
 `AssemblySession` (`src/session.rs`) holds the assembly draft (Insert,
-Move, Joint, Pattern dialogs), the engine of section 3.2 over a `DraftItem` with
+Move, Joint, Pattern, Motion link dialogs), the engine of section 3.2 over a `DraftItem` with
 whether only the part's parameters show (`AssemblyDraft`, serialized
 through `src/saved_draft.rs`), the live drag, the animated
 joints and hidden instances. `ItemTool` (`src/tool.rs`, section 3.2) is
-the Insert, Move, Joint and Pattern dialogs without UI: opening, edits as undo
+the Insert, Move, Joint, Pattern and Motion link dialogs without UI: opening, edits as undo
 batches, Accept, Cancel, Undo inside the draft and what the build said
 about the drafted item. `src/tool/joint.rs` holds the Joint's inputs
 beside its caller's `JointDialog`: a new joint seeded from two selected
 parts, snap picks with the refusal of a second snap on the same part, the
 axis following the second snap until chosen, the type with its default
-name, Flip and what blocks Accept. The numbers of the dialogs and their
+name, Flip and what blocks Accept, and `src/tool/motion_link.rs` those of
+the Motion link. The numbers of the dialogs and their
 limits still live in `crates/assembly-workspace/src/dialogs.rs`, and so does
 refusing a typed one (an offset or angle that does not read, a limit past
 the opposite limit): `ItemTool::edit` writes any value it is given. Tests:
-`tests/joint_tool.rs`. `src/tool/pattern.rs` holds the same for a pattern
-beside its caller's `PatternDialog` (`tests/pattern_tool.rs`).
-`Assembly::build_shown` (`src/build.rs`)
+`tests/joint_tool.rs` and `tests/motion_link_tool.rs`. `src/tool/pattern.rs` holds the same for a
+pattern beside its caller's `PatternDialog` (`tests/pattern_tool.rs`). `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
 groups moves the ungrounded group onto the other, and only a joint inside
@@ -1072,7 +1074,12 @@ the loop never folds over to its other side, and `src/build.rs` remembers
 the last loops that stayed open (`OPEN`), so a drag elsewhere doesn't search
 them again. That needs every joint to have `Joint::together`. One joint
 saved without it leaves the assembly to the Levenberg-Marquardt pose solver
-of before (`src/joint_solver.rs`), so saved parts stay where they were. A
+of before (`src/joint_solver.rs`), so saved parts stay where they were.
+Motion links (`src/motion_link.rs`) are applied after all joints, in list
+order. Each adds one equation (`mechanism::Tie`) between two joint values, and
+the joints it links count as one loop, so drags, limits and freedoms take
+them in without a case of their own. An applied joint keeps the angle a link
+gave it, since a part's place doesn't tell whole turns. A
 joint that fails is recorded as an error and
 moves nothing, so its part stays at its stored placement. Accept of a joint
 stores the placements and joint values its build shows, and Accept of a move
@@ -1118,6 +1125,40 @@ and frame of a play, so each position is a build of its own.
 `BuiltAssembly::trails` holds the way the parts took in that build, so the
 trail lines always end at the parts the view shows.
 
+A flexible instance (`src/flexible.rs`) holds values for joints of the
+assembly it places. `Assembly::flexed` puts them into a copy of that
+assembly, and `Assembly::build_flexed`, with which the cache builds it, holds
+these values while loops and motion links close, so joints without one
+follow. Nothing past the build knows of it. `BuiltAssembly::inside` keeps the inner `BuiltAssembly` for
+the drag, which moves inner joints with the same `freedom` and
+`LinkageDrag`, in the inner assembly's coordinates
+(`crates/assembly-workspace/src/placed.rs`). A value typed in the Positions
+dialog goes through `Assembly::settled`, which solves the inner assembly as
+the Joint dialog does, with the parts of the build at hand, once per typed
+text on the UI thread, so the draft holds the values of the whole loop.
+
+Joints around a flexible instance move its joints where they connect two
+of its bodies (`src/opened.rs`). `BuildState::open_flexible` then adds the
+parts its joints move as stands of their own (`Stand` in `src/linkage.rs`,
+a placement without a shape), beside the instance, which stands for its
+frame, and its joints and motion links to those of the outer assembly, the
+links before any outer joint applies. Their ids derive from the instance's (`id_inside`), and `BuiltAssembly::part_at` and `joint_path`
+translate between an id and the way of instances to it. Everything that
+solves or drags works on stands, so it needs no case for them. After
+solving, `pose_opened` places the parts of the inner build again where they
+moved and gives its joints the angles the links counted. An instance held by one body only is not opened and stays one part.
+A drag inside belongs to the outermost assembly that opens the instance
+(`moving_part` in `crates/assembly-workspace/src/placed.rs`), and
+`src/kept.rs` stores an inner joint as a position of the instance.
+
+`Occurrence::document` keeps the
+model as the document has it. `Occurrence::stored_reference` and
+`placed_reference` carry the fingerprint of a snap between the two.
+`Snap::frame_on` is the only reader of a stored snap's frame: it fixes the
+frame to the inner part in a flexible instance and applies `Snap::turned`,
+which `Assembly::switched` computes when an instance becomes flexible or
+rigid.
+
 A body instance is built by `select` (`src/build.rs`), which memoizes in a
 process wide `static SELECTED: Mutex<Vec<…>>` so a body keeps the same
 `Arc<BuiltModel>` while its part model lives. Identity based caches
@@ -1158,9 +1199,10 @@ the kind built beside it, `BuiltAssembly` for an assembly, read with
 `Shown::output`. Three builds per data: `Built` (to the
 end, ignoring the session), `Shown` (as the session shows it) and
 `BeforeDraft` (the steps before an open draft, for edge picks), plus
-`Overridden` for a part placed with parameter overrides, keyed by an id
-of the overrides that change it, so instances with equal values share
-one build. Two more serve a part edited in its assembly
+`Overridden` for a part placed with parameter overrides or an assembly
+placed with positions of its own, keyed by an id of the values that change
+it, so instances with equal values share one build. Two more serve a part
+edited in its assembly
 (`ModelCache::hosting_tracked`): `Drafted` builds a part with its open
 draft spliced in and every step to the end
 (`PersistentData::build_drafted`), and `Hosting { instance, edited }`
@@ -1550,7 +1592,8 @@ timeline. Spec: `docs/specs/document-kinds.md` section 4.
 
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
-detail, icon, how a tab opens it and its `Shared` state), implemented in
+detail, icon, how a tab opens it, its `Shared` state and what a new document
+records to start in a length unit, `start_in`), implemented in
 the `src/boundary.rs` of each workspace. `Kind::of_workspace` turns
 it into a `Kind` (`PART`, `ASSEMBLY`, `DRAWING` in
 `crates/cadara/src/workspaces.rs`),
@@ -1573,8 +1616,18 @@ state goes through `Kinds::copy_user_state`, which writes the changes
 **Part workspace** (`crates/part-workspace`).
 `PartWorkspace` is one struct implemented across most files of the crate.
 The Parameters panel and the name completions it shares with the
-Assembly workspace live in `crates/workspace-kit/src/parameters.rs`. It
-owns dialogs, the Design tree, Parts and Parameters panels,
+Assembly workspace live in `crates/workspace-kit/src/parameters.rs`. What
+the formulas take a parameter without a unit as is
+`PersistentData::parameter_reads` in the modeling module, and the panel
+keeps it with its rows until something they show changes.
+`PersistentData::fitting` builds every formula reading a typed row to
+choose the text to store and the line under the field. Both work on
+`Formulas`, a table with all that reads it. For an Assembly
+`workspace_kit::documents::formulas` adds the inline parts, and `HostReads`
+keeps the result for one view of the project. An inline part has the units
+of the Assembly around it (`PartWorkspace::units`), and both workspaces
+rewrite the texts being typed when they find other units than on their last
+update (`follow_units`). It owns dialogs, the Design tree, Parts and Parameters panels,
 sketch tools, typing into numbers, pick fields, tool fit
 (`tool_fit.rs`) and suggestions (`suggestions.rs`).
 `selection.rs` (the largest file of the app) fills dialog inputs from viewport picks per operation kind and imports

@@ -115,6 +115,10 @@ pub struct PartWorkspace {
     face_clicks: Vec<crate::chamfer_sizes::FaceClick>,
     /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
+    /// How the assembly around an inline part reads its parameters.
+    host_reads: workspace_kit::documents::HostReads,
+    /// The units the texts being typed are in, `None` before the first update.
+    typed_in: Option<modeling_module::expression::Units>,
     /// A number field was typed into since the dialog opened.
     numbers_edited: bool,
     /// The draft's step when the view left, which tells a view coming back that another view of
@@ -224,6 +228,8 @@ pub struct PartWorkspace {
     lesson_shapes: std::cell::RefCell<Vec<(Uuid, crate::facts::Shapes)>>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
+    /// The rows the Parameters panel last showed.
+    parameter_rows: std::cell::RefCell<Option<crate::parameters::ShownRows>>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
     /// The sketch and pattern the pattern dialog last judged, with its answers.
@@ -298,6 +304,8 @@ impl PartWorkspace {
             read_picks: None,
             face_clicks: Vec::new(),
             numbers: std::collections::BTreeMap::new(),
+            host_reads: workspace_kit::documents::HostReads::default(),
+            typed_in: None,
             numbers_edited: false,
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
@@ -345,6 +353,7 @@ impl PartWorkspace {
             glyph_rows: std::cell::RefCell::default(),
             lesson_shapes: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
+            parameter_rows: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
             judged_pattern: std::cell::RefCell::default(),
             transform_built: std::cell::RefCell::default(),

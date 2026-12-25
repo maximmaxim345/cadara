@@ -4,6 +4,7 @@ pub mod exploded;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
@@ -24,6 +25,8 @@ use occara::shape::Shape;
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
+
+pub mod documents;
 
 /// A fresh data id of a project nobody keeps.
 pub fn data_id() -> project::DataId {
@@ -53,6 +56,7 @@ pub fn instance(id: u128, source: project::DataId, x: f64, grounded: bool) -> In
         grounded,
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
+        flexible: None,
     }
 }
 
@@ -86,7 +90,7 @@ impl Sources for Fixed {
     fn built(
         &self,
         data: project::DataId,
-        _overrides: &ParameterOverrides,
+        _with: PlacedWith<'_>,
     ) -> Result<Arc<BuiltModel>, SourceError> {
         self.0
             .get(&data)

@@ -33,6 +33,10 @@ printer and opening them in a slicer is Print, `print.md`.
 
   An option of one format has its row right below `Format`, as `Quality`
   has, so a format added later brings a line in the list and at most a row.
+- An STL file can't say its unit, so the dialog does while STL is chosen:
+  "STL has no unit. The numbers are millimeters." Every format is written in
+  millimeters, whatever unit the document shows, and STEP and 3MF files say
+  so themselves.
 - With the keyboard's ring on `Format` Up and Down take the format before or
   after it, without opening the list.
 - The line over the footer says what Export writes with the current choices
@@ -488,7 +492,7 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
   (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
-- The copies of a pattern (`assembly.md`, section 12) export like
+- The copies of a pattern (`assembly.md`, section 13) export like
   instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows
   (`export::assembly_product`): in STEP every body and instance is a

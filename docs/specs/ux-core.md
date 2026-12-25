@@ -438,6 +438,13 @@ suggestion bar can never disagree with the toolbar.
   finer steps again, so small values stay reachable. The value is the
   dragged value rounded to a multiple of the step, so snapped values stay
   round and the arrow tip stays under the pointer.
+- In a document in inches the steps are 0.001, 0.002, 0.005, 0.01, 0.02 and
+  so on up to 10 in, by the same rules, so a drag stops at 0.55 in and not at
+  0.551. The finest step of a finger, 1 mm below, is 0.05 in there, and so is
+  the step of the move arrows and the center square of a Move or an image.
+  Centimeters and meters use the millimeter steps, which are round in them.
+- The ground grid has its lines at round inches in a document in inches,
+  major ones at 1, 10 or 100 in with ten minor ones between.
 - Zoom only sets a floor: a step never spans less than 4 px on screen
   along the handle with a mouse and 8 px with a finger (the floor is the
   smallest of the same steps that does). Near the start of a drag the

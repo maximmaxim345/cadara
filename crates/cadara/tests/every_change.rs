@@ -915,6 +915,9 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let explosion = named(Target::Assembly, "AddExplosion", Some("id"))
         .first()
         .cloned();
+    let link = named(Target::Assembly, "AddMotionLink", Some("id"))
+        .first()
+        .cloned();
     let inline = named(Target::Assembly, "AddInlinePart", Some("data"))
         .first()
         .cloned();
@@ -963,6 +966,8 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Assembly, "RemoveJoint") => set(inner, joint.as_ref()),
             (Target::Assembly, "EditExplosion") => set(&mut inner["id"], explosion.as_ref()),
             (Target::Assembly, "RemoveExplosion") => set(inner, explosion.as_ref()),
+            (Target::Assembly, "EditMotionLink") => set(&mut inner["id"], link.as_ref()),
+            (Target::Assembly, "RemoveMotionLink") => set(inner, link.as_ref()),
             (Target::Assembly, "RenameInlinePart") => set(&mut inner["data"], inline.as_ref()),
             (Target::Assembly, "RemoveInlinePart") => set(inner, inline.as_ref()),
             (Target::Drawing, "AddView") => set(&mut inner["sheet"], sheet.as_ref()),
@@ -1094,6 +1099,7 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
                 | "DeleteParameter"
                 | "RemoveInstance"
                 | "RemoveJoint"
+                | "RemoveMotionLink"
                 | "RemoveInlinePart"
                 | "RemoveExplosion"
         )

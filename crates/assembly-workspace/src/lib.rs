@@ -19,6 +19,7 @@ mod failures;
 mod in_place;
 mod inline;
 mod joints;
+mod links;
 mod offset_box;
 mod overlay;
 mod overrides;
@@ -26,6 +27,8 @@ mod panels;
 mod parameters;
 mod patterns;
 mod picker;
+mod placed;
+mod positions;
 mod slide;
 mod suggestions;
 mod views;
@@ -83,6 +86,10 @@ pub struct AssemblyWorkspace {
     open_patterns: std::collections::BTreeSet<Uuid>,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
+    /// The units the texts being typed are in, `None` before the first update.
+    typed_in: Option<modeling_module::expression::Units>,
+    /// How the assembly's parameters read.
+    reads: workspace_kit::documents::HostReads,
     /// The number of the open dialog typing goes to, the one entered or Tabbed to last.
     number_target: Option<dialogs::Number>,
     /// The part parameter field typing goes to in place of a number, the one entered last.
@@ -93,14 +100,18 @@ pub struct AssemblyWorkspace {
     focused_number: Option<dialogs::Number>,
     /// The number typed into since its field took the focus, whose Enter keeps the value.
     typed_number: Option<dialogs::Number>,
-    /// The text of what the draft held for `typed_number` when typing into it started.
-    typed_from: Option<String>,
-    /// The text of its number when typing into the value box of the dialog's arrow started, while it is typed into.
-    offset_box: Option<String>,
+    /// What the draft held for `typed_number` when typing into it started.
+    typed_from: Option<dialogs::Held>,
+    /// What its number held when typing into the value box of the dialog's arrow started, while it is typed into.
+    offset_box: Option<dialogs::Held>,
     /// Text typed into the open dialog's parameter fields, by parameter id.
     typed_overrides: BTreeMap<Uuid, String>,
     /// The parameter field typed into since it took the focus, whose Enter keeps the value.
     typed_override: Option<Uuid>,
+    /// Text typed into the open dialog's fields of a flexible instance's joints.
+    typed_positions: BTreeMap<positions::Position, String>,
+    /// The joint field with the focus, and whether it was typed into since it took it.
+    typed_position: Option<(positions::Position, bool)>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
@@ -114,9 +125,9 @@ pub struct AssemblyWorkspace {
     /// The red ghost of where the drafted joint alone would place its part, kept with the
     /// part's built model and that placement while they hold.
     conflict_ghost: Option<joints::ConflictGhost>,
-    /// Joint row under the pointer, whose snaps and parts show.
+    /// Joint row under the pointer, whose snaps and parts show, or motion link row.
     hovered_joint: Option<Uuid>,
-    /// Joint row selected by a press, while the view selects nothing.
+    /// Joint or motion link row selected by a press, while the view selects nothing.
     selected_joint: Option<Uuid>,
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
@@ -170,6 +181,8 @@ impl AssemblyWorkspace {
             pattern_dialog: None,
             open_patterns: std::collections::BTreeSet::new(),
             numbers: BTreeMap::new(),
+            typed_in: None,
+            reads: workspace_kit::documents::HostReads::default(),
             typed_number: None,
             typed_from: None,
             offset_box: None,
@@ -179,6 +192,8 @@ impl AssemblyWorkspace {
             focused_number: None,
             typed_overrides: BTreeMap::new(),
             typed_override: None,
+            typed_positions: BTreeMap::new(),
+            typed_position: None,
             batch: module::tool::Batches::default(),
             limit_start: None,
             checked_joint: None,
@@ -225,6 +240,7 @@ pub struct Shared {
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
-    /// Names of the parts, joints, patterns and exploded views this session deleted, by id, for the Undo tip that brings them back.
+    /// Names of the parts, joints, patterns, motion links and exploded views this session deleted, by id, for the
+    /// Undo tip that brings them back.
     pub deleted_names: std::collections::HashMap<Uuid, String>,
 }

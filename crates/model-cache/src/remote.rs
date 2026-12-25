@@ -14,7 +14,7 @@ use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Entry, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
-use modeling_module::expression::ParameterOverrides;
+use assembly_module::flexible::PlacedWith;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::step_error::WalkError;
@@ -369,14 +369,8 @@ impl ModelCache {
         }
         if !self.builds_away() {
             return Soon::Built(
-                self.entry(
-                    view,
-                    key.0,
-                    key.1,
-                    &ParameterOverrides::new(),
-                    &Chain::default(),
-                )
-                .value,
+                self.entry(view, key.0, key.1, PlacedWith::NOTHING, &Chain::default())
+                    .value,
             );
         }
         if self
@@ -626,7 +620,7 @@ impl Replica {
             .report
             .map_or_else(Chain::default, |report| Chain::reporting(Arc::new(report)));
         self.cache
-            .entry(view, key.0, key.1, &ParameterOverrides::new(), &chain)
+            .entry(view, key.0, key.1, PlacedWith::NOTHING, &chain)
             .value
             .ok()
     }

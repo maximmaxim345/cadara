@@ -2,9 +2,10 @@
 //! arrow: it reads the number with its sign, and a click types into it.
 
 use crate::boundary::{DraftMessage, Message};
-use crate::dialogs::{Number, UNITS};
+use crate::dialogs::{Batch, Number};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::joint::JointAxis;
+use modeling_module::expression::Units;
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_workspace::viewport::joint_handle::JointHandle;
@@ -126,7 +127,8 @@ impl AssemblyWorkspace {
         let bounds = cx.viewport.bounds();
         // The side is chosen for the box without the limit, so it grows away from the tip
         // rather than hopping to the other side when the drag reaches a limit.
-        let width = self.offset_value_box(number, value, "").width();
+        let units = Self::units(cx);
+        let width = self.offset_value_box(units, number, value, "").width();
         let half = workspace_kit::value_box::half(width);
         let (low, high) =
             workspace_kit::value_box::center_range(bounds, state.inbox.top_inset, width);
@@ -162,7 +164,7 @@ impl AssemblyWorkspace {
                 }
             },
             |side| {
-                let width = self.offset_value_box(number, value, held).width();
+                let width = self.offset_value_box(units, number, value, held).width();
                 let range =
                     workspace_kit::value_box::center_range(bounds, state.inbox.top_inset, width);
                 workspace_kit::value_box::beside_tip(tip, direction, width, range)[side]
@@ -174,11 +176,12 @@ impl AssemblyWorkspace {
     /// The box reading `value` and the limit `held` names, or the text typed into it.
     fn offset_value_box(
         &self,
+        units: Units,
         number: Number,
         value: f64,
         held: &'static str,
     ) -> icara::ValueBox<'_, Message> {
-        let unit = UNITS.suffix(Unit::Millimeter);
+        let unit = units.suffix(Unit::Millimeter);
         if self.offset_box.is_some() {
             return icara::ValueBox::typing(
                 number.label(JointAxis::Z),
@@ -193,7 +196,7 @@ impl AssemblyWorkspace {
         // A held drag names its limit after the unit, as the part drag's label does.
         icara::ValueBox::reading(
             number.label(JointAxis::Z),
-            workspace_kit::ui::numbers::value_text(UNITS, Unit::Millimeter, value),
+            workspace_kit::ui::numbers::value_text(units, Unit::Millimeter, value),
             unit,
             Message::Draft(DraftMessage::EditOffsetBox),
         )
@@ -205,10 +208,13 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
+        let units = Self::units(cx);
         let (center, value, held) = self.offset_box_at(cx)?;
         let number = Self::box_number(cx)?;
         let ready = self.focused_number.is_none() && self.typing_target(cx) == Some(number);
-        let value_box = self.offset_value_box(number, value, held).ready(ready);
+        let value_box = self
+            .offset_value_box(units, number, value, held)
+            .ready(ready);
         let width = value_box.width();
         Some(workspace_kit::value_box::placed(center, width, value_box))
     }
@@ -224,7 +230,7 @@ impl AssemblyWorkspace {
         };
         let original = self.number_text(&cx.read(), number);
         if self.offset_box.is_none() {
-            self.offset_box = Some(original.clone());
+            self.offset_box = Self::held(&cx.read(), number);
         }
         self.focused_number = None;
         let Some(text) = text else {
@@ -244,7 +250,8 @@ impl AssemblyWorkspace {
     pub(crate) fn cancel_offset_box(&mut self, cx: &mut Cx<'_>) {
         let number = Self::box_number(&cx.read());
         if let Some((original, number)) = self.offset_box.take().zip(number) {
-            self.type_number(cx, number, original);
+            self.put_back(cx, Batch::Typing(number), number, &original);
+            self.numbers.remove(&number);
         }
         self.typed_number = None;
     }

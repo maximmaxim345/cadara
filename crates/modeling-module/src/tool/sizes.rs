@@ -3,20 +3,72 @@
 // A new step's first sizes are stored as values, so they may come from the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
+use crate::expression::{LengthUnit, Units};
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::profile::RegionRef;
 use crate::topo::name::{GeometryKey, TopoRef};
 use uuid::Uuid;
 
-/// Fillet radius and chamfer distance used until edges are picked.
-pub const DEFAULT_RADIUS: f64 = 1.0;
+/// The unit whose round numbers start sizes, drags and grid lines use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Rounding {
+    /// Also for centimeters and meters, which are round where millimeters are.
+    #[default]
+    Millimeters,
+    Inches,
+}
 
-/// Extrude depth used for sketches without profile geometry.
-pub const DEFAULT_DEPTH: f64 = 10.0;
+impl Rounding {
+    #[must_use]
+    pub const fn of(units: Units) -> Self {
+        match units.length {
+            LengthUnit::Inch => Self::Inches,
+            LengthUnit::Millimeter | LengthUnit::Centimeter | LengthUnit::Meter => {
+                Self::Millimeters
+            }
+        }
+    }
+
+    /// The length of the unit, in millimeters.
+    #[must_use]
+    pub const fn unit(self) -> f64 {
+        match self {
+            Self::Millimeters => 1.0,
+            Self::Inches => 25.4,
+        }
+    }
+
+    /// `millimeters` or, where inches are round, `inches`, both returned in millimeters.
+    #[must_use]
+    pub const fn size(self, millimeters: f64, inches: f64) -> f64 {
+        match self {
+            Self::Millimeters => millimeters,
+            Self::Inches => inches * 25.4,
+        }
+    }
+
+    /// `value` millimeters rounded down to 1, 2 or 5 times a power of ten of the unit.
+    #[must_use]
+    pub fn nice(self, value: f64) -> f64 {
+        round_nice(value / self.unit()) * self.unit()
+    }
+
+    /// Fillet radius and chamfer distance used until edges are picked.
+    #[must_use]
+    pub const fn radius(self) -> f64 {
+        self.size(1.0, 0.05)
+    }
+
+    /// Extrude depth used for sketches without profile geometry.
+    #[must_use]
+    pub const fn depth(self) -> f64 {
+        self.size(10.0, 0.5)
+    }
+}
 
 /// Half the larger extent of the sketch's profile geometry.
 #[must_use]
-pub fn default_depth(sketch: &Sketch) -> f64 {
+pub fn default_depth(sketch: &Sketch, rounding: Rounding) -> f64 {
     let pos = |id: &Uuid| {
         sketch
             .points
@@ -62,24 +114,26 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
     }
     let extent = (max[0] - min[0]).max(max[1] - min[1]);
     if extent.is_finite() && extent > 0.0 {
-        round_nice(extent / 2.0)
+        rounding.nice(extent / 2.0)
     } else {
-        DEFAULT_DEPTH
+        rounding.depth()
     }
 }
 
 /// Half the side of a square as large as the first face.
 #[must_use]
-pub fn default_face_depth(faces: &[TopoRef]) -> f64 {
+pub fn default_face_depth(faces: &[TopoRef], rounding: Rounding) -> f64 {
     match faces.first() {
-        Some(face) if face.fingerprint.size > 0.0 => round_nice(face.fingerprint.size.sqrt() / 2.0),
-        _ => DEFAULT_DEPTH,
+        Some(face) if face.fingerprint.size > 0.0 => {
+            rounding.nice(face.fingerprint.size.sqrt() / 2.0)
+        }
+        _ => rounding.depth(),
     }
 }
 
 /// A tenth of the shortest picked edge, a circle or arc counting at most its diameter.
 #[must_use]
-pub fn default_radius(edges: &[TopoRef]) -> f64 {
+pub fn default_radius(edges: &[TopoRef], rounding: Rounding) -> f64 {
     let shortest = edges
         .iter()
         .map(|e| match e.fingerprint.geometry {
@@ -89,15 +143,14 @@ pub fn default_radius(edges: &[TopoRef]) -> f64 {
         .filter(|size| *size > 0.0)
         .fold(f64::INFINITY, f64::min);
     if shortest.is_finite() {
-        round_nice(shortest / 10.0)
+        rounding.nice(shortest / 10.0)
     } else {
-        DEFAULT_RADIUS
+        rounding.radius()
     }
 }
 
 /// Rounds down to 1, 2 or 5 times a power of ten.
-#[must_use]
-pub fn round_nice(value: f64) -> f64 {
+fn round_nice(value: f64) -> f64 {
     // Sizes a hair under a nice number, like single precision mesh bounds, count as that number.
     let value = value * (1.0 + 1e-6);
     let magnitude = 10f64.powf(value.log10().floor());

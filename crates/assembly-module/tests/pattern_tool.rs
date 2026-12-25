@@ -117,7 +117,7 @@ impl Assy {
 
     fn edit(&mut self, edits: Vec<AssemblyTransaction>) {
         let mut batches = std::mem::take(&mut self.batches);
-        let writes = self.read(|tool, _| tool.edit(&mut batches, None, edits));
+        let writes = self.read(|tool, _| tool.edit(&mut batches, None, edits, None));
         self.batches = batches;
         self.record(writes);
     }

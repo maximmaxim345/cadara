@@ -267,6 +267,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   that edge builds alone and the room is half the way to another picked
   edge across the face, it names both edges as meeting there. Else the
   text says what to try.
+- The size in such a text reads in the unit of the document that shows it,
+  rounded down to two digits there as well ("Try a radius of 0.031 in or
+  less." for 0.8 mm), so typing it builds. The build keeps the size in
+  millimeters whatever the unit is, so the text follows a switch of the
+  unit. An Assembly shows millimeters.
 - A fillet or chamfer on an edge that another edge of the same face touches
   in one point, like the rim of a plate and a round boss that just reaches
   it, is refused before the kernel gets it, which built none of those tried
@@ -697,6 +702,30 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   An origin plane as the end of To face. Selecting a datum axis or point in
   the view before a tool opens, Project of one into a sketch and a Hole on
   a datum point.
+
+## Start sizes
+
+A new step starts with a size that fits what it was opened on: half the
+sketch or face for an Extrude, a tenth of the shortest edge for a Fillet or
+Chamfer. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
+the document, inches in a document in inches and millimeters in all others.
+Where nothing gives a scale it is fixed:
+
+| Size | mm, cm, m | in |
+|---|---|---|
+| Extrude depth | 10 mm | 0.5 in |
+| Fillet radius, Chamfer distance | 1 mm | 0.05 in |
+| Shell thickness | 0.1 mm | 0.005 in |
+| Hole diameter, half its depth | 5 mm | 0.25 in |
+| Coil diameter, pitch, section | 20, 5 and 2 mm | 1, 0.25 and 0.1 in |
+| Distance of a sketch Offset | 5 mm | 0.25 in |
+| Spacing of a sketch pattern | 10 mm | 0.5 in |
+| Sketch fillet and chamfer | 2 mm | 0.1 in |
+
+Fillet, Chamfer, Shell and Hole start with the size last accepted since the
+app started. Documents in inches and all others remember their own, as a
+round size of one is none in the other. A linear pattern spreads its copies
+in whole millimeters or twentieths of an inch.
 
 ## Undo
 

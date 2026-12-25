@@ -110,7 +110,7 @@ impl Assy {
     ) {
         self.act(|tool, me| {
             let edits = edits(tool);
-            tool.edit(&mut me.batches, batch, edits)
+            tool.edit(&mut me.batches, batch, edits, None)
         });
     }
 

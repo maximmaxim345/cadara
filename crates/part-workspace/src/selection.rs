@@ -30,6 +30,7 @@ use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{datum, extrude, StepTool};
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
@@ -1636,6 +1637,7 @@ struct ReadContext<'a> {
     circle_center: &'a dyn Fn(&TopoRef, Option<&TopoRef>) -> Option<PointPick>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
     body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
+    rounding: Rounding,
     /// The edges carrying on smoothly from an edge and the edge itself, `None` when it is gone.
     edge_chain: &'a dyn Fn(&TopoRef) -> Option<Vec<TopoRef>>,
     /// Whether an edge is still there in one piece.
@@ -2915,7 +2917,7 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
                         let line = (context.hole_edge)(&r.edge, &frame)?;
                         Some(EdgeDistance {
                             edge: r.edge.clone(),
-                            distance: round_distance(line.distance(center)),
+                            distance: round_distance(line.distance(center), context.rounding),
                         })
                     })
                     .collect()
@@ -2969,8 +2971,12 @@ fn hole_guides(hole: &Hole, model: &BuiltModel, steps: &[Step]) -> Vec<[glam::Ve
 }
 
 /// A new reference distance, to the finest step a handle drag snaps to.
-fn round_distance(distance: f64) -> f64 {
-    (distance * 100.0).round() / 100.0
+fn round_distance(distance: f64, rounding: Rounding) -> f64 {
+    let steps = match rounding {
+        Rounding::Millimeters => 100.0,
+        Rounding::Inches => 1000.0 / 25.4,
+    };
+    (distance * steps).round() / steps
 }
 
 /// A face hole's reference edges from the straight edges picked, at most two: the first and the latest.
@@ -3024,7 +3030,10 @@ fn read_references(hole: &mut Hole, state: &mut ModelingViewportState, context: 
             let distance = references
                 .iter()
                 .find(|r| r.edge.name == edge.name)
-                .map_or_else(|| round_distance(line.distance(center)), |r| r.distance);
+                .map_or_else(
+                    || round_distance(line.distance(center), context.rounding),
+                    |r| r.distance,
+                );
             EdgeDistance { edge, distance }
         })
         .collect();
@@ -3230,6 +3239,7 @@ impl PartWorkspace {
                 circle_center: &circle_center,
                 body_of: &body_of,
                 body_faces: &body_faces,
+                rounding: Self::rounding(cx),
                 edge_chain: &edge_chain,
                 holds_edge: &holds_edge,
             },
@@ -4048,6 +4058,7 @@ impl PartWorkspace {
                 circle_center: &circle_center,
                 body_of: &body_of,
                 body_faces: &body_faces,
+                rounding: Self::rounding(&cx.read()),
                 edge_chain: &edge_chain,
                 holds_edge: &holds_edge,
             },
@@ -4162,6 +4173,8 @@ impl PartWorkspace {
 
     /// Scales a new draft's default size to what was picked first.
     pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
+        let rounding = Self::rounding(cx);
+        let last = cx.shared.last_sizes.of(rounding);
         match operation {
             ModelingOperation::Coil(coil) if coil.section == CoilSection::Sketch => {
                 if let Some(length) = Self::model_in_view(cx).coil_profile_length(coil) {
@@ -4169,17 +4182,14 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Coil(coil) => {
-                if let Some(diameter) = coil
-                    .axis
-                    .as_ref()
-                    .and_then(|axis| Self::round_diameter(cx, &axis.reference))
-                {
+                let axis = coil.axis.as_ref();
+                if let Some(diameter) = axis.and_then(|a| Self::round_diameter(cx, &a.reference)) {
                     coil.wrap(diameter);
                 }
             }
             ModelingOperation::Rib(rib) => {
                 if let Some(chain) = Self::model_in_view(cx).open_chain(&rib.curve) {
-                    rib.thickness = modeling_module::tool::sizes::round_nice(chain.length() / 10.0);
+                    rib.thickness = rounding.nice(chain.length() / 10.0);
                 }
             }
             ModelingOperation::Extrude(e) => {
@@ -4187,22 +4197,22 @@ impl PartWorkspace {
                     ModelingOperation::Sketch(sketch) => Some(sketch),
                     _ => None,
                 });
-                extrude::size_to_profiles(e, sketch.as_ref());
+                extrude::size_to_profiles(e, sketch.as_ref(), rounding);
             }
             ModelingOperation::OffsetFace(o) => {
                 o.offset = within_bends(&Self::model_in_view(cx), &o.faces, o.offset);
             }
-            ModelingOperation::Thicken(t) if cx.shared.last_sizes.thicken.is_none() => {
+            ModelingOperation::Thicken(t) if last.thicken.is_none() => {
                 t.thickness = within_bends(&Self::model_in_view(cx), &t.faces, t.thickness);
             }
-            ModelingOperation::Fillet(f) if cx.shared.last_sizes.fillet.is_none() => {
+            ModelingOperation::Fillet(f) if last.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {
-                    f.radius = crate::draft::default_radius(edges);
+                    f.radius = crate::draft::default_radius(edges, rounding);
                 }
             }
-            ModelingOperation::Chamfer(c) if cx.shared.last_sizes.chamfer.is_none() => {
+            ModelingOperation::Chamfer(c) if last.chamfer.is_none() => {
                 let ChamferTarget::Edges(edges) = &c.target;
-                c.distance = crate::draft::default_radius(edges);
+                c.distance = crate::draft::default_radius(edges, rounding);
             }
             ModelingOperation::Pattern(Pattern::Linear {
                 source: PatternSource::Bodies { bodies, .. },
@@ -4226,11 +4236,12 @@ impl PartWorkspace {
                     });
                 if let Some((min, max)) = bounds {
                     let size: f64 = (0..3).map(|i| (max[i] - min[i]) * direction[i].abs()).sum();
-                    // At least half a body's gap between copies, in whole millimetres with
-                    // slack for bounding boxes padded by tolerance.
+                    // At least half a body's gap between copies, in whole millimeters or twentieths
+                    // of an inch with slack for bounding boxes padded by tolerance.
                     let gapped = size * 1.5;
-                    *spacing = if gapped >= 1.0 {
-                        (gapped - 1e-3).ceil()
+                    let whole = rounding.size(1.0, 0.05);
+                    *spacing = if gapped >= whole {
+                        ((gapped - 1e-3) / whole).ceil() * whole
                     } else {
                         gapped
                     };
@@ -4253,7 +4264,7 @@ impl PartWorkspace {
                         .and_then(|step| Self::placement_normal(cx, &built, *step));
                     let (fitted, fitted_spacing) =
                         modeling_module::operation::pattern::fitted_linear(
-                            body, feature, normal, *count,
+                            body, feature, normal, *count, rounding,
                         );
                     // An origin axis follows the fit, an axis picked on the model stays.
                     if matches!(direction.reference, AxisRef::World(_)) {

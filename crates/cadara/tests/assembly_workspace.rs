@@ -84,9 +84,7 @@ fn instances(assembly: &WorkspaceHarness) -> Vec<Instance> {
 fn instance(draft: &AssemblyDraft) -> &Instance {
     match &draft.draft.item {
         DraftItem::Instance(instance) => instance,
-        DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => {
-            panic!("expected an instance draft")
-        }
+        _ => panic!("expected an instance draft"),
     }
 }
 

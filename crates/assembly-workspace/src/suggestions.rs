@@ -5,6 +5,7 @@ use crate::boundary::{PickerMessage, RowMessage};
 use crate::panels::joint_icon;
 use crate::{AssemblyWorkspace, Message, ViewCx};
 use assembly_module::joint::Joint;
+use assembly_module::motion_link::MotionLink;
 use assembly_module::pattern::PlacedCopy;
 use icara::Icon;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -33,7 +34,9 @@ impl AssemblyWorkspace {
         }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let assembly = Self::assembly(cx);
-        let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
+        let row = self.selected_joint(cx);
+        let joint = row.and_then(|id| assembly.joint(id));
+        let link = row.and_then(|id| assembly.motion_link(id));
         let parts = state.view.selected_parts.len();
         let part = Self::selected_part(cx);
         let instance = part.filter(|id| assembly.instance(*id).is_some());
@@ -41,6 +44,9 @@ impl AssemblyWorkspace {
         let pattern = self.selected_pattern(cx);
         let (label, suggestions) = match (joint, instance, copy, pattern) {
             (Some(joint), ..) => (joint.name.clone(), joint_suggestions(joint)),
+            (None, None, ..) if link.is_some() => {
+                link.map_or_default(|link| (link.name.clone(), link_suggestions(link)))
+            }
             (None, Some(id), ..) => (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
             (None, None, Some(copy), _) => (
                 Self::instance_name(cx, copy.id),
@@ -235,6 +241,22 @@ fn joint_suggestions(joint: &Joint) -> Vec<Suggestion<Message>> {
             "Delete",
             Icon::Delete,
             Message::Row(RowMessage::DeleteJoint(joint.id)),
+        ),
+    ]
+}
+
+/// What the motion link row's menu offers: Edit and Delete.
+fn link_suggestions(link: &MotionLink) -> Vec<Suggestion<Message>> {
+    vec![
+        tile(
+            "Edit",
+            Icon::MotionLink,
+            Message::Row(RowMessage::EditLink(link.id)),
+        ),
+        tile(
+            "Delete",
+            Icon::Delete,
+            Message::Row(RowMessage::DeleteLink(link.id)),
         ),
     ]
 }

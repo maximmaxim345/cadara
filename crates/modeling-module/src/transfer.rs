@@ -67,6 +67,7 @@ impl Writer {
                 grounded: occurrence.grounded,
                 shown: occurrence.shown,
                 copy: occurrence.copy,
+                document: occurrence.document.as_ref().map(|m| self.model(m)),
             })
             .collect();
         let derived = model.derived.to_bytes().map(|bytes| {
@@ -266,6 +267,10 @@ impl Reader {
                     grounded: placed.grounded,
                     shown: placed.shown,
                     copy: placed.copy,
+                    document: match placed.document {
+                        Some(index) => Some(Arc::clone(self.model(index)?)),
+                        None => None,
+                    },
                 })
             })
             .collect::<Option<Vec<_>>>()?;
@@ -497,6 +502,7 @@ struct PlacedSource {
     grounded: bool,
     shown: bool,
     copy: Option<CopyOf>,
+    document: Option<ModelIndex>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

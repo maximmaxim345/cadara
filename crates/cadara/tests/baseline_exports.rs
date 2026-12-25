@@ -374,6 +374,7 @@ baselines! {
     exploded_views: "exploded-views",
     four_bar: "four-bar",
     four_bar_together: "four-bar-together",
+    flexible_door: "flexible-door",
     holes: "holes",
     joint_conflict: "joint-conflict",
     lid: "lid",

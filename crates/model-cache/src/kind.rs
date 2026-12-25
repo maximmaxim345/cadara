@@ -4,7 +4,7 @@
 use crate::inputs::Inputs;
 use crate::{Build, ModelCache, Shown};
 use assembly_module::build::{SourceError, Sources};
-use modeling_module::expression::ParameterOverrides;
+use assembly_module::flexible::PlacedWith;
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
@@ -88,7 +88,7 @@ pub struct KindBuild<'a> {
     pub(crate) view: &'a TrackedProjectView,
     pub(crate) data: DataId,
     pub(crate) build: Build,
-    pub(crate) overrides: &'a ParameterOverrides,
+    pub(crate) with: PlacedWith<'a>,
     pub(crate) inputs: &'a Inputs<'a>,
     pub(crate) prepared: Cell<bool>,
 }

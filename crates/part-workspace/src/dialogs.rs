@@ -121,6 +121,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| (s.outbox.step_errors.clone(), s.outbox.step_warnings.clone()));
+        let units = Self::units(cx);
         let mut lines = Vec::new();
         let status = Self::tool(cx).status(step, &self.dialog, &step_errors, &step_warnings, &[]);
         let (lost, errors): (Vec<_>, Vec<_>) = status
@@ -161,10 +162,11 @@ impl PartWorkspace {
             ));
         }
         for error in errors {
+            let text = error.text(units);
             let line = match self.failed_input(cx, &error.error, step) {
-                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
+                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {text}"))
                     .action("Pick again", repair),
-                None => icara::StatusLine::error(error.to_string()),
+                None => icara::StatusLine::error(text),
             };
             let named = step.named_edge(&error.error).cloned();
             lines.push(match named {

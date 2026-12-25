@@ -223,6 +223,25 @@ Builds on: the CRDT log of the `project` crate, attachments
     it is off, and the change `SetTogether`. A joint saved without it keeps
     the loop solve of version 2 for its whole assembly. Older args and
     drafts read unchanged.
+  - 10 of the Assembly module: `Instance::flexible`, left out of the file
+    for a rigid instance, and the changes `SetFlexible`, on or off, and
+    `SetPosition`, one number of one joint. An instance saved
+    without it is rigid, as before. `Snap::turned`, how the frame of a
+    joint's snap is turned against the one its geometry gives, left out
+    while nothing is. `Make flexible` and `Make rigid` write it
+    (`assembly.md` section 14) with the changes `SetFirst` and `SetSecond`,
+    computed beforehand, so replaying asks the kernel nothing. Older
+    args and drafts read unchanged.
+  - 11 of the Assembly module: `Assembly::motion_links`, left out of the
+    file while there are none, the changes `AddMotionLink`,
+    `EditMotionLink` and `RemoveMotionLink`, and the draft of a motion
+    link. Older args and drafts read unchanged.
+  - 12 of the Assembly module: `Assembly::units`, left out of the file for
+    millimeters and degrees, and the changes `SetLengthUnit` and
+    `SetAngleUnit`. Every size stays stored in millimeters and every angle
+    in degrees. The inline parts show in these units, and their own `units`
+    is no longer read. Moving one to its own document writes them to it.
+    Older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -579,9 +598,9 @@ deterministic across native and wasm, which one math library gives
 - `.library/state.json` in the projects folder holds what belongs to the
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
-  controls, the Joint intro, the printer's size and the slicer of Print), and
-  the guided lessons (`lessons.md` section 6). It is JSON written whole on
-  each change.
+  controls, the Joint intro, New documents use, the printer's size and the
+  slicer of Print), and the guided lessons (`lessons.md` section 6). It is
+  JSON written whole on each change.
 - A description of Personal is stored like any collection's. Without one,
   or with an empty one, Personal shows its first text ("Your private project
   space.").
@@ -884,7 +903,9 @@ message:
   whose joints close a loop, three that have to be solved (`four-bar`,
   `slider-crank` and, solved together, `four-bar-together`), one that
   already holds (`door-on-two-hinges`) and one that can't hold
-  (`joint-conflict`), ribs along a line, along two joined
+  (`joint-conflict`), a door assembly placed shut and, flexible, open in a
+  kitchen that is placed flexible itself (`flexible-door`), ribs along a
+  line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
   (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two

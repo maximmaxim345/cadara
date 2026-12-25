@@ -108,6 +108,8 @@ pub enum Output {
 
 /// What the dialog says while [`Exportable::rolled_back`].
 const ROLLED_BACK: &str = "The model is rolled back. Steps below the marker are not in the file.";
+/// What a program opening an STL file has to be told, since the file cannot say it.
+const STL_NOTE: &str = "STL has no unit. The numbers are millimeters.";
 /// What a program opening an OBJ file has to be told, since the file cannot say it.
 const OBJ_NOTE: &str = "OBJ has no unit. The numbers are millimeters, with Z up.";
 /// How long an export without a dialog, as the debug driver asks for, waits for the lines of a view.
@@ -593,9 +595,14 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 ],
             ));
         }
-        if choices.format == Format::Obj {
+        let note = match choices.format {
+            Format::Stl => Some(STL_NOTE),
+            Format::Obj => Some(OBJ_NOTE),
+            _ => None,
+        };
+        if let Some(note) = note {
             body = body.push(
-                iced::widget::text(OBJ_NOTE)
+                iced::widget::text(note)
                     .size(icara::theme::TEXT_SMALL)
                     .width(iced::Length::Fill),
             );

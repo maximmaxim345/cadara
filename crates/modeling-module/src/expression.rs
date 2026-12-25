@@ -16,6 +16,10 @@ use std::borrow::Cow;
 use std::ops::Range;
 use uuid::Uuid;
 
+mod taken;
+
+pub(crate) use taken::{add_places, add_taken, with_suffix, Places, Taken};
+
 /// The length unit a document shows and reads plain numbers in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LengthUnit {
@@ -116,6 +120,11 @@ impl Units {
             (Unit::Percent, _) => "%",
             (Unit::Factor, _) => "x",
         }
+    }
+
+    /// Whether lengths or angles in these units show `suffix`.
+    pub(crate) fn has_suffix(self, suffix: &str) -> bool {
+        suffix == self.suffix(Unit::Millimeter) || suffix == self.suffix(Unit::Degree)
     }
 
     /// How many of the stored unit (mm or degrees) one shown unit is.
@@ -382,6 +391,31 @@ fn unit_quantity(name: &str) -> Option<Quantity> {
     })
 }
 
+/// The suffix [`Units::suffix`] writes for the unit `token` names, `None` when it names none.
+fn unit_suffix(token: &Token) -> Option<&'static str> {
+    match token {
+        Token::Symbol('\u{b0}') => Some("deg"),
+        Token::Name(name) => ["mm", "cm", "m", "in", "deg", "rad"]
+            .into_iter()
+            .find(|suffix| suffix == name),
+        _ => None,
+    }
+}
+
+/// The kind of value the unit with `suffix` measures.
+pub(crate) fn unit_of(suffix: &str) -> Unit {
+    if matches!(suffix, "deg" | "rad") {
+        Unit::Degree
+    } else {
+        Unit::Millimeter
+    }
+}
+
+/// How many mm or degrees one of the unit with `suffix` is.
+pub(crate) fn unit_factor(suffix: &str) -> f64 {
+    unit_quantity(suffix).map_or(1.0, |one| one.value)
+}
+
 #[must_use]
 pub fn is_unit(name: &str) -> bool {
     unit_quantity(name).is_some()
@@ -408,7 +442,7 @@ pub fn next_name(name: &str) -> String {
     counted.unwrap_or_else(|| format!("{name}_2"))
 }
 
-/// Whether `text` is one number with or without a unit, like `10` or `2.5 in`.
+/// Whether `text` is one number with or without a sign and a unit, like `10` or `-2.5 in`.
 #[must_use]
 pub fn is_literal(text: &str) -> bool {
     let tokens: Vec<Token> = tokens(text)
@@ -416,7 +450,10 @@ pub fn is_literal(text: &str) -> bool {
         .into_iter()
         .map(|(token, _)| token)
         .collect();
-    match tokens.as_slice() {
+    let unsigned = match tokens.as_slice() {
+        [Token::Symbol('-'), unsigned @ ..] | unsigned => unsigned,
+    };
+    match unsigned {
         [Token::Number(_)] | [Token::Number(_), Token::Symbol('\u{b0}')] => true,
         [Token::Number(_), Token::Name(unit)] => unit_quantity(unit).is_some(),
         _ => false,
@@ -496,11 +533,18 @@ struct Parser<'a> {
     visiting: &'a mut Vec<String>,
     /// Token ranges of plain values read in `units`, with the unit they took.
     adopted: Vec<(Range<usize>, Unit)>,
+    /// Token ranges of plain values a unit is written after, with its suffix.
+    written: Vec<(Range<usize>, &'static str)>,
+    products: Vec<taken::Product>,
 }
 
 impl Parser<'_> {
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.at).map(|(token, _)| token)
+    }
+
+    fn peek_back(&self) -> Option<&Token> {
+        self.tokens.get(self.at.checked_sub(1)?).map(|(t, _)| t)
     }
 
     fn eat(&mut self, symbol: char) -> bool {
@@ -565,16 +609,26 @@ impl Parser<'_> {
     }
 
     fn product(&mut self) -> Result<Quantity, ExpressionError> {
+        let start = self.at;
         let mut total = self.unary()?;
+        let mut factors = vec![(start..self.at, false)];
         loop {
             let divide = if self.eat('*') {
                 false
             } else if self.eat('/') {
                 true
             } else {
+                if factors.len() > 1 {
+                    self.products.push(taken::Product {
+                        value: total,
+                        factors,
+                    });
+                }
                 return Ok(total);
             };
+            let start = self.at;
             let next = self.unary()?;
+            factors.push((start..self.at, divide));
             if divide && next.value == 0.0 {
                 return Err(ExpressionError::DivisionByZero);
             }
@@ -615,8 +669,16 @@ impl Parser<'_> {
         if self.eat('+') {
             return self.unary();
         }
+        let start = self.at;
         let value = self.primary()?;
-        self.with_unit(value)
+        let span = start..self.at;
+        let value = self.with_unit(value)?;
+        if self.at > span.end {
+            if let Some(suffix) = self.peek_back().and_then(unit_suffix) {
+                self.written.push((span, suffix));
+            }
+        }
+        Ok(value)
     }
 
     /// Applies a unit written right after a value, like `5 mm` or `(a + 2) in`.
@@ -674,6 +736,8 @@ fn parse_text<'a>(
         parameters,
         visiting,
         adopted: vec![],
+        written: vec![],
+        products: vec![],
     };
     let value = parser.sum()?;
     if parser.at != parser.tokens.len() || !value.value.is_finite() {
@@ -827,19 +891,44 @@ impl Expression {
         Self::new(text, self.units)
     }
 
-    /// The text with units written after its plain numbers, `None` when it does not evaluate.
+    /// Whether this is one number with a unit other than those of `units`.
     #[must_use]
-    pub fn explicit(&self, unit: Option<Unit>, parameters: &[Parameter]) -> Option<String> {
-        let mut visiting = vec![];
-        let (value, parser) = parse_text(&self.text, self.units, parameters, &mut visiting).ok()?;
-        let Parser {
-            tokens,
-            mut adopted,
-            ..
-        } = parser;
+    pub fn is_foreign_in(&self, units: Units) -> bool {
+        tokens(&self.text).is_ok_and(|tokens| {
+            is_literal(&self.text)
+                && tokens
+                    .last()
+                    .and_then(|(token, _)| unit_suffix(token))
+                    .is_some_and(|suffix| !units.has_suffix(suffix))
+        })
+    }
+
+    /// The text meaning the same in a document in `units`, for a field of `unit` or a parameter without one.
+    ///
+    /// Plain numbers read in another unit get it written out, a text that does not read stays.
+    #[must_use]
+    pub fn text_in(&self, units: Units, unit: Option<Unit>, parameters: &[Parameter]) -> String {
+        if self.units == units {
+            return self.text.clone();
+        }
+        self.written_out(units, unit, parameters)
+            .unwrap_or_else(|| self.text.clone())
+    }
+
+    fn written_out(
+        &self,
+        units: Units,
+        unit: Option<Unit>,
+        parameters: &[Parameter],
+    ) -> Option<String> {
+        let (value, tokens, mut adopted) =
+            taken::read_anyway(self, parameters, |value, parser| {
+                (value, parser.tokens.clone(), parser.adopted.clone())
+            })?;
         if let Some(unit @ (Unit::Millimeter | Unit::Degree)) = unit.filter(|_| value.is_plain()) {
             adopted.push((0..tokens.len(), unit));
         }
+        adopted.retain(|(_, unit)| self.units.suffix(*unit) != units.suffix(*unit));
         let mut inserts = vec![];
         for (k, (span, unit)) in adopted.into_iter().enumerate() {
             let suffix = self.units.suffix(unit);
@@ -863,6 +952,18 @@ impl Expression {
         out.push_str(&self.text[at..]);
         Some(out)
     }
+}
+
+/// `text` without the unit of `suffix` written after its whole value, `None` when it ends otherwise.
+pub(crate) fn without_suffix(text: &str, suffix: &str) -> Option<String> {
+    let tokens = tokens(text).ok()?;
+    let ((last, at), rest) = tokens.split_last()?;
+    if unit_suffix(last) != Some(suffix) || !one_primary(rest) {
+        return None;
+    }
+    let rest = text[..at.start].trim();
+    let inner = rest.strip_prefix('(').and_then(|r| r.strip_suffix(')'));
+    Some(inner.unwrap_or(rest).to_string())
 }
 
 /// Whether `tokens` are one number, name or parenthesized group, which a unit can follow.

@@ -97,7 +97,7 @@ impl PatternAxis {
                     .iter()
                     .find(|o| Some(o.id) == on)
                     .ok_or(PatternError::AxisPart)?;
-                let (origin, direction) = on.source.resolve_axis(reference)?;
+                let (origin, direction) = on.source.resolve_axis(&placed_axis(on, reference))?;
                 (on.placement * origin, on.placement * direction)
             }
         };
@@ -114,10 +114,19 @@ impl PatternAxis {
         occurrences
             .iter()
             .find(|o| Some(o.id) == self.on)
-            .map(|o| &o.source.names)
-            .is_some_and(|names| {
-                names.found_by_fingerprint(reference) || names.repaired_by_neighbors(reference)
+            .is_some_and(|on| {
+                let (names, reference) = (&on.source.names, on.placed_reference(reference));
+                names.found_by_fingerprint(&reference) || names.repaired_by_neighbors(&reference)
             })
+    }
+}
+
+/// The stored `reference` where it lies in the source of `on`.
+fn placed_axis(on: &Occurrence, reference: &AxisRef) -> AxisRef {
+    match reference {
+        AxisRef::Edge(reference) => AxisRef::Edge(Box::new(on.placed_reference(reference))),
+        AxisRef::Face(reference) => AxisRef::Face(Box::new(on.placed_reference(reference))),
+        other => other.clone(),
     }
 }
 

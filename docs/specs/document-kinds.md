@@ -18,7 +18,7 @@ manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
 `edit-in-place.md`, a Drawing in `drawings.md`. Not in 0.1:
-flexible sub-assemblies, parameters in assemblies (see question 2), importing STEP
+parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
 ## Before this spec
@@ -159,8 +159,9 @@ pub struct Snap { pub instance: Uuid, pub at: SnapGeometry, pub on: Option<TopoR
   (`frame_at` in `snap.rs`, which the assembly and the viewport both call).
   `JointKind`, `Joint`, `Snap`, `JointConstraint` and
   the solver live in `assembly-module`.
-- Instance and joint values are plain numbers in mm and degrees in 0.1
-  (question 2). The number fields still accept units ("2 in").
+- Instance and joint values are stored in mm and degrees. `Assembly::units`
+  holds the units their fields show and take plain numbers in, and those of
+  the inline parts (`design-panel.md`, Units of a document).
 
 ### Transactions
 
@@ -271,8 +272,9 @@ pub struct BuiltAssembly {
 - Sub-assemblies: an instance whose source is an Assembly's primary data
   takes that assembly's built `model` as one rigid part (its own joints
   solved, then frozen). Joints in the outer assembly may snap onto any face
-  of it, the names chain through the inner instance ids. Flexible
-  sub-assemblies come later. `InstanceTarget::Body` is only for parts.
+  of it, the names chain through the inner instance ids. An instance made
+  flexible takes the model built with joint values of its own
+  (`assembly.md` section 14). `InstanceTarget::Body` is only for parts.
 - The first instance of an assembly is grounded on creation (assembly.md
   decision 2, with the toast offering Unground).
 

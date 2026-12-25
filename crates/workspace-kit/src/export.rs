@@ -258,9 +258,9 @@ pub fn built_instances(
     let assembly = view
         .open_data_by_id::<assembly_module::AssemblyModule>(data)
         .ok_or(ExportError::Empty)?;
-    let mut instances = assembly.persistent.instances().to_vec();
+    let mut items = assembly_module::session::Items::of(assembly.persistent);
     if let Some(draft) = &assembly.session_data.draft {
-        draft.splice_into(&mut instances, &mut Vec::new(), &mut Vec::new());
+        draft.splice_into(&mut items);
     }
     Ok(built
         .model
@@ -270,7 +270,7 @@ pub fn built_instances(
             // Where it really stands, also while an exploded view shows it apart.
             let standing = built.placement(occurrence.id);
             let standing = standing.unwrap_or(occurrence.placement);
-            let (location, product) = placed(view, &instances, occurrence, standing)?;
+            let (location, product) = placed(view, &items.instances, occurrence, standing)?;
             Some(PlacedInstance {
                 listed: Listed {
                     id: occurrence.id,

@@ -50,6 +50,7 @@ impl PartWorkspace {
                     })
                     .map(|m| m.step);
                 s.inbox.manipulator = drafted;
+                s.inbox.rounding = Self::rounding(cx);
                 appeared
             })
             .flatten();

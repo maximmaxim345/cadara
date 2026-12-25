@@ -1,0 +1,298 @@
+//! Motion links between joints: picking their joints, the Motion link dialog and the rows under
+//! the joints they move.
+
+use crate::boundary::{DraftMessage, Message, RowMessage};
+use crate::dialogs::Number;
+use crate::joints::SnapField;
+use crate::panels::{with_tip, RowTarget};
+use crate::{AssemblyWorkspace, Cx, ViewCx};
+use workspace::Read;
+use workspace_kit::units::with_unit;
+
+use assembly_module::joint::JointKind;
+use assembly_module::motion_link::{LinkedValue, MotionLink};
+use assembly_module::number::Number as JointNumber;
+use assembly_module::session::DraftItem;
+use modeling_module::expression::Units;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+
+/// The label of a joint field of the Motion link dialog.
+const fn field_label(field: SnapField) -> &'static str {
+    match field {
+        SnapField::First => "Joint 1",
+        SnapField::Second => "Joint 2",
+    }
+}
+
+/// What the joint field asks for while it picks.
+pub const fn link_prompt(field: SnapField) -> &'static str {
+    match field {
+        SnapField::First => "Click a joint in the Joints panel, or a part it moves.",
+        SnapField::Second => "Click the joint to link it to, or a part it moves.",
+    }
+}
+
+/// How far a side moves, with its unit: "360°" or "10 mm".
+fn per_text(units: Units, side: &LinkedValue) -> String {
+    with_unit(units, side.number.unit(), side.per)
+}
+
+impl AssemblyWorkspace {
+    /// Opens a new motion link of `from`, else of what is selected: a joint row, or the joints that
+    /// move the selected parts.
+    pub(crate) fn add_link(&mut self, cx: &mut Cx<'_>, from: Option<Uuid>) {
+        let read = cx.read();
+        let selected = from.or_else(|| self.selected_joint(&read));
+        let from: Vec<Uuid> = selected.map_or_else(
+            || {
+                let parts = (cx.viewport.state)
+                    .plugin_state::<ModelingViewportState>()
+                    .map_or_default(|s| s.view.selected_parts.clone());
+                let joints = parts
+                    .iter()
+                    .filter_map(|part| self.moved_by_joint(&read, *part));
+                joints.collect()
+            },
+            |joint| vec![joint],
+        );
+        let built = self.built(&read);
+        let Some(link) = Self::tool(&read).new_link(&from, built.as_deref()) else {
+            return;
+        };
+        let empty = [SnapField::First, SnapField::Second]
+            .into_iter()
+            .find(|field| link.motion.sides[field.index()].is_none());
+        self.picker = None;
+        self.close_analysis(&cx.read());
+        self.open_draft(cx, DraftItem::MotionLink(link), true, false);
+        if let Some(field) = empty {
+            self.activate_field(&cx.read(), field);
+        }
+    }
+
+    /// Opens the dialog of a committed motion link.
+    pub(crate) fn edit_link(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        let Some(link) = Self::tool(&cx.read()).link_to_edit(id) else {
+            return;
+        };
+        self.picker = None;
+        self.close_analysis(&cx.read());
+        self.open_draft(cx, DraftItem::MotionLink(link), false, false);
+    }
+
+    /// The joint whose motion moves `part`: the one that places it, else the one that places the
+    /// part it is fixed to.
+    fn moved_by_joint(&self, cx: &ViewCx<'_>, part: Uuid) -> Option<Uuid> {
+        let built = self.built(cx)?;
+        let assembly = Self::assembly(cx);
+        let mut at = part;
+        // Each step goes one joint nearer to the ground, so there are no more than joints.
+        for _ in 0..=built.joint_moves.len() {
+            let (id, _) = built
+                .joint_moves
+                .iter()
+                .find(|(_, moved)| *moved == Some(at))?;
+            let joint = assembly.joint(*id)?;
+            if joint.kind != JointKind::Rigid {
+                return Some(*id);
+            }
+            let snaps = [joint.first.as_deref()?, joint.second.as_deref()?];
+            at = (snaps.iter())
+                .map(|snap| snap.instance)
+                .find(|on| *on != at)?;
+        }
+        None
+    }
+
+    /// Takes a part clicked in the view while a joint field picks as the joint that moves it.
+    pub(crate) fn sync_link_field(&mut self, cx: &mut Cx<'_>) {
+        if self.field.is_none() || Self::draft_link(&cx.read()).is_none() {
+            return;
+        }
+        let Some(part) = Self::selected_instance(&cx.read()) else {
+            return;
+        };
+        Self::select_instance(&cx.read(), None);
+        if let Some(joint) = self.moved_by_joint(&cx.read(), part) {
+            self.pick_link_joint(cx, joint);
+        } else {
+            let name = Self::instance_name(&cx.read(), part);
+            cx.request(workspace::Request::Notice(format!(
+                "No joint moves {name}. Pick another part."
+            )));
+        }
+    }
+
+    /// Puts `joint` into the picking joint field, then moves on to the empty one.
+    pub(crate) fn pick_link_joint(&mut self, cx: &mut Cx<'_>, joint: Uuid) {
+        let Some(field) = self.field else {
+            return;
+        };
+        let read = cx.read();
+        let built = self.built(&read);
+        let picked = Self::tool(&read).pick_linked(field.index(), joint, built.as_deref());
+        let edits = match picked {
+            Ok(edits) => edits,
+            Err(refusal) => {
+                cx.request(workspace::Request::Notice(refusal.message()));
+                return;
+            }
+        };
+        self.numbers.clear();
+        self.edit_draft(cx, None, edits);
+        let other = field.other();
+        let empty = Self::draft_link(&cx.read())
+            .is_some_and(|link| link.motion.sides[other.index()].is_none());
+        if empty {
+            self.activate_field(&cx.read(), other);
+        } else {
+            self.deactivate_field(&cx.read());
+        }
+    }
+
+    pub(crate) fn set_linked_number(
+        &mut self,
+        cx: &mut Cx<'_>,
+        field: SnapField,
+        number: JointNumber,
+    ) {
+        let read = cx.read();
+        let built = self.built(&read);
+        let edits = Self::tool(&read).with_linked_number(field.index(), number, built.as_deref());
+        self.numbers.clear();
+        self.edit_draft(cx, None, edits);
+    }
+
+    pub(crate) fn toggle_link_reverse(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let edits = Self::tool(&read).link_reversed(self.built(&read).as_deref());
+        self.edit_draft(cx, None, edits);
+    }
+
+    /// Which pick or fix the motion link draft still needs, `None` when it can be accepted.
+    pub(crate) fn link_blocker(&self, cx: &ViewCx<'_>) -> Option<String> {
+        let blocker = Self::tool(cx).link_blocker(self.built(cx).as_deref())?;
+        Some(blocker.message().into())
+    }
+
+    pub(crate) fn motion_link_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        link: &MotionLink,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row};
+        let mut fields = column![].spacing(6);
+        for field in [SnapField::First, SnapField::Second] {
+            let side = link.motion.sides[field.index()];
+            let joint = side.and_then(|side| Self::assembly(cx).joint(side.joint));
+            let name =
+                side.map(|_| joint.map_or_else(|| "Deleted joint".into(), |j| j.name.clone()));
+            fields = fields.push(
+                icara::selection_field(field_label(field), name, "Pick a joint")
+                    .active(self.field == Some(field))
+                    .on_activate(Message::Draft(DraftMessage::Activate(field)))
+                    .on_clear(Message::Draft(DraftMessage::Clear(field))),
+            );
+            if let (Some(side), Some(joint)) = (side, joint) {
+                if joint.motions().len() > 1 {
+                    let motion = |number: JointNumber| {
+                        icara::segment_button(
+                            number.label(joint.axis),
+                            side.number == number,
+                            Some(Message::Draft(DraftMessage::SetLinked(field, number))),
+                        )
+                    };
+                    fields = fields.push(row![
+                        motion(JointNumber::Angle),
+                        motion(JointNumber::Offset)
+                    ]);
+                }
+            }
+        }
+        for field in [SnapField::First, SnapField::Second] {
+            if let Some(side) = link.motion.sides[field.index()] {
+                fields = fields.push(self.number_field(cx, Number::per(field, side.number)));
+            }
+        }
+        fields
+            .push(row![icara::segment_button(
+                "Reverse",
+                link.motion.reversed,
+                Some(Message::Draft(DraftMessage::ToggleReverse))
+            )])
+            .into()
+    }
+
+    /// Why the motion link `id` holds nothing.
+    pub(crate) fn link_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+        let built = self.built(cx)?;
+        let error = built.link_errors.iter().find(|(link, _)| *link == id);
+        error.map(|(_, e)| e.to_string())
+    }
+
+    /// What the row of `link` under `joint` notes, the joint on its other side, and its tip: how far
+    /// they move together.
+    fn link_notes(cx: &ViewCx<'_>, link: &MotionLink, joint: Uuid) -> Option<(String, String)> {
+        let [first, second] = link.motion.both()?;
+        let [own, other] = if first.joint == joint {
+            [first, second]
+        } else {
+            [second, first]
+        };
+        let units = Self::units(cx);
+        let ratio = format!("{} per {}", per_text(units, &own), per_text(units, &other));
+        if own.joint == other.joint {
+            return Some((ratio.clone(), ratio));
+        }
+        let name = &Self::assembly(cx).joint(other.joint)?.name;
+        Some((format!("with {name}"), format!("{ratio} of {name}")))
+    }
+
+    /// The row of `link` under `joint`, which it moves, or below all without one.
+    pub(crate) fn link_row<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        link: &MotionLink,
+        joint: Option<Uuid>,
+    ) -> iced::Element<'a, Message> {
+        let id = link.id;
+        let target = RowTarget::MotionLink(id);
+        let error = self.link_error(cx, id);
+        let (note, ratio) = joint
+            .and_then(|joint| Self::link_notes(cx, link, joint))
+            .unzip();
+        // The first of its two rows takes the name typed.
+        let first = (link.motion.sides.iter().flatten())
+            .map(|side| side.joint)
+            .find(|joint| Self::assembly(cx).joint(*joint).is_some());
+        let name = match note {
+            Some(note) if first != joint => icara::NameCell::Noted(link.name.clone(), note),
+            note => self.name_cell(target, link.name.clone(), note),
+        };
+        let row = icara::tree_row(icara::RowIcon::Icon(icara::Icon::MotionLink), name)
+            .error(error.is_some())
+            .state(if Self::draft_link(cx).is_some_and(|link| link.id == id) {
+                icara::RowState::Draft
+            } else {
+                icara::RowState::Normal
+            })
+            .selected(self.selected_joint(cx) == Some(id))
+            .on_press(Message::Row(RowMessage::SelectJoint(id)))
+            .on_double_click(Message::Row(RowMessage::EditLink(id)))
+            .on_right_press(move |at| Message::OpenMenu(target, at));
+        let row = if joint.is_some() { row.child() } else { row };
+        iced::widget::mouse_area(with_tip(row, error.or(ratio)))
+            .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
+            .on_exit(Message::Row(RowMessage::HoverJoint(None)))
+            .into()
+    }
+
+    /// The parts the joints of `link` move.
+    pub(crate) fn linked_parts(&self, cx: &ViewCx<'_>, link: &MotionLink) -> Vec<Uuid> {
+        let sides = link.motion.sides.iter().flatten();
+        sides
+            .filter_map(|side| self.moved_by(cx, side.joint))
+            .collect()
+    }
+}

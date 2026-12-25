@@ -120,6 +120,7 @@ impl Fixture {
                     grounded: true,
                     expressions: Default::default(),
                     overrides: ParameterOverrides::new(),
+                    flexible: None,
                 };
                 view.open_data_by_id::<AssemblyModule>(assembly)
                     .unwrap()

@@ -1,6 +1,5 @@
 //! The materials of the placed parts, which their own documents set (`docs/specs/materials.md`).
 
-use crate::dialogs::UNITS;
 use crate::{AssemblyWorkspace, ViewCx};
 use materials::{DensityUnit, Resolved};
 use modeling_module::persistent_data::BuiltModel;
@@ -59,7 +58,7 @@ impl AssemblyWorkspace {
     ) -> Option<String> {
         let bodies = self.placed_materials(cx, instance)?;
         let library = materials::library(cx.view, materials::library_id(cx.project));
-        let unit = DensityUnit::for_length(UNITS.length);
+        let unit = DensityUnit::for_length(Self::units(cx).length);
         let mut tips: Vec<String> = Vec::new();
         for body in bodies.iter().flatten() {
             let tip = material_tip(library, body, unit);

@@ -1022,6 +1022,19 @@ instance, and `msg override:<name>=<text>` types into the field of the
 part parameter `name` in the open Insert, Move or Parameters dialog (empty
 text resets it).
 
+`msg partflexible:<n>` makes the n-th instance, a placed assembly, flexible
+or rigid again. `msg partpositions:<n>` opens the Positions dialog of a
+flexible one, `msg position:<joint>=<text>` types into the field of the
+joint of that name (`_` for a space, `Hinge/offset` or `Hinge/x_offset` for
+one of several numbers, else the first, empty text resets it) and `msg positionreset:<joint>`
+clicks its `Reset`. `dump` logs a line per flexible instance with each
+position and the document's (`debug dump positions: Door 2 ["Hinge
+angle=90 in document=0"] note=Some("flexible, 90°") fails=None`), what the
+open dialog says of a typed value (`said=Held at the maximum, 110°.` after
+the document's) and what `fails` with the positions, and one per part in
+it that drags, with where it stands (`debug dump inside: Door 2 Leaf
+moves=joint origin=...`).
+
 `msg newpart` makes a new inline part placed beside the others and opens it in
 its tab. Inline parts count from 0 at the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
@@ -1068,6 +1081,20 @@ one like a press on its row, `msg patternopen:<n>` clicks its arrow,
 `msg patternrename:<n>` open its menu or rename it. Copies count from 0 over
 all patterns, as `dump` lists them: `msg copy:<n>` selects one,
 `msg copyhide:<n>` clicks its eye and `msg copymenu:<n>` opens its menu.
+
+`msg motionlink` opens the Motion link dialog on what is selected,
+`msg motionlink:<n>` on the n-th joint. `msg field:<first|second>` and
+`msg clear:<first|second>` pick into or empty a joint field, and while one
+picks `msg selectjoint:<n>`, or a click on a part the joint moves, fills it.
+`msg value:Joint_1_turns=<deg>` (or `Joint_1_slides=<mm>`, `Joint_2_...`) sets
+how far a joint moves, `msg linkmotion:<first|second>=<angle|offset>` which
+motion of a Cylindrical joint is meant and `msg reverse` toggles Reverse.
+`msg editlink:<n>` opens the n-th link, `msg hoverlink:<n>`,
+`msg selectlink:<n>` and `msg dellink:<n>` hover, select and delete its row,
+`msg linkmenu:<n>` and `msg linkrename:<n>` open its menu or rename it. `dump`
+logs each link with its joints, their motions, values and where they were
+linked (`debug dump motion link: Motion link 1 ["Revolute 1 Angle per=360
+at=0", "Slider 1 Offset per=10 at=0"] reversed=false error=None`).
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
@@ -1394,7 +1421,8 @@ the panel like a press on its folded title row, and `dump` logs the
 selected row (`debug dump parameters: selected=Some("width")`). Number fields take
 expressions: `msg value:depth*2`, `msg dimval:width`, then `key Tab` takes
 the first completion shown under the field. `msg units:<mm|cm|m|in|deg|rad>`
-sets the document units.
+sets the units of the document, in an inline part those of its Assembly, `msg newdocunits:<mm|cm|m|in>` picks what `New
+documents use` in the title menu.
 
 The same messages work in an Assembly tab on its own table, `msg showuses`
 selecting the rows of the instances and joints that read the parameter and

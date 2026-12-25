@@ -170,7 +170,7 @@ proposal: where the text below depends on one, it names the open point.
   in the past tense where that names an action, with the values it set
   where it set numbers, each with its unit: "Extrude 1 · Depth 8 to 12
   mm", "Created Bracket", "Renamed to Bracket", "Deleted Fillet 2",
-  "Inserted Plate", "Ungrounded Plate". An Undo or Redo mark names what
+  "Inserted Plate", "Ungrounded Plate", "Length unit: Inches". An Undo or Redo mark names what
   it took back or brought back: "Undo Extrude 3". A grey mark starts with the name of the part or
   assembly it changed, followed by the name the same change has on that
   part's own timeline: "Leg · Length 650 to 680 mm", "Plate · Extrude

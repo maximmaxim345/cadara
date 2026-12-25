@@ -43,6 +43,7 @@ fn check_runs_on_another_thread_while_this_one_reads_it() {
             grounded: false,
             shown: true,
             copy: None,
+            document: None,
         })
         .collect();
     let check = Arc::new(Check::new(parts, None, &mut Kept::default()));

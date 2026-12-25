@@ -10,6 +10,7 @@
 pub mod assembly;
 pub mod build;
 pub mod explosion;
+pub mod flexible;
 pub mod freedom;
 pub mod held;
 mod inline_part;
@@ -19,7 +20,9 @@ mod joint_solver;
 mod kept;
 pub mod linkage;
 pub mod mechanism;
+pub mod motion_link;
 pub mod number;
+mod opened;
 mod own_document;
 pub mod pattern;
 pub mod references;
@@ -32,7 +35,7 @@ pub mod user_data;
 pub mod view_state;
 
 pub use inline_part::{
-    delete_inline_part, host_parameters, new_inline_part, DeletePartError, NewPartError,
+    delete_inline_part, host_of, host_parameters, new_inline_part, DeletePartError, NewPartError,
 };
 pub use own_document::{move_to_own_document, OwnDocumentError};
 
@@ -58,7 +61,7 @@ impl module::Module for AssemblyModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        9
+        12
     }
 }
 

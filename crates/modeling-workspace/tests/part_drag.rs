@@ -44,7 +44,7 @@ fn joint(axis: Vector3<f64>, turns: bool, slides: bool) -> PartMotion {
 fn drag(view: StandardView, motion: PartMotion, grab: Vec3, to: Vec3, fine: bool) -> PartDrag {
     let camera = camera(view);
     let mut drag = PartDrag::new(
-        Uuid::nil(),
+        vec![Uuid::nil()],
         motion,
         grab,
         &camera,
@@ -168,7 +168,7 @@ fn a_drag_back_to_its_start_keeps_the_stored_values() {
     };
     let grab = Vec3::new(0.0, -6.0, 8.0);
     let mut drag = PartDrag::new(
-        Uuid::nil(),
+        vec![Uuid::nil()],
         stored,
         grab,
         &camera,
@@ -307,7 +307,15 @@ fn the_turn_handle_of_a_planar_part_turns_it_without_sliding() {
     let camera = camera(StandardView::Top);
     let grab = Vec3::new(10.0, 0.0, 0.0);
     let at = screen(&camera, grab);
-    let mut drag = PartDrag::new(Uuid::nil(), planar(), grab, &camera, bounds(), at, false);
+    let mut drag = PartDrag::new(
+        vec![Uuid::nil()],
+        planar(),
+        grab,
+        &camera,
+        bounds(),
+        at,
+        false,
+    );
     drag.handle = Some(JointHandle::Turn);
     let to = screen(&camera, Vec3::new(0.0, 10.0, 0.0));
     drag.update(&camera, bounds(), to, true);
@@ -353,7 +361,15 @@ fn a_planar_part_dragged_past_the_horizon_of_its_plane_stays_in_reach() {
     let grab = Vec3::new(0.0, 0.0, 2.0);
     let press = screen(&camera, grab);
     let motion = unlimited([0.0, 0.0]);
-    let mut drag = PartDrag::new(Uuid::nil(), motion, grab, &camera, bounds(), press, false);
+    let mut drag = PartDrag::new(
+        vec![Uuid::nil()],
+        motion,
+        grab,
+        &camera,
+        bounds(),
+        press,
+        false,
+    );
     let mut far = 0.0;
     for y in (0..=press.y as u16).rev().step_by(5) {
         let cursor = iced::Point::new(press.x, y.into());
@@ -457,7 +473,15 @@ fn the_turn_handle_of_a_ball_part_turns_it_about_its_own_axis() {
     let camera = camera(StandardView::Right);
     let grab = Vec3::new(0.0, 10.0, 0.0);
     let at = screen(&camera, grab);
-    let mut drag = PartDrag::new(Uuid::nil(), ball(false), grab, &camera, bounds(), at, false);
+    let mut drag = PartDrag::new(
+        vec![Uuid::nil()],
+        ball(false),
+        grab,
+        &camera,
+        bounds(),
+        at,
+        false,
+    );
     drag.handle = Some(JointHandle::Turn);
     let to = screen(&camera, Vec3::new(0.0, 0.0, 10.0));
     drag.update(&camera, bounds(), to, true);

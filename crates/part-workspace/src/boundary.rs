@@ -11,8 +11,9 @@ use crate::{
     reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
     ViewCx,
 };
-use modeling_module::expression::Parameter;
+use modeling_module::expression::{LengthUnit, Parameter};
 use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{
     replace_parameter, Draft, FilletDraft, PatternDraft, SessionChange, SketchTool, TransformDraft,
@@ -487,6 +488,10 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
 
     fn take_export(&mut self, now: bool) -> Option<workspace_kit::export::Job> {
         crate::export::ExportDialog::take_export(&mut self.export, now)
+    }
+
+    fn start_in(length: LengthUnit) -> Vec<ModelingTransaction> {
+        ModelingTransaction::start_in(length).into_iter().collect()
     }
 
     fn user_changes(

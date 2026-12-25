@@ -1,11 +1,11 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::build::{SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use assembly_module::session::AssemblySession;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::pick_index::boxed;
 use model_mesh::rich_mesh::{body_count, mesh_with, rich_mesh, RichMesh};
 use modeling_module::body::PartId;
-use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -155,11 +155,7 @@ fn post() -> Arc<BuiltModel> {
 struct Table(Vec<(DataId, Arc<BuiltModel>)>);
 
 impl Sources for Table {
-    fn built(
-        &self,
-        data: DataId,
-        _overrides: &ParameterOverrides,
-    ) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(&self, data: DataId, _with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError> {
         self.0
             .iter()
             .find(|(d, _)| *d == data)
@@ -199,6 +195,7 @@ fn assembly(sources: &Table, moved: f64, hidden: u128) -> Arc<BuiltModel> {
             grounded: id == 1,
             expressions: Default::default(),
             overrides: Default::default(),
+            flexible: None,
         }));
     }
     let session = AssemblySession {
@@ -304,6 +301,7 @@ fn nested(hidden: u128) -> Arc<BuiltModel> {
             grounded: id == 11,
             expressions: Default::default(),
             overrides: Default::default(),
+            flexible: None,
         }));
     }
     Arc::clone(&outer.build(None, &sources).model)
@@ -710,6 +708,7 @@ fn a_nested_assembly_that_did_not_move_is_copied_whole() {
                 grounded: id == 1,
                 expressions: Default::default(),
                 overrides: Default::default(),
+                flexible: None,
             }));
         }
         Arc::clone(&table.build(None, &sources).model)

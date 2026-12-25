@@ -49,6 +49,7 @@ fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
             grounded: false,
             shown: true,
             copy: None,
+            document: None,
         }],
         ..(*sent).clone()
     });
@@ -179,6 +180,7 @@ fn a_source_placed_twice_reads_back_as_one_model() {
         grounded: false,
         shown: true,
         copy: None,
+        document: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0.0), place(10.0)],
@@ -206,6 +208,7 @@ fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
         grounded: false,
         shown,
         copy: None,
+        document: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0.0, true), place(10.0, true), place(50.0, false)],
@@ -258,6 +261,7 @@ fn what_a_viewer_derived_reads_back_with_each_model_of_a_message() {
         grounded: false,
         shown: true,
         copy: None,
+        document: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0.0), place(10.0)],

@@ -1,0 +1,117 @@
+# Builds the project of `Switched` with the debug driver (docs/debug-driver.md, Picture comparison),
+# in the app of commit 873a7226a, whose unit switch rewrote every formula:
+#
+#   cargo make shots run --app target/debug/cadara --out /tmp/switched crates/cadara/tests/data/unit-switch/build.txt
+#
+# then copy `/tmp/switched/driver/projects/New project/project.log` to `Switched/project.log`.
+# The Parts `Untitled 1` and `Untitled 2` are the same block of 20 x 10 mm, extruded by
+# `width + 5` of 35 mm with `width` a plain 30, and copied `copies` = 2 times `half + gap + 5`
+# of 40 mm apart. The first switched to inches, the second to inches and back to millimeters.
+
+resize 1440 900
+msg newproject:Personal
+msg newdoc
+wait
+
+msg addparam:width=30
+wait
+msg addparam:half=width / 2
+wait
+msg addparam:gap=20 mm
+wait
+msg addparam:copies=2
+wait
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -10 -5
+
+click sketch 10 5
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:width + 5
+msg accept
+wait
+
+msg view:iso
+msg fit
+wait
+msg add:pattern
+wait
+msg ptype:linear
+msg psource:bodies
+click world 0 -5 35
+tick 3
+msg axis:x
+msg value:count=copies
+msg value:spacing=half + gap + 5
+msg accept
+wait
+msg fit
+wait
+
+msg units:in
+wait
+dump
+meshdump
+msg openparams
+shot {out}/switched.png
+
+msg newdoc
+wait
+
+msg addparam:width=30
+wait
+msg addparam:half=width / 2
+wait
+msg addparam:gap=20 mm
+wait
+msg addparam:copies=2
+wait
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -10 -5
+
+click sketch 10 5
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:width + 5
+msg accept
+wait
+
+msg view:iso
+msg fit
+wait
+msg add:pattern
+wait
+msg ptype:linear
+msg psource:bodies
+click world 0 -5 35
+tick 3
+msg axis:x
+msg value:count=copies
+msg value:spacing=half + gap + 5
+msg accept
+wait
+msg fit
+wait
+
+msg units:in
+wait
+msg units:mm
+wait
+dump
+meshdump

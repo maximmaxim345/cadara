@@ -5,7 +5,7 @@
 //! `BuiltAssembly::placement`, never the place of an occurrence (`docs/specs/assembly.md`).
 
 use crate::boundary::{DraftMessage, Message, RowMessage};
-use crate::dialogs::{axis_color, Batch, Number, UNITS};
+use crate::dialogs::{axis_color, Batch, Number};
 use crate::panels::RowTarget;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::assembly::AssemblyTransaction;
@@ -32,6 +32,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Read;
+use workspace_kit::units::with_unit;
 
 /// The tallest the dialog's step list grows before it scrolls.
 const STEPS_HEIGHT: f32 = 150.0;
@@ -155,12 +156,6 @@ fn handle(arrow: &StepArrow) -> ValueHandle {
             direction: vec3(arrow.direction),
         },
     }
-}
-
-/// `value` in millimeters as the dialog and its step list show it.
-fn millimeters(value: f64) -> String {
-    let text = workspace_kit::ui::numbers::value_text(UNITS, Unit::Millimeter, value);
-    format!("{text} {}", UNITS.suffix(Unit::Millimeter))
 }
 
 /// The axis of the assembly `along` runs along, `None` for one that follows a part.
@@ -778,6 +773,7 @@ impl AssemblyWorkspace {
         explosion: &'a Explosion,
         open: &ExplodeStep,
     ) -> iced::Element<'a, Message> {
+        let units = Self::units(cx);
         let send = |message| Message::Draft(DraftMessage::Explode(message));
         let at = explosion.steps.iter().position(|s| s.id == open.id);
         let at = at.unwrap_or(usize::MAX);
@@ -802,7 +798,7 @@ impl AssemblyWorkspace {
                 .selected(id == open.id)
                 .warning(problem.is_some())
                 .trailing(iced::Element::from(
-                    iced::widget::text(millimeters(step.distance))
+                    iced::widget::text(with_unit(units, Unit::Millimeter, step.distance))
                         .size(icara::theme::TEXT_SMALL)
                         .color(icara::theme::DIMMED_INK),
                 ))
