@@ -375,12 +375,28 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Shell saved before this check that built such a bore now shows as a
   failed step with that message and the body before it. Nothing in the
   project changes.
-- Inward walls the kernel's default refuses, as of a cone or of sides that
-  are one arc and one line, are tried with sharp joins and then with every
-  face intersected, and such a result counts only when every kept face got
-  its inner wall. A Thickness handle drag tries only the default until its
-  release, so a body only the other joins hollow shows the shell's error
-  while the handle is held.
+- Inward walls as thick as the radius of a rounded edge or thicker swallow
+  the rounding, and the hollow gets a sharp edge there. The same goes for a
+  chamfer. The kernel builds that only with every face intersected, which is
+  tried when its default fails. Such a result may leave out the inner wall of
+  a face when the hollow comes no nearer to that face than the thickness and
+  no farther than three times the thickness.
+- Other inward walls the kernel's default refuses, as of sides that are one
+  arc and one line, build that way too when every kept face got its inner wall.
+- A cone builds only with sharp joins, which are tried last and under the same
+  condition. A body with a spline side skips them: there they never built what
+  the others could not and could run for minutes. A Thickness handle drag leaves
+  them out until its release, so a cone shows the shell's error while the handle
+  is held.
+- "This body can't be hollowed from the opened faces, not with a thinner wall
+  either. Open other faces." says that a tenth of the thickness failed as well,
+  as on a loft from a rectangle to a circle opened at the circle, where its
+  corners run out. Opened at the rectangle it builds.
+- Known limits: a thickness of exactly the radius of a rounded edge fails as
+  too thick, a little more or less builds. On a loft with rounded edges the
+  kernel can run for many minutes at single thicknesses above the radius,
+  such as 7 mm with a radius of 5 mm, until Stop or Cancel ends the build. A
+  slightly different thickness builds.
 
 ## Bodies that overlap each other
 
