@@ -7,16 +7,15 @@ use crate::boundary::KeptDraft;
 use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
-use modeling_module::body::BodyId;
 use modeling_module::operation::{
     extrude::RegionSelection,
-    hole::Hole,
+    hole::{Hole, HoleChange, HoleKind},
     hole_size::HoleSize,
     lid::Lid,
     sketch::SketchPlane,
     sweep::{RoundProfile, Sweep},
     thread::Thread,
-    ModelingOperation,
+    ModelingChange, ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{Draft, SessionChange};
@@ -101,25 +100,13 @@ impl PartWorkspace {
         batch: Option<DraftBatch>,
         edit: impl FnOnce(&mut ModelingOperation),
     ) {
-        self.edit_draft_picking(cx, batch, &[], edit);
-    }
-
-    /// Edits the draft like [`Self::edit_draft_in`], `picked` naming the bodies just picked, whose
-    /// piece is marked again also when the draft held them.
-    pub(crate) fn edit_draft_picking(
-        &mut self,
-        cx: &mut Cx<'_>,
-        batch: Option<DraftBatch>,
-        picked: &[BodyId],
-        edit: impl FnOnce(&mut ModelingOperation),
-    ) {
         let Some(draft) = Self::draft(&cx.read()) else {
             return;
         };
         let mut operation = draft.item.operation.clone();
         edit(&mut operation);
         let model = Self::model_in_view(&cx.read());
-        let edits = Self::tool(&cx.read()).marked_edits(&operation, &model, picked);
+        let edits = Self::tool(&cx.read()).marked_edits(&operation, &model, &[]);
         self.write_draft_edits(cx, batch, edits);
     }
 
@@ -128,11 +115,12 @@ impl PartWorkspace {
         &mut self,
         cx: &mut Cx<'_>,
         batch: Option<DraftBatch>,
-        edits: Vec<ModelingTransaction>,
+        mut edits: Vec<ModelingTransaction>,
     ) {
         if edits.is_empty() {
             return;
         }
+        edits.extend(self.line_up_pocket(&cx.read(), &edits));
         let picks_model = Self::draft(&cx.read()).is_some_and(|draft| {
             self.active_field
                 .is_some_and(|f| f.hides_preview(&draft.item.operation))
@@ -140,6 +128,49 @@ impl PartWorkspace {
         let resume_preview = Self::end_preview_hold(cx) && !picks_model;
         let writes = StepTool::edit(&mut self.dialog.batch, batch, edits, resume_preview);
         Self::commit_writes(cx, writes);
+    }
+
+    /// The edit lining the pocket `edits` leave up with the face it lands on, for a hole they
+    /// move or make a pocket, and forgetting it for a round hole.
+    fn line_up_pocket(
+        &self,
+        cx: &ViewCx<'_>,
+        edits: &[ModelingTransaction],
+    ) -> Option<ModelingTransaction> {
+        let draft = &Self::draft(cx)?.item;
+        let ModelingOperation::Hole(before) = &draft.operation else {
+            return None;
+        };
+        let mut after = before.clone();
+        for edit in edits {
+            if let ModelingTransaction::Edit {
+                change: ModelingChange::Hole(change),
+                ..
+            } = edit
+            {
+                after.apply_change(change.clone());
+            }
+        }
+        let stays = before.is_pocket()
+            && before.is_placed()
+            && before.plane == after.plane
+            && before.points.as_ref().map(|p| p.sketch) == after.points.as_ref().map(|p| p.sketch);
+        let along = if !after.is_pocket() {
+            None
+        } else if stays {
+            before.along.clone()
+        } else {
+            let mut placed = after.clone();
+            placed.line_up(
+                &self.model_picked_on(cx, PickField::Centers),
+                &Self::steps(cx),
+            );
+            placed.along
+        };
+        (along != after.along).then_some(ModelingTransaction::Edit {
+            step_id: draft.id,
+            change: ModelingChange::Hole(HoleChange::SetAlong(along)),
+        })
     }
 
     /// Drops typed number text so the fields show the draft's values.
@@ -278,6 +309,11 @@ impl PartWorkspace {
         filled.only_region = Self::tool(cx).seed_only_region(operation, |sketch_id, stored| {
             Self::shown_sketch(cx, sketch_id, stored)
         });
+        if let ModelingOperation::Hole(hole) = operation {
+            if hole.is_pocket() {
+                hole.line_up(&Self::model_in_view(cx), &Self::steps(cx));
+            }
+        }
         filled
     }
 
@@ -355,8 +391,11 @@ impl PartWorkspace {
             ModelingOperation::Hole(hole) => {
                 if let Some(last) = &cx.shared.last_sizes.hole {
                     *hole = Hole::new(last.diameter);
-                    hole.size.clone_from(&last.size);
+                    if let Some(kind) = last.pocket {
+                        hole.kind = kind;
+                    }
                     hole.thread.clone_from(&last.thread);
+                    hole.pick_size(last.size.clone());
                 }
             }
             _ => {}
@@ -602,12 +641,13 @@ pub struct LastSizes {
     pub(crate) thicken: Option<f64>,
 }
 
-/// The diameter of the last hole, with the screw size it was picked for and its thread.
+/// The diameter of the last hole, with the size it was picked for, its thread and its outline as a pocket.
 #[derive(Debug)]
 pub struct LastHole {
     pub(crate) diameter: f64,
     size: Option<HoleSize>,
-    thread: Option<Thread>,
+    thread: Option<Box<Thread>>,
+    pocket: Option<HoleKind>,
 }
 
 impl LastSizes {
@@ -618,6 +658,7 @@ impl LastSizes {
                     diameter: hole.diameter(),
                     size: hole.size.clone(),
                     thread: hole.thread.clone(),
+                    pocket: hole.unturned(),
                 });
             }
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),

@@ -305,7 +305,7 @@ fn a_hole_too_wide_or_too_narrow_for_its_thread_warns_and_is_still_drilled() {
             &mut pd,
             HOLE,
             ModelingOperation::Hole(Hole {
-                thread: Some(thread),
+                thread: Some(Box::new(thread)),
                 drill: Some(Drill {
                     tip: HoleTip::Flat,
                     flipped: true,

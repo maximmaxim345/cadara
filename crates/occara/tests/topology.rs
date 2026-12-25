@@ -305,6 +305,28 @@ fn revolution_axis_runs_through_the_middle_of_cones_and_cylinders() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn the_seam_of_a_cylinder_lies_where_its_x_axis_points() {
+    wasm_libc::init();
+    let base = Point::new(1.0, 2.0, 3.0);
+    let up = Direction::new(0.0, 0.0, 1.0).unwrap();
+    // Slanted along the axis, which only leaves the part across it.
+    let x = Direction::new(3.0, 4.0, 5.0).unwrap();
+    let axis = PlaneAxis::with_x(&base, &up, &x).unwrap();
+    let cylinder = Shape::cylinder(&axis, 5.0, 2.0).unwrap();
+    assert_eq!(cylinder.vertices().count(), 2);
+    for vertex in cylinder.vertices() {
+        let (x, y, _) = vertex.point().get_coordinates();
+        assert!(
+            (x - 4.0).abs() < 1e-9 && (y - 6.0).abs() < 1e-9,
+            "({x}, {y})"
+        );
+    }
+    assert!(PlaneAxis::with_x(&base, &up, &up).is_err());
+    let down = Direction::new(0.0, 0.0, -1.0).unwrap();
+    assert!(PlaneAxis::with_x(&base, &up, &down).is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn moved_shape_reuses_the_source_triangulation() {
     wasm_libc::init();
     let axis = PlaneAxis::new(

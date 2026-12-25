@@ -547,7 +547,7 @@ impl PartWorkspace {
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 let sizes = column![
                     self.hole_size_rows(cx, hole),
-                    self.step_number_field(cx, &step.operation, Number::Diameter),
+                    self.step_number_field(cx, &step.operation, width_of(hole)),
                 ]
                 .spacing(3);
                 panel = panel.push(hole_rows(hole, to_face, sizes.into()));
@@ -566,7 +566,7 @@ impl PartWorkspace {
                 } else {
                     let mut fields = column![].spacing(4);
                     for number in Number::of(&numbered) {
-                        if number != Number::Diameter {
+                        if number != width_of(hole) {
                             fields = fields.push(self.step_number_field(cx, &numbered, number));
                         }
                     }
@@ -1444,7 +1444,7 @@ impl PartWorkspace {
         });
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(&blind) {
-            if number == Number::Diameter {
+            if number == width_of(hole) {
                 continue;
             }
             fields = fields.push(if shown.contains(&number) {
@@ -1750,7 +1750,15 @@ fn sheet_rows<'a>(flange: &ContourFlange) -> iced::Element<'a, Message> {
     .into()
 }
 
-/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face,
+/// The number that says how wide `hole` is, shown under its Size.
+const fn width_of(hole: &Hole) -> Number {
+    match hole.kind {
+        HoleKind::Hexagon { .. } => Number::AcrossFlats,
+        _ => Number::Diameter,
+    }
+}
+
+/// The Type, Extent and Tip switches of the hole dialog, the pockets greyed on a round face, the tip for a hole through all or to a face and for a pocket,
 /// with `sizes` under Type, so a phone shows them without scrolling.
 fn hole_rows<'a>(
     hole: &Hole,
@@ -1769,24 +1777,43 @@ fn hole_rows<'a>(
         HoleExtentKind::Distance
     };
     let extent = |label, kind| seg(label, current == kind, DraftMessage::SetHoleExtent(kind));
-    let angled = matches!(hole.tip(), HoleTip::Angle { .. });
+    let angled = !hole.is_pocket() && matches!(hole.tip(), HoleTip::Angle { .. });
     let kind = |label, kind: HoleType| {
         let active = matches!(
             (kind, hole.kind),
             (HoleType::Simple, HoleKind::Simple { .. })
                 | (HoleType::Counterbore, HoleKind::Counterbore { .. })
                 | (HoleType::Countersink, HoleKind::Countersink { .. })
+                | (HoleType::Hexagon, HoleKind::Hexagon { .. })
+                | (HoleType::DShaft, HoleKind::DShaft { .. })
         );
-        seg(label, active, DraftMessage::SetHoleType(kind))
+        let fits =
+            hole.on_cylinder().is_none() || !matches!(kind, HoleType::Hexagon | HoleType::DShaft);
+        icara::segment_button(
+            label,
+            active,
+            fits.then_some(Message::Draft(DraftMessage::SetHoleType(kind))),
+        )
     };
     let rows = column![
         caption(
-            "Type",
-            row![
-                kind("Simple", HoleType::Simple),
-                kind("Counterbore", HoleType::Counterbore),
-                kind("Countersink", HoleType::Countersink),
-            ],
+            if hole.on_cylinder().is_some() {
+                "Type, hexagon and D shaft for flat faces"
+            } else {
+                "Type"
+            },
+            column![
+                row![
+                    kind("Simple", HoleType::Simple),
+                    kind("Counterbore", HoleType::Counterbore),
+                    kind("Countersink", HoleType::Countersink),
+                ],
+                row![
+                    kind("Hexagon", HoleType::Hexagon),
+                    kind("D shaft", HoleType::DShaft),
+                ],
+            ]
+            .spacing(3),
         ),
         sizes,
         caption(
@@ -1803,17 +1830,23 @@ fn hole_rows<'a>(
         ),
     ]
     .spacing(3);
+    let pointed = current == HoleExtentKind::Distance && !hole.is_pocket();
     // A hole through all or to a face greys the Tip row, so the rows under it stay in place.
     let tip = |label, active, angle| {
         icara::segment_button(
             label,
             active,
-            (current == HoleExtentKind::Distance)
-                .then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
+            pointed.then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
         )
     };
     rows.push(caption(
-        "Tip",
+        if pointed {
+            "Tip"
+        } else if hole.is_pocket() {
+            "Tip, always flat for a hexagon or D"
+        } else {
+            "Tip, for a hole with a distance"
+        },
         row![tip("Flat", !angled, false), tip("Angle", angled, true)],
     ))
     .into()

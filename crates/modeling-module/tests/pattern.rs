@@ -399,7 +399,9 @@ fn failing_hole() -> ModelingOperation {
         drill: None,
         size: None,
         thread: None,
+        along: None,
         concentric: None,
+        cylinder: None,
     })
 }
 

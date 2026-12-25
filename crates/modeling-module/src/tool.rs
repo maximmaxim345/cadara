@@ -48,8 +48,8 @@ use crate::number::{Input, Number};
 use crate::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
-use crate::operation::hole::Hole;
-use crate::operation::hole_size::{HoleFit, HoleSize};
+use crate::operation::hole::{Hole, HoleKind};
+use crate::operation::hole_size::{HoleFit, HoleShape, HoleSize};
 use crate::operation::sketch::Sketch;
 use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
@@ -114,14 +114,55 @@ pub struct StepStatus<'a> {
     pub notes: Vec<&'a StepNote>,
 }
 
-/// The numbers a hole size fills, the diameter first, which alone follows another fit.
-const FILLED_BY_SIZE: [Number; 5] = [
+/// The numbers a hole size fills, the diameter first, which alone follows another fit, and the
+/// depth last, which only some sizes fill.
+const FILLED_BY_SIZE: [Number; 8] = [
     Number::Diameter,
     Number::CounterboreDiameter,
     Number::CounterboreDepth,
     Number::CountersinkDiameter,
     Number::CountersinkAngle,
+    Number::AcrossFlats,
+    Number::AcrossFlat,
+    Number::HoleDepth,
 ];
+
+/// A state of the drafted hole with the expressions of its numbers.
+type HoleState<'a> = (&'a Hole, &'a [(Input, Expression)]);
+
+fn expression_in(expressions: &[(Input, Expression)], number: Number) -> Option<&Expression> {
+    expressions
+        .iter()
+        .find(|(input, _)| *input == Input::Number(number))
+        .map(|(_, expression)| expression)
+}
+
+/// What switching a drafted hole to another shape brings back.
+struct HeldShapes<'a> {
+    /// The hole as it was last sized, by picking a size or by hand, not by a switch.
+    sized: &'a Hole,
+    /// The newest state in each shape since.
+    held: Vec<(HoleShape, HoleState<'a>)>,
+}
+
+impl<'a> HeldShapes<'a> {
+    fn held(&self, shape: HoleShape) -> Option<HoleState<'a>> {
+        let found = self.held.iter().find(|(held, _)| *held == shape)?;
+        Some(found.1)
+    }
+
+    fn hold(&mut self, state: HoleState<'a>) {
+        let shape = HoleShape::of(&state.0.kind);
+        self.held.retain(|(held, _)| *held != shape);
+        self.held.push((shape, state));
+    }
+
+    /// The size a switch to `shape` gives.
+    fn size_in(&self, shape: HoleShape) -> Option<HoleSize> {
+        self.held(shape)
+            .map_or_else(|| self.sized.size_in(shape), |(hole, _)| hole.size.clone())
+    }
+}
 
 /// The step dialog of a part, over its committed data and the session holding the draft.
 #[derive(Debug, Clone, Copy)]
@@ -382,6 +423,49 @@ impl<'a> StepTool<'a> {
         edits
     }
 
+    /// The [`Self::marked_edits`] that a pick makes. A hole placed anew on a cylinder drops the
+    /// expressions of its distance and angle, which would move it back.
+    #[must_use]
+    pub fn picked_edits(
+        &self,
+        operation: &ModelingOperation,
+        model: &BuiltModel,
+        picked: &[BodyId],
+    ) -> Vec<ModelingTransaction> {
+        let mut edits = self.marked_edits(operation, model, picked);
+        let cylinder = |operation: &ModelingOperation| match operation {
+            ModelingOperation::Hole(hole) => hole.on_cylinder().cloned(),
+            _ => None,
+        };
+        let Some(draft) = self.draft() else {
+            return edits;
+        };
+        let placed = cylinder(operation);
+        if placed.is_some() && placed != cylinder(&draft.item.operation) {
+            edits.extend(self.without_expressions(&[Number::FromEnd, Number::Around]));
+        }
+        edits
+    }
+
+    /// The edits that drop the expressions the draft's `numbers` have.
+    fn without_expressions(&self, numbers: &[Number]) -> Vec<ModelingTransaction> {
+        let Some(draft) = self.draft() else {
+            return vec![];
+        };
+        let step_id = draft.item.id;
+        numbers
+            .iter()
+            .map(|number| Input::Number(*number))
+            .filter(|input| self.expression_of(step_id, *input).is_some())
+            .map(|input| ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression: None,
+                settled: None,
+            })
+            .collect()
+    }
+
     /// Makes `edits` to the draft, as a new undo step unless `batch` continues the batch of the
     /// edit before, showing the preview again with `resume_preview`.
     #[must_use]
@@ -428,7 +512,7 @@ impl<'a> StepTool<'a> {
             .unwrap_or(mode == ExtrudeMode::NewBody)
     }
 
-    /// The edits that size the drafted hole for the screw `size`, or make it a custom one,
+    /// The edits that size the drafted hole for `size`, or make it a custom one,
     /// replacing the expressions of the numbers the size fills.
     #[must_use]
     pub fn size_edits(&self, size: Option<HoleSize>) -> Vec<ModelingTransaction> {
@@ -438,12 +522,159 @@ impl<'a> StepTool<'a> {
         let mut hole = before.clone();
         hole.pick_size(size);
         if hole.size.is_none() {
-            return self.sizing_edits(hole, 0);
+            return self.sizing_edits(hole, 0, |_| None);
         }
-        if let Some(depth) = self.unchosen_depth() {
+        let sized = hole.size_depth();
+        let own = self.own_depth(before, &hole).filter(|_| sized.is_none());
+        let (own, expression) = own.unzip();
+        if let Some(depth) = sized.or(own).or_else(|| self.unchosen_depth()) {
             hole.seat_recess(depth);
         }
-        self.sizing_edits(hole, FILLED_BY_SIZE.len())
+        let kept = usize::from(sized.is_none() && own.is_none());
+        self.sizing_edits(hole, FILLED_BY_SIZE.len() - kept, |number| {
+            expression.flatten().filter(|_| number == Number::HoleDepth)
+        })
+    }
+
+    /// The drafted hole as a `shape`, with the size and numbers it last had in it, or those of
+    /// the nut, shaft or screw nearest to what it was sized for since. `None` for a hole that
+    /// has it.
+    #[must_use]
+    pub fn reshaped(&self, shape: HoleShape) -> Option<Hole> {
+        let draft = self.draft()?;
+        let ModelingOperation::Hole(before) = &draft.item.operation else {
+            return None;
+        };
+        if HoleShape::of(&before.kind) == shape {
+            return None;
+        }
+        let mut hole = before.clone();
+        let shapes = self.held_shapes()?;
+        if let Some((earlier, _)) = shapes.held(shape) {
+            hole.kind = earlier.kind;
+            hole.size.clone_from(&earlier.size);
+            hole.thread.clone_from(&earlier.thread);
+            if let (
+                Some(turn),
+                HoleKind::Hexagon { turn: t, .. } | HoleKind::DShaft { turn: t, .. },
+            ) = (before.turn(), &mut hole.kind)
+            {
+                *t = turn;
+            }
+            if let (ExtrudeExtent::Blind { depth }, ExtrudeExtent::Blind { depth: was }) =
+                (&mut hole.extent, &earlier.extent)
+            {
+                *depth = *was;
+            }
+            return Some(hole);
+        }
+        if let Some(size) = shapes.sized.size_in(shape) {
+            hole.pick_size(Some(size));
+        } else {
+            hole.kind = HoleKind::Simple {
+                diameter: hole.diameter(),
+            };
+            hole.size = None;
+        }
+        if hole.size_depth().is_none() {
+            if let Some((depth, _)) = self.own_depth(before, &hole) {
+                hole.seat_recess(depth);
+            }
+        }
+        Some(hole)
+    }
+
+    /// The states of the drafted hole in this dialog with their expressions, the one now last.
+    fn hole_states(&self) -> impl DoubleEndedIterator<Item = HoleState<'a>> {
+        self.draft().into_iter().flat_map(|draft| {
+            let earlier = draft.history.iter().map(|state| &state.snapshot);
+            earlier
+                .map(|state| (&state.operation, state.expressions.as_slice()))
+                .chain([(&draft.item.operation, draft.item.expressions.as_slice())])
+                .filter_map(|(operation, expressions)| match operation {
+                    ModelingOperation::Hole(hole) => Some((hole, expressions)),
+                    _ => None,
+                })
+        })
+    }
+
+    /// The depth, with its expression, for the drafted hole `before` once it is `after`, whose
+    /// size fills none: the one from before a size filled it. `None` while `before` doesn't have
+    /// the depth of its size.
+    fn own_depth(&self, before: &Hole, after: &Hole) -> Option<(f64, Option<&'a Expression>)> {
+        let mut filled = before.clone();
+        filled.seat_recess(before.size_depth()?);
+        if filled.extent != before.extent {
+            return None;
+        }
+        let typed = self
+            .hole_states()
+            .rev()
+            .filter(|(hole, _)| hole.size_depth().is_none())
+            .find_map(|(hole, expressions)| match hole.extent {
+                ExtrudeExtent::Blind { depth } => {
+                    Some((depth, expression_in(expressions, Number::HoleDepth)))
+                }
+                _ => None,
+            });
+        let as_typed = typed.filter(|(_, expression)| expression.is_some());
+        as_typed
+            .or_else(|| self.unchosen_depth().map(|depth| (depth, None)))
+            .or(typed)
+            .or_else(|| Some((2.0 * after.diameter(), None)))
+    }
+
+    /// What switching the drafted hole to another shape brings back.
+    fn held_shapes(&self) -> Option<HeldShapes<'a>> {
+        let mut states = self.hole_states();
+        let mut now = states.next()?;
+        let mut shapes = HeldShapes {
+            sized: now.0,
+            held: Vec::new(),
+        };
+        for next in states {
+            let shape = HoleShape::of(&next.0.kind);
+            let given = if HoleShape::of(&now.0.kind) == shape {
+                now.0.size.clone()
+            } else {
+                shapes.size_in(shape)
+            };
+            shapes.hold(now);
+            let resized = next
+                .0
+                .size
+                .as_ref()
+                .is_some_and(|size| !given.is_some_and(|given| given.same_screw(size)));
+            if resized {
+                shapes.held.clear();
+            }
+            if resized || next.0.size.is_none() {
+                shapes.sized = next.0;
+            }
+            now = next;
+        }
+        Some(shapes)
+    }
+
+    /// The edits that make the drafted hole `hole`, a round one from a pocket or the other way,
+    /// replacing the expressions of the numbers a size fills where its value changes by those the
+    /// numbers had in that shape.
+    #[must_use]
+    pub fn reshape_edits(&self, hole: Hole) -> Vec<ModelingTransaction> {
+        let Some(ModelingOperation::Hole(before)) = self.draft().map(|d| &d.item.operation) else {
+            return vec![];
+        };
+        let kept = usize::from(before.extent == hole.extent);
+        let held = self
+            .held_shapes()
+            .and_then(|shapes| shapes.held(HoleShape::of(&hole.kind)));
+        let after = ModelingOperation::Hole(hole.clone());
+        self.sizing_edits(hole, FILLED_BY_SIZE.len() - kept, |number| {
+            let (was, expressions) = held?;
+            let was = number.get(&ModelingOperation::Hole(was.clone()))?;
+            let same = number.get(&after)?.to_bits() == was.to_bits();
+            expression_in(expressions, number).filter(|_| same)
+        })
     }
 
     /// The edits that give the drafted hole another fit, replacing the expression of its diameter.
@@ -454,7 +685,7 @@ impl<'a> StepTool<'a> {
         };
         let mut hole = before.clone();
         hole.pick_fit(fit);
-        self.sizing_edits(hole, 1)
+        self.sizing_edits(hole, 1, |_| None)
     }
 
     /// The edits that give the drafted hole the thread of its screw, or take its thread away.
@@ -466,10 +697,22 @@ impl<'a> StepTool<'a> {
         let mut hole = before.clone();
         hole.set_threaded(threaded);
         let filled = usize::from(threaded && hole.size.is_some());
-        self.sizing_edits(hole, filled)
+        self.sizing_edits(hole, filled, |_| None)
     }
 
-    /// The depth the drafted hole started with, while nobody chose one for it since.
+    /// The depth its size gives the drafted hole, else the one it started with, while nobody
+    /// chose one for it since.
+    #[must_use]
+    pub fn resting_depth(&self) -> Option<f64> {
+        let first = self.unchosen_depth()?;
+        match &self.draft()?.item.operation {
+            ModelingOperation::Hole(hole) => hole.size_depth().or(Some(first)),
+            _ => None,
+        }
+    }
+
+    /// The depth the drafted hole started with, while nobody chose one for it since. One that
+    /// started at the depth of its size starts twice as deep as wide without it.
     #[must_use]
     pub fn unchosen_depth(&self) -> Option<f64> {
         let draft = self.draft()?;
@@ -480,14 +723,10 @@ impl<'a> StepTool<'a> {
         {
             return None;
         }
-        let states = draft.history.iter().map(|state| &state.snapshot.operation);
-        let holes: Vec<(f64, &Hole)> = states
-            .chain([&draft.item.operation])
-            .filter_map(|operation| match operation {
-                ModelingOperation::Hole(hole) => match hole.extent {
-                    ExtrudeExtent::Blind { depth } => Some((depth, hole)),
-                    _ => None,
-                },
+        let holes: Vec<(f64, &Hole)> = self
+            .hole_states()
+            .filter_map(|(hole, _)| match hole.extent {
+                ExtrudeExtent::Blind { depth } => Some((depth, hole)),
                 _ => None,
             })
             .collect();
@@ -496,30 +735,40 @@ impl<'a> StepTool<'a> {
             let [(before, old), (after, new)] = pair else {
                 return false;
             };
-            before.to_bits() != after.to_bits() && old.kind == new.kind
+            before.to_bits() != after.to_bits() && old.kind == new.kind && old.size == new.size
         });
-        (!chosen).then(|| holes.first().map(|(depth, _)| *depth))?
+        let (depth, first) = holes.first().filter(|_| !chosen)?;
+        Some(match first.size_depth() {
+            Some(_) => 2.0 * first.diameter(),
+            None => *depth,
+        })
     }
 
-    /// The edits to `hole`, without the expressions of the first `filled` numbers a size fills.
-    fn sizing_edits(&self, hole: Hole, filled: usize) -> Vec<ModelingTransaction> {
+    /// The edits to `hole`, with `expression` in place of what the first `filled` numbers a size
+    /// fills were typed as.
+    fn sizing_edits(
+        &self,
+        hole: Hole,
+        filled: usize,
+        expression: impl Fn(Number) -> Option<&'a Expression>,
+    ) -> Vec<ModelingTransaction> {
         let Some(draft) = self.draft() else {
             return vec![];
         };
         let step_id = draft.item.id;
         let mut edits = self.edits(&ModelingOperation::Hole(hole));
-        edits.extend(
-            FILLED_BY_SIZE[..filled]
-                .iter()
-                .map(|number| Input::Number(*number))
-                .filter(|input| self.expression_of(step_id, *input).is_some())
-                .map(|input| ModelingTransaction::SetExpression {
+        edits.extend(FILLED_BY_SIZE[..filled].iter().filter_map(|number| {
+            let input = Input::Number(*number);
+            let expression = expression(*number);
+            (expression != self.expression_of(step_id, input)).then(|| {
+                ModelingTransaction::SetExpression {
                     step_id,
                     input,
-                    expression: None,
+                    expression: expression.cloned(),
                     settled: None,
-                }),
-        );
+                }
+            })
+        }));
         edits
     }
 

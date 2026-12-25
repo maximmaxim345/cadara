@@ -391,8 +391,14 @@ impl ModelingOperation {
             Self::Hole(hole) if hole.followed() == Some(reference) => {
                 HoleError::MissingRound.into()
             }
+            Self::Hole(hole) if hole.on_cylinder().is_some_and(|on| on.face == *reference) => {
+                HoleError::MissingCylinder.into()
+            }
             Self::Hole(hole) if hole.references.iter().any(|r| r.edge == *reference) => {
                 HoleError::MissingEdge.into()
+            }
+            Self::Hole(hole) if hole.lined_up() == Some(reference) => {
+                HoleError::MissingAlong.into()
             }
             Self::Hole(hole) if hole.drill.is_some() => HoleError::MissingEndFace.into(),
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
@@ -565,13 +571,18 @@ impl ModelingOperation {
             Self::ReferenceImage(image) => plane_refs_mut(&mut image.plane, &mut refs),
             Self::Hole(hole) => {
                 let follows = hole.followed().is_some();
+                let lines_up = hole.lined_up().is_some();
                 if hole.points.is_none() {
                     plane_refs_mut(&mut hole.plane, &mut refs);
                 }
                 if follows {
                     refs.extend(hole.concentric.as_deref_mut());
                 }
+                refs.extend(hole.cylinder.as_deref_mut().map(|on| &mut on.face));
                 refs.extend(hole.references.iter_mut().map(|r| &mut r.edge));
+                if lines_up {
+                    refs.extend(hole.along.as_mut().and_then(|along| along.edge.as_mut()));
+                }
                 if let ExtrudeExtent::UpToFace(face) = &mut hole.extent {
                     refs.push(face);
                 }
@@ -818,8 +829,14 @@ fn hole_refs<'a>(hole: &'a Hole, refs: &mut Refs<'a>) {
     if let Some(round) = hole.followed() {
         topo_refs(round, refs);
     }
+    if let Some(on) = hole.on_cylinder() {
+        topo_refs(&on.face, refs);
+    }
     for reference in &hole.references {
         topo_refs(&reference.edge, refs);
+    }
+    if let Some(edge) = hole.lined_up() {
+        topo_refs(edge, refs);
     }
     extent_refs(&hole.extent, refs);
 }

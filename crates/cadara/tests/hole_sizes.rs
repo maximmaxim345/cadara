@@ -2,7 +2,7 @@
 //! makes a hole a custom one, the thread it gets and the size a new hole starts with.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::WorkspaceHarness;
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 
 /// The `dump` line starting with `start`, without it.
 fn dumped(part: &WorkspaceHarness, start: &str) -> String {
@@ -314,6 +314,131 @@ fn a_selected_hole_row_names_the_thread_of_the_hole() {
     assert!(bar.contains("detail=Some(\"M5 x 0.8 thread\")"), "{bar}");
 }
 
+#[test]
+fn an_insert_picked_from_its_tab_fills_the_hole_and_its_depth() {
+    let mut part = plate_with_hole_dialog();
+    click_text(&mut part, "Custom");
+    click_text(&mut part, "Insert");
+    assert!(part.ui_text("M36").is_none(), "only inserts are listed");
+    click_text(&mut part, "M3 x 4");
+    assert_eq!(size(&part), "M3 x 4 Normal");
+    let filled = numbers(&part);
+    assert!(filled.contains("Diameter=\"4\" Depth=\"5\""), "{filled}");
+    assert!(
+        part.ui_text("M3 x 4 insert").is_some(),
+        "the field names it"
+    );
+}
+
+#[test]
+fn tab_goes_through_the_groups_and_digits_find_a_size_in_them() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hsize:list");
+    part.ui_key("Tab");
+    part.ui_key("Tab");
+    part.ui_key("4");
+    part.ui_key("Enter");
+    assert_eq!(size(&part), "4 mm Normal");
+    part.msg("hsize:list");
+    assert!(
+        part.ui_text("3.5 mm").is_some(),
+        "the list opens at the group of the size"
+    );
+}
+
+#[test]
+fn the_next_hole_starts_as_the_last_insert_or_wood_screw() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hsize:m4x8.1");
+    part.msg("accept");
+    part.msg("add:hole");
+    let filled = numbers(&part);
+    assert!(
+        filled.contains("Diameter=\"5.65\" Depth=\"9.1\""),
+        "{filled}"
+    );
+    part.click_world([25.0, 10.0, 20.0]);
+    part.msg("hsize:5mm");
+    part.msg("accept");
+    part.msg("add:hole");
+    let filled = numbers(&part);
+    assert!(filled.contains("Countersink diameter=\"10\""), "{filled}");
+}
+
+#[test]
+fn an_insert_picked_through_all_has_its_depth_once_drilled_to_one() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hextent:all");
+    part.msg("hsize:m3x5.7");
+    part.msg("hextent:distance");
+    let filled = numbers(&part);
+    assert!(filled.contains("Depth=\"6.7\""), "{filled}");
+}
+
+#[test]
+fn a_typed_depth_comes_back_after_inserts_and_nuts_were_looked_at() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.msg("value:depth=18");
+    part.msg("hsize:m3x5.7");
+    part.msg("hsize:m5nut");
+    part.msg("hsize:m5");
+    assert_eq!(
+        numbers(&part),
+        r#"Diameter="5.5" Depth="18" Tip angle="118""#
+    );
+    part.msg("hsize:m3x5.7");
+    part.msg("hextent:all");
+    part.msg("hsize:m5");
+    part.msg("hextent:distance");
+    assert_eq!(
+        numbers(&part),
+        r#"Diameter="5.5" Depth="18" Tip angle="118""#
+    );
+}
+
+#[test]
+fn enter_in_a_group_without_the_size_of_the_hole_changes_nothing() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hsize:m4x8.1");
+    let filled = numbers(&part);
+    part.msg("hsize:list");
+    part.ui_key("Tab");
+    part.ui_key("Enter");
+    assert_eq!(size(&part), "M4 x 8.1 Normal");
+    assert_eq!(numbers(&part), filled);
+    part.ui_key("4");
+    part.ui_key("Enter");
+    assert_eq!(size(&part), "4 mm Normal", "the list stayed open");
+}
+
+#[test]
+fn the_tool_search_finds_hole_by_what_it_fits() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Search");
+    shell.msg("newdoc");
+    for word in [
+        "nut",
+        "insert",
+        "heat-set insert",
+        "hexagon",
+        "D shaft",
+        "shaft",
+        "wood screw",
+        "potentiometer",
+    ] {
+        let found = shell.found_tools(word);
+        assert_eq!(
+            found.first().map(|tool| tool.0.as_str()),
+            Some("Hole"),
+            "{word}: {found:?}"
+        );
+    }
+}
 /// Presses Tab until the ring is on the Size of the hole.
 fn tab_to_size(part: &mut WorkspaceHarness) {
     for _ in 0..30 {

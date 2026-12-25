@@ -23,11 +23,11 @@ use modeling_module::operation::{
     contour_flange::WidthSide,
     extrude::ExtrudeMode,
     flange::{FlangePosition, Relief},
-    hole_size::{HoleFit, ISO_METRIC},
+    hole_size::{HoleFit, HoleStandard},
     pattern::WorldAxis,
     rib::RibSide,
     scale::ScaleCenter,
-    sketch::{Plane, SketchConstraint, SketchPlane},
+    sketch::{Plane, Point2D, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
     ModelingOperation,
 };
@@ -411,8 +411,27 @@ impl PartWorkspace {
             if let ModelingOperation::Hole(hole) = &draft.item.operation {
                 lines.push(hole.size.as_ref().map_or_else(
                     || "debug dump size: custom".into(),
-                    |size| format!("debug dump size: {} {:?}", size.designation, size.fit),
+                    |size| match size.standard {
+                        HoleStandard::HexNut | HoleStandard::DShaft => {
+                            format!("debug dump size: {size}")
+                        }
+                        _ => format!("debug dump size: {} {:?}", size.designation, size.fit),
+                    },
                 ));
+                if hole.is_pocket() {
+                    lines.push(hole.along.as_ref().map_or_else(
+                        || "debug dump pocket: along=none".into(),
+                        |along| {
+                            let Point2D { x, y } = along.direction;
+                            let edge = if along.edge.is_some() {
+                                "stored"
+                            } else {
+                                "none"
+                            };
+                            format!("debug dump pocket: along=({x:.3}, {y:.3}) edge={edge}")
+                        },
+                    ));
+                }
                 lines.push(format!(
                     "debug dump thread: {}",
                     hole.thread
@@ -1192,6 +1211,8 @@ impl PartWorkspace {
                 "simple" => HoleType::Simple,
                 "counterbore" => HoleType::Counterbore,
                 "countersink" => HoleType::Countersink,
+                "hexagon" => HoleType::Hexagon,
+                "dshaft" => HoleType::DShaft,
                 _ => return None,
             })),
             "hextent" => Message::Draft(DraftMessage::SetHoleExtent(match arg {
@@ -1208,13 +1229,27 @@ impl PartWorkspace {
             "hsize" if arg == "list" => Message::ToggleSizeList,
             "hsize" => Message::Draft(DraftMessage::SetHoleSize(match arg {
                 "custom" => None,
-                _ => Some(
-                    ISO_METRIC
-                        .iter()
-                        .find(|row| row.designation.eq_ignore_ascii_case(arg))?
-                        .designation,
-                ),
+                _ => Some(HoleStandard::ALL.into_iter().find_map(|standard| {
+                    // A nut shares its name with the screw it goes on.
+                    let after = match standard {
+                        HoleStandard::HexNut => "nut",
+                        _ => "",
+                    };
+                    let typed = arg.replace(' ', "");
+                    let name = standard.designations().into_iter().find(|name| {
+                        let name = format!("{}{after}", name.replace(' ', ""));
+                        name.eq_ignore_ascii_case(&typed)
+                    })?;
+                    Some((standard, name))
+                })?),
             })),
+            "hsizes" => Message::ListSizes(match arg {
+                "screw" => HoleStandard::IsoMetric,
+                "insert" => HoleStandard::HeatSetInsert,
+                "wood" => HoleStandard::WoodScrew,
+                "nut" => HoleStandard::HexNut,
+                _ => return None,
+            }),
             "hfit" => Message::Draft(DraftMessage::SetHoleFit(match arg {
                 "close" => HoleFit::Close,
                 "normal" => HoleFit::Normal,

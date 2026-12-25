@@ -83,6 +83,12 @@ pub enum Number {
     SectionSize,
     /// How much of its path a sweep runs along.
     Share,
+    /// A hexagon's width from one flat to the one across.
+    AcrossFlats,
+    /// How far a D reaches from its flat to the round side across.
+    AcrossFlat,
+    /// How far a hexagon or D is turned.
+    Turn,
     /// The slope of a Draft's faces from the pull direction.
     DraftAngle,
     /// The radius of a fillet's further set of edges with this id.
@@ -124,6 +130,10 @@ pub enum Number {
     EndWeight,
     /// How many times larger a scale makes its bodies.
     Factor,
+    /// A hole's distance along the cylinder it sits on, from one of its ends.
+    FromEnd,
+    /// A hole's turn around the cylinder it sits on.
+    Around,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +163,7 @@ impl Number {
             Self::Diameter => "Diameter",
             Self::Angle
             | Self::DatumAngle
+            | Self::Turn
             | Self::DraftAngle
             | Self::ChamferAngle
             | Self::BendAngle => "Angle",
@@ -198,6 +209,10 @@ impl Number {
             Self::EndWeight => "End weight",
             Self::Share => "Share",
             Self::Factor => "Scale factor",
+            Self::AcrossFlats => "Across flats",
+            Self::AcrossFlat => "Across flat",
+            Self::FromEnd => "From end",
+            Self::Around => "Angle around",
         }
     }
 
@@ -278,6 +293,7 @@ impl Number {
             Self::CounterboreDiameter => "Bore",
             Self::CounterboreDepth => "Bore depth",
             Self::CountersinkDiameter => "Sink",
+            Self::Around => "Angle",
             _ => self.label(),
         }
     }
@@ -296,9 +312,11 @@ impl Number {
             | Self::Taper
             | Self::Twist
             | Self::DatumAngle
+            | Self::Turn
             | Self::DraftAngle
             | Self::ChamferAngle
-            | Self::BendAngle => Unit::Degree,
+            | Self::BendAngle
+            | Self::Around => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity | Self::Share => Unit::Percent,
@@ -338,7 +356,10 @@ impl Number {
             | Self::ReliefWidth
             | Self::ReliefDepth
             | Self::CornerGap
-            | Self::Relief => Unit::Millimeter,
+            | Self::Relief
+            | Self::AcrossFlats
+            | Self::AcrossFlat
+            | Self::FromEnd => Unit::Millimeter,
         }
     }
 
@@ -820,7 +841,7 @@ impl Number {
 
     const fn of_hole(hole: &Hole) -> &'static [Self] {
         use ExtrudeExtent::Blind;
-        use HoleKind::{Counterbore, Countersink, Simple};
+        use HoleKind::{Counterbore, Countersink, DShaft, Hexagon, Simple};
         use HoleTip::{Angle, Flat};
         let Some(drill) = hole.drill else {
             return match hole.extent {
@@ -828,13 +849,15 @@ impl Number {
                 _ => &[Self::Diameter],
             };
         };
-        let edges = match hole.points {
-            None => hole.references.len(),
-            Some(_) => 0,
+        let (edges, on_cylinder) = match (&hole.points, &hole.cylinder) {
+            (None, None) => (hole.references.len(), false),
+            (None, Some(_)) => (0, true),
+            (Some(_), _) => (0, false),
         };
         macro_rules! with_edges {
             ($($n:expr),*) => {
                 match edges {
+                    _ if on_cylinder => &[$($n,)* Self::FromEnd, Self::Around],
                     0 => &[$($n),*],
                     1 => &[$($n,)* Self::FromEdge1],
                     _ => &[$($n,)* Self::FromEdge1, Self::FromEdge2],
@@ -883,12 +906,32 @@ impl Number {
                 Self::CountersinkDiameter,
                 Self::CountersinkAngle
             ),
+            (Hexagon { .. }, Blind { .. }, _) => {
+                with_edges!(Self::AcrossFlats, Self::HoleDepth, Self::Turn)
+            }
+            (Hexagon { .. }, _, _) => with_edges!(Self::AcrossFlats, Self::Turn),
+            (DShaft { .. }, Blind { .. }, _) => with_edges!(
+                Self::Diameter,
+                Self::AcrossFlat,
+                Self::HoleDepth,
+                Self::Turn
+            ),
+            (DShaft { .. }, _, _) => {
+                with_edges!(Self::Diameter, Self::AcrossFlat, Self::Turn)
+            }
         }
     }
 
     const fn get_hole(self, hole: &Hole) -> Option<f64> {
         let drilled = hole.drill.is_some();
         match (self, &hole.extent, hole.kind) {
+            (Self::AcrossFlats, _, HoleKind::Hexagon { width, .. }) => Some(width),
+            (Self::AcrossFlat, _, HoleKind::DShaft { flat, .. }) => Some(flat),
+            (Self::Turn, ..) => match hole.turn() {
+                Some(turn) => Some(turn.to_degrees()),
+                None => None,
+            },
+            (Self::Diameter, _, HoleKind::Hexagon { .. }) => None,
             (Self::Diameter, ..) => Some(hole.diameter()),
             (Self::Depth, &ExtrudeExtent::Blind { depth }, _) if !drilled => Some(depth),
             (Self::HoleDepth, &ExtrudeExtent::Blind { depth }, _) if drilled => Some(depth),
@@ -923,12 +966,17 @@ impl Number {
             }
             (Self::FromEdge1, ..) => Self::edge_distance(hole, 0),
             (Self::FromEdge2, ..) => Self::edge_distance(hole, 1),
+            (Self::FromEnd | Self::Around, ..) if hole.points.is_none() => match &hole.cylinder {
+                Some(placed) if matches!(self, Self::FromEnd) => Some(placed.distance),
+                Some(placed) => Some(placed.angle.to_degrees()),
+                None => None,
+            },
             _ => None,
         }
     }
 
     const fn edge_distance(hole: &Hole, index: usize) -> Option<f64> {
-        if hole.drill.is_none() || hole.points.is_some() {
+        if hole.drill.is_none() || hole.points.is_some() || hole.cylinder.is_some() {
             return None;
         }
         match (index, hole.references.as_slice()) {
@@ -943,7 +991,11 @@ impl Number {
             return;
         }
         match (self, &mut hole.extent, &mut hole.kind, &mut hole.drill) {
-            (Self::Diameter, ..) => hole.set_diameter(value),
+            (Self::Diameter | Self::AcrossFlats, ..) => hole.set_diameter(value),
+            (Self::AcrossFlat, ..) => hole.set_flat(value),
+            (Self::Turn, _, HoleKind::Hexagon { turn, .. } | HoleKind::DShaft { turn, .. }, _) => {
+                *turn = value.to_radians();
+            }
             (Self::Depth | Self::HoleDepth, ExtrudeExtent::Blind { depth: length }, ..)
             | (
                 Self::CounterboreDepth,
@@ -995,6 +1047,16 @@ impl Number {
                     second.distance = value;
                 }
             }
+            (Self::FromEnd, ..) => {
+                if let Some(placed) = &mut hole.cylinder {
+                    placed.distance = value;
+                }
+            }
+            (Self::Around, ..) => {
+                if let Some(placed) = &mut hole.cylinder {
+                    placed.angle = value.to_radians();
+                }
+            }
             _ => {}
         }
     }
@@ -1043,7 +1105,10 @@ impl Number {
             | Self::ReliefWidth
             | Self::ReliefDepth
             | Self::CornerGap
-            | Self::Relief => value > 1e-12,
+            | Self::Relief
+            | Self::AcrossFlats
+            | Self::AcrossFlat
+            | Self::FromEnd => value > 1e-12,
             // The kernel takes a gap of less than 1e-4 for none.
             Self::Gap => value == 0.0 || value >= 1e-3,
             Self::StartInset | Self::EndInset => value >= 0.0,
@@ -1057,7 +1122,9 @@ impl Number {
             Self::ChamferAngle => (1.0..180.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
-            Self::SecondAngle | Self::DatumAngle => value.abs() <= 360.0,
+            Self::SecondAngle | Self::DatumAngle | Self::Turn | Self::Around => {
+                value.abs() <= 360.0
+            }
             Self::Taper => value.abs() < 89.0 + 1e-9,
             // The kernel leaves a face alone below about 0.006 degrees.
             Self::DraftAngle => value.abs() >= 0.01 && value.abs() < 89.0 + 1e-9,
@@ -1123,7 +1190,10 @@ impl Number {
             | Self::ReliefWidth
             | Self::ReliefDepth
             | Self::CornerGap
-            | Self::Relief => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::Relief
+            | Self::AcrossFlats
+            | Self::AcrossFlat
+            | Self::FromEnd => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::Gap => "Enter 0 for no gap, or a length from 0.001 mm up, like 0.2 mm.",
             Self::StartInset | Self::EndInset => "Enter 0 or a length above it, like 5 mm.",
             Self::BendAngle => "Enter an angle from 2 to 170, like 90 or 45 deg.",
@@ -1137,7 +1207,9 @@ impl Number {
             Self::Share => "Enter a share above 0 and up to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
-            Self::DatumAngle => "Enter an angle from -360 to 360, like 45 or -30 deg.",
+            Self::DatumAngle | Self::Turn | Self::Around => {
+                "Enter an angle from -360 to 360, like 45 or -30 deg."
+            }
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
             Self::DraftAngle => "Enter an angle from -89 to 89 other than 0, like 3 or -5 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",

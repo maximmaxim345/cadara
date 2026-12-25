@@ -423,6 +423,21 @@ impl PlaneAxis {
         Self(ffi::PlaneAxis_create(&location.0, &direction.0))
     }
 
+    /// With `x` laid across `direction` as its X axis, where a cylinder on it has its seam.
+    ///
+    /// # Errors
+    /// Returns [`DirectionError`] when `x` runs along `direction`.
+    pub fn with_x(
+        location: &Point,
+        direction: &Direction,
+        x: &Direction,
+    ) -> Result<Self, DirectionError> {
+        Ok(Self(
+            ffi::PlaneAxis_create_with_x(&location.0, &direction.0, &x.0)
+                .map_err(KernelError::from)?,
+        ))
+    }
+
     #[must_use]
     pub fn location(&self) -> Point {
         Point(ffi::PlaneAxis_location(&self.0))

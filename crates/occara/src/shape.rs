@@ -367,6 +367,76 @@ impl Shape {
         )
     }
 
+    /// The parts of every one of `lines` that lie in a solid of the shape, in order, measured from the
+    /// line's point along its direction, `None` when the kernel can't tell. Many lines at once cost
+    /// little more than one.
+    #[must_use]
+    pub fn spans_along(&self, lines: &[Line], tolerance: f64) -> Option<Vec<Vec<[f64; 2]>>> {
+        let flat: Vec<f64> = lines
+            .iter()
+            .flat_map(|line| [line.point, line.direction])
+            .flatten()
+            .collect();
+        let mut spans = vec![Vec::new(); lines.len()];
+        for solid in self.solids() {
+            let (mut out, mut ends, mut clean) = (Vec::new(), Vec::new(), Vec::new());
+            logged(ffi::Shape_line_crossings(
+                &solid.0, &flat, tolerance, &mut out, &mut ends, &mut clean,
+            ))?
+            .then_some(())?;
+            let mut from = 0;
+            for (((line, spans), end), clean) in lines.iter().zip(&mut spans).zip(ends).zip(clean) {
+                let end = end as usize;
+                let mut crossings = out[from..end].to_vec();
+                from = end;
+                crossings.sort_by(f64::total_cmp);
+                spans.extend(if clean == 1 && crossings.len() % 2 == 0 {
+                    crossings.as_chunks::<2>().0.to_vec()
+                } else {
+                    solid.spans_between(line, &crossings, tolerance)?
+                });
+            }
+        }
+        for spans in &mut spans {
+            spans.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            spans.dedup_by(|next, last| {
+                let joins = next[0] <= last[1] + tolerance;
+                if joins {
+                    last[1] = last[1].max(next[1]);
+                }
+                joins
+            });
+        }
+        Some(spans)
+    }
+
+    /// The parts of `line` between neighboring `crossings` whose middle lies in the shape, for a line
+    /// that runs through an edge, which counts twice, or along a face.
+    fn spans_between(
+        &self,
+        line: &Line,
+        crossings: &[f64],
+        tolerance: f64,
+    ) -> Option<Vec<[f64; 2]>> {
+        let parts: Vec<[f64; 2]> = crossings
+            .windows(2)
+            .map(|ends| [ends[0], ends[1]])
+            .filter(|[from, to]| to - from > 2.0 * tolerance)
+            .collect();
+        let middles: Vec<[f64; 3]> = parts
+            .iter()
+            .map(|[from, to]| line.at(f64::midpoint(*from, *to)))
+            .collect();
+        let states = self.classify_points(&middles, tolerance)?;
+        let inside = parts.into_iter().zip(states);
+        Some(
+            inside
+                .filter(|(_, state)| *state == PointState::Inside)
+                .map(|(part, _)| part)
+                .collect(),
+        )
+    }
+
     /// Whether a face of the shape has empty space on both sides, or the shape on both sides,
     /// found from the other faces a line along its normal crosses within `step` of it.
     #[must_use]
@@ -846,6 +916,21 @@ unsafe impl Send for Shape {}
 // operations write into them (`docs/architecture.md`, "Thread safety"), so a shape other threads
 // hold must be triangulated before they get it, and copied with `deep_copy` before such an operation.
 unsafe impl Sync for Shape {}
+
+/// A line through a point along a direction of length 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Line {
+    pub point: [f64; 3],
+    pub direction: [f64; 3],
+}
+
+impl Line {
+    /// The point `along` the line.
+    #[must_use]
+    pub fn at(&self, along: f64) -> [f64; 3] {
+        std::array::from_fn(|i| self.direction[i].mul_add(along, self.point[i]))
+    }
+}
 
 /// The tolerances, flags, points and curves the vertices, edges and faces of a shape had when
 /// [`Shape::state`] took them, without the surfaces.

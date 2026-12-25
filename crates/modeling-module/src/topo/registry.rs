@@ -388,6 +388,15 @@ impl NameRegistry {
         }
     }
 
+    /// Adds the subshapes of `other`, to those of the same name where there are any.
+    pub(crate) fn absorb(&mut self, other: Self) {
+        for (name, live) in other.entries {
+            for live in live {
+                self.insert_live(name.clone(), live);
+            }
+        }
+    }
+
     /// Registration positions of the names on the faces of `solid`, sorted.
     /// Names register in timeline order, so comparing these orders solids by
     /// their oldest names, which later features on one solid leave alone.

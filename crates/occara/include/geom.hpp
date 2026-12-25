@@ -108,6 +108,8 @@ struct PlaneAxis {
   gp_Ax2 axis;
 
   static PlaneAxis create(const Point &origin, const Direction &direction);
+  static PlaneAxis create_with_x(const Point &origin, const Direction &direction,
+                                 const Direction &x);
   PlaneAxis clone() const;
 
   Point location() const;

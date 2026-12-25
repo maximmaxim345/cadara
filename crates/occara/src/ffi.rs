@@ -119,6 +119,12 @@ pub mod ffi {
         #[namespace = "occara::geom"]
         fn PlaneAxis_create(origin: &Point, direction: &Direction) -> UniquePtr<PlaneAxis>;
         #[namespace = "occara::geom"]
+        fn PlaneAxis_create_with_x(
+            origin: &Point,
+            direction: &Direction,
+            x: &Direction,
+        ) -> Result<UniquePtr<PlaneAxis>>;
+        #[namespace = "occara::geom"]
         fn PlaneAxis_clone(plane_axis: &PlaneAxis) -> UniquePtr<PlaneAxis>;
         #[namespace = "occara::geom"]
         fn PlaneAxis_location(plane_axis: &PlaneAxis) -> UniquePtr<Point>;
@@ -739,6 +745,15 @@ pub mod ffi {
             points: &[f64],
             tolerance: f64,
             out: &mut [u8],
+        ) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Shape_line_crossings(
+            shape: &Shape,
+            lines: &[f64],
+            tolerance: f64,
+            out: &mut Vec<f64>,
+            ends: &mut Vec<u32>,
+            clean: &mut Vec<u8>,
         ) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_has_two_sided_face(shape: &Shape, step: f64) -> Result<bool>;

@@ -21,6 +21,7 @@ use modeling_module::operation::{
     hole::{EdgeDistance, EdgeLine, Hole, SketchPoints},
     loft::{Loft, LoftPoint},
     offset_face::OffsetFace,
+    on_cylinder::OnCylinder,
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     point::PointRef,
     rib::Rib,
@@ -355,7 +356,11 @@ impl PickField {
                 | HoleError::MissingPoint
                 | HoleError::MissingRound
                 | HoleError::NotRound
-                | HoleError::RoundAtPoints,
+                | HoleError::RoundAtPoints
+                | HoleError::MissingCylinder
+                | HoleError::NotCylinder
+                | HoleError::PocketOnRound
+                | HoleError::MissingAlong,
             ) => Self::Centers,
             WalkError::Hole(
                 HoleError::MissingEdge
@@ -611,7 +616,7 @@ impl PickField {
                 }
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
-            Self::Centers => "Pick a face or sketch points for the hole.",
+            Self::Centers => "Pick a flat face, a cylinder or sketch points for the hole.",
             Self::References => "Pick up to two straight edges to place the hole from.",
             Self::Path => "Pick the path to sweep along.",
             Self::GuideRail => "Pick the guide rail.",
@@ -874,6 +879,7 @@ impl PickField {
             }
             (Self::Centers, ModelingOperation::Hole(h)) => match &h.points {
                 Some(points) => count(points.points.len(), "point", "points"),
+                None if h.on_cylinder().is_some() => Some("1 point on a round face".into()),
                 None if h.followed().is_some() => Some("Center of a round edge".into()),
                 None if h.drill.is_some() => {
                     (!h.centers.is_empty()).then(|| "1 point on a face".into())
@@ -1014,12 +1020,7 @@ impl PickField {
             (Self::Axis, ModelingOperation::Coil(c)) => c.axis = None,
             (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
             (field, ModelingOperation::Datum(datum)) => field.clear_datum(datum),
-            (Self::Centers, ModelingOperation::Hole(h)) => {
-                h.centers.clear();
-                h.points = None;
-                h.references.clear();
-                h.concentric = None;
-            }
+            (Self::Centers, ModelingOperation::Hole(h)) => unplace(h),
             (Self::References, ModelingOperation::Hole(h)) => h.references.clear(),
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 s.regions = RegionSelection::Regions(vec![]);
@@ -1448,7 +1449,7 @@ impl PickField {
                 .picked_curves
                 .iter()
                 .filter_map(|&(sketch, curve)| {
-                    let point = curve_center(context.steps, sketch, curve)?;
+                    let point = curve_center(context, sketch, curve)?;
                     Some(PointPick::Sketch { sketch, point })
                 })
                 .collect();
@@ -1879,10 +1880,14 @@ impl PickField {
 /// What reading picks into a field may look up.
 struct ReadContext<'a> {
     steps: &'a [Step],
+    /// The sketches as the model solved them, with their projections.
+    sketches: &'a [(Uuid, Sketch)],
     draft_id: Uuid,
     model: &'a BuiltModel,
     gives_axis: &'a dyn Fn(&AxisRef) -> bool,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
+    /// The place a click on a cylinder gives a hole, `None` on any other face.
+    cylinder_place: &'a dyn Fn(&TopoRef, [f64; 3]) -> Option<OnCylinder>,
     /// A straight edge flattened onto a face hole's plane.
     hole_edge: &'a dyn Fn(&TopoRef, &ResolvedFrame) -> Option<EdgeLine>,
     /// Where a hole's first center lies in its plane.
@@ -2002,7 +2007,7 @@ impl Preselection {
             + view
                 .picked_curves
                 .iter()
-                .filter(|(sketch, curve)| curve_center(context.steps, *sketch, *curve).is_none())
+                .filter(|(sketch, curve)| curve_center(context, *sketch, *curve).is_none())
                 .count();
         let cylinders = view
             .selected
@@ -2152,9 +2157,9 @@ impl Preselection {
                     p.kind != SubshapeKind::Edge
                         || (context.circle_center)(&p.reference(), None).is_none()
                 });
-                left.view.picked_curves.retain(|&(sketch, curve)| {
-                    curve_center(context.steps, sketch, curve).is_none()
-                });
+                left.view
+                    .picked_curves
+                    .retain(|&(sketch, curve)| curve_center(context, sketch, curve).is_none());
             }
             if let (true, ModelingOperation::Datum(datum)) = (field.mode_is_points(), &*operation) {
                 drop_centers(&mut left.view, datum.kind.points(), context);
@@ -2291,7 +2296,7 @@ fn centers_of(view: &ViewState, context: &ReadContext) -> Vec<PointRef> {
         .map(|p| PointRef::CircleCenter(Box::new(p.reference())))
         .filter(|center| context.model.point_at(center).is_some());
     let circles = view.picked_curves.iter().filter_map(|&(sketch, curve)| {
-        let point = curve_center(context.steps, sketch, curve)?;
+        let point = curve_center(context, sketch, curve)?;
         Some(PointRef::SketchPoint { sketch, point })
     });
     edges.chain(circles).collect()
@@ -2304,7 +2309,7 @@ fn drop_centers(view: &mut ViewState, points: &[PointRef], context: &ReadContext
         p.kind != SubshapeKind::Edge || !taken(&PointRef::CircleCenter(Box::new(p.reference())))
     });
     view.picked_curves.retain(|&(sketch, curve)| {
-        curve_center(context.steps, sketch, curve)
+        curve_center(context, sketch, curve)
             .is_none_or(|point| !taken(&PointRef::SketchPoint { sketch, point }))
     });
 }
@@ -3011,16 +3016,24 @@ fn chain_picks(chain: &CurveChain) -> Vec<(Uuid, Uuid)> {
     chain.curves.iter().map(|c| (chain.sketch, *c)).collect()
 }
 
-pub fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {
+pub fn sketch_of(steps: &[Step], id: Uuid) -> Option<&Sketch> {
     steps.iter().find_map(|s| match &s.operation {
         ModelingOperation::Sketch(sketch) if s.id == id => Some(sketch),
         _ => None,
     })
 }
 
-/// The center point of a sketch circle or arc.
-fn curve_center(steps: &[Step], sketch: Uuid, curve: Uuid) -> Option<Uuid> {
-    match sketch_of(steps, sketch)?
+/// Sketch `id` with its projections as the model solved it, else as stored.
+fn solved_sketch<'a>(context: &ReadContext<'a>, id: Uuid) -> Option<&'a Sketch> {
+    let solved = context.sketches.iter().find(|(s, _)| *s == id);
+    solved
+        .map(|(_, sketch)| sketch)
+        .or_else(|| sketch_of(context.steps, id))
+}
+
+/// The center point of a drawn or projected sketch circle or arc.
+fn curve_center(context: &ReadContext, sketch: Uuid, curve: Uuid) -> Option<Uuid> {
+    match solved_sketch(context, sketch)?
         .entities
         .iter()
         .find(|(id, _)| *id == curve)?
@@ -3119,6 +3132,15 @@ fn settle_round_pick(state: &mut ModelingViewportState, context: &ReadContext) {
     }
 }
 
+/// Takes everything away that says where `hole` drills but its plane.
+fn unplace(hole: &mut Hole) {
+    hole.centers.clear();
+    hole.points = None;
+    hole.references.clear();
+    hole.concentric = None;
+    hole.cylinder = None;
+}
+
 /// `distance` along the normals of `faces`, cut to half the radius of their tightest bend on that side,
 /// where a hole smaller than the distance would close.
 fn within_bends(built: &BuiltModel, faces: &[TopoRef], distance: f64) -> f64 {
@@ -3183,25 +3205,20 @@ pub fn bring_faces(
 fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &ReadContext) {
     settle_round_pick(state, context);
     let Some(last) = state.view.picked_points.last().cloned() else {
-        hole.centers.clear();
-        hole.points = None;
-        hole.references.clear();
-        hole.concentric = None;
+        unplace(hole);
         return;
     };
     match last {
         PointPick::Sketch { sketch, .. } => {
             let has = |point: &Uuid| {
-                sketch_of(context.steps, sketch)
+                solved_sketch(context, sketch)
                     .is_some_and(|s| s.points.iter().any(|(id, _)| id == point))
             };
             state.view.picked_points.retain(
                 |p| matches!(p, PointPick::Sketch { sketch: s, point } if *s == sketch && has(point)),
             );
+            unplace(hole);
             hole.plane = SketchPlane::default();
-            hole.centers.clear();
-            hole.references.clear();
-            hole.concentric = None;
             hole.points = Some(SketchPoints {
                 sketch,
                 points: state
@@ -3214,6 +3231,19 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
                     })
                     .collect(),
             });
+        }
+        PointPick::Face { face, at, .. } if !face.planar => {
+            let placed = (context.cylinder_place)(&face.reference(), at);
+            let Some(placed) = placed.filter(|_| !hole.is_pocket()) else {
+                // A face the hole doesn't fit on leaves the place picked before.
+                state.view.picked_points.pop();
+                return;
+            };
+            let kept = state.view.picked_points.len() - 1;
+            state.view.picked_points.drain(..kept);
+            unplace(hole);
+            hole.plane = SketchPlane::default();
+            hole.cylinder = Some(Box::new(rounded(placed)));
         }
         // Only the point fields of a Datum pick corners.
         PointPick::Model { .. } => state.view.picked_points.clear(),
@@ -3261,6 +3291,7 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
                 Vec::new()
             };
             hole.points = None;
+            hole.cylinder = None;
             hole.plane = SketchPlane::Face {
                 reference: Box::new(reference),
                 frame_hint,
@@ -3271,8 +3302,30 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
     }
 }
 
-/// The lines from a face hole's reference edges to the center they hold, in the world.
+/// `placed` with its numbers to the finest steps their handles snap to, the distance never 0
+/// and the angle at most half a turn either way.
+fn rounded(placed: OnCylinder) -> OnCylinder {
+    let degrees = (placed.angle.to_degrees() * 10.0).round() / 10.0;
+    let degrees = if degrees <= -180.0 { 180.0 } else { degrees };
+    OnCylinder {
+        distance: round_distance(placed.distance).max(0.01),
+        angle: degrees.to_radians(),
+        ..placed
+    }
+}
+
+/// The lines from what holds a hole on a face to its center, in the world: from the reference
+/// edges of one on a flat face, from the end of its cylinder for one on a round face.
 fn hole_guides(hole: &Hole, model: &BuiltModel, steps: &[Step]) -> Vec<[glam::Vec3; 2]> {
+    if let Some(placed) = hole.on_cylinder() {
+        #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+        let world = |p: [f64; 3]| glam::Vec3::from_array(p.map(|v| v as f32));
+        return model
+            .cylinder_seat(placed)
+            .map(|seat| [world(seat.end_point().into()), world(seat.point().into())])
+            .into_iter()
+            .collect();
+    }
     let (
         SketchPlane::Face {
             reference,
@@ -3385,6 +3438,20 @@ fn seed_centers<'a>(
                 sketch: points.sketch,
                 point: *point,
             })
+            .collect();
+    }
+    if let Some(placed) = hole.on_cylinder() {
+        return built()
+            .cylinder_seat(placed)
+            .map(|seat| PointPick::Face {
+                face: Box::new(SelectedPick {
+                    planar: false,
+                    ..to_pick(&placed.face, SubshapeKind::Face)
+                }),
+                at: seat.point().into(),
+                round: None,
+            })
+            .into_iter()
             .collect();
     }
     let SketchPlane::Face {
@@ -3540,6 +3607,7 @@ impl PartWorkspace {
         let row_face = preselection.row.and_then(|step| model.face_of_step(step));
         let steps = Self::steps(cx);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
+        let cylinder_place = |face: &TopoRef, at: [f64; 3]| model.place_on_cylinder(face, at);
         let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| model.hole_edge(edge, frame).ok();
         let hole_center =
             |hole: &Hole, frame: &ResolvedFrame| model.hole_center(hole, frame, &steps);
@@ -3560,10 +3628,12 @@ impl PartWorkspace {
             typed,
             &ReadContext {
                 steps: &steps,
+                sketches: &model.sketches,
                 draft_id: id,
                 model: &model,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
+                cylinder_place: &cylinder_place,
                 hole_edge: &hole_edge,
                 hole_center: &hole_center,
                 circle_center: &circle_center,
@@ -3854,7 +3924,11 @@ impl PartWorkspace {
 
     /// The model the picks of `field` lie on: before the draft for a hole's placement, whose own
     /// cut may take the edges it is placed on away, else the one in view.
-    fn model_picked_on(&self, cx: &ViewCx<'_>, field: PickField) -> std::sync::Arc<BuiltModel> {
+    pub(crate) fn model_picked_on(
+        &self,
+        cx: &ViewCx<'_>,
+        field: PickField,
+    ) -> std::sync::Arc<BuiltModel> {
         let before = matches!(field, PickField::Centers | PickField::References)
             .then(|| self.model_before_draft(cx))
             .flatten();
@@ -4094,7 +4168,9 @@ impl PartWorkspace {
         if let ModelingOperation::Hole(hole) = &mut operation {
             if let Some(points) = &mut hole.points {
                 let sketch = Self::step(cx, points.sketch).and_then(|s| match s.operation {
-                    ModelingOperation::Sketch(sketch) => Some(sketch),
+                    ModelingOperation::Sketch(sketch) => {
+                        Some(Self::shown_sketch(cx, points.sketch, &sketch))
+                    }
                     _ => None,
                 });
                 points.points.retain(|id| {
@@ -4331,6 +4407,7 @@ impl PartWorkspace {
         let mut operation = draft.item.operation.clone();
         let built = self.model_picked_on(&cx.read(), field);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
+        let cylinder_place = |face: &TopoRef, at: [f64; 3]| built.place_on_cylinder(face, at);
         let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
         let hole_center =
             |hole: &Hole, frame: &ResolvedFrame| built.hole_center(hole, frame, &steps);
@@ -4361,6 +4438,21 @@ impl PartWorkspace {
                 .selected
                 .iter()
                 .any(|p| !datum::is_cylinder(&built, &p.reference()));
+        let refused = match read.view.picked_points.last() {
+            Some(PointPick::Face { face, at, .. })
+                if field == PickField::Centers && !face.planar =>
+            {
+                let cylinder = built.place_on_cylinder(&face.reference(), *at).is_some();
+                let pocket =
+                    matches!(&operation, ModelingOperation::Hole(hole) if hole.is_pocket());
+                match (cylinder, pocket) {
+                    (true, false) => None,
+                    (true, true) => Some("Hexagon and D shaft are for flat faces. Pick a flat face, or another type."),
+                    (false, _) => Some("Hole takes flat faces and cylinders. For another face, sketch a point on a plane and pick that point."),
+                }
+            }
+            _ => None,
+        };
         // A body its mark finds under another id is held by that id, so a click on either is told apart.
         let marks = &draft.item.piece_marks;
         let mut found = Vec::new();
@@ -4382,10 +4474,12 @@ impl PartWorkspace {
             &mut read,
             &ReadContext {
                 steps: &steps,
+                sketches: &built.sketches,
                 draft_id: draft.item.id,
                 model: &built,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
+                cylinder_place: &cylinder_place,
                 hole_edge: &hole_edge,
                 hole_center: &hole_center,
                 circle_center: &circle_center,
@@ -4446,6 +4540,9 @@ impl PartWorkspace {
                     .into(),
             ));
         }
+        if let Some(notice) = refused {
+            cx.request(workspace::Request::Notice(notice.into()));
+        }
         Self::settle_draft(&cx.read(), &mut operation, &built);
         self.read_picks = Some(pick_snapshot(&read));
         if read != *state {
@@ -4456,8 +4553,9 @@ impl PartWorkspace {
         // A face takes one hole, so its click ends picking like a field taking one pick.
         let face_hole = field == PickField::Centers
             && matches!(&operation, ModelingOperation::Hole(h) if h.points.is_none());
-        // A pick of what the field holds ends picking too, like Plane and Axis.
+        // A pick of what the field holds ends picking too, like Plane and Axis, a refused one doesn't.
         let ends = (field.takes_one() || face_hole || field == PickField::Points)
+            && refused.is_none()
             && !field.waits(&operation);
         // The Target's pick moves picking on to Tools while they are empty, the Face's to the Edges it brings.
         let next = match field {
@@ -4533,7 +4631,9 @@ impl PartWorkspace {
                         pick_snapshot(s)
                     });
         }
-        self.edit_draft_picking(cx, None, &found, |op| *op = operation);
+        let model = Self::model_in_view(&cx.read());
+        let edits = Self::tool(&cx.read()).picked_edits(&operation, &model, &found);
+        self.write_draft_edits(cx, None, edits);
         if first_pick {
             self.load_numbers();
         }
@@ -4779,6 +4879,10 @@ impl PartWorkspace {
                 points: Some(points),
                 ..
             }) => frame_of(&built.sketch_frames, points.sketch),
+            ModelingOperation::Hole(h) if h.on_cylinder().is_some() => built
+                .cylinder_seat(h.on_cylinder()?)
+                .ok()
+                .map(|seat| seat.out.into()),
             ModelingOperation::Hole(h) => match h.plane.base() {
                 SketchPlane::World(plane) => Some(ResolvedFrame::world(*plane).normal.into()),
                 SketchPlane::Datum(id) => frame_of(&built.datum_frames, *id),

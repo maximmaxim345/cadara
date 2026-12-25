@@ -941,6 +941,10 @@ pub enum HoleError {
     BoreTooDeep,
     #[error("The countersink must be wider than the hole. Enter a larger countersink diameter.")]
     SinkTooNarrow,
+    #[error(
+        "The flat must cut into the round side. Enter a width across the flat below the diameter."
+    )]
+    FlatOutside,
     #[error("The hole would remove the whole body. Enter a smaller diameter or move the hole.")]
     RemovesBody,
     #[error("The countersink must be shallower than the hole. Make the hole deeper or enter a smaller countersink diameter.")]
@@ -953,6 +957,20 @@ pub enum HoleError {
     NotRound,
     #[error("The hole whose edge this one follows now drills at sketch points, so this hole stays where it was placed.")]
     RoundAtPoints,
+    #[error(
+        "The edge the pocket lines up with is gone, so the pocket keeps the direction it was placed in."
+    )]
+    MissingAlong,
+    #[error("The round face the hole sits on is no longer in the model. Pick it again.")]
+    MissingCylinder,
+    #[error("The face the hole sits on is no longer a cylinder. Pick a flat face or a cylinder.")]
+    NotCylinder,
+    #[error("Hexagon and D shaft are for flat faces. Pick a flat face, or another type.")]
+    PocketOnRound,
+    #[error("There is material over the hole, so no drill can reach it. Enter another distance or angle.")]
+    Buried,
+    #[error("The hole is too wide for the round face it starts on. Enter a smaller diameter.")]
+    WiderThanInside,
 }
 
 /// Why a datum other than an offset plane does not build.

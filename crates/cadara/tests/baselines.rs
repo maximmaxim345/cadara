@@ -466,6 +466,11 @@ fn drilled_holes_build_as_recorded() {
 }
 
 #[test]
+fn inserts_wood_screws_nuts_and_a_shaft_build_as_recorded() {
+    check("hole-pockets");
+}
+
+#[test]
 fn part_beside_a_material_library_builds_as_recorded() {
     check("materials");
 }
@@ -634,6 +639,11 @@ fn a_loft_on_planes_builds_as_recorded() {
 #[test]
 fn coil_project_builds_as_recorded() {
     check("coil");
+}
+
+#[test]
+fn holes_on_round_faces_build_as_recorded() {
+    check("round-holes");
 }
 
 #[test]

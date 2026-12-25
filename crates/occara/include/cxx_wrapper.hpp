@@ -164,6 +164,10 @@ inline std::unique_ptr<PlaneAxis> PlaneAxis_create(const Point& origin, const Di
     return std::make_unique<PlaneAxis>(PlaneAxis::create(origin, direction));
 }
 
+inline std::unique_ptr<PlaneAxis> PlaneAxis_create_with_x(const Point& origin, const Direction& direction, const Direction& x) {
+    return std::make_unique<PlaneAxis>(PlaneAxis::create_with_x(origin, direction, x));
+}
+
 inline std::unique_ptr<PlaneAxis> PlaneAxis_clone(const PlaneAxis& a) {
     return std::make_unique<PlaneAxis>(a.clone());
 }
@@ -490,6 +494,31 @@ inline bool Shape_classify_points(const Shape& s, rust::Slice<const double> poin
                 }
             }
         }
+    }
+    return true;
+}
+
+// Where each of `lines`, six numbers for a point and a direction, crosses a face. `ends` says how many
+// crossings `out` holds after each line and `clean` whether none of them grazes a face or an edge.
+inline bool Shape_line_crossings(const Shape& s, rust::Slice<const double> lines, double tolerance, rust::Vec<double>& out, rust::Vec<uint32_t>& ends, rust::Vec<uint8_t>& clean) {
+    if (lines.size() % 6 != 0) {
+        throw std::invalid_argument("Shape_line_crossings takes points and directions");
+    }
+    IntCurvesFace_ShapeIntersector faces;
+    faces.Load(s.shape, tolerance);
+    for (size_t at = 0; at < lines.size(); at += 6) {
+        const double* line = lines.data() + at;
+        faces.Perform(gp_Lin(gp_Pnt(line[0], line[1], line[2]), gp_Dir(line[3], line[4], line[5])), RealFirst(), RealLast());
+        if (!faces.IsDone()) {
+            return false;
+        }
+        bool sharp = true;
+        for (int i = 1; i <= faces.NbPnt(); ++i) {
+            out.push_back(faces.WParameter(i));
+            sharp = sharp && faces.State(i) == TopAbs_IN && faces.Transition(i) != IntCurveSurface_Tangent;
+        }
+        ends.push_back(static_cast<uint32_t>(out.size()));
+        clean.push_back(sharp ? 1 : 0);
     }
     return true;
 }

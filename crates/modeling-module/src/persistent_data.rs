@@ -8,6 +8,7 @@ use crate::operation::{
     fillet::FilletChange,
     hole::HoleChange,
     loft::{LoftChange, LoftEnd},
+    on_cylinder::AxisEnd,
     sketch::SketchChange,
     ModelingChange, ModelingOperation, Operation,
 };
@@ -27,6 +28,7 @@ pub use crate::built_model::{
     PlacedImage, RoundSeat, Snapped, ToolPreview, Turned, WallThread,
 };
 pub use crate::step_error::{StepError, StepNote, StepWarning};
+pub use crate::walk::CylinderSeat;
 pub use crate::walk::{WalkCache, Walking};
 pub use folders::Folder;
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
@@ -212,12 +214,19 @@ impl Step {
                 );
                 let freed = freed_weight(&change);
                 let edges = self.hole_edges();
+                let end = self.hole_end();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
                 // A free end has no weight, so a tangent one starts over however the old weight was typed.
                 if let Some(weight) = freed {
                     self.expressions
                         .retain(|(input, _)| *input != Input::Number(weight));
+                }
+                // Another cylinder or end leaves nothing of what its numbers were typed for.
+                if end.is_some() && self.hole_end() != end {
+                    self.expressions.retain(|(input, _)| {
+                        !matches!(input, Input::Number(Number::FromEnd | Number::Around))
+                    });
                 }
                 // The converted size keeps the expression it was typed as.
                 if let Some((from, to)) =
@@ -293,6 +302,17 @@ impl Step {
                 .map(|r| r.edge.name.clone())
                 .collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// The cylinder a hole sits on, with the end its distance counts from.
+    fn hole_end(&self) -> Option<(TopoName, AxisEnd)> {
+        match &self.operation {
+            ModelingOperation::Hole(hole) => hole
+                .cylinder
+                .as_ref()
+                .map(|on| (on.face.name.clone(), on.end)),
+            _ => None,
         }
     }
 

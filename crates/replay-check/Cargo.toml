@@ -19,6 +19,7 @@ assembly-module.workspace = true
 drawing-module.workspace = true
 materials.workspace = true
 modules.workspace = true
+occara.workspace = true
 model-mesh.workspace = true
 nalgebra.workspace = true
 render-setup.workspace = true

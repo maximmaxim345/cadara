@@ -5,7 +5,8 @@ use crate::operation::coil::Coil;
 use crate::operation::datum_axis::WorldLine;
 use crate::operation::draft::DraftFaces;
 use crate::operation::extrude::RegionSelection;
-use crate::operation::hole::{held_center, Hole, SketchPoints};
+use crate::operation::hole::{held_center, Along, Hole, SketchPoints};
+use crate::operation::on_cylinder::OnCylinder;
 use crate::operation::open_chain::OpenChain;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::point::PointRef;
@@ -20,6 +21,7 @@ use crate::topo::name::{GeometryKey, LidPart, TopoName, TopoRef};
 use crate::topo::registry::{Neighbors, Surroundings};
 use crate::walk::{
     axis_line, face_frame, face_normal_line, point_at, project_edge, project_vertex, ChainEdges,
+    CylinderSeat,
 };
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
@@ -1110,6 +1112,46 @@ impl BuiltModel {
             .map(|r| self.hole_edge(&r.edge, frame).ok())
             .collect();
         held_center(at, &hole.references, &lines?).ok()
+    }
+
+    /// What a pocket of `hole` lines its first flat up with, in the plane it lies in: the longest
+    /// straight edge of its face. `None` off a face and for a face without
+    /// one. `steps` are the steps of the model.
+    pub(crate) fn pocket_along(&self, hole: &Hole, steps: &[Step]) -> Option<Along> {
+        let face = crate::walk::face_under(hole, steps)?;
+        let frame = match (&hole.points, &hole.plane) {
+            (Some(points), _) => {
+                let (_, frame) = self
+                    .sketch_frames
+                    .iter()
+                    .find(|(id, _)| *id == points.sketch)?;
+                frame.clone()
+            }
+            (None, SketchPlane::Face { frame_hint, .. }) => self.face_frame(face, frame_hint)?,
+            (None, _) => return None,
+        };
+        let (edge, direction) = crate::walk::longest_edge(&self.names, face, &frame)?;
+        let edge = self.names.reference(&Shape::from_edge(&edge), &self.shape);
+        Some(Along { direction, edge })
+    }
+
+    /// The place of a hole on the cylindrical `face` at `at`, held from the end nearer to it,
+    /// `None` on another face.
+    #[must_use]
+    pub fn place_on_cylinder(&self, face: &TopoRef, at: [f64; 3]) -> Option<OnCylinder> {
+        crate::walk::place_on_cylinder(&self.names, &self.shape, face, at.into())
+    }
+
+    /// Where `placed` lies on the model.
+    ///
+    /// # Errors
+    ///
+    /// Its face is gone or no cylinder any more.
+    pub fn cylinder_seat(
+        &self,
+        placed: &OnCylinder,
+    ) -> Result<CylinderSeat, crate::step_error::HoleError> {
+        CylinderSeat::resolve(&self.names, placed)
     }
 
     /// The flat face a circular edge bounds, with the circle's center.

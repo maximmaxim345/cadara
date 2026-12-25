@@ -1,4 +1,4 @@
-use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName};
+use modeling_module::topo::name::{Fingerprint, NameTag, SubshapeKind, TopoName};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -171,12 +171,12 @@ pub(super) fn model_hit(
             let ray = screen_ray(camera, position, bounds);
             let under = face_hit(mesh, &ray, clip);
             let radius = state.edge_pick_radius();
-            // A curved face takes no hole, so an edge beside it keeps its whole zone.
-            let flat = under.as_ref().filter(|hit| hit.planar);
-            edge_beside(mesh, camera, position, bounds, clip, radius, flat)
-                .and_then(|edge| round_edges::center_of(mesh, edge, flat, radius))
+            // A face that takes no hole leaves an edge beside it its whole zone.
+            let seat = under.as_ref().filter(|hit| takes_hole(mesh, hit));
+            edge_beside(mesh, camera, position, bounds, clip, radius, seat)
+                .and_then(|edge| round_edges::center_of(mesh, edge, seat, radius))
                 .or_else(|| {
-                    let hit = under.filter(|h| h.planar)?;
+                    let hit = under?;
                     let at = ray.origin + ray.dir * hit.t;
                     Some(PointPick::Face {
                         at: at.as_dvec3().to_array(),
@@ -888,6 +888,13 @@ pub(super) fn model_hover(
         Some(ModelHit::Curve(sketch, entity)) => state.view.hovered_curve = Some((sketch, entity)),
         Some(ModelHit::Point(PointPick::Face { face, round, .. })) => {
             let lit = round.unwrap_or(face);
+            // A click there only says which faces take a hole.
+            if !lit.planar
+                && lit.kind == SubshapeKind::Face
+                && !on_cylinder(mesh, &lit.name, lit.fingerprint)
+            {
+                return;
+            }
             state.view.hovered_piece = Some((lit.name.clone(), lit.fingerprint));
             state.view.hovered = Some(lit.name);
         }
@@ -905,6 +912,17 @@ pub(super) fn model_hover(
         }
         Some(ModelHit::Point(PointPick::Sketch { .. } | PointPick::Model { .. })) | None => {}
     }
+}
+
+/// Whether a hole can sit on the face `hit`, flat or a cylinder.
+fn takes_hole(mesh: &RichMesh, hit: &PickHit) -> bool {
+    hit.planar || on_cylinder(mesh, &hit.name, hit.fingerprint)
+}
+
+fn on_cylinder(mesh: &RichMesh, name: &TopoName, fingerprint: Fingerprint) -> bool {
+    mesh.faces
+        .iter()
+        .any(|f| f.name == *name && f.fingerprint == fingerprint && f.cylinder.is_some())
 }
 
 /// A stationary model-mode click toggles the pick under the cursor, and a

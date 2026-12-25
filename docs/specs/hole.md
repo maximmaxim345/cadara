@@ -3,11 +3,12 @@
 Status: in 0.1.
 
 Scope: the Hole step, Fusion's Hole for a first release. A hole drills
-round holes into the bodies of a part without a sketch and a cut extrude:
+round holes, or hexagon and D shaped pockets, into the bodies of a part
+without a sketch and a cut extrude:
 one hole placed by a click on a flat face and held by distances to edges,
-or several holes on the points of a sketch. Simple, counterbore and
-countersink holes, to a depth, to a face or through everything, with a flat
-or angled drill tip.
+one on a cylinder held by a distance and an angle, or several holes on the
+points of a sketch. Simple, counterbore and countersink holes, to a depth,
+to a face or through everything, with a flat or angled drill tip.
 
 Builds on: drafts, value boxes and drag handles (ux-core.md section 2.4),
 pick fields and the preview (design-panel.md), sketch planes and face
@@ -21,11 +22,12 @@ frames (sketch.md).
    row.
 2. The dialog opens with its Centers field picking. Clicking a flat face
    places the hole where the click lands and ends picking, so the handle
-   shows. Picking again from the field, a click on a face
+   shows. A click on a cylinder does the same ("On a round face" below).
+   Picking again from the field, a click on a face
    moves the hole there, also onto another face. Clicking a point of a shown
-   sketch (a line end, a circle center, a point) adds a hole there
-   (`Hole::points`, following the points), and
-   each further point of the same sketch adds one more, a second click on a
+   sketch (a line end, a circle center, a point, drawn or projected) adds a
+   hole there (`Hole::points`, following the points), and each further point
+   of the same sketch adds one more, a second click on a
    point takes its hole away. A point of another sketch, or a face click
    after sketch points, starts over with that pick. The picked points show
    as dots, and the holes preview while Centers picks, picked on the model
@@ -37,13 +39,14 @@ frames (sketch.md).
    Hole opens, for which the suggestion bar offers "Hole at center"
    (`picking.md`, Pick modes, says which clicks take the edge). That
    hole follows the edge (`Hole::concentric`): when its boss moves or grows,
-   the hole stays at its center, and so do the copies of a pattern. The
-   Centers field then reads "Center of a round edge" and the edge draws
-   picked while the dialog is open. A click on the face or a sketch point
-   lets go of it. The rim of a hole that drills at sketch points stands for
-   its sketch point: the field takes that point, reads "1 point" and the
-   hole follows the point, since the rim would pass to the next hole once a
-   point before it is taken away (`BuiltModel::round_seat`). Where a hole at
+   the hole stays at its center, and so do the copies of a pattern, also
+   once a wall cuts the edge into arcs. The Centers field then reads "Center
+   of a round edge" and the edge draws picked while the dialog is open. A
+   click on the face or a sketch point lets go of it. The rim of a hole that
+   drills at sketch points stands for its sketch point: the field takes that
+   point, reads "1 point" and the hole follows the point, since the rim would
+   pass to the next hole once a point before it is taken away
+   (`BuiltModel::round_seat`). Where a hole at
    the point would not drill into the clicked face from there, like on the
    far side of a through hole, and on the rim of a patterned copy of such a
    hole, the hole is placed at the center and stays there, reading "1 point
@@ -70,7 +73,8 @@ frames (sketch.md).
    Fillet's Edges, and while the dialog is open they draw picked with a
    line from each to the center (`Inbox::held_edges`,
    `guide_lines`).
-4. Type: Simple, Counterbore or Countersink, as segment buttons.
+4. Type: Simple, Counterbore or Countersink, and under them Hexagon or
+   D shaft, as segment buttons. Item 10 is about the last two.
    Counterbore adds "Counterbore diameter" and "Counterbore depth",
    Countersink adds "Countersink diameter" and "Countersink angle". A type
    picked first starts its numbers from the hole diameter (1.8 times wider,
@@ -86,13 +90,14 @@ frames (sketch.md).
    and a value box like Extrude's depth. To face shows an End face field in
    the Depth row that picks one face or datum plane and ends picking,
    and greys the Tip row, and leaving To face picks into the field the
-   dialog opens with. Each hole then runs from its center along the
+   dialog opens with. The caption of a greyed row says why: "Tip, for a
+   hole with a distance". Each hole then runs from its center along the
    drilling direction to where its axis meets that flat face's or datum's plane
    and ends flat there, so a hole drills to the floor of a pocket or through to
    a face behind a gap. An End face an earlier step split into pieces still
    gives its plane (`naming.md` section 13). A curved
    face ends the hole on the face itself, like Extrude's To face (`sketch.md`
-   section 7), and the bottom takes the face's shape, so a hole into a tunnel
+   section 7), and the bottom takes the face's shape, a pocket's too, so a hole into a tunnel
    opens into it and one across a shaft leaves no material on the far side.
    Where the border of the face runs through the hole and the next face joins
    it smoothly there, as at the edge of a fillet or on an imported wall made
@@ -115,14 +120,22 @@ frames (sketch.md).
    (`PartWorkspace::drafted_before`).
 7. The hole drills into the face, or against the sketch plane's normal.
    Flip drills the other way, along the face normal (`Hole::drill`).
-8. Size, between Type and Diameter, sizes the hole for a metric screw. The
+8. Size, between Type and Diameter, sizes the hole for something bought. The
    rows run Type, Size, Fit, Threaded, Diameter, Extent, Tip and the other
    numbers, so a phone shows Size and Diameter without scrolling, held
-   sideways Size. The list of Size opens under the field at the size the
-   hole has, with Custom first and then M1.6 to M36, each with the diameter
-   it gives. Fit under it chooses the
+   sideways Size. A hexagon has Across flats in the place of Diameter. The
+   list of Size opens under the field at the size the hole has, with Custom
+   first and then the sizes of one group, each with the diameter it gives.
+   The tabs over the
+   list choose the group: Screw, metric screws from M1.6 to M36, Insert,
+   heat-set inserts from M2 to M5 named by thread and length like
+   "M3 x 5.7", Wood, wood screws from 3 to 6 mm, and Nut, hexagon nuts from
+   M2 to M8. A D shaft has a list of shafts without tabs. The rest of this
+   item is about metric screws, items 9 and 10 about the others. Fit under it
+   chooses the
    clearance, Close, Normal or Loose, or Tap drill for the hole a coarse
-   thread is cut into, and is greyed while the size is Custom. A size picked
+   thread is cut into. For anything but a metric screw it is greyed with
+   Threaded, and its caption says "Fit and thread, for metric screws". A size picked
    first is Normal. Picking a size fills Diameter, and for a Counterbore or
    Countersink the recess that takes the head of a socket head or a socket
    countersunk screw flush, dropping the expressions of the numbers it fills
@@ -143,16 +156,66 @@ frames (sketch.md).
    brings the first Depth back (`StepTool::unchosen_depth`). A Depth typed,
    dragged or saved before stays.
    While the list is open it takes the keys: digits mark the first size they
-   start, so `8` finds M8 and `1` `2` M12, the arrows move the mark, Enter
-   picks the marked size, and Esc closes the list and nothing else, like a
-   press outside. Space on Size opens it with the keyboard, and Tab goes on
-   from Size once it is closed. The next new hole starts with the size and fit of the last
+   start, so `8` finds M8 and `1` `2` M12, the arrows move the mark, Tab
+   goes to the next group and Shift+Tab to the one before, Enter picks the
+   marked size, and Esc closes the list and nothing else, like a press
+   outside. A group the hole's size is not in marks nothing until a key
+   does, so Enter there changes nothing. Space on Size opens the list with
+   the keyboard, and Tab goes on from Size once it is closed. The next new
+   hole starts with the size and fit of the last
    one. While the hole's Design tree row is
    selected the suggestion bar names its size under the step's name, like
    "M5, normal fit".
-9. Threaded, a checkbox under Fit, gives the hole the coarse thread of its
+9. An insert fills Diameter with the hole its makers ask for and Depth with
+   1 mm more than the insert is long, room for the plastic it pushes down.
+   The Depth goes in place of a typed one and of its expression, since the
+   length is what was picked, and a hole through all or to a face keeps its
+   extent. A Depth changed after stays and keeps the size, and the line
+   under Size says "Depth changed by hand." The first insert makes the hole
+   a Simple one. A wood screw fills Diameter with its clearance hole, and
+   the first one makes the hole a Countersink as wide as the screw's head,
+   at 90 degrees. The type changed after stays with the next size of the
+   same group. Both take the thread away and grey Threaded and Fit. A screw
+   picked after an insert or nut brings the Depth from before it back, typed
+   or not, with its expression (`StepTool::own_depth`), or twice the diameter
+   in a hole saved with the insert. A Depth typed over the insert's stays.
+10. A Hexagon takes a nut or a hexagon head, a D shaft the shaft of a motor
+   or a knob. Both are pockets with a flat floor, so Tip shows Flat, greyed
+   with "Tip, always flat for a hexagon or D". A Hexagon has "Across flats",
+   "Depth" and "Angle", a D shaft "Diameter", "Across flat" (from the flat to
+   the round side across), "Depth" and "Angle". Pressing Hexagon starts with
+   the nut of the screw or insert the hole was sized for, else the one
+   nearest to its diameter, and D shaft with the nearest shaft of its list.
+   Picking a nut from any list makes the hole a Hexagon, 0.3 mm wider than
+   the nut and 0.25 mm deeper, and picking a screw or insert in a Hexagon
+   makes it round again. A shaft has 0.25 mm play on both numbers and leaves
+   the Depth. Every number can be changed after, and another width or
+   diameter, or a D's other "Across flat", makes the size Custom. Switching
+   between a round type, Hexagon and D shaft and back, in any order, brings
+   back the size, the thread, the numbers with their expressions and the
+   Depth the draft had (`StepTool::reshaped`), unless another size was picked
+   since: then Hexagon takes the nut of that screw, and a round type the
+   screw of that nut, as for a saved nut pocket. The
+   next new hole starts as the last pocket, at an Angle of 0, and a size
+   without a depth then makes it twice as deep as it started wide. The Angle stays.
+   At an Angle of 0 a flat runs along the longest straight edge of the face,
+   of two as long the one nearer the face's horizontal, and along the
+   horizontal on a face with round edges only. A pocket on sketch points
+   takes the face under the sketch. It picks that edge when it is placed,
+   moved to another point or made a pocket, and stays with it: the flat
+   follows when the edge tilts or turns with the body or gets longer, also
+   when another edge is the longest then (`Hole::along`). A D has its flat
+   on the side away from the edge, so a half turn of the body turns it too.
+   Once the edge is gone the pocket stands as it was placed and the step
+   warns. The Angle turns every pocket of the step, typed or with a knob on
+   an arc around the first one while Angle takes typing, from -360 to 360
+   degrees.
+   The pocket has no hole for the screw. Drill that first, then place a
+   second Hole on its round edge and pick the nut: it stays centered on the
+   screw hole and follows it.
+11. Threaded, a checkbox under Fit, gives the hole the coarse thread of its
    screw and switches Fit to Tap drill (`Hole::set_threaded`). It is greyed
-   on a Custom hole without a thread. The line under Size then names the
+   without a metric size, unless the hole has a thread. The line under Size then names the
    thread, like "M5 x 0.8 thread", and so does the suggestion bar for a
    selected hole row. The model stays a plain hole: the view draws the
    thread as a right-hand helix on the wall and three quarters of a circle
@@ -171,28 +234,131 @@ frames (sketch.md).
    Another size brings its own thread, a clearance fit takes the thread
    away, and a typed diameter keeps it, so a printed hole can be drilled a
    little wider. The next new hole is threaded like the last one.
-10. Every number has its label and unit in the dialog. Diameter takes
+12. Every number has its label and unit in the dialog. Diameter takes
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
    typing (or is typed into, `ToolPreview::number_handles`,
    `Inbox::handle_number`), but not while Centers picks:
    an arrow across the hole for the diameters,
    along its axis for the depths, and across the face from the edge for
-   "From edge" distances. The value box names the number short where the
+   "From edge" distances. A pocket's arrows run from its center to a flat,
+   and its Angle is a knob on an arc. The value box names the number short where the
    dialog label is too long for it: "Bore", "Bore depth" and "Sink", and
    the distances "From edge 1" and "From edge 2" like the dialog. They
    stay while the hole fails on its sizes (a countersink narrower than the
-   hole), so a drag can go back. The angles have no handle. They are typed, from 30 to 170
+   hole), so a drag can go back. The angles of a tip and a countersink have
+   no handle. They are typed, from 30 to 170
    degrees, and another value shows "Enter an angle from 30 to 170, like 90
    or 118 deg."
-11. The preview draws what the hole removes in red, like a cut extrude,
+13. The preview draws what the hole removes in red, like a cut extrude,
    with the helix of its thread.
-12. Errors show in the dialog's status block. A missing face, sketch point
+14. Errors show in the dialog's status block. A missing face, sketch point
    or edge offers Pick again on its field.
+
+## On a round face
+
+A set screw in a collar, a cross pin through a shaft or a drain hole in a
+tube starts on a cylinder. With Centers picking, a click on a cylinder, from
+outside or on the wall of a round hole, places the hole there
+(`Hole::cylinder`). It points straight at the cylinder's axis, and the
+Centers field reads "1 point on a round face".
+
+- Two numbers hold it in place of the References field, both in the dialog
+  and with a handle in the view: "From end", the distance along the cylinder
+  from one of its ends, and "Angle around". A click fills both from where it
+  lands, the distance to 0.01 mm and the angle to 0.1 degrees. The distance
+  counts from the end nearer to the click, shown by a line from that end to
+  the hole. Another click moves the hole, also to another cylinder or onto a
+  flat face, and replaces both numbers and their expressions.
+- The end is where the face stops along the axis now. A chamfer or fillet
+  before the hole moves the end to where the cylinder starts, and an end cut
+  at a slant counts from its outermost point. A groove cut into the cylinder
+  leaves the hole where it is: every piece left of the face counts, from the
+  first to the last.
+- The hole keeps to the end it was picked at however the shaft is turned. The
+  click stores the face beside the cylinder at that end (`OnCylinder::rim`),
+  and where that face lies decides which end counts and which way the angle
+  runs. An extrude turned to its other side counts as turned too. When that
+  face is gone, cut off or replaced by a slanted one, the end on the side the
+  axis was picked on counts, and on a shaft now square to that the upper end,
+  else the one toward +Y or +X. A face lost that way gives no warning, since
+  the hole keeps its place until the shaft also turns by more than 90 degrees.
+  A face that lies at both ends, like the round face of a shaft around a cross
+  bore, doesn't tell them apart and is not stored. Such a hole goes by the side
+  alone, so a recess or chamfer at one mouth leaves it at its own, and turning
+  the shaft by more than 90 degrees moves it to the other one.
+- The angle counts from the part's X direction laid across the axis, or from
+  the part's Y direction where the axis runs within about 26 degrees of X,
+  the same direction joint snaps take for the X of a cylinder
+  (`snap::across`). It counts counterclockwise seen from above. For a lying
+  cylinder that is seen from the +Y side, and for one along X from the +X
+  side. The kernel's seam plays no part. The hole keeps the zero direction it
+  was picked with (`OnCylinder::zero`), laid across the axis anew at every
+  build. So 90 degrees stays the same side when the shaft grows, moves, tilts
+  or gets another seam.
+- The zero is laid out in the part, not on the shaft. A shaft turned about the
+  zero direction takes the hole along. Turned any other way the hole keeps its
+  end and its way round, but its angle counts from where the zero direction
+  lies in the part, so it can come to another side of the shaft. A shaft
+  turned until it runs along the zero direction counts from the direction a
+  new click would take.
+- One step places one hole this way, like on a flat face. A Circular pattern
+  about the cylinder repeats it around, a Linear one along.
+- From outside the hole points at the axis, from inside, like on the wall of a
+  tube, away from it. Its depth counts from the point it is placed on.
+- A counterbore or countersink counts from the lowest place of the face under
+  its rim, so it is as deep as typed all round and the head of a screw sinks
+  in whole (`walk::cylinder::Reach`). Outside the face falls away beside the
+  hole, so that place is where the rim meets the sides, and in the middle the
+  recess is deeper than typed. Inside, the wall beside the hole stands higher,
+  so it is the point the hole is placed on. The hole itself has to go deeper
+  than its recess does in the middle.
+- A countersink has its typed diameter at that place. Outside its cone goes on
+  widening up to the face, so the opening is wider than typed along the
+  cylinder. Inside its walls go straight up from there, since a wider cone
+  would cut the wall beside the screw.
+- Distance, To face and All work as on a flat face. A hole to a depth or to a
+  face that comes into a hollow around the axis at least half as wide as the
+  hole ends at the axis, so a set screw hole never scars the far wall of a
+  tube. Only All drills the other side. Where the depth would have reached
+  it the dialog says so. A hollow goes on along the axis for at least the
+  radius of the cylinder on one side, or up to its end without narrowing. A
+  cross hole does not, so in a solid shaft a second hole through the same place
+  drills as deep as typed.
+- Another body in the way, like a bushing around the shaft, is drilled only
+  behind the round face, the same as a body above a flat face stays whole. A
+  shaft and a bushing that touch all round keep each other's holes apart, and
+  All goes on through the far side of the bushing.
+- Hexagon and D shaft are for flat faces. On a cylinder both types are greyed
+  under "Type, hexagon and D shaft for flat faces", and the Size list has no
+  Nut tab. With one of them chosen a click on a cylinder places nothing and
+  says "Hexagon and D shaft are for flat faces. Pick a flat face, or another
+  type." The step fails with the same text should such a hole end up on a
+  cylinder.
+- A cone, sphere or other curved face takes no hole. A click on one places
+  nothing and says "Hole takes flat faces and cylinders. For another face,
+  sketch a point on a plane and pick that point."
+- A click beside a round edge that bounds a flat face takes the edge's
+  center also on the cylinder's side (`picking.md`).
+
+![A counterbore and a countersink on a shaft, cut open](images/hole-on-round-face.png)
 
 ## What the user sees, in errors and warnings
 
-- "Pick a face or sketch points for the hole." while nothing is placed.
+- "Pick a flat face, a cylinder or sketch points for the hole." while
+  nothing is placed.
+- "The round face the hole sits on is no longer in the model. Pick it
+  again." and "The face the hole sits on is no longer a cylinder. Pick a
+  flat face or a cylinder." (Pick again on Centers).
+- "There is material over the hole, so no drill can reach it. Enter another
+  distance or angle." for a hole on a cylinder whose numbers put it under a
+  wider part of the body.
+- "The hole is too wide for the round face it starts on. Enter a smaller
+  diameter." when the hole, its counterbore or its countersink is as wide as
+  the hollow whose wall it starts on, or wider.
+- "The hole ends in the hollow. Pick All to drill the other side too." as a
+  note, when a depth or an end face reaches past the axis of a hollow
+  cylinder.
 - "The counterbore must be wider than the hole. Enter a larger counterbore
   diameter." and the same for the countersink.
 - "The counterbore must be shallower than the hole. Make the hole deeper."
@@ -203,6 +369,9 @@ frames (sketch.md).
 - "The countersink must be shallower than the hole. Make the hole deeper
   or enter a smaller countersink diameter." for a Distance or To face
   hole.
+- "The flat must cut into the round side. Enter a width across the flat
+  below the diameter." for a D shaft whose "Across flat" is its diameter or
+  more.
 - "The hole depth must be above 0."
 - "The hole is too wide for its M5 x 0.8 thread. Enter a smaller diameter
   or turn Threaded off." as a warning, for a hole as wide as the screw or
@@ -256,13 +425,19 @@ frames (sketch.md).
   hole stays where it was placed." is the same warning, with both buttons,
   once that hole moved from its face to sketch points, also when the edge is
   on a patterned copy of it or was cut anew by a later step.
-  When the face the hole sits on is gone
-  too, like the top of a round boss drawn anew as a slot, the step fails
-  on the face instead.
+  When the face the hole sits on is gone too, like the top of a round boss
+  drawn anew as a slot, the step fails on the face instead.
+- "The edge the pocket lines up with is gone, so the pocket keeps the
+  direction it was placed in." as a warning, with Pick again on Centers and
+  Looks right, which lets go of the edge. While the step the edge is on is
+  suppressed the warning names it, without Looks right: "The edge the pocket
+  lines up with is on Extrude 2, which is suppressed, so the pocket keeps
+  the direction it was placed in."
 - "The hole would remove the whole body. Enter a smaller diameter or move
   the hole."
 - "The hole could not be cut into the body. Try another size or position."
-  when the kernel fails.
+  when the kernel fails, also when the cut leaves an unsound body on a
+  cylinder, like a hole as wide as the shaft.
 - "This hole removes nothing. Press Flip to drill the other way." as a
   warning, when the hole misses every body and drilling the other way
   reaches one. "This hole ends before it reaches any material. Pick an end
@@ -293,48 +468,83 @@ pub struct Hole {
     #[serde(default)]
     pub size: Option<HoleSize>,         // None: Custom, left out of the file
     #[serde(default)]
-    pub thread: Option<Thread>,         // None: no thread, left out of the file
+    pub thread: Option<Box<Thread>>,       // None: no thread, left out of the file
     #[serde(default)]
     pub concentric: Option<Box<TopoRef>>, // the round edge it follows, left out when None
+    #[serde(default)]
+    pub along: Option<Box<Along>>,      // a pocket's first flat runs this way, left out when None
+    pub cylinder: Option<Box<OnCylinder>>, // set: the hole sits on a cylinder, left out when None
+}
+
+pub struct Along {
+    pub direction: Point2D,             // as it was placed
+    #[serde(default)]
+    pub edge: Option<TopoRef>,          // the edge it was read from, left out when None
 }
 
 pub struct SketchPoints { pub sketch: Uuid, pub points: Vec<Uuid> }
+pub struct OnCylinder {
+    pub face: TopoRef,
+    #[serde(default)]
+    pub rim: Option<TopoRef>, // the face beside it at that end, left out when None
+    pub end: AxisEnd,      // the end the distance counts from
+    pub distance: f64,
+    pub angle: f64,        // counterclockwise about `axis` from `zero`
+    pub axis: [f64; 3],    // which way the axis ran when picked
+    pub zero: [f64; 3],    // the direction of angle 0 when picked
+}
+pub enum AxisEnd { Start, End } // where `axis` comes from and where it points to
 pub struct EdgeDistance { pub edge: TopoRef, pub distance: f64 }
 pub struct Drill { pub tip: HoleTip, pub flipped: bool, #[serde(default)] pub oriented: bool }
 pub enum HoleTip { Flat, Angle { angle: f64 } }
 pub struct HoleSize { pub standard: HoleStandard, pub designation: String, pub fit: HoleFit }
-pub enum HoleStandard { IsoMetric }
+pub enum HoleStandard { IsoMetric, HeatSetInsert, WoodScrew, HexNut, DShaft } // the last four appended
 pub enum HoleFit { Close, Normal, Loose, TapDrill }
 pub struct Thread { pub standard: HoleStandard, pub designation: String, pub diameter: f64, pub pitch: f64 }
 
-pub enum HoleKind {              // unchanged
+pub enum HoleKind {
     Simple { diameter: f64 },
     Counterbore { diameter: f64, bore_diameter: f64, bore_depth: f64 },
     Countersink { diameter: f64, sink_diameter: f64, angle: f64 },
+    Hexagon { width: f64, turn: f64 },                // appended
+    DShaft { diameter: f64, flat: f64, turn: f64 },   // appended
 }
 
 HoleChange::SetPoints(Option<SketchPoints>)  // appended after SetExtent
 HoleChange::SetReferences(Vec<EdgeDistance>)
 HoleChange::SetDrill(Option<Drill>)
 HoleChange::SetSize(Option<HoleSize>)
-HoleChange::SetThread(Option<Thread>)
+HoleChange::SetThread(Option<Box<Thread>>)
 HoleChange::SetConcentric(Option<Box<TopoRef>>)
+HoleChange::SetAlong(Option<Box<Along>>)
+HoleChange::SetCylinder(Option<Box<OnCylinder>>)
 ```
 
 Lengths are in mm, angles in radians as full cone angles, and the
 counterbore depth runs from the plane. `centers` keeps the side of each
 edge and, with one edge, the place along it, and the references move the
 first center to where their distances meet. While `points` is set,
-`plane`, `centers`, `references` and `concentric` are left unused.
+`plane`, `centers`, `references`, `concentric` and `cylinder` are left
+unused, and while `cylinder` is set so are `plane`, `centers`, `references`
+and `concentric`. The app empties what is unused.
 
 `concentric` moves the center to where the axis of that circle or arc meets
-the plane, and `centers` keeps the place it was picked at for the day the
-edge is gone or its hole drills at `points`. A step with several `centers`,
-which the app no longer makes, ignores it. A hole saved without it, also one
-placed by "Hole at center" before, stays where it was placed.
+the plane. An edge a later change cuts into several arcs still counts while
+they share one center, and `centers` keeps the place it was picked at for the
+day the edge is gone or its hole drills at `points`. A step with several
+`centers`, which the app no longer makes, ignores it. A hole saved without it,
+also one placed by "Hole at center" before, stays where it was placed.
 
-`size` only names the screw the numbers were filled for: a hole builds from
-`kind` alone, and the tables (`hole_size::ISO_METRIC`) are read when a size
+`along.direction` is a unit vector in the frame of the plane and `turn` the
+angle in radians counterclockwise from it, seen against the frame's normal.
+The first flat's outward normal lies a quarter turn further. Each build
+reads the direction again from `along.edge`, with the face on the left seen
+from outside, and takes `direction` once the edge is gone, curved or was
+never there. A pocket without a `drill` fails. A round hole has no
+`along`, and a pocket without one starts from the frame's x axis.
+
+`size` only names what the numbers were filled for: a hole builds from
+`kind` and `extent` alone, and the tables (`operation/hole_size.rs`) are read when a size
 is picked, so a corrected table never moves a saved hole. A designation this
 version doesn't list shows as Custom.
 
@@ -369,8 +579,9 @@ stays in place, and fails naming the pick once the edit moves it.
 
 The numbers of a drilled hole are `Number::HoleDepth`,
 `CounterboreDiameter`, `CounterboreDepth`, `CountersinkDiameter`,
-`CountersinkAngle`, `TipAngle`, `FromEdge1` and `FromEdge2`, appended to
-`Number`, beside `Diameter`. A hole without a `drill` keeps `Depth`, and
+`CountersinkAngle`, `TipAngle`, `FromEdge1`, `FromEdge2`, `FromEnd` and
+`Around`, appended to `Number`, beside `Diameter`. A pocket has `AcrossFlats` or `Diameter` and
+`AcrossFlat`, `HoleDepth` and `Turn`. A hole without a `drill` keeps `Depth`, and
 its expression moves to `HoleDepth` when the edit drills it, negated when
 the depth ran into the face. A hole on sketch points reads
 their solved positions at its place in the timeline, so it moves with the
@@ -392,12 +603,17 @@ NameTag::HoleFloor { center: u32, section: u8 } // a flat floor, appended
 ```
 
 `section` is `hole_section::BORE` (0), `COUNTER` (1, the counterbore or
-the countersink, as holes saved before already number it) or `TIP` (2).
+the countersink, as holes saved before already number it), `TIP` (2) or
+`FLAT` (3) and up for the flats of a pocket.
 The bore's wall and, for a blind hole with a Flat tip or a To face hole,
 its floor, flat or curved, the drill tip's cone (a `HoleWall` of `TIP`), the counterbore's
 wall and its flat shoulder (a `HoleFloor` of `COUNTER`) and the
 countersink's cone. The names last through the fuse of a hole's sections,
-so the bore keeps its name below a counterbore. Through the body, a hole
+so the bore keeps its name below a counterbore. The flats of a hexagon are
+walls numbered from `FLAT` on, counterclockwise from the one the Angle
+turns, a D has a wall of `FLAT` and its round wall of `BORE`, and the floor
+of both is a `HoleFloor` of `BORE`. So a pick on a flat holds through
+another size and turns with the pocket. Through the body, a hole
 has no floor.
 
 ## Decisions (Fusion where the request left a choice)
@@ -445,6 +661,72 @@ has no floor.
     same way, without a modeled thread. The thread is stored apart from the
     size with its own diameter and pitch, so a hole drilled wider keeps it.
 
+14. The groups of sizes are tabs over one list. Rejected: one long list with
+    headings, where the inserts start 22 rows down and nobody sees them, and
+    a second field for the group, one more row in a full dialog.
+15. An insert's hole is the one its makers give for the finished part. Both
+    CNC Kitchen and ruthex are named by their numbers only: where they
+    differ, by 0.1 mm at M4 and M5, the hole is the middle. Printers whose
+    holes come out small need 0.1 to 0.25 mm more, typed into Diameter.
+16. "M3 x 5 x 4" is the wide M3 insert many printer kits use, 5 mm across and
+    4 mm long. It is listed beside "M3 x 4", which needs a 0.4 mm smaller
+    hole, so nobody takes the one for the other.
+17. Wood screws have no pilot hole and no fit: the hole is for the part the
+    screw goes through, not the one it holds in.
+18. Hexagon and D shaft are types, not only sizes, so a custom one can be
+    made without a size, and Nut is also a group of sizes, where someone
+    looks who has a nut in hand. Rejected: a Hole tool of its own for each,
+    which would repeat Centers, References and Extent.
+19. A pocket is only the pocket, without a hole for the screw. A screw hole
+    in its floor would double the numbers of the dialog, and the nut often
+    sits on the other side of the part. Two Hole steps on one center do it
+    today, and a screw hole can be added to the step later.
+20. The edge of the Angle 0 is chosen when the pocket is placed and stored.
+    Chosen from the face on each build it would jump to another edge once a
+    later edit makes that one the longest. The direction alone is not
+    enough: it is stored in the frame of the face, which turns a quarter
+    when a level face tilts, however little. The way along the edge comes
+    from the side the face lies on, since the order of the edge's ends can
+    change with the model.
+21. A nut pocket is made by the nut's greatest size in the standard and a
+    play for a print: nuts of any make fit. The middle of what the guides
+    ask for is 0.3 mm across the flats and 0.25 mm in the depth.
+22. The D shafts are those of common hobby motors, with a flat 0.5 mm deep,
+    and the 6 mm shaft of potentiometers, 4.5 mm across the flat.
+23. A hole on a cylinder is held by a distance and an angle instead of a
+    sketch point on a tangent plane, which Fusion and Onshape ask for. It
+    stores the two directions its numbers are read by and the face at its end.
+    Rejected: reading the directions anew from the axis at every build, where
+    a shaft tilted past a limit would jump a quarter turn. Rejected too:
+    telling the ends apart by the side of the part they lie on alone, which
+    swaps them once the shaft turns by more than 90 degrees, and measuring
+    from that face instead of from where the cylinder ends, which a fillet
+    would move.
+24. A hole that comes into the hollow of a tube stops there unless it drills
+    through all, since a depth is typed for the wall it starts in. A hollow
+    narrower than half the hole, like a grease channel in a shaft, doesn't
+    stop it.
+25. A cut on a cylinder has to prove itself, and so do the copies a pattern
+    makes of it, also one that repeats such a pattern: the kernel finds every
+    solid it changed sound, no material is left inside the hole, what lies
+    beside the hole is as it was and the body loses no more than the tool holds
+    (`walk::sound_cut`), or the step fails. The body is compared along lines
+    through the hole and close beside its walls: what is left on each has to be
+    what was there without what the hole takes of it, so a thin wall counts as
+    much as a thick one. Copies of a pattern that together remove exactly their
+    volume need no lines. The tool is built with the seam of its walls at 45
+    degrees to the cylinder and up to two more times with another, since the
+    kernel leaves bad edges where the seams of two cylinders meet.
+26. A pocket on a cylinder is left out: its flats have no edge of the face to
+    line up with, and its rim stands at a different height on every side.
+27. Cones are left out: a hole across the axis meets their wall at a slant,
+    and one square to the wall misses the axis at a right angle, so neither
+    is clearly meant.
+28. A recess on a round face counts from the lowest place under its rim, inside
+    and outside. Rejected: counting from the highest, as a cut from a tangent
+    plane does, where a head of the table's size stands out of the shaft at
+    its sides or into the bore.
+
 ## Size tables
 
 | Numbers | Standard |
@@ -453,6 +735,12 @@ has no floor.
 | Tap drill and pitch of the thread | ISO 2306:1972, table 1, coarse pitch |
 | Counterbore | DIN 974-1:2008-02, row 1, for ISO 4762 screws without a washer |
 | Countersink | DIN 74:2003-04, form F, for ISO 10642 screws |
+| Insert, hole | The middle of CNC Kitchen's and ruthex's data sheets, for the finished hole |
+| Insert, depth | The insert's length and 1 mm, both makers |
+| Wood screw, clearance | The middle of two drill charts: 0.4 mm more than the screw, 0.5 mm from 5 mm up |
+| Wood screw, countersink | DIN 7505 form A, the widest head: twice the screw's diameter, 90 degrees |
+| Nut | ISO 4032, the greatest width across the flats and height, 0.3 mm and 0.25 mm more |
+| D shaft | Data sheets of motors and potentiometers, 0.25 mm more on the diameter and across the flat |
 
 A number is listed only when two independent sources agree on it. That
 leaves out the counterbore below M3, for M3.5, M7, M18 and M22 and from M27
@@ -462,10 +750,14 @@ and M18.
 
 ## Left out
 
+- A screw hole in the floor of a nut pocket, nuts above M8, thin and lock
+  nuts, square nuts, shafts with two flats and a key.
+- Pilot holes for wood screws, inserts above M5 and inch sizes of either.
 - Modeled threads, a thread depth, threads in a STEP file, fine pitches,
   inch sizes and counterbores for a washer or a hexagon head.
-- To a body, an offset from the To face, holes on curved faces, placement
-  on vertices by a click, or by a drag of the center.
+- To a body, an offset from the To face, holes on cones, spheres and
+  freeform faces, several holes at once on a cylinder, placement on vertices
+  by a click, or by a drag of the center.
 - Angle handles for the countersink and the tip.
 - Hole from the suggestion bar for a selected face, which holds no point to
   drill at.
@@ -473,6 +765,6 @@ and M18.
 ## Adding to it later
 
 Another standard fits as a variant at the end of `HoleStandard`, and a
-thread depth as a new optional field with a default on `Thread`. A hole on a curved face or across
-several faces would need a placement other than `plane` and its frame,
+thread depth as a new optional field with a default on `Thread`. A hole on another curved face or
+across several faces would need a placement of its own beside `cylinder`,
 added the same way.

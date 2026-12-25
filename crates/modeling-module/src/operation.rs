@@ -22,6 +22,7 @@ pub mod loft;
 pub mod move_body;
 mod numbered;
 pub mod offset_face;
+pub mod on_cylinder;
 pub mod open_chain;
 pub mod pattern;
 pub mod point;

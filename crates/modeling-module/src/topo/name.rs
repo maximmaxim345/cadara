@@ -300,6 +300,8 @@ pub mod hole_section {
     pub const COUNTER: u8 = 1;
     /// The cone of an angled drill tip.
     pub const TIP: u8 = 2;
+    /// The first flat of a pocket, the ones after it counted counterclockwise.
+    pub const FLAT: u8 = 3;
 }
 
 impl NameTag {

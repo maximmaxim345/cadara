@@ -316,6 +316,8 @@ fn plate(step: u128, x: f64) -> Arc<BuiltModel> {
         concentric: None,
         size: None,
         thread: None,
+        along: None,
+        cylinder: None,
     };
     common::add(&mut plate, step, ModelingOperation::Hole(hole));
     let plate = plate.build();

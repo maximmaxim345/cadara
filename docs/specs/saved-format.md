@@ -230,6 +230,12 @@ Builds on: the CRDT log of the `project` crate, attachments
     an input an expression can set. Older args and drafts read unchanged.
   - 46 of the Part module: `Step::joins_touching` (section 11). Older args
     and drafts read unchanged.
+  - 47 of the Part module: heat-set inserts, wood screws, nuts and D
+    shafts as the size of a Hole, its hexagon and D shapes and the edge
+    and direction they line up with (`hole.md`). Older args and drafts
+    read unchanged.
+  - 48 of the Part module: the place of a Hole on a cylinder (`hole.md`).
+    Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

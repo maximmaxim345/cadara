@@ -593,17 +593,24 @@ picked face.
 `msg extent:<blind|symmetric|through|toface|tonext>` and
 `msg emode:<add|subtract|newbody>` set the Extrude options, `msg flip`
 presses its Flip and `msg value:taper_angle=<deg>` types its Taper angle.
-`msg htype:<simple|counterbore|countersink>`,
+`msg htype:<simple|counterbore|countersink|hexagon|dshaft>`,
 `msg hextent:<distance|toface|all>` and `msg htip:<flat|angle>` set the Hole
 options (`toface` then picks its End face), `msg flip` presses its Flip,
-`msg field:centers` takes the face or sketch points clicked next,
+`msg field:centers` takes the face, cylinder or sketch points clicked next,
 `msg field:references` its edges and `msg field:endface` the face it drills
-to. `msg hsize:<m5|...|custom>` picks its Size, `msg hsize:list` opens or
-closes the list of sizes, and `msg hfit:<close|normal|loose|tap>` sets its
+to. `msg hsize:<m5|m3x5.7|4mm|m3nut|5x4.5mm|...|custom>` picks its Size, `msg hsize:list`
+opens or closes the list of sizes, `msg hsizes:<screw|insert|wood|nut>` presses
+one of its tabs, and `msg hfit:<close|normal|loose|tap>` sets its
 Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
-(`debug dump size: M5 Normal`, `custom`) and the thread
-(`debug dump thread: M5 x 0.8`, `none`). Its numbers type by label, such as
-`msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
+(`debug dump size: M5 Normal`, `M3 x 5.7 Normal`, `M3 nut`,
+`5 x 4.5 mm D shaft`, `custom`) and the thread
+(`debug dump thread: M5 x 0.8`, `none`), and for a hexagon or D the direction
+in its plane its first flat ran along at an angle of 0 when it was placed and
+whether the edge it follows is stored
+(`debug dump pocket: along=(1.000, 0.000) edge=stored`, `along=none`). Its
+numbers type by label, such as `msg value:counterbore_depth=3` or
+`msg value:from_edge_1=4`, and `msg value:from_end=20` and
+`msg value:angle_around=90` on a cylinder.
 `msg sweepprofile:<sketch|round>` sets the Sweep's Profile, and `msg hollow`
 toggles Hollow of a round one, whose sizes type as `msg value:diameter=<mm>`
 and `msg value:thickness=<mm>`.
