@@ -250,7 +250,7 @@ impl PartWorkspace {
         self.sync_ruler_pill(&cx.read());
         self.hold_glyphs(&cx.read());
         self.sync_glyph_boxes(&cx.read());
-        self.sync_calibration(&cx.read());
+        placement = iced::Task::batch([placement, self.sync_calibration(cx)]);
         self.sync_manipulator(&cx.read());
         self.sync_handle_offer(&cx.read());
         Self::sync_preview_guard(cx);

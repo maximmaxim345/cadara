@@ -13,6 +13,8 @@ use modeling_workspace::viewport::calibration::Calibration;
 use modeling_workspace::viewport::manipulator::{Manipulator, PlaneAxes};
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 
+/// The Distance field of a calibration.
+const DISTANCE_FIELD: &str = "calibration-distance";
 /// Width of a new image in a document without geometry, in millimeters.
 const EMPTY_SCENE_WIDTH: f64 = 100.0;
 
@@ -33,6 +35,8 @@ pub enum ImageMessage {
 pub struct CalibrationInput {
     /// Typed distance between the points, `None` until both are clicked.
     pub distance: Option<String>,
+    /// The Distance field has the focus or is about to get it.
+    pub focused: bool,
 }
 
 /// Why a file can't be a reference image.
@@ -85,6 +89,9 @@ impl PartWorkspace {
 
     pub(crate) fn end_calibration(&mut self, cx: &ViewCx<'_>) {
         self.calibration = None;
+        if self.params.typing == Some(Field::Calibration) {
+            self.params.typing = None;
+        }
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -95,9 +102,9 @@ impl PartWorkspace {
             });
     }
 
-    /// Fills the distance with the measured one once both points are clicked.
-    pub(crate) fn sync_calibration(&mut self, cx: &ViewCx<'_>) {
-        let drafting_image = Self::draft(cx)
+    /// Opens the Distance field with the measured distance selected once both points are clicked.
+    pub(crate) fn sync_calibration(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        let drafting_image = Self::draft(&cx.read())
             .is_some_and(|d| matches!(d.item.operation, ModelingOperation::ReferenceImage(_)));
         // Another tool took over the viewport picks.
         let view_calibrates = cx
@@ -106,35 +113,66 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.inbox.pick_mode == PickMode::Calibrate);
         if self.calibration.is_some() && !(drafting_image && view_calibrates) {
-            self.end_calibration(cx);
+            self.end_calibration(&cx.read());
         }
         if self
             .calibration
             .as_ref()
             .is_none_or(|c| c.distance.is_some())
         {
-            return;
+            return iced::Task::none();
         }
         let measured = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| s.tools.calibration.as_ref()?.measured());
-        if let Some(measured) = measured {
-            let text = Self::value_text(cx, Unit::Millimeter, measured);
-            if let Some(calibration) = &mut self.calibration {
-                calibration.distance = Some(text);
-            }
-        }
+        let Some(measured) = measured else {
+            return iced::Task::none();
+        };
+        self.calibration = Some(CalibrationInput {
+            distance: Some(Self::value_text(&cx.read(), Unit::Millimeter, measured)),
+            focused: true,
+        });
+        cx.request(workspace::Request::ShowDialogInputs);
+        icara::system_keyboard::focus(DISTANCE_FIELD)
+            .chain(iced::widget::operation::select_all(DISTANCE_FIELD))
+    }
+
+    /// A digit no field takes while the points are a distance apart: replaces that distance or
+    /// adds to what is typed into it, `None` while no distance shows.
+    pub(crate) fn type_calibration(
+        &mut self,
+        cx: &mut Cx<'_>,
+        text: &str,
+    ) -> Option<iced::Task<Message>> {
+        let calibration = self.calibration.as_mut()?;
+        let distance = calibration.distance.as_deref()?;
+        let typed = if self.params.typing == Some(Field::Calibration) {
+            format!("{distance}{text}")
+        } else {
+            text.to_string()
+        };
+        calibration.focused = true;
+        self.update_number_text(cx, Field::Calibration, typed);
+        cx.request(workspace::Request::ShowDialogInputs);
+        Some(
+            icara::system_keyboard::focus(DISTANCE_FIELD)
+                .chain(iced::widget::operation::move_cursor_to_end(DISTANCE_FIELD)),
+        )
     }
 
     /// Scales the drafted image by the typed over the measured distance, about the first point.
+    /// The distance as it was filled in keeps the size, which a notice says.
     pub(crate) fn apply_calibration(&mut self, cx: &mut Cx<'_>) {
-        let Some(typed) = self
+        let Some((text, typed)) = self
             .calibration
             .as_ref()
-            .and_then(|c| c.distance.as_deref())
-            .and_then(|text| self.parse_field(&cx.read(), Field::Calibration, text))
+            .and_then(|c| c.distance.clone())
+            .and_then(|text| {
+                let typed = self.parse_field(&cx.read(), Field::Calibration, &text)?;
+                Some((text, typed))
+            })
         else {
             return;
         };
@@ -150,6 +188,11 @@ impl PartWorkspace {
         else {
             return;
         };
+        if text == Self::value_text(&cx.read(), Unit::Millimeter, measured) {
+            self.end_calibration(&cx.read());
+            self.notify("The image keeps its size".into());
+            return;
+        }
         let scale = typed / measured;
         self.dialog.batch.end();
         self.edit_draft(cx, |op| {
@@ -207,7 +250,7 @@ impl PartWorkspace {
                     "Distance",
                     text.as_str(),
                     Some(Message::ReferenceImage(ImageMessage::ApplyCalibration)),
-                    None,
+                    Some(DISTANCE_FIELD.into()),
                 )
             },
         );

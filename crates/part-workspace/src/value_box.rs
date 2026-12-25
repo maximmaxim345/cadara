@@ -318,6 +318,9 @@ impl PartWorkspace {
             (edit.number, edit.in_box, format!("{typed}{text}"))
         } else {
             let Some(number) = self.typing_target(&cx.read()) else {
+                if let Some(task) = self.type_calibration(cx, text) {
+                    return task;
+                }
                 if let Some(task) = self.type_polygon_key(cx, text) {
                     return task;
                 }
