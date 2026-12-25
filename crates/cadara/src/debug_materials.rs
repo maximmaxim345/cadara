@@ -275,8 +275,12 @@ impl App {
                 }
                 BodyMaterial::None => "none".to_string(),
             };
+            let color = body.file_color.as_ref().map_or_else(String::new, |from| {
+                let [r, g, b] = from.color;
+                format!(", #{r:02X}{g:02X}{b:02X} from {}", from.file)
+            });
             log::error!(
-                "debug dump body material: {n} {:?} {} ({how})",
+                "debug dump body material: {n} {:?} {} ({how}{color})",
                 body_name(&body.id),
                 named(resolved.material()),
             );

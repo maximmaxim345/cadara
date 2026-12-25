@@ -1577,10 +1577,18 @@ inline void StepWatch_stop(const StepWatch& watch) { watch.stopped = true; }
 
 inline bool StepWatch_stopped(const StepWatch& watch) { return watch.stopped; }
 
+// Its three codes, nothing for no color.
+inline rust::Vec<std::uint8_t> StepColor_codes(const StepColor& color) {
+    rust::Vec<std::uint8_t> codes;
+    if (color) {
+        std::copy(color->begin(), color->end(), std::back_inserter(codes));
+    }
+    return codes;
+}
+
 inline std::unique_ptr<StepTree> StepTree_read(rust::Slice<const std::uint8_t> bytes,
-                                               const StepWatch& watch, bool as_kernel,
-                                               bool colors) {
-    return read_tree(bytes.data(), bytes.size(), watch, as_kernel, colors);
+                                               const StepWatch& watch, bool as_kernel) {
+    return read_tree(bytes.data(), bytes.size(), watch, as_kernel);
 }
 
 inline bool StepTree_distorts(const StepTree& tree) { return tree.distorts; }
@@ -1600,6 +1608,11 @@ inline bool StepTree_is_assembly(const StepTree& tree, std::size_t product) {
 inline const std::vector<occara::shape::Shape>& StepTree_solids(const StepTree& tree,
                                                                 std::size_t product) {
     return tree.products.at(product).solids;
+}
+
+inline rust::Vec<std::uint8_t> StepTree_solid_color(const StepTree& tree, std::size_t product,
+                                                    std::size_t index) {
+    return StepColor_codes(tree.products.at(product).colors.at(index));
 }
 
 inline std::size_t StepTree_skipped(const StepTree& tree, std::size_t product) {
@@ -1624,6 +1637,11 @@ inline rust::String StepTree_occurrence_name(const StepTree& tree, std::size_t p
 inline std::size_t StepTree_occurrence_product(const StepTree& tree, std::size_t parent,
                                                std::size_t index) {
     return StepTree_placed(tree, parent).at(index).product;
+}
+
+inline rust::Vec<std::uint8_t> StepTree_occurrence_color(const StepTree& tree, std::size_t parent,
+                                                         std::size_t index) {
+    return StepColor_codes(StepTree_placed(tree, parent).at(index).color);
 }
 
 // The rows of the rigid part of the placement, its last column the translation, then its scale.
@@ -1658,8 +1676,8 @@ inline rust::String StepModel_name(const StepModel& model, std::size_t index) {
     return rust::String(model.names.at(index));
 }
 
-inline const std::vector<double>& StepModel_color(const StepModel& model, std::size_t index) {
-    return model.colors.at(index);
+inline rust::Vec<std::uint8_t> StepModel_color(const StepModel& model, std::size_t index) {
+    return StepColor_codes(model.colors.at(index));
 }
 
 inline std::size_t StepModel_skipped(const StepModel& model) {

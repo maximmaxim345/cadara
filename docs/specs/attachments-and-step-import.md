@@ -323,7 +323,7 @@ NameTag::Imported { body: u32, index: u32 }
 - Bodies get a `label` from the STEP part name, kept while later steps
   change the body, like the part number. The Parts panel shows the user's
   name, else the label, else `Part N`. Repeated names stay as they are.
-  Colors are ignored.
+  A body shows the color the file gives it (`materials.md`, Import).
 - With `part` set, `body` counts the solids of that part only, which lie where
   the part has them, not where the file places it.
 
@@ -725,5 +725,5 @@ document:
 
 - Fetching missing blobs from a peer.
 - Finding by how much a file with another origin moved.
-- Direct edits (delete face, defeaturing), colors, IGES and other formats.
+- Direct edits (delete face, defeaturing), colors of single faces, IGES and other formats.
 - Round faces from the triangles of an STL file.

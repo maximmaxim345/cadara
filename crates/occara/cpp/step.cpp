@@ -1,6 +1,8 @@
 #include "step.hpp"
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <Interface_EntityIterator.hxx>
 #include <Interface_Graph.hxx>
@@ -9,6 +11,7 @@
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <STEPConstruct_ExternRefs.hxx>
+#include <Standard_Failure.hxx>
 #include <StdFail_NotDone.hxx>
 #include <StepBasic_Document.hxx>
 #include <StepBasic_DocumentFile.hxx>
@@ -45,6 +48,7 @@
 #include <gp.hxx>
 #include <gp_XYZ.hxx>
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <streambuf>
 #if !defined(__wasm__)
@@ -77,14 +81,80 @@ std::string label_name(const TDF_Label &label) {
   return utf8;
 }
 
-// The color of the whole part of `label`, empty for none.
-std::vector<double> surface_color(const TDF_Label &label) {
+// The color set on `label` itself.
+StepColor surface_color(const TDF_Label &label) {
   Quantity_Color color;
   if (!XCAFDoc_ColorTool::GetColor(label, XCAFDoc_ColorSurf, color) &&
       !XCAFDoc_ColorTool::GetColor(label, XCAFDoc_ColorGen, color)) {
-    return {};
+    return std::nullopt;
   }
-  return {color.Red(), color.Green(), color.Blue()};
+  double red = 0.0;
+  double green = 0.0;
+  double blue = 0.0;
+  color.Values(red, green, blue, Quantity_TOC_sRGB);
+  // A value halfway between two codes, like the common 0.5, goes up whatever way the platform rounds.
+  const auto code = [](double value) {
+    return static_cast<std::uint8_t>(std::clamp(value, 0.0, 1.0) * 255.0 + 0.501);
+  };
+  return std::array{code(red), code(green), code(blue)};
+}
+
+using ShapeColors =
+    NCollection_DataMap<TopoDS_Shape, StepColor, TopTools_ShapeMapHasher>;
+
+// The colors set on solids and faces of the part of `label`.
+ShapeColors inner_colors(const TDF_Label &label) {
+  ShapeColors colors;
+  NCollection_Sequence<TDF_Label> inner;
+  XCAFDoc_ShapeTool::GetSubShapes(label, inner);
+  for (NCollection_Sequence<TDF_Label>::Iterator each(inner); each.More(); each.Next()) {
+    if (const StepColor color = surface_color(each.Value())) {
+      colors.Bind(XCAFDoc_ShapeTool::GetShape(each.Value()), color);
+    }
+  }
+  return colors;
+}
+
+// The color most of the surface of `solid` has, none where most of it has none or a face can't
+// be measured.
+StepColor face_color(const TopoDS_Shape &solid, const ShapeColors &colors) {
+  std::vector<std::pair<StepColor, double>> areas;
+  std::vector<std::pair<TopoDS_Shape, std::size_t>> faces;
+  for (TopExp_Explorer face(solid, TopAbs_FACE); face.More(); face.Next()) {
+    const StepColor *own = colors.Seek(face.Current());
+    const StepColor color = own != nullptr ? *own : std::nullopt;
+    const auto known = std::find_if(areas.begin(), areas.end(),
+                                    [&](const auto &area) { return area.first == color; });
+    faces.emplace_back(face.Current(), known - areas.begin());
+    if (known == areas.end()) {
+      areas.emplace_back(color, 0.0);
+    }
+  }
+  if (areas.size() < 2) {
+    return areas.empty() ? std::nullopt : areas.front().first;
+  }
+  try {
+    for (const auto &[face, color] : faces) {
+      GProp_GProps properties;
+      BRepGProp::SurfaceProperties(face, properties);
+      const double area = std::abs(properties.Mass());
+      if (!std::isfinite(area)) {
+        return std::nullopt;
+      }
+      areas[color].second += area;
+    }
+  } catch (const Standard_Failure &) {
+    return std::nullopt;
+  }
+  // Areas equal but for rounding give the color of the first face, on every platform.
+  constexpr double ROUNDING = 1e-6;
+  const auto *widest = &areas.front();
+  for (const auto &area : areas) {
+    if (area.second > widest->second * (1.0 + ROUNDING)) {
+      widest = &area;
+    }
+  }
+  return widest->first;
 }
 
 // Shares of the read each stage takes, measured on files of 5 to 200 MB.
@@ -339,20 +409,21 @@ using Indices = NCollection_DataMap<TDF_Label, std::size_t>;
 StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices) {
   TDF_Label part = label;
   TopLoc_Location placement;
+  StepColor color;
   if (XCAFDoc_ShapeTool::IsReference(label)) {
     XCAFDoc_ShapeTool::GetReferredShape(label, part);
     placement = XCAFDoc_ShapeTool::GetLocation(label);
+    color = surface_color(label);
   }
   const std::string name = label_name(label);
   if (const std::size_t *known = indices.Seek(part)) {
-    return {name, *known, placement};
+    return {name, *known, placement, color};
   }
   const std::size_t index = tree.products.size();
   indices.Bind(part, index);
   tree.products.emplace_back();
   StepTreeProduct product;
   product.name = label_name(part);
-  product.color = surface_color(part);
   product.assembly = XCAFDoc_ShapeTool::IsAssembly(part);
   if (product.assembly) {
     NCollection_Sequence<TDF_Label> components;
@@ -362,7 +433,16 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
     }
   } else {
     const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(part);
+    const StepColor whole = surface_color(part);
+    const ShapeColors inner = inner_colors(part);
     for (TopExp_Explorer solid(shape, TopAbs_SOLID); solid.More(); solid.Next()) {
+      StepColor own = whole;
+      if (const StepColor *set = inner.Seek(solid.Current())) {
+        own = *set;
+      } else if (!own && !inner.IsEmpty()) {
+        own = face_color(solid.Current(), inner);
+      }
+      product.colors.push_back(own);
       product.solids.push_back(moved(solid.Current(), TopLoc_Location(), tree.as_kernel));
     }
     for (TopExp_Explorer shell(shape, TopAbs_SHELL, TopAbs_SOLID); shell.More();
@@ -375,20 +455,22 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
     }
   }
   tree.products[index] = std::move(product);
-  return {name, index, placement};
+  return {name, index, placement, color};
 }
 
+// Adds what `occurrence` places, in the color `around` where an occurrence around it has one.
 void place(const StepTree &tree, const StepOccurrence &occurrence,
-           const TopLoc_Location &location, StepModel &model) {
+           const TopLoc_Location &location, const StepColor &around, StepModel &model) {
   const StepTreeProduct &product = tree.products[occurrence.product];
   const TopLoc_Location placed = location * occurrence.placement;
+  const StepColor color = around ? around : occurrence.color;
   for (const StepOccurrence &inner : product.occurrences) {
-    place(tree, inner, placed, model);
+    place(tree, inner, placed, color, model);
   }
-  for (const occara::shape::Shape &solid : product.solids) {
-    model.solids.push_back(moved(solid.shape, placed, tree.as_kernel));
+  for (std::size_t i = 0; i < product.solids.size(); ++i) {
+    model.solids.push_back(moved(product.solids[i].shape, placed, tree.as_kernel));
     model.names.push_back(product.name);
-    model.colors.push_back(product.color);
+    model.colors.push_back(color ? color : product.colors[i]);
   }
   model.skipped += product.skipped;
 }
@@ -404,7 +486,7 @@ void StepWatch::reach(double fraction) const {
 }
 
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
-                                    const StepWatch &watch, bool as_kernel, bool colors) {
+                                    const StepWatch &watch, bool as_kernel) {
 #if !defined(__wasm__)
   std::unique_lock<std::timed_mutex> lock(translating, std::defer_lock);
   while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
@@ -420,7 +502,7 @@ std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
   Handle(TDocStd_Document) document;
   try {
     STEPCAFControl_Reader reader;
-    reader.SetColorMode(colors);
+    reader.SetColorMode(true);
     reader.SetLayerMode(false);
     reader.SetNameMode(true);
     WatchedBytes bytes(data, len, watch);
@@ -463,7 +545,7 @@ std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
 std::unique_ptr<StepModel> flat(const StepTree &tree) {
   auto model = std::make_unique<StepModel>();
   for (const StepOccurrence &root : tree.roots) {
-    place(tree, root, TopLoc_Location(), *model);
+    place(tree, root, TopLoc_Location(), std::nullopt, *model);
   }
   return model;
 }

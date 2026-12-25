@@ -1110,7 +1110,11 @@ copied part (`copy_id`), so hidden parts and selections keep naming it, its
 `BuiltAssembly::copies` lists it with its pattern. The joints never see
 copies. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
-entries.
+entries. It also hands out the attached files, from which the build takes the
+color of each imported placement (`Occurrence::file_color`,
+`operation::import::placement_colors`). A body gets its own from the Import
+step (`Body::file_color`), and `materials::Resolved::look` chooses between
+them and the material of the user.
 
 An exploded view (`src/explosion.rs`, `docs/specs/assembly.md` section
 12) is a list of steps, each moving parts along a line. Which one shows is

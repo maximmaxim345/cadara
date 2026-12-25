@@ -496,9 +496,10 @@ Rules:
   when a line of its profile is drawn again (`naming.md` section 16).
   Export names the part the same way.
 - The cube glyph is filled with the color of the part's material, a near
-  black one a little lighter so its lines stay readable, and stays an
-  outline on a part without a material. The tip of the row names the
-  material and its density ("PLA, 1.24 g/cm³", "No material").
+  black one a little lighter so its lines stay readable. A part without a
+  material has the color its imported file gives it, else an outline. The tip
+  of the row names the material and its density ("PLA, 1.24 g/cm³", "No
+  material", "No material, color from gearbox.step").
 - Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate`,
   `Flat pattern` (`flat-pattern.md`) and `Export…`. A right click or a long press also selects the row, so F2 and H
   act on it. `Material…` opens the Material dialog (`materials.md` section

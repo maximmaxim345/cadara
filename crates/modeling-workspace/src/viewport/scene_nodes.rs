@@ -300,11 +300,15 @@ fn material_slots(
     materials::of_bodies(source, data, &model.0)
         .into_iter()
         .map(|body| {
-            let material = body?.material.clone()?;
-            let look = material.look.clamped();
+            let body = body?;
+            let look = body.look()?.clamped();
+            let (id, name) = body
+                .material
+                .as_ref()
+                .map_or_else(Default::default, |m| (m.id, m.name.clone()));
             Some(scene::Material {
-                id: material.id,
-                name: material.name.clone(),
+                id,
+                name,
                 look: scene::Look {
                     base_color: look.base_color,
                     base_metalness: look.base_metalness,

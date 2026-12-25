@@ -23,8 +23,9 @@ pub use outline::{counted, flat_notes, Outline, OutlineCache, OutlineError, Pick
 pub use print::{laying, PrintMessage, Solids};
 pub use view_lines::Direction;
 
-use materials::Source;
+use materials::{Look, Source};
 use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
+use modeling_module::body::FileColor;
 use modeling_module::occurrence::location;
 use occara::shape::Shape;
 use occara::step::{Content, Location, Material, Product};
@@ -194,12 +195,24 @@ pub fn bundle(name: String, mut bodies: Vec<Product>) -> Option<Product> {
     }
 }
 
-/// `bodies` of the part `data`, each named as its Parts panel names it, with its material.
+/// The material a file holds for a body that has none and shows the color of its own file, named
+/// after that color.
+fn file_material(from: &FileColor) -> Material {
+    let color = Look::of_file(from.color).base_color;
+    Material {
+        name: materials::srgb_hex(color),
+        color,
+    }
+}
+
+/// `bodies` of the part `data`, each named as its Parts panel names it, with its material or the
+/// color it shows, that of `around` where a placement gives it one.
 pub fn named_bodies<'a>(
     view: &project::ProjectView,
     data: project::DataId,
     built: &modeling_module::persistent_data::BuiltModel,
     bodies: impl IntoIterator<Item = &'a modeling_module::body::Body>,
+    around: Option<&FileColor>,
 ) -> Vec<Product> {
     let part = view.open_data_by_id::<modeling_module::ModelingModule>(data);
     let library = view.library();
@@ -218,7 +231,11 @@ pub fn named_bodies<'a>(
                 .as_ref()
                 .and_then(|p| p.persistent.body_name_in(built, &body.id))
                 .map_or_else(|| body.default_name(), str::to_owned),
-            content: Content::Part(body.shape.clone(), material(&body.id)),
+            content: Content::Part(
+                body.shape.clone(),
+                material(&body.id)
+                    .or_else(|| Some(file_material(around.or(body.file_color.as_ref())?))),
+            ),
         })
         .collect()
 }
@@ -270,7 +287,7 @@ pub fn built_instances(
             // Where it really stands, also while an exploded view shows it apart.
             let standing = built.placement(occurrence.id);
             let standing = standing.unwrap_or(occurrence.placement);
-            let (location, product) = placed(view, &instances, occurrence, standing)?;
+            let (location, product) = placed(view, &instances, occurrence, standing, None)?;
             Some(PlacedInstance {
                 listed: Listed {
                     id: occurrence.id,
@@ -321,17 +338,20 @@ pub fn assembled(name: String, parts: Vec<(Location, Product)>) -> Result<Produc
     })
 }
 
-/// The product `occurrence` places, named as `instances` name it, `None` without a solid.
+/// The product `occurrence` places, named as `instances` name it, in the color of
+/// `around` where the placement around it has one. `None` without a solid.
 fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
     occurrence: &modeling_module::occurrence::Occurrence,
     placement: nalgebra::Isometry3<f64>,
+    around: Option<&FileColor>,
 ) -> Option<(Location, Product)> {
     let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
     let source = instances.iter().find(|i| i.id == id)?.source;
     let name = crate::documents::occurrence_name(view, instances, occurrence);
-    let product = source_product(view, name, source, &occurrence.source)?;
+    let around = around.or(occurrence.file_color.as_ref());
+    let product = source_product(view, name, source, &occurrence.source, around)?;
     Some((location(&placement), product))
 }
 
@@ -342,20 +362,23 @@ fn source_product(
     name: String,
     data: project::DataId,
     built: &modeling_module::persistent_data::BuiltModel,
+    around: Option<&FileColor>,
 ) -> Option<Product> {
     if let Some(assembly) = view.open_data_by_id::<assembly_module::AssemblyModule>(data) {
         let instances = assembly.persistent.instances();
         let placed: Vec<_> = built
             .occurrences
             .iter()
-            .filter_map(|occurrence| placed(view, instances, occurrence, occurrence.placement))
+            .filter_map(|occurrence| {
+                placed(view, instances, occurrence, occurrence.placement, around)
+            })
             .collect();
         return (!placed.is_empty()).then_some(Product {
             name,
             content: Content::Assembly(placed),
         });
     }
-    let mut bodies = named_bodies(view, data, built, &built.bodies);
+    let mut bodies = named_bodies(view, data, built, &built.bodies, around);
     if bodies.len() == 1 {
         return bodies.pop().map(|body| Product { name, ..body });
     }

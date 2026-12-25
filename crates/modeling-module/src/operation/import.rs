@@ -4,11 +4,12 @@ use crate::step_error::ImportError;
 use occara::geom::Transformation;
 use occara::shape::Shape;
 use occara::step::{
-    Location, Occurrence, ReadWatch, StepModel, StepReadError, StepSolid, StepTree, TreeContent,
-    TreeProduct,
+    Location, Occurrence, ReadWatch, Srgb, StepModel, StepReadError, StepSolid, StepTree,
+    TreeContent, TreeProduct, TreeSolid,
 };
 use project::Attachment;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -118,6 +119,7 @@ fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
             product: 0,
             location: Location::default(),
             scale: 1.0,
+            color: None,
         }],
         flat: StepModel {
             solids: solids.iter().map(unnamed).collect(),
@@ -125,7 +127,13 @@ fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
         },
         products: vec![TreeProduct {
             name: None,
-            content: TreeContent::Part { solids, skipped },
+            content: TreeContent::Part {
+                solids: solids
+                    .into_iter()
+                    .map(|shape| TreeSolid { shape, color: None })
+                    .collect(),
+                skipped,
+            },
         }],
         missing_files: Vec::new(),
         distorts: false,
@@ -464,6 +472,41 @@ pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline
     Some(outline(&contents))
 }
 
+/// The colors `file` gives what it places in the assembly `part`, outside of any for `None`, by
+/// the name of the placement and how many of the same name lie before it.
+///
+/// None while `file` is not read. That is left to its Import steps, so a build can name the one it
+/// reads in and leave it out.
+#[must_use]
+pub fn placement_colors(
+    file: &Attachment,
+    part: Option<&FilePart>,
+) -> HashMap<(String, u32), Srgb> {
+    let contents = file.memoized::<FileContents>();
+    let Some(Ok(tree)) = contents.as_deref() else {
+        return HashMap::new();
+    };
+    let placed = match part.map(|part| part.of(tree)) {
+        None => &tree.roots,
+        Some(Some(TreeProduct {
+            content: TreeContent::Assembly(placed),
+            ..
+        })) => placed,
+        Some(_) => return HashMap::new(),
+    };
+    let mut same: HashMap<&str, u32> = HashMap::new();
+    let mut colors = HashMap::new();
+    for occurrence in placed {
+        let name = occurrence.name.as_deref().unwrap_or_default();
+        let count = same.entry(name).or_default();
+        if let Some(color) = occurrence.color {
+            colors.insert((name.to_owned(), *count), color);
+        }
+        *count += 1;
+    }
+    colors
+}
+
 /// The contents of a file a step can import.
 pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportError> {
     let tree = contents.as_ref().map_err(Clone::clone)?;
@@ -477,20 +520,17 @@ pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportErro
     Ok(tree)
 }
 
-/// The solids an import brings in and the names of their parts.
-pub(crate) type Solids = [(Shape, Option<String>)];
+/// The solids an import brings in with the names of their parts and their colors.
+pub(crate) type Solids = [StepSolid];
 
 /// The solids of `part` where the part has them, or with `None` every one where the file places it.
 pub(crate) fn solids(
     contents: &FileContents,
     part: Option<&FilePart>,
-) -> Result<Vec<(Shape, Option<String>)>, ImportError> {
+) -> Result<Vec<StepSolid>, ImportError> {
     let tree = solids_of(contents)?;
     let Some(part) = part else {
-        let solids = tree.flat.solids.iter();
-        return Ok(solids
-            .map(|solid| (solid.shape.clone(), solid.name.clone()))
-            .collect());
+        return Ok(tree.flat.solids.clone());
     };
     let product = part.of(tree).ok_or(ImportError::MissingPart)?;
     let TreeContent::Part { solids, .. } = &product.content else {
@@ -503,15 +543,20 @@ pub(crate) fn solids(
         .iter()
         .map(|solid| {
             let shape = if part.scale.is_one() {
-                solid.clone()
+                solid.shape.clone()
             } else {
                 let scaling = Transformation::scaling(part.scale.factor());
                 solid
+                    .shape
                     .transform_op(&scaling)
                     .shape()
                     .map_err(|_| ImportError::Kernel)?
             };
-            Ok((shape, product.name.clone()))
+            Ok(StepSolid {
+                shape,
+                name: product.name.clone(),
+                color: solid.color,
+            })
         })
         .collect()
 }

@@ -7,6 +7,7 @@ use materials::{Choice, MaterialDraft, Previewed};
 use model_cache::{Background, ModelCache};
 use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::import::Import;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -20,10 +21,16 @@ use modeling_workspace::viewport::scene_nodes::{
 };
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
-use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView, TrackedProjectView};
+use project::{
+    Attachment, ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView, TrackedProjectView,
+};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 use viewport::ProjectState;
+
+#[path = "../../occara/tests/common/styled.rs"]
+mod styled;
+use styled::Styled;
 
 /// Holds the builds it is given until the test runs them.
 #[derive(Default)]
@@ -404,6 +411,46 @@ fn a_previewed_material_draws_on_the_model_it_was_made_for_alone() {
     let stored = SceneMaterials(vec![None, None].into());
     let drawn = stored.previewing(Some(&preview), &mesh_of(&rebuilt));
     assert_eq!(drawn, &stored.0);
+}
+
+/// The colors of an imported file reach the slots both renderers draw from
+/// (`docs/specs/materials.md` section 1, Import).
+#[test]
+fn the_slots_of_imported_bodies_hold_the_color_of_their_file() {
+    const GREEN: [u8; 3] = [0, 160, 80];
+    let mut file = Styled::new(include_bytes!("../../occara/tests/data/bracket.step").to_vec());
+    let plate = file.all("MANIFOLD_SOLID_BREP").remove(0);
+    file.color(&plate, GREEN);
+    let mut part = Part::new();
+    let data = part.data;
+    part.write(|view, cb| {
+        let attachment = cb.add_shared_attachment(Arc::new(Attachment::new(file.text.into())));
+        let import = Import {
+            attachment,
+            file_name: "bracket.step".into(),
+            placed_as_written: true,
+            part: None,
+        };
+        let step = Create {
+            id: Uuid::from_u128(1),
+            before: None,
+            folder: None,
+            name: "bracket.step".into(),
+            operation: ModelingOperation::Import(import),
+            part_number: None,
+        };
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        part.apply_persistent(ModelingTransaction::Create(step), cb);
+    });
+    let models = Arc::new(ModelCache::new(modules::kinds()));
+    let mut shown = View::new(data, &models);
+    let (drawn, _) = shown.frame(&part.view(), 1);
+    let codes: Vec<_> = drawn
+        .colors
+        .iter()
+        .map(|color| color.map(materials::srgb8))
+        .collect();
+    assert_eq!(codes, [Some(GREEN), None, None], "the pins have no color");
 }
 
 const WINDOW: Rectangle = Rectangle {

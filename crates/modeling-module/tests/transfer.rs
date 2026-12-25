@@ -1,3 +1,4 @@
+use modeling_module::body::FileColor;
 use modeling_module::inputs::Halt;
 use modeling_module::model_names::ModelNames;
 use modeling_module::occurrence::Occurrence;
@@ -49,6 +50,7 @@ fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
             placement: Isometry3::identity(),
             grounded: false,
             shown: true,
+            file_color: None,
             copy: None,
         }],
         ..(*sent).clone()
@@ -190,6 +192,7 @@ fn a_source_placed_twice_reads_back_as_one_model() {
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown: true,
+        file_color: None,
         copy: None,
     };
     let assembly = Arc::new(BuiltModel {
@@ -207,6 +210,40 @@ fn a_source_placed_twice_reads_back_as_one_model() {
 }
 
 #[test]
+fn the_colors_of_imported_files_read_back_with_the_bodies_and_the_instances() {
+    let color = |code| {
+        Some(FileColor {
+            color: [code, 0, 255],
+            file: "gearbox.step".into(),
+        })
+    };
+    let mut source = (*two_cubes()).clone();
+    source.bodies[1].file_color = color(1);
+    let place = |file_color| Occurrence {
+        id: Uuid::new_v4(),
+        data: project::DataId::from_uuid(Uuid::from_u128(0xda7a)),
+        source: Arc::new(source.clone()),
+        placement: Isometry3::identity(),
+        grounded: false,
+        shown: true,
+        file_color,
+        copy: None,
+    };
+    let assembly = Arc::new(BuiltModel {
+        occurrences: vec![place(None), place(color(2))],
+        ..source.clone()
+    });
+
+    let read = round_trip(&assembly);
+
+    let placed: Vec<_> = read.occurrences.iter().map(|o| &o.file_color).collect();
+    assert_eq!(placed, [&None, &color(2)]);
+    let bodies = &read.occurrences[1].source.bodies;
+    let bodies: Vec<_> = bodies.iter().map(|body| &body.file_color).collect();
+    assert_eq!(bodies, [&None, &color(1)]);
+}
+
+#[test]
 fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
     let source = two_cubes();
     let held = two_cubes();
@@ -217,6 +254,7 @@ fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown,
+        file_color: None,
         copy: None,
     };
     let assembly = Arc::new(BuiltModel {
@@ -452,6 +490,7 @@ fn what_a_viewer_derived_reads_back_with_each_model_of_a_message() {
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown: true,
+        file_color: None,
         copy: None,
     };
     let assembly = Arc::new(BuiltModel {

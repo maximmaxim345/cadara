@@ -988,16 +988,11 @@ fn a_three_mf_export_holds_the_materials_the_view_shows() {
 #[test]
 fn a_step_export_holds_the_colors_the_view_shows() {
     let file = export(&painted(), Format::Step);
-    let mut solids: Vec<_> = occara::step::read_colored(&file)
+    let mut solids: Vec<_> = occara::step::read(&file)
         .unwrap()
         .solids
         .iter()
-        .map(|solid| {
-            (
-                solid.shape.bounding_box().unwrap().0[0],
-                solid.color.map(srgb8),
-            )
-        })
+        .map(|solid| (solid.shape.bounding_box().unwrap().0[0], solid.color))
         .collect();
     solids.sort_by(|a, b| a.0.total_cmp(&b.0));
     let found: Vec<_> = solids.into_iter().map(|(_, color)| color).collect();

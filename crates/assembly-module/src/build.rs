@@ -1,6 +1,6 @@
 //! Building an assembly: its instances placed, its joints solved and its patterns filled.
 
-use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
+use crate::assembly::{Assembly, AssemblyTransaction, ImportedFile, Instance, InstanceTarget};
 use crate::explosion::{Exploded, Explosion, Extent, Places, Trails};
 use crate::freedom::Freedom;
 use crate::held::HeldNumber;
@@ -12,11 +12,12 @@ use crate::pattern::{copy_id, InstancePattern, PatternError, PlacedCopy, MAX_COP
 use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
 use crate::swing::{BallTurn, Swing};
 use crate::together;
-use modeling_module::body::BodyId;
+use modeling_module::body::{BodyId, FileColor};
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::model_names::ModelNames;
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement, CopyOf, Occurrence};
+use modeling_module::operation::import::placement_colors;
 use modeling_module::persistent_data::{BuiltModel, Derived, Lookups};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
@@ -26,7 +27,8 @@ use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
 use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
-use project::DataId;
+use occara::step::Srgb;
+use project::{Attachment, AttachmentId, DataId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -44,10 +46,41 @@ pub trait Sources {
         overrides: &ParameterOverrides,
     ) -> Result<Arc<BuiltModel>, SourceError>;
 
+    /// The file `id` of the project, `None` when it holds none.
+    fn attachment(&self, _id: AttachmentId) -> Option<Arc<Attachment>> {
+        None
+    }
+
     /// What fails inside `data` when it is an assembly, once [`Self::built`] built it.
     fn failures(&self, data: DataId) -> Vec<Failure> {
         let _ = data;
         Vec::new()
+    }
+}
+
+/// The colors the imported files of an assembly give its instances, each file read once.
+struct FileColors<'a> {
+    files: &'a [ImportedFile],
+    read: HashMap<Uuid, HashMap<(String, u32), Srgb>>,
+}
+
+impl FileColors<'_> {
+    fn of(&mut self, instance: &Instance, sources: &dyn Sources) -> Option<FileColor> {
+        let origin = instance.origin.as_ref()?;
+        let file = self.files.iter().find(|file| file.id == origin.file)?;
+        let colors = self.read.entry(file.id).or_insert_with(|| {
+            sources
+                .attachment(file.attachment)
+                .map_or_default(|contents| placement_colors(&contents, file.part.as_ref()))
+        });
+        if colors.is_empty() {
+            return None;
+        }
+        let color = colors.get(&(origin.occurrence.clone(), origin.nth))?;
+        Some(FileColor {
+            color: *color,
+            file: file.file_name.clone(),
+        })
     }
 }
 
@@ -489,6 +522,15 @@ impl Assembly {
             let (resolved, error) = instance.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (instance.id, e)));
             state.place(&resolved, sources);
+        }
+        // Once every source is built, since the Import steps of the parts read the files.
+        let mut colors = FileColors {
+            files: self.files(),
+            read: HashMap::new(),
+        };
+        let placed: HashMap<Uuid, &Instance> = instances.iter().map(|i| (i.id, i)).collect();
+        for occurrence in &mut state.occurrences {
+            occurrence.file_color = colors.of(placed[&occurrence.id], sources);
         }
         state.together = self.solves_together();
         if state.together {
@@ -1027,6 +1069,7 @@ impl BuildState {
                 placement: isometry(&instance.placement),
                 grounded: instance.grounded,
                 shown: false,
+                file_color: None,
                 copy: None,
             }),
             Err(e) => self.instance_errors.push((instance.id, e)),
@@ -1247,6 +1290,7 @@ impl BuildState {
                     id,
                     data: from.data,
                     source: Arc::clone(&from.source),
+                    file_color: from.file_color.clone(),
                     placement: motion * from.placement,
                     grounded: true,
                     shown: false,

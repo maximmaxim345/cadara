@@ -1,11 +1,12 @@
 use super::{body_is_empty, WalkState};
+use crate::body::{FileColor, Given};
 use crate::operation::import::names::{BodyNames, FileName};
 use crate::operation::import::{self, Import, ImportNames};
 use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, Shape};
-use occara::step::{StepTree, TreeContent};
+use occara::step::{StepSolid, StepTree, TreeContent};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -41,7 +42,7 @@ impl WalkState<'_> {
         // Meshing writes into shapes, so every walk gets its own copy of the cached ones.
         let Ok(copies) = solids
             .iter()
-            .map(|(solid, _)| solid.deep_copy())
+            .map(|solid| solid.shape.deep_copy())
             .collect::<Result<Vec<_>, _>>()
         else {
             self.fail(step, ImportError::Kernel);
@@ -51,13 +52,18 @@ impl WalkState<'_> {
         if !body_is_empty(&self.body) {
             compound.add(&self.body);
         }
-        for ((names, (_, label)), shape) in names.iter().zip(&solids).zip(copies) {
+        for ((names, solid), shape) in names.iter().zip(solids).zip(copies) {
             name_solid(&mut self.names, step, names, &shape);
             if let Some(first) = names.faces.iter().next() {
                 let face = |name| imported(step, SubshapeKind::Face, name);
-                if let Some(label) = label {
-                    self.bodies.label(face(first), label.clone());
-                }
+                let given = Given {
+                    label: solid.name,
+                    color: solid.color.map(|color| FileColor {
+                        color,
+                        file: import.file_name.clone(),
+                    }),
+                };
+                self.bodies.give(face(first), given);
                 if let Some(seed) = names.seed {
                     self.bodies.identify(face(first), face(seed));
                 }
@@ -73,7 +79,7 @@ impl WalkState<'_> {
         import: &Import,
         solids: &import::Solids,
     ) -> Result<Vec<BodyNames>, ImportError> {
-        let shapes = || solids.iter().map(|(solid, _)| solid);
+        let shapes = || solids.iter().map(|solid| &solid.shape);
         let Some(id) = import.names else {
             let names = ImportNames::by_position(shapes());
             return Ok(names.of(shapes()).ok_or(ImportError::Names)?.to_vec());

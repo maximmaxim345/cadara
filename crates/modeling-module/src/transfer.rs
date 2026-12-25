@@ -12,7 +12,7 @@
 //! message, and one the reader still holds from an earlier answer ([`Held`])
 //! crosses as that id.
 
-use crate::body::{Body, BodyId};
+use crate::body::{Body, BodyId, FileColor};
 use crate::built_model::{
     BuiltModel, Derived, HandleAnchor, Lookups, NextSide, PlacedImage, ToolPreview, WallThread,
 };
@@ -175,6 +175,7 @@ impl Writer {
                 placement: occurrence.placement,
                 grounded: occurrence.grounded,
                 shown: occurrence.shown,
+                file_color: occurrence.file_color.clone(),
                 copy: occurrence.copy,
             })
             .collect();
@@ -242,6 +243,7 @@ impl Writer {
                 id: body.id.clone(),
                 number: body.number,
                 label: body.label.clone(),
+                file_color: body.file_color.clone(),
                 shape: self.shape(&body.shape),
                 faces: body.faces.clone(),
             })
@@ -409,6 +411,7 @@ impl Reader {
                     placement: placed.placement,
                     grounded: placed.grounded,
                     shown: placed.shown,
+                    file_color: placed.file_color,
                     copy: placed.copy,
                 })
             })
@@ -437,6 +440,7 @@ impl Reader {
                         id: body.id,
                         number: body.number,
                         label: body.label,
+                        file_color: body.file_color,
                         shape: shape(body.shape)?,
                         faces: body.faces,
                     })
@@ -659,6 +663,7 @@ struct PlacedSource {
     placement: Isometry3<f64>,
     grounded: bool,
     shown: bool,
+    file_color: Option<FileColor>,
     copy: Option<CopyOf>,
 }
 
@@ -667,6 +672,7 @@ struct WrittenBody {
     id: BodyId,
     number: u32,
     label: Option<String>,
+    file_color: Option<FileColor>,
     shape: usize,
     faces: Vec<TopoName>,
 }

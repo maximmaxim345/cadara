@@ -183,7 +183,7 @@ fn a_part_reads_back_in_its_color() {
     };
     let bytes = occara::step::write(&row).unwrap();
 
-    let mut solids: Vec<_> = occara::step::read_colored(&bytes)
+    let mut solids: Vec<_> = occara::step::read(&bytes)
         .unwrap()
         .solids
         .iter()
@@ -196,14 +196,14 @@ fn a_part_reads_back_in_its_color() {
         assert_eq!(color.is_some(), expected.is_some(), "{solids:?}");
         for (read, written) in color.iter().flatten().zip(expected.iter().flatten()) {
             assert!(
-                (encoded(*read) - encoded(*written)).abs() < 1.0 / 255.0,
+                f64::from(*read)
+                    .mul_add(-1.0 / 255.0, encoded(*written))
+                    .abs()
+                    < 1.0 / 255.0,
                 "{solids:?}"
             );
         }
     }
-
-    let plain = occara::step::read(&bytes).unwrap();
-    assert!(plain.solids.iter().all(|solid| solid.color.is_none()));
 }
 
 #[wasm_bindgen_test(unsupported = test)]

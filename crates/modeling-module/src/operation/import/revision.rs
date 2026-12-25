@@ -8,6 +8,7 @@ use crate::step_error::ImportError;
 use crate::ModelingModule;
 use occara::matching::Matches;
 use occara::shape::Shape;
+use occara::step::StepSolid;
 use project::{Attachment, AttachmentId, ChangeBuilder, DataView, ProjectView};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -119,12 +120,12 @@ pub fn compare(
     let before = solids(&old, import.part.as_ref())?;
     let after = solids(&new, part.as_ref())?;
     let names = match import.names.map(attached).transpose()? {
-        None => ImportNames::by_position(before.iter().map(|(solid, _)| solid)),
+        None => ImportNames::by_position(before.iter().map(|solid| &solid.shape)),
         Some(file) => {
             let saved = ImportNames::saved_in(file);
             let saved = saved.as_ref().as_ref().ok_or(ImportError::Names)?;
             saved
-                .of(before.iter().map(|(solid, _)| solid))
+                .of(before.iter().map(|solid| &solid.shape))
                 .ok_or(ImportError::Names)?;
             saved.clone()
         }
@@ -143,7 +144,7 @@ impl Fresh {
         // Positions in a file stay below the first one, and a file holds fewer than those above the last.
         const FIRST: u32 = 1 << 31;
         const STARTS: u32 = 7 << 28;
-        let most = solids.iter().map(|(solid, _)| {
+        let most = solids.iter().map(|StepSolid { shape: solid, .. }| {
             1 + solid.faces().count() + solid.edges().count() + solid.vertices().count()
         });
         let most = u32::try_from(most.sum::<usize>()).expect("a file has fewer subshapes");
@@ -169,49 +170,52 @@ fn revise(before: &Solids, names: &ImportNames, after: &Solids, mut fresh: Fresh
         before: names.bodies.iter().map(|b| b.faces.iter().count()).sum(),
         ..FaceCounts::default()
     };
-    let bodies = after.iter().zip(pairs).map(|((solid, _), pair)| {
-        let old = pair.map(|(index, matches)| (&names.bodies[index], matches));
-        let identity = old.as_ref().and_then(|(old, _)| old.identity());
-        let body = identity.map_or_else(|| fresh.next(), |name| name.body);
-        let mut renamed =
-            |old: Option<&Names>, matches: &[(usize, usize)], count: usize| -> Names {
-                let mut kept = vec![None; count];
-                if let Some(old) = old {
-                    let old: Vec<FileName> = old.iter().collect();
-                    for &(before, after) in matches {
-                        kept[after] = Some(old[before]);
+    let bodies = after
+        .iter()
+        .zip(pairs)
+        .map(|(StepSolid { shape: solid, .. }, pair)| {
+            let old = pair.map(|(index, matches)| (&names.bodies[index], matches));
+            let identity = old.as_ref().and_then(|(old, _)| old.identity());
+            let body = identity.map_or_else(|| fresh.next(), |name| name.body);
+            let mut renamed =
+                |old: Option<&Names>, matches: &[(usize, usize)], count: usize| -> Names {
+                    let mut kept = vec![None; count];
+                    if let Some(old) = old {
+                        let old: Vec<FileName> = old.iter().collect();
+                        for &(before, after) in matches {
+                            kept[after] = Some(old[before]);
+                        }
                     }
-                }
-                kept.into_iter()
-                    .map(|name| {
-                        name.unwrap_or_else(|| FileName {
-                            body,
-                            index: fresh.next(),
+                    kept.into_iter()
+                        .map(|name| {
+                            name.unwrap_or_else(|| FileName {
+                                body,
+                                index: fresh.next(),
+                            })
                         })
-                    })
-                    .collect()
+                        .collect()
+                };
+            let none = Matches::default();
+            let matches = old.as_ref().map_or(&none, |(_, matches)| matches);
+            let old = old.as_ref().map(|(old, _)| *old);
+            let count = solid.faces().count();
+            faces.kept += matches.faces.len();
+            faces.after += count;
+            let mut now = BodyNames {
+                seed: None,
+                faces: renamed(old.map(|o| &o.faces), &matches.faces, count),
+                edges: renamed(old.map(|o| &o.edges), &matches.edges, solid.edges().count()),
+                vertices: renamed(
+                    old.map(|o| &o.vertices),
+                    &matches.vertices,
+                    solid.vertices().count(),
+                ),
             };
-        let none = Matches::default();
-        let matches = old.as_ref().map_or(&none, |(_, matches)| matches);
-        let old = old.as_ref().map(|(old, _)| *old);
-        let count = solid.faces().count();
-        faces.kept += matches.faces.len();
-        faces.after += count;
-        let mut now = BodyNames {
-            seed: None,
-            faces: renamed(old.map(|o| &o.faces), &matches.faces, count),
-            edges: renamed(old.map(|o| &o.edges), &matches.edges, solid.edges().count()),
-            vertices: renamed(
-                old.map(|o| &o.vertices),
-                &matches.vertices,
-                solid.vertices().count(),
-            ),
-        };
-        if now.identity() != identity {
-            now.seed = identity;
-        }
-        now
-    });
+            if now.identity() != identity {
+                now.seed = identity;
+            }
+            now
+        });
     let names = ImportNames {
         bodies: bodies.collect(),
     };
@@ -224,13 +228,13 @@ fn pair_bodies(before: &Solids, after: &Solids) -> Vec<Option<(usize, Matches)>>
     let boxes = |solids: &Solids| -> Vec<_> {
         solids
             .iter()
-            .map(|(solid, _)| solid.bounding_box())
+            .map(|solid| solid.shape.bounding_box())
             .collect()
     };
     let (old_boxes, new_boxes) = (boxes(before), boxes(after));
     let mut candidates: Vec<(usize, usize, Matches)> = Vec::new();
-    for (new, (solid, _)) in after.iter().enumerate() {
-        for (old, (earlier, _)) in before.iter().enumerate() {
+    for (new, StepSolid { shape: solid, .. }) in after.iter().enumerate() {
+        for (old, StepSolid { shape: earlier, .. }) in before.iter().enumerate() {
             if touch(old_boxes[old], new_boxes[new]) {
                 let matches = same_places(earlier, solid);
                 if !matches.faces.is_empty() {
@@ -251,9 +255,9 @@ fn pair_bodies(before: &Solids, after: &Solids) -> Vec<Option<(usize, Matches)>>
     }
     let left: Vec<usize> = (0..after.len()).filter(|n| pairs[*n].is_none()).collect();
     for &new in &left {
-        let name = &after[new].1;
-        let mut same = (0..before.len()).filter(|old| !taken[*old] && before[*old].1 == *name);
-        let alone = left.iter().filter(|n| after[**n].1 == *name).count() == 1;
+        let name = &after[new].name;
+        let mut same = (0..before.len()).filter(|old| !taken[*old] && before[*old].name == *name);
+        let alone = left.iter().filter(|n| after[**n].name == *name).count() == 1;
         if let (Some(old), None, true, true) = (same.next(), same.next(), alone, name.is_some()) {
             pairs[new] = Some((old, Matches::default()));
         }

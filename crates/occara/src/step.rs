@@ -8,6 +8,12 @@ use std::pin::Pin;
 /// Changes with the kernel and the code that reads a STEP file, so what an earlier version read
 /// can be told from what this one reads.
 pub const READER: &str = env!("STEP_READER");
+/// Red, green and blue as sRGB codes, as a color picker shows them.
+pub type Srgb = [u8; 3];
+
+fn srgb(codes: &[u8]) -> Option<Srgb> {
+    codes.try_into().ok()
+}
 
 /// The solids of a STEP file, flattened out of its assemblies in file order.
 #[derive(Debug, Clone)]
@@ -23,8 +29,8 @@ pub struct StepSolid {
     pub shape: Shape,
     /// Name of the part the solid belongs to, `None` for unnamed parts.
     pub name: Option<String>,
-    /// Linear Rec.709 color of that part as a whole, each channel 0 to 1. [`read`] leaves it out.
-    pub color: Option<[f64; 3]>,
+    /// Color of the outermost colored placement it lies in, else of the solid as [`TreeSolid`] has it.
+    pub color: Option<Srgb>,
 }
 
 /// Error returned when bytes cannot be read as STEP.
@@ -81,11 +87,19 @@ pub struct TreeProduct {
 #[derive(Debug, Clone)]
 pub enum TreeContent {
     Part {
-        solids: Vec<Shape>,
+        solids: Vec<TreeSolid>,
         /// Shells and faces outside any solid.
         skipped: usize,
     },
     Assembly(Vec<Occurrence>),
+}
+
+/// One solid of a part, where the part has it.
+#[derive(Debug, Clone)]
+pub struct TreeSolid {
+    pub shape: Shape,
+    /// Its own color, else that of the part, else the one most of its surface has.
+    pub color: Option<Srgb>,
 }
 
 /// A product placed once.
@@ -99,6 +113,8 @@ pub struct Occurrence {
     pub location: Location,
     /// The factor the product is scaled by before `location` places it, negative when mirrored through its origin.
     pub scale: f64,
+    /// Color of all it places, over the colors of the product itself.
+    pub color: Option<Srgb>,
 }
 
 /// How far a read got, for other threads to see and to stop it.
@@ -154,7 +170,7 @@ unsafe impl Send for ReadWatch {}
 // SAFETY: threads sharing the C++ type only load and store its atomics.
 unsafe impl Sync for ReadWatch {}
 
-/// Reads the solids of a STEP file and the names of their parts.
+/// Reads the solids of a STEP file, their colors and the names of their parts.
 ///
 /// # Errors
 /// Returns [`StepReadError`] when OCCT cannot read or transfer the file.
@@ -162,20 +178,12 @@ pub fn read(bytes: &[u8]) -> Result<StepModel, StepReadError> {
     Ok(read_tree(bytes, &ReadWatch::new())?.flat)
 }
 
-/// Like [`read`], also reading the color of each solid.
-///
-/// # Errors
-/// Returns [`StepReadError`] when OCCT cannot read or transfer the file.
-pub fn read_colored(bytes: &[u8]) -> Result<StepModel, StepReadError> {
-    Ok(read_with(bytes, &ReadWatch::new(), false, true)?.flat)
-}
-
 /// Reads the products of a STEP file and where it places them, seen and stopped through `watch`.
 ///
 /// # Errors
 /// Returns [`StepReadError`] when OCCT cannot read or transfer the file, or `watch` stopped it.
 pub fn read_tree(bytes: &[u8], watch: &ReadWatch) -> Result<StepTree, StepReadError> {
-    read_with(bytes, watch, false, false)
+    read_with(bytes, watch, false)
 }
 
 /// Like [`read_tree`], but with mirrored and scaled placements as the kernel reads them: without
@@ -184,16 +192,11 @@ pub fn read_tree(bytes: &[u8], watch: &ReadWatch) -> Result<StepTree, StepReadEr
 /// # Errors
 /// Returns [`StepReadError`] when OCCT cannot read or transfer the file, or `watch` stopped it.
 pub fn read_tree_as_kernel(bytes: &[u8], watch: &ReadWatch) -> Result<StepTree, StepReadError> {
-    read_with(bytes, watch, true, false)
+    read_with(bytes, watch, true)
 }
 
-fn read_with(
-    bytes: &[u8],
-    watch: &ReadWatch,
-    as_kernel: bool,
-    colors: bool,
-) -> Result<StepTree, StepReadError> {
-    let tree = ffi::StepTree_read(bytes, &watch.0, as_kernel, colors).map_err(|e| {
+fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTree, StepReadError> {
+    let tree = ffi::StepTree_read(bytes, &watch.0, as_kernel).map_err(|e| {
         if watch.stopped() {
             StepReadError::Stopped
         } else {
@@ -209,8 +212,14 @@ fn read_with(
                 TreeContent::Part {
                     solids: ffi::StepTree_solids(&tree, index)?
                         .iter()
-                        .map(|solid| Shape(ffi::Shape_clone(solid)))
-                        .collect(),
+                        .enumerate()
+                        .map(|(solid, shape)| {
+                            Ok(TreeSolid {
+                                shape: Shape(ffi::Shape_clone(shape)),
+                                color: srgb(&ffi::StepTree_solid_color(&tree, index, solid)?),
+                            })
+                        })
+                        .collect::<Result<_, cxx::Exception>>()?,
                     skipped: ffi::StepTree_skipped(&tree, index)?,
                 }
             };
@@ -229,8 +238,7 @@ fn read_with(
         .map(|(index, shape)| StepSolid {
             shape: Shape(ffi::Shape_clone(shape)),
             name: logged(ffi::StepModel_name(&model, index)).and_then(given_name),
-            color: logged(ffi::StepModel_color(&model, index))
-                .and_then(|color| color.as_slice().try_into().ok()),
+            color: logged(ffi::StepModel_color(&model, index)).and_then(|color| srgb(&color)),
         })
         .collect();
     Ok(StepTree {
@@ -261,6 +269,7 @@ fn occurrences(tree: &ffi::StepTree, parent: usize) -> Result<Vec<Occurrence>, c
                     std::array::from_fn(|column| placement[row * 4 + column])
                 }),
                 scale: placement[12],
+                color: srgb(&ffi::StepTree_occurrence_color(tree, parent, index)?),
             })
         })
         .collect()

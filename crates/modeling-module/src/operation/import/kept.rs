@@ -4,7 +4,8 @@
 use super::FileContents;
 use occara::shape::{Compound, Shape};
 use occara::step::{
-    Location, Occurrence, StepModel, StepSolid, StepTree, TreeContent, TreeProduct, READER,
+    Location, Occurrence, Srgb, StepModel, StepSolid, StepTree, TreeContent, TreeProduct,
+    TreeSolid, READER,
 };
 use project::{Attachment, AttachmentId};
 use serde::{Deserialize, Serialize};
@@ -14,7 +15,7 @@ use std::sync::Arc;
 pub const KEPT_FROM: usize = 1 << 20;
 
 /// Raised when [`Kept`] changes, so older bytes count as none.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// A [`StepTree`] without its shapes, which follow as the children of one compound: the solids of
 /// each product, then those of the whole file.
@@ -22,8 +23,8 @@ const FORMAT: u32 = 1;
 struct Kept {
     products: Vec<(Option<String>, Content)>,
     roots: Vec<Placed>,
-    /// The name of each solid of the whole file.
-    names: Vec<Option<String>>,
+    /// The name and color of each solid of the whole file.
+    solids: Vec<(Option<String>, Option<Srgb>)>,
     skipped: usize,
     missing_files: Vec<String>,
     distorts: bool,
@@ -31,7 +32,11 @@ struct Kept {
 
 #[derive(Serialize, Deserialize)]
 enum Content {
-    Part { solids: usize, skipped: usize },
+    /// The color of each solid.
+    Part {
+        solids: Vec<Option<Srgb>>,
+        skipped: usize,
+    },
     Assembly(Vec<Placed>),
 }
 
@@ -42,6 +47,7 @@ struct Placed {
     product: usize,
     location: Location,
     scale: f64,
+    color: Option<Srgb>,
 }
 
 /// What the kept read of `file` starts with, before the hash of the rest.
@@ -101,10 +107,10 @@ fn write(file: AttachmentId, tree: &StepTree) -> Result<Vec<u8>, KeepError> {
         let content = match &product.content {
             TreeContent::Part { solids, skipped } => {
                 for solid in solids {
-                    shapes.add(solid);
+                    shapes.add(&solid.shape);
                 }
                 Content::Part {
-                    solids: solids.len(),
+                    solids: solids.iter().map(|solid| solid.color).collect(),
                     skipped: *skipped,
                 }
             }
@@ -119,7 +125,9 @@ fn write(file: AttachmentId, tree: &StepTree) -> Result<Vec<u8>, KeepError> {
     let kept = Kept {
         products,
         roots: placed(&tree.roots),
-        names: tree.flat.solids.iter().map(|s| s.name.clone()).collect(),
+        solids: (tree.flat.solids.iter())
+            .map(|solid| (solid.name.clone(), solid.color))
+            .collect(),
         skipped: tree.flat.skipped,
         missing_files: tree.missing_files.clone(),
         distorts: tree.distorts,
@@ -153,6 +161,7 @@ fn placed(occurrences: &[Occurrence]) -> Vec<Placed> {
             product: occurrence.product,
             location: occurrence.location,
             scale: occurrence.scale,
+            color: occurrence.color,
         })
         .collect()
 }
@@ -173,7 +182,10 @@ fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
     let products = kept.products.into_iter().map(|(name, content)| {
         let content = match content {
             Content::Part { solids, skipped } => TreeContent::Part {
-                solids: shapes.by_ref().take(solids).collect(),
+                // The colors end the zip, which else takes one shape too many.
+                solids: (solids.into_iter().zip(shapes.by_ref()))
+                    .map(|(color, shape)| TreeSolid { shape, color })
+                    .collect(),
                 skipped,
             },
             Content::Assembly(placed) => TreeContent::Assembly(occurrences(placed)),
@@ -181,20 +193,16 @@ fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
         TreeProduct { name, content }
     });
     let products = products.collect();
-    if shapes.len() != kept.names.len() {
+    if shapes.len() != kept.solids.len() {
         return None;
     }
-    let solids = shapes.zip(kept.names);
+    let solids = shapes.zip(kept.solids);
     Some(StepTree {
         products,
         roots: occurrences(kept.roots),
         flat: StepModel {
             solids: solids
-                .map(|(shape, name)| StepSolid {
-                    shape,
-                    name,
-                    color: None,
-                })
+                .map(|(shape, (name, color))| StepSolid { shape, name, color })
                 .collect(),
             skipped: kept.skipped,
         },
@@ -211,6 +219,7 @@ fn occurrences(placed: Vec<Placed>) -> Vec<Occurrence> {
             product: placed.product,
             location: placed.location,
             scale: placed.scale,
+            color: placed.color,
         })
         .collect()
 }

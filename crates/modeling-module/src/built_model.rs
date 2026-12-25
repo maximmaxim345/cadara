@@ -441,6 +441,19 @@ impl BuiltModel {
         self.origins.came_from(id)
     }
 
+    /// The body `id` descends from by [`Self::came_from`], itself when no step made it of another.
+    #[must_use]
+    pub fn first_of<'a>(&'a self, id: &'a crate::body::BodyId) -> &'a crate::body::BodyId {
+        let mut seen = vec![id];
+        while let Some(from) = self.came_from(seen[seen.len() - 1]) {
+            if seen.contains(&from) {
+                break;
+            }
+            seen.push(from);
+        }
+        seen[seen.len() - 1]
+    }
+
     /// The body a step holding `marks` picked as `id`.
     #[must_use]
     pub fn picked_body(

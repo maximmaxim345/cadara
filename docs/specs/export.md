@@ -469,8 +469,9 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 
 - STEP and 3MF files carry the color of each body's material
   (`materials.md`, "Exports"). 3MF also names the material of each body.
-- A body without a material has no color in the file, and the program
-  opening it picks one. Metalness, roughness and density are in no file.
+- A body without a material carries the color of the file it was imported
+  from, which 3MF names by its code. Without that it has no color, and the
+  program opening the file picks one. Metalness, roughness and density are in no file.
 - STL, OBJ and DXF have no color.
 
 ## Assemblies

@@ -31,6 +31,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+materials.workspace = true
 module.workspace = true
 model-cache.workspace = true
 modules.workspace = true
