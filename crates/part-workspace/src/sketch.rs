@@ -375,6 +375,7 @@ impl PartWorkspace {
     }
 
     /// The Draw, Modify, and Constrain groups shown in the header while sketching.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn sketch_toolbar(
         &self,
         cx: &ViewCx<'_>,
