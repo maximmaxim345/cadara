@@ -15,7 +15,9 @@ use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
 use viewport::gesture::Pointer;
-use workspace::{DialogPlace, Embedding, History, Panels, Read, RestoreError, Workspace};
+use workspace::{
+    ChangeName, DialogPlace, Embedding, History, Panels, Read, RestoreError, Workspace,
+};
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, MARGIN};
 
@@ -385,7 +387,7 @@ impl Workspace for DrawingWorkspace {
     fn history(&self, cx: &ViewCx<'_>) -> History<Message> {
         let name = |redo| {
             let changes = cx.project.history_changes_in(cx.data, redo);
-            self.change_name(cx, changes)
+            (self.change_name(cx, &[], changes)).map(|change| change.name)
         };
         let dialog = self.dialog.as_ref();
         let in_document = |redo: bool| {
@@ -463,9 +465,9 @@ impl Workspace for DrawingWorkspace {
         }
         let read = cx.read();
         let changes = cx.project.history_changes_in(cx.data, redo);
-        let reached = self.change_name(&read, changes);
+        let reached = self.change_name(&read, &[], changes);
         cx.step_history(redo);
-        reached.map(|name| reached_notice(!redo, &name))
+        reached.map(|change| reached_notice(!redo, &change.name))
     }
 
     fn escape(&mut self, cx: &mut Cx<'_>) -> bool {
@@ -476,7 +478,12 @@ impl Workspace for DrawingWorkspace {
         Self::on_sheet(cx, |s| s.selected.take().is_some()) == Some(true)
     }
 
-    fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+    fn change_name(
+        &self,
+        cx: &ViewCx<'_>,
+        _others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName> {
         use module::DataSection;
         let transactions = || {
             (changes.iter())
@@ -487,7 +494,7 @@ impl Workspace for DrawingWorkspace {
         let (_, named) = transactions()
             .find(|(_, change)| matches!(change, DrawingTransaction::AddView { .. }))
             .or_else(|| transactions().next())?;
-        Some(change_name(&Drawing::undo_history_name(named)))
+        Some(change_name(&Drawing::undo_history_name(named)).into())
     }
 
     fn reads_only(&self, message: &Message) -> bool {

@@ -598,7 +598,8 @@ impl EditsObjects for ModelingModule {
             | ModelingTransaction::Group { .. }
             | ModelingTransaction::RenameFolder { .. }
             | ModelingTransaction::Ungroup { .. }
-            | ModelingTransaction::SetUnits(_) => false,
+            | ModelingTransaction::SetUnits(_)
+            | ModelingTransaction::SetFlatPattern { .. } => false,
             ModelingTransaction::Edit { step_id, change } => match change {
                 // These take nothing but what follows the curve, like the copies of a pattern.
                 ModelingChange::Sketch(

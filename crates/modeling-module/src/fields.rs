@@ -27,6 +27,7 @@ use crate::operation::{
     extrude::{ExtrudeChange, ExtrudeExtent},
     fillet::FilletChange,
     hole::{HoleChange, HoleKind, HoleTip},
+    lid::LidChange,
     loft::LoftChange,
     move_body::MoveBodyChange,
     offset_face::OffsetFaceChange,
@@ -80,10 +81,24 @@ pub fn body_material_target(id: &BodyId) -> Value {
 
 /// The body whose material `target` names.
 pub(crate) fn body_of_target(target: &Value) -> Option<BodyId> {
+    body_at(target, "body_material")
+}
+
+/// The target of how the body stored under `id` is laid flat, `["flat_pattern", <id>]`.
+fn flat_pattern_target(id: &BodyId) -> Value {
+    json!(["flat_pattern", id])
+}
+
+/// The body whose flat pattern `target` names.
+pub(crate) fn flat_body_of_target(target: &Value) -> Option<BodyId> {
+    body_at(target, "flat_pattern")
+}
+
+fn body_at(target: &Value, of: &str) -> Option<BodyId> {
     let [kind, id] = target.as_array()?.as_slice() else {
         return None;
     };
-    (kind.as_str()? == "body_material")
+    (kind.as_str()? == of)
         .then(|| serde_json::from_value(id.clone()).ok())
         .flatten()
 }
@@ -286,6 +301,14 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             | CoilChange::SetMode(_)
             | CoilChange::SetProfile(_) => {}
         },
+        ModelingChange::Lid(change) => match change {
+            LidChange::SetThickness(thickness) => f(Number::Thickness, thickness),
+            LidChange::SetLipHeight(height) => f(Number::LipHeight, height),
+            LidChange::SetLipThickness(thickness) => f(Number::LipThickness, thickness),
+            LidChange::SetGap(gap) => f(Number::Gap, gap),
+            LidChange::SetSnapSize(size) => f(Number::SnapSize, size),
+            LidChange::SetRim(_) | LidChange::SetSnap(_) => {}
+        },
         // The numbers of a sketch are those of `sketch_writes`.
         ModelingChange::Sketch(_)
         | ModelingChange::Extrude(
@@ -347,7 +370,6 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             | LoftChange::SetCenterline(_)
             | LoftChange::SetOwnsFaces(_),
         )
-        | ModelingChange::Move(MoveBodyChange::SetBody { .. })
         | ModelingChange::ToChamfer
         | ModelingChange::ToFillet
         | ModelingChange::Combine(
@@ -523,6 +545,13 @@ const fn is_only_numbers(change: &ModelingChange) -> bool {
             | ModelingChange::Draft(DraftFacesChange::SetAngle(_))
             | ModelingChange::Move(
                 MoveBodyChange::SetPlacement(_) | MoveBodyChange::MoveNumbers(_)
+            )
+            | ModelingChange::Lid(
+                LidChange::SetThickness(_)
+                    | LidChange::SetLipHeight(_)
+                    | LidChange::SetLipThickness(_)
+                    | LidChange::SetGap(_)
+                    | LidChange::SetSnapSize(_)
             )
             | ModelingChange::ReferenceImage(
                 ReferenceImageChange::SetPlacement { .. }
@@ -826,6 +855,9 @@ impl FieldWrites for ModelingModule {
             ModelingTransaction::SetBodyMaterial(SetBodyMaterial { id, material }) => {
                 (body_material_target(id), json!(material))
             }
+            ModelingTransaction::SetFlatPattern { body, pattern } => {
+                (flat_pattern_target(body), json!(pattern))
+            }
             ModelingTransaction::Create(_)
             | ModelingTransaction::Delete(_)
             | ModelingTransaction::Reorder(_)
@@ -944,6 +976,10 @@ impl FieldWrites for ModelingModule {
                 material: read(value)?,
             }));
         }
+        if let Some(body) = flat_body_of_target(target) {
+            let pattern = read(value)?;
+            return Some(ModelingTransaction::SetFlatPattern { body, pattern });
+        }
         if let Some(name) = target.get("parameter") {
             return Some(ModelingTransaction::SetParameter(Parameter {
                 id: Uuid::new_v4(),
@@ -1016,6 +1052,9 @@ impl FieldWrites for ModelingModule {
     fn field_value(data: &PersistentData, target: &Value, written: &Value) -> Option<Value> {
         if let Some(id) = body_of_target(target) {
             return data.stored_material(&id).map(|material| json!(material));
+        }
+        if let Some(body) = flat_body_of_target(target) {
+            return Some(json!(data.stored_flat_pattern(&body)));
         }
         if let Some(name) = target.get("parameter") {
             return data

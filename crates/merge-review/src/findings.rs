@@ -104,7 +104,7 @@ fn differs(a: &ProjectView, b: &ProjectView, data: DataId) -> bool {
 /// What the model of `data` on `view` tells, asking `cache` to build it.
 pub fn of_model(cache: &Arc<ModelCache>, view: &Arc<ProjectView>, data: DataId) -> Told {
     if view.open_data_by_id::<AssemblyModule>(data).is_some() {
-        return match cache.shown_or_asked(view, data) {
+        return match cache.shown_now(view, data) {
             Some(Soon::Built(Ok(shown))) => {
                 let built = shown.output::<BuiltAssembly>();
                 built.map_or(Told::Unbuilt, |built| {
@@ -118,7 +118,7 @@ pub fn of_model(cache: &Arc<ModelCache>, view: &Arc<ProjectView>, data: DataId) 
     if !is_part(view, data) {
         return Told::Findings(Vec::new());
     }
-    match cache.built_or_asked(view, data) {
+    match cache.built_now(view, data) {
         Soon::Built(Ok(built)) => Told::Findings(of_part(&built)),
         Soon::Building => Told::Building,
         Soon::Built(Err(_)) | Soon::Failed => Told::Unbuilt,

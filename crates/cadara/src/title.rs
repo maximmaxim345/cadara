@@ -31,7 +31,10 @@ impl TitleMessage {
     pub(crate) const fn writes(&self) -> bool {
         matches!(
             self,
-            Self::StartDocRename | Self::CommitDocRename | Self::MoveToOwnDocument | Self::NewDrawing
+            Self::StartDocRename
+                | Self::CommitDocRename
+                | Self::MoveToOwnDocument
+                | Self::NewDrawing
         )
     }
 }

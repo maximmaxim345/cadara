@@ -67,6 +67,7 @@ impl App {
 
     /// The history group, then the groups of the workspace on screen, those of the `gallery` and
     /// the tool search or of the toolbar. In History only the tools that work there.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn toolbar_groups(&self, gallery: bool) -> Vec<ToolGroup<Message>> {
         let Some((workspace, show)) = self.shown_workspace() else {
             return Vec::new();

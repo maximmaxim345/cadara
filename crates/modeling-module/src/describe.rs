@@ -1,7 +1,8 @@
 //! How the objects, fields and values of a part read in a review, in the words of its dialogs.
 
 use crate::expression::{self, Expression, Parameter};
-use crate::fields::{body_of_target, held_as, shown_dimension};
+use crate::fields::{body_of_target, flat_body_of_target, held_as, shown_dimension};
+use crate::flat_pattern::FlatPattern;
 use crate::history_hooks::{read, uuid_at};
 use crate::number::{Input, Unit};
 use crate::number_text::{shown_unit, value_in, with_unit};
@@ -15,6 +16,7 @@ use crate::operation::{
     extrude::{ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::{FilletChange, FilletTarget},
     hole::{HoleChange, HoleKind, HoleTip},
+    lid::LidChange,
     loft::LoftChange,
     move_body::MoveBodyChange,
     offset_face::OffsetFaceChange,
@@ -81,6 +83,9 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
     if body_of_target(target).is_some() {
         return Some("Material".into());
     }
+    if flat_body_of_target(target).is_some() {
+        return Some("Flat pattern".into());
+    }
     let label = match target.get("field")?.as_str()? {
         "name" => "Name",
         "units" => "Units",
@@ -134,6 +139,8 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
             "Flip"
         }
         "Rib.SetCurve" => "Curve",
+        "Lid.SetRim" => "Rim",
+        "Lid.SetSnap" => "Snap fit",
         "Combine.SetTarget" => "Target",
         "Combine.SetTools" => "Tools",
         "Combine.SetMode" => "Mode",
@@ -280,14 +287,24 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
         },
         ModelingChange::Move(change) => match change {
             MoveBodyChange::SetBody { body: None, .. } => "None",
-            MoveBodyChange::SetBody { body: Some(_), .. } | MoveBodyChange::SetPlacement(_) => {
-                return None;
-            }
+            MoveBodyChange::SetBody { body: Some(_), .. }
+            | MoveBodyChange::SetPlacement(_)
+            | MoveBodyChange::MoveNumbers(_) => return None,
+        },
+        ModelingChange::Lid(change) => match change {
+            LidChange::SetRim(rim) => return Some(counted(usize::from(rim.is_some()), "face")),
+            LidChange::SetSnap(snap) => yes(*snap),
+            LidChange::SetThickness(_)
+            | LidChange::SetLipHeight(_)
+            | LidChange::SetLipThickness(_)
+            | LidChange::SetGap(_)
+            | LidChange::SetSnapSize(_) => return None,
         },
         ModelingChange::ReferenceImage(change) => match change {
             ReferenceImageChange::SetPlane(p) => return Some(plane(data, p)),
             ReferenceImageChange::SetFlipped(flipped) => yes(*flipped),
             ReferenceImageChange::SetPlacement { .. }
+            | ReferenceImageChange::MoveNumbers(_)
             | ReferenceImageChange::SetWidth(_)
             | ReferenceImageChange::SetOpacity(_) => return None,
         },
@@ -473,6 +490,12 @@ pub fn value_text(data: &PersistentData, target: &Value, value: &Value) -> Optio
         let uses = data.parameter_units(&parameter.name, None);
         let unit = shown_unit(&parameter, data.parameters(), &uses);
         return Some(typed(data, &expression, unit));
+    }
+    if flat_body_of_target(target).is_some() {
+        return Some(match read::<Option<FlatPattern>>(value)? {
+            Some(pattern) => format!("K factor {}", pattern.bend.k_factor()),
+            None => "None".into(),
+        });
     }
     let step = step(data, target);
     if let Some(input) = target.get("input") {

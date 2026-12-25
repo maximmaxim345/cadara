@@ -38,8 +38,7 @@ pub fn ellipsized_heading<'a, Message: 'a>(
         size,
         font: Some(crate::fonts::SERIF_SEMIBOLD),
         max_width,
-        cut: Cut::End,
-        lines: 1,
+        ..Ellipsized::default()
     })
 }
 

@@ -223,7 +223,10 @@ impl OpenDrafts {
     pub(crate) fn read_back(kept: Vec<OpenDraft>) -> Self {
         let kept: Arc<[OpenDraft]> = kept.into();
         Self {
-            read: kept.iter().map(|draft| (draft.branch, draft.data)).collect(),
+            read: kept
+                .iter()
+                .map(|draft| (draft.branch, draft.data))
+                .collect(),
             read_back: kept.clone(),
             // The first write may find the log still on its way to storage.
             written: vec![kept.clone()],
@@ -243,7 +246,11 @@ impl OpenDrafts {
             !keep(draft.branch) && self.read.contains(&(draft.branch, draft.data))
         };
         let without = |drafts: &Arc<[OpenDraft]>| -> Arc<[OpenDraft]> {
-            drafts.iter().filter(|draft| !left(draft)).cloned().collect()
+            drafts
+                .iter()
+                .filter(|draft| !left(draft))
+                .cloned()
+                .collect()
         };
         self.kept = without(&self.kept);
         self.read_back = without(&self.read_back);

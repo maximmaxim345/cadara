@@ -343,6 +343,12 @@ impl PersistentData {
         entry_of(&self.flat_patterns, model, id).map(|(body, pattern)| (body, pattern))
     }
 
+    /// The flat pattern stored under exactly `id`.
+    pub(crate) fn stored_flat_pattern(&self, id: &BodyId) -> Option<&FlatPattern> {
+        let stored = self.flat_patterns.iter().find(|(body, _)| body == id);
+        stored.map(|(_, pattern)| pattern)
+    }
+
     /// The id the body `id` of `model` has its material entry under, with that entry, also when
     /// a reorder changed its id. The dialog writes under it, so a body never holds two entries.
     #[must_use]

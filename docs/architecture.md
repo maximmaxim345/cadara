@@ -643,7 +643,7 @@ the file format.
   three states and the list. Opening it, a choice and `refresh` (the open
   branch changed) replay the project and belong off the drawing thread.
   `Session::check` stays on it: it asks the project's own `ModelCache` for one
-  model after the other (`built_or_asked`, `shown_or_asked`), without waiting
+  model after the other (`built_now`, `shown_now`), without waiting
   where the cache builds in the background, the result first and the two
   branches only where the result shows a problem, and lists what fails or was
   repaired in the result alone once the last one is checked. The models stay
