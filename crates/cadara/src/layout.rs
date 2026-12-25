@@ -99,6 +99,8 @@ pub enum SheetMessage {
     Measured { key: u64, full: f32, short: f32 },
     /// Opens or closes the popover of a dialog shown as a chip.
     Chip(bool),
+    /// The note or popover under the chip got this tall, 0 while there is none.
+    UnderChip(f32),
 }
 
 /// The height of the bottom sheet, which opens short.
@@ -115,6 +117,8 @@ pub struct Sheet {
     measured: Option<u64>,
     /// A dialog shown as a chip shows its popover.
     pub chip_open: bool,
+    /// Height of what shows under the chip.
+    under_chip: f32,
 }
 
 impl Sheet {
@@ -130,6 +134,7 @@ impl Sheet {
                 self.measured = Some(key);
             }
             SheetMessage::Chip(open) => self.chip_open = open,
+            SheetMessage::UnderChip(height) => self.under_chip = height,
             SheetMessage::Release(dy) => {
                 self.drag = None;
                 let (short, full) = self.heights(page);
@@ -212,6 +217,8 @@ pub struct Page {
     pub sheet_collapsed: bool,
     /// A dialog's bottom sheet shows every input.
     pub sheet_full: bool,
+    /// Height of what shows under a dialog's chip.
+    pub under_chip: f32,
     /// The edges of the window the pages keep clear, `window` being the size inside them.
     pub safe_area: iced::Padding,
     /// The tab on screen shows an earlier state in History.
@@ -325,6 +332,11 @@ impl Page {
             dialog,
             chip: (self.class == SizeClass::Phone)
                 .then(|| iced::Point::new(FLOAT_MARGIN, self.top())),
+            under_chip: if self.under_chip > 0.0 {
+                crate::document_page::CHIP_GAP + self.under_chip
+            } else {
+                0.0
+            },
             bottom: if self.small() {
                 2.0f32.mul_add(FLOAT_MARGIN, icara::floating::FLOATING_HEIGHT)
             } else {
@@ -412,6 +424,7 @@ impl App {
             toolbar: self.toolbar_height,
             sheet_collapsed: self.sheet.collapsed,
             sheet_full: self.sheet.full,
+            under_chip: self.sheet.under_chip,
             safe_area: self.safe_area,
             history: self.shown_history().is_some(),
             card: self.lessons.cover().filter(|_| class != SizeClass::Phone),

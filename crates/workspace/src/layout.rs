@@ -17,6 +17,9 @@ pub struct Layout {
     pub dialog: DialogPlace,
     /// Top left corner of a dialog that shows as a chip, `None` where dialogs show whole.
     pub chip: Option<iced::Point>,
+    /// How far what shows under that chip, its note or its popover, reaches below it, 0 while
+    /// nothing does.
+    pub under_chip: f32,
     /// Height the floating buttons take along the bottom of the view.
     pub bottom: f32,
     /// Side of the square the view cube draws in at the top right corner.
