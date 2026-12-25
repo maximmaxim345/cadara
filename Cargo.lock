@@ -3918,6 +3918,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "drawing-module",
+ "libm",
  "materials",
  "model-mesh",
  "modeling-module",
@@ -3928,6 +3929,7 @@ dependencies = [
  "render-setup",
  "serde",
  "serde_json",
+ "sketch-solver",
  "sketch-text",
  "uuid",
  "wasm-bindgen-test",
