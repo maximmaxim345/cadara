@@ -38,7 +38,8 @@ step dialogs (`steps.md`).
 
 ## What it cuts with
 
-- A plane cuts without end.
+- A plane cuts without end. Where the kernel can't cut exactly along it, the
+  cut lies 0.00000001 mm beside it.
 - A flat face cuts along its whole plane, and a cylinder's, cone's,
   sphere's or torus' face along its whole surface, past the edges of the
   picked face. A cone's surface ends at its tip. So the top of a small
@@ -135,12 +136,15 @@ step dialogs (`steps.md`).
 - A plane or face that is gone says so as in a Datum, with Pick again on
   "Split with".
 - "The plane or face doesn't pass all the way through the bodies. Pick
-  another one, or move it." as an error when no body splits.
+  another one, or move it." as an error when no body reaches both sides of
+  the plane, or no body splits along the curved face.
 - "The cut doesn't pass all the way through a body, so it stays whole." as
   a warning when some split and others don't.
 - "The bodies could not be split here. Try a slightly different position."
   when the kernel fails, its pieces don't add up to the body or one of them
   is unsound. An imported body that is unsound already splits all the same.
+- "A body to split crosses itself, so it can't be split here. Change the step
+  where it crosses itself." when that is why the kernel fails.
 - A failed Split leaves the bodies as they were.
 
 ## What is stored
