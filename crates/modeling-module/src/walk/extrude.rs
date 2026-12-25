@@ -871,7 +871,12 @@ impl WalkState<'_> {
         tools: impl FnOnce(&mut Self, &ResolvedFrame, &[SketchRegion]) -> Result<T, E>,
     ) {
         let Some(sketch) = self.sketch_outputs.get(&sketch_id) else {
-            self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
+            // Without a pick no sketch was read, and a part made of an imported file has none.
+            if matches!(selection, RegionSelection::Regions(picked) if picked.is_empty()) {
+                self.fail(step, ProfileError::NothingPicked(feature));
+            } else {
+                self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
+            }
             return;
         };
         let ChosenRegions {

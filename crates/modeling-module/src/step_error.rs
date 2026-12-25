@@ -457,11 +457,20 @@ impl std::fmt::Display for LoftFold {
     }
 }
 
+fn nothing_picked(feature: ProfileFeature) -> String {
+    match feature {
+        ProfileFeature::Extrude => "Pick a sketch region or a face to extrude.".into(),
+        feature => format!("Pick a sketch region to {feature}."),
+    }
+}
+
 /// Why an extrude, revolve, sweep or loft could not be applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProfileError {
     #[error("{}", missing_sketch(*.0))]
     MissingSketch(ProfileFeature),
+    #[error("{}", nothing_picked(*.0))]
+    NothingPicked(ProfileFeature),
     #[error("A picked region is no longer in its sketch. Pick the regions again.")]
     MissingRegion(ProfileFeature),
     #[error("{}", no_regions(*.0))]

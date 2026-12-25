@@ -839,7 +839,8 @@ Extrude flow B, tool first:
    regions or flat faces"). No preview, Accept disabled. There is no "all
    regions" default.
 2. Each click on a region or planar face toggles it in the field. Preview
-   updates live.
+   updates live. Taking the only face of a part without a sketch away says
+   "Pick a sketch region or a face to extrude."
 3. Clicking another field (for example `Up to face` for that extent) makes it
    the active field. Picks go to the active field only, and a field that
    holds several picks adds to them when it becomes active again. A field

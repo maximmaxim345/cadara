@@ -377,6 +377,7 @@ impl PickField {
             }
             WalkError::Profile(
                 ProfileError::MissingSketch(_)
+                | ProfileError::NothingPicked(_)
                 | ProfileError::MissingRegion(_)
                 | ProfileError::MissingFace,
             )
