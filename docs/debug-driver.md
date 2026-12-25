@@ -231,9 +231,9 @@ other datums), `secondaxis` (the Second line of a datum point), `points`, `point
 Mirror or Image), `secondplane` (the Second plane of a Midway datum or a datum axis), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
 `tools`, `curve` (a rib's Curve) and `set<n>` (the Edges of the n-th set of
-a Fillet with several radii, counted from 1). `msg pickagain:NAME` and
-`msg removelost:NAME` press Pick again and Remove beside the warning or error
-of that field.
+a Fillet with several radii, counted from 1), and `from` and `to` of an
+Align. `msg pickagain:NAME` and `msg removelost:NAME` press Pick again and
+Remove beside the warning or error of that field.
 
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
@@ -585,6 +585,10 @@ edited, so a set shot on another day can differ there.
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
+`msg mtype:<free|align>` sets its Type and `msg add:align` opens it as an
+Align. `msg field:from` and `msg field:to` take the snap clicked next, `msg
+plane:<xy|yz|xz>` puts To on that origin plane, `msg flip` presses its Flip
+and `msg value:offset=<mm>` types its Offset.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
 dialog's Plane field (Datum, Mirror, Image, Draft), on that origin plane or the
 picked face.

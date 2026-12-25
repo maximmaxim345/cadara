@@ -6,6 +6,7 @@ use crate::Message;
 use crate::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
+use crate::align::MoveType;
 use crate::draft::DraftBatch;
 use crate::numbers::{Input, Number};
 use crate::selection::PickField;
@@ -272,6 +273,10 @@ pub enum DraftMessage {
     FlipExtrude,
     SetPatternKind(PatternKind),
     SetDatumType(DatumType),
+    SetMoveType(MoveType),
+    /// Puts the plane into the To field of an Align.
+    SetAlignPlane(SketchPlane),
+    FlipAlign,
     /// Makes a plane, an axis or a point of the drafted datum.
     SetDatumGroup(DatumGroup),
     SetPatternObjects(PatternObjects),
@@ -450,6 +455,15 @@ impl PartWorkspace {
             }),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
+            DraftMessage::SetMoveType(kind) => self.set_move_type(cx, *kind),
+            DraftMessage::SetAlignPlane(plane) => {
+                self.set_plane_field(cx, PickField::AlignTo, plane.clone());
+            }
+            DraftMessage::FlipAlign => self.edit_draft(cx, |op| {
+                if let Some(align) = crate::align::align_of_mut(op) {
+                    align.flip = !align.flip;
+                }
+            }),
             DraftMessage::SetDatumGroup(group) => {
                 let current = Self::draft(&cx.read()).and_then(|d| match &d.item.operation {
                     ModelingOperation::Datum(datum) => Some(datum.kind.clone()),
@@ -859,12 +873,17 @@ impl PartWorkspace {
                 }
                 s.view.selected_datums.clear();
             });
-        if let (
-            Some(plane),
-            StepKind::Sketch | StepKind::Datum | StepKind::Image | StepKind::Draft,
-        ) = (held.or(view_datum), kind)
-        {
-            self.update_params(cx, &DraftMessage::SetPlane(plane));
+        match (held.or(view_datum), kind) {
+            (
+                Some(plane),
+                StepKind::Sketch | StepKind::Datum | StepKind::Image | StepKind::Draft,
+            ) => {
+                self.update_params(cx, &DraftMessage::SetPlane(plane));
+            }
+            (Some(plane), StepKind::Move) if preset == Some(&Preset::Align) => {
+                self.set_plane_field(cx, PickField::AlignTo, plane);
+            }
+            _ => {}
         }
         let takes_axis = Self::draft(&cx.read())
             .is_some_and(|d| PickField::fields(&d.item.operation).contains(&PickField::Axis));
@@ -1342,6 +1361,7 @@ impl PartWorkspace {
                 .unwrap_or_default(),
             body: body.map(|b| b.id),
             placement: Placement::default(),
+            align: None,
         }
     }
 

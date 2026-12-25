@@ -173,6 +173,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Move of a part with several bodies opens with an empty Body field, and
   Accept waits with "Pick a face of the body to move." until one is
   picked. A Move saved without a body still builds and moves nothing.
+  Its Type `Align` places the body by two picks instead of numbers
+  (`align.md`).
 - A Shell opens with an empty Faces to remove field unless faces were
   selected, and Accept waits with "Pick the faces to remove." until one is
   picked. A Shell saved without a face still builds and hollows nothing.

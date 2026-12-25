@@ -28,7 +28,7 @@ pub fn selection_handle(
                 && only(SubshapeKind::Face)
                 && state.view.selected.iter().all(|p| p.planar) =>
         {
-            let (zero, direction) = face_anchor(mesh, last_pick(state)?)?;
+            let (zero, direction) = face_anchor(mesh, state.view.last_pick()?)?;
             HandleShape::Arrow { zero, direction }
         }
         SelectionTool::Edge
@@ -36,7 +36,7 @@ pub fn selection_handle(
                 && state.view.picked_regions.is_empty()
                 && only(SubshapeKind::Edge) =>
         {
-            let (zero, direction) = edge_anchor(mesh, last_pick(state)?)?;
+            let (zero, direction) = edge_anchor(mesh, state.view.last_pick()?)?;
             HandleShape::Knob { zero, direction }
         }
         _ => return None,
@@ -50,15 +50,6 @@ pub fn selection_handle(
         value: 0.0,
         shape,
     })
-}
-
-fn last_pick(state: &ModelingViewportState) -> Option<&SelectedPick> {
-    state
-        .view
-        .selected
-        .iter()
-        .find(|p| state.view.last_pick.as_ref() == Some(&p.name))
-        .or_else(|| state.view.selected.last())
 }
 
 /// The face's center, else the middle of its triangle nearest to it, and its outward normal.

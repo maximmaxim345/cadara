@@ -356,6 +356,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    align: "align",
     ball_arms: "ball-arms",
     body_materials: "body-materials",
     coil: "coil",

@@ -179,6 +179,7 @@ fn moved(body: BodyId) -> ModelingOperation {
             translation: [0.0, 0.0, 50.0],
             rotation_deg: [0.0; 3],
         },
+        align: None,
     })
 }
 

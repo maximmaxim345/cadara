@@ -11,6 +11,21 @@ pub enum SnapKind {
     EdgeEnd(u8),
 }
 
+impl SnapKind {
+    /// What a snap of this kind is, as its label in the view names it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FaceCenter => "Face center",
+            Self::CircleCenter => "Circle center",
+            Self::CylinderAxis => "Cylinder axis",
+            Self::CylinderEnd => "Cylinder end",
+            Self::EdgeMidpoint => "Edge midpoint",
+            Self::EdgeEnd(_) => "Corner",
+        }
+    }
+}
+
 /// The world point a face or edge snaps to.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SnapPoint {

@@ -7,6 +7,7 @@ use crate::operation::{
     coil::CoilChange,
     fillet::FilletChange,
     hole::HoleChange,
+    move_body::MoveBodyChange,
     sketch::SketchChange,
     ModelingChange, ModelingOperation, Operation,
 };
@@ -204,6 +205,14 @@ impl Step {
                         | crate::operation::ModelingChange::ToFillet
                 );
                 let edges = self.hole_edges();
+                // Leaving Align drops its Offset, typed or as an expression.
+                if matches!(
+                    change,
+                    crate::operation::ModelingChange::Move(MoveBodyChange::SetAlign(None))
+                ) {
+                    self.expressions
+                        .retain(|(input, _)| *input != Input::Number(Number::Offset));
+                }
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
                 // The converted size keeps the expression it was typed as.

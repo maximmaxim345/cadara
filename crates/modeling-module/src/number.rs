@@ -359,9 +359,10 @@ impl Number {
                 | DatumKind::Axis(_)
                 | DatumKind::Point(_) => &[],
             },
-            ModelingOperation::OffsetFace(_) => &[Self::Offset],
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
+            ModelingOperation::OffsetFace(_)
+            | ModelingOperation::Move(MoveBody { align: Some(_), .. }) => &[Self::Offset],
             ModelingOperation::Move(_) => &[
                 Self::X,
                 Self::Y,
@@ -491,6 +492,12 @@ impl Number {
                 CoilSize::Height { height } => Some(height),
                 CoilSize::Pitch { .. } => None,
             },
+            (
+                Self::Offset,
+                ModelingOperation::Move(MoveBody {
+                    align: Some(align), ..
+                }),
+            ) => Some(align.offset),
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => Some(placement.translation[i]),
@@ -618,6 +625,12 @@ impl Number {
                     *height = value;
                 }
             }
+            (
+                Self::Offset,
+                ModelingOperation::Move(MoveBody {
+                    align: Some(align), ..
+                }),
+            ) => align.offset = value,
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,

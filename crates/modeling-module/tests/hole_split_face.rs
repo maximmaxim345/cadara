@@ -118,6 +118,7 @@ fn move_up(pd: &mut PersistentData, body: BodyId) {
             translation: [0.0, 0.0, 5.0],
             ..Placement::default()
         },
+        align: None,
     };
     let before = before_picking(pd);
     create(pd, 40, before, ModelingOperation::Move(up));

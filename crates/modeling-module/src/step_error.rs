@@ -892,6 +892,20 @@ pub enum MoveError {
     MissingBody,
     #[error("The body could not be moved there. Try another placement.")]
     Kernel,
+    /// The From of an Align is gone or no longer gives a point.
+    #[error("The picked face or edge is no longer there. Pick it again.")]
+    MissingFrom,
+    #[error("This is on another body. Pick a face or round edge of the body that moves.")]
+    FromElsewhere,
+    /// The face or edge of the To of an Align is gone or no longer gives a point.
+    #[error("The picked face or edge is no longer there. Pick it again.")]
+    MissingTo,
+    #[error("The picked plane is no longer there. Pick it again.")]
+    MissingToPlane,
+    #[error(
+        "This is on the body that moves. Pick a face or round edge of another body, or a plane."
+    )]
+    ToOnBody,
 }
 
 /// Why an import step brings in no solids.

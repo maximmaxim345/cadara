@@ -6,6 +6,7 @@
 //! The Part workspace: models one part step by step, with dialogs, drafts,
 //! sketch tools, the Design tree and its panels.
 
+mod align;
 mod chamfer_sizes;
 mod constraint_tool;
 #[cfg(debug_driver)]

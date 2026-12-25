@@ -1605,6 +1605,64 @@
                 "name": "99e0c299f0711a314e5db7cb5a1082f81ba237af7cff4b8e38b4172c11de3945",
                 "operation": {
                   "Move": {
+                    "align": {
+                      "flip": true,
+                      "from": null,
+                      "offset": 9.25,
+                      "to": {
+                        "Plane": {
+                          "Offset": {
+                            "base": {
+                              "Offset": {
+                                "base": {
+                                  "Face": {
+                                    "frame_hint": {
+                                      "oriented": true,
+                                      "origin_hint": [
+                                        10.25,
+                                        7.25,
+                                        6.75
+                                      ],
+                                      "x_hint": [
+                                        3.0,
+                                        1.5,
+                                        6.5
+                                      ]
+                                    },
+                                    "reference": {
+                                      "adjacency": [],
+                                      "fingerprint": {
+                                        "centroid": [
+                                          6.25,
+                                          2.0,
+                                          5.25
+                                        ],
+                                        "geometry": "Unknown",
+                                        "size": 6.75
+                                      },
+                                      "name": {
+                                        "kind": "Edge",
+                                        "parents": [],
+                                        "step": "bae5cfe9-827d-685c-9fac-08096830058c",
+                                        "tag": {
+                                          "HoleFloor": {
+                                            "center": 1,
+                                            "section": 1
+                                          }
+                                        }
+                                      },
+                                      "selector": "All"
+                                    }
+                                  }
+                                },
+                                "distance": 9.25
+                              }
+                            },
+                            "distance": 9.5
+                          }
+                        }
+                      }
+                    },
                     "body": {
                       "index": 2,
                       "seed": null,

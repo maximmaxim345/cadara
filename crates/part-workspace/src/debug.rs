@@ -942,6 +942,9 @@ impl PartWorkspace {
         };
         let nth_row = |n: &str| nth_folder(n).or_else(|| nth_step(n));
         Some(match head {
+            "add" if arg == "align" => {
+                Message::Suggest(Suggest::Step(StepKind::Move, Preset::Align))
+            }
             "add" if arg == "pipe" => {
                 Message::Suggest(Suggest::Step(StepKind::Sweep, Preset::Round))
             }
@@ -1029,6 +1032,11 @@ impl PartWorkspace {
                 "point" => crate::params::DatumGroup::Point,
                 _ => return None,
             })),
+            "mtype" => Message::Draft(DraftMessage::SetMoveType(match arg {
+                "free" => crate::align::MoveType::Free,
+                "align" => crate::align::MoveType::Align,
+                _ => return None,
+            })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
                 "features" => crate::params::PatternObjects::Features,
                 "bodies" => crate::params::PatternObjects::Bodies,
@@ -1092,6 +1100,12 @@ impl PartWorkspace {
                     .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Hole(_))) =>
             {
                 Message::Draft(DraftMessage::FlipHole)
+            }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| crate::align::align_of(&d.item.operation).is_some()) =>
+            {
+                Message::Draft(DraftMessage::FlipAlign)
             }
             "flip"
                 if Self::draft(cx)
@@ -1174,15 +1188,22 @@ impl PartWorkspace {
             }
             "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
             "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
-            "plane" => match arg {
-                "face" => return Self::picked_face_plane(cx),
-                _ => Message::Draft(DraftMessage::SetPlane(SketchPlane::World(match arg {
+            "plane" if arg == "face" => return Self::picked_face_plane(cx),
+            "plane" => {
+                let plane = SketchPlane::World(match arg {
                     "xy" => Plane::XY,
                     "yz" => Plane::YZ,
                     "xz" => Plane::XZ,
                     _ => return None,
-                }))),
-            },
+                });
+                let aligns = Self::draft(cx)
+                    .is_some_and(|d| crate::align::align_of(&d.item.operation).is_some());
+                Message::Draft(if aligns {
+                    DraftMessage::SetAlignPlane(plane)
+                } else {
+                    DraftMessage::SetPlane(plane)
+                })
+            }
             "plane2" => Message::Draft(DraftMessage::SetSecondPlane(SketchPlane::World(
                 match arg {
                     "xy" => Plane::XY,
@@ -1402,6 +1423,8 @@ impl PartWorkspace {
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
                     "rim" => PickField::Rim,
+                    "from" => PickField::AlignFrom,
+                    "to" => PickField::AlignTo,
                     "curve" => PickField::Curve,
                     _ => match &Self::draft(cx)?.item.operation {
                         ModelingOperation::Fillet(f) => {

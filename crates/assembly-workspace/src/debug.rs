@@ -458,7 +458,7 @@ impl AssemblyWorkspace {
                     |snap| {
                         format!(
                             "{} on {} {}",
-                            crate::joints::at_label(&snap.at),
+                            snap.at.label(),
                             Self::instance_name(cx, snap.instance),
                             world(snap),
                         )

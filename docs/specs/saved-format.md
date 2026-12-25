@@ -243,6 +243,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     (`docs/specs/sketch-splines.md`). Older args and drafts read unchanged.
   - 43 of the Part module: `unsolved` in what a `DeleteParameter` stores
     (section 13). Older args and drafts read unchanged.
+  - 44 of the Part module: the Align of a Move (`align.md`). Older args and
+    drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -750,6 +752,13 @@ promise covers more than the bytes:
   `Drill::oriented` on a plane without `PlaneFrame::oriented` takes the
   normal from the face's orientation (`hole.md`). `GeometryKey::Plane`
   keeps the axis formula on every face.
+- Snap frames: where the snaps of joints and Aligns lie and which way they
+  look (`snap::frame_at`, and for the axis of a round face in an Align the
+  end stored in `AlignPick::toward`, or the kernel's own direction without
+  one), and the seating rule with its `FIT_TOLERANCE`
+  (`OpenEnd::seats`), which saved joints and saved Aligns both read. An
+  Align turns by the smallest turn, and within `TURNS_OVER` of half a turn
+  about the X direction of To (`align.md`).
 - Picking an axis from a face (`BuiltModel::repicked_axis`) sets
   `Axis::oriented`. The face the axis already holds, found by what both
   picks resolve to in the model and not by their names, turns Flip over
@@ -935,8 +944,9 @@ message:
   whose joints close a loop, three that have to be solved (`four-bar`,
   `slider-crank` and, solved together, `four-bar-together`), one that
   already holds (`door-on-two-hinges`) and one that can't hold
-  (`joint-conflict`), a text over an arc on its other side and one along a
-  spline (`text-on-curves`), ribs along a line, along two joined
+  (`joint-conflict`), a peg aligned into its hole and a block aligned
+  to an origin plane (`align`), a text over an arc on its other side and
+  one along a spline (`text-on-curves`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
   (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two

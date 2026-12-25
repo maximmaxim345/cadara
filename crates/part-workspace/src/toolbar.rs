@@ -153,6 +153,7 @@ fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
             &[],
             Some(Message::Drawing(DrawingMessage::Start)),
         )],
+        StepKind::Move => vec![entry("Align", Preset::Align)],
         StepKind::Sweep => vec![entry("Pipe or tube", Preset::Round)],
         _ => Vec::new(),
     }

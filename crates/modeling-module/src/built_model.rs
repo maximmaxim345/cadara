@@ -7,6 +7,7 @@ use crate::operation::datum_axis::WorldLine;
 use crate::operation::draft::DraftFaces;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::hole::{held_center, Hole, SketchPoints};
+use crate::operation::move_body::AlignPick;
 use crate::operation::open_chain::OpenChain;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::point::PointRef;
@@ -17,6 +18,7 @@ use crate::operation::sketch::{
 use crate::operation::sweep::CurveChain;
 use crate::persistent_data::Step;
 use crate::profile::{ProfileRegion, RegionLookup};
+use crate::snap::SnapGeometry;
 use crate::step_error::{
     AxisError, LostPick, PointError, ProjectionError, StepError, StepNote, StepWarning,
 };
@@ -332,6 +334,8 @@ pub struct ToolPreview {
     pub handle: Option<HandleAnchor>,
     /// Where the handles on the step's other numbers sit, for the steps that place them.
     pub number_handles: Vec<(crate::number::Number, HandleAnchor)>,
+    /// The way the From of an Align looked before the step moved its body.
+    pub align_from: Option<[f64; 3]>,
     /// The thread of the holes the step cuts out of the shape.
     pub thread: Option<WallThread>,
 }
@@ -570,6 +574,52 @@ impl BuiltModel {
             body.shape
                 .faces()
                 .any(|f| self.names.name_of(&Shape::from_face(&f)) == Some(face))
+        })
+    }
+
+    /// The body `pick` of an Align lies on.
+    #[must_use]
+    pub fn body_of_align_pick(&self, pick: &AlignPick) -> Option<&crate::body::Body> {
+        self.bodies
+            .iter()
+            .find(|body| pick.lies_on(&self.names, &body.shape))
+    }
+
+    /// The end of the cylinder `face` nearest to `at` on its wall, `None` where the wall doesn't
+    /// end on a whole circle of its own.
+    #[must_use]
+    pub fn cylinder_end_near(&self, face: &TopoRef, at: [f64; 3]) -> Option<SnapGeometry> {
+        let wall = self.names.resolve_single(face)?.as_face()?;
+        let span = wall.cylinder_span()?;
+        let (start, end) = (Point3::from(span.start), Point3::from(span.end));
+        let along = end - start;
+        let half = along.norm_squared() / 2.0;
+        let near = if along.dot(&(Point3::from(at) - start)) < half {
+            start
+        } else {
+            end
+        };
+        let rim = wall.edges().map(|e| Shape::from_edge(&e)).find(|edge| {
+            let own = || {
+                !self.shape.faces().any(|f| {
+                    f.cylinder_radius().is_some()
+                        && !Shape::from_face(&f).is_same(&Shape::from_face(&wall))
+                        && f.edges().any(|e| Shape::from_edge(&e).is_same(edge))
+                })
+            };
+            edge.as_edge().is_some_and(|e| {
+                e.circle_axis().is_some_and(|axis| {
+                    let center = axis.location();
+                    let center = Point3::new(center.x(), center.y(), center.z());
+                    (center - near).norm() < 1e-3 * along.norm()
+                }) && e
+                    .endpoints()
+                    .is_some_and(|(a, b)| Shape::from_vertex(&a).is_same(&Shape::from_vertex(&b)))
+            }) && own()
+        })?;
+        Some(SnapGeometry::CylinderEnd {
+            face: Box::new(face.clone()),
+            rim: self.names.reference(&rim, &self.shape)?,
         })
     }
 

@@ -119,6 +119,7 @@ impl BoxMode {
             | PickMode::Axis
             | PickMode::Rim
             | PickMode::Snaps
+            | PickMode::PartSnaps { .. }
             | PickMode::Measure
             | PickMode::Calibrate => None,
         }
@@ -350,8 +351,7 @@ impl BoxDrag {
                 .iter()
                 .any(|p| state.pick_is(p, &pick.name, &pick.fingerprint))
             {
-                state.view.last_pick = Some(pick.name.clone());
-                state.view.selected.insert(pick);
+                state.view.select(pick, None);
             }
         }
         for part in picks.parts {

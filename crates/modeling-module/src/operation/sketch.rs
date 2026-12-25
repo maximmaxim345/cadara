@@ -8,7 +8,7 @@ use crate::operation::sketch_text::{SketchText, TextChange};
 use crate::oval::{Oval, OvalPart};
 use crate::profile::{build_profile, profile_with_texts, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Isometry3, Point3, Rotation3, UnitQuaternion, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
 use occara::shape::{Edge, EdgeError, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
@@ -260,6 +260,16 @@ impl ResolvedFrame {
             y_axis,
             normal,
         }
+    }
+
+    /// The frame as a placement, Z along its normal.
+    #[must_use]
+    pub fn isometry(&self) -> Isometry3<f64> {
+        let rotation = Rotation3::from_basis_unchecked(&[self.x_axis, self.y_axis, self.normal]);
+        Isometry3::from_parts(
+            self.origin.into(),
+            UnitQuaternion::from_rotation_matrix(&rotation),
+        )
     }
 
     /// The frame moved along its normal.

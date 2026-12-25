@@ -117,6 +117,7 @@ impl Writer {
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
                 handle: preview.handle,
                 number_handles: preview.number_handles.clone(),
+                align_from: preview.align_from,
                 thread: preview.thread,
             }),
         };
@@ -323,6 +324,7 @@ impl Reader {
                     .collect::<Option<_>>()?,
                 handle: preview.handle,
                 number_handles: preview.number_handles,
+                align_from: preview.align_from,
                 thread: preview.thread,
             }),
             None => None,
@@ -517,6 +519,7 @@ struct Preview {
     removed: Vec<usize>,
     handle: Option<HandleAnchor>,
     number_handles: Vec<(Number, HandleAnchor)>,
+    align_from: Option<[f64; 3]>,
     thread: Option<WallThread>,
 }
 
