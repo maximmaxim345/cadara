@@ -1180,6 +1180,64 @@ fn finish_and_extrude_says_when_the_region_it_showed_for_is_gone() {
 }
 
 #[test]
+fn undo_after_the_finger_is_gone_draws_no_line_back_to_where_it_was() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.lag_meshes();
+    part.msg("tool:line");
+    for (x, y) in [(-20.0, 20.0), (20.0, 20.0), (20.0, -20.0)] {
+        part.tap_sketch(x, y);
+    }
+    part.msg("undo");
+    assert!(part.view_state().tools.tool_state.preview.is_empty());
+}
+
+#[test]
+fn undo_of_a_line_drawn_with_a_finger_moves_the_length_to_the_end_left() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    for (x, y) in [(-20.0, 20.0), (20.0, 20.0), (20.0, -20.0)] {
+        part.tap_sketch(x, y);
+    }
+    part.msg("undo");
+    let view = part.view_state();
+    let tool = &view.tools.tool_state;
+    let [length] = tool.sizes.as_slice() else {
+        panic!("a line has one size: {:?}", tool.sizes);
+    };
+    assert_eq!(length.origin, tool.pending[0].pos);
+    assert!((length.origin.y - 20.0).abs() < 1.0, "{length:?}");
+}
+
+#[test]
+fn a_finger_that_drew_a_circle_leaves_it_unlit_and_trim_cuts_it() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.lag_meshes();
+    part.msg("tool:rect");
+    part.tap_sketch(-20.0, -20.0);
+    part.tap_sketch(20.0, 20.0);
+    part.msg("tool:circle");
+    part.tap_sketch(20.0, 0.0);
+    part.tap_sketch(30.0, 0.0);
+    assert_eq!(part.view_state().tools.sketch_hover, None);
+
+    part.msg("tool:trim");
+    part.tap_sketch(10.0, 0.0);
+    assert!(
+        drafted(&part)
+            .entities
+            .iter()
+            .any(|(_, e)| matches!(e, SketchEntity::Arc { .. })),
+        "the circle became an arc"
+    );
+}
+
+#[test]
 fn sketch_from_the_toolbar_sits_on_the_selected_datum() {
     let mut part = WorkspaceHarness::part();
     box_under_a_datum(&mut part);

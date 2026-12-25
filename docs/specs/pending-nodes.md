@@ -36,8 +36,9 @@ last model stands in.
   curve that only got longer stays where it is. A fill whose curves no
   longer enclose it the way they did, like a plate whose hole grew past its
   edge, is left out until the new regions are found. Hover highlights no
-  region meanwhile, and a resting pointer highlights the one under it once
-  it is found. A click finds the regions at once, so it picks from the
+  region meanwhile, and a resting mouse highlights the one under it once
+  it is found, while nothing lights up where a finger was lifted. A click
+  finds the regions at once, so it picks from the
   sketch as it is, and a tool takes its regions from the sketch as it is
   too, never from an older one.
 - A dialog or typed value that frames the scene waits until the drawn mesh
