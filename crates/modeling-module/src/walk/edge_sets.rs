@@ -133,12 +133,15 @@ impl WalkState<'_> {
         fillet: &Fillet,
         at: &SetTarget<'_>,
     ) -> Option<EdgeSet<'static>> {
-        let (edges, picks) = self.fillet_target(step, at.target, at.place)?;
+        let feature = EdgeFeature::fillet(at.radius);
+        let mut elsewhere = self.later_picks.clone();
+        elsewhere.extend(fillet.picks_beside(at.place.unwrap_or(0)).cloned());
+        let (edges, picks) = self.fillet_target(step, at.target, at.place, feature, &elsewhere)?;
         let number = at.id.map_or(Number::Radius, Number::RadiusOf);
         let mut set = EdgeSet {
             place: at.place,
             number,
-            feature: EdgeFeature::fillet(at.radius),
+            feature,
             edges,
             picks,
             ends: None,

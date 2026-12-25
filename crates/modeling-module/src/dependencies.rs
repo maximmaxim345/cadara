@@ -27,10 +27,49 @@ use crate::step_error::{
     ProfileError, ScaleError, ShellError, SketchError, SplitError, ThickenError, ThreadError,
     WalkError,
 };
-use crate::topo::name::TopoRef;
+use crate::topo::name::{SubshapeKind, TopoName, TopoRef};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// For each fillet and chamfer of `steps`, the edge references of the steps after it, suppressed
+/// ones too, that name an edge it picks. A piece of that edge stays with the later step.
+pub fn later_picks(steps: &[Step]) -> HashMap<Uuid, Vec<TopoRef>> {
+    let edges: Vec<Vec<&TopoRef>> = steps
+        .iter()
+        .map(|step| {
+            let mut refs = step.operation.topo_references();
+            refs.retain(|r| r.name.kind == SubshapeKind::Edge);
+            refs
+        })
+        .collect();
+    let mut naming: HashMap<&TopoName, Vec<(usize, &TopoRef)>> = HashMap::new();
+    for (index, refs) in edges.iter().enumerate() {
+        for r in refs {
+            naming.entry(r.name.uncut()).or_default().push((index, r));
+        }
+    }
+    let picks_edges = |step: &Step| {
+        matches!(
+            step.operation,
+            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
+        )
+    };
+    let mut later = HashMap::new();
+    for (index, step) in steps.iter().enumerate().filter(|(_, s)| picks_edges(s)) {
+        let picks: Vec<TopoRef> = edges[index]
+            .iter()
+            .flat_map(|r| &naming[r.name.uncut()])
+            .filter(|(at, _)| *at > index)
+            .map(|(_, r)| (*r).clone())
+            .collect();
+        if !picks.is_empty() {
+            later.insert(step.id, picks);
+        }
+    }
+    later
+}
 
 impl ModelingOperation {
     /// Steps this operation references directly, possibly with repeats.

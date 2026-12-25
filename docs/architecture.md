@@ -924,7 +924,9 @@ Failures are data: `WalkState::fail` pushes a `StepError`.
 **The walk cache.** `WalkCache` (`src/walk/cache.rs`) keeps one chain of
 `Link`s per part: for each step of the part's last walk, the resolved step,
 its input error, whether it was the previewed draft, which attachments it
-read, and the full walk state after it (`Link::after`, so memory per open
+read, for a Fillet or Chamfer the picks of later steps that keep pieces of a
+cut edge (`later_picks` in `src/dependencies.rs`, `naming.md` section 21),
+and the full walk state after it (`Link::after`, so memory per open
 part grows with steps times model size). `Walking::resume` restores the
 state after the longest prefix whose links match the planned steps by
 equality of the resolved `Step` and those flags, the reserved part numbers

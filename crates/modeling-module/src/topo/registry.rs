@@ -1201,7 +1201,7 @@ impl NameRegistry {
         pieces
     }
 
-    fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
+    pub(super) fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
         adjacency
             .iter()
             .filter(|n| {

@@ -233,6 +233,7 @@ impl PersistentData {
             .iter()
             .map(|(s, _)| s.resolved(&parameters))
             .collect();
+        let mut later_picks = crate::dependencies::later_picks(steps);
         let mut before = 0;
         let planned: Vec<cache::Planned<'_, '_>> = plan
             .steps
@@ -247,6 +248,7 @@ impl PersistentData {
                     step: resolved,
                     role: *role,
                     previewed: (plan.preview == Some(step.id)).then_some(plan.handle_drag),
+                    later_picks: later_picks.remove(&step.id).unwrap_or_default(),
                     walked,
                 }
             })
@@ -259,6 +261,7 @@ impl PersistentData {
             .names
             .repair_only(Some(plan.steps.iter().map(|(step, _)| step.id).collect()));
         for planned in &planned[taken..] {
+            state.later_picks.clone_from(&planned.later_picks);
             match planned.role {
                 Role::Apply => {
                     state.apply(planned.step, planned.walked);
@@ -453,6 +456,8 @@ struct WalkState<'a> {
     snapshots: Vec<(Uuid, Shape)>,
     /// Names of the suppressed steps, for the errors of steps reading them.
     suppressed: HashMap<Uuid, String>,
+    /// The picks of later steps that keep pieces from the fillet or chamfer being applied.
+    later_picks: Vec<TopoRef>,
     /// Names of all steps, for the errors and warnings of steps reading them.
     step_names: HashMap<Uuid, String>,
     /// The steps making a New body that holds no face, edge or corner of another one.
@@ -506,6 +511,7 @@ impl<'a> WalkState<'a> {
                 .filter(|s| s.suppressed)
                 .map(|s| (s.id, s.name.clone()))
                 .collect(),
+            later_picks: Vec::new(),
             step_names: steps.iter().map(|s| (s.id, s.name.clone())).collect(),
             own_body_steps: steps
                 .iter()

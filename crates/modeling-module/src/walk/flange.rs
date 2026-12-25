@@ -1,5 +1,5 @@
 use super::contour_flange::rounded_up;
-use super::edge_feature::resolve_picks;
+use super::edge_feature::resolve_edges;
 use super::prism::prism;
 use super::{compound_of, kernel_point, overlaps, Check, WalkState, FLUSH};
 use crate::built_model::HandleAnchor;
@@ -33,7 +33,7 @@ pub(super) const SIDES: [CapSide; 2] = [CapSide::Start, CapSide::End];
 
 impl WalkState<'_> {
     pub(super) fn apply_flange(&mut self, step: Uuid, flange: &Flange) {
-        let (edges, picks, unresolved) = resolve_picks(&self.names, &flange.edges);
+        let (edges, picks, unresolved) = resolve_edges(&self.names, &flange.edges);
         if unresolved {
             self.report_lost_edges(
                 step,

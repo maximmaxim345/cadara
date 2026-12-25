@@ -18,6 +18,10 @@ picking on the original edges.
 - A click on a picked edge removes it, and the preview follows. Picking and
   removing edges is one undo step each in the dialog's own history, as
   today.
+- An edge a step before the Fillet has cut is picked and lit on all the pieces
+  the Fillet rounds. A click on one of them removes only that piece
+  (`naming.md` section 21), and a click on a face means only the pieces around
+  that face.
 - Edges pick on the body before the step, never on the preview: the
   rounded faces and their edges never hover or pick, and an edge the
   preview rounded away or covered stays where it was for hover and

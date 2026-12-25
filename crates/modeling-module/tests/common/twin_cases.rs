@@ -63,7 +63,7 @@ fn sketch(
     }
 }
 
-fn circle(plane: SketchPlane, base: u128, (x, y): (f64, f64), radius: f64) -> Sketch {
+pub fn circle(plane: SketchPlane, base: u128, (x, y): (f64, f64), radius: f64) -> Sketch {
     sketch(
         plane,
         &[(base, x, y)],

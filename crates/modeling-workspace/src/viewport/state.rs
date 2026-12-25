@@ -426,6 +426,12 @@ pub struct Inbox {
     pub hovered_body: Option<modeling_module::body::BodyId>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
+    /// The edges picked are for a fillet or chamfer, which takes every piece of one that was cut.
+    pub picks_pieces: bool,
+    /// The held picks are the edges of a fillet or chamfer.
+    pub holds_pieces: bool,
+    /// The picks of later steps that keep pieces of a cut edge from the open fillet or chamfer.
+    pub later_picks: Vec<TopoRef>,
     /// The instance whose faces snap picks pass over, the part of a joint's other snap.
     pub snaps_skip: Option<Uuid>,
     /// An image file picked for a draft, drawn until the project stores it.
@@ -579,6 +585,17 @@ impl ModelingViewportState {
     /// that went to another piece of a cut subshape for the piece picked.
     #[must_use]
     pub fn pick_is(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+        self.stands_for(pick, name, fingerprint, self.inbox.picks_pieces)
+    }
+
+    /// [`Self::pick_is`], with `pieces` standing for what a fillet or chamfer takes of a cut edge.
+    fn stands_for(
+        &self,
+        pick: &SelectedPick,
+        name: &TopoName,
+        fingerprint: &Fingerprint,
+        pieces: bool,
+    ) -> bool {
         let model = self.view.model.as_ref();
         let current = model.and_then(|m| m.0.names.beside(&pick.name).current_name(&pick.name));
         let same = pick.name == *name || current.as_ref() == Some(name);
@@ -590,6 +607,20 @@ impl ModelingViewportState {
             .filter(|_| name.kind == SubshapeKind::Edge)
             .or(self.view.model.as_ref());
         let names = || Some(model?.0.names.beside(&pick.name));
+        if pieces && name.kind == SubshapeKind::Edge && name.is_piece_of_same(&pick.name) {
+            if let Some(model) = model {
+                let names = &model.0.names;
+                let taken = names
+                    .pick_pieces(&pick.reference(), &self.inbox.later_picks)
+                    .taken;
+                if !taken.is_empty() {
+                    return taken
+                        .iter()
+                        .filter_map(|piece| names.live_of(piece))
+                        .any(|(_, at)| at == *fingerprint);
+                }
+            }
+        }
         if pick.name.holds_order_index() && (same || name.alike_but_order(&pick.name)) {
             if let Some(found) =
                 names().and_then(|names| names.matching_alike(&pick.name, &pick.fingerprint))
@@ -623,7 +654,42 @@ impl ModelingViewportState {
     #[must_use]
     pub fn holds(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
         self.inbox.held_edges.contains(name)
-            || (self.inbox.held_picks.iter()).any(|pick| self.pick_is(pick, name, fingerprint))
+            || (self.inbox.held_picks.iter())
+                .any(|pick| self.stands_for(pick, name, fingerprint, self.inbox.holds_pieces))
+    }
+
+    /// Takes the pick `existing` out of the selection, leaving the pieces beside `entry` it also
+    /// stood for as picks of their own.
+    pub(crate) fn unpick(&mut self, existing: &SelectedPick, entry: &SelectedPick) {
+        self.view.selected.shift_remove(existing);
+        let edges_of = (self.view.before_draft.as_ref()).or(self.view.model.as_ref());
+        let Some(model) = edges_of.filter(|_| self.inbox.picks_pieces) else {
+            return;
+        };
+        let names = &model.0.names;
+        let taken = names
+            .pick_pieces(&existing.reference(), &self.inbox.later_picks)
+            .taken;
+        let is_clicked =
+            |piece: &&Shape| (names.live_of(piece)).is_some_and(|(_, at)| at == entry.fingerprint);
+        if taken.len() < 2 || !taken.iter().any(is_clicked) {
+            return;
+        }
+        let around = names.neighbors(&model.0.shape);
+        let others: Vec<SelectedPick> = taken
+            .into_iter()
+            .filter(|piece| !is_clicked(piece))
+            .filter_map(|piece| around.reference(piece))
+            .map(|piece| SelectedPick {
+                kind: piece.name.kind,
+                name: piece.name,
+                fingerprint: piece.fingerprint,
+                planar: existing.planar,
+                adjacency: piece.adjacency,
+                thread: None,
+            })
+            .collect();
+        self.view.selected.extend(others);
     }
 
     /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint`.

@@ -33,6 +33,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   cursor too.
 - All faces and edges of a real thread pick as one, standing for the wall it
   was cut into (`thread.md`, A click on a thread).
+- The Edges field of a Fillet or Chamfer lights every piece its
+  step takes of an edge that was cut (`naming.md` section 21).
 - Outside sketch mode, regions and curves of visible sketches are pickable
   too, a curve within 5 px wins over the region it bounds, and the nearest
   one under the cursor wins over a face it is not behind.

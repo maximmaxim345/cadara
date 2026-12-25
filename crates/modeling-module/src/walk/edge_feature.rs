@@ -5,10 +5,13 @@ use super::WalkState;
 use crate::number::Number;
 use crate::operation::chamfer::{Chamfer, ChamferTarget, SecondSize};
 use crate::operation::fillet::{Fillet, FilletTarget};
+use crate::persistent_data::ModelingTransaction;
 use crate::step_error::{
-    ChamferError, Corner, Distances, FilletError, Length, PickedEdge, StepWarning, WalkError,
+    lowercased, ChamferError, Corner, Distances, FilletError, Length, PickedEdge, StepWarning,
+    WalkError,
 };
 use crate::topo::name::{NameTag, SubshapeKind, ThreadFace, TopoName, TopoRef};
+use crate::topo::pieces::EdgePieces;
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::shape::{ChamferBuilder, Compound, Edge, Face, FilletBuilder, Shape, ShapeHistory};
@@ -32,6 +35,13 @@ impl EdgeFeature<'_> {
         match self {
             Self::Fillet { .. } => NameTag::FilletFace,
             Self::Chamfer { .. } => NameTag::ChamferFace,
+        }
+    }
+
+    const fn missing_error(self) -> WalkError {
+        match self {
+            Self::Fillet { .. } => WalkError::Fillet(FilletError::MissingTarget),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::MissingTarget),
         }
     }
 
@@ -551,61 +561,42 @@ impl WalkState<'_> {
         }
     }
 
-    /// The edges `target` picks with their places in the pick list, `None` with none left to round.
-    /// `place` is the set they belong to in a fillet of several.
+    /// The edges `target` picks for `feature` with their places in the pick list, `None` with none left to round.
+    /// `place` is the set they belong to in a fillet of several, and a piece of a cut edge one of the `elsewhere` picks
+    /// stands for stays with it.
     pub(super) fn fillet_target(
         &mut self,
         step: Uuid,
         target: &FilletTarget,
         place: Option<usize>,
+        feature: EdgeFeature<'_>,
+        elsewhere: &[TopoRef],
     ) -> Option<(Vec<Edge>, Vec<Option<usize>>)> {
-        let (chosen, picks, unresolved): (Vec<Edge>, Vec<Option<usize>>, bool) = match target {
-            FilletTarget::WholeBody => {
-                let edges: Vec<Edge> = self.body.edges().collect();
-                let picks = vec![None; edges.len()];
-                (edges, picks, false)
-            }
-            FilletTarget::Face(r) => self
-                .names
-                .resolve_single(r)
-                .and_then(Shape::as_face)
-                .map_or_else(
-                    || (Vec::new(), Vec::new(), true),
-                    |face| {
-                        let edges: Vec<Edge> = face.edges().collect();
-                        let picks = vec![None; edges.len()];
-                        (edges, picks, false)
+        let (refs, resolved): (&[TopoRef], _) = match target {
+            FilletTarget::WholeBody => (&[], ResolvedPicks::unpicked(self.body.edges())),
+            FilletTarget::Face(r) => {
+                let face = self.names.resolve_single(r).and_then(Shape::as_face);
+                let resolved = face.map_or_else(
+                    || ResolvedPicks {
+                        unresolved: true,
+                        ..ResolvedPicks::default()
                     },
-                ),
-            FilletTarget::Edges(refs) => resolve_picks(&self.names, refs),
+                    |face| ResolvedPicks::unpicked(face.edges()),
+                );
+                (&[], resolved)
+            }
+            FilletTarget::Edges(refs) => (refs, resolve_picks(&self.names, refs, elsewhere)),
         };
-        if unresolved {
-            let picked = match target {
-                FilletTarget::Edges(refs) => refs.as_slice(),
-                FilletTarget::WholeBody | FilletTarget::Face(_) => &[],
-            };
-            self.report_lost_edges(
-                step,
-                picked,
-                &picks,
-                place,
-                FilletError::MissingTarget.into(),
-            );
-        }
-        // An empty pick list is a fillet still being set up, not an error.
-        (!chosen.is_empty()).then_some((chosen, picks))
+        self.edges_of_picks(step, refs, resolved, place, feature)
     }
 
     pub(super) fn apply_chamfer(&mut self, step: Uuid, c: &Chamfer) {
         let ChamferTarget::Edges(refs) = &c.target;
-        let (chosen, picks, unresolved) = resolve_picks(&self.names, refs);
-        if unresolved {
-            self.report_lost_edges(step, refs, &picks, None, ChamferError::MissingTarget.into());
-        }
-        // An empty pick list is a chamfer still being set up, not an error.
-        if chosen.is_empty() {
+        let resolved = resolve_picks(&self.names, refs, &self.later_picks);
+        let even = EdgeFeature::chamfer(c.distance);
+        let Some((chosen, picks)) = self.edges_of_picks(step, refs, resolved, None, even) else {
             return;
-        }
+        };
         let mut sides: Vec<Side> = Vec::new();
         if let Some(uneven) = c.uneven.as_deref() {
             match sides_of(&self.body, &self.names, uneven, refs, &chosen, &picks) {
@@ -636,6 +627,43 @@ impl WalkState<'_> {
                 ends: None,
             }],
         );
+    }
+
+    /// The edges `feature` takes of what the picks `refs` resolved to with their places in the pick list, reporting what it
+    /// leaves out, `None` with none left.
+    fn edges_of_picks(
+        &mut self,
+        step: Uuid,
+        refs: &[TopoRef],
+        mut resolved: ResolvedPicks,
+        place: Option<usize>,
+        feature: EdgeFeature<'_>,
+    ) -> Option<(Vec<Edge>, Vec<Option<usize>>)> {
+        // Pieces the kernel refuses don't take the other picked edges down with them.
+        if let Some(fewer) = resolved.without_pieces() {
+            let builds = |picks: &ResolvedPicks| {
+                feature.builds(&self.body, &picks.edges.iter().collect::<Vec<_>>())
+            };
+            if !builds(&resolved) && builds(&fewer) {
+                resolved = fewer;
+            }
+        }
+        let ResolvedPicks {
+            edges,
+            picks,
+            unresolved,
+            cut,
+            ..
+        } = resolved;
+        if unresolved {
+            self.report_lost_edges(step, refs, &picks, place, feature.missing_error());
+        }
+        // An empty pick list is a feature still being set up, not an error.
+        if edges.is_empty() {
+            return None;
+        }
+        self.warn_of_left_pieces(step, &edges, cut, place, feature);
+        Some((edges, picks))
     }
 
     /// Fails `step` with `error` when no picked edge is left, else warns how many of the `picked` were lost,
@@ -686,6 +714,60 @@ impl WalkState<'_> {
             ),
             accept: vec![],
             pick_again: Some(error),
+        });
+    }
+
+    /// Warns that `feature` leaves out pieces of `cut` edges that are not in `chosen`, with Looks
+    /// right storing the piece each of them takes.
+    fn warn_of_left_pieces(
+        &mut self,
+        step: Uuid,
+        chosen: &[Edge],
+        mut cut: Vec<CutPick>,
+        place: Option<usize>,
+        feature: EdgeFeature<'_>,
+    ) {
+        let is_chosen = |piece: &Shape| {
+            let mut chosen = chosen.iter();
+            chosen.any(|edge| Shape::from_edge(edge).is_same(piece))
+        };
+        cut.retain(|c| !c.left.iter().all(is_chosen));
+        if cut.is_empty() {
+            return;
+        }
+        let done = match feature {
+            EdgeFeature::Fillet { .. } => "rounded",
+            EdgeFeature::Chamfer { .. } => "chamfered",
+        };
+        let message = if cut.len() == 1 {
+            format!("A picked edge was cut into pieces and not all of them are {done}, check it.")
+        } else {
+            format!(
+                "{} picked edges were cut into pieces and not all of them are {done}, check them.",
+                cut.len()
+            )
+        };
+        let one_each: Option<Vec<(TopoRef, TopoRef)>> = cut
+            .into_iter()
+            .map(|c| match c.taken.as_slice() {
+                [only] => Some((c.pick, self.names.reference(only, &self.body)?)),
+                _ => None,
+            })
+            .collect();
+        self.warnings.push(StepWarning {
+            step,
+            message: place.map_or_else(
+                || message.clone(),
+                |set| format!("In set {}, {}", set + 1, lowercased(&message)),
+            ),
+            accept: one_each
+                .map(|replacements| ModelingTransaction::ReplaceReferences {
+                    step_id: step,
+                    replacements,
+                })
+                .into_iter()
+                .collect(),
+            pick_again: Some(in_set(place, feature.missing_error())),
         });
     }
 
@@ -892,7 +974,7 @@ impl WalkState<'_> {
 }
 
 /// The edges each picked reference resolves to, with the reference's place in the pick list.
-pub(super) fn resolve_picks(
+pub(super) fn resolve_edges(
     names: &NameRegistry,
     refs: &[TopoRef],
 ) -> (Vec<Edge>, Vec<Option<usize>>, bool) {
@@ -906,6 +988,89 @@ pub(super) fn resolve_picks(
         edges.extend(resolved);
     }
     (edges, picks, unresolved)
+}
+
+/// The edges a fillet or chamfer works on.
+#[derive(Default)]
+struct ResolvedPicks {
+    edges: Vec<Edge>,
+    /// The place in the pick list of the pick each edge is for.
+    picks: Vec<Option<usize>>,
+    /// Whether some pick resolved to nothing or to other kinds.
+    unresolved: bool,
+    cut: Vec<CutPick>,
+    /// The places of the picks that find no edge but stand for all pieces of one.
+    by_pieces: Vec<usize>,
+}
+
+/// A pick of an edge that was cut into pieces, not all of which the pick takes.
+#[derive(Clone)]
+struct CutPick {
+    /// The place of `pick` in the pick list.
+    index: usize,
+    pick: TopoRef,
+    taken: Vec<Shape>,
+    left: Vec<Shape>,
+}
+
+impl ResolvedPicks {
+    /// `edges` nobody picked one by one.
+    fn unpicked(edges: impl Iterator<Item = Edge>) -> Self {
+        let edges: Vec<Edge> = edges.collect();
+        Self {
+            picks: vec![None; edges.len()],
+            edges,
+            ..Self::default()
+        }
+    }
+
+    /// These with the picks that only stand for pieces counted as lost, `None` when there are none
+    /// or nothing else is picked.
+    fn without_pieces(&self) -> Option<Self> {
+        let kept = |pick: &Option<usize>| pick.is_none_or(|index| !self.by_pieces.contains(&index));
+        if self.by_pieces.is_empty() || !self.picks.iter().any(kept) {
+            return None;
+        }
+        let (picks, edges) = (self.picks.iter().zip(&self.edges))
+            .filter(|(pick, _)| kept(pick))
+            .map(|(pick, edge)| (*pick, edge.clone()))
+            .unzip();
+        let cut = self.cut.iter().filter(|cut| kept(&Some(cut.index)));
+        Some(Self {
+            edges,
+            picks,
+            unresolved: true,
+            cut: cut.cloned().collect(),
+            by_pieces: Vec::new(),
+        })
+    }
+}
+
+fn resolve_picks(names: &NameRegistry, refs: &[TopoRef], later: &[TopoRef]) -> ResolvedPicks {
+    let mut resolved = ResolvedPicks::default();
+    for (index, r) in refs.iter().enumerate() {
+        let EdgePieces { taken, left, found } = names.pick_pieces(r, later);
+        let edges: Vec<Edge> = taken.iter().filter_map(|s| s.as_edge()).collect();
+        if edges.is_empty() || edges.len() != taken.len() {
+            resolved.unresolved = true;
+            continue;
+        }
+        if !found {
+            resolved.by_pieces.push(index);
+        }
+        let picks = std::iter::repeat_n(Some(index), edges.len());
+        resolved.picks.extend(picks);
+        resolved.edges.extend(edges);
+        if !left.is_empty() {
+            resolved.cut.push(CutPick {
+                index,
+                pick: r.clone(),
+                taken: taken.into_iter().cloned().collect(),
+                left: left.into_iter().cloned().collect(),
+            });
+        }
+    }
+    resolved
 }
 
 /// Another builder of `parts` with what it builds, after `failed` did not. It is the one to explain when none builds.

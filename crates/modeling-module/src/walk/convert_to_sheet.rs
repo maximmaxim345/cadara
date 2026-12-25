@@ -1,4 +1,4 @@
-use super::edge_feature::resolve_picks;
+use super::edge_feature::resolve_edges;
 use super::flange::{numbered, vector, SIDES};
 use super::prism::prism;
 use super::{compound_of, kernel_point, point3, Check, WalkState};
@@ -132,7 +132,7 @@ impl WalkState<'_> {
             self.fail(step, ConvertError::MissingFace);
             return;
         };
-        let (edges, picks, unresolved) = resolve_picks(&self.names, &convert.bends);
+        let (edges, picks, unresolved) = resolve_edges(&self.names, &convert.bends);
         if unresolved {
             self.report_lost_edges(
                 step,

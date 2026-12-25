@@ -3832,6 +3832,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = field.mode(&draft.item.operation);
                 s.inbox.thread_faces = field == PickField::Features;
+                s.inbox.picks_pieces = matches!(field, PickField::Edges | PickField::SetEdges(_));
                 clear_picks(s);
                 if seed_now {
                     field.seed(
@@ -4297,6 +4298,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Normal;
                 s.inbox.thread_faces = false;
+                s.inbox.picks_pieces = false;
                 clear_picks(s);
             });
     }
@@ -4634,7 +4636,8 @@ impl PartWorkspace {
     }
 
     /// Draws the edges of the open Fillet, Chamfer, Flange, Convert to sheet or Sweep as picked while the
-    /// field holding them does not pick, and the bodies of a Combine's Target or Tools while the other one picks.
+    /// field holding them does not pick, and the bodies of a Combine's Target or Tools while the other one picks,
+    /// and tells the view which pieces of cut edges stay with other picks.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
@@ -4664,6 +4667,22 @@ impl PartWorkspace {
             .iter()
             .map(|r| to_pick(r, SubshapeKind::Edge))
             .collect();
+        // The picks that keep pieces of a cut edge, `None` for a step that takes the edge it finds.
+        let later = Self::draft(cx).and_then(|d| match &d.item.operation {
+            ModelingOperation::Fillet(f) => {
+                let mut later = d.later_picks(Self::steps(cx));
+                if let Some(place) =
+                    (self.active_field).and_then(|field| crate::fillet_sets::place_of(f, field))
+                {
+                    later.extend(f.picks_beside(place).cloned());
+                }
+                Some(later)
+            }
+            ModelingOperation::Chamfer(_) => Some(d.later_picks(Self::steps(cx))),
+            _ => None,
+        });
+        let holds_pieces = later.is_some();
+        let later = later.unwrap_or_default();
         // Without a picking field the preview shows, whose colors a tint would cover.
         let held_bodies = Self::draft(cx).map_or_else(Vec::new, |d| match &d.item.operation {
             ModelingOperation::Combine(c) => match self.active_field {
@@ -4676,6 +4695,10 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.holds_pieces = holds_pieces;
+                if s.inbox.later_picks != later {
+                    s.inbox.later_picks = later;
+                }
                 if s.inbox.held_picks != held {
                     s.inbox.held_picks = held;
                 }
