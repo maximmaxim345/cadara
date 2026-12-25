@@ -1520,7 +1520,7 @@ fn the_handles_run_from_the_end_and_around_the_axis() {
             .number_handles
             .iter()
             .find(|(n, _)| *n == number)
-            .map(|(_, h)| *h)
+            .map(|(_, h)| h.clone())
             .expect("the number has a handle")
     };
     let HandleAnchor::Arrow { origin, direction } = handle(Number::FromEnd) else {

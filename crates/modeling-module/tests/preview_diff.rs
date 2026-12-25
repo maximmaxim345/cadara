@@ -1,7 +1,7 @@
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::loft::Loft;
+use modeling_module::operation::loft::{Loft, LoftEnd};
 use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::sketch::{Plane, Sketch, SketchPlane};
 use modeling_module::operation::sweep::CurveChain;
@@ -73,6 +73,12 @@ fn waisted_loft(shift: f64, twist: f64) -> PersistentData {
             mode: ExtrudeMode::Add,
             owns_faces: true,
             centerline: CurveChain::default(),
+            points: vec![],
+            closed: false,
+            follows_turns: false,
+            makes_planes: false,
+            start: LoftEnd::default(),
+            end: LoftEnd::default(),
         }),
     );
     pd

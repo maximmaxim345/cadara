@@ -192,7 +192,9 @@ pub(super) fn model_hit(
                 .map(ModelHit::Point)
         }
         PickMode::Center => {
-            if let Some((sketch, point)) = point_hit(sketches, camera, position, bounds) {
+            if let Some((sketch, point)) =
+                point_hit(sketches, camera, position, bounds, |_, _| true)
+            {
                 return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
             }
             let round = near_edges(

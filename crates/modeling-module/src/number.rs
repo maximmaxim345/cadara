@@ -219,7 +219,7 @@ impl Number {
             Self::Gap => "Gap",
             Self::SnapSize => "Snap size",
             Self::BendRadius => "Inside radius",
-            Self::Length => "Length",
+            Self::Length | Self::ThreadLength => "Length",
             Self::StartInset => "Start inset",
             Self::EndInset => "End inset",
             Self::ReliefWidth => "Relief width",
@@ -238,7 +238,6 @@ impl Number {
             Self::Module => "Module",
             Self::Back => "Back",
             Self::Play => "Play",
-            Self::ThreadLength => "Length",
         }
     }
 

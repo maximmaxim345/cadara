@@ -133,7 +133,6 @@ fn clear_hover(state: &mut ModelingViewportState) {
 /// in plain selection, Measure and [`PickMode::FacesOrDatums`]).
 #[must_use]
 #[allow(clippy::too_many_lines, reason = "one block per kind of candidate")]
-#[allow(clippy::too_many_lines)]
 pub fn candidates(
     state: &ModelingViewportState,
     sketches: &[VisibleSketch],

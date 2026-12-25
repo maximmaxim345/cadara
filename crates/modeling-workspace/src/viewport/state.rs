@@ -1758,6 +1758,7 @@ impl SnapPick {
                 fingerprint: edge.fingerprint,
                 planar: true,
                 adjacency: edge.adjacency,
+                thread: None,
             },
             point: SnapPoint {
                 kind: SnapKind::EdgeEnd(end),
