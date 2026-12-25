@@ -37,7 +37,7 @@ fn test_invalid_node_errors() {
 fn test_incompatible_input_ports() {
     #[derive(Debug, Clone, PartialEq)]
     struct IncompatibleNode;
-    #[node(IncompatibleNode -> (scene, output))]
+    #[node(IncompatibleNode -> (!scene, output))]
     fn run(&self, _input: &usize) -> (SceneGraph, usize) {
         unimplemented!()
     }
@@ -59,7 +59,7 @@ fn test_type_mismatch_error() {
     // Try to add a node with mismatched input type
     #[derive(Debug, Clone, PartialEq)]
     struct MismatchedNode;
-    #[node(MismatchedNode -> (scene, output))]
+    #[node(MismatchedNode -> (!scene, output))]
     fn run(
         &self,
         _scene: &SceneGraph,

@@ -54,6 +54,14 @@ pub enum ExecuteError {
     ComputeError(#[from] computegraph::ComputeError),
 }
 
+/// Errors that can occur when changing a scene graph with [`SceneGraph::edit`]
+#[derive(thiserror::Error, Debug)]
+pub enum SceneGraphEditError {
+    /// The plugin state has another type than the one the scene graph is edited with
+    #[error("The scene graph has a plugin state of another type: expected {expected:?}, found {found:?}")]
+    StateTypeMismatch { expected: TypeId, found: TypeId },
+}
+
 #[derive(Debug, Clone)]
 struct ViewportPluginNode {
     node: NodeHandle,
@@ -91,7 +99,8 @@ pub struct UpdateNodePorts<T> {
 
 #[derive(Debug, Clone)]
 pub struct SceneGraph {
-    pub graph: ComputeGraph,
+    graph: ComputeGraph,
+    state_type: TypeId,
     init_state: OutputPortUntyped,
     render_state_in: InputPortUntyped,
     render_primitive_out: OutputPort<Box<dyn crate::ErasedPrimitive>>,
@@ -107,6 +116,50 @@ pub struct SceneGraph {
 type BackdropOf = fn(Box<dyn computegraph::SendSyncAny>) -> Backdrop;
 
 impl SceneGraph {
+    /// Changes the nodes and ports of this scene graph through `edit`, for a plugin that builds
+    /// on the one before it. The backdrop port stays as it is.
+    ///
+    /// `T` is the type of the plugin state. A plugin that works with any state is a generic node.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SceneGraphEditError::StateTypeMismatch`], without calling `edit`, if the plugin
+    /// state is no `T`.
+    pub fn edit<T: 'static, R>(
+        &mut self,
+        edit: impl FnOnce(&mut SceneGraphBuilder<T>) -> R,
+    ) -> Result<R, SceneGraphEditError> {
+        let expected = TypeId::of::<T>();
+        if self.state_type != expected {
+            return Err(SceneGraphEditError::StateTypeMismatch {
+                expected,
+                found: self.state_type,
+            });
+        }
+        let mut builder = SceneGraphBuilder {
+            graph: std::mem::take(&mut self.graph),
+            initial_state: self.init_state.clone().to_typed(),
+            render_node: RenderNodePorts {
+                state_in: self.render_state_in.clone().to_typed(),
+                primitive_out: self.render_primitive_out.clone(),
+            },
+            update_node: UpdateNodePorts {
+                event_in: self.update_event_in.clone(),
+                state_in: self.update_state_in.clone().to_typed(),
+                state_out: self.update_state_out.clone().to_typed(),
+            },
+        };
+        let result = edit(&mut builder);
+        self.graph = builder.graph;
+        self.init_state = builder.initial_state.into();
+        self.render_state_in = builder.render_node.state_in.into();
+        self.render_primitive_out = builder.render_node.primitive_out;
+        self.update_event_in = builder.update_node.event_in;
+        self.update_state_in = builder.update_node.state_in.into();
+        self.update_state_out = builder.update_node.state_out.into();
+        Ok(result)
+    }
+
     /// This scene graph handing the output of `port` as a [`Backdrop`] to the chain drawn in
     /// front of it when it runs as a host ([`ViewportPipeline::set_host`]). The host computes
     /// only that port, once per frame, without plugin state or events, and takes its output, so
@@ -152,6 +205,7 @@ impl<T: PartialEq + 'static> From<SceneGraphBuilder<T>> for SceneGraph {
     fn from(scene_graph: SceneGraphBuilder<T>) -> Self {
         Self {
             graph: scene_graph.graph,
+            state_type: TypeId::of::<T>(),
             init_state: scene_graph.initial_state.into(),
             render_state_in: scene_graph.render_node.state_in.into(),
             render_primitive_out: scene_graph.render_node.primitive_out,
@@ -250,7 +304,7 @@ impl<T: PartialEq + 'static> From<SceneGraphBuilder<T>> for SceneGraph {
 /// #[derive(Debug, Clone, PartialEq)]
 /// struct CountPlugin;
 ///
-/// #[node(CountPlugin -> (scene, output))]
+/// #[node(CountPlugin -> (!scene, output))]
 /// fn run(&self) -> (SceneGraph, ()) {
 ///     let mut graph = ComputeGraph::new();
 ///     let init = graph.add_node(InitNode, "init".into()).unwrap();
@@ -534,36 +588,21 @@ fn validate_plugin(
     }
 }
 
-/// State of the whole project, wrapper around [`ProjectView`] with caching support.
+/// State of the whole project as a node reads it, wrapper around [`TrackedProjectView`].
 ///
-/// While it implements clone, do not use a cloned [`ProjectView`]. This will panic.
-pub enum ProjectState {
-    Valid(TrackedProjectView, u64),
-    Cloned(u64),
-}
+/// What a node reads through it decides when the node runs again. A copy kept for a later run
+/// would read an old project, so it can't be cloned:
+///
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<viewport::ProjectState>();
+/// ```
+pub struct ProjectState(TrackedProjectView);
 
 impl ProjectState {
-    const fn new(pvo: TrackedProjectView, version: u64) -> Self {
-        Self::Valid(pvo, version)
-    }
-}
-
-impl Clone for ProjectState {
-    fn clone(&self) -> Self {
-        match self {
-            Self::Cloned(version) | Self::Valid(_, version) => Self::Cloned(*version),
-        }
-    }
-}
-
-impl PartialEq for ProjectState {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (
-                Self::Valid(_, self_version) | Self::Cloned(self_version),
-                Self::Valid(_, other_version) | Self::Cloned(other_version),
-            ) => self_version == other_version,
-        }
+    #[must_use]
+    pub const fn new(view: TrackedProjectView) -> Self {
+        Self(view)
     }
 }
 
@@ -571,12 +610,7 @@ impl std::ops::Deref for ProjectState {
     type Target = TrackedProjectView;
 
     fn deref(&self) -> &Self::Target {
-        if let Self::Valid(view, _) = self {
-            view
-        } else {
-            // TODO: this could just be a compile time check if we don't implement Clone
-            panic!("A cloned ProjectState must never be used for anything else but comparisons")
-        }
+        &self.0
     }
 }
 
@@ -623,7 +657,7 @@ fn initialize_access_tracking(
         let version = cache_metadata
             .get(node_name)
             .map_or(project_view_version, |e| e.1);
-        ProjectState::new(tracked_view, version)
+        (ProjectState::new(tracked_view), version)
     });
     access_recorders
 }
@@ -1028,7 +1062,7 @@ impl ViewportPipeline {
                 context: Some(&ctx),
             },
             Some(&mut cache.cache.lock().unwrap()),
-        )?;
+        );
 
         drop(ctx);
 
@@ -1043,7 +1077,7 @@ impl ViewportPipeline {
 
         cache.metadata = Some(cache_metadata);
 
-        Ok(scene)
+        Ok(scene?)
     }
 
     /// Applies `events` to the plugin state, returning whether the state changed.
@@ -1054,6 +1088,17 @@ impl ViewportPipeline {
         project_view: Arc<ProjectView>,
         project_view_version: u64,
     ) -> Result<bool, ExecuteError> {
+        // Before the metadata is taken, which an error here would lose.
+        let scene = self.compute_scene(
+            project_view.clone(),
+            project_view_version,
+            &mut state.pipeline_cache,
+        )?;
+
+        let previous = state.state.take();
+        let created = previous.is_none();
+        let s = previous.map_or_else(|| scene.graph.compute_untyped(scene.init_state), Ok)?;
+
         let mut cache_metadata = state.scenegraph_cache.metadata.take().unwrap_or_default();
         if let Some(prev_project_view) = &state.prev_project_view {
             if state.scenegraph_cache.version != project_view_version {
@@ -1067,16 +1112,6 @@ impl ViewportPipeline {
         }
         state.scenegraph_cache.version = project_view_version;
         state.prev_project_view = Some(project_view.clone());
-
-        let scene = self.compute_scene(
-            project_view.clone(),
-            project_view_version,
-            &mut state.pipeline_cache,
-        )?;
-
-        let previous = state.state.take();
-        let created = previous.is_none();
-        let s = previous.map_or_else(|| scene.graph.compute_untyped(scene.init_state), Ok)?;
 
         // setup the computation context
         let mut ctx = ComputationContext::default();
@@ -1104,7 +1139,7 @@ impl ViewportPipeline {
                 },
                 Some(&mut state.scenegraph_cache.cache.lock().unwrap()),
             )
-            .map_err(ExecuteError::ComputeError)?;
+            .map_err(ExecuteError::ComputeError);
 
         let previous = ctx.remove_override_untyped(&scene.update_state_in);
         drop(ctx);
@@ -1119,6 +1154,7 @@ impl ViewportPipeline {
         );
 
         state.scenegraph_cache.metadata = Some(cache_metadata);
+        let result = result?;
 
         let changed = created || previous.is_none_or(|p| !(scene.state_eq)(&*p, &*result));
         if changed {
@@ -1137,6 +1173,18 @@ impl ViewportPipeline {
         project_view_version: u64,
     ) -> Result<Box<dyn crate::ErasedPrimitive>, ExecuteError> {
         state.backdrop = self.host_backdrop(state, &project_view, project_view_version)?;
+        // Before the metadata is taken, which an error here would lose.
+        let scene = self.compute_scene(
+            project_view.clone(),
+            project_view_version,
+            &mut state.pipeline_cache,
+        )?;
+
+        let s = state
+            .state
+            .take()
+            .map_or_else(|| scene.graph.compute_untyped(scene.init_state), Ok)?;
+
         let mut cache_metadata = state.scenegraph_cache.metadata.take().unwrap_or_default();
         if let Some(prev_project_view) = &state.prev_project_view {
             if state.scenegraph_cache.version != project_view_version {
@@ -1150,17 +1198,6 @@ impl ViewportPipeline {
         }
         state.scenegraph_cache.version = project_view_version;
         state.prev_project_view = Some(project_view.clone());
-
-        let scene = self.compute_scene(
-            project_view.clone(),
-            project_view_version,
-            &mut state.pipeline_cache,
-        )?;
-
-        let s = state
-            .state
-            .take()
-            .map_or_else(|| scene.graph.compute_untyped(scene.init_state), Ok)?;
 
         // setup the computation context
         let mut ctx = ComputationContext::default();

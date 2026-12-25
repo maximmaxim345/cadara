@@ -59,7 +59,7 @@ fn run(&self, _state: &Seen, backdrop: &Backdrop) -> Box<dyn viewport::ErasedPri
 #[derive(Debug, Clone, PartialEq)]
 struct FrontPlugin(Frames);
 
-#[node(FrontPlugin -> (scene, output))]
+#[node(FrontPlugin -> (!scene, output))]
 fn run(&self) -> (SceneGraph, ()) {
     let mut graph = ComputeGraph::default();
     let init = graph.add_node(Unseen, "init".to_string()).unwrap();
@@ -140,7 +140,7 @@ fn run(&self, _state: &u32) -> Box<dyn viewport::ErasedPrimitive> {
 #[derive(Debug, Clone, PartialEq)]
 struct HostPlugin(u32);
 
-#[node(HostPlugin -> (scene, output))]
+#[node(HostPlugin -> (!scene, output))]
 fn run(&self) -> (SceneGraph, ()) {
     let mut graph = ComputeGraph::default();
     let value = graph.add_node(Value(self.0), "value".to_string()).unwrap();

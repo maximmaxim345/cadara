@@ -1,0 +1,29 @@
+error: node function must be named `run`
+ --> tests/compile_fail/run_signature.rs:5:4
+  |
+5 | fn compute(&self) -> usize {
+  |    ^^^^^^^
+
+error: The first parameter of `run` must be a `&self`
+  --> tests/compile_fail/run_signature.rs:11:4
+   |
+11 | fn run(value: &usize) -> usize {
+   |    ^^^
+
+error: The first parameter of `run` must be `&self`
+  --> tests/compile_fail/run_signature.rs:17:8
+   |
+17 | fn run(self) -> usize {
+   |        ^^^^
+
+error: The first parameter of `run` must be `&self` without mutability
+  --> tests/compile_fail/run_signature.rs:23:9
+   |
+23 | fn run(&mut self) -> usize {
+   |         ^^^
+
+error: The first parameter of `run` must be `&self` without lifetimes specified
+  --> tests/compile_fail/run_signature.rs:29:9
+   |
+29 | fn run(&'static self) -> usize {
+   |         ^^^^^^^

@@ -899,7 +899,7 @@ fn click_toggles_selection() {
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
 
     let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
     let node = UpdateStateNode { data_uuid };
@@ -973,7 +973,7 @@ fn face_clicks_in_an_edge_field(
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
 
     let mesh = common::drawn(built.clone());
     let node = UpdateStateNode { data_uuid };
@@ -1107,7 +1107,7 @@ fn an_edge_field_clicks_on_the_model_before_the_draft() {
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
 
     // The shown model lacks the edge, as a preview that rounded it away does.
     let shown_mesh = std::sync::Arc::new(rich_mesh(&PersistentData::default().build()));
@@ -1197,7 +1197,7 @@ fn measure_clicks_at(
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
 
     let mesh = std::sync::Arc::new(rich_mesh(built));
     let bounds = test_bounds();
@@ -1326,7 +1326,7 @@ fn hover_follows_the_camera_under_a_resting_pointer() {
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
 
     let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
     let node = UpdateStateNode { data_uuid };
@@ -1415,7 +1415,7 @@ fn hold_on_box_edge(
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = viewport::ProjectState::Valid(tracked, 1);
+    let project_state = viewport::ProjectState::new(tracked);
     let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
     let node = modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid };
     let camera = test_camera();
@@ -1626,7 +1626,7 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
 
     // The mesh of the same model: empty body, but the frame must be there.
     let mut pd = PersistentData::default();
@@ -1737,7 +1737,7 @@ fn camera_realigns_when_active_sketch_plane_changes() {
                 iced::advanced::mouse::Cursor::Available(iced::Point::new(1.0, 1.0)),
             ),
             state,
-            &ProjectState::Valid(tracked, 1),
+            &ProjectState::new(tracked),
             &shown(&mesh),
             &mesh,
             &None,
@@ -1819,7 +1819,7 @@ fn jittery_touchpad_click_still_draws() {
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
 
     let mut pd = PersistentData::default();
     pd.apply(create);
@@ -2025,7 +2025,7 @@ impl RectangleSketch {
         Self {
             sketch_id,
             node: modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid },
-            project: viewport::ProjectState::Valid(tracked, 1),
+            project: viewport::ProjectState::new(tracked),
             mesh: common::drawn(pd.build()),
             bounds,
         }
@@ -2322,7 +2322,7 @@ fn click_center_in(
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = viewport::ProjectState::Valid(tracked, 1);
+    let project_state = viewport::ProjectState::new(tracked);
     let mesh = common::drawn(pd.build());
     let node = modeling_workspace::viewport::scene_nodes::UpdateStateNode { data_uuid };
     let center = iced::Point::new(400.0, 400.0);
@@ -3187,7 +3187,7 @@ fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
 
     let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
     let node = UpdateStateNode { data_uuid };
@@ -3331,7 +3331,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
 
     let mesh = common::drawn(demo_box());
     let points = DrawnPoints {
@@ -3432,7 +3432,7 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
     proj.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(proj.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
     let mut pd = PersistentData::default();
     pd.apply(create);
     let mesh = common::drawn(pd.build());

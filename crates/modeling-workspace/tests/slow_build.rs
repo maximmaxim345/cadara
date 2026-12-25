@@ -230,7 +230,8 @@ impl View {
         let mut context = ComputationContext::new();
         let view = Arc::clone(view);
         context.set_fallback_generator(move |_| {
-            ProjectState::Valid(TrackedProjectView::new(Arc::clone(&view)).0, version)
+            let view = TrackedProjectView::new(Arc::clone(&view)).0;
+            (ProjectState::new(view), version)
         });
         let options = ComputationOptions {
             context: Some(&context),

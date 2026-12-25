@@ -182,7 +182,7 @@ impl Fixture {
         events: &[iced::mouse::Event],
     ) -> ModelingViewportState {
         let (tracked, _recorder) = project::TrackedProjectView::new(self.view());
-        let project_state = ProjectState::Valid(tracked, 1);
+        let project_state = ProjectState::new(tracked);
         let center = iced::Point::new(400.0, 400.0);
         let built = self.built(data);
         let mesh = Arc::new(RichMesh {

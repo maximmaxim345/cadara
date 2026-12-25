@@ -61,7 +61,7 @@ fn run(&self, state: &State, _event: &ViewportEvent) -> State {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectAwarePlugin;
 
-#[node(ProjectAwarePlugin -> (scene, output))]
+#[node(ProjectAwarePlugin -> (!scene, output))]
 fn run(&self, _project: &ProjectState) -> (SceneGraph, usize) {
     let mut graph = ComputeGraph::default();
     let init_state_node = graph.add_node(InitState(), "init".to_string()).unwrap();
@@ -103,7 +103,7 @@ pub struct CounterState {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InitialCounterNode;
 
-#[node(InitialCounterNode -> (scene, output))]
+#[node(InitialCounterNode -> (!scene, !output))]
 fn run(&self) -> (SceneGraph, CounterState) {
     let mut graph = ComputeGraph::default();
     let output_node = graph
@@ -137,16 +137,19 @@ fn run(&self) -> (SceneGraph, CounterState) {
 #[derive(Debug, Clone, PartialEq)]
 pub struct IncrementCounterNode;
 
-#[node(IncrementCounterNode -> (scene, output))]
+#[node(IncrementCounterNode -> (!scene, !output))]
 fn run(&self, scene: &SceneGraph, input: &CounterState) -> (SceneGraph, CounterState) {
     // TODO: it should be possible to opt out of caching to not clone everything everytime
-    // TODO: [`SceneGraph::graph`] should not be pub, node macro should therefore support generics
     let mut scene = (*scene).clone();
-    scene.graph.remove_node(input.output_node.clone()).unwrap();
     let value = input.value + 1;
     let output_node = scene
-        .graph
-        .add_node(ConstantNode(value), "output".to_string())
+        .edit::<State, _>(|scene| {
+            scene.graph.remove_node(input.output_node.clone()).unwrap();
+            scene
+                .graph
+                .add_node(ConstantNode(value), "output".to_string())
+                .unwrap()
+        })
         .unwrap();
     (scene, CounterState { output_node, value })
 }
@@ -156,13 +159,11 @@ fn run(&self, scene: &SceneGraph, input: &CounterState) -> (SceneGraph, CounterS
 /// For use with [`InitialCounterNode`] and [`IncrementCounterNode`]
 pub fn node_count(pipeline: &ViewportPipeline) -> Result<usize, Box<dyn std::error::Error>> {
     let p = project::Project::new();
-    let g = pipeline
-        .compute_scene(
-            Arc::new(p.create_view(&project::ModuleRegistry::default()).unwrap()),
-            1,
-            &mut ViewportCache::default(),
-        )?
-        .graph;
+    let mut scene = pipeline.compute_scene(
+        Arc::new(p.create_view(&project::ModuleRegistry::default()).unwrap()),
+        1,
+        &mut ViewportCache::default(),
+    )?;
     let out_port = computegraph::OutputPortUntyped {
         node: computegraph::NodeHandle {
             node_name: "output".to_string(),
@@ -170,5 +171,5 @@ pub fn node_count(pipeline: &ViewportPipeline) -> Result<usize, Box<dyn std::err
         output_name: "output",
     }
     .to_typed();
-    Ok(g.compute(out_port)?)
+    Ok(scene.edit::<State, _>(|scene| scene.graph.compute(out_port))??)
 }

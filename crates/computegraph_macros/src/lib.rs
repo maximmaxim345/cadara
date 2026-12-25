@@ -9,8 +9,8 @@ use quote::{format_ident, quote};
 use syn::{
     parenthesized,
     parse::{Parse, ParseStream},
-    parse_macro_input, token, Error, FnArg, Ident, ItemFn, Pat, PatType, ReceiverKind, Result,
-    ReturnType, Token, Type, TypeReference, TypeTuple,
+    parse_macro_input, parse_quote, token, Error, FnArg, Generics, Ident, ItemFn, Pat, PatType,
+    ReceiverKind, Result, ReturnType, Token, Type, TypeReference, TypeTuple,
 };
 
 /// Parsed arguments passed in the `node` macro.
@@ -20,6 +20,10 @@ struct NodeArgs {
     ///
     /// The run method will be implemented on this struct
     node_name: Ident,
+    /// Parameters of a generic node, declared with their bounds
+    generics: Generics,
+    /// The `?` of a node whose `run` returns a `Result`
+    fallible: Option<Token![?]>,
     /// Names for how the type returned by `run` should be named
     output_names: OutputNames,
 }
@@ -27,10 +31,27 @@ struct NodeArgs {
 impl Parse for NodeArgs {
     fn parse(input: ParseStream) -> Result<Self> {
         let node_name: Ident = input.parse()?;
-        let output_names = input.parse::<OutputNames>()?;
+        let generics: Generics = input.parse()?;
+        if let Some(lifetime) = generics.lifetimes().next() {
+            return Err(Error::new_spanned(
+                lifetime,
+                "a node can't have lifetime parameters, since the graph keeps it",
+            ));
+        }
+        let mut fallible = None;
+        let mut output_names = OutputNames::NotSpecified(CachePolicy::default());
+        if input.peek(Token![->]) {
+            let arrow_token = input.parse()?;
+            fallible = input.parse()?;
+            if fallible.is_none() || !input.is_empty() {
+                output_names = OutputNames::parse_after(arrow_token, input)?;
+            }
+        }
 
         Ok(Self {
             node_name,
+            generics,
+            fallible,
             output_names,
         })
     }
@@ -57,9 +78,10 @@ struct IdentWithCachePolicy(Ident, CachePolicy);
 
 impl Parse for IdentWithCachePolicy {
     fn parse(input: ParseStream) -> Result<Self> {
-        let cache = input
-            .parse::<Token![!]>()
-            .map_or(CachePolicy::Disabled, |_not| CachePolicy::default());
+        let cache = match input.parse::<Option<Token![!]>>()? {
+            Some(_) => CachePolicy::Disabled,
+            None => CachePolicy::default(),
+        };
         Ok(Self(input.parse()?, cache))
     }
 }
@@ -75,44 +97,38 @@ enum OutputNames {
     Tuple(Vec<(Ident, CachePolicy)>, Token![->]),
 }
 
-impl Parse for OutputNames {
-    fn parse(input: ParseStream) -> Result<Self> {
-        if input.peek(Token![->]) {
-            let arrow_token: Token![->] = input.parse()?;
-
+impl OutputNames {
+    fn parse_after(arrow_token: Token![->], input: ParseStream) -> Result<Self> {
+        let lookahead = input.lookahead1();
+        if lookahead.peek(Ident) {
+            Ok(Self::Single(
+                input.parse()?,
+                CachePolicy::default(),
+                arrow_token,
+            ))
+        } else if lookahead.peek(Token![!]) {
+            let _: Token![!] = input.parse()?;
             let lookahead = input.lookahead1();
             if lookahead.peek(Ident) {
                 Ok(Self::Single(
                     input.parse()?,
-                    CachePolicy::default(),
+                    CachePolicy::Disabled,
                     arrow_token,
                 ))
-            } else if lookahead.peek(Token![!]) {
-                let _: Token![!] = input.parse()?;
-                let lookahead = input.lookahead1();
-                if lookahead.peek(Ident) {
-                    Ok(Self::Single(
-                        input.parse()?,
-                        CachePolicy::Disabled,
-                        arrow_token,
-                    ))
-                } else {
-                    Ok(Self::NotSpecified(CachePolicy::Disabled))
-                }
-            } else if lookahead.peek(token::Paren) {
-                let content;
-                parenthesized!(content in input);
-                let names = content
-                    .parse_terminated(IdentWithCachePolicy::parse, Token![,])?
-                    .into_iter()
-                    .map(|i| (i.0, i.1))
-                    .collect();
-                Ok(Self::Tuple(names, arrow_token))
             } else {
-                Err(lookahead.error())
+                Ok(Self::NotSpecified(CachePolicy::Disabled))
             }
+        } else if lookahead.peek(token::Paren) {
+            let content;
+            parenthesized!(content in input);
+            let names = content
+                .parse_terminated(IdentWithCachePolicy::parse, Token![,])?
+                .into_iter()
+                .map(|i| (i.0, i.1))
+                .collect();
+            Ok(Self::Tuple(names, arrow_token))
         } else {
-            Ok(Self::NotSpecified(CachePolicy::default()))
+            Err(lookahead.error())
         }
     }
 }
@@ -139,6 +155,8 @@ pub fn node(args: TokenStream, input: TokenStream) -> TokenStream {
 fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
     let NodeArgs {
         node_name,
+        generics,
+        fallible,
         output_names,
     } = parse_macro_input!(args as NodeArgs);
 
@@ -149,6 +167,15 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         return Error::new_spanned(signature.ident, "node function must be named `run`")
             .to_compile_error()
             .into();
+    }
+
+    if let Some(parameter) = signature.generics.params.first() {
+        return Error::new_spanned(
+            parameter,
+            format!("`run` can't have parameters of its own, declare them on the node: #[node({node_name}<T>)]"),
+        )
+        .to_compile_error()
+        .into();
     }
 
     let mut input_args: Vec<InputArg> = vec![];
@@ -208,7 +235,7 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
                         if mutability.is_some() {
                             return Error::new_spanned(
                                 r,
-                                "All input parameters mut be immutable references",
+                                "All input parameters must be immutable references",
                             )
                             .to_compile_error()
                             .into();
@@ -259,10 +286,28 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         .into();
     }
 
+    let (return_type, failure) = match (fallible, signature.output) {
+        (None, output) => (output, Failure::Never),
+        (Some(_), ReturnType::Type(arrow, ty)) => {
+            let Some((ty, failure)) = without_result(&ty) else {
+                return Error::new_spanned(ty, MISSING_RESULT)
+                    .to_compile_error()
+                    .into();
+            };
+            (ReturnType::Type(arrow, Box::new(ty)), failure)
+        }
+        (Some(mark), ReturnType::Default) => {
+            return Error::new_spanned(mark, MISSING_RESULT)
+                .to_compile_error()
+                .into();
+        }
+    };
+
+    let mark = if fallible.is_some() { "?" } else { "" };
     let mut output_args: Vec<OutputArg> = vec![];
 
     // Check if the output types and names are correct
-    match signature.output {
+    match return_type {
         ReturnType::Default => match output_names {
             OutputNames::NotSpecified(_) => {}
             OutputNames::Single(_, _, token) | OutputNames::Tuple(_, token) => {
@@ -285,12 +330,12 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
                             }
                             1 => {
                                 return Error::new_spanned(&node_name,
-                                format!("ambiguous return type, use #[node({node_name} -> output)] (to return the whole tuple) or #[node({node_name} -> (output))] (to return the first element of the tuple)")
+                                format!("ambiguous return type, use #[node({node_name} -> {mark}output)] (to return the whole tuple) or #[node({node_name} -> {mark}(output))] (to return the first element of the tuple)")
                                 ).to_compile_error().into();
                             }
                             n => {
                                 return Error::new_spanned(node_name.clone(),
-                                    format!("specify return names for {n} elements: #[node({node_name} -> (output1, output2, ...))]")
+                                    format!("specify return names for {n} elements: #[node({node_name} -> {mark}(output1, output2, ...))]")
                                 ).to_compile_error().into();
                             }
                         }
@@ -354,7 +399,7 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
                     OutputNames::Tuple(_names, token) => {
                         return Error::new_spanned(
                         token,
-                            "function has a single return type, use #[node(#node_name -> ...)] instead of #[node(#node_name -> (...))]",
+                            format!("function has a single return type, use #[node({node_name} -> {mark}...)] instead of #[node({node_name} -> {mark}(...))]"),
                         )
                         .to_compile_error()
                         .into();
@@ -366,7 +411,9 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
 
     // A single `Background<T>` output computes in the background and gives its port the type `T`.
     let background = match output_args.as_mut_slice() {
-        [output] => background_inner(&output.base_type).map(|inner| output.base_type = inner),
+        [output] => {
+            type_argument(&output.base_type, "Background").map(|inner| output.base_type = inner)
+        }
         _ => None,
     }
     .is_some();
@@ -459,9 +506,13 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         0 => quote!(),
         1 if background => {
             let output_type = output_args[0].cache_policy.into_ts();
+            let value = match failure {
+                Failure::OfWork => quote!(value.map_err(::computegraph::NodeError::new)?),
+                Failure::Never | Failure::OfRun => quote!(value),
+            };
             quote!(res.into_output(
-                |value| #output_type(::std::boxed::Box::new(value))
-            ))
+                |value| ::std::result::Result::Ok(#output_type(::std::boxed::Box::new(#value)))
+            )?)
         }
         1 => {
             let output_type = output_args[0].cache_policy.into_ts();
@@ -481,25 +532,42 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         }
     };
 
+    let unwrap_result = match failure {
+        Failure::OfRun => quote!(.map_err(::computegraph::NodeError::new)?),
+        Failure::Never | Failure::OfWork => quote!(),
+    };
+
+    let (impl_generics, type_generics, _) = generics.split_for_impl();
+    // `fn() -> Node<T>` uses every parameter and keeps the handle `Send` and `Sync`.
+    let (node_type_field, node_type_value) = if generics.params.is_empty() {
+        (quote!(), quote!())
+    } else {
+        (
+            quote!(node_type: ::std::marker::PhantomData<fn() -> #node_name #type_generics>,),
+            quote!(node_type: ::std::marker::PhantomData,),
+        )
+    };
+
     quote! {
         #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub struct #handle_name {
-            pub handle: ::computegraph::NodeHandle
+        pub struct #handle_name #generics {
+            pub handle: ::computegraph::NodeHandle,
+            #node_type_field
         }
 
-        impl #handle_name {
+        impl #impl_generics #handle_name #type_generics {
             #(#handle_input_ports)*
             #(#handle_output_ports)*
         }
 
-        impl Into<::computegraph::NodeHandle> for #handle_name {
+        impl #impl_generics Into<::computegraph::NodeHandle> for #handle_name #type_generics {
             fn into(self) -> ::computegraph::NodeHandle {
                 self.handle
             }
         }
 
-        impl ::computegraph::NodeFactory for #node_name {
-            type Handle = #handle_name;
+        impl #impl_generics ::computegraph::NodeFactory for #node_name #type_generics {
+            type Handle = #handle_name #type_generics;
 
             fn inputs() -> ::std::vec::Vec<(&'static str, ::core::any::TypeId)> {
                 ::std::vec![
@@ -516,23 +584,27 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
             fn create_handle(gnode: &::computegraph::GraphNode) -> Self::Handle {
                 Self::Handle {
                     handle: gnode.handle().clone(),
+                    #node_type_value
                 }
             }
         }
 
-        impl ::computegraph::ExecutableNode for #node_name {
-            fn run(&self, input: &[&dyn ::std::any::Any]) -> Vec<::computegraph::NodeOutput> {
+        impl #impl_generics ::computegraph::ExecutableNode for #node_name #type_generics {
+            fn run(
+                &self,
+                input: &[&dyn ::std::any::Any],
+            ) -> ::std::result::Result<::std::vec::Vec<::computegraph::NodeOutput>, ::computegraph::NodeError> {
                 #(#assert_impls;)*
                 let res = self.run(
                     #( input[#run_call_parameters].downcast_ref().unwrap() ),*
-                );
-                ::std::vec![
+                )#unwrap_result;
+                ::std::result::Result::Ok(::std::vec![
                     #run_result_to_boxed
-                ]
+                ])
             }
         }
 
-        impl #node_name {
+        impl #impl_generics #node_name #type_generics {
             #[allow(clippy::missing_const_for_fn)]
             #[allow(clippy::unused_self)]
             #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -543,20 +615,45 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
     .into()
 }
 
-/// The `T` of a `Background<T>` type.
-fn background_inner(ty: &Type) -> Option<Type> {
+/// Where the error of a node comes from.
+#[derive(Clone, Copy)]
+enum Failure {
+    Never,
+    /// `run` returns a `Result`
+    OfRun,
+    /// The work of a `Background` returns a `Result`
+    OfWork,
+}
+
+const MISSING_RESULT: &str =
+    "a node marked with `?` must return a `Result` with its types written out, or a `Background` of one";
+
+/// What a node returning `ty` outputs when it doesn't fail, `None` if `ty` holds no `Result`.
+fn without_result(ty: &Type) -> Option<(Type, Failure)> {
+    if let Some(ok) = type_argument(ty, "Result") {
+        return Some((ok, Failure::OfRun));
+    }
+    let ok = type_argument(&type_argument(ty, "Background")?, "Result")?;
+    Some((
+        parse_quote!(::computegraph::Background<#ok>),
+        Failure::OfWork,
+    ))
+}
+
+/// The first type argument of `ty` if it is the generic type `name`.
+fn type_argument(ty: &Type, name: &str) -> Option<Type> {
     let Type::Path(path) = ty else {
         return None;
     };
     let segment = path.path.segments.last()?;
-    if segment.ident != "Background" {
+    if segment.ident != name {
         return None;
     }
     let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
         return None;
     };
-    match arguments.args.iter().collect::<Vec<_>>().as_slice() {
-        [syn::GenericArgument::Type(inner)] => Some(inner.clone()),
+    match arguments.args.first()? {
+        syn::GenericArgument::Type(inner) => Some(inner.clone()),
         _ => None,
     }
 }

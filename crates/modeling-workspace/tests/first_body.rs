@@ -37,7 +37,7 @@ fn empty_part() -> (ProjectState, project::DataId) {
     proj.apply_changes(cb, &reg).unwrap();
     let (tracked, _recorder) =
         project::TrackedProjectView::new(Arc::new(proj.create_view(&reg).unwrap()));
-    (ProjectState::Valid(tracked, 1), data)
+    (ProjectState::new(tracked), data)
 }
 
 /// A 10 mm square extruded 2 mm.

@@ -69,7 +69,7 @@ impl View {
         );
         Self {
             bounds,
-            project: ProjectState::Valid(tracked, 1),
+            project: ProjectState::new(tracked),
             data,
             mesh: common::drawn(steps.build()),
             camera,

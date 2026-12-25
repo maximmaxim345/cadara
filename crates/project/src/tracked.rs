@@ -252,7 +252,15 @@ fn same_section(
 /// This allows implicit dependency tracking of [`ProjectView`]s for caching purposes.
 ///
 /// Create a new [`TrackedProjectView`] and a [`AccessRecorder`] with [`TrackedProjectView::new`].
-#[derive(Clone, Debug)]
+///
+/// Reads through a copy kept after the recorder is frozen would go unnoticed, so it can't be
+/// cloned:
+///
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<project::TrackedProjectView>();
+/// ```
+#[derive(Debug)]
 pub struct TrackedProjectView(Arc<ProjectView>, AccessRecorder);
 
 impl ProjectSource for TrackedProjectView {

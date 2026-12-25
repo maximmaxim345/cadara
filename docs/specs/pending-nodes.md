@@ -96,6 +96,10 @@ clones, mostly `Arc`s) into a closure that is `Send + 'static`.
   computed. When the running one lands, its result stands in (it is newer
   than the one drawn) and the waiting run starts. Work that already runs is
   not interrupted.
+- Failing: a node marked with `?` may return `Background<Result<T, E>>`. A
+  failed result lands like any other, and computing what needs the node
+  returns its error. The failure stands in while newer work runs, and the
+  failed work runs again only once the node or an input changes.
 - Asking: `ComputationCache::pending()` says whether any node of the graph
   still has work under way, and `pending_since()` when the longest running
   of it started, which the notice of a new model counts from. The viewport

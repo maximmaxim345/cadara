@@ -199,7 +199,7 @@ fn click(part: &Part, camera: Camera, at: [f64; 3], beside: Vector, finger: bool
     project.apply_changes(cb, &reg).unwrap();
     let view = std::sync::Arc::new(project.create_view(&reg).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = viewport::ProjectState::Valid(tracked, 1);
+    let project_state = viewport::ProjectState::new(tracked);
     let mesh = common::drawn(pd.build());
     let node = UpdateStateNode { data_uuid };
     let position = camera

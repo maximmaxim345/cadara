@@ -1,0 +1,29 @@
+error: All input types must be behind a `&`
+ --> tests/compile_fail/inputs.rs:5:22
+  |
+5 | fn run(&self, value: usize) -> usize {
+  |                      ^^^^^
+
+error: All input parameters must be immutable references
+  --> tests/compile_fail/inputs.rs:11:22
+   |
+11 | fn run(&self, value: &mut usize) -> usize {
+   |                      ^^^^^^^^^^
+
+error: All types must be a `&` without lifetime annotations
+  --> tests/compile_fail/inputs.rs:17:22
+   |
+17 | fn run(&self, value: &'static usize) -> usize {
+   |                      ^^^^^^^^^^^^^^
+
+error: expected identifier
+  --> tests/compile_fail/inputs.rs:23:15
+   |
+23 | fn run(&self, (a, b): &(usize, usize)) -> usize {
+   |               ^^^^^^
+
+error: All input arguments must have a unique identifier
+  --> tests/compile_fail/inputs.rs:29:30
+   |
+29 | fn run(&self, value: &usize, _value: &usize) -> usize {
+   |                              ^^^^^^

@@ -282,7 +282,10 @@ impl Frames {
         context.set_fallback(mesh);
         context.set_fallback(SketchDefinition::default());
         context.set_fallback_generator(move |_| {
-            ProjectState::Valid(TrackedProjectView::new(Arc::clone(&view)).0, version)
+            (
+                ProjectState::new(TrackedProjectView::new(Arc::clone(&view)).0),
+                version,
+            )
         });
         context.set_spawner(Arc::clone(&self.held) as Arc<dyn Spawn>);
         self.graph
