@@ -3932,6 +3932,44 @@ impl ShellHarness {
         }
     }
 
+    /// Whether the header search has the focus.
+    pub fn focused_search(&mut self) -> bool {
+        struct Focused(Option<iced::widget::Id>);
+        impl iced::advanced::widget::Operation for Focused {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn focusable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                state: &mut dyn iced::advanced::widget::operation::Focusable,
+            ) {
+                if state.is_focused() {
+                    self.0 = id.cloned();
+                }
+            }
+        }
+        let mut focused = Focused(None);
+        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut focused));
+        focused.0 == Some(iced::widget::Id::new(crate::search::SEARCH_ID))
+    }
+
+    /// The document whose picture the card of the project `name` shows, `None` while it shows the
+    /// placeholder.
+    #[must_use]
+    pub fn card_picture(&self, name: &str) -> Option<String> {
+        let cards = &self.app.home_listing.projects;
+        let card = cards.iter().find(|card| card.name == name)?;
+        let document = self.app.card_document(card)?;
+        self.app.thumbnails.handle(&card.path, document.primary)?;
+        Some(document.name.clone())
+    }
+
     /// How many entries the log of the project on screen holds.
     #[must_use]
     pub const fn log_len(&self) -> usize {

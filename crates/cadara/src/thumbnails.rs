@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use workspace_kit::kinds::Kind;
+use workspace_kit::ui::library::{DocumentEntry, ProjectCard};
 use workspace_kit::ui::thumbnail;
 
 /// Shortest wait between refreshes of the document on screen.
@@ -550,6 +551,41 @@ impl App {
         }
     }
 
+    /// The document whose thumbnail stands for the project of `card`: the most recently edited one
+    /// that has a thumbnail, or the most recently edited one while none has.
+    pub(crate) fn card_document<'a>(&self, card: &'a ProjectCard) -> Option<&'a DocumentEntry> {
+        let handles = self.thumbnails.handles(&card.path);
+        card.documents
+            .iter()
+            .filter(|document| handles.contains_key(&document.primary))
+            .max_by_key(|document| document.edited)
+            .or_else(|| card.last_edited())
+    }
+
+    /// Loads the stored thumbnails [`Self::card_document`] chooses from, of each project from the
+    /// most recently edited document down to the first that has one.
+    pub(crate) fn load_card_thumbnails(&mut self) {
+        let cards: Vec<(PathBuf, Vec<project::DataId>)> = self
+            .home_listing
+            .projects
+            .iter()
+            .map(|card| {
+                let mut documents: Vec<_> = card.documents.iter().collect();
+                documents.sort_by_key(|document| document.edited);
+                let latest_first = documents.iter().rev().map(|d| d.primary).collect();
+                (card.path.clone(), latest_first)
+            })
+            .collect();
+        for (path, documents) in cards {
+            for data in documents {
+                self.load_data_thumbnail(&path, data);
+                if self.thumbnails.handles(&path).contains_key(&data) {
+                    break;
+                }
+            }
+        }
+    }
+
     /// Loads the stored thumbnail of `data` of the project at `path`, once. The one an older
     /// version stored stands in until the project renders its own.
     pub(crate) fn load_data_thumbnail(&mut self, path: &Path, data: project::DataId) {
@@ -675,6 +711,7 @@ impl App {
         if !matches!(rendered, Rendered::Failed) {
             of.shared.remove(&data);
         }
+        let emptied = matches!(rendered, Rendered::Empty);
         match rendered {
             Rendered::Image(pixels) => {
                 of.handles.insert(
@@ -698,7 +735,11 @@ impl App {
             }
             Rendered::Failed => {}
         }
-        if of.queued.remove(&data) {
+        let again = of.queued.remove(&data);
+        if emptied {
+            self.load_card_thumbnails();
+        }
+        if again {
             self.refresh_thumbnail(&path, data);
         }
     }

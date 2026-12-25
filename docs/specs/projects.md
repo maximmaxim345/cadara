@@ -65,7 +65,8 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
 - Recent projects: while there are none, a line says what a project holds
   above a `New project` button, which starts the New project flow below
   for Personal in its place. Up to 6 most recently opened projects. Card: small
-  thumbnail (the most recently edited document, 72x48 px, top right), name,
+  thumbnail (the most recently edited document that has one, or the outline
+  cube while none has, 72x48 px, top right), name,
   description (2 lines, ellipsis, no line without one), how many documents
   it holds, its tags bottom left (three, then how many more, such as `+2`, those
   the page is filtered by first),
@@ -259,7 +260,9 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 - `+ New folder`: inserts a folder row with an inline name field. Enter
   creates it. A new folder's name gets a numeric suffix when taken.
 - Empty project: centered empty state "This project has no documents yet.
-  Start with a part." with `New part` and `New assembly` pills.
+  Start with a part." with `New part` and `New assembly` pills. It stays
+  while the title or the panel of the project is edited, only the row of a
+  new folder takes its place.
 
 New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
@@ -429,7 +432,8 @@ Two search surfaces, as the mockups draw both:
   scoped. A project is found by its description and tags too, listed after those
   found by name. When on a collection or project page, the field shows a scope chip
   (`in 6 cylinder inline engine ✕`, macOS Finder convention). Removing the chip
-  searches all collections. On Home there is no chip.
+  searches all collections and leaves the cursor in the field, so typing goes
+  on. On Home there is no chip.
 - Typing shows a results dropdown under the field, grouped `Projects`,
   `Folders`, `Documents`, max 5 per group, each with thumbnail and its
   breadcrumb path in `DISABLED_INK`. Up/Down move, Enter opens the highlighted

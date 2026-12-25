@@ -111,7 +111,7 @@ impl App {
                     described: !named,
                     name: card.name.clone(),
                     location: card.collection.clone(),
-                    document: card.last_edited().map(|d| d.id),
+                    document: self.card_document(&card).map(|d| d.id),
                     part: None,
                     open: HomeMessage::OpenProject(card.path.clone()),
                 });
@@ -200,6 +200,8 @@ impl App {
             SearchMessage::RemoveScope => {
                 search.unscoped = true;
                 self.load_hit_thumbnails();
+                // The press on the chip took the keyboard from the field.
+                return icara::system_keyboard::focus(SEARCH_ID);
             }
             SearchMessage::Move(step) => {
                 let count: usize = self.search_hits().iter().map(|(_, h)| h.len()).sum();

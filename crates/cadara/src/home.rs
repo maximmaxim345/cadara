@@ -1970,7 +1970,7 @@ impl App {
     }
 
     /// One project card: name, description, document count, tags, collection, and the
-    /// thumbnail of its most recently edited document, with a pencil while a document keeps a draft.
+    /// thumbnail of [`Self::card_document`], with a pencil while a document keeps a draft.
     pub(crate) fn project_card<'a>(&'a self, p: &'a ProjectCard) -> iced::Element<'a, Message> {
         let renaming = match &self.home.draft {
             Some(Draft::RenameProject { path, name }) if *path == p.path => Some(name.as_str()),
@@ -1982,7 +1982,7 @@ impl App {
             (None, 1) => "1 document".to_string(),
             (None, n) => format!("{n} documents"),
         };
-        let aside = p.last_edited().map_or_else(
+        let aside = self.card_document(p).map_or_else(
             || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
             |d| self.document_preview(&p.path, d.id, 72.0, 48.0),
         );

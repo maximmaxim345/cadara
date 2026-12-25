@@ -126,15 +126,7 @@ impl App {
             &open,
         );
         self.drop_stale_tag_filter();
-        let latest: Vec<_> = self
-            .home_listing
-            .projects
-            .iter()
-            .filter_map(|p| Some((p.path.clone(), p.last_edited()?.id)))
-            .collect();
-        for (path, document) in latest {
-            self.load_thumbnail(&path, document);
-        }
+        self.load_card_thumbnails();
         self.reload_lessons();
     }
 
