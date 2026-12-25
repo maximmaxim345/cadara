@@ -164,7 +164,7 @@ fn a_press_moves_no_button_below_the_field_before_its_release_also_when_the_wind
     let mut shell = writing_engine();
     let below = "Export project\u{2026}";
     let before = shell.text_bounds(below).expect("the page has it");
-    let outside = iced::Point::new(1000.0, 500.0);
+    let outside = iced::Point::new(1000.0, 850.0);
     shell.press_then_release_around(outside, iced::mouse::Button::Left, |shell| {
         shell.resize(1440.0, 600.0);
         assert_eq!(shell.text_bounds(below), Some(before));

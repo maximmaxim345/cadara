@@ -393,7 +393,14 @@ fn a_cut_through_the_picked_half_does_not_name_the_other_half() {
 
 #[test]
 fn a_shell_that_fails_does_not_say_its_pieces_are_open() {
-    let mut pd = shelled(block());
+    let mut pd = block();
+    let faces = tops(&pd.build());
+    let thickness = -40.0;
+    add(
+        &mut pd,
+        PICKING,
+        ModelingOperation::Shell(Shell { thickness, faces }),
+    );
     cut(&mut pd, CUT, (5.0, 36.0), Some(8.0));
     let built = pd.build();
     assert!(!built.errors.is_empty());
