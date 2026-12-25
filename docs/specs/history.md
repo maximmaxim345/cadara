@@ -178,11 +178,13 @@ proposal: where the text below depends on one, it names the open point.
   own mark. Numbers it set follow with their unit:
   "Added Extrude 1 · Depth 8 mm". An edit that set numbers says so by the
   numbers alone: "Extrude 1 · Depth 8 to 12 mm". An Undo or Redo mark
-  names what it took back or brought back: "Undo Extrude 3". A grey mark
-  starts with the name of the part or assembly it changed, an inline part
-  by its own name and not that of the Assembly holding it, followed by the
-  name the same change has on that part's own timeline: "Leg · Length 650
-  to 680 mm", "Part 1 · Added Extrude 1".
+  names what it took back or brought back: "Undo Extrude 3", "Undo deleting
+  Fillet 2", and the same way for a change made on the Projects page:
+  "Undo deleting Bracket". A grey mark starts with the name of the part or
+  assembly it changed, an inline part by its own name and not that of the
+  Assembly holding it, followed by the name the same change has on that
+  part's own timeline: "Leg · Length 650 to 680 mm", "Part 1 · Added
+  Extrude 1".
 - The values a change set show as "from to", a new number's alone and a new
   one that is 0 not at all:
   - In a Part, the numbers of the one step it changed, a sketch's distance
