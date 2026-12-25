@@ -127,10 +127,11 @@ Builds on: the CRDT log of the `project` crate, attachments
   are never stored, they only matter to the handshake.
 - Module versions so far, 1 and 2 the same for the Modeling and Assembly
   modules, later ones naming theirs (Materials starts at 1, section 15). The
-  Drawing module (`drawings.md`) is at version 2, which adds the exploded
-  view a view shows (`Shows::Model::explosion`, `SetExplosion`). Version 1
-  reads unchanged. A project lists only the modules whose data it holds, so
-  one without a drawing still opens in builds without that module:
+  Drawing module (`drawings.md`) is at version 3. Version 2 added the exploded
+  view a view shows (`Shows::Model::explosion`, `SetExplosion`), version 3
+  dimensions, notes and center marks, and older args read unchanged. A project
+  lists only the modules whose data it holds, so one without a drawing still
+  opens in builds without that module:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and

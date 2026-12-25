@@ -14431,9 +14431,421 @@
             "length": "Millimeters",
             "sheets": [
               {
+                "dimensions": [
+                  {
+                    "at": [
+                      3.0,
+                      -20.25
+                    ],
+                    "decimals": 3,
+                    "id": "d7a30000-0000-4000-8000-000000000101",
+                    "measures": {
+                      "Distance": {
+                        "along": "Aligned",
+                        "from": {
+                          "alike": 1,
+                          "on": {
+                            "adjacency": [
+                              {
+                                "kind": "Face",
+                                "parents": [],
+                                "step": "da7a0000-0000-4000-8000-0000000000e1",
+                                "tag": {
+                                  "FaceExtrudeSide": {
+                                    "index": 3
+                                  }
+                                }
+                              }
+                            ],
+                            "fingerprint": {
+                              "centroid": [
+                                40.0,
+                                0.0,
+                                5.0
+                              ],
+                              "geometry": {
+                                "Line": {
+                                  "direction": [
+                                    0.0,
+                                    1.0,
+                                    0.0
+                                  ]
+                                }
+                              },
+                              "size": 40.0
+                            },
+                            "name": {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "da7a0000-0000-4000-8000-0000000000e1",
+                              "tag": {
+                                "FaceExtrudeSide": {
+                                  "index": 2
+                                }
+                              }
+                            },
+                            "selector": "Single"
+                          },
+                          "path": []
+                        },
+                        "to": null
+                      }
+                    },
+                    "view": "d7a30000-0000-4000-8000-000000000010"
+                  },
+                  {
+                    "at": [
+                      0.0,
+                      18.0
+                    ],
+                    "decimals": null,
+                    "id": "d7a30000-0000-4000-8000-000000000102",
+                    "measures": {
+                      "Distance": {
+                        "along": "Horizontal",
+                        "from": {
+                          "alike": 1,
+                          "on": {
+                            "adjacency": [
+                              {
+                                "kind": "Face",
+                                "parents": [],
+                                "step": "da7a0000-0000-4000-8000-0000000000e1",
+                                "tag": {
+                                  "FaceExtrudeSide": {
+                                    "index": 2
+                                  }
+                                }
+                              }
+                            ],
+                            "fingerprint": {
+                              "centroid": [
+                                20.0,
+                                0.0,
+                                5.0
+                              ],
+                              "geometry": {
+                                "Line": {
+                                  "direction": [
+                                    0.0,
+                                    1.0,
+                                    0.0
+                                  ]
+                                }
+                              },
+                              "size": 40.0
+                            },
+                            "name": {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "da7a0000-0000-4000-8000-0000000000e1",
+                              "tag": {
+                                "FaceExtrudeSide": {
+                                  "index": 1
+                                }
+                              }
+                            },
+                            "selector": "Single"
+                          },
+                          "path": []
+                        },
+                        "to": {
+                          "alike": 1,
+                          "on": {
+                            "adjacency": [],
+                            "fingerprint": {
+                              "centroid": [
+                                10.0,
+                                10.0,
+                                5.0
+                              ],
+                              "geometry": {
+                                "Circle": {
+                                  "axis": [
+                                    0.0,
+                                    0.0,
+                                    1.0
+                                  ],
+                                  "radius": 3.0
+                                }
+                              },
+                              "size": 18.84955592153876
+                            },
+                            "name": {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "da7a0000-0000-4000-8000-0000000000e2",
+                              "tag": {
+                                "FaceExtrudeSide": {
+                                  "index": 0
+                                }
+                              }
+                            },
+                            "selector": "Single"
+                          },
+                          "path": []
+                        }
+                      }
+                    },
+                    "view": "d7a30000-0000-4000-8000-000000000010"
+                  },
+                  {
+                    "at": [
+                      -14.0,
+                      0.0
+                    ],
+                    "decimals": null,
+                    "id": "d7a30000-0000-4000-8000-000000000103",
+                    "measures": {
+                      "Distance": {
+                        "along": "Vertical",
+                        "from": {
+                          "alike": 1,
+                          "on": {
+                            "adjacency": [
+                              {
+                                "kind": "Face",
+                                "parents": [],
+                                "step": "da7a0000-0000-4000-8000-0000000000e1",
+                                "tag": {
+                                  "FaceExtrudeSide": {
+                                    "index": 2
+                                  }
+                                }
+                              }
+                            ],
+                            "fingerprint": {
+                              "centroid": [
+                                20.0,
+                                0.0,
+                                5.0
+                              ],
+                              "geometry": {
+                                "Line": {
+                                  "direction": [
+                                    0.0,
+                                    1.0,
+                                    0.0
+                                  ]
+                                }
+                              },
+                              "size": 40.0
+                            },
+                            "name": {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "da7a0000-0000-4000-8000-0000000000e1",
+                              "tag": {
+                                "FaceExtrudeSide": {
+                                  "index": 1
+                                }
+                              }
+                            },
+                            "selector": "Single"
+                          },
+                          "path": []
+                        },
+                        "to": {
+                          "alike": 1,
+                          "on": {
+                            "adjacency": [
+                              {
+                                "kind": "Face",
+                                "parents": [],
+                                "step": "da7a0000-0000-4000-8000-0000000000e1",
+                                "tag": {
+                                  "FaceExtrudeSide": {
+                                    "index": 3
+                                  }
+                                }
+                              }
+                            ],
+                            "fingerprint": {
+                              "centroid": [
+                                40.0,
+                                0.0,
+                                5.0
+                              ],
+                              "geometry": {
+                                "Line": {
+                                  "direction": [
+                                    0.0,
+                                    1.0,
+                                    0.0
+                                  ]
+                                }
+                              },
+                              "size": 40.0
+                            },
+                            "name": {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "da7a0000-0000-4000-8000-0000000000e1",
+                              "tag": {
+                                "FaceExtrudeSide": {
+                                  "index": 2
+                                }
+                              }
+                            },
+                            "selector": "Single"
+                          },
+                          "path": []
+                        }
+                      }
+                    },
+                    "view": "d7a30000-0000-4000-8000-000000000012"
+                  },
+                  {
+                    "at": [
+                      6.0,
+                      6.0
+                    ],
+                    "decimals": null,
+                    "id": "d7a30000-0000-4000-8000-000000000106",
+                    "measures": {
+                      "Angle": {
+                        "from": {
+                          "alike": 2,
+                          "beside": [
+                            null,
+                            [
+                              1.0,
+                              0.0,
+                              0.0
+                            ]
+                          ],
+                          "on": {
+                            "adjacency": [
+                              {
+                                "kind": "Face",
+                                "parents": [],
+                                "step": "da7a0000-0000-4000-8000-0000000000e1",
+                                "tag": {
+                                  "FaceExtrudeSide": {
+                                    "index": 2
+                                  }
+                                }
+                              }
+                            ],
+                            "fingerprint": {
+                              "centroid": [
+                                20.0,
+                                0.0,
+                                5.0
+                              ],
+                              "geometry": {
+                                "Line": {
+                                  "direction": [
+                                    0.0,
+                                    1.0,
+                                    0.0
+                                  ]
+                                }
+                              },
+                              "size": 40.0
+                            },
+                            "name": {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "da7a0000-0000-4000-8000-0000000000e1",
+                              "tag": {
+                                "FaceExtrudeSide": {
+                                  "index": 1
+                                }
+                              }
+                            },
+                            "selector": "Single"
+                          },
+                          "path": []
+                        },
+                        "rays": [
+                          {
+                            "Away": [
+                              0.0,
+                              -1.0,
+                              0.0
+                            ]
+                          },
+                          {
+                            "Toward": [
+                              0.0,
+                              1.0,
+                              0.0
+                            ]
+                          }
+                        ],
+                        "to": {
+                          "alike": 2,
+                          "beside": [
+                            [
+                              -1.0,
+                              0.0,
+                              0.0
+                            ],
+                            null
+                          ],
+                          "on": {
+                            "adjacency": [
+                              {
+                                "kind": "Face",
+                                "parents": [],
+                                "step": "da7a0000-0000-4000-8000-0000000000e1",
+                                "tag": {
+                                  "FaceExtrudeSide": {
+                                    "index": 3
+                                  }
+                                }
+                              }
+                            ],
+                            "fingerprint": {
+                              "centroid": [
+                                40.0,
+                                0.0,
+                                5.0
+                              ],
+                              "geometry": {
+                                "Line": {
+                                  "direction": [
+                                    0.0,
+                                    1.0,
+                                    0.0
+                                  ]
+                                }
+                              },
+                              "size": 40.0
+                            },
+                            "name": {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "da7a0000-0000-4000-8000-0000000000e1",
+                              "tag": {
+                                "FaceExtrudeSide": {
+                                  "index": 2
+                                }
+                              }
+                            },
+                            "selector": "Single"
+                          },
+                          "path": []
+                        }
+                      }
+                    },
+                    "view": "d7a30000-0000-4000-8000-000000000010"
+                  }
+                ],
                 "id": "d7a30000-0000-4000-8000-000000000001",
                 "landscape": true,
                 "name": "Bracket",
+                "notes": [
+                  {
+                    "at": [
+                      30.0,
+                      75.5
+                    ],
+                    "id": "d7a30000-0000-4000-8000-000000000120",
+                    "text": "Deburr all edges"
+                  }
+                ],
                 "paper": "A3",
                 "scale": {
                   "model": 5,
@@ -14448,6 +14860,7 @@
                 },
                 "views": [
                   {
+                    "centers": true,
                     "hidden": true,
                     "id": "d7a30000-0000-4000-8000-000000000010",
                     "scale": null,
@@ -14465,6 +14878,7 @@
                     "smooth": true
                   },
                   {
+                    "centers": false,
                     "hidden": false,
                     "id": "d7a30000-0000-4000-8000-000000000012",
                     "scale": {
@@ -14481,6 +14895,7 @@
                     "smooth": false
                   },
                   {
+                    "centers": false,
                     "hidden": false,
                     "id": "d7a30000-0000-4000-8000-000000000013",
                     "scale": null,
@@ -14494,6 +14909,7 @@
                     "smooth": false
                   },
                   {
+                    "centers": false,
                     "hidden": false,
                     "id": "d7a30000-0000-4000-8000-000000000014",
                     "scale": null,
@@ -14507,6 +14923,7 @@
                     "smooth": false
                   },
                   {
+                    "centers": false,
                     "hidden": false,
                     "id": "d7a30000-0000-4000-8000-000000000015",
                     "scale": null,
@@ -14525,6 +14942,57 @@
                 ]
               },
               {
+                "dimensions": [
+                  {
+                    "at": [
+                      12.0,
+                      8.0
+                    ],
+                    "decimals": 0,
+                    "id": "d7a30000-0000-4000-8000-000000000105",
+                    "measures": {
+                      "Diameter": {
+                        "alike": 1,
+                        "on": {
+                          "adjacency": [],
+                          "fingerprint": {
+                            "centroid": [
+                              10.0,
+                              10.0,
+                              5.0
+                            ],
+                            "geometry": {
+                              "Circle": {
+                                "axis": [
+                                  0.0,
+                                  0.0,
+                                  1.0
+                                ],
+                                "radius": 3.0
+                              }
+                            },
+                            "size": 18.84955592153876
+                          },
+                          "name": {
+                            "kind": "Edge",
+                            "parents": [],
+                            "step": "da7a0000-0000-4000-8000-0000000000e2",
+                            "tag": {
+                              "FaceExtrudeSide": {
+                                "index": 0
+                              }
+                            }
+                          },
+                          "selector": "Single"
+                        },
+                        "path": [
+                          "1a51a5ce-0000-4000-8000-000000000001"
+                        ]
+                      }
+                    },
+                    "view": "d7a30000-0000-4000-8000-000000000020"
+                  }
+                ],
                 "id": "d7a30000-0000-4000-8000-000000000002",
                 "landscape": true,
                 "name": "Sheet 2",
@@ -14547,6 +15015,7 @@
                 },
                 "views": [
                   {
+                    "centers": false,
                     "hidden": false,
                     "id": "d7a30000-0000-4000-8000-000000000020",
                     "scale": null,
@@ -14563,6 +15032,7 @@
                     "smooth": false
                   },
                   {
+                    "centers": false,
                     "hidden": false,
                     "id": "d7a30000-0000-4000-8000-000000000021",
                     "scale": null,
@@ -14574,6 +15044,120 @@
                       }
                     },
                     "smooth": false
+                  }
+                ]
+              },
+              {
+                "dimensions": [
+                  {
+                    "at": [
+                      10.0,
+                      10.0
+                    ],
+                    "decimals": null,
+                    "id": "d7a30000-0000-4000-8000-000000000107",
+                    "measures": {
+                      "Diameter": {
+                        "alike": 1,
+                        "holes": [
+                          {
+                            "axes": [
+                              [
+                                25.0,
+                                10.0,
+                                0.0
+                              ],
+                              [
+                                10.0,
+                                10.0,
+                                0.0
+                              ],
+                              null
+                            ],
+                            "count": 2
+                          }
+                        ],
+                        "on": {
+                          "adjacency": [],
+                          "fingerprint": {
+                            "centroid": [
+                              10.0,
+                              10.0,
+                              5.0
+                            ],
+                            "geometry": {
+                              "Cylinder": {
+                                "axis": [
+                                  0.0,
+                                  0.0,
+                                  -1.0
+                                ],
+                                "radius": 3.0
+                              }
+                            },
+                            "size": 188.49555921538757
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "da7a0000-0000-4000-8000-0000000000e2",
+                            "tag": {
+                              "HoleWall": {
+                                "center": 1,
+                                "section": 0
+                              }
+                            }
+                          },
+                          "selector": "Single"
+                        },
+                        "path": []
+                      }
+                    },
+                    "view": "d7a30000-0000-4000-8000-000000000040"
+                  }
+                ],
+                "id": "d7a30000-0000-4000-8000-000000000004",
+                "landscape": true,
+                "name": "Sheet 4",
+                "notes": [
+                  {
+                    "at": [
+                      25.0,
+                      60.0
+                    ],
+                    "id": "d7a30000-0000-4000-8000-000000000122",
+                    "text": "Symmetric"
+                  }
+                ],
+                "paper": "A4",
+                "scale": {
+                  "model": 1,
+                  "paper": 1
+                },
+                "title": {
+                  "author": "",
+                  "date": "",
+                  "material": "",
+                  "number": "",
+                  "title": ""
+                },
+                "views": [
+                  {
+                    "centers": true,
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000040",
+                    "scale": null,
+                    "shows": {
+                      "Model": {
+                        "at": [
+                          100.0,
+                          120.0
+                        ],
+                        "direction": "Top",
+                        "source": "da7a0000-0000-4000-8000-000000000001"
+                      }
+                    },
+                    "smooth": true
                   }
                 ]
               }

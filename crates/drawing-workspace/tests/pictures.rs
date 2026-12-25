@@ -43,17 +43,20 @@ fn hidden(points: &[[f64; 2]], factor: f64) -> Vec<Stroke> {
         ..line(LineKind::Edge, true, [[0.0; 2]; 2])
     };
     let frame = line(LineKind::Edge, false, [[-1.0, -1.0], [1.0, 1.0]]);
-    strokes(&Picture::of(&[curve, frame], factor, true), Pen::Hidden)
+    strokes(
+        &Picture::of(&[curve, frame], factor, true, false),
+        Pen::Hidden,
+    )
 }
 
 #[test]
 fn hidden_lines_come_when_asked_and_hidden_tangent_edges_never() {
-    let without = Picture::of(&lines(), 0.5, false);
+    let without = Picture::of(&lines(), 0.5, false, false);
     let pens = [Pen::Visible, Pen::Smooth, Pen::Hidden];
     assert_eq!(pens.map(|pen| count(&without, pen)), [2, 1, 0]);
     // However long it is on paper, a straight line is one stroke.
     for factor in [0.5, 1000.0] {
-        let picture = Picture::of(&lines(), factor, true);
+        let picture = Picture::of(&lines(), factor, true, false);
         assert_eq!(pens.map(|pen| count(&picture, pen)), [2, 1, 1]);
         assert_eq!(picture.strokes[0].pen, Pen::Hidden, "below the others");
     }
@@ -61,8 +64,8 @@ fn hidden_lines_come_when_asked_and_hidden_tangent_edges_never() {
 
 #[test]
 fn what_else_is_drawn_leaves_the_middle_and_the_size_alone() {
-    let without = Picture::of(&lines(), 2.0, false);
-    let with = Picture::of(&lines(), 2.0, true);
+    let without = Picture::of(&lines(), 2.0, false, false);
+    let with = Picture::of(&lines(), 2.0, true, false);
     assert_eq!((without.size, with.size), ([40.0, 20.0], [40.0, 20.0]));
     let top = |picture: &Picture| strokes(picture, Pen::Visible)[0].ends;
     assert_eq!(top(&without), [[-20.0, 10.0], [20.0, 10.0]]);
@@ -126,7 +129,7 @@ fn a_trail_is_a_chain_line_and_never_drawn_behind_material() {
     let mut lines = lines();
     lines.push(trail(false, &[[0.0, 0.0], [10.0, 0.0], [10.0, 8.0]]));
     lines.push(trail(true, &[[4.0, 5.0], [9.0, 5.0]]));
-    let picture = Picture::of(&lines, 1.0, true);
+    let picture = Picture::of(&lines, 1.0, true, false);
     let runs: Vec<f32> = (strokes(&picture, Pen::Trail).iter())
         .map(|stroke| stroke.run)
         .collect();
@@ -140,5 +143,5 @@ fn a_view_reaches_as_far_as_its_visible_trails() {
     let mut lines = lines();
     lines.push(line(LineKind::Trail, false, [[5.0, 0.0], [5.0, 30.0]]));
     lines.push(line(LineKind::Trail, true, [[5.0, -30.0], [5.0, 0.0]]));
-    assert_eq!(Picture::of(&lines, 1.0, false).size, [20.0, 30.0]);
+    assert_eq!(Picture::of(&lines, 1.0, false, false).size, [20.0, 30.0]);
 }

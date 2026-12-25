@@ -72,6 +72,22 @@ impl ViewParts {
         }
     }
 
+    /// The body [`view_lines::Source`] calls `solid` in the lines of them in `model`, with the
+    /// instance that places it. `None` for one `model` lacks.
+    #[must_use]
+    pub fn body(&self, model: &BuiltModel, solid: u32) -> Option<(Option<Uuid>, Shape)> {
+        let mut before = usize::try_from(solid).ok()?;
+        for (shape, places) in self.placed(model, &model.occurrences) {
+            for body in bodies_in(shape) {
+                if before < places.len() {
+                    return Some((places[before].0, body));
+                }
+                before -= places.len();
+            }
+        }
+        None
+    }
+
     /// Them in `shown`, which `data` of `view` built to.
     fn scene(&self, shown: &Shown, view: &ProjectView, data: DataId) -> Scene {
         let model = shown.model();
@@ -85,46 +101,61 @@ impl ViewParts {
         };
         if let Some((occurrences, trails)) = apart() {
             return Scene {
-                parts: instances(&occurrences, |_| true),
+                parts: self.placed(model, &occurrences),
                 trails,
             };
         }
-        let parts = match self {
-            Self::All | Self::Apart(_) if model.occurrences.is_empty() => bodies(model, |_| true),
-            Self::All | Self::Apart(_) => instances(&model.occurrences, |_| true),
-            Self::Bodies(ids) => bodies(model, |id| ids.contains(id)),
-            Self::Instances(ids) => {
-                let standing = shown
-                    .output::<BuiltAssembly>()
-                    .map(|built| built.standing());
-                let occurrences = standing.as_ref().unwrap_or(&model.occurrences);
-                instances(occurrences, |id| ids.contains(id))
-            }
-        };
+        let standing = matches!(self, Self::Instances(_))
+            .then(|| shown.output::<BuiltAssembly>())
+            .flatten()
+            .map(|built| built.standing());
+        let occurrences = standing.as_ref().unwrap_or(&model.occurrences);
         Scene {
-            parts,
+            parts: self.placed(model, occurrences),
             ..Scene::default()
+        }
+    }
+
+    /// Their shapes in `model`, each with the instances that place it and where, as `occurrences`
+    /// of `model` stand.
+    fn placed(&self, model: &BuiltModel, occurrences: &[Occurrence]) -> Vec<(Shape, Places)> {
+        match self {
+            Self::All | Self::Apart(_) if occurrences.is_empty() => bodies(model, |_| true),
+            Self::All | Self::Apart(_) => instances(occurrences, |_| true),
+            Self::Bodies(ids) => bodies(model, |id| ids.contains(id)),
+            Self::Instances(ids) => instances(occurrences, |id| ids.contains(id)),
         }
     }
 }
 
-fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, Vec<Location>)> {
+/// Where a shape stands, a body of a part without an instance.
+type Places = Vec<(Option<Uuid>, Location)>;
+
+/// The solids `shape` holds, or it whole without any.
+fn bodies_in(shape: Shape) -> Vec<Shape> {
+    let within = shape.solids();
+    if within.is_empty() {
+        vec![shape]
+    } else {
+        within
+    }
+}
+
+fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, Places)> {
     (model.bodies.iter())
         .filter(|body| wanted(&body.id))
-        .map(|body| (body.shape.clone(), vec![IDENTITY]))
+        .map(|body| (body.shape.clone(), vec![(None, IDENTITY)]))
         .collect()
 }
 
-fn instances(
-    occurrences: &[Occurrence],
-    wanted: impl Fn(&Uuid) -> bool,
-) -> Vec<(Shape, Vec<Location>)> {
-    let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
+fn instances(occurrences: &[Occurrence], wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Places)> {
+    let mut sources: Vec<(&Arc<BuiltModel>, Places)> = Vec::new();
     for occurrence in occurrences.iter().filter(|o| wanted(&o.id)) {
-        let (source, location) = (&occurrence.source, location(&occurrence.placement));
+        let source = &occurrence.source;
+        let place = (Some(occurrence.id), location(&occurrence.placement));
         match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
-            Some((_, places)) => places.push(location),
-            None => sources.push((source, vec![location])),
+            Some((_, places)) => places.push(place),
+            None => sources.push((source, vec![place])),
         }
     }
     (sources.into_iter())
@@ -357,25 +388,20 @@ impl LinesTask {
             return Some(Err(LinesError::Model));
         };
         let mut solids = Vec::new();
-        for (shape, places) in &parts {
-            let within = shape.solids();
-            let bodies = if within.is_empty() {
-                std::slice::from_ref(shape)
-            } else {
-                &within
-            };
-            for body in bodies {
+        for (shape, places) in parts {
+            let places = Arc::new(places);
+            for body in bodies_in(shape) {
                 if !go_on().await {
                     return None;
                 }
-                match Solid::read(body) {
-                    Ok(solid) => solids.push((solid, places)),
+                match Solid::read(&body) {
+                    Ok(solid) => solids.push((solid, Arc::clone(&places))),
                     Err(_) => return Some(Err(LinesError::Kernel)),
                 }
             }
         }
         let placed = solids.iter().flat_map(|(solid, places)| {
-            places.iter().map(move |&at| {
+            places.iter().map(move |&(_, at)| {
                 Placed::new(solid, at).expect("an instance is only turned and moved")
             })
         });

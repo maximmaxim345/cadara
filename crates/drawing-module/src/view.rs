@@ -15,6 +15,9 @@ pub struct View {
     pub hidden: bool,
     /// Whether the edges between faces that run into each other smoothly are drawn, thin.
     pub smooth: bool,
+    /// Whether the middles of circles seen face on are marked.
+    #[serde(default)]
+    pub centers: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -65,7 +68,8 @@ pub enum Side {
 }
 
 impl View {
-    /// A view at the scale of its sheet, without hidden and smooth lines, under a new id.
+    /// A view at the scale of its sheet, with center marks and without hidden and smooth lines,
+    /// under a new id.
     #[must_use]
     pub fn new(shows: Shows) -> Self {
         Self {
@@ -74,6 +78,7 @@ impl View {
             scale: None,
             hidden: false,
             smooth: false,
+            centers: true,
         }
     }
 

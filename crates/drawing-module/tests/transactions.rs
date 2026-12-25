@@ -259,7 +259,7 @@ fn another_source_ends_the_exploded_view() {
 fn a_view_without_an_exploded_view_is_stored_as_before() {
     let view = front(10, data_id(7));
     let stored = format!(
-        r#"{{"id":"{}","shows":{{"Model":{{"source":"{}","direction":"Front","at":[100.0,150.0]}}}},"scale":null,"hidden":false,"smooth":false}}"#,
+        r#"{{"id":"{}","shows":{{"Model":{{"source":"{}","direction":"Front","at":[100.0,150.0]}}}},"scale":null,"hidden":false,"smooth":false,"centers":true}}"#,
         Uuid::from_u128(10),
         Uuid::from_u128(7),
     );

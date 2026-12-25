@@ -5,10 +5,11 @@ use super::name::{
     RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
+use sketch_solver::math;
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
 
 /// Maps semantic [`TopoName`]s to live subshapes of the model being built.
@@ -22,6 +23,16 @@ pub struct NameRegistry {
     counted: Box<Counted>,
     /// The steps whose lost names may be repaired, `None` for every step.
     repairable: Option<HashSet<Uuid>>,
+    /// Gathered from `entries` when first asked for.
+    gathered: OnceLock<Box<Gathered>>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Gathered {
+    /// Positions in the entries by [`TopoName::without_order`].
+    alike: HashMap<TopoName, Vec<usize>>,
+    /// See [`NameRegistry::holes`].
+    holes: HashMap<Uuid, BTreeMap<u32, [f64; 3]>>,
 }
 
 /// What the names in `entries` say about their order, boxed to keep the registry small.
@@ -88,6 +99,7 @@ impl NameRegistry {
     }
 
     pub(crate) fn insert_live(&mut self, name: TopoName, live: LiveSubshape) {
+        self.gathered.take();
         let hash = live.shape.identity_hash();
         let index = if let Some(&index) = self.by_name.get(&name) {
             let existing = &mut self.entries[index].1;
@@ -133,6 +145,7 @@ impl NameRegistry {
 
     /// Rebuilds the lookups after `entries` changed as a whole.
     fn reindex(&mut self) {
+        self.gathered.take();
         self.by_name.clear();
         self.by_shape.clear();
         self.counted.later.clear();
@@ -619,12 +632,10 @@ impl NameRegistry {
     fn resolution(&self, r: &TopoRef) -> (Vec<&Shape>, FoundBy) {
         let live = self.resolve_or_twins(&r.name);
         if live.is_empty() {
-            return match self.by_neighbors(&self.repair_candidates(r), r).as_slice() {
-                [only] => (vec![&only.shape], FoundBy::Neighbors),
-                _ => self.repair(r).map_or_else(
-                    || (Vec::new(), FoundBy::Name),
-                    |found| (vec![found], FoundBy::Fingerprint),
-                ),
+            return match self.repairs().repair(r) {
+                None => (Vec::new(), FoundBy::Name),
+                Some((found, false)) => (vec![found], FoundBy::Neighbors),
+                Some((found, true)) => (vec![found], FoundBy::Fingerprint),
             };
         }
         let chosen = match r.selector {
@@ -904,6 +915,64 @@ impl NameRegistry {
         (live, unresolved)
     }
 
+    /// The live subshapes named like `name` but for an order, see [`TopoName::without_order`], each
+    /// once.
+    #[must_use]
+    pub fn alike(&self, name: &TopoName) -> Vec<&LiveSubshape> {
+        let by_name = &self.gathered().alike;
+        let mut alike: Vec<&LiveSubshape> = Vec::new();
+        let named = by_name.get(&name.without_order()).into_iter().flatten();
+        for live in named.flat_map(|&index| &self.entries[index].1) {
+            if alike.iter().all(|other| !other.shape.is_same(&live.shape)) {
+                alike.push(live);
+            }
+        }
+        alike
+    }
+
+    /// The live subshapes named before and after `name` among those [`Self::alike`] to it.
+    #[must_use]
+    pub fn beside(&self, name: &TopoName) -> [Option<&LiveSubshape>; 2] {
+        let by_name = &self.gathered().alike;
+        let named = by_name.get(&name.without_order()).into_iter().flatten();
+        let named = named.map(|&index| &self.entries[index]);
+        let named: Vec<_> = named.filter(|(_, live)| !live.is_empty()).collect();
+        let before = named.iter().filter(|(other, _)| other < name);
+        let after = named.iter().filter(|(other, _)| other > name);
+        [
+            before.max_by(|(a, _), (b, _)| a.cmp(b)),
+            after.min_by(|(a, _), (b, _)| a.cmp(b)),
+        ]
+        .map(|found| found?.1.first())
+    }
+
+    /// Where the axes of the holes `step` drilled lie, by their position among its centers: the
+    /// point of each closest to the origin, which no change of its depth or width moves. Holes
+    /// without a wall left are missing.
+    #[must_use]
+    pub fn holes(&self, step: Uuid) -> Option<&BTreeMap<u32, [f64; 3]>> {
+        self.gathered().holes.get(&step)
+    }
+
+    fn gathered(&self) -> &Gathered {
+        self.gathered.get_or_init(|| {
+            let mut gathered = Box::<Gathered>::default();
+            for (index, (name, live)) in self.entries.iter().enumerate() {
+                let alike = gathered.alike.entry(name.without_order()).or_default();
+                alike.push(index);
+                let whole = name.whole();
+                let NameTag::HoleWall { center, .. } = whole.tag else {
+                    continue;
+                };
+                if let Some(at) = live.iter().find_map(axis_of) {
+                    let holes = gathered.holes.entry(whole.step).or_default();
+                    holes.entry(center).or_insert(at);
+                }
+            }
+            gathered
+        })
+    }
+
     /// The live subshapes of `name`, else of the twins it once named alike, see [`TopoName::untwins_to`].
     #[must_use]
     pub fn resolve_or_twins(&self, name: &TopoName) -> Vec<&LiveSubshape> {
@@ -968,6 +1037,35 @@ impl NameRegistry {
         pieces
     }
 
+    /// The live subshapes of `name` with the pieces of them a split left on other solids, each once.
+    #[must_use]
+    pub fn pieces_of(&self, name: &TopoName) -> Vec<&LiveSubshape> {
+        let mut pieces = self.resolve_or_twins(name);
+        let split = self.entries.iter().filter(|(piece, _)| {
+            piece.before_split().is_some() && piece != name && piece.is_piece_of(name)
+        });
+        for piece in split.flat_map(|(_, live)| live) {
+            if pieces.iter().all(|p| !p.shape.is_same(&piece.shape)) {
+                pieces.push(piece);
+            }
+        }
+        pieces
+    }
+
+    /// How many of the names in `adjacency` hold a subshape touching `candidate`, the pieces of
+    /// [`Self::pieces_of`] included, so the piece of a split that kept the names counts no more.
+    #[must_use]
+    pub fn touched(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
+        adjacency
+            .iter()
+            .filter(|name| {
+                self.pieces_of(name)
+                    .iter()
+                    .any(|piece| touches(candidate, &piece.shape))
+            })
+            .count()
+    }
+
     fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
         adjacency
             .iter()
@@ -990,57 +1088,99 @@ impl NameRegistry {
         self.repairable = steps;
     }
 
-    /// Repairs a reference whose name is gone, by its neighbors first, then by its fingerprint.
-    fn repair(&self, r: &TopoRef) -> Option<&Shape> {
-        let candidates = self.repair_candidates(r);
-        let near = self.by_neighbors(&candidates, r);
-        if near.len() != 1 && r.name.holds_later_twin() {
-            if let Some(found) = self.renumbered_twin(&candidates, r) {
-                return Some(found);
-            }
-        }
-        match near.as_slice() {
-            [only] => Some(&only.shape),
-            [] => pick_by_fingerprint(&candidates, &r.fingerprint),
-            several => pick_by_fingerprint(several, &r.fingerprint),
+    /// What references whose names are gone may be repaired to, gathered once for all of them.
+    #[must_use]
+    pub fn repairs(&self) -> Repairs<'_> {
+        Repairs {
+            names: self,
+            kinds: Default::default(),
         }
     }
+}
 
-    /// The one of `candidates` with `r`'s fingerprint whose name differs from `r`'s in its twins only.
-    /// The later twins are numbered anew when an earlier face is unpicked, so the neighbors may
-    /// speak for another one.
-    fn renumbered_twin<'a>(
-        &'a self,
-        candidates: &[&'a LiveSubshape],
-        r: &TopoRef,
-    ) -> Option<&'a Shape> {
-        let mut matching = candidates.iter().filter(|c| {
-            c.fingerprint.matches(&r.fingerprint)
-                && self
-                    .name_of(&c.shape)
-                    .is_some_and(|name| name.alike_but_pieces(&r.name))
-        });
-        match (matching.next(), matching.next()) {
-            (Some(only), None) => Some(&only.shape),
-            _ => None,
-        }
-    }
+/// Repairs references whose names are gone, see [`NameRegistry::repairs`].
+pub struct Repairs<'a> {
+    names: &'a NameRegistry,
+    /// The candidates of each [`SubshapeKind`], gathered when first asked for.
+    kinds: [OnceLock<Candidates<'a>>; 3],
+}
 
-    /// The live subshapes of `r`'s kind, each once, none when `r`'s step may not be repaired.
-    fn repair_candidates(&self, r: &TopoRef) -> Vec<&LiveSubshape> {
+impl<'a> Repairs<'a> {
+    /// The subshape a reference whose name is gone is repaired to, by its neighbors first, then
+    /// by its fingerprint, and whether the fingerprint chose it.
+    #[must_use]
+    pub fn repair(&self, r: &TopoRef) -> Option<(&'a Shape, bool)> {
         // A pick on a suppressed or deleted step fails rather than moving onto another step's subshape.
         if self
+            .names
             .repairable
             .as_ref()
             .is_some_and(|steps| !steps.contains(&r.name.step))
         {
-            return Vec::new();
+            return None;
         }
+        let candidates = self.kinds[r.name.kind as usize]
+            .get_or_init(|| Candidates::of(self.names, r.name.kind));
+        let near = candidates.by_neighbors(self.names, r);
+        if near.len() != 1 && r.name.holds_later_twin() {
+            if let Some(found) = candidates.renumbered_twin(self.names, r) {
+                return Some((found, true));
+            }
+        }
+        match near.as_slice() {
+            [only] => Some((&only.shape, false)),
+            [] => pick_by_fingerprint(&candidates.live, &r.fingerprint).map(|s| (s, true)),
+            several => pick_by_fingerprint(several, &r.fingerprint).map(|s| (s, true)),
+        }
+    }
+}
+
+impl std::fmt::Debug for Repairs<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Repairs").finish_non_exhaustive()
+    }
+}
+
+/// The named subshapes of one kind.
+struct Candidates<'a> {
+    live: Vec<&'a LiveSubshape>,
+    corners: Mutex<Corners>,
+}
+
+/// The corners of the candidates looked at so far.
+#[derive(Default)]
+struct Corners {
+    vertices: Indexed,
+    /// The corners of a candidate as positions in `vertices`, by its place in the list.
+    of: HashMap<usize, Vec<usize>>,
+}
+
+impl Corners {
+    fn positions(vertices: &mut Indexed, shape: &Shape) -> Vec<usize> {
+        subshapes_of_kind(shape, SubshapeKind::Vertex)
+            .into_iter()
+            .map(|vertex| vertices.insert(vertex))
+            .collect()
+    }
+
+    /// The corners of candidate `index`, which is `shape`.
+    fn of(&mut self, index: usize, shape: &Shape) -> &[usize] {
+        let vertices = &mut self.vertices;
+        self.of
+            .entry(index)
+            .or_insert_with(|| Self::positions(vertices, shape))
+    }
+}
+
+impl<'a> Candidates<'a> {
+    /// The live subshapes of `kind`, each once.
+    fn of(names: &'a NameRegistry, kind: SubshapeKind) -> Self {
         // A face merged from two named faces holds both names but is one candidate.
         let mut seen: HashMap<u64, Vec<&Shape>> = HashMap::new();
-        self.entries
+        let live: Vec<&LiveSubshape> = names
+            .entries
             .iter()
-            .filter(|(n, _)| n.kind == r.name.kind)
+            .filter(|(n, _)| n.kind == kind)
             .flat_map(|(_, live)| live)
             .filter(|l| {
                 let same = seen.entry(l.shape.identity_hash()).or_default();
@@ -1050,41 +1190,61 @@ impl NameRegistry {
                 }
                 fresh
             })
-            .collect()
+            .collect();
+        Self {
+            live,
+            corners: Mutex::default(),
+        }
+    }
+
+    /// The one with `r`'s fingerprint whose name differs from `r`'s in its twins only.
+    /// The later twins are numbered anew when an earlier face is unpicked, so the neighbors may
+    /// speak for another one.
+    fn renumbered_twin(&self, names: &NameRegistry, r: &TopoRef) -> Option<&'a Shape> {
+        let mut matching = self.live.iter().filter(|c| {
+            c.fingerprint.matches(&r.fingerprint)
+                && names
+                    .name_of(&c.shape)
+                    .is_some_and(|name| name.alike_but_pieces(&r.name))
+        });
+        match (matching.next(), matching.next()) {
+            (Some(only), None) => Some(&only.shape),
+            _ => None,
+        }
     }
 
     /// The same-facing candidates touching the most of `r`'s stored neighbors, if more than half.
-    fn by_neighbors<'a>(
-        &self,
-        candidates: &[&'a LiveSubshape],
-        r: &TopoRef,
-    ) -> Vec<&'a LiveSubshape> {
+    fn by_neighbors(&self, names: &NameRegistry, r: &TopoRef) -> Vec<&'a LiveSubshape> {
         if r.adjacency.is_empty() || r.fingerprint.geometry == GeometryKey::Unknown {
             return Vec::new();
         }
-        let neighbor_vertices: Vec<Indexed> = r
+        let mut corners = self.corners.lock().expect("reading corners never panics");
+        let neighbor_vertices: Vec<HashSet<usize>> = r
             .adjacency
             .iter()
             .map(|n| {
-                let mut vertices = Indexed::default();
-                for live in self.resolve_or_twins(n) {
-                    vertices.extend(subshapes_of_kind(&live.shape, SubshapeKind::Vertex));
-                }
-                vertices
+                names
+                    .resolve_or_twins(n)
+                    .into_iter()
+                    .flat_map(|live| Corners::positions(&mut corners.vertices, &live.shape))
+                    .collect()
             })
             .collect();
-        let scored: Vec<(usize, &'a LiveSubshape)> = candidates
+        let scored: Vec<(usize, &'a LiveSubshape)> = self
+            .live
             .iter()
-            .filter(|c| facing_alike(&c.fingerprint.geometry, &r.fingerprint.geometry))
-            .map(|c| {
-                let corners: Vec<Shape> = subshapes_of_kind(&c.shape, SubshapeKind::Vertex);
+            .enumerate()
+            .filter(|(_, c)| facing_alike(&c.fingerprint.geometry, &r.fingerprint.geometry))
+            .map(|(index, c)| {
+                let corners = corners.of(index, &c.shape);
                 let touching = neighbor_vertices
                     .iter()
-                    .filter(|vertices| corners.iter().any(|v| vertices.find(v).is_some()))
+                    .filter(|vertices| corners.iter().any(|v| vertices.contains(v)))
                     .count();
                 (touching, *c)
             })
             .collect();
+        drop(corners);
         let needed = r.adjacency.len() / 2 + 1;
         let top = scored.iter().map(|(score, _)| *score).max().unwrap_or(0);
         if top < needed {
@@ -1105,6 +1265,22 @@ pub(crate) enum FoundBy {
     Name,
     Neighbors,
     Fingerprint,
+}
+
+/// The point closest to the origin on the axis of a round face.
+fn axis_of(wall: &LiveSubshape) -> Option<[f64; 3]> {
+    let (GeometryKey::Cylinder { axis, .. } | GeometryKey::Cone { axis, .. }) =
+        wall.fingerprint.geometry
+    else {
+        return None;
+    };
+    // The middle of a wall lies on its axis only while nothing cuts it.
+    let span = wall.shape.as_face().and_then(|face| face.cylinder_span());
+    let on = span.map_or(wall.fingerprint.centroid, |span| span.start);
+    let along: f64 = on.iter().zip(axis).map(|(on, axis)| on * axis).sum();
+    Some(std::array::from_fn(|i| {
+        math::mul_add(-along, axis[i], on[i])
+    }))
 }
 
 /// Score under which fingerprint repair accepts a candidate.
@@ -1369,12 +1545,19 @@ impl Indexed {
 
     fn extend(&mut self, subs: impl IntoIterator<Item = Shape>) {
         for sub in subs {
-            let slots = self.by_hash.entry(sub.identity_hash()).or_default();
-            if slots.iter().all(|&i| !self.shapes[i].is_same(&sub)) {
-                slots.push(self.shapes.len());
-                self.shapes.push(sub);
-            }
+            self.insert(sub);
         }
+    }
+
+    /// The position of `sub`, which is added when it is new.
+    fn insert(&mut self, sub: Shape) -> usize {
+        let slots = self.by_hash.entry(sub.identity_hash()).or_default();
+        if let Some(&known) = slots.iter().find(|&&i| self.shapes[i].is_same(&sub)) {
+            return known;
+        }
+        slots.push(self.shapes.len());
+        self.shapes.push(sub);
+        self.shapes.len() - 1
     }
 
     fn find(&self, sub: &Shape) -> Option<usize> {

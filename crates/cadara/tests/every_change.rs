@@ -924,6 +924,12 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let shown = named(Target::Drawing, "AddView", Some("view"))
         .first()
         .map(|view| view["id"].clone());
+    let dimension = named(Target::Drawing, "AddDimension", Some("id"))
+        .first()
+        .cloned();
+    let note = named(Target::Drawing, "AddNote", Some("note"))
+        .first()
+        .map(|note| note["id"].clone());
     for (target, value) in found.iter_mut() {
         let variant = kind(value).to_owned();
         let inner = &mut value[&variant];
@@ -968,6 +974,10 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Drawing, "AddView") => set(&mut inner["sheet"], sheet.as_ref()),
             (Target::Drawing, "EditSheet") => set(&mut inner["id"], sheet.as_ref()),
             (Target::Drawing, "EditView") => set(&mut inner["id"], shown.as_ref()),
+            (Target::Drawing, "AddDimension") => set(&mut inner["view"], shown.as_ref()),
+            (Target::Drawing, "EditDimension") => set(&mut inner["id"], dimension.as_ref()),
+            (Target::Drawing, "AddNote") => set(&mut inner["sheet"], sheet.as_ref()),
+            (Target::Drawing, "EditNote") => set(&mut inner["id"], note.as_ref()),
             _ => {}
         }
     }
@@ -1189,7 +1199,7 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
 
 /// The fields an old line gains when it is written again, by the type that holds them, with the
 /// default they read as. Each came after the line and is always written.
-fn gained() -> [(&'static str, &'static str, Value); 9] {
+fn gained() -> [(&'static str, &'static str, Value); 10] {
     let open = json!({ "min": null, "max": null });
     [
         ("Hole", "drill", Value::Null),
@@ -1201,6 +1211,7 @@ fn gained() -> [(&'static str, &'static str, Value); 9] {
         ("Sketch", "fillets", json!([])),
         ("Sketch", "polygons", json!([])),
         ("Sweep", "chain", json!(true)),
+        ("View", "centers", json!(false)),
     ]
 }
 
@@ -1208,6 +1219,7 @@ fn gained() -> [(&'static str, &'static str, Value); 9] {
 fn type_under(key: &str) -> &str {
     match key {
         "AddJoint" => "Joint",
+        "view" | "views" => "View",
         key => key,
     }
 }

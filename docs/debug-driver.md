@@ -1164,17 +1164,27 @@ n-th by name), `msg viewexploded:<n|off>` (the n-th exploded view of that
 Assembly or its parts together), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
 `left`, `right`, `iso`), `msg viewof:<n>` and `msg viewside:<side>` (`right`,
 `above`, `left`, `below`) for a side view, `msg hidden:<on|off>`,
-`msg tangent:<on|off>`, `msg scale:<paper>:<model>` (`msg scale` takes that of
+`msg tangent:<on|off>`, `msg centers:<on|off>`, `msg scale:<paper>:<model>` (`msg scale` takes that of
 the sheet or the view it belongs to), `msg typescale:<text>` and
 `msg submitscale` (Enter in the field of a typed scale), `msg editsheet`
 (opens the Sheet dialog, which takes `scale` too), `msg paper:<name>` (`A4`,
 `ANSI B`, `custom`), `msg landscape:<on|off>`, `msg typewidth:<text>` and
 `msg typeheight:<text>` for custom paper, `msg angle:<first|third>`,
+`msg lengths:<mm|inch>`,
 `msg edittitle` (opens the Title block dialog),
 `msg typetitle:<title|number|author|date|material>=<text>`,
 `msg accept`, `msg cancel`, `msg selectview:<n>`, `msg editview:<n>`, `msg deleteview:<n>`,
 `msg opensource:<n>` (opens what the n-th view shows, views count from 0 over
 all sheets) and `msg fit`. Mouse and touch lines drag views and pan the sheet.
+
+`msg dimension` opens the dialog of a new dimension, which clicks on the sheet
+pick for and place. `msg dimkind:<aligned|horizontal|vertical|diameter|radius|angle>`,
+`msg decimals:<auto|0..4>`, `msg looksright` and `msg pickagain` press its
+buttons. `msg selectdimension:<n>`, `msg editdimension:<n>`,
+`msg deletedimension:<n>`, `msg looksright:<n>` and `msg pickagain:<n>` act on the
+n-th dimension, counted from 0 over all sheets. `msg note` opens the dialog of a
+new note, `msg typenote:<line>=<text>` types a line of it, counted from 1, and
+`msg selectnote:<n>`, `msg editnote:<n>` and `msg deletenote:<n>` act on the n-th.
 
 `msg export` opens the Export dialog of a drawing and `msg cancel` closes it.
 `msg exportformat:<pdf|dxf>`, `msg exportlist` (toggles the list of contents),
@@ -1212,6 +1222,13 @@ the file picker, or into a new one that then takes `msg plane:<xy|yz|xz>`.
 `msg drawinglayer:<name>` checks or unchecks a layer, and `msg accept` and
 `msg cancel` close it. `dump` logs its choices, how many points, curves and
 loose ends come in, and what stops Accept (`debug dump drawing:`).
+
+then a line per dimension, the one being added too, with how far its number can be
+trusted (`Sure`, `Repaired` or `Lost`) and where that number shows, and one per
+note:
+
+    dimension "Ø16" of Front kind=Diameter trust=Sure at=(191.10, 154.38) screen=(985.0, 321.8) selected
+    note ["Deburr all edges"] screen=(420.0, 610.0)
 
 ## Reference images
 

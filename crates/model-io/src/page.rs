@@ -23,6 +23,8 @@ pub struct Page {
     /// Width and height.
     pub size: [f64; 2],
     pub lines: Vec<Line>,
+    /// Filled in, the heads of the arrows of dimensions.
+    pub arrows: Vec<Arrow>,
     pub texts: Vec<Text>,
 }
 
@@ -32,6 +34,9 @@ pub struct Line {
     pub curve: Curve2,
 }
 
+/// The corners of an arrow head, its tip first.
+pub type Arrow = [[f64; 2]; 3];
+
 /// What a line is drawn with, first what lies below the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Pen {
@@ -39,9 +44,13 @@ pub enum Pen {
     Hidden,
     /// Between faces that run into each other smoothly.
     Smooth,
+    /// Marks the middles of circles.
+    Center,
     /// The way a part took in an exploded view, a chain line.
     Trail,
     Visible,
+    /// Dimensions and what is written.
+    Dimension,
     /// Inside the title block.
     Block,
     /// Around the sheet and its title block.
@@ -55,6 +64,10 @@ pub struct Text {
     pub at: [f64; 2],
     /// Of its capitals.
     pub height: f64,
+    /// How far it turns counterclockwise from level, in radians.
+    pub turn: f64,
+    /// The pen of what it belongs to.
+    pub pen: Pen,
     words: String,
 }
 
@@ -69,11 +82,13 @@ impl Pen {
         }
     }
 
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 8] = [
         Self::Hidden,
         Self::Smooth,
+        Self::Center,
         Self::Trail,
         Self::Visible,
+        Self::Dimension,
         Self::Block,
         Self::Border,
     ];
@@ -91,13 +106,21 @@ impl Pen {
     }
 }
 
+/// `point` turned counterclockwise by `turn` radians around the origin.
+fn turned([x, y]: [f64; 2], turn: f64) -> [f64; 2] {
+    let (sin, cos) = turn.sin_cos();
+    [x.mul_add(cos, -y * sin), x.mul_add(sin, y * cos)]
+}
+
 impl Text {
-    /// `words` starting `at`, without what no font draws.
+    /// Level `words` of a title block starting `at`, without what no font draws.
     #[must_use]
     pub fn new(at: [f64; 2], height: f64, words: &str) -> Self {
         Self {
             at,
             height,
+            turn: 0.0,
+            pen: Pen::Block,
             words: plain(words),
         }
     }
@@ -107,6 +130,40 @@ impl Text {
     pub fn moved(mut self, at: [f64; 2]) -> Self {
         self.at = [0, 1].map(|axis| self.at[axis] + at[axis]);
         self
+    }
+
+    /// It turned counterclockwise by `turn` radians around its start, and part of what `pen` draws.
+    #[must_use]
+    pub fn turned(self, turn: f64, pen: Pen) -> Self {
+        Self { turn, pen, ..self }
+    }
+
+    /// The corners of the box around its capitals, where it starts first.
+    #[must_use]
+    pub fn corners(&self) -> [[f64; 2]; 4] {
+        let wide = crate::font::width(&self.words, self.height);
+        [
+            [0.0, 0.0],
+            [wide, 0.0],
+            [wide, self.height],
+            [0.0, self.height],
+        ]
+        .map(|corner| self.placed(corner))
+    }
+
+    /// Where `point`, counted from its start before it turns, lies on the page.
+    fn placed(&self, point: [f64; 2]) -> [f64; 2] {
+        let turned = turned(point, self.turn);
+        [0, 1].map(|axis| self.at[axis] + turned[axis])
+    }
+
+    /// How far `at` lies from that box, zero inside.
+    #[must_use]
+    pub fn distance(&self, at: [f64; 2]) -> f64 {
+        let own = turned([0, 1].map(|axis| at[axis] - self.at[axis]), -self.turn);
+        let size = [crate::font::width(&self.words, self.height), self.height];
+        let out = [0, 1].map(|axis| (-own[axis]).max(own[axis] - size[axis]).max(0.0));
+        out[0].hypot(out[1])
     }
 
     #[must_use]

@@ -101,6 +101,8 @@ pub struct Paper<'a> {
     /// The pen width of each layer in hundredths of a millimeter, one of those the format knows.
     pub pens: &'a [u16],
     pub texts: &'a [Text<'a>],
+    /// Triangles filled in, on the layer named.
+    pub filled: (&'a str, &'a [[[f64; 2]; 3]]),
 }
 
 /// A line of text on a layer.
@@ -111,6 +113,8 @@ pub struct Text<'a> {
     pub at: [f64; 2],
     /// Of its capitals.
     pub height: f64,
+    /// Counterclockwise from level, in radians.
+    pub turn: f64,
     pub words: &'a str,
 }
 
@@ -471,11 +475,22 @@ fn entities(file: &mut Writer, paper: Paper<'_>, layers: &[Layer<'_>]) {
             }
         }
     }
+    let (layer, triangles) = paper.filled;
+    for [a, b, c] in triangles {
+        file.entity("SOLID", layer, "AcDbTrace");
+        // A triangle names its last corner twice.
+        for (code, corner) in (10..).zip([a, b, c, c]) {
+            file.point(code, *corner);
+        }
+    }
     for text in paper.texts {
         file.entity("TEXT", text.layer, "AcDbText");
         file.point(10, text.at);
         file.number(40, text.height);
         file.pair(1, coded(text.words));
+        if text.turn != 0.0 {
+            file.number(50, text.turn.to_degrees().rem_euclid(360.0));
+        }
         file.pair(100, "AcDbText");
     }
     file.pair(0, "ENDSEC");

@@ -6,8 +6,10 @@ use crate::font;
 use crate::path2::{Curve2, Path2};
 use crate::view::{self, HIDDEN, TRAIL, VISIBLE};
 
-/// The layer of text.
+/// The layer of text that is no dimension.
 const TEXT: &str = "TEXT";
+
+const DIMENSIONS: &str = "DIMENSIONS";
 
 /// How a DXF file holds text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -24,8 +26,10 @@ impl Pen {
         match self {
             Self::Hidden => HIDDEN,
             Self::Smooth => "TANGENT",
+            Self::Center => "CENTER",
             Self::Trail => TRAIL,
             Self::Visible => VISIBLE,
+            Self::Dimension => DIMENSIONS,
             Self::Block => "TITLE",
             Self::Border => "BORDER",
         }
@@ -46,26 +50,37 @@ impl Page {
                 };
                 (pen.layer(), pen, lines.map(path).collect::<Vec<_>>())
             })
-            .filter(|(_, _, paths)| !paths.is_empty())
+            .filter(|(_, pen, paths)| {
+                !paths.is_empty() || (*pen == Pen::Dimension && self.texts.iter().any(on_dimension))
+            })
             .collect();
         let mut texts = Vec::new();
         if !self.texts.is_empty() {
             let mut outlines = Vec::new();
+            let mut numbers = Vec::new();
             for line in &self.texts {
+                let of_dimension = on_dimension(line);
                 match text {
                     TextAs::Text => texts.push(Text {
-                        layer: TEXT,
+                        layer: if of_dimension { DIMENSIONS } else { TEXT },
                         at: line.at,
                         height: line.height,
+                        turn: line.turn,
                         words: &line.words,
                     }),
                     TextAs::Lines => {
-                        outlines.extend(
-                            (font::outlines(&line.words, line.height).into_iter())
-                                .map(|path| moved(path, line.at)),
-                        );
+                        let letters = font::outlines(&line.words, line.height).into_iter();
+                        let letters = letters.map(|path| placed(path, line));
+                        if of_dimension {
+                            numbers.extend(letters);
+                        } else {
+                            outlines.extend(letters);
+                        }
                     }
                 }
+            }
+            if let Some((.., paths)) = paths.iter_mut().find(|(_, pen, _)| *pen == Pen::Dimension) {
+                paths.extend(numbers);
             }
             paths.push((TEXT, Pen::Block, outlines));
         }
@@ -96,17 +111,22 @@ impl Page {
             size: Some(self.size),
             pens: &pens,
             texts: &texts,
+            filled: (DIMENSIONS, &self.arrows),
         };
         write_on(paper, &layers)
     }
 }
 
-/// `path`, an outline of a letter, moved by `by`.
-fn moved(mut path: Path2, by: [f64; 2]) -> Path2 {
+fn on_dimension(text: &super::Text) -> bool {
+    text.pen == Pen::Dimension
+}
+
+/// `path`, an outline of a letter of `text`, where that lies.
+fn placed(mut path: Path2, text: &super::Text) -> Path2 {
     for curve in &mut path.curves {
         if let Curve2::Polyline(points) = curve {
             for point in points {
-                *point = [point[0] + by[0], point[1] + by[1]];
+                *point = text.placed(*point);
             }
         }
     }

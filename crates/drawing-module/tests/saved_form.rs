@@ -2,8 +2,9 @@
 //! reads back, writes the same again, and together they give the drawing of `data/drawing.json`.
 
 use drawing_module::{
-    Direction, Drawing, DrawingTransaction, LengthUnit, Paper, ProjectionAngle, SheetChange, Shows,
-    Side, TitleField, View, ViewChange,
+    Along, Dimension, DimensionChange, Direction, Drawing, DrawingTransaction, LengthUnit,
+    Measures, NoteChange, Paper, ProjectionAngle, Ray, SheetChange, Shows, Side, TitleField, View,
+    ViewChange,
 };
 use module::DataSection;
 use serde_json::Value;
@@ -13,41 +14,60 @@ const CHANGES: &str = include_str!("data/changes.jsonl");
 const DRAWING: &str = include_str!("data/drawing.json");
 
 /// Every variant [`variants`] names. A new one goes here and into a line of the file.
-const ALL: [&str; 50] = [
+const ALL: [&str; 71] = [
     "A0",
     "A1",
     "A2",
     "A3",
     "A4",
     "Above",
+    "AddDimension",
+    "AddNote",
     "AddSheet",
     "AddView",
+    "Aligned",
+    "Along",
+    "Angle",
     "AnsiA",
     "AnsiB",
     "AnsiC",
     "AnsiD",
     "AnsiE",
     "Author",
+    "Away",
     "Back",
     "Below",
     "Bottom",
     "Custom",
     "Date",
+    "Decimals",
+    "Diameter",
+    "Dimension place",
+    "Distance",
+    "End to end",
     "First",
     "Front",
+    "Horizontal",
     "Inches",
     "Iso",
     "Left",
     "Left side",
     "Material",
+    "Measures",
     "Millimeters",
     "Model",
+    "Note place",
+    "Note text",
     "Number",
+    "Radius",
+    "RemoveDimension",
+    "RemoveNote",
     "RemoveSheet",
     "RemoveView",
     "Rename",
     "Right",
     "Right side",
+    "SetCenters",
     "SetDirection",
     "SetExplosion",
     "SetGap",
@@ -64,6 +84,8 @@ const ALL: [&str; 50] = [
     "Third",
     "Title",
     "Top",
+    "Toward",
+    "Vertical",
 ];
 
 const fn paper(paper: Paper) -> &'static str {
@@ -110,6 +132,35 @@ const fn shows(view: &View) -> [&'static str; 2] {
     }
 }
 
+const fn ray(ray: Ray) -> &'static str {
+    match ray {
+        Ray::Toward(_) => "Toward",
+        Ray::Away(_) => "Away",
+        Ray::Along(_) => "Along",
+    }
+}
+
+fn measures(measures: &Measures) -> Vec<&'static str> {
+    match measures {
+        Measures::Distance { to, along, .. } => {
+            let along = match along {
+                Along::Horizontal => "Horizontal",
+                Along::Vertical => "Vertical",
+                Along::Aligned => "Aligned",
+            };
+            let whole = to.is_none().then_some("End to end");
+            ["Distance", along].into_iter().chain(whole).collect()
+        }
+        Measures::Radius(_) => vec!["Radius"],
+        Measures::Diameter(_) => vec!["Diameter"],
+        Measures::Angle { rays, .. } => vec!["Angle", ray(rays[0]), ray(rays[1])],
+    }
+}
+
+fn dimension(dimension: &Dimension) -> Vec<&'static str> {
+    measures(&dimension.measures)
+}
+
 /// The variants a change uses, the matches failing to compile for a new one.
 fn variants(change: &DrawingTransaction) -> Vec<&'static str> {
     match change {
@@ -120,6 +171,7 @@ fn variants(change: &DrawingTransaction) -> Vec<&'static str> {
         DrawingTransaction::AddSheet(sheet) => ["AddSheet", paper(sheet.paper)]
             .into_iter()
             .chain(sheet.views().iter().flat_map(shows))
+            .chain(sheet.dimensions().iter().flat_map(dimension))
             .collect(),
         DrawingTransaction::EditSheet { change, .. } => match change {
             SheetChange::Rename(_) => vec!["Rename"],
@@ -151,8 +203,26 @@ fn variants(change: &DrawingTransaction) -> Vec<&'static str> {
             ViewChange::SetHidden(_) => vec!["SetHidden"],
             ViewChange::SetSmooth(_) => vec!["SetSmooth"],
             ViewChange::SetExplosion(_) => vec!["SetExplosion"],
+            ViewChange::SetCenters(_) => vec!["SetCenters"],
         },
         DrawingTransaction::RemoveView(_) => vec!["RemoveView"],
+        DrawingTransaction::AddDimension(new) => {
+            ["AddDimension"].into_iter().chain(dimension(new)).collect()
+        }
+        DrawingTransaction::EditDimension { change, .. } => match change {
+            DimensionChange::SetMeasures(new) => {
+                ["Measures"].into_iter().chain(measures(new)).collect()
+            }
+            DimensionChange::SetPlace(_) => vec!["Dimension place"],
+            DimensionChange::SetDecimals(_) => vec!["Decimals"],
+        },
+        DrawingTransaction::RemoveDimension(_) => vec!["RemoveDimension"],
+        DrawingTransaction::AddNote { .. } => vec!["AddNote"],
+        DrawingTransaction::EditNote { change, .. } => match change {
+            NoteChange::SetText(_) => vec!["Note text"],
+            NoteChange::SetPlace(_) => vec!["Note place"],
+        },
+        DrawingTransaction::RemoveNote(_) => vec!["RemoveNote"],
     }
 }
 
@@ -163,10 +233,19 @@ fn changes() -> Vec<DrawingTransaction> {
         .collect()
 }
 
+/// `line` as it is written again: a view of version 1 says that it has no center marks.
+fn rewritten(line: &str) -> String {
+    [true, false].into_iter().fold(line.to_owned(), |line, on| {
+        let end = format!("\"smooth\":{on}}}");
+        line.replace(&end, &format!("\"smooth\":{on},\"centers\":false}}"))
+    })
+}
+
 #[test]
 fn every_change_writes_what_it_was_read_from() {
     for (line, change) in CHANGES.lines().zip(changes()) {
-        assert_eq!(serde_json::to_string(&change).expect("it writes"), line);
+        let written = serde_json::to_string(&change).expect("it writes");
+        assert_eq!(written, rewritten(line));
     }
 }
 

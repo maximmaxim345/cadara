@@ -75,28 +75,35 @@ pub struct Choice {
     pub scale: Option<Scale>,
     pub hidden: bool,
     pub smooth: bool,
-    /// Whether [`Self::hidden`] and [`Self::smooth`] were set in the dialog, so a new side view
-    /// keeps them when it goes to another view.
-    pub lines_set: [bool; 2],
+    pub centers: bool,
+    /// Whether the last three were set in the dialog, so a new side view keeps them when it goes to
+    /// another view.
+    pub lines_set: [bool; 3],
 }
 
 impl Choice {
-    /// Without hidden and smooth lines, at the scale it takes on its own.
+    /// With center marks and without hidden and smooth lines, at the scale it takes on its own.
     const fn new(showing: Showing) -> Self {
         Self {
             showing,
             scale: None,
             hidden: false,
             smooth: false,
-            lines_set: [false; 2],
+            centers: true,
+            lines_set: [false; 3],
         }
     }
 
-    /// With the hidden and smooth lines of `parent` where the dialog set none.
+    /// With the hidden and smooth lines and center marks of `parent` where the dialog set none.
     const fn taking_after(mut self, parent: &View) -> Self {
-        let [hidden, smooth] = self.lines_set;
+        let [hidden, smooth, centers] = self.lines_set;
         self.hidden = if hidden { self.hidden } else { parent.hidden };
         self.smooth = if smooth { self.smooth } else { parent.smooth };
+        self.centers = if centers {
+            self.centers
+        } else {
+            parent.centers
+        };
         self
     }
 }
@@ -112,6 +119,7 @@ pub enum ViewMessage {
     Side(Side),
     Hidden(bool),
     Smooth(bool),
+    Centers(bool),
 }
 
 #[derive(Debug)]
@@ -181,6 +189,10 @@ impl ViewDialog {
                 choice.smooth = smooth;
                 choice.lines_set[1] = true;
             }
+            (ViewMessage::Centers(centers), _) if centers != choice.centers => {
+                choice.centers = centers;
+                choice.lines_set[2] = true;
+            }
             _ => {}
         }
         self.choices.set(choice);
@@ -242,6 +254,8 @@ impl ViewDialog {
         changes.extend((now.scale != opened.scale).then_some(ViewChange::SetScale(now.scale)));
         changes.extend((now.hidden != opened.hidden).then_some(ViewChange::SetHidden(now.hidden)));
         changes.extend((now.smooth != opened.smooth).then_some(ViewChange::SetSmooth(now.smooth)));
+        changes
+            .extend((now.centers != opened.centers).then_some(ViewChange::SetCenters(now.centers)));
         let id = self.id;
         (changes.into_iter())
             .map(|change| DrawingTransaction::EditView { id, change })
@@ -257,7 +271,7 @@ impl DrawingWorkspace {
 
     /// Opens the dialog for a new view, of what the views on the sheet show.
     pub(crate) fn add_view(&mut self, cx: &mut Cx<'_>) {
-        if self.dialog.is_some() {
+        if self.busy() {
             return;
         }
         let read = cx.read();
@@ -307,7 +321,7 @@ impl DrawingWorkspace {
 
     /// Opens the dialog for a new side view.
     pub(crate) fn add_side(&mut self, cx: &mut Cx<'_>) {
-        if self.dialog.is_some() {
+        if self.busy() {
             return;
         }
         let read = cx.read();
@@ -402,7 +416,7 @@ impl DrawingWorkspace {
 
     /// Opens the dialog of the view `id`.
     pub(crate) fn edit_view(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if self.dialog.is_some() {
+        if self.busy() {
             return;
         }
         let drawing = Self::drawing(cx.view, self.data);
@@ -428,7 +442,8 @@ impl DrawingWorkspace {
             scale: view.scale,
             hidden: view.hidden,
             smooth: view.smooth,
-            lines_set: [false; 2],
+            centers: view.centers,
+            lines_set: [false; 3],
         };
         let title = format!("{} view", view_name(drawing, view));
         self.open_dialog(cx, ViewDialog::new(id, false, title, choice));
@@ -519,6 +534,7 @@ impl DrawingWorkspace {
             scale: choice.scale,
             hidden: choice.hidden,
             smooth: choice.smooth,
+            centers: choice.centers,
         };
         changes.push(DrawingTransaction::AddView { sheet, view });
         changes
@@ -658,6 +674,9 @@ impl DrawingWorkspace {
             }),
             segments("Tangent edges", choice.smooth, switch, |on| {
                 Some(DialogMessage::View(ViewMessage::Smooth(on)))
+            }),
+            segments("Center marks", choice.centers, switch, |on| {
+                Some(DialogMessage::View(ViewMessage::Centers(on)))
             }),
         ]
         .spacing(8);

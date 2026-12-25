@@ -1,6 +1,8 @@
 //! The persistent data of a drawing.
 
-use crate::{Direction, DrawingTransaction, Scale, Sheet, Shows, View, ViewChange};
+use crate::{
+    Dimension, Direction, DrawingTransaction, Note, Scale, Sheet, Shows, View, ViewChange,
+};
 use module::DataSection;
 use project::DataId;
 use serde::{Deserialize, Serialize};
@@ -62,6 +64,18 @@ impl Drawing {
         })
     }
 
+    #[must_use]
+    pub fn dimension(&self, id: Uuid) -> Option<&Dimension> {
+        let mut dimensions = self.sheets.iter().flat_map(|sheet| &sheet.dimensions);
+        dimensions.find(|dimension| dimension.id == id)
+    }
+
+    #[must_use]
+    pub fn note(&self, id: Uuid) -> Option<&Note> {
+        let mut notes = self.sheets.iter().flat_map(|sheet| &sheet.notes);
+        notes.find(|note| note.id == id)
+    }
+
     /// The scale the view `id` is drawn at.
     #[must_use]
     pub fn scale_of(&self, id: Uuid) -> Option<Scale> {
@@ -107,9 +121,35 @@ impl Drawing {
         }
         let id = sheet.id;
         let views = std::mem::take(&mut sheet.views);
+        let dimensions = std::mem::take(&mut sheet.dimensions);
+        let notes = std::mem::take(&mut sheet.notes);
         self.sheets.push(sheet);
         for view in views {
             self.add_view(id, view);
+        }
+        for dimension in dimensions {
+            self.add_dimension(dimension);
+        }
+        for note in notes {
+            self.add_note(id, note);
+        }
+    }
+
+    fn add_dimension(&mut self, dimension: Dimension) {
+        if self.dimension(dimension.id).is_some() {
+            return;
+        }
+        let holds = |sheet: &&mut Sheet| sheet.views.iter().any(|view| view.id == dimension.view);
+        if let Some(sheet) = self.sheets.iter_mut().find(holds) {
+            sheet.dimensions.push(dimension);
+        }
+    }
+
+    fn add_note(&mut self, sheet: Uuid, note: Note) {
+        if self.note(note.id).is_none() {
+            if let Some(sheet) = self.sheets.iter_mut().find(|s| s.id == sheet) {
+                sheet.notes.push(note);
+            }
         }
     }
 
@@ -150,6 +190,7 @@ impl Drawing {
                 }
                 !goes
             });
+            (sheet.dimensions).retain(|dimension| !gone.contains(&dimension.view));
         }
     }
 }
@@ -171,6 +212,30 @@ impl DataSection for Drawing {
             DrawingTransaction::AddView { sheet, view } => self.add_view(sheet, view),
             DrawingTransaction::EditView { id, change } => self.edit_view(id, change),
             DrawingTransaction::RemoveView(id) => self.remove_view(id),
+            DrawingTransaction::AddDimension(dimension) => self.add_dimension(*dimension),
+            DrawingTransaction::EditDimension { id, change } => {
+                let mut dimensions = self.sheets.iter_mut().flat_map(|s| &mut s.dimensions);
+                if let Some(dimension) = dimensions.find(|d| d.id == id) {
+                    change.apply(dimension);
+                }
+            }
+            DrawingTransaction::RemoveDimension(id) => {
+                for sheet in &mut self.sheets {
+                    sheet.dimensions.retain(|dimension| dimension.id != id);
+                }
+            }
+            DrawingTransaction::AddNote { sheet, note } => self.add_note(sheet, note),
+            DrawingTransaction::EditNote { id, change } => {
+                let mut notes = self.sheets.iter_mut().flat_map(|s| &mut s.notes);
+                if let Some(note) = notes.find(|note| note.id == id) {
+                    change.apply(note);
+                }
+            }
+            DrawingTransaction::RemoveNote(id) => {
+                for sheet in &mut self.sheets {
+                    sheet.notes.retain(|note| note.id != id);
+                }
+            }
         }
     }
 

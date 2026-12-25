@@ -12,7 +12,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{HoleError, WalkError};
-use modeling_module::topo::name::{hole_section, NameTag, TopoRef};
+use modeling_module::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
@@ -981,4 +981,62 @@ fn to_face_along_the_hole_says_it_never_reaches_the_face() {
                 .into()
         )]
     );
+}
+
+/// Through holes of `diameter` in the top of the plate, `centers` from its middle.
+fn holes(diameter: f64, extent: ExtrudeExtent, centers: &[[f64; 2]]) -> BuiltModel {
+    let mut pd = plate();
+    let hole = Hole {
+        centers: centers.iter().map(|[x, y]| Point2D::new(*x, *y)).collect(),
+        extent,
+        drill: drill(HoleTip::Flat, false),
+        ..top_hole(&pd, diameter)
+    };
+    removed(&mut pd, hole);
+    pd.build()
+}
+
+#[test]
+fn an_axis_stays_while_its_hole_changes_and_others_go() {
+    let axes = |built: &BuiltModel| {
+        let axes = built.names.holes(Uuid::from_u128(HOLE)).unwrap();
+        let round = |at: &[f64; 3]| at.map(|at| (at * 1e6).round() / 1e6 + 0.0);
+        axes.iter()
+            .map(|(n, at)| (*n, round(at)))
+            .collect::<Vec<_>>()
+    };
+    let at = [[-3.0, 0.0], [0.0, 0.0], [3.0, 0.0]];
+    let three = holes(1.0, ExtrudeExtent::ThroughAll, &at);
+    let stand = [
+        (0, [2.0, 5.0, 0.0]),
+        (1, [5.0, 5.0, 0.0]),
+        (2, [8.0, 5.0, 0.0]),
+    ];
+    assert_eq!(axes(&three), stand);
+    let blind = ExtrudeExtent::Blind { depth: 2.0 };
+    assert_eq!(axes(&holes(1.5, blind, &at)), stand);
+    let two = holes(1.0, ExtrudeExtent::ThroughAll, &at[1..]);
+    assert_eq!(axes(&two), [(0, stand[1].1), (1, stand[2].1)]);
+    assert!(two.names.holes(Uuid::from_u128(EXTRUDE)).is_none());
+}
+
+#[test]
+fn a_name_tells_the_holes_it_counts_and_takes_others() {
+    let step = Uuid::from_u128(HOLE);
+    let wall = |center| TopoName {
+        step,
+        kind: SubshapeKind::Face,
+        tag: NameTag::HoleWall { center, section: 0 },
+        parents: vec![],
+    };
+    let between = |a, b| TopoName {
+        step,
+        kind: SubshapeKind::Edge,
+        tag: NameTag::EdgeBetween { index: 0 },
+        parents: vec![wall(a), wall(b)],
+    };
+    assert_eq!(between(1, 4).holes(), [(step, 1), (step, 4)]);
+    let shifted = between(1, 4).with_holes(&|_, center| if center == 1 { 5 } else { 4 });
+    assert_eq!(shifted, between(4, 5), "the parents stay in order");
+    assert_ne!(between(1, 4).without_order(), shifted.without_order());
 }

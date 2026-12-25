@@ -1,15 +1,16 @@
 //! The Export dialog: a sheet as PDF or DXF, and one of its views as DXF at full size.
 
-use crate::dialog::{drop_down, lines, segments};
+use crate::dialog::{drop_down, segments};
 use crate::explosion::gone_text;
 use crate::lines::Trouble;
 use crate::panels::{paper_name, view_name};
 use crate::title_dialog::missing_letters;
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Drawing, Scale, Sheet, Shows, View};
+use drawing_module::{Drawing, Finite, Scale, Sheet, Shows, View};
 use iced::widget::column;
+use model_io::dimension::{Mark, Trust};
 use model_io::dxf::NotFinite;
-use model_io::page::{self, TextAs};
+use model_io::page::{self, Line, Pen, TextAs};
 use model_io::sheet::{scale_below, Frame};
 use model_io::view::ViewDrawing;
 use std::sync::Arc;
@@ -89,11 +90,21 @@ enum ExportError {
     Save(#[from] SaveError),
 }
 
+/// What is written onto the sheet beside its views.
+#[derive(Default)]
+struct Written {
+    /// By view, from its middle.
+    marks: Vec<(Uuid, Mark)>,
+    notes: Vec<page::Text>,
+}
+
 /// What a file is made of.
 struct Contents<'a> {
     sheet: &'a Sheet,
     /// The views it holds with their lines.
     views: Vec<(&'a View, Arc<Vec<ViewLine>>)>,
+    /// The dimensions of the views, without those that lost what they measured, and the notes.
+    written: Written,
     /// What to know before it is used.
     warnings: Vec<String>,
 }
@@ -113,7 +124,7 @@ impl ExportDialog {
 impl DrawingWorkspace {
     /// Why there is nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
-        if self.dialog.is_some() {
+        if self.busy() {
             return Some(crate::boundary::OPEN_DIALOG_TIP);
         }
         let views = self.sheet(cx).map_or(&[][..], Sheet::views);
@@ -132,6 +143,7 @@ impl DrawingWorkspace {
         let read = cx.read();
         if matches!(message, ExportMessage::Open) {
             if self.export_blocker(&read).is_none() {
+                self.dialog = None;
                 self.export = Some(ExportDialog {
                     stamp: cx.export_stamp.map(str::to_owned),
                     ..ExportDialog::default()
@@ -240,26 +252,53 @@ impl DrawingWorkspace {
             return Err(ExportError::NoSheet);
         }
         warnings.dedup();
+        let mut written = Written::default();
         if alone.is_none() {
+            let dimensions = sheet.dimensions();
+            for dimension in dimensions {
+                // Refused rather than left out unsaid.
+                let measured = (self.dimensions.last(dimension.id)).ok_or(ExportError::Working)?;
+                if !matches!(measured.trust, Trust::Lost(_)) {
+                    let mark = measured.mark(dimension.at.map(Finite::get));
+                    written.marks.push((dimension.view, mark));
+                }
+            }
+            for note in sheet.notes() {
+                let lines = model_io::sheet::note(note, note.at.map(Finite::get));
+                written.notes.extend(lines);
+            }
+            let says = [
+                ", so the file has no number there.",
+                ". Check before you export.",
+            ];
+            let doubts = self.dimensions.doubts(dimensions.iter());
+            warnings.extend(doubts.text(says));
             // The file cuts such a view off at the edge of the paper.
             warnings.extend(self.misfits(cx));
             warnings.extend(self.misplaced(cx, None).1);
-            let written = |dialog: &ExportDialog| {
+            let as_lines = |dialog: &ExportDialog| {
                 dialog.format == Format::Pdf || dialog.text == TextAs::Lines
             };
             let words = self.frame.iter().flat_map(|(_, page, _)| &page.texts);
+            let words = words.chain(&written.notes);
             let words: String = words.map(page::Text::words).collect();
-            warnings.extend(missing_letters(&words).filter(|_| written(dialog)));
+            warnings.extend(missing_letters(&words).filter(|_| as_lines(dialog)));
         }
         Ok(Contents {
             sheet,
             views,
+            written,
             warnings,
         })
     }
 
     fn file(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Vec<u8>, ExportError> {
-        let Contents { sheet, views, .. } = self.contents(cx, dialog)?;
+        let Contents {
+            sheet,
+            views,
+            written,
+            ..
+        } = self.contents(cx, dialog)?;
         if let (Some(_), [(view, shown)]) = (dialog.alone(), views.as_slice()) {
             // Edges between smooth faces are none a cutter should follow.
             let sharp: Vec<_> = (shown.iter())
@@ -270,7 +309,7 @@ impl DrawingWorkspace {
         }
         let drawing = Self::drawing(cx.view, self.data);
         let document = self.document_name(cx);
-        let page = page_of(drawing, sheet, &views, &document, |view| {
+        let page = page_of(drawing, sheet, &views, written, &document, |view| {
             self.size_of(drawing, view)
         });
         Ok(match dialog.format {
@@ -309,9 +348,9 @@ impl DrawingWorkspace {
         }
         let contents = self.contents(cx, dialog);
         let ready = contents.is_ok();
-        let says = match (&dialog.failed, contents) {
-            (Some(failed), _) => vec![failed.clone()],
-            (None, Err(error)) => vec![error.to_string()],
+        let (warnings, says) = match (&dialog.failed, contents) {
+            (Some(failed), _) => (Vec::new(), failed.clone()),
+            (None, Err(error)) => (Vec::new(), error.to_string()),
             (None, Ok(contents)) => {
                 let file = format!(
                     "{}.{}, {}.",
@@ -319,11 +358,15 @@ impl DrawingWorkspace {
                     dialog.format.extension(),
                     self.measured(cx, &contents, dialog)
                 );
-                contents.warnings.into_iter().chain([file]).collect()
+                (contents.warnings, file)
             }
         };
+        let warnings = warnings.into_iter().map(icara::StatusLine::warning);
         let content = icara::Dialog::new("Export", body)
-            .hint(lines(says))
+            .hint(Some(column![
+                icara::status_block(warnings),
+                crate::panels::note(says)
+            ]))
             .actions(
                 ("Cancel", Some(ExportMessage::Close.into())),
                 ("Export", ready.then_some(ExportMessage::Save.into())),
@@ -393,11 +436,13 @@ impl DrawingWorkspace {
     }
 }
 
-/// `sheet` of `drawing` with the lines of its `views`, whose size `size_of` gives.
+/// `sheet` of `drawing` with the lines of its `views`, whose size `size_of` gives, and what is
+/// `written` beside them.
 fn page_of(
     drawing: &Drawing,
     sheet: &Sheet,
     views: &[(&View, Arc<Vec<ViewLine>>)],
+    written: Written,
     document: &str,
     size_of: impl Fn(&View) -> [f64; 2],
 ) -> page::Page {
@@ -407,14 +452,24 @@ fn page_of(
             continue;
         };
         let scale = drawing.scale_of(id).unwrap_or(sheet.scale);
-        (page.lines).extend(model_io::sheet::view(
-            lines,
-            scale.factor(),
-            at,
-            view.hidden,
-        ));
+        let factor = scale.factor();
+        let drawn = model_io::sheet::view(lines, factor, at, view.hidden);
+        page.lines.extend(drawn.map(|(_, line)| line));
         let below = scale_below(scale, sheet.scale, size_of(view));
         page.texts.extend(below.map(|text| text.moved(at)));
+        if view.centers {
+            (page.lines).extend(model_io::sheet::centers(lines, factor, at, view.hidden));
+        }
+        let own = written.marks.iter().filter(|(of, _)| *of == id);
+        for (_, mark) in own {
+            let mark = mark.clone().moved(at);
+            let pen = Pen::Dimension;
+            page.lines
+                .extend(mark.lines.into_iter().map(|curve| Line { pen, curve }));
+            page.arrows.extend(mark.arrows);
+            page.texts.push(mark.text);
+        }
     }
+    page.texts.extend(written.notes);
     page
 }

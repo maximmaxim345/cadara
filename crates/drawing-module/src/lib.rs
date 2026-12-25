@@ -6,7 +6,8 @@
 //! Drawings: sheets of paper with views of the parts and assemblies of a project
 //! (`docs/specs/drawings.md`).
 //!
-//! A drawing stores what each view shows and where it lies, never the lines themselves.
+//! A drawing stores what each view shows and each dimension measures and where they lie, never the
+//! lines or the numbers themselves.
 //!
 //! ```
 //! use drawing_module::{DrawingModule, DrawingTransaction, Paper, Scale, Sheet};
@@ -36,6 +37,7 @@
 //! assert_eq!(drawing.persistent.sheets()[0].size(), [210.0, 297.0]);
 //! ```
 
+mod dimension;
 mod drawing;
 mod layout;
 mod number;
@@ -43,11 +45,12 @@ mod sheet;
 mod transaction;
 mod view;
 
+pub use dimension::{Along, Dimension, HoleSpot, ItemRef, Measures, Note, Ray};
 pub use drawing::{Drawing, LengthUnit, ProjectionAngle};
 pub use layout::{Area, Rail, Seen, TITLE_BLOCK};
 pub use number::{Finite, NotFinite};
 pub use sheet::{Paper, Scale, Sheet, TitleBlock, TitleField};
-pub use transaction::{DrawingTransaction, SheetChange, ViewChange};
+pub use transaction::{DimensionChange, DrawingTransaction, NoteChange, SheetChange, ViewChange};
 pub use view::{Direction, Shows, Side, View};
 
 use module::DataSection;
@@ -72,8 +75,9 @@ impl module::Module for DrawingModule {
         uuid::uuid!("65d8d4bf-c362-4518-a7c9-44698e272c99")
     }
 
+    // Each version only added fields with defaults and variants, so older args read unchanged.
     fn version() -> u32 {
-        2
+        3
     }
 }
 

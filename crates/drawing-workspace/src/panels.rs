@@ -10,6 +10,7 @@ use crate::{DrawingWorkspace, Message, ViewCx};
 use drawing_module::{Drawing, Paper, Seen, Sheet, Shows, Side, View};
 use iced::widget::{column, container, pin, scrollable, text};
 use iced::{Element, Length};
+use model_io::dimension::{Trust, Unmeasured};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
 use workspace::{Panels, Read, Suggestion, SuggestionBar, Workspace};
@@ -27,6 +28,18 @@ pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, 
         .size(icara::theme::TEXT_SMALL)
         .color(icara::theme::DISABLED_INK)
         .into()
+}
+
+/// Why a number can't be trusted, in the few words the bar has room for.
+const fn short(trust: Trust) -> Option<&'static str> {
+    match trust {
+        Trust::Sure => None,
+        Trust::Repaired => Some("May be of another edge now."),
+        Trust::Lost(Unmeasured::Gone) => Some("What it measured is gone."),
+        Trust::Lost(Unmeasured::Turned) => Some("What it measures turned."),
+        Trust::Lost(Unmeasured::Apart) => Some("Its parts stand apart here."),
+        Trust::Lost(Unmeasured::Shortened) => Some("Iso views shorten it."),
+    }
 }
 
 /// What `paper` is called, a size of its own by it.
@@ -231,7 +244,7 @@ impl DrawingWorkspace {
         }
         rows = rows.push(icara::link_button(
             "+ Base view",
-            (self.dialog.is_none() && !cx.read_only).then_some(Message::AddView),
+            (!self.busy() && !cx.read_only).then_some(Message::AddView),
         ));
         icara::collapsible_panel(
             "Sheets",
@@ -262,10 +275,15 @@ impl DrawingWorkspace {
         if let Some(explosion) = explosion.and_then(|(of, id)| explosion_of(cx.view, of, id)) {
             shown = format!("{shown}, {}", explosion.name);
         }
+        let sheet = drawing.view(id).map(|(sheet, _)| sheet);
+        let dimensions = sheet.into_iter().flat_map(Sheet::dimensions);
+        let doubts = (self.dimensions).doubts(dimensions.filter(|d| d.view == id));
+        let doubtful = doubts.text([". Look for the red ones.", ". Look for the amber ones."]);
         let state = Self::state(cx);
         let warning = (state.iter().flat_map(|state| &state.sheet.views))
             .find(|placed| placed.id == id)
             .and_then(|placed| warning_text(drawing, placed));
+        let warnings: Vec<_> = warning.into_iter().chain(doubtful).collect();
         let name = icara::NameCell::Noted(view_name(drawing, view).into(), shown);
         let icon = match view.shows {
             Shows::Model { .. } => icara::Icon::BaseView,
@@ -273,12 +291,12 @@ impl DrawingWorkspace {
         };
         let row = icara::tree_row(icara::RowIcon::Icon(icon), name)
             .error(trouble.is_some())
-            .warning(warning.is_some())
+            .warning(!warnings.is_empty())
             .selected(selected == Some(id))
-            .on_press(Message::SelectView(id))
+            .on_press(Message::Select(id))
             .on_double_click(Message::EditView(id))
             .on_right_press(move |at| Message::OpenMenu(id, at));
-        let tip: Vec<_> = trouble.into_iter().chain(warning).collect();
+        let tip: Vec<_> = trouble.into_iter().chain(warnings).collect();
         if tip.is_empty() {
             row.into()
         } else {
@@ -288,12 +306,12 @@ impl DrawingWorkspace {
 
     fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<Element<'a, Message>> {
         let (id, at) = self.menu?;
-        let when = |message| self.dialog.is_none().then_some(message);
+        let when = |message| (!self.busy()).then_some(message);
         let items = vec![
             icara::menu_item("Edit", when(Message::EditView(id))),
             icara::menu_item("Open what it shows", Some(Message::OpenSource(id))),
             icara::menu_separator(),
-            icara::menu_item("Delete", when(Message::DeleteView(id))),
+            icara::menu_item("Delete", when(Message::Delete(id))),
         ];
         let items = cx
             .read()
@@ -316,8 +334,8 @@ impl DrawingWorkspace {
     fn bar(&self, cx: &ViewCx<'_>) -> SuggestionBar<Message> {
         let state = Self::state(cx);
         let drawing = Self::drawing(cx.view, self.data);
-        let selected =
-            (state.as_ref().and_then(|s| s.selected)).and_then(|id| Some(drawing.view(id)?.1));
+        let id = state.as_ref().and_then(|state| state.selected);
+        let selected = id.and_then(|id| Some(drawing.view(id)?.1));
         let has_sides = self.side_parent(cx).is_some();
         let tile = |label: &str, icon, message| {
             let refused = cx.read_only && !self.reads_only(&message);
@@ -328,17 +346,51 @@ impl DrawingWorkspace {
                 reason: refused.then(|| workspace::READ_ONLY_SHORT.into()),
             }
         };
+        let edit = |icon, message, id| {
+            let delete = tile("Delete", icara::Icon::Delete, Message::Delete(id));
+            vec![tile("Edit", icon, message), delete]
+        };
+        let mut detail = None;
+        let written = id.and_then(|id| {
+            if drawing.note(id).is_some() {
+                return Some((
+                    "Note".to_owned(),
+                    edit(icara::Icon::Note, Message::EditNote(id), id),
+                ));
+            }
+            drawing.dimension(id)?;
+            let mut tiles = edit(icara::Icon::Dimension, Message::EditDimension(id), id);
+            let trust = self.dimensions.last(id).map(|measured| measured.trust);
+            if let Some((trust, says)) = trust.and_then(|trust| Some((trust, short(trust)?))) {
+                let again = tile("Pick again", icara::Icon::Select, Message::PickAgain(id));
+                tiles.insert(0, again);
+                if trust == Trust::Repaired {
+                    let keep = tile("Looks right", icara::Icon::Linked, Message::LooksRight(id));
+                    tiles.insert(0, keep);
+                }
+                detail = Some(says.to_owned());
+            }
+            let words = self.dimensions.words(id).unwrap_or_default();
+            Some((format!("Dimension {words}"), tiles))
+        });
         let (label, suggestions) = selected.map_or_else(
             || {
-                let add = tile("Base view", icara::Icon::BaseView, Message::AddView);
-                ("Nothing selected".to_owned(), vec![add])
+                if let Some((label, tiles)) = written {
+                    return (label, tiles);
+                }
+                let mut tiles = vec![tile("Base view", icara::Icon::BaseView, Message::AddView)];
+                if self.no_view_tip(cx).is_none() {
+                    let icon = icara::Icon::Dimension;
+                    tiles.push(tile("Dimension", icon, Message::AddDimension));
+                }
+                ("Nothing selected".to_owned(), tiles)
             },
             |view| {
                 let side = tile("Side view", icara::Icon::SideView, Message::AddSide);
                 let mut tiles = vec![
                     tile("Edit", icara::Icon::BaseView, Message::EditView(view.id)),
                     tile("Open", icara::Icon::Part, Message::OpenSource(view.id)),
-                    tile("Delete", icara::Icon::Delete, Message::DeleteView(view.id)),
+                    tile("Delete", icara::Icon::Delete, Message::Delete(view.id)),
                 ];
                 if has_sides {
                     tiles.insert(1, side);
@@ -348,7 +400,7 @@ impl DrawingWorkspace {
         );
         SuggestionBar {
             label,
-            detail: None,
+            detail,
             suggestions,
             done: None,
             picks: Vec::new(),

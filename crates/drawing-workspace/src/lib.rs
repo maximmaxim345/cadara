@@ -14,10 +14,13 @@ mod boundary;
 #[cfg(debug_driver)]
 mod debug;
 mod dialog;
+mod dimension_dialog;
 mod explosion;
 mod export;
 mod failure;
 pub mod lines;
+mod measured;
+mod note_dialog;
 mod panels;
 pub mod place;
 mod sheet_dialog;
@@ -30,6 +33,7 @@ mod words;
 
 pub use boundary::{DialogMessage, Message};
 pub use dialog::List;
+pub use dimension_dialog::DimensionMessage;
 pub use export::ExportMessage;
 pub use sheet_dialog::SheetMessage;
 pub use start::{start, NoShape};
@@ -50,6 +54,7 @@ pub struct DrawingWorkspace {
     data: DataId,
     cache: Arc<model_cache::ModelCache>,
     lines: lines::Lines,
+    dimensions: measured::Dimensions,
     /// The border and the title block of the sheet on screen, what they were made from and what
     /// draws them.
     frame: Option<(
@@ -82,6 +87,7 @@ impl DrawingWorkspace {
             data,
             cache,
             lines: lines::Lines::default(),
+            dimensions: measured::Dimensions::default(),
             frame: None,
             troubles: Vec::new(),
             sheet: None,

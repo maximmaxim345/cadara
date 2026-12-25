@@ -1,19 +1,20 @@
 //! Views of parts and assemblies on the sheet of a drawing (`docs/specs/drawings.md`).
 //!
-//! The project is the baseline `drawing`: the Part `Plate` of 80 x 50 x 8 mm with four holes,
-//! the Assembly `Two plates` and a drawing of each. The one of the plate shows it from the
-//! front, the top and the Iso corner.
-//!
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
 
+mod common;
+
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTarget};
-use assembly_module::explosion::{Along, ExplodeStep, Explosion, ExplosionChange};
-use assembly_module::AssemblyModule;
+use assembly_module::explosion::ExplosionChange;
 use cadara_lib::harness::ShellHarness;
+use common::drawing::{
+    at, drawing, explode, lifted, line, number, on_screen, open, pair, pick, serial, sheet_point,
+    showing, source_of, with_exploded_view, Written, LID_OFF,
+};
 use drawing_module::{
-    Direction, Drawing, DrawingModule, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows,
-    Side, ViewChange,
+    Direction, DrawingModule, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows, Side,
+    ViewChange,
 };
 use iced::{mouse, touch, Point};
 use modeling_module::operation::hole::Hole;
@@ -22,48 +23,9 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, Delete, ModelingTransaction};
 use modeling_module::ModelingModule;
 use project::DataId;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The middle of the room above the title block of a landscape A4 sheet.
 const MIDDLE: [f64; 2] = [153.5, 116.0];
-
-/// Keeps the tests of this file from running at the same time in one process.
-fn serial() -> MutexGuard<'static, ()> {
-    static SERIAL: Mutex<()> = Mutex::new(());
-    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// The shell with the document `name` of the baseline on screen, built and drawn.
-fn showing(name: &str) -> ShellHarness {
-    let mut shell = ShellHarness::new();
-    shell.resize(1400.0, 900.0);
-    shell.add_project("Drawing", include_bytes!("data/baselines/drawing.cadara"));
-    shell.resize(1400.0, 900.0);
-    shell.msg("openproject:0");
-    open(&mut shell, name);
-    shell
-}
-
-fn open(shell: &mut ShellHarness, name: &str) {
-    pick(shell, name);
-    shell.settle();
-}
-
-fn pick(shell: &mut ShellHarness, name: &str) {
-    shell.click_text(name);
-    if shell.tab_kind().is_none() {
-        shell.double_click_text(name);
-    }
-    // Lets go of the row, which the window does when the button comes up.
-    shell.key("Escape");
-}
-
-fn drawing(shell: &ShellHarness) -> Drawing {
-    let view = shell.project_view().expect("a tab is on screen");
-    let data = shell.tab_data().expect("a tab is on screen");
-    let drawing = view.open_data_by_id::<DrawingModule>(data);
-    drawing.expect("the tab shows a drawing").persistent.clone()
-}
 
 /// What the views of the first sheet show, from where and where they lie.
 fn views(shell: &ShellHarness) -> Vec<(DataId, Direction, [f64; 2])> {
@@ -80,38 +42,9 @@ fn views(shell: &ShellHarness) -> Vec<(DataId, Direction, [f64; 2])> {
         .collect()
 }
 
-/// The number after `key` in the dump line `line`.
-fn number(line: &str, key: &str) -> f64 {
-    let at = line.find(key).unwrap_or_else(|| panic!("{key} in {line}")) + key.len();
-    let digits: String = (line[at..].chars())
-        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
-        .collect();
-    digits.parse().expect("a number")
-}
-
 /// How often the workspace asked for lines.
 fn asks(shell: &ShellHarness) -> f64 {
     number(&shell.dump()[0], "line asks=")
-}
-
-/// The dump line of the view `name`.
-fn line(shell: &ShellHarness, name: &str) -> String {
-    let dump = shell.dump();
-    let start = format!("view {name} ");
-    (dump.iter())
-        .find(|line| line.starts_with(&start))
-        .unwrap_or_else(|| panic!("the sheet shows {name}: {dump:#?}"))
-        .clone()
-}
-
-/// Where the middle of the view `name` shows.
-fn on_screen(shell: &ShellHarness, name: &str) -> Point {
-    let line = line(shell, name);
-    let place = &line[line.find("screen=").expect("a place on screen")..];
-    let (x, y) = place.split_once(", ").expect("two numbers");
-    #[expect(clippy::cast_possible_truncation, reason = "pixels")]
-    let point = Point::new(number(x, "(") as f32, number(&format!("({y}"), "(") as f32);
-    point
 }
 
 #[test]
@@ -668,13 +601,6 @@ fn add_failing_hole(shell: &mut ShellHarness, data: DataId) {
     });
 }
 
-fn source_of(shell: &ShellHarness, name: &str) -> DataId {
-    let view = shell.project_view().expect("a tab is on screen");
-    let mut documents = view.documents();
-    let named = documents.find(|document| document.name() == name);
-    named.expect("the project holds it").primary()
-}
-
 #[test]
 fn a_failed_step_marks_the_view_and_keeps_its_lines() {
     let _serial = serial();
@@ -860,16 +786,6 @@ fn a_tap_with_two_fingers_says_what_it_undid() {
 /// Width and height the dump gives the view `name`.
 fn size(shell: &ShellHarness, name: &str) -> [f64; 2] {
     pair(&line(shell, name), "size=(")
-}
-
-/// Where the dump places the middle of the view `name`.
-fn at(shell: &ShellHarness, name: &str) -> [f64; 2] {
-    pair(&line(shell, name), "at=(")
-}
-
-fn pair(line: &str, key: &str) -> [f64; 2] {
-    let rest = &line[line.find(key).expect("the pair is there")..];
-    [number(rest, key), number(rest, ", ")]
 }
 
 /// Adds the side `side` of the view `of` with the dialog.
@@ -1633,15 +1549,6 @@ fn paper_of_its_own_size_is_typed_in_millimeters() {
     );
 }
 
-/// Where the place `on` of the sheet, in millimeters, shows.
-fn sheet_point(shell: &ShellHarness, on: [f64; 2]) -> Point {
-    let (front, shown) = (at(shell, "Front"), on_screen(shell, "Front"));
-    let zoom = number(&shell.dump()[0], "zoom=");
-    #[expect(clippy::cast_possible_truncation, reason = "pixels")]
-    let off = [0, 1].map(|axis| ((on[axis] - front[axis]) * zoom) as f32);
-    Point::new(shown.x + off[0], shown.y - off[1])
-}
-
 #[test]
 fn a_double_click_on_the_title_block_edits_its_texts() {
     let _serial = serial();
@@ -1691,32 +1598,6 @@ fn the_title_dialog_names_letters_the_font_lacks() {
     assert!(!shell.shows_text(says));
     shell.workspace_msg("typetitle:material=漢漢 steel");
     assert!(shell.shows_text(says));
-}
-
-/// A file of its own, gone with this.
-struct Written(std::path::PathBuf);
-
-impl Written {
-    fn new(extension: &str) -> Self {
-        let name = format!("cadara-{}.{extension}", uuid::Uuid::new_v4());
-        Self(std::env::temp_dir().join(name))
-    }
-
-    /// Exports into it.
-    fn export(&self, shell: &mut ShellHarness) {
-        let extension = self.0.extension().expect("it has one").to_string_lossy();
-        shell.workspace_msg(&format!("export:{extension}:{}", self.0.display()));
-    }
-
-    fn read(&self) -> String {
-        std::fs::read_to_string(&self.0).expect("the file was written")
-    }
-}
-
-impl Drop for Written {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
 }
 
 /// Width and height of what the DXF file `dxf` holds on the layer `VISIBLE`.
@@ -1993,52 +1874,6 @@ fn export_names_every_view_the_sheet_has_no_room_for() {
     // The sheet itself names one of the two.
     widen(&mut shell, 400.0);
     assert_eq!(warned(&shell), 2, "{:#?}", shell.texts());
-}
-
-const LID_OFF: uuid::Uuid = uuid::Uuid::from_u128(1);
-
-/// Lifts the second of the two plates by `height`, which leaves the first at z 0 to 8.
-fn lifted(shell: &ShellHarness, assembly: DataId, height: f64) -> Vec<ExplodeStep> {
-    let view = shell.project_view().expect("a tab is on screen");
-    let data = view.open_data_by_id::<AssemblyModule>(assembly);
-    let part = data.expect("it is the Assembly").persistent.instances()[1].id;
-    vec![ExplodeStep {
-        id: uuid::Uuid::from_u128(2),
-        instances: [part].into(),
-        along: Along::of_assembly([0.0, 0.0, 1.0]),
-        distance: height,
-        evenly: false,
-    }]
-}
-
-/// The shell with a new drawing of the two plates at 1:2, which have the exploded view `Lid off`
-/// lifting the second by 40 mm, and the Assembly.
-fn with_exploded_view() -> (ShellHarness, DataId) {
-    let mut shell = showing("Two plates");
-    let assembly = shell.tab_data().unwrap();
-    let steps = lifted(&shell, assembly, 40.0);
-    shell.change_assembly(
-        assembly,
-        AssemblyTransaction::AddExplosion(Explosion {
-            id: LID_OFF,
-            name: "Lid off".into(),
-            steps,
-            trails: true,
-        }),
-    );
-    shell.settle();
-    shell.msg("newdrawing");
-    shell.settle();
-    (shell, assembly)
-}
-
-/// Picks the exploded view `which` for the first view in its dialog.
-fn explode(shell: &mut ShellHarness, which: &str) {
-    shell.workspace_msg("editview:0");
-    shell.workspace_msg(&format!("viewexploded:{which}"));
-    shell.settle();
-    shell.workspace_msg("accept");
-    shell.settle();
 }
 
 #[test]

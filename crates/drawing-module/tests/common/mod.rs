@@ -1,6 +1,12 @@
 #![allow(dead_code)]
 
-use drawing_module::{Direction, Finite, Paper, Scale, Sheet, Shows, Side, View};
+use drawing_module::{
+    Along, Dimension, Direction, Finite, ItemRef, Measures, Note, Paper, Scale, Sheet, Shows, Side,
+    View,
+};
+use modeling_module::topo::name::{
+    Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
 use project::DataId;
 use uuid::Uuid;
 
@@ -38,4 +44,54 @@ pub fn side(id: u128, of: u128, side: Side) -> View {
     });
     view.id = Uuid::from_u128(id);
     view
+}
+
+/// The straight edge `n` of a part.
+pub fn edge(n: u128) -> ItemRef {
+    ItemRef {
+        path: Vec::new(),
+        on: TopoRef {
+            name: TopoName {
+                step: Uuid::from_u128(n),
+                kind: SubshapeKind::Edge,
+                tag: NameTag::ChamferFace,
+                parents: Vec::new(),
+            },
+            selector: RefSelector::Single,
+            fingerprint: Fingerprint {
+                centroid: [0.0, 5.0, 0.0],
+                size: 10.0,
+                geometry: GeometryKey::Line {
+                    direction: [0.0, 1.0, 0.0],
+                },
+            },
+            adjacency: Vec::new(),
+        },
+        alike: 1,
+        beside: [None; 2],
+        holes: Vec::new(),
+    }
+}
+
+/// The length of the edge 1 in the view `view`.
+pub fn dimension(id: u128, view: u128) -> Dimension {
+    Dimension {
+        id: Uuid::from_u128(id),
+        view: Uuid::from_u128(view),
+        measures: Measures::Distance {
+            from: edge(1),
+            to: None,
+            along: Along::Aligned,
+        },
+        at: [0.0, -12.0].map(finite),
+        decimals: None,
+    }
+}
+
+pub fn note(id: u128, text: &str) -> Note {
+    Note {
+        id: Uuid::from_u128(id),
+        at: [20.0, 60.0].map(finite),
+        text: text.into(),
+    }
 }

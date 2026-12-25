@@ -50,7 +50,7 @@ the browser.
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `materials` | The material library of a project, a data without a document at a fixed id, the built in materials, the material of each body of a built model and the draft of a Material dialog, without a UI |
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
-| `drawing-module` | Drawing data: sheets and their views |
+| `drawing-module` | Drawing data: sheets with their views, dimensions and notes |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -208,6 +208,7 @@ flowchart TD
     materials --> module
     materials --> modeling-module
     assembly-module --> sketch-solver
+    drawing-module --> modeling-module
     drawing-module --> project
     drawing-module --> module
     modeling-module --> project
@@ -713,7 +714,7 @@ setup modules with their field writes, and the app, its web worker and the
 tests that need them call it. The
 module crates' own tests register what they use, and `model-cache` takes
 the registry from its caller. A drawing keeps only `PersistentData`, its
-sheets and views. What the other two keep where:
+sheets with what is on them. What the other two keep where:
 
 - `PersistentData`: the steps, body names and materials, parameters and units of a part
   (`persistent_data.rs`), the instances, joints and inline parts of an
@@ -970,7 +971,11 @@ fingerprint and reporting when it did (`repaired_by_neighbors`,
 of a cut body with a `PieceMark` on its step (`src/body.rs`), which tells it
 from the other pieces. A front end gets the marks with the edits of a draft
 from `StepTool::marked_edits` and for a new step from
-`BuiltModel::piece_mark`. Spec: `docs/specs/naming.md`. A built model holds
+`BuiltModel::piece_mark`. A name that counts holes, pieces or edges can go to
+another subshape while it still resolves. `alike` gives those that share it but
+for an order and `holes` the axes of the holes of a step, by which a dimension of
+a drawing tells whether it is still on the same one. Spec:
+`docs/specs/naming.md`. A built model holds
 them as `ModelNames` (`src/model_names.rs`), which reads like a
 `NameRegistry`. A model placing others makes its names from theirs when
 something first reads them, so a drag, which builds a model per frame, does
@@ -1633,6 +1638,16 @@ places `Sheet::border` and `Sheet::title_block` of `drawing-module` give, and
 shows too. No letter is kerned anywhere, so a text is as wide on screen
 (`words.rs`, a canvas over the sheet) as in the files. `export.rs` refuses a view
 without lines and hands the finished file to `workspace_kit::save`.
+
+A dimension names the edges and faces it measures with a `TopoRef` of
+`modeling-module`, the only thing `drawing-module` takes from it.
+`model_io::dimension` finds them again in the built model
+(`dimension/item.rs`), says how far the number can be trusted (`Trust`) and lays
+out lines, arrows and number for any place of the number, so a drag measures
+nothing. `Dimensions` (`measured.rs`) keeps what each dimension read from the
+model whose lines are on the sheet, and the old number while new lines are
+worked out. `Item` and `Source` of `view-lines` say which edge or face a line on
+the sheet is of, which is how a click finds what to measure.
 
 `Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
 of what a view shows, kept by data, exploded view and how it is turned, and again
