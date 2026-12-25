@@ -329,6 +329,7 @@ impl Number {
     }
 
     /// The inputs every operation of this kind and extent has.
+    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
     fn fixed(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {

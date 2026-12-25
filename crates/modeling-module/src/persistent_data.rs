@@ -23,8 +23,8 @@ mod settled;
 mod transaction;
 
 pub use crate::built_model::{
-    BuiltModel, Derive, Derived, HandleAnchor, Lookups, ModelProjection, NextSide, PlacedImage,
-    RoundSeat, Snapped, ToolPreview, Turned, WallThread,
+    BuiltModel, Derive, Derived, HandleAnchor, Lookups, ModelBounds, ModelProjection, NextSide,
+    PlacedImage, RoundSeat, Snapped, ToolPreview, Turned, WallThread,
 };
 pub use crate::step_error::{StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};

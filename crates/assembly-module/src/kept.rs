@@ -9,7 +9,7 @@ use crate::number::{Number, Numbered};
 use modeling_module::occurrence::{isometry, placement};
 use module::DataSection;
 use nalgebra::Isometry3;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 /// The shift in millimeters and the turn in radians up to which a part lies where it is stored.
@@ -196,16 +196,18 @@ impl BuiltAssembly {
     }
 
     /// The changes storing where the joints inside flexible instances stand that move with the
-    /// parts of `joint`, for when it goes.
-    pub(crate) fn flexed_with(&self, joint: Uuid) -> Vec<AssemblyTransaction> {
-        let Some(going) = self.applied.iter().find(|applied| applied.id == joint) else {
-            return Vec::new();
-        };
+    /// parts of the joints `gone`, for when these go.
+    pub(crate) fn flexed_with(&self, gone: &[Uuid]) -> Vec<AssemblyTransaction> {
         let jointed = self.jointed();
-        let group = jointed.group_of(going.parts()[0]);
+        let group = |applied: &AppliedJoint| jointed.group_of(applied.parts()[0]);
+        let going = self.applied.iter().filter(|a| gone.contains(&a.id));
+        let groups: BTreeSet<Uuid> = going.map(group).collect();
+        if groups.is_empty() {
+            return Vec::new();
+        }
         let bodies = Bodies::of(jointed);
         (self.applied.iter())
-            .filter(|applied| jointed.group_of(applied.parts()[0]) == group)
+            .filter(|applied| groups.contains(&group(applied)))
             .filter(|applied| !bodies.stands_as_stored(applied))
             .flat_map(|applied| self.positions(applied, bodies.value(applied)))
             .collect()

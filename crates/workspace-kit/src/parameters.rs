@@ -22,6 +22,8 @@ pub struct ParamEdit {
     pub original: Option<String>,
     pub name: String,
     pub expression: String,
+    /// The value's text when the row opened, which saves nothing while it stays.
+    pub opened: String,
     /// Saving what the fields hold now was refused.
     pub refused: bool,
 }

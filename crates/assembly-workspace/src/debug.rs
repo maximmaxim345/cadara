@@ -2,7 +2,7 @@
 
 use crate::animation::AnimationMessage;
 use crate::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
-use crate::dialogs::LIMITS;
+use crate::dialogs::{Number, LIMITS};
 use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
@@ -24,6 +24,7 @@ use assembly_module::tool::pattern::{PatternField, PatternType};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_handle::HandleTarget;
 use nalgebra::{Isometry3, Vector3};
 
 /// Each number typed as an expression, as `label=text`.
@@ -53,6 +54,25 @@ fn swing_text(joint: &Joint) -> String {
         direction_deg,
     } = joint.swing;
     format!(" tilt={tilt_deg} direction={direction_deg}")
+}
+
+const fn freedom_text(freedom: &Freedom) -> &'static str {
+    match freedom {
+        Freedom::Held => "held",
+        Freedom::Linkage { .. } => "linkage",
+        Freedom::Free { .. } => "free",
+        Freedom::Joint {
+            across: Some(_), ..
+        } => "turns+slides across",
+        Freedom::Joint { ball: Some(_), .. } => "turns every way",
+        Freedom::Joint {
+            turns: true,
+            slides: true,
+            ..
+        } => "turns+slides",
+        Freedom::Joint { turns: true, .. } => "turns",
+        Freedom::Joint { .. } => "slides",
+    }
 }
 
 /// A frame as its origin, X and Z.
@@ -163,6 +183,11 @@ impl AssemblyWorkspace {
             }
             "joint" => Message::AddJoint,
             "pattern" => Message::AddPattern,
+            "fillholes" => Message::FillHoles,
+            "pjoin" => Message::Draft(DraftMessage::JoinPatternPart),
+            "pjoint" => Message::Draft(DraftMessage::SetPatternJoint(
+                self.seen_holes().get(arg.parse::<usize>().ok()?)?.joint,
+            )),
             "ptype" => Message::Draft(DraftMessage::SetPatternType(
                 PatternType::ALL
                     .into_iter()
@@ -190,6 +215,10 @@ impl AssemblyWorkspace {
             ),
             "copy" => Message::Row(RowMessage::Select(nth_copy(arg)?)),
             "copyhide" => Message::Row(RowMessage::ToggleHidden(nth_copy(arg)?)),
+            "copyout" => Message::Row(RowMessage::LeaveOut(nth_copy(arg)?)),
+            "copytake" => Message::Row(RowMessage::TakeOut(nth_copy(arg)?)),
+            "patternbreak" => Message::Row(RowMessage::BreakUp(nth_pattern(arg)?)),
+            "restoreplaces" => Message::Draft(DraftMessage::RestorePlaces),
             "copymenu" => Message::OpenMenu(
                 RowTarget::Copy(nth_copy(arg)?),
                 iced::Point::new(200.0, 300.0),
@@ -247,7 +276,13 @@ impl AssemblyWorkspace {
             }
             "flip" if Self::draft_explosion(cx).is_some() => explode(ExplodeMessage::Flip),
             "flip" => Message::Draft(DraftMessage::ToggleFlip),
-            "offsetbox" => Message::Draft(DraftMessage::EditOffsetBox),
+            "offsetbox" => Message::Draft(DraftMessage::EditBox(Self::box_number(cx)?)),
+            "patbox" => Message::Draft(DraftMessage::EditBox(match arg {
+                "count" => Number::Count,
+                "spacing" => Number::Spacing,
+                "angle" => Number::Angle,
+                _ => return None,
+            })),
             "value" if section => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::SectionOffset(text.into())
@@ -449,6 +484,42 @@ impl AssemblyWorkspace {
         lines
     }
 
+    /// Lists the handles of the open Pattern dialog, where a drag should press each and where its
+    /// box sits.
+    fn dump_pattern_handles(
+        &self,
+        cx: &ViewCx<'_>,
+        lines: &mut Vec<String>,
+        state: &ModelingViewportState,
+    ) {
+        let boxes = self.pattern_boxes_at(cx);
+        for handle in &modeling_workspace::viewport::pattern_handles::drawn(state) {
+            let HandleTarget::Pattern(value) = handle.target else {
+                continue;
+            };
+            let grab = state.view.camera.world_to_screen(
+                handle.at(handle.value).to_array().map(f64::from),
+                cx.viewport.bounds(),
+            );
+            let number = crate::pattern_handles::number_of(value);
+            let value_box = boxes.iter().find(|(n, _)| Some(*n) == number);
+            lines.push(format!(
+                "debug dump pattern handle: {}={} grab={:?} hover={} drag={} box={:?} editing={}",
+                value.label(),
+                handle.value,
+                grab.map(|at| (at.x.round(), at.y.round())),
+                state.tools.pattern_handle_hover == Some(handle.target),
+                state
+                    .tools
+                    .value_drag
+                    .as_ref()
+                    .is_some_and(|d| d.handle.target == handle.target),
+                value_box.map(|(_, at)| (at.x.round(), at.y.round())),
+                number.is_some_and(|n| self.typing_in_box(n)),
+            ));
+        }
+    }
+
     /// The lines the debug driver logs for `command`.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>, command: &str) -> Vec<String> {
@@ -482,22 +553,7 @@ impl AssemblyWorkspace {
         for instance in Self::instances(cx) {
             let freedom = built
                 .as_ref()
-                .map_or("none", |b| match b.freedom(instance.id) {
-                    Freedom::Held => "held",
-                    Freedom::Joint {
-                        across: Some(_), ..
-                    } => "turns+slides across",
-                    Freedom::Joint { ball: Some(_), .. } => "turns every way",
-                    Freedom::Linkage { .. } => "linkage",
-                    Freedom::Free { .. } => "free",
-                    Freedom::Joint {
-                        turns: true,
-                        slides: true,
-                        ..
-                    } => "turns+slides",
-                    Freedom::Joint { turns: true, .. } => "turns",
-                    Freedom::Joint { .. } => "slides",
-                });
+                .map_or("none", |b| freedom_text(&b.freedom(instance.id)));
             let errors: Vec<String> = built
                 .iter()
                 .flat_map(|b| b.instance_errors.iter())
@@ -607,7 +663,7 @@ impl AssemblyWorkspace {
                 expressions(&pattern),
                 self.pattern_error(cx, pattern.id),
                 self.pattern_warning(cx, &pattern),
-                Self::pattern_note(cx, &pattern),
+                self.pattern_note(cx, &pattern),
             ));
         }
         for copy in built.iter().flat_map(|b| b.copies.iter()) {
@@ -616,9 +672,12 @@ impl AssemblyWorkspace {
                 Some(frame_text(&occurrence.placement))
             });
             lines.push(format!(
-                "debug dump copy: {} of {} {}",
+                "debug dump copy: {} of {} freedom={} {}",
                 Self::instance_name(cx, copy.id),
                 Self::pattern_name(cx, copy.pattern),
+                built
+                    .as_ref()
+                    .map_or("none", |b| freedom_text(&b.freedom(copy.id))),
                 placed.unwrap_or_else(|| "gone".into()),
             ));
         }
@@ -730,8 +789,9 @@ impl AssemblyWorkspace {
                 "debug dump offset box: {:?} editing={}",
                 self.offset_box_at(cx)
                     .map(|(center, value, _)| (center, value)),
-                self.offset_box.is_some(),
+                Self::box_number(cx).is_some_and(|number| self.typing_in_box(number)),
             ));
+            self.dump_pattern_handles(cx, &mut lines, state);
             lines.push(format!(
                 "debug dump handles: joint={:?} hover={:?} lock={:?}",
                 state.inbox.joint_handles.map(|h| h.instance),
@@ -740,6 +800,13 @@ impl AssemblyWorkspace {
             ));
         }
         lines.push(self.animation_dump(cx));
+        if let Some(bar) = self.suggestion_bar(cx) {
+            let labels: Vec<&str> = bar.suggestions.iter().map(|s| s.label.as_str()).collect();
+            lines.push(format!(
+                "debug dump suggestions: selection={:?} {labels:?}",
+                bar.label
+            ));
+        }
         lines.push(format!(
             "debug dump assembly: field={:?} draft={:?} picker={:?} hidden={:?}",
             self.field,

@@ -6,7 +6,7 @@ use crate::joint::{JointLimits, Limits};
 use crate::linkage::{AppliedLink, Before, Bodies, Closed, Jointed};
 use crate::motion_link::LinkError;
 use crate::number::Number;
-use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
+use nalgebra::{Translation3, UnitQuaternion, Vector3};
 use std::collections::{BTreeSet, HashMap};
 use std::f64::consts::PI;
 use uuid::Uuid;
@@ -30,6 +30,8 @@ pub enum Failure {
     Limits(String),
     /// It would close with the snaps of its joint elsewhere along the axis or the other way round.
     Apart(String),
+    /// The joint would move `part`, which the pattern of this name follows.
+    Followed { part: Uuid, pattern: String },
     /// These joints keep it open, `None` when they are too many to search.
     Conflict(Option<String>),
 }
@@ -41,6 +43,7 @@ impl Failure {
         match self {
             Self::Limits(limits) => JointError::Limits(limits),
             Self::Apart(how) => JointError::Apart(how),
+            Self::Followed { part, pattern } => JointError::Followed { part, pattern },
             Self::Conflict(joints) => JointError::Conflict(joints.unwrap_or(holding)),
         }
     }
@@ -50,6 +53,7 @@ impl Failure {
             Self::Limits(limits) => LinkError::Limits(limits),
             // Only a joint has snaps to move.
             Self::Apart(how) => LinkError::Conflict(how),
+            Self::Followed { pattern, .. } => LinkError::Conflict(pattern),
             Self::Conflict(joints) => {
                 LinkError::Conflict(joints.unwrap_or_else(|| "the joints around it".into()))
             }
@@ -386,6 +390,7 @@ impl<'a> Subset<'a> {
             moves: &self.moves,
             joined: &self.joined,
             links: &self.links,
+            copies: self.whole.copies,
         }
     }
 

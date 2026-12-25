@@ -10,13 +10,11 @@ use icara::focus::Direction;
 use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_module::operation::sketch_transform::TransformValue;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use modeling_workspace::viewport::value_handle::ValueHandle;
 use workspace::Read;
+use workspace_kit::value_box::{beside_handle, local, Shown};
 
 /// The text field of the value box while it is typed into.
 const VALUE_BOX_FIELD: &str = "value-box";
-/// How far above a dragging finger the box sits.
-const ABOVE_FINGER_PX: f32 = 76.0;
 
 #[derive(Debug, Clone)]
 pub enum ValueBoxMessage {
@@ -48,30 +46,21 @@ pub fn step_field_id(number: Number) -> iced::widget::Id {
     })
 }
 
-/// What the box shows: the handle, the value and whether a finger drags.
-pub struct Shown {
-    pub handle: ValueHandle,
-    pub value: f64,
-    pub finger: Option<iced::Point>,
-}
-
-impl Shown {
-    /// The handle being dragged, else the handle that shows.
-    pub fn of(state: &ModelingViewportState) -> Option<Self> {
-        if let Some(drag) = &state.tools.value_drag {
-            return Some(Self {
-                handle: drag.handle,
-                value: drag.value,
-                finger: drag.touch.then_some(state.view.cursor_position),
-            });
-        }
-        let handle = state.tools.value_handle?;
-        Some(Self {
-            handle,
-            value: handle.value,
-            finger: None,
-        })
+/// The handle being dragged, else the handle that shows.
+pub fn shown_handle(state: &ModelingViewportState) -> Option<Shown> {
+    if let Some(drag) = &state.tools.value_drag {
+        return Some(Shown {
+            handle: drag.handle,
+            value: drag.value,
+            finger: drag.touch.then_some(state.view.cursor_position),
+        });
     }
+    let handle = state.tools.value_handle?;
+    Some(Shown {
+        handle,
+        value: handle.value,
+        finger: None,
+    })
 }
 
 impl PartWorkspace {
@@ -79,7 +68,7 @@ impl PartWorkspace {
         if Self::session(cx).active_sketch.is_some() || Self::draft(cx).is_none() {
             return None;
         }
-        Shown::of(state)
+        shown_handle(state)
     }
 
     /// The box of `shown`: the number it shows and the box reading its value or the text typed into it.
@@ -135,7 +124,13 @@ impl PartWorkspace {
         shown: &Shown,
         width: f32,
     ) -> Option<glam::Vec2> {
-        Self::value_box_center_among(cx, state, shown, width, &Self::box_covers_in_view(cx))
+        beside_handle(
+            state,
+            local(cx.viewport.bounds()),
+            shown,
+            width,
+            &Self::box_covers_in_view(cx),
+        )
     }
 
     /// The panels over the view a value box keeps clear of, in the view's pixels.
@@ -146,36 +141,6 @@ impl PartWorkspace {
             .into_iter()
             .map(|(min, max)| (min - origin, max - origin))
             .collect()
-    }
-
-    /// Where the box's center sits in the view, clear of `covers` in the view's pixels where it can be.
-    pub(crate) fn value_box_center_among(
-        cx: &ViewCx<'_>,
-        state: &ModelingViewportState,
-        shown: &Shown,
-        width: f32,
-        covers: &[(glam::Vec2, glam::Vec2)],
-    ) -> Option<glam::Vec2> {
-        let bounds = cx.viewport.bounds();
-        let camera = &state.view.camera;
-        // Far away the arrow tip turns edge on, so the box sits beside the anchor to take the value typed back.
-        let (tip, direction) = shown
-            .handle
-            .tip_on_screen(shown.value, camera, local(bounds))
-            .or_else(|| shown.handle.tip_on_screen(0.0, camera, local(bounds)))?;
-        let (low, high) =
-            workspace_kit::value_box::center_range(local(bounds), state.inbox.top_inset, width);
-        if let Some(finger) = shown.finger {
-            return Some(glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX).clamp(low, high));
-        }
-        let spots = workspace_kit::value_box::beside_tip(tip, direction, width, (low, high));
-        Some(workspace_kit::view_frame::clear_spot(
-            spots,
-            workspace_kit::value_box::half(width),
-            covers,
-            low,
-            high,
-        ))
     }
 
     /// The box's center in the view and whether it is typed into, for the debug driver.
@@ -715,14 +680,5 @@ fn number_field_id(number: Field) -> Option<iced::widget::Id> {
         Field::SketchTransform(value) => Some(crate::sketch_transforms::field_id(value)),
         Field::PolygonSides => Some(iced::widget::Id::new(crate::sketch_polygons::SIDES_FIELD)),
         _ => None,
-    }
-}
-
-/// `bounds` moved to the origin, as the view's camera projects onto it.
-pub const fn local(bounds: iced::Rectangle) -> iced::Rectangle {
-    iced::Rectangle {
-        x: 0.0,
-        y: 0.0,
-        ..bounds
     }
 }

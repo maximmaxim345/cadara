@@ -13,7 +13,7 @@ use model_cache::ModelCache;
 use nalgebra::Isometry3;
 use std::sync::Arc;
 use uuid::Uuid;
-use workspace_kit::export::{assembly_product, write, Choices};
+use workspace_kit::export::{assembly_product, write, Choices, Progress};
 
 /// A bar of `length` between the centers of its two holes, 5 mm thick.
 fn bar(harness: &mut WorkspaceHarness, name: &str, length: f64) {
@@ -1681,7 +1681,7 @@ fn exported(harness: &WorkspaceHarness) -> Vec<(String, [f64; 3])> {
     let cache = Arc::new(ModelCache::new(modules::kinds()));
     let product = assembly_product(&cache, harness.view(), harness.data()).unwrap();
     let path = std::env::temp_dir().join(format!("cadara-strut-{}", std::process::id()));
-    write(&product, Choices::default(), &path).unwrap();
+    write(&product, Choices::default(), &path, &Progress::default()).unwrap();
     let file = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     (occara::step::read(&file).unwrap().solids.iter())
@@ -1971,4 +1971,80 @@ fn an_assembly_saved_before_asks_to_solve_its_joints_together_first() {
     harness.msg("solvetogether");
     harness.msg("motionlink");
     assert!(harness.has_dialog());
+}
+
+/// The doorway with its door copied once, half a turn around the other hole of the held bar, so
+/// the copy hangs at x 200 and points the other way.
+fn two_doors() -> WorkspaceHarness {
+    let mut harness = door_with_handle();
+    harness.msg("part:1");
+    harness.msg("pattern");
+    harness.msg("ptype:circular");
+    harness.click_world([103.0, 0.0, 5.0]);
+    harness.msg("value:count=2");
+    harness.msg("accept");
+    harness.msg("fit");
+    harness
+}
+
+/// A point 20 mm along the copied door with the first one at `door` degrees.
+fn on_the_copy(door: f64) -> [f64; 3] {
+    let (sin, cos) = (door + 180.0).to_radians().sin_cos();
+    [200.0 + 20.0 * cos, 20.0 * sin, 10.0]
+}
+
+#[test]
+fn pulling_the_copy_of_a_door_turns_the_first_door_with_it() {
+    let mut harness = two_doors();
+    drag(&mut harness, on_the_copy(30.0), on_the_copy(60.0));
+    assert_eq!(angles(&harness), [30.0, 45.0], "a drag stores on release");
+    harness.release();
+    let dragged = angles(&harness);
+    assert!((dragged[0] - 60.0).abs() < 1.0, "{dragged:?}");
+    harness.msg("undo");
+    assert_eq!(angles(&harness), [30.0, 45.0]);
+
+    drag(&mut harness, on_the_copy(30.0), on_the_copy(60.0));
+    harness.msg("escape");
+    harness.release();
+    assert_eq!(angles(&harness), [30.0, 45.0], "Esc puts it back");
+}
+
+#[test]
+fn a_pulled_copy_stops_at_the_limit_of_the_first_door() {
+    let mut harness = two_doors();
+    harness.msg("editjoint:0");
+    harness.msg("jlimit:maximum_angle");
+    harness.msg("value:maximum_angle=45");
+    harness.msg("accept");
+    drag(&mut harness, on_the_copy(30.0), on_the_copy(80.0));
+    harness.release();
+    assert_eq!(angles(&harness), [45.0, 45.0]);
+}
+
+#[test]
+fn pulling_the_copy_of_a_bar_of_a_loop_moves_every_bar() {
+    let mut harness = parallelogram();
+    harness.msg("part:1");
+    harness.msg("pattern");
+    harness.msg("ptype:circular");
+    harness.msg("paxis:z");
+    harness.msg("value:count=2");
+    harness.msg("accept");
+    harness.msg("fit");
+    let copies = lines(&harness, "debug dump copy:");
+    assert!(copies[0].contains("freedom=linkage"), "{copies:?}");
+    let stored = angles(&harness);
+    let (x, y) = (10.0, 10.0 * 3f64.sqrt());
+
+    // The copy points the other way from the same hinge, from 60 to 90 degrees.
+    drag(&mut harness, [-x, -y, 10.0], [0.0, -20.0, 10.0]);
+    assert_eq!(angles(&harness), stored, "a drag stores on release");
+    harness.release();
+    let dragged = angles(&harness);
+    assert_eq!(dragged[0], 90.0);
+    assert!((dragged[1] + 90.0).abs() < 1e-6, "{dragged:?}");
+
+    harness.msg("undo");
+    assert_eq!(angles(&harness), stored);
 }

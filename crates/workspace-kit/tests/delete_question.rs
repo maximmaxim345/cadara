@@ -11,7 +11,7 @@ use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use uuid::Uuid;
-use workspace_kit::documents::{delete_part_question, joints_and_links};
+use workspace_kit::documents::delete_part_question;
 
 fn change<R>(
     project: &mut Project,
@@ -85,17 +85,18 @@ fn deleting_a_part_names_its_joints_and_their_motion_links() {
 
     let view = project.create_view(&reg).unwrap();
     for (index, part) in [(1, gear), (2, wheel)] {
-        let question = delete_part_question(&view, clock, part);
+        let question = delete_part_question(&view, clock, part, None);
         let with = format!("Revolute {index} and Motion link 1 go with it.");
         assert!(question.ends_with(&with), "{question}");
         let assembly = view.open_data_by_id::<AssemblyModule>(clock).unwrap();
         let assembly = assembly.persistent;
-        assert_eq!(
-            joints_and_links(assembly, &[assembly.instances()[index].id]),
-            [
-                vec![format!("Revolute {index}")],
-                vec!["Motion link 1".into()]
-            ]
-        );
+        let removal = assembly.removal(&[assembly.instances()[index].id], None);
+        let joints = removal.joints.iter().map(|id| assembly.joint(*id).unwrap());
+        let joints: Vec<&str> = joints.map(|joint| joint.name.as_str()).collect();
+        assert_eq!(joints, [format!("Revolute {index}")]);
+        let links = removal.links.iter();
+        let links = links.map(|id| assembly.motion_link(*id).unwrap());
+        let links: Vec<&str> = links.map(|link| link.name.as_str()).collect();
+        assert_eq!(links, ["Motion link 1"]);
     }
 }

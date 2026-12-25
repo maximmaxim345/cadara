@@ -36,6 +36,9 @@ const LABEL_PX: glam::Vec2 = glam::Vec2::new(14.0, 18.0);
 pub struct LinkageDragged {
     /// The drag the joints follow, as far as they did.
     drag: PartDrag,
+    /// Takes a point of the dragged part to the frame of the assembly whose joints it moves, there
+    /// on the part it copies when it is a copy.
+    to_joints: Isometry3<f64>,
     solved: LinkageDrag,
     /// Where the part's own joint stood at the start.
     from: JointValue,
@@ -45,8 +48,6 @@ pub struct LinkageDragged {
     way: Vec<Uuid>,
     /// Per assembly of the way and inside opened instances its joints as stored at the start.
     joints: Vec<(Vec<Uuid>, Vec<Joint>)>,
-    /// From the frame of that assembly to that of the shown one.
-    placement: Isometry3<f64>,
 }
 
 /// Whether `a` and `b` start a drag from the same stored values, whatever their axis.
@@ -249,18 +250,23 @@ struct Motions<'c, 'v> {
 }
 
 impl Motions<'_, '_> {
-    /// Adds how the parts of the assembly at `path` drag, and those of the flexible instances in
-    /// it. `way` leads to the assembly whose joints are solved with those holding the parts.
+    /// Adds how the parts and copies of the assembly at `path` drag, and those of the flexible
+    /// instances in it. `way` leads to the assembly whose joints are solved with those holding the parts.
     fn add(&mut self, way: &[Uuid], path: &[Uuid]) {
         let Some(placed) = self.visited.get(path) else {
             return;
         };
-        let instances: Vec<Uuid> = placed.assembly.instances().iter().map(|i| i.id).collect();
-        for instance in instances {
-            let own = [path, &[instance]].concat();
+        let instances = placed.assembly.instances().iter().map(|i| i.id);
+        let copies = placed.built.copies.iter().map(|copy| copy.id);
+        let parts: Vec<Uuid> = instances.chain(copies).collect();
+        for part in parts {
+            let own = [path, &[part]].concat();
             let motion = self.motion(way, &own);
             let (placed, around) = (&self.visited[path], &self.visited[way]);
-            if let Some(inner) = placed.inside(self.cx, instance) {
+            // The joints around an opened instance that is copied hold its parts, not the copy's.
+            let mut copies = placed.built.copies.iter();
+            let held = copies.any(|copy| copy.id == part && placed.built.opens(copy.of));
+            if let Some(inner) = placed.inside(self.cx, part).filter(|_| !held) {
                 let opened = around.built.opens(own[way.len()]);
                 self.visited.insert(own.clone(), inner);
                 self.add(if opened { way } else { &own }, &own);
@@ -311,10 +317,12 @@ impl Motions<'_, '_> {
                     offset: stored.offset[axis_index(stored.axis)],
                     angle_range: range(stored.limits.angle, !stored.kind.turns()),
                     offset_range: range(stored.limits.offset, !stored.kind.slides()),
-                    across: (across.and_then(|_| around.joint_across(joint)))
-                        .map(|along| across_motion(&stored, along)),
-                    ball: (ball.and_then(|_| around.joint_ball(joint)))
-                        .map(|ball| ball_motion(&stored, ball)),
+                    across: across
+                        .map(|along| across_motion(&stored, along.map(|to| around.placement * to))),
+                    ball: ball.map(|ball| {
+                        let frame = around.placement * ball.frame;
+                        ball_motion(&stored, BallFrame { frame, ..ball })
+                    }),
                 })
             }
         }
@@ -336,7 +344,7 @@ impl AssemblyWorkspace {
             .offset_handle(cx)
             .filter(|_| !cx.read_only)
             .or_else(|| {
-                Self::selected_instance(cx)
+                Self::selected_part(cx)
                     .filter(|id| !hidden.contains(id))
                     .and_then(|id| Some((id, motions.iter().find(|(path, _)| *path == [id])?.1)))
                     .filter(|(_, motion)| matches!(motion, PartMotion::Joint { .. }))
@@ -623,15 +631,17 @@ impl AssemblyWorkspace {
         {
             self.linkage = self.moving_part(cx, &drag.path).and_then(|moving| {
                 let MovingPart { around, way, part } = moving;
-                let grab = around.placement.inverse() * Point3::from(drag.grabbed());
-                let solved = LinkageDrag::new(&around.built, part, grab.into())?;
+                let (part, to_part) = around.built.pulled(part);
+                let to_joints = to_part * around.placement.inverse();
+                let grab = to_joints * Point3::from(drag.grabbed());
+                let solved = LinkageDrag::new(&around.built, part, grab.coords.into())?;
                 Some(LinkageDragged {
                     drag: drag.clone(),
+                    to_joints,
                     from: solved.own(),
                     solved,
                     joints: stored_joints(self, cx, (&way, &around.built))?,
                     way,
-                    placement: around.placement,
                     built: around.built,
                 })
             });
@@ -642,11 +652,9 @@ impl AssemblyWorkspace {
             return;
         };
         linkage.drag = drag.clone();
-        let to_joints = linkage.placement.inverse();
-        linkage.solved.pull(
-            (to_joints * Point3::from(eye)).into(),
-            (to_joints * Vector3::from(direction)).into(),
-        );
+        let eye = linkage.to_joints * Point3::from(eye);
+        let direction = linkage.to_joints * Vector3::from(direction);
+        linkage.solved.pull(eye.coords.into(), direction.into());
         let own = linkage.solved.own();
         let radius = linkage.solved.radius();
         let angle = drag.snapped_angle(linkage.from.angle_deg, own.angle_deg, radius);
@@ -723,8 +731,13 @@ impl AssemblyWorkspace {
                 if drag.shift.iter().all(|c| *c == 0.0) {
                     return Vec::new();
                 }
+                // Pulling a copy moves its part.
+                let shift = self.built(cx).zip(drag.path.last()).map_or_else(
+                    || Vector3::from(drag.shift),
+                    |(built, dragged)| built.pulled(*dragged).1 * Vector3::from(drag.shift),
+                );
                 let mut placement = instance.placement;
-                for (at, by) in placement.translation.iter_mut().zip(drag.shift) {
+                for (at, by) in placement.translation.iter_mut().zip(shift.iter()) {
                     *at += by;
                 }
                 edit_placement(instance, placement)

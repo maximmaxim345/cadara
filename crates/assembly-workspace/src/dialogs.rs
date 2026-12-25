@@ -190,7 +190,13 @@ impl Number {
     pub fn of(item: &DraftItem) -> Vec<Self> {
         match item {
             DraftItem::Instance(_) => PLACEMENT.to_vec(),
-            DraftItem::Pattern(pattern) => pattern.kind.numbers().map(Self::from).to_vec(),
+            DraftItem::Pattern(pattern) => pattern
+                .kind
+                .numbers()
+                .iter()
+                .copied()
+                .map(Self::from)
+                .collect(),
             DraftItem::Explosion(explosion) => explosion
                 .steps
                 .iter()
@@ -651,7 +657,7 @@ impl AssemblyWorkspace {
         for (number, text) in &mut self.numbers {
             *text = retyped(*number, text);
         }
-        if let Some(number) = Self::box_number(cx).filter(|_| self.offset_box.is_some()) {
+        if let Some((number, _)) = self.typed_box {
             let shown = Self::held_text(cx, number);
             self.numbers.entry(number).or_insert(shown);
         }
@@ -942,7 +948,7 @@ impl AssemblyWorkspace {
             .ready(
                 self.focused_number.is_none()
                     && self.typing_target(cx) == Some(number)
-                    && (Self::box_number(cx) != Some(number) || self.offset_box_at(cx).is_none()),
+                    && !self.has_box(cx, number),
             )
             .invalid(error.is_some())
             .note(note)
@@ -1101,7 +1107,7 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'_>,
         direction: Direction,
     ) -> iced::Task<Message> {
-        let in_box = self.offset_box.take().map(|_| Number::Offset);
+        let in_box = self.typed_box.take().map(|(number, _)| number);
         if in_box.is_some() {
             self.typed_number = None;
         }
@@ -1181,13 +1187,12 @@ impl AssemblyWorkspace {
         let Some(number) = self.typing_target(&cx.read()) else {
             return iced::Task::none();
         };
-        if Self::box_number(&cx.read()) == Some(number) && self.offset_box_at(&cx.read()).is_some()
-        {
-            let text = match (&self.offset_box, self.numbers.get(&number)) {
-                (Some(_), Some(typed)) => format!("{typed}{text}"),
+        if self.has_box(&cx.read(), number) {
+            let text = match (self.typing_in_box(number), self.numbers.get(&number)) {
+                (true, Some(typed)) => format!("{typed}{text}"),
                 _ => text,
             };
-            return self.edit_offset_box(cx, Some(text));
+            return self.edit_box(cx, number, Some(text));
         }
         let text = match self.numbers.get(&number) {
             Some(typed) if self.focused_number == Some(number) => format!("{typed}{text}"),
@@ -1316,7 +1321,7 @@ impl AssemblyWorkspace {
                 lines.push(icara::StatusLine::error(text));
             }
             for error in status.pattern_errors {
-                lines.push(icara::StatusLine::error(error.to_string()));
+                lines.push(self.pattern_status(cx, *error));
             }
             for error in status.link_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));

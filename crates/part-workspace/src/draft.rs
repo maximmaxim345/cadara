@@ -322,7 +322,7 @@ impl PartWorkspace {
                     .unwrap_or_else(|| -size(0.05).unwrap_or_else(|| rounding.size(0.1, 0.005)));
             }
             ModelingOperation::Lid(lid) => {
-                if let Some(last) = &cx.shared.last_sizes.lid {
+                if let Some(last) = &last.lid {
                     lid.clone_from(last);
                 }
             }

@@ -131,6 +131,7 @@ pub(super) struct Saved {
     datum_reach: HashMap<Uuid, Vec<nalgebra::Point3<f64>>>,
     datum_axes: HashMap<Uuid, crate::operation::datum_axis::WorldLine>,
     datum_points: HashMap<Uuid, nalgebra::Point3<f64>>,
+    hole_points: crate::holes::HolePoints,
     images: Vec<(Uuid, PlacedImage)>,
     gears: Vec<crate::operation::gear::BuiltGear>,
     snapshots: Vec<(Uuid, Shape)>,
@@ -558,6 +559,7 @@ impl WalkState<'_> {
             datum_reach: self.datum_reach.clone(),
             datum_axes: self.datum_axes.clone(),
             datum_points: self.datum_points.clone(),
+            hole_points: self.hole_points.clone(),
             images: self.images.clone(),
             gears: self.gears.clone(),
             snapshots: self.snapshots.clone(),
@@ -641,6 +643,7 @@ impl WalkState<'_> {
         self.datum_reach.clone_from(&saved.datum_reach);
         self.datum_axes.clone_from(&saved.datum_axes);
         self.datum_points.clone_from(&saved.datum_points);
+        self.hole_points.clone_from(&saved.hole_points);
         self.images.clone_from(&saved.images);
         self.gears.clone_from(&saved.gears);
         self.snapshots.clone_from(&saved.snapshots);

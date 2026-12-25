@@ -734,7 +734,7 @@ impl App {
             }
             Item::Part(part) => {
                 let (host, _) = workspace_kit::documents::inline_host(view, *part)?;
-                workspace_kit::documents::delete_part_question(view, host, *part)
+                workspace_kit::documents::delete_part_question(view, host, *part, None)
             }
             Item::Folder(folder) => {
                 let inside: Vec<project::DocumentId> = view

@@ -3,11 +3,17 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction};
 use crate::build::BuiltAssembly;
+use crate::joint::Joint;
 use crate::number::{Number, Numbered};
-use crate::pattern::{InstancePattern, InstancePatternChange, InstancePatternKind, PatternAxis};
+use crate::pattern::{
+    held_in, holes_of, CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind,
+    PatternAxis, PatternError, PlacedCopy, MAX_COPIES,
+};
 use crate::session::{AssemblyDraft, DraftItem, DraftOrigin, ItemDraft};
 use crate::tool::ItemTool;
 use modeling_module::expression::{Expression, Units};
+use modeling_module::holes::Hole;
+use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::pattern::WorldAxis;
 use nalgebra::{Point3, Unit, Vector3};
 use std::collections::HashSet;
@@ -26,16 +32,18 @@ pub struct PatternDialog {
 pub enum PatternType {
     Linear,
     Circular,
+    Holes,
 }
 
 impl PatternType {
-    pub const ALL: [Self; 2] = [Self::Linear, Self::Circular];
+    pub const ALL: [Self; 3] = [Self::Linear, Self::Circular, Self::Holes];
 
     #[must_use]
     pub const fn of(kind: &InstancePatternKind) -> Self {
         match kind {
             InstancePatternKind::Linear { .. } => Self::Linear,
             InstancePatternKind::Circular { .. } => Self::Circular,
+            InstancePatternKind::Holes { .. } => Self::Holes,
         }
     }
 
@@ -44,35 +52,38 @@ impl PatternType {
         match self {
             Self::Linear => "Linear",
             Self::Circular => "Circular",
+            Self::Holes => "Holes",
         }
     }
 
-    /// The label of the field holding the axis.
+    /// The label of the field holding the axis, `None` for a type without one.
     #[must_use]
-    pub const fn axis_label(self) -> &'static str {
+    pub const fn axis_label(self) -> Option<&'static str> {
         match self {
-            Self::Linear => "Direction",
-            Self::Circular => "Axis",
+            Self::Linear => Some("Direction"),
+            Self::Circular => Some("Axis"),
+            Self::Holes => None,
         }
     }
 
     /// What the pattern's row and dialog say when the build found the axis by its position.
     #[must_use]
     pub fn found_by_position(self) -> String {
-        format!("{} was found by its position, check it.", self.axis_label())
+        let axis = self.axis_label().unwrap_or("Axis");
+        format!("{axis} was found by its position, check it.")
     }
 
     const fn default_axis(self) -> PatternAxis {
         PatternAxis::world(match self {
             Self::Linear => WorldAxis::X,
-            Self::Circular => WorldAxis::Z,
+            Self::Circular | Self::Holes => WorldAxis::Z,
         })
     }
 
     const fn default_count(self) -> u32 {
         match self {
             Self::Linear => 3,
-            Self::Circular => 6,
+            Self::Circular | Self::Holes => 6,
         }
     }
 }
@@ -112,6 +123,10 @@ impl PatternRefusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatternBlocker {
     NoParts,
+    /// No joint holds a copied part in a hole.
+    NoJoint,
+    /// The part has no other hole like the one of the joint.
+    NoOtherHole,
     /// The build could not place the copies, which the dialog's status names.
     Failed,
 }
@@ -122,7 +137,8 @@ impl PatternBlocker {
     pub const fn message(self) -> &'static str {
         match self {
             Self::NoParts => "Click a part to copy.",
-            Self::Failed => "",
+            Self::NoOtherHole => "No other hole like this one. Use Circular.",
+            Self::NoJoint | Self::Failed => "",
         }
     }
 }
@@ -172,6 +188,35 @@ pub fn selected_pattern(selected: &[Uuid], built: &BuiltAssembly) -> Option<Uuid
         .then_some(pattern)
 }
 
+/// What a pattern of `parts` copies to each of its places: those of them `built` places and the
+/// copies of the patterns among them.
+fn copied<'b>(parts: &'b [Uuid], built: &'b BuiltAssembly) -> impl Iterator<Item = &'b Occurrence> {
+    let copies = built.copies.iter().filter(|c| parts.contains(&c.pattern));
+    let copies: HashSet<Uuid> = copies.map(|c| c.id).collect();
+    let occurrences = built.model.occurrences.iter();
+    occurrences.filter(move |o| parts.contains(&o.id) || copies.contains(&o.id))
+}
+
+/// The corners of the boxes around what a pattern of `parts` copies, as `built` places it.
+#[must_use]
+pub fn copied_corners(parts: &[Uuid], built: &BuiltAssembly) -> Vec<Point3<f64>> {
+    copied(parts, built)
+        .filter_map(|o| Some((o.placement, o.source.bounding_box()?)))
+        .flat_map(|(placement, (min, max))| {
+            (0..8).map(move |corner| {
+                placement
+                    * Point3::from(std::array::from_fn(|axis| {
+                        if corner >> axis & 1 == 0 {
+                            min[axis]
+                        } else {
+                            max[axis]
+                        }
+                    }))
+            })
+        })
+        .collect()
+}
+
 /// One and a half times the size of `parts` along `direction`, in whole millimeters from 1 up,
 /// so copies never start inside each other. `None` when `built` places none of them.
 #[must_use]
@@ -180,30 +225,12 @@ pub fn spacing_along(
     direction: Unit<Vector3<f64>>,
     built: &BuiltAssembly,
 ) -> Option<f64> {
-    let copied = |id: Uuid| {
-        parts.contains(&id)
-            || built
-                .copies
-                .iter()
-                .any(|c| c.id == id && parts.contains(&c.pattern))
-    };
-    let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
-    for occurrence in built.model.occurrences.iter().filter(|o| copied(o.id)) {
-        let Some((min, max)) = occurrence.source.shape.bounding_box() else {
-            continue;
-        };
-        for corner in 0..8 {
-            let corner = Point3::from(std::array::from_fn(|axis| {
-                if corner >> axis & 1 == 0 {
-                    min[axis]
-                } else {
-                    max[axis]
-                }
-            }));
-            let along = (occurrence.placement * corner).coords.dot(&direction);
-            (low, high) = (low.min(along), high.max(along));
-        }
-    }
+    let (low, high) = copied_corners(parts, built)
+        .iter()
+        .map(|corner| corner.coords.dot(&direction))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), along| {
+            (low.min(along), high.max(along))
+        });
     let spacing = (high - low) * 1.5;
     (spacing.is_finite() && spacing > 1e-3).then(|| {
         if spacing >= 1.0 {
@@ -213,6 +240,67 @@ pub fn spacing_along(
         }
     })
 }
+
+/// A joint a pattern can fill holes by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HoleJoint {
+    pub joint: Uuid,
+    /// The part with the holes.
+    pub holder: Uuid,
+    /// The other holes like the one of the joint.
+    pub others: Vec<CopyKey>,
+    /// Those of `others` another placement of the joined part, a copy of one or one of the copied
+    /// parts lies in.
+    pub taken: Vec<CopyKey>,
+    /// Those of `taken` with one of the copied parts, which stays there alone.
+    pub held: Vec<CopyKey>,
+    /// How many copies it takes to fill all `others`.
+    copies: usize,
+}
+
+impl HoleJoint {
+    /// How many holes a new pattern by this joint fills, none when there are more than one pattern
+    /// holds.
+    #[must_use]
+    pub const fn free(&self) -> usize {
+        if self.fits() {
+            self.others.len() - self.taken.len()
+        } else {
+            0
+        }
+    }
+
+    /// Whether one pattern holds the copies for all `others`.
+    #[must_use]
+    pub const fn fits(&self) -> bool {
+        self.copies <= MAX_COPIES as usize
+    }
+
+    const fn kind(&self) -> InstancePatternKind {
+        InstancePatternKind::Holes {
+            joint: Some(self.joint),
+        }
+    }
+
+    /// The changes putting a pattern that fills holes on this joint.
+    fn changes(&self) -> Vec<InstancePatternChange> {
+        let mut changes = vec![InstancePatternChange::SetJoint(Some(self.joint))];
+        let taken = self.taken.iter().cloned();
+        changes.extend(taken.map(|key| InstancePatternChange::SetSkipped(key, true)));
+        changes
+    }
+}
+
+/// The joint a pattern fills holes by until the user picks another one.
+fn likeliest(joints: &[HoleJoint]) -> Option<&HoleJoint> {
+    joints
+        .iter()
+        .find(|j| j.free() > 0)
+        .or_else(|| joints.first())
+}
+
+/// How far, in millimeters, a copy lies off a hole it still fills.
+const IN_HOLE: f64 = 1e-6;
 
 /// The spacing a pattern gets while its parts have no size yet.
 const DEFAULT_SPACING: f64 = 20.0;
@@ -240,8 +328,140 @@ impl ItemTool<'_> {
         self.draft().is_none() && !self.assembly.instances().is_empty()
     }
 
-    /// A new Linear pattern copying the `selected` parts, a copy standing for the whole pattern
-    /// placing it. `None` unless [`Self::can_add_pattern`].
+    /// The joints holding one of `parts`, instances or patterns of them, in a hole of another
+    /// part, in the order of the assembly.
+    #[must_use]
+    pub fn hole_joints(&self, parts: &[Uuid], built: &BuiltAssembly) -> Vec<HoleJoint> {
+        let (parts, patterns) = &self.copied_instances(parts);
+        let placed = |c: &&PlacedCopy| patterns.contains(&c.pattern);
+        let copied_copies = built.copies.iter().filter(placed).count();
+        let occurrences = &built.model.occurrences;
+        let joints = self.assembly.joints();
+        let works = |joint: &Joint| built.joint_errors.iter().all(|(id, _)| *id != joint.id);
+        let mut found = Vec::new();
+        for joint in joints.iter().filter(|j| works(j)) {
+            let Ok((holder, holes)) = holes_of(occurrences, joint, parts) else {
+                continue;
+            };
+            let keys = holes.others.iter().map(|h| CopyKey::Hole(h.key.clone()));
+            let others: Vec<CopyKey> = keys.collect();
+            let source = |id| self.assembly.instance(id).map(|i| (i.source, &i.target));
+            let part = held_in(joint, holder).map(|(part, _)| part);
+            let own = part.and_then(source);
+            // The point of the part in the middle of its hole, where a copy in another one has it too.
+            let middle = part
+                .and_then(|part| occurrences.iter().find(|o| o.id == part))
+                .map(|o| o.placement.inverse() * holder.placement * holes.own.center);
+            let copies = built.copies.iter();
+            let elsewhere = copies.filter(|c| !parts.contains(&c.of) && source(c.of) == own);
+            let points: Vec<Point3<f64>> = elsewhere
+                .filter_map(|copy| occurrences.iter().find(|o| o.id == copy.id))
+                .filter_map(|o| Some(holder.placement.inverse() * o.placement * middle?))
+                .collect();
+            let filled = |hole: &&Hole| points.iter().any(|p| (p - hole.center).norm() < IN_HOLE);
+            let mut taken: Vec<CopyKey> = (holes.others.iter().filter(filled))
+                .map(|hole| CopyKey::Hole(hole.key.clone()))
+                .collect();
+            let mut held = Vec::new();
+            let mut stay = HashSet::new();
+            for other in joints.iter().filter(|j| j.id != joint.id && works(j)) {
+                let Some((with, hole)) = held_in(other, holder) else {
+                    continue;
+                };
+                let ours = parts.contains(&with);
+                let hole = CopyKey::Hole(hole.clone());
+                if Some(with) == part || !(ours || source(with) == own) || !others.contains(&hole) {
+                    continue;
+                }
+                if ours {
+                    stay.insert(with);
+                    held.push(hole.clone());
+                }
+                if !taken.contains(&hole) {
+                    taken.push(hole);
+                }
+            }
+            let going = parts.iter().filter(|p| !stay.contains(p)).count() + copied_copies;
+            found.push(HoleJoint {
+                joint: joint.id,
+                holder: holder.id,
+                copies: others.len() * going,
+                others,
+                taken,
+                held,
+            });
+        }
+        found
+    }
+
+    /// The instances `parts`, instances and patterns, copy themselves, and the patterns among
+    /// them.
+    fn copied_instances(&self, parts: &[Uuid]) -> (Vec<Uuid>, Vec<Uuid>) {
+        let (mut instances, mut patterns) = (Vec::new(), Vec::new());
+        let mut left = parts.to_vec();
+        while let Some(part) = left.pop() {
+            if let Some(pattern) = self.assembly.pattern(part) {
+                patterns.push(part);
+                left.extend(&pattern.parts);
+            } else {
+                instances.push(part);
+            }
+        }
+        (instances, patterns)
+    }
+
+    /// A new pattern filling the free holes like the one a joint holds one of `parts` in, `None`
+    /// while there are none.
+    #[must_use]
+    pub fn fill_pattern(&self, parts: &[Uuid], built: &BuiltAssembly) -> Option<InstancePattern> {
+        let by = self
+            .hole_joints(parts, built)
+            .into_iter()
+            .find(|j| j.free() > 0)?;
+        Some(InstancePattern {
+            id: Uuid::new_v4(),
+            name: next_pattern_name(self.assembly),
+            parts: parts.to_vec(),
+            kind: by.kind(),
+            skipped: by.taken,
+            expressions: crate::number::Expressions::default(),
+        })
+    }
+
+    /// The changes putting the drafted pattern on a joint of `parts`. While the one it is on still
+    /// holds one of them, only holes filled since are left out.
+    fn joint_for(&self, parts: &[Uuid], built: &BuiltAssembly) -> Vec<InstancePatternChange> {
+        let Some(pattern) = self.pattern() else {
+            return Vec::new();
+        };
+        let InstancePatternKind::Holes { joint } = pattern.kind else {
+            return Vec::new();
+        };
+        let joints = self.hole_joints(parts, built);
+        if let Some(by) = joints.iter().find(|j| Some(j.joint) == joint) {
+            let filled = by.taken.iter().filter(|k| !pattern.skipped.contains(k));
+            return filled
+                .map(|key| InstancePatternChange::SetSkipped(key.clone(), true))
+                .collect();
+        }
+        likeliest(&joints).map_or_else(
+            || vec![InstancePatternChange::SetJoint(None)],
+            HoleJoint::changes,
+        )
+    }
+
+    /// The edits filling the holes by `joint`, leaving out those already filled.
+    #[must_use]
+    pub fn with_pattern_joint(&self, joint: &HoleJoint) -> Vec<AssemblyTransaction> {
+        self.pattern()
+            .filter(|p| matches!(p.kind, InstancePatternKind::Holes { .. }))
+            .filter(|p| p.kind != joint.kind())
+            .map_or_else(Vec::new, |pattern| edits(pattern, joint.changes()))
+    }
+
+    /// A new pattern copying the `selected` parts, a copy standing for the whole pattern placing
+    /// it: one filling holes when a joint holds a part in one with others free, else a Linear one.
+    /// `None` unless [`Self::can_add_pattern`].
     #[must_use]
     pub fn new_pattern(&self, selected: &[Uuid], built: &BuiltAssembly) -> Option<InstancePattern> {
         if !self.can_add_pattern() {
@@ -257,6 +477,9 @@ impl ItemTool<'_> {
             if placed && !parts.contains(&part) {
                 parts.push(part);
             }
+        }
+        if let Some(filling) = self.fill_pattern(&parts, built) {
+            return Some(filling);
         }
         let ty = PatternType::Linear;
         let mut pattern = InstancePattern {
@@ -375,7 +598,9 @@ impl ItemTool<'_> {
         parts.retain(|p| !toggled.contains(p));
         toggled.retain(|p| !pattern.parts.contains(p));
         parts.extend(toggled);
-        Ok(self.with_spacing(dialog, vec![InstancePatternChange::SetParts(parts)], built))
+        let mut changes = self.joint_for(&parts, built);
+        changes.insert(0, InstancePatternChange::SetParts(parts));
+        Ok(self.with_spacing(dialog, changes, built))
     }
 
     /// The edits emptying the copied parts.
@@ -406,7 +631,10 @@ impl ItemTool<'_> {
         {
             return Err(PatternRefusal::AxisOnCopy);
         }
-        if self.pattern().is_none_or(|p| *p.kind.axis() == axis) {
+        if self
+            .pattern()
+            .is_none_or(|p| p.kind.axis().is_none_or(|own| *own == axis))
+        {
             return Ok(Vec::new());
         }
         Ok(self.with_spacing(dialog, vec![InstancePatternChange::SetAxis(axis)], built))
@@ -430,11 +658,12 @@ impl ItemTool<'_> {
     /// The edit running the drafted pattern the other way.
     #[must_use]
     pub fn flipped_pattern(&self) -> Vec<AssemblyTransaction> {
-        self.pattern().map_or_else(Vec::new, |pattern| {
-            let mut axis = pattern.kind.axis().clone();
-            axis.flip = !axis.flip;
-            edits(pattern, [InstancePatternChange::SetAxis(axis)])
-        })
+        let axis = |pattern: &InstancePattern| pattern.kind.axis().cloned();
+        let Some((pattern, mut axis)) = self.pattern().and_then(|p| Some((p, axis(p)?))) else {
+            return Vec::new();
+        };
+        axis.flip = !axis.flip;
+        edits(pattern, [InstancePatternChange::SetAxis(axis)])
     }
 
     /// The edits giving the drafted pattern the type `ty`, keeping a picked axis, a changed count
@@ -454,18 +683,13 @@ impl ItemTool<'_> {
             return Vec::new();
         }
         let axis = pattern.kind.axis();
-        let (axis, moved) = if axis.reference == old.default_axis().reference {
-            (ty.default_axis(), true)
-        } else {
-            (axis.clone(), false)
-        };
-        let recount = pattern.kind.count() == old.default_count()
-            && pattern.expressions.get(Number::Count).is_none();
-        let count = if recount {
-            ty.default_count()
-        } else {
-            pattern.kind.count()
-        };
+        let picked = axis.filter(|axis| axis.reference != old.default_axis().reference);
+        let axis = picked.cloned().unwrap_or_else(|| ty.default_axis());
+        let typed_count = pattern.expressions.get(Number::Count).is_some();
+        let kept = pattern.kind.count();
+        let kept = kept.filter(|count| typed_count || *count != old.default_count());
+        let count = kept.unwrap_or_else(|| ty.default_count());
+        let mut by_joint = Vec::new();
         let kind = match ty {
             PatternType::Linear => {
                 let mut linear = pattern.clone();
@@ -484,11 +708,26 @@ impl ItemTool<'_> {
                 count,
                 angle_deg: 360.0,
             },
+            PatternType::Holes => {
+                let joints = self.hole_joints(&pattern.parts, built);
+                by_joint.extend(likeliest(&joints).into_iter().flat_map(HoleJoint::changes));
+                InstancePatternKind::Holes { joint: None }
+            }
         };
         // The switch leaves the axis and the count as they are, so what the new type wants follows.
+        let has = (kind.axis().is_some(), kind.count().is_some());
         let mut changes = vec![InstancePatternChange::SetKind(kind)];
-        changes.extend(moved.then_some(InstancePatternChange::SetAxis(axis)));
-        changes.extend(recount.then_some(InstancePatternChange::SetCount(count)));
+        if has.0 && picked.is_none() {
+            changes.push(InstancePatternChange::SetAxis(axis));
+        }
+        if has.1 && kept.is_none() {
+            // Holes dropped the expression in the draft, which the edited pattern still has.
+            if pattern.kind.count().is_none() {
+                changes.push(InstancePatternChange::SetExpression(Number::Count, None));
+            }
+            changes.push(InstancePatternChange::SetCount(count));
+        }
+        changes.extend(by_joint);
         if let (PatternType::Linear, Some(typed)) = (ty, &dialog.typed_spacing) {
             let typed = Some(typed.clone());
             changes.push(InstancePatternChange::SetExpression(Number::Spacing, typed));
@@ -520,6 +759,19 @@ impl ItemTool<'_> {
         })
     }
 
+    /// The highest count the drafted pattern takes, by what it copies in `built` to each place.
+    #[must_use]
+    pub fn most_places(&self, built: &BuiltAssembly) -> u32 {
+        let each = self.pattern().map_or(1, |pattern| {
+            let mut filled = built.each_place.iter();
+            filled
+                .find(|(id, _)| *id == pattern.id)
+                .map_or_else(|| copied(&pattern.parts, built).count(), |(_, each)| *each)
+        });
+        let each = u32::try_from(each).unwrap_or(MAX_COPIES).max(1);
+        (MAX_COPIES / each + 1).min(MAX_COPIES)
+    }
+
     /// What blocks Accept of the drafted pattern, reading the errors of `built`, a build with the
     /// draft. `None` when nothing does or no Pattern dialog is open.
     #[must_use]
@@ -528,9 +780,16 @@ impl ItemTool<'_> {
         if pattern.parts.is_empty() {
             return Some(PatternBlocker::NoParts);
         }
-        built
-            .is_some_and(|b| b.pattern_errors.iter().any(|(p, _)| *p == pattern.id))
-            .then_some(PatternBlocker::Failed)
+        let built = built?;
+        let error = built.pattern_errors.iter().find(|(p, _)| *p == pattern.id);
+        match error {
+            Some((_, PatternError::NoJoint)) => Some(PatternBlocker::NoJoint),
+            Some(_) => Some(PatternBlocker::Failed),
+            None => (matches!(pattern.kind, InstancePatternKind::Holes { .. })
+                && pattern.skipped.is_empty()
+                && built.copies.iter().all(|c| c.pattern != pattern.id))
+            .then_some(PatternBlocker::NoOtherHole),
+        }
     }
 }
 

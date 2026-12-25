@@ -27,6 +27,7 @@ mod opened;
 mod own_document;
 pub mod pattern;
 pub mod references;
+pub mod removal;
 mod saved_draft;
 pub mod session;
 pub mod swing;
@@ -62,7 +63,7 @@ impl module::Module for AssemblyModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        13
+        14
     }
 }
 

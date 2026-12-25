@@ -6,6 +6,7 @@ use crate::build::{AppliedJoint, BuildState, BuiltAssembly, Sources};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::kept::near;
 use crate::linkage::{AppliedLink, Edited, Jointed, Stand};
+use crate::pattern::PlacedCopy;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::TopoName;
@@ -43,16 +44,21 @@ struct Opened {
     links: Vec<AppliedLink>,
     /// Per part and joint the instances down to it, itself as the last.
     paths: Vec<(Uuid, Vec<Uuid>)>,
+    /// The same of the copies that follow a part the joints move. No joint can hold one, since
+    /// they move only once the joints are solved.
+    followers: Vec<Vec<Uuid>>,
 }
 
 impl Opened {
-    /// `None` when no joint of `inner`, which the flexible `instance` places, moves a part.
+    /// `None` when no joint of `inner`, which the flexible `instance` places, moves a part, or when
+    /// one holds a copy that follows a moved part.
     fn of(instance: Uuid, inner: &BuiltAssembly) -> Option<Self> {
         let mut stands = inner.stands.clone();
         let mut applied = inner.applied.clone();
         let mut moves = inner.moves.clone();
         let mut links = inner.motion_links.clone();
         let mut paths = inner.paths.clone();
+        let mut followers = Vec::new();
         for (nested, built) in &inner.flexible {
             if inner.opens(*nested) {
                 continue;
@@ -69,9 +75,27 @@ impl Opened {
             moves.extend(farther.moves);
             links.extend(farther.links);
             paths.extend(farther.paths);
+            followers.extend(farther.followers);
         }
         let hung: HashSet<Uuid> = moves.iter().filter_map(|(_, moved)| *moved).collect();
         if hung.is_empty() {
+            return None;
+        }
+        let mut following: HashSet<Uuid> = HashSet::new();
+        for copy in &inner.copies {
+            let read = [Some(copy.from), copy.on].into_iter().flatten();
+            let moves = |part: Uuid| {
+                // A flexible instance the joints of which move is copied as those have it.
+                let within = |(id, path): &(Uuid, Vec<Uuid>)| path[0] == part && hung.contains(id);
+                hung.contains(&part) || following.contains(&part) || paths.iter().any(within)
+            };
+            if read.into_iter().any(moves) {
+                following.insert(copy.id);
+                followers.push(vec![copy.id]);
+            }
+        }
+        let mut held = applied.iter().flat_map(AppliedJoint::parts);
+        if held.any(|part| following.contains(&part)) {
             return None;
         }
         let mut opened = Self {
@@ -84,6 +108,9 @@ impl Opened {
                 .map(|link| link.inside(instance))
                 .collect(),
             paths: Vec::new(),
+            followers: (followers.into_iter())
+                .map(|path| [&[instance], &path[..]].concat())
+                .collect(),
         };
         let mut add_path = |id: Uuid| {
             let path = (paths.iter()).find_map(|(inner, path)| (*inner == id).then_some(&path[..]));
@@ -161,11 +188,26 @@ impl Connected {
 impl BuildState {
     /// Adds the moving parts and the joints of each flexible instance that `joints` and the
     /// grounded parts hold in more than one place, parts fixed to each other as one. The joints around any other can't move the
-    /// joints inside, so it stays one part.
-    pub(crate) fn open_flexible(&mut self, joints: &[Joint], name: &dyn Fn(Uuid) -> String) {
-        let opened: Vec<Opened> = (self.flexible.iter())
+    /// joints inside, so it stays one part. The parts `copied` by a pattern, which are not placed
+    /// yet, hold still like the grounded ones.
+    pub(crate) fn open_flexible(
+        &mut self,
+        joints: &[Joint],
+        name: &dyn Fn(Uuid) -> String,
+        copied: &dyn Fn(Uuid) -> bool,
+    ) {
+        let mut opened: Vec<Opened> = (self.flexible.iter())
             .filter_map(|(instance, inner)| Opened::of(*instance, inner))
             .collect();
+        opened.retain(|opened| {
+            let snaps = joints.iter().flat_map(|j| [&j.first, &j.second]).flatten();
+            let mut on = snaps.filter(|snap| snap.instance == opened.instance);
+            opened.followers.is_empty()
+                || !on.any(|snap| {
+                    let path = self.path_of(snap).unwrap_or_default();
+                    opened.followers.iter().any(|copy| path.starts_with(copy))
+                })
+        });
         if opened.is_empty() {
             return;
         }
@@ -174,6 +216,9 @@ impl BuildState {
                 let [first, second] = [&joint.first, &joint.second].map(Option::as_deref);
                 let (first, second) = first.zip(second)?;
                 let part = |snap: &Snap| {
+                    if copied(snap.instance) {
+                        return Some(snap.instance);
+                    }
                     let path = self.path_of(snap)?;
                     let opened = opened.iter().find(|o| o.instance == snap.instance);
                     let deepest = opened.and_then(|opened| {
@@ -189,6 +234,7 @@ impl BuildState {
             .collect();
         let grounded: Vec<Uuid> = (self.stands.iter().filter(|stand| stand.grounded))
             .map(|stand| stand.id)
+            .chain(ends.iter().flatten().copied().filter(|end| copied(*end)))
             .collect();
         let driven = |own: &Opened| {
             let mut around = Connected::default();
@@ -324,6 +370,20 @@ impl BuildState {
                 &posed.model,
             );
             *inner = Arc::new(posed);
+            for (part, _) in self.paths.iter().filter(|(_, path)| path[0] == *instance) {
+                let Some(stand) = self.stands.iter().find(|stand| stand.id == *part) else {
+                    continue;
+                };
+                let inside = from * stand.placement;
+                (self.inside.entry(*part))
+                    .and_modify(|was| {
+                        if !near(was, &inside) {
+                            *was = inside;
+                        }
+                    })
+                    .or_insert(inside);
+            }
+            copy_posed(&mut self.occurrences, &self.copies, *instance);
         }
         self.flexible = flexible;
     }
@@ -333,6 +393,21 @@ impl BuildState {
 fn place_posed(occurrence: &mut Occurrence, posed: &Arc<BuiltModel>) {
     let was = std::mem::replace(&mut occurrence.source, Arc::clone(posed));
     occurrence.document.get_or_insert(was);
+}
+
+/// Gives the `copies` of the flexible `instance` the model it has now.
+fn copy_posed(occurrences: &mut [Occurrence], copies: &[PlacedCopy], instance: Uuid) {
+    let Some(posed) = occurrences.iter().find(|o| o.id == instance) else {
+        return;
+    };
+    let (source, document) = (Arc::clone(&posed.source), posed.document.clone());
+    let of: HashSet<Uuid> = (copies.iter().filter(|copy| copy.of == instance))
+        .map(|copy| copy.id)
+        .collect();
+    for copy in occurrences.iter_mut().filter(|o| of.contains(&o.id)) {
+        copy.source = Arc::clone(&source);
+        copy.document.clone_from(&document);
+    }
 }
 
 impl BuiltAssembly {
@@ -392,8 +467,10 @@ impl BuiltAssembly {
                 any = true;
             }
         }
+        any |= self.follow(&mut stands);
         let mut occurrences = self.model.occurrences.clone();
         let mut flexible = self.flexible.clone();
+        let mut reposed = Vec::new();
         for occurrence in &mut occurrences {
             let stand = stands.iter().find(|stand| stand.id == occurrence.id);
             occurrence.placement = stand.map_or(occurrence.placement, |stand| stand.placement);
@@ -407,13 +484,50 @@ impl BuiltAssembly {
             if let Some(posed) = inner.posed(&within, &turned) {
                 place_posed(occurrence, &posed.model);
                 *inner = Arc::new(posed);
+                reposed.push(*nested);
                 any = true;
             }
+        }
+        for instance in reposed {
+            copy_posed(&mut occurrences, &self.copies, instance);
         }
         let mut applied = self.applied.clone();
         for joint in &mut applied {
             joint.counted_deg = counted(joint.id).or(joint.counted_deg);
         }
         any.then(|| self.with_parts(occurrences, stands, applied, flexible))
+    }
+
+    /// Moves the copies in `stands` after the parts they follow, whether any moved.
+    fn follow(&self, stands: &mut [Stand]) -> bool {
+        let placement = |stands: &[Stand], part: Uuid| {
+            let stand = stands.iter().find(|stand| stand.id == part);
+            stand.map(|stand| stand.placement)
+        };
+        let mut any = false;
+        for copy in &self.copies {
+            // How a part moved, seen from the world.
+            let step = |part: Uuid| {
+                let was = placement(&self.stands, part)?;
+                let is = placement(stands, part)?;
+                (!near(&was, &is)).then(|| is * was.inverse())
+            };
+            let (from, on) = (step(copy.from), copy.on.and_then(step));
+            let was = placement(&self.stands, copy.id).zip(placement(&self.stands, copy.from));
+            let Some((was, original)) = was.filter(|_| from.is_some() || on.is_some()) else {
+                continue;
+            };
+            let on = on.unwrap_or_else(Isometry3::identity);
+            let motion = on * was * original.inverse() * on.inverse();
+            let to = motion * from.unwrap_or_else(Isometry3::identity) * original;
+            if near(&was, &to) {
+                continue;
+            }
+            if let Some(stand) = stands.iter_mut().find(|stand| stand.id == copy.id) {
+                stand.placement = to;
+                any = true;
+            }
+        }
+        any
     }
 }

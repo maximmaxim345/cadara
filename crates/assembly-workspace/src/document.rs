@@ -15,7 +15,9 @@ use assembly_module::explosion::ExplosionChange;
 use assembly_module::joint::{Joint, JointChange};
 use assembly_module::motion_link::{MotionLink, MotionLinkChange};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
-use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, Items, SessionChange};
+use assembly_module::session::{
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, Items, SessionChange,
+};
 use assembly_module::tool::joint::JointDialog;
 use assembly_module::tool::pattern::{PatternDialog, PatternField};
 use assembly_module::tool::ItemTool;
@@ -213,12 +215,17 @@ impl AssemblyWorkspace {
     /// Deletes a part, joint or pattern with `removed`, keeping its name for the Undo tip and, in the same
     /// undo step, the parts this frees or loosens where the view shows them.
     pub(crate) fn commit_delete(&self, cx: &mut Cx<'_>, removed: AssemblyTransaction) {
-        let kept = self.built(&cx.read()).map_or_default(|built| {
-            Self::assembly(&cx.read()).kept_without(std::slice::from_ref(&removed), &built)
-        });
+        self.commit_deletes(cx, vec![removed]);
+    }
+
+    /// Like [`Self::commit_delete`] for everything `removed` deletes together.
+    pub(crate) fn commit_deletes(&self, cx: &mut Cx<'_>, removed: Vec<AssemblyTransaction>) {
+        let kept = self
+            .built(&cx.read())
+            .map_or_default(|built| Self::assembly(&cx.read()).kept_without(&removed, &built));
         Self::remember_names(cx);
         Self::commit(cx, |data, cb| {
-            for tx in std::iter::once(removed).chain(kept) {
+            for tx in removed.into_iter().chain(kept) {
                 data.apply_persistent(tx, cb);
             }
         });
@@ -377,7 +384,7 @@ impl AssemblyWorkspace {
     }
 
     /// Ends the hold of a draft whose preview crashed the app, once it changed, and shows its preview again.
-    fn end_preview_hold(&self, cx: &mut Cx<'_>) {
+    pub(crate) fn end_preview_hold(&self, cx: &mut Cx<'_>) {
         let shown = Self::shown_model(&cx.read());
         if !cx
             .shared
@@ -440,11 +447,17 @@ impl AssemblyWorkspace {
         let accepted = Self::tool(&cx.read()).accept(built.as_deref());
         let writes = crate::explode::and_then(accepted, apart);
         let id = draft.draft.item.id();
+        let built = self.built(&cx.read());
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
         Self::commit_writes(cx, writes);
         if matches!(draft.draft.item, DraftItem::Instance(_)) {
             Self::select_instance(&cx.read(), Some(id));
+        }
+        if let (DraftItem::Joint(joint), DraftOrigin::New(()), Some(built)) =
+            (&draft.draft.item, &draft.draft.origin, built)
+        {
+            Self::offer_filling(&cx.read(), joint, &built);
         }
     }
 
@@ -533,7 +546,7 @@ impl AssemblyWorkspace {
         self.focused_override = None;
         self.focused_number = None;
         self.typed_number = None;
-        self.offset_box = None;
+        self.typed_box = None;
         self.typed_overrides.clear();
         self.typed_override = None;
         self.typed_positions.clear();
@@ -557,7 +570,7 @@ impl AssemblyWorkspace {
                 self.pattern_dialog = None;
             }
             self.numbers.clear();
-            self.offset_box = None;
+            self.typed_box = None;
             self.typed_overrides.clear();
             self.typed_positions.clear();
             self.end_preview_hold(cx);
@@ -695,6 +708,21 @@ impl AssemblyWorkspace {
             }
             | T::RenameInlinePart { name, .. } => Some(workspace_kit::history::renaming(name)),
             _ => None,
+        })
+        .or_else(|| {
+            // Copies becoming parts of their own.
+            let own = named(&|t| match t {
+                T::AddInstance(instance) => Some(part(instance.id)),
+                _ => None,
+            })?;
+            named(&|t| match t {
+                T::RemovePattern(id) => Some(format!("breaking up {}", pattern(*id))),
+                T::EditPattern {
+                    change: InstancePatternChange::SetSkipped(..),
+                    ..
+                } => Some(format!("taking out {own}")),
+                _ => None,
+            })
         })
         .or_else(|| {
             named(&|t| match t {

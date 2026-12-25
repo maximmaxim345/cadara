@@ -14,6 +14,7 @@ pub mod flat_pattern;
 pub mod free_curve;
 pub mod gear_tooth;
 mod history_hooks;
+pub mod holes;
 pub mod inputs;
 pub mod model_names;
 pub mod number;

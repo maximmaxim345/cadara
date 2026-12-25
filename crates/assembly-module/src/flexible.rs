@@ -264,7 +264,7 @@ impl Joint {
 
 impl Assembly {
     /// The changes making the instance `id` `flexible`, or rigid without its positions, that leave
-    /// what joints hold on its parts as it lies against them. `built` is a build of this assembly.
+    /// what joints hold on its parts, and on those of its copies, as it lies against them. `built` is a build of this assembly.
     #[must_use]
     pub fn switched(
         &self,
@@ -272,11 +272,12 @@ impl Assembly {
         flexible: bool,
         built: &BuiltAssembly,
     ) -> Vec<AssemblyTransaction> {
-        let part = built.model.occurrences.iter().find(|o| o.id == id);
-        let snaps = part.into_iter().flat_map(|part| {
+        let parts = (built.model.occurrences.iter())
+            .filter(|o| o.copy.map_or(o.id, |copy| copy.instance) == id);
+        let snaps = parts.flat_map(|part| {
             (self.joints().iter()).flat_map(move |joint| {
                 let switched = |snap: &Option<Box<Snap>>| {
-                    let snap = snap.as_deref().filter(|snap| snap.instance == id)?;
+                    let snap = snap.as_deref().filter(|snap| snap.instance == part.id)?;
                     Some(Some(Box::new(snap.switched(part, flexible)?)))
                 };
                 let first = switched(&joint.first).map(JointChange::SetFirst);

@@ -250,6 +250,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     gears a link's numbers came from, left out where they were typed. A link
     saved without it warns of no changed teeth. Older args and drafts read
     unchanged.
+  - 14 of the Assembly module: patterns filling holes (the kind `Holes`,
+    `SetJoint` and the key of a copy in a hole). Older args and drafts
+    read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -839,12 +842,23 @@ promise covers more than the bytes:
   of the pattern, its place and the copied part (`copy_id` in
   `assembly-module`), by which hidden copies are saved. An Assembly that
   places one with a pattern saves the id too, in the names of a joint's
-  snap, a pattern's axis or a section on a copy's face or edge.
+  snap, a pattern's axis or a section on a copy's face or edge. A place in
+  a hole is the saved form of its `HoleKey`: the name of the hole's wall,
+  whose drilled walls all count as the bore's (`section` 0), and, when a
+  Hole step drills it at a sketch point, the id of that point, with the
+  center in the name set to 0. In a name made from several drilled walls
+  the first point counts, and only the walls on that point lose their
+  center. A wall the step left unnamed, as in a counterbore saved before
+  hole tips, has the key of the named wall on its line. The build that names the copies
+  reads the point, `apply` only stores the key. The names of the faces keep
+  the place among the centers.
 - Patterns of placed parts (`InstancePattern::apply_change`): a switched
   type (`SetKind`) sets only the number of the new type. The pattern keeps
   the count, the count's expression and the axis it has then, whatever the
   change holds for them, and always loses its left out places and the
   expressions of `Spacing` and `Angle`, also when the type stays the same.
+  Holes has no count and no axis, so a switch to it drops them and the
+  count's expression, and a switch from it takes those the change holds.
   A dialog that wants another axis or count with the switch writes
   `SetAxis` or `SetCount` after it. A value or an expression for a number
   the type lacks changes nothing.

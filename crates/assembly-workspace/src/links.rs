@@ -56,12 +56,12 @@ fn changed_text(was: [u32; 2], now: [u32; 2]) -> String {
 }
 
 /// What keeps the teeth of two gears from meshing, with its numbers.
-fn misfit_text(misfit: Misfit) -> String {
-    let length = |value| value_with_unit(Unit::Millimeter, value);
+fn misfit_text(units: Units, misfit: Misfit) -> String {
+    let length = |value| with_unit(units, Unit::Millimeter, value);
     match misfit {
         Misfit::Tilted(angle) => format!(
             "The axes of the gears are {} off parallel, so their teeth can't mesh.",
-            value_with_unit(Unit::Degree, angle)
+            with_unit(units, Unit::Degree, angle)
         ),
         Misfit::Modules([first, second]) => format!(
             "The gears have modules of {} and {}. Teeth mesh only with the same module.",
@@ -263,7 +263,7 @@ impl AssemblyWorkspace {
                 .action("Update", Some(Message::Draft(DraftMessage::UseTeeth))),
         });
         let misfit = (built.gear_pair(&link.motion)).and_then(|pair| pair.misfit());
-        let misfit = misfit.map(|misfit| StatusLine::warning(misfit_text(misfit)));
+        let misfit = misfit.map(|misfit| StatusLine::warning(misfit_text(Self::units(cx), misfit)));
         teeth.into_iter().chain(misfit).collect()
     }
 

@@ -25,6 +25,7 @@ mod overlay;
 mod overrides;
 mod panels;
 mod parameters;
+mod pattern_handles;
 mod patterns;
 mod picker;
 mod placed;
@@ -82,6 +83,8 @@ pub struct AssemblyWorkspace {
     /// What the Pattern dialog keeps beside its draft, `None` until it is read off a draft that
     /// came back without it.
     pattern_dialog: Option<assembly_module::tool::pattern::PatternDialog>,
+    /// The joints the parts of the open Pattern dialog or the selected part can fill holes by.
+    holes: Option<patterns::SeenHoles>,
     /// The patterns whose copies have rows in the Parts panel.
     open_patterns: std::collections::BTreeSet<Uuid>,
     /// Text typed into the open dialog's number fields.
@@ -102,8 +105,11 @@ pub struct AssemblyWorkspace {
     typed_number: Option<dialogs::Number>,
     /// What the draft held for `typed_number` when typing into it started.
     typed_from: Option<dialogs::Held>,
-    /// What its number held when typing into the value box of the dialog's arrow started, while it is typed into.
-    offset_box: Option<dialogs::Held>,
+    /// The number whose value box in the view is typed into, with what the draft held for it when
+    /// typing started.
+    typed_box: Option<(dialogs::Number, dialogs::Held)>,
+    /// The live drag of a handle of the open Pattern dialog.
+    pattern_drag: Option<assembly_module::tool::pattern::PatternDialog>,
     /// Text typed into the open dialog's parameter fields, by parameter id.
     typed_overrides: BTreeMap<Uuid, String>,
     /// The parameter field typed into since it took the focus, whose Enter keeps the value.
@@ -179,13 +185,15 @@ impl AssemblyWorkspace {
             pattern_field: None,
             shown_parts: Vec::new(),
             pattern_dialog: None,
+            holes: None,
             open_patterns: std::collections::BTreeSet::new(),
             numbers: BTreeMap::new(),
             typed_in: None,
             reads: workspace_kit::documents::HostReads::default(),
             typed_number: None,
             typed_from: None,
-            offset_box: None,
+            typed_box: None,
+            pattern_drag: None,
             number_target: None,
             override_target: None,
             focused_override: None,

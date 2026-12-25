@@ -8,8 +8,10 @@
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{
-    BuiltModel, Derived, HandleAnchor, Lookups, NextSide, PlacedImage, ToolPreview, WallThread,
+    BuiltModel, Derived, HandleAnchor, Lookups, ModelBounds, NextSide, PlacedImage, ToolPreview,
+    WallThread,
 };
+use crate::holes::{HolePoints, ModelHoles, Wall, Walls};
 use crate::model_names::ModelNames;
 use crate::number::Number;
 use crate::occurrence::{CopyOf, Occurrence};
@@ -113,6 +115,15 @@ impl Writer {
                 .as_ref()
                 .map(|bodies| self.bodies(bodies)),
             origins: model.origins.clone(),
+            hole_points: model.holes.points.clone(),
+            holes: model.holes.found().map(|found| {
+                found.map(|found| WrittenHoles {
+                    walls: found.all.clone(),
+                    parts: (found.parts.iter())
+                        .map(|(part, wall)| (self.shape(part), *wall))
+                        .collect(),
+                })
+            }),
             preview: model.preview.as_ref().map(|preview| Preview {
                 added: preview.added.iter().map(|s| self.shape(s)).collect(),
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
@@ -354,10 +365,28 @@ impl Reader {
             unpreviewed_bodies,
             origins: model.origins,
             preview,
+            holes: read_holes(model.hole_points, model.holes, shapes),
+            bounds: ModelBounds::default(),
             derived: Derived::default(),
             lookups: Lookups::default(),
         })
     }
+}
+
+fn read_holes(
+    points: HolePoints,
+    found: [Option<WrittenHoles>; 2],
+    shapes: &[Shape],
+) -> ModelHoles {
+    let read = |found: WrittenHoles| {
+        let parts = found.parts.into_iter();
+        let parts = parts.map(|(part, wall)| Some((shapes.get(part).cloned()?, wall)));
+        Some(Walls::with_parts(
+            found.walls,
+            parts.collect::<Option<_>>()?,
+        ))
+    };
+    ModelHoles::with_found(points, found.map(|found| found.and_then(read)))
 }
 
 /// The shape and names of a model placing `occurrences`, as its build made them.
@@ -403,6 +432,8 @@ struct Model {
     bodies: Vec<WrittenBody>,
     unpreviewed_bodies: Option<Vec<WrittenBody>>,
     origins: crate::body::Origins,
+    hole_points: HolePoints,
+    holes: [Option<WrittenHoles>; 2],
     preview: Option<Preview>,
 }
 
@@ -495,6 +526,12 @@ impl Model {
                             .all(|((_, fingerprint), own)| *fingerprint == own.fingerprint)
                 })
     }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct WrittenHoles {
+    walls: Vec<Wall>,
+    parts: Vec<(usize, usize)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

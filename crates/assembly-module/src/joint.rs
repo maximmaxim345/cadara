@@ -1,8 +1,10 @@
 //! Joints: one instance placed against another by matching two snap points.
 
+use crate::build::BuiltAssembly;
 use crate::linkage::JointValue;
-use crate::number::{axis_index, Number};
+use crate::number::{axis_index, Number, Numbered};
 use crate::swing::{nearest, BallTurn, Swing, MOST_TILT};
+use modeling_module::expression::Parameter;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapError, SnapGeometry};
@@ -16,6 +18,9 @@ use uuid::Uuid;
 pub const FIT_TOLERANCE: f64 = 1e-6;
 /// The largest change, in degrees, a roll makes to a value it leaves.
 const ROLLED: f64 = 1e-6;
+
+/// The largest difference, in degrees and millimeters, at which a joint stands at a value.
+const STANDS: f64 = 1e-6;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum JointKind {
@@ -548,6 +553,101 @@ impl Joint {
             offset[axis_index(axis)] = to;
         }
         Some(JointChange::SetOffset(offset))
+    }
+
+    /// The changes storing the numbers at which `built` holds the parts of the joint, where a loop
+    /// of joints took them from the stored ones, and whether an expression or a limit keeps a
+    /// number at another value.
+    pub(crate) fn standing(
+        &self,
+        parameters: &[Parameter],
+        built: &BuiltAssembly,
+    ) -> (Vec<JointChange>, bool) {
+        let occurrences = &built.model.occurrences;
+        let frame = |snap: Option<&Snap>| {
+            let snap = snap?;
+            let part = occurrences.iter().find(|o| o.id == snap.instance)?;
+            // An exploded view shows it elsewhere.
+            let part = Occurrence {
+                placement: built.placement(part.id)?,
+                ..part.clone()
+            };
+            let frame = part.frame_at(&snap.at, snap.on.as_ref(), snap.face_normal());
+            frame.ok()
+        };
+        let frames = frame(self.first.as_deref()).zip(frame(self.second.as_deref()));
+        let Some((first, second)) = frames else {
+            return (Vec::new(), false);
+        };
+        let facing = self.facing(self.seats_inside(occurrences));
+        let axis = self.axis_frame();
+        let motion = axis.inverse() * (second.inverse() * first * facing.inverse()) * axis;
+
+        let index = axis_index(self.axis);
+        let (resolved, _) = self.resolved(parameters);
+        if self.kind.swings() {
+            return self.standing_turn(&resolved.ball_turn(), &motion.rotation);
+        }
+        let turn = motion.rotation.scaled_axis().z.to_degrees();
+        let turns = ((resolved.angle_deg - turn) / 360.0).round();
+        let mut kept = false;
+        let mut value = |number, limits: Limits, own: f64, stored: f64, shown: f64| {
+            if (shown - stored).abs() < STANDS {
+                return own;
+            }
+            let limited = limits.clamp(shown);
+            if self.expressions.get(number).is_some() || (limited - shown).abs() > STANDS {
+                kept = true;
+                return own;
+            }
+            limited
+        };
+        let (mut angle, mut offset) = (self.angle_deg, self.offset[index]);
+        if self.kind.turns() {
+            let shown = turns.mul_add(360.0, turn);
+            let limits = self.limits.angle;
+            angle = value(Number::Angle, limits, angle, resolved.angle_deg, shown);
+        }
+        if self.kind.slides() {
+            let (stored, shown) = (resolved.offset[index], motion.translation.z);
+            offset = value(Number::Offset, self.limits.offset, offset, stored, shown);
+        }
+        let mut changes = self.dragged(angle, offset);
+        if self.kind.slides_across() {
+            let shift = axis * motion.translation.vector;
+            let mut across = self.across();
+            for (i, axis) in self.axis.across().map(axis_index).into_iter().enumerate() {
+                let (own, limits) = (across[i], self.limits.across[i]);
+                let stored = resolved.offset[axis];
+                across[i] = value(Number::Across(i), limits, own, stored, shift[axis]);
+            }
+            changes.extend(self.slid_across(across));
+        }
+        (changes, kept)
+    }
+
+    /// [`Self::standing`] of a Ball joint that turns its part by `shown`, `stored` its own turn.
+    fn standing_turn(
+        &self,
+        stored: &BallTurn,
+        shown: &UnitQuaternion<f64>,
+    ) -> (Vec<JointChange>, bool) {
+        if stored.rotation().angle_to(shown).to_degrees() < STANDS {
+            return (Vec::new(), false);
+        }
+        let turn = BallTurn::near(shown, stored);
+        let BallTurn { swing, angle_deg } = turn;
+        let bound = [Number::Angle, Number::Tilt, Number::Direction]
+            .into_iter()
+            .any(|number| self.expressions.get(number).is_some());
+        let beyond = (self.limits.angle.clamp(angle_deg) - angle_deg).abs() > STANDS
+            || (self.held_tilt(swing.tilt_deg) - swing.tilt_deg).abs() > STANDS;
+        if bound || beyond {
+            return (Vec::new(), true);
+        }
+        let mut changes = self.dragged(angle_deg, 0.0);
+        changes.extend(self.swung(swing));
+        (changes, false)
     }
 
     /// The changes storing that it stands `at`, none for numbers it keeps.

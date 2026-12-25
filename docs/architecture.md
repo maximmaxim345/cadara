@@ -1059,7 +1059,14 @@ limits still live in `crates/assembly-workspace/src/dialogs.rs`, and so does
 refusing a typed one (an offset or angle that does not read, a limit past
 the opposite limit): `ItemTool::edit` writes any value it is given. Tests:
 `tests/joint_tool.rs` and `tests/motion_link_tool.rs`. `src/tool/pattern.rs` holds the same for a
-pattern beside its caller's `PatternDialog` (`tests/pattern_tool.rs`). `Assembly::build_shown` (`src/build.rs`)
+pattern beside its caller's `PatternDialog` (`tests/pattern_tool.rs`), and
+`src/tool/copies.rs` the edits leaving copies out, taking them out as
+instances under their own ids and breaking a pattern up
+(`tests/copies.rs`). `src/removal.rs` finds what goes with a deleted part or
+pattern, for the question and for the edits. A joint names only the id of
+its copy, so it computes the ids the patterns could give at any count to
+find joints whose copy is not placed now (`tests/removal.rs`).
+`Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
 groups moves the ungrounded group onto the other, and only a joint inside
@@ -1092,9 +1099,12 @@ stores the placements and joint values its build shows, and Accept of a move
 and the drop of a drag the placements of the parts they took along
 (`src/kept.rs`).
 `src/freedom.rs`
-says what a part may still do and `src/held.rs` which expressions the other
-joints of a loop hold off their value, each found once per build when a view
-asks. A part on a loop drags
+says what a part may still do, where a part a loop over a copy holds to
+another one counts as fixed, and a copy the same about the axis where it
+lies, so a drag of a copy edits the joint of its part, whose point it pulls
+(`BuiltAssembly::pulled`). `src/held.rs` says which expressions the other
+joints of a loop hold off their value. Each is found once per build when a
+view asks. A part on a loop drags
 by `LinkageDrag` (`src/linkage.rs`): the mechanism moves the values
 toward the cursor and closes the loop after each small step. The drag stores the
 values, so the build has no loop left to solve. After the joints
@@ -1103,8 +1113,17 @@ list order from where the copied parts lie. A copy is an occurrence no
 instance stands for: its id is a UUID v5 of the pattern, its place and the
 copied part (`copy_id`), so hidden parts and selections keep naming it, its
 `Occurrence::copy` names the instance and its number, and
-`BuiltAssembly::copies` lists it with its pattern. The joints never see
-copies. Sources are read through the `Sources`
+`BuiltAssembly::copies` lists it with its pattern. A pattern filling holes
+asks `like_holes` (`crates/modeling-module/src/holes.rs`) which walls of the
+part share the step, size and side of the one its joint's snap lies in, by
+their names without the index telling siblings apart, and names each copy
+by its wall and the sketch point it is drilled at. The search runs once per
+model, in the assembly build when a joint sits on something round, and is
+kept in `BuiltModel::holes`, which a web worker sends along. A joint on a
+copy waits until the pattern placing it is filled. From then on the parts
+the pattern read (`BuildState::followed`) hold still like grounded ones, so
+no later joint moves a part from under its copies, and the loop solver gets
+them as grounded. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
 
@@ -1648,6 +1667,9 @@ state, and caches sit in `RefCell`s so drawing can fill them.
 **Assembly workspace** (`crates/assembly-workspace`). Insert, Move, Joint and Pattern
 (`patterns.rs`) drafts, the Parts,
 Joints and Parameters panels, the part drag (`drag.rs`) and joint handles.
+The open Pattern dialog hands the view where its copies go
+(`pattern_handles.rs`, `Inbox::part_pattern`), and the view makes the same
+handles from it as for a sketch pattern (`viewport/pattern_handles.rs`).
 Animate (`animation.rs`) subscribes to `iced::window::frames` while
 it plays and commits each frame's joint values as `SessionChange::Animate`,
 so the assembly rebuilds with the played joints in place of the stored ones
@@ -2795,7 +2817,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     state changes. Typing into a value box keeps where it started and puts
     it back on Esc in one way per kind of number, each tied to its draft's
     undo (`NumberEdit` in `part-workspace`'s `value_box.rs`, `PatternEdit`
-    in `sketch_patterns.rs`, `AssemblyWorkspace::offset_box`).
+    in `sketch_patterns.rs`, `AssemblyWorkspace::typed_box`).
 11. **The shell's structure.** (maintainer) Each kind registers once per
     side (`modules::kinds` for the model cache, `workspaces::kinds` for the
     shell, section 3.8), but shell files still name Part or Assembly where

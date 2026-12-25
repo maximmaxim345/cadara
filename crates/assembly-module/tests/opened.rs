@@ -363,7 +363,7 @@ fn deleting_a_joint_around_the_box_keeps_the_lid_where_it_holds_it() {
     for joint in [CLOSING, STRUT_JOINT, ARM_JOINT] {
         let (documents, mut room) = room();
         let shown = documents.build(&room);
-        let kept = room.kept_without_joint(id(joint), &shown);
+        let kept = room.kept_without(&[AssemblyTransaction::RemoveJoint(id(joint))], &shown);
         room.apply(AssemblyTransaction::RemoveJoint(id(joint)));
         for change in kept {
             room.apply(change);

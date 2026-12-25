@@ -147,7 +147,7 @@ impl AssemblyWorkspace {
                     .copied()
             });
         let Some((id, why)) = missing else {
-            return error.to_string();
+            return Self::joint_text(cx, error);
         };
         let name = Self::instance_name(cx, id);
         match why {

@@ -119,13 +119,9 @@ pub fn delete_inline_part(
     let data = view
         .open_data_by_id::<ModelingModule>(part)
         .ok_or(DeletePartError::NotInlinePart)?;
-    let removed: Vec<AssemblyTransaction> = host
-        .persistent
-        .instances()
-        .iter()
-        .filter(|i| i.source == part)
-        .map(|i| AssemblyTransaction::RemoveInstance(i.id))
-        .collect();
+    let instances = host.persistent.placements_of(part);
+    let removal = host.persistent.removal(&instances, built);
+    let removed = host.persistent.remove(&removal);
     let kept = built.map_or_default(|built| host.persistent.kept_without(&removed, built));
     for tx in removed.into_iter().chain(kept) {
         host.apply_persistent(tx, cb);

@@ -24,8 +24,8 @@ pub struct JointDialog {
 pub enum SnapRefusal {
     /// The other snap is on the instance `instance` too.
     SamePart { instance: Uuid },
-    /// The snap is on the copy `copy`.
-    Copy { copy: Uuid },
+    /// The snap is on the copy `copy`, and the other one on a copy as well.
+    BothCopies { copy: Uuid },
 }
 
 impl SnapRefusal {
@@ -36,9 +36,9 @@ impl SnapRefusal {
             Self::SamePart { .. } => {
                 format!("Both snaps would be on {name}. Pick this one on another part.")
             }
-            Self::Copy { .. } => {
-                format!("{name} is a copy, which can't be joined. Pick this one on another part.")
-            }
+            Self::BothCopies { .. } => format!(
+                "{name} is a copy like the other part, and copies hold still. Pick this one on another part."
+            ),
         }
     }
 }
@@ -249,11 +249,12 @@ impl ItemTool<'_> {
     /// Whether a joint can be added: no dialog is open and there are two instances to join.
     #[must_use]
     pub fn can_add_joint(&self) -> bool {
-        self.draft().is_none() && self.assembly.instances().len() >= 2
+        self.draft().is_none()
+            && self.assembly.instances().len() + self.assembly.patterns().len() >= 2
     }
 
-    /// A new Rigid joint, joining the origins of the two instances `selected` holds, a grounded
-    /// one second so the other moves onto it. `None` unless [`Self::can_add_joint`].
+    /// A new Rigid joint, joining the origins of the two parts `selected` holds, a grounded one or
+    /// a copy second so the other moves onto it. `None` unless [`Self::can_add_joint`].
     #[must_use]
     pub fn new_joint(&self, selected: &[Uuid]) -> Option<Joint> {
         if !self.can_add_joint() {
@@ -276,15 +277,15 @@ impl ItemTool<'_> {
         let [a, b] = selected[..] else {
             return None;
         };
-        let (a_grounded, b_grounded) = (
-            self.assembly.instance(a)?.grounded,
-            self.assembly.instance(b)?.grounded,
-        );
-        let (first, second) = if a_grounded && !b_grounded {
-            (b, a)
-        } else {
-            (a, b)
-        };
+        // A copy holds still like a grounded part.
+        let held = [a, b].map(|id| self.assembly.instance(id).is_none_or(|i| i.grounded));
+        if [a, b]
+            .iter()
+            .all(|id| self.assembly.instance(*id).is_none())
+        {
+            return None;
+        }
+        let (first, second) = if held[0] && !held[1] { (b, a) } else { (a, b) };
         let origin =
             |instance| Snap::new(instance, SnapGeometry::Origin { axis: WorldAxis::Z }, None);
         Some((origin(first), origin(second)))
@@ -319,7 +320,8 @@ impl ItemTool<'_> {
     ///
     /// # Errors
     ///
-    /// Refuses a snap on the part of the other snap and one on a copy.
+    /// Refuses a snap on the part of the other snap and one on a copy when the other one is on a
+    /// copy too.
     pub fn pick_snap(
         &self,
         dialog: &JointDialog,
@@ -329,13 +331,15 @@ impl ItemTool<'_> {
         let Some(joint) = self.joint() else {
             return Ok(Vec::new());
         };
-        if field.other().snap(joint).map(|s| s.instance) == Some(snap.instance) {
+        let other = field.other().snap(joint).map(|s| s.instance);
+        if other == Some(snap.instance) {
             return Err(SnapRefusal::SamePart {
                 instance: snap.instance,
             });
         }
-        if self.assembly.instance(snap.instance).is_none() {
-            return Err(SnapRefusal::Copy {
+        let copy = |id| self.assembly.instance(id).is_none();
+        if copy(snap.instance) && other.is_some_and(copy) {
+            return Err(SnapRefusal::BothCopies {
                 copy: snap.instance,
             });
         }

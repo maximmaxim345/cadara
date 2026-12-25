@@ -3,26 +3,30 @@
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use crate::explosion::{Exploded, Explosion, Extent, Places, Trails};
 use crate::flexible::{Flexible, PlacedWith};
-use crate::freedom::Freedom;
+use crate::freedom::Freedoms;
 use crate::held::HeldNumber;
 use crate::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
-use crate::joint_solver::{self, JointConstraint};
+use crate::joint_solver::{self, JointConstraint, JOINT_TOLERANCE};
 use crate::linkage::{
     standing, AppliedLink, Before, Bodies, Closed, Edited, JointValue, Jointed, Stand,
 };
 use crate::motion_link::{LinkError, MotionLink};
 use crate::number::{axis_index, Expressions, Number, Numbered};
-use crate::pattern::{copy_id, InstancePattern, PatternError, PlacedCopy, MAX_COPIES};
+use crate::pattern::{
+    copy_id, held_elsewhere, CopyKey, InstancePattern, InstancePatternKind, PatternError,
+    PlacedCopy, MAX_COPIES,
+};
 use crate::session::{splice, AssemblySession, DraftItem, Items, ShownSession};
 use crate::swing::{BallTurn, Swing, MOST_TILT};
 use crate::together;
 use modeling_module::body::BodyId;
+use modeling_module::holes::ModelHoles;
 use modeling_module::model_names::ModelNames;
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement, CopyOf, Occurrence};
-use modeling_module::persistent_data::{BuiltModel, Derived, Lookups};
+use modeling_module::persistent_data::{BuiltModel, Derived, Lookups, ModelBounds};
 use modeling_module::placement::Placement;
-use modeling_module::snap::SnapError;
+use modeling_module::snap::{SnapError, SnapGeometry};
 use modeling_module::step_error::{InputError, StepError};
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
@@ -31,7 +35,8 @@ use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
 use project::DataId;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
 
@@ -111,6 +116,12 @@ pub enum JointError {
     BothGrounded,
     #[error("This joint conflicts with {0}. Edit or delete one of them.")]
     Conflict(String),
+    /// The joint is on a copy or was reached after `pattern` read `part`.
+    #[error("This joint would move a part {pattern} follows. Edit one of them.")]
+    Followed { part: Uuid, pattern: String },
+    /// The joint is between the copy `copy` and the grounded part `other`.
+    #[error("A copy holds still and the other part is grounded, so the joint can't move either.")]
+    CopyHeld { copy: Uuid, other: Uuid },
     #[error("This joint can't hold within {0}. Change them or delete this joint.")]
     Limits(String),
     /// How far the snaps stay apart and what would close the joint.
@@ -140,6 +151,8 @@ pub struct BuiltAssembly {
     pub joint_warnings: Vec<(Uuid, usize)>,
     /// The copies the patterns placed, in the order of the model's occurrences.
     pub copies: Vec<PlacedCopy>,
+    /// How many parts each pattern copies to a place, with those it copies from places left out.
+    pub(crate) each_place: Vec<(Uuid, usize)>,
     /// Patterns that place no copies.
     pub pattern_errors: Vec<(Uuid, PatternError)>,
     /// Patterns whose axis was found by its position instead of its name, which may be the wrong one.
@@ -174,8 +187,8 @@ pub struct BuiltAssembly {
     pub trails: Trails,
     /// The flexible instances, each with its source as it places it.
     pub(crate) flexible: Vec<(Uuid, Arc<Self>)>,
-    /// How far each instance can move, found when a view first asks.
-    pub(crate) freedoms: OnceLock<HashMap<Uuid, Freedom>>,
+    /// How far each instance and copy can move, found when a view first asks.
+    pub(crate) freedoms: OnceLock<Freedoms>,
     /// The body of each part, found when a view first asks for the gears of a link.
     pub(crate) bodies: OnceLock<HashMap<Uuid, Option<Uuid>>>,
     /// The numbers the other joints hold off their expression, found when a view first asks.
@@ -389,7 +402,8 @@ pub struct WrittenAssembly {
     link_errors: Vec<(Uuid, LinkError)>,
     displacing: Vec<Uuid>,
     joint_warnings: Vec<(Uuid, usize)>,
-    copies: Vec<PlacedCopy>,
+    pub(crate) copies: Vec<PlacedCopy>,
+    each_place: Vec<(Uuid, usize)>,
     pattern_errors: Vec<(Uuid, PatternError)>,
     pattern_warnings: Vec<Uuid>,
     input_errors: Vec<(Uuid, InputError)>,
@@ -457,6 +471,7 @@ impl BuiltAssembly {
             displacing: self.displacing.clone(),
             joint_warnings: self.joint_warnings.clone(),
             copies: self.copies.clone(),
+            each_place: self.each_place.clone(),
             pattern_errors: self.pattern_errors.clone(),
             pattern_warnings: self.pattern_warnings.clone(),
             input_errors: self.input_errors.clone(),
@@ -494,6 +509,7 @@ impl WrittenAssembly {
             displacing: self.displacing,
             joint_warnings: self.joint_warnings,
             copies: self.copies,
+            each_place: self.each_place,
             pattern_errors: self.pattern_errors,
             pattern_warnings: self.pattern_warnings,
             input_errors: self.input_errors,
@@ -583,7 +599,9 @@ impl Assembly {
         }
         state.together = self.solves_together();
         if state.together {
-            state.open_flexible(&items.joints, &|id| around(&items.instances, id));
+            state.open_flexible(&items.joints, &|id| around(&items.instances, id), &|id| {
+                copied(&items.instances, &items.patterns, id)
+            });
             let placed = state.stands.iter();
             state.placements = placed.map(|part| (part.id, part.placement)).collect();
             match session.and_then(|s| s.draft) {
@@ -604,8 +622,9 @@ impl Assembly {
                 Some(DraftItem::Pattern(_) | DraftItem::Explosion(_)) | None => {}
             }
         }
-        let mut built = self.joined(&state, items);
+        let mut built = self.joined(&state, &mut items);
         built.name_conflicts();
+        built.find_holes(&items.joints);
         let shown = session.and_then(|s| s.exploded);
         let exploded = shown.and_then(|shown| {
             session
@@ -622,45 +641,84 @@ impl Assembly {
         }
     }
 
-    /// `state` with all joints of `items` applied to its parts, then all motion links between
-    /// them, then its patterns filled.
-    fn joined(
-        &self,
-        state: &BuildState,
-        Items {
+    /// `state` with all joints of `items` applied to its parts, its patterns filled and all its
+    /// motion links applied. The copies follow the parts where the links move them.
+    fn joined(&self, state: &BuildState, items: &mut Items) -> BuildState {
+        let Items {
             instances,
-            mut joints,
+            joints,
             patterns,
             motion_links,
-        }: Items,
-    ) -> BuildState {
+        } = items;
+        // Joints on copies wait for the pattern placing them, with their motion links.
+        let on_instances = |joint: &Joint| {
+            let snaps = [&joint.first, &joint.second].into_iter().flatten();
+            let mut on = snaps.map(|snap| snap.instance);
+            on.all(|id| instances.iter().any(|i| i.id == id))
+        };
+        let waits = |link: &MotionLink, waiting: &[Cow<'_, Joint>]| {
+            let mut sides = link.motion.sides.iter().flatten();
+            sides.any(|side| waiting.iter().any(|joint| joint.id == side.joint))
+        };
         let joined = |joints: &[Joint]| {
             let mut state = state.clone();
+            let mut waiting = Vec::new();
             for joint in joints {
                 let (resolved, error) = joint.resolved(self.parameters());
                 state.input_errors.extend(error.map(|e| (joint.id, e)));
-                state.join(&resolved);
+                if patterns.is_empty() || on_instances(joint) {
+                    state.join(&resolved);
+                } else {
+                    waiting.push(resolved);
+                }
             }
-            for link in &motion_links {
-                state.link(link, joints);
+            let (mut linking, links): (Vec<&MotionLink>, Vec<&MotionLink>) =
+                (motion_links.iter()).partition(|link| waits(link, &waiting));
+            for link in links {
+                state.link_motion(link, joints);
             }
-            for pattern in &patterns {
+            for pattern in patterns.iter() {
                 let (resolved, error) = pattern.resolved(self.parameters());
                 state.input_errors.extend(error.map(|e| (pattern.id, e)));
-                if let Err(error) = state.fill(&resolved, &instances) {
+                if let Err(error) = state.fill(&resolved, instances, joints) {
                     state.pattern_errors.push((pattern.id, error));
                 }
+                if state.together {
+                    for part in &state.stands {
+                        (state.placements.entry(part.id)).or_insert(part.placement);
+                    }
+                }
+                waiting.retain(|joint| {
+                    let placed = state.places_both(joint);
+                    if placed {
+                        state.join(joint);
+                    }
+                    !placed
+                });
+                linking.retain(|link| {
+                    let waiting = waits(link, &waiting);
+                    if !waiting {
+                        state.link_motion(link, joints);
+                    }
+                    waiting
+                });
+            }
+            for joint in &waiting {
+                state.join(joint);
+            }
+            for link in linking {
+                state.link_motion(link, joints);
             }
             state
         };
-        let built = joined(&joints);
+        let built = joined(joints);
         // Only the state that is shown searches what its joints conflict with.
         let edited = (state.edited.iter().map(|edited| edited.joint))
             .find(|edited| joints.iter().any(|joint| joint.id == *edited));
         if let Some(edited) = edited.filter(|edited| built.others_open(*edited) > 0) {
             // The joint being edited counts as the last, so an edit is to blame, not what it breaks.
             joints.sort_by_key(|joint| joint.id == edited);
-            let blamed = joined(&joints);
+            let blamed = joined(joints);
             if blamed.others_open(edited) < built.others_open(edited) {
                 return blamed;
             }
@@ -696,22 +754,17 @@ impl Assembly {
                 });
             }
         }
-        let mut joints = self.joints().to_vec();
-        splice(&mut joints, edited, |j| j.id);
-        state.open_flexible(&joints, &|id| around(self.instances(), id));
+        let mut items = Items::of(self);
+        splice(&mut items.joints, edited, |j| j.id);
+        state.open_flexible(&items.joints, &|id| around(self.instances(), id), &|id| {
+            copied(self.instances(), self.patterns(), id)
+        });
         let placed = state.stands.iter();
         state.placements = placed.map(|part| (part.id, part.placement)).collect();
-        let motion_links = if self.solves_together() {
-            self.motion_links().to_vec()
-        } else {
-            Vec::new()
-        };
-        let items = Items {
-            joints,
-            motion_links,
-            ..Items::of(self)
-        };
-        let mut state = self.joined(&state, items);
+        if !self.solves_together() {
+            items.motion_links.clear();
+        }
+        let mut state = self.joined(&state, &mut items);
         state.moves = state.jointed().hung();
         let bodies = Bodies::of(state.jointed());
         let Some(own) = state.applied.iter().position(|j| j.id == edited.id) else {
@@ -818,7 +871,15 @@ impl Assembly {
             }
             if turned.is_empty() {
                 kept.extend(next.roots_as_shown(&state, &shown));
-                kept.extend(built.flexed_with(id));
+                let gone: Vec<Uuid> = (self.joints().iter())
+                    .map(|joint| joint.id)
+                    .filter(|id| next.joint(*id).is_none())
+                    .collect();
+                // A flexible instance that goes as well has no positions left to store.
+                kept.extend(built.flexed_with(&gone).into_iter().filter(|tx| match tx {
+                    AssemblyTransaction::EditInstance { id, .. } => next.instance(*id).is_some(),
+                    _ => true,
+                }));
                 return kept;
             }
             for (id, change) in turned {
@@ -845,7 +906,36 @@ impl Assembly {
         }
         state.together = self.solves_together();
         state.placements = state.poses().into_iter().collect();
-        for joint in self.joints() {
+        let on_copies = |joint: &&Joint| {
+            let snaps = [&joint.first, &joint.second].into_iter().flatten();
+            let mut on = snaps.map(|snap| snap.instance);
+            on.any(|id| built.copies.iter().any(|c| c.id == id))
+        };
+        let (last, first): (Vec<&Joint>, Vec<&Joint>) = self.joints().iter().partition(on_copies);
+        for joint in first {
+            let (resolved, _) = joint.resolved(self.parameters());
+            state.join(&resolved);
+        }
+        // The copies of a pattern that went are gone too.
+        let left = built.copies.iter();
+        let left = left.filter(|copy| self.pattern(copy.pattern).is_some());
+        let left: Vec<PlacedCopy> = left.cloned().collect();
+        for copy in &left {
+            if let Some(shown) = built.model.occurrences.iter().find(|o| o.id == copy.id) {
+                state.add(Occurrence {
+                    placement: built.placement(copy.id).unwrap_or(shown.placement),
+                    ..shown.clone()
+                });
+            }
+            let read = [Some(copy.from), copy.on].into_iter().flatten();
+            state.followed.extend(read.map(|id| (id, String::new())));
+        }
+        state.copies = left;
+        // One that failed on a copy would hold the copy where it is now to what it could not.
+        for joint in last
+            .into_iter()
+            .filter(|joint| built.joint_moves.iter().any(|(id, _)| *id == joint.id))
+        {
             let (resolved, _) = joint.resolved(self.parameters());
             state.join(&resolved);
         }
@@ -884,7 +974,12 @@ impl Assembly {
         shown: &BTreeMap<Uuid, Isometry3<f64>>,
     ) -> Vec<AssemblyTransaction> {
         (state.stands.iter())
-            .filter(|o| state.group_of(o.id) == o.id && !state.jointed().group_grounded(o.id))
+            .filter(|o| {
+                let grounded = |id| self.instance(id).is_some_and(|i| i.grounded);
+                let mut group = state.stands.iter().map(|o| o.id);
+                state.group_of(o.id) == o.id
+                    && !group.any(|id| grounded(id) && state.group_of(id) == o.id)
+            })
             .filter(|o| !near(&o.placement, &shown[&o.id]))
             .filter_map(|o| {
                 let (instance, _) = self.instance(o.id)?.resolved(self.parameters());
@@ -915,6 +1010,11 @@ fn near(a: &Isometry3<f64>, b: &Isometry3<f64>) -> bool {
 
 fn places(occurrences: &[Occurrence]) -> Places {
     occurrences.iter().map(|o| (o.id, o.placement)).collect()
+}
+
+/// Whether `id` is a copy that one of `patterns` places, as it is none of the `instances`.
+fn copied(instances: &[Instance], patterns: &[InstancePattern], id: Uuid) -> bool {
+    !patterns.is_empty() && instances.iter().all(|instance| instance.id != id)
 }
 
 /// What a message calls the flexible one of `instances` with `id`, whose joints it names.
@@ -1089,9 +1189,13 @@ pub(crate) struct BuildState {
     placements: HashMap<Uuid, Isometry3<f64>>,
     /// Placed instances in list order, then the copies, as the joints find them.
     pub occurrences: Vec<Occurrence>,
-    copies: Vec<PlacedCopy>,
+    pub(crate) copies: Vec<PlacedCopy>,
+    /// See [`BuiltAssembly::each_place`].
+    each_place: Vec<(Uuid, usize)>,
     pattern_errors: Vec<(Uuid, PatternError)>,
     pattern_warnings: Vec<Uuid>,
+    /// Parts a filled pattern read, each with the name of the pattern. Nothing moves them later.
+    followed: Vec<(Uuid, String)>,
     /// What each filled pattern places, the parts it copies and its copies.
     filled: HashMap<Uuid, Vec<Original>>,
     /// The highest number a placement of each copied instance has.
@@ -1108,8 +1212,6 @@ pub(crate) struct BuildState {
     conflicts: Vec<(Uuid, Uuid, Isometry3<f64>)>,
     instance_errors: Vec<(Uuid, SourceError)>,
     failures: Vec<Failure>,
-    /// What each instance places.
-    placed: HashMap<Uuid, DataId>,
     override_failures: Vec<(Uuid, Uuid)>,
     position_failures: Vec<(Vec<Uuid>, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
@@ -1143,6 +1245,8 @@ struct LoopParts {
     placements: HashMap<Uuid, Isometry3<f64>>,
     edited: Vec<Edited>,
     positions: Vec<(Uuid, Number)>,
+    /// The parts that count as grounded only since a pattern read them, see [`BuildState::followed`].
+    followed: Vec<(Uuid, String)>,
 }
 
 /// The loops that did not close lately, with why, since each frame of a drag elsewhere in the
@@ -1164,6 +1268,7 @@ impl LoopParts {
             moves: &self.moves,
             joined: &self.joined,
             links: &self.links,
+            copies: &[],
         }
     }
 
@@ -1186,6 +1291,7 @@ impl LoopParts {
             && self.edited == other.edited
             && self.positions == other.positions
             && self.stands == other.stands
+            && self.followed == other.followed
     }
 
     /// Why its last joint or motion link doesn't hold, if that was found lately.
@@ -1195,18 +1301,64 @@ impl LoopParts {
             .map(|(_, why)| why.clone())
     }
 
+    /// Why its last joint doesn't hold when a followed part moves where the loop closes once those
+    /// parts can.
+    fn would_move(&self) -> Option<together::Failure> {
+        if self.followed.is_empty() {
+            return None;
+        }
+        let mut freed = self.clone();
+        for stand in &mut freed.stands {
+            let id = stand.id;
+            stand.grounded &= self.followed.iter().all(|(part, _)| *part != id);
+        }
+        let last = freed.applied.len() - 1;
+        if let Some(group) = (freed.jointed()).group_free_to_go(freed.applied[last].parts()) {
+            let goes = |part| freed.jointed().group_of(part) == group;
+            return first_moved(&self.followed, goes);
+        }
+        // All joints but the last hang the parts on those that still hold still.
+        for ((_, placed), joint) in freed.moves.iter_mut().zip(&freed.applied[..last]) {
+            *placed = Some(joint.parts()[0]);
+        }
+        freed.moves = freed.jointed().hung_on_grounded();
+        let goes = together::close(freed.jointed(), freed.before())?;
+        first_moved(&self.followed, |part| {
+            let from = freed.jointed().stand(part);
+            (from.zip(goes.places.get(&part))).is_some_and(|(from, to)| !stays(&from.placement, to))
+        })
+    }
+
     /// Finds why its last joint or motion link doesn't hold.
     fn why_open(self) -> together::Failure {
         let why = if self.linking {
             together::why_loose(self.jointed(), self.before())
         } else {
-            together::why_open(self.jointed(), self.before())
+            (self.would_move()).unwrap_or_else(|| together::why_open(self.jointed(), self.before()))
         };
         let mut open = open();
         open.truncate(MOST_OPEN - 1);
         open.push_front((self, why.clone()));
         why
     }
+}
+
+/// Names the first of the `followed` parts a joint `moves`.
+fn first_moved(
+    followed: &[(Uuid, String)],
+    moves: impl Fn(Uuid) -> bool,
+) -> Option<together::Failure> {
+    let (part, pattern) = followed.iter().find(|(part, _)| moves(*part))?;
+    Some(together::Failure::Followed {
+        part: *part,
+        pattern: pattern.clone(),
+    })
+}
+
+/// Whether a part that goes from `a` to `b` stays there but for what a joint may be off.
+fn stays(a: &Isometry3<f64>, b: &Isometry3<f64>) -> bool {
+    let step = a.inv_mul(b);
+    step.translation.vector.norm() < JOINT_TOLERANCE && step.rotation.angle() < JOINT_TOLERANCE
 }
 
 impl BuildState {
@@ -1228,7 +1380,6 @@ impl BuildState {
         {
             self.override_failures.push((instance.id, step));
         }
-        self.placed.insert(instance.id, instance.source);
         let step = built.as_ref().ok().and_then(|b| b.errors.first().cloned());
         let inside = sources.failures(instance.source);
         let failing = step.is_some() || inside.iter().any(|f| f.missing);
@@ -1297,7 +1448,10 @@ impl BuildState {
         let open = |e: &JointError| {
             matches!(
                 e,
-                JointError::Conflict(_) | JointError::Limits(_) | JointError::Apart(_)
+                JointError::Conflict(_)
+                    | JointError::Limits(_)
+                    | JointError::Apart(_)
+                    | JointError::Followed { .. }
             )
         };
         (self.joint_errors.iter())
@@ -1312,6 +1466,7 @@ impl BuildState {
             moves: &self.moves,
             joined: &self.joined,
             links: &self.motion_links,
+            copies: &self.copies,
         }
     }
 
@@ -1321,6 +1476,82 @@ impl BuildState {
 
     fn group_of(&self, instance: Uuid) -> Uuid {
         self.jointed().group_of(instance)
+    }
+
+    /// The instance `part` is or lies in, and that has the joint `part` when it is one.
+    fn around(&self, part: Uuid) -> Uuid {
+        let path = self.paths.iter().find(|(id, _)| *id == part);
+        path.map_or(part, |(_, path)| path[0])
+    }
+
+    /// `why` with the instances it names in place of the parts inside them.
+    fn seen_outside(&self, why: JointError) -> JointError {
+        match why {
+            JointError::Followed { part, pattern } => JointError::Followed {
+                part: self.around(part),
+                pattern,
+            },
+            JointError::CopyHeld { copy, other } => JointError::CopyHeld {
+                copy,
+                other: self.around(other),
+            },
+            why => why,
+        }
+    }
+
+    /// Whether `group` holds a part nothing moves.
+    fn group_held(&self, group: Uuid) -> bool {
+        let grounded = self.stands.iter().filter(|part| part.grounded);
+        let mut held = grounded
+            .map(|part| part.id)
+            .chain(self.followed.iter().map(|f| f.0));
+        held.any(|part| self.group_of(part) == group)
+    }
+
+    /// Whether both parts of `joint` are placed.
+    fn places_both(&self, joint: &Joint) -> bool {
+        let mut snaps = [&joint.first, &joint.second].into_iter().flatten();
+        snaps.all(|snap| self.occurrence(snap.instance).is_some())
+    }
+
+    /// The parts of `groups` that only a pattern following them keeps still.
+    fn followed_in(&self, groups: &[Uuid]) -> Vec<(Uuid, String)> {
+        let followed = self.followed.iter().filter(|(part, _)| {
+            groups.contains(&self.group_of(*part)) && !self.part_grounded(*part)
+        });
+        followed.cloned().collect()
+    }
+
+    /// The error naming a followed part that moves where `added` between `groups` holds once those
+    /// parts can.
+    fn would_move(&self, added: &JointConstraint, groups: [Uuid; 2]) -> Option<JointError> {
+        let followed = self.followed_in(&groups);
+        if followed.is_empty() {
+            return None;
+        }
+        let failure = if let Some(group) = self.jointed().group_free_to_go(added.parts) {
+            first_moved(&followed, |part| self.group_of(part) == group)
+        } else {
+            let places = self.solved(added, groups, |part| self.part_grounded(part))?;
+            first_moved(&followed, |part| !stays(&self.pose(part), &places[&part]))
+        };
+        failure.map(|why| why.of_joint(String::new()))
+    }
+
+    /// The error of a joint that doesn't hold between two `parts` nothing moves.
+    fn held_error(&self, parts: [Uuid; 2]) -> JointError {
+        let follows = |part| parts.contains(&part) && !self.part_grounded(part);
+        if let Some(why) = first_moved(&self.followed, follows) {
+            return self.seen_outside(why.of_joint(String::new()));
+        }
+        let [first, second] = parts;
+        let copied = parts.map(|part| self.copies.iter().any(|c| c.id == part));
+        let (copy, other) = match copied {
+            [true, false] => (first, second),
+            [false, true] => (second, first),
+            _ => return JointError::BothGrounded,
+        };
+        self.seen_outside(JointError::CopyHeld { copy, other })
     }
 
     /// The frame of `snap`, which holds `part`.
@@ -1388,10 +1619,7 @@ impl BuildState {
         let constraint = &applied.constraint;
         let (mut moving_group, mut fixed_group) =
             (self.group_of(parts[0]), self.group_of(parts[1]));
-        let grounded = [
-            self.jointed().group_grounded(moving_group),
-            self.jointed().group_grounded(fixed_group),
-        ];
+        let grounded = [self.group_held(moving_group), self.group_held(fixed_group)];
         let mut moved = None;
         if moving_group != fixed_group && !(grounded[0] && grounded[1]) {
             let mut delta =
@@ -1412,19 +1640,21 @@ impl BuildState {
             self.close(joint, applied);
             return;
         } else if !constraint.holds(&self.poses()) {
-            if parts.iter().all(|p| self.jointed().grounded(*p)) {
-                self.joint_errors.push((joint.id, JointError::BothGrounded));
+            let groups = [moving_group, fixed_group];
+            if parts.iter().all(|p| self.part_held(*p)) {
+                self.joint_errors.push((joint.id, self.held_error(parts)));
                 return;
             }
-            let groups = [moving_group, fixed_group];
             if !self.solve_joints(constraint, groups) {
-                let why = JointError::Conflict(self.holding(parts));
+                let why = self
+                    .would_move(constraint, groups)
+                    .unwrap_or_else(|| JointError::Conflict(self.holding(parts)));
                 self.conflict(joint.id, parts, applied.first(), why);
                 return;
             }
         }
         if moving_group != fixed_group {
-            self.joined.insert(moving_group, fixed_group);
+            self.link(moving_group, fixed_group, moved.is_none());
         }
         self.moves.push((joint.id, moved));
         self.applied.push(applied);
@@ -1450,13 +1680,38 @@ impl BuildState {
     /// Fails joint `id` between `parts` with `why`, and notes where it alone would place the first
     /// part, `first` in the frame of the second, else the second when the first is grounded.
     fn conflict(&mut self, id: Uuid, parts: [Uuid; 2], first: Isometry3<f64>, why: JointError) {
-        self.joint_errors.push((id, why));
-        let place = if self.jointed().grounded(parts[0]) {
+        self.joint_errors.push((id, self.seen_outside(why)));
+        let (part, at) = if self.part_grounded(parts[0]) {
             (parts[1], self.pose(parts[0]) * first.inverse())
         } else {
             (parts[0], self.pose(parts[1]) * first)
         };
-        self.conflicts.push((id, place.0, place.1));
+        let inside = self.inside.get(&part);
+        let at = inside.map_or(at, |inside| at * inside.inverse());
+        self.conflicts.push((id, self.around(part), at));
+    }
+
+    /// Makes one group of two, `fixed` its root. Of two groups that both stood still a copy is not
+    /// the root, since a drag moves the root.
+    fn link(&mut self, moved: Uuid, fixed: Uuid, both_still: bool) {
+        if both_still && self.copies.iter().any(|c| c.id == fixed) {
+            self.joined.insert(fixed, moved);
+        } else {
+            self.joined.insert(moved, fixed);
+        }
+    }
+
+    /// Notes that `pattern` reads where the parts `read` stand.
+    fn follow(&mut self, read: impl Iterator<Item = Uuid>, pattern: &InstancePattern) {
+        for id in read {
+            // The copies show the parts inside an opened instance where they stand now.
+            let within = self.paths.iter().filter(|(_, path)| path[0] == id);
+            for part in std::iter::once(id).chain(within.map(|(part, _)| *part)) {
+                if !self.followed.iter().any(|(known, _)| *known == part) {
+                    self.followed.push((part, pattern.name.clone()));
+                }
+            }
+        }
     }
 
     /// Places the copies of `pattern`, each held where the pattern puts it.
@@ -1464,6 +1719,7 @@ impl BuildState {
         &mut self,
         pattern: &InstancePattern,
         instances: &[Instance],
+        joints: &[Joint],
     ) -> Result<(), PatternError> {
         let mut originals: Vec<Original> = Vec::new();
         for part in &pattern.parts {
@@ -1484,17 +1740,45 @@ impl BuildState {
         if originals.iter().all(|o| self.occurrence(o.id).is_none()) {
             return Err(PatternError::NoParts);
         }
+        let ids: Vec<Uuid> = originals.iter().map(|o| o.id).collect();
         self.stand_occurrences();
-        let places = pattern.kind.places(&self.occurrences)?;
-        if pattern.kind.axis().found_by_position(&self.occurrences) {
+        let places = pattern.kind.places(&self.occurrences, joints, &ids)?;
+        let axis = pattern.kind.axis();
+        if axis.is_some_and(|a| a.found_by_position(&self.occurrences)) {
             self.pattern_warnings.push(pattern.id);
         }
-        if places.len() * originals.len() > MAX_COPIES as usize {
-            return Err(PatternError::TooMany);
+        let mut going = originals.clone();
+        let mut taken = Vec::new();
+        // After the hole, whose own reason says more.
+        if let InstancePatternKind::Holes { joint: Some(by) } = pattern.kind {
+            let works = |joint: &&Joint| self.joint_errors.iter().all(|(id, _)| *id != joint.id);
+            let mut working = joints.iter().filter(works);
+            let Some(by) = working.clone().find(|j| j.id == by) else {
+                return Err(PatternError::JointFailed);
+            };
+            for (part, hole) in held_elsewhere(&self.occurrences, &mut working, by, &ids) {
+                going.retain(|o| o.id != part);
+                taken.push(CopyKey::Hole(hole));
+            }
         }
-        let mut filled = originals.clone();
+        self.each_place.push((pattern.id, going.len()));
+        let copies = places.len() * going.len();
+        if copies > MAX_COPIES as usize {
+            return Err(match pattern.kind {
+                InstancePatternKind::Holes { .. } => PatternError::TooManyHoles {
+                    holes: places.len() + 1,
+                    copies,
+                },
+                _ => PatternError::TooMany,
+            });
+        }
+        let on = pattern.kind.reads(joints, &ids);
+        self.follow(ids.iter().copied().chain(on), pattern);
+        let mut filled = originals;
+        let mut known: HashSet<Uuid> = instances.iter().map(|i| i.id).collect();
         for (key, motion) in places {
-            for original in &originals {
+            let left_out = pattern.skipped.contains(&key) || taken.contains(&key);
+            for original in &going {
                 let id = copy_id(pattern.id, &key, original.id);
                 // A place left out keeps its number, so the names of the others stay.
                 let number = self.numbers.entry(original.of).or_insert(1);
@@ -1504,7 +1788,7 @@ impl BuildState {
                     id,
                     of: original.of,
                 });
-                if pattern.skipped.contains(&key) || instances.iter().any(|i| i.id == id) {
+                if left_out || !known.insert(id) {
                     continue;
                 }
                 let Some(from) = self.occurrence(original.id) else {
@@ -1529,6 +1813,8 @@ impl BuildState {
                     pattern: pattern.id,
                     key: key.clone(),
                     of: original.of,
+                    from: original.id,
+                    on,
                 });
             }
         }
@@ -1536,18 +1822,48 @@ impl BuildState {
         Ok(())
     }
 
+    /// Searches the holes of parts joined at round edges or faces, so that the drawing thread, which
+    /// asks for the holes a joined part can fill, does not have to.
+    fn find_holes(&self, joints: &[Joint]) {
+        for snap in joints.iter().flat_map(|j| [&j.first, &j.second]).flatten() {
+            let round = matches!(
+                snap.at,
+                SnapGeometry::CircleCenter(_)
+                    | SnapGeometry::CylinderAxis(_)
+                    | SnapGeometry::CylinderEnd { .. }
+                    | SnapGeometry::FaceCenter(_)
+            );
+            if let Some(part) = self.occurrence(snap.instance).filter(|_| round) {
+                part.source.find_holes(snap.face_normal());
+            }
+        }
+    }
+
+    /// Whether nothing moves `part`: it is grounded or a filled pattern read it.
+    fn part_held(&self, part: Uuid) -> bool {
+        self.part_grounded(part) || self.followed.iter().any(|(id, _)| *id == part)
+    }
+
+    fn part_grounded(&self, instance: Uuid) -> bool {
+        self.jointed().grounded(instance)
+    }
+
     /// Applies `joint`, which closes a loop, moving the parts of the loop so that all joints hold
     /// within their limits. Leaves them where they were when they can't.
     fn close(&mut self, joint: &Joint, applied: AppliedJoint) {
         let parts = applied.parts();
-        if parts.iter().all(|part| self.jointed().grounded(*part))
-            && !applied.constraint.holds(&self.poses())
-        {
-            self.joint_errors.push((joint.id, JointError::BothGrounded));
+        let groups = parts.map(|part| self.group_of(part));
+        let held = parts.iter().all(|part| self.part_held(*part));
+        if held && !applied.constraint.holds(&self.poses()) {
+            self.joint_errors.push((joint.id, self.held_error(parts)));
             return;
         }
         let place = applied.first();
-        let closing = self.with(applied);
+        let mut closing = self.with(applied);
+        if held {
+            // Its own limits alone keep it from holding.
+            closing.followed.clear();
+        }
         let known = closing.known();
         let goes = if known.is_none() {
             together::close(closing.jointed(), closing.before())
@@ -1555,19 +1871,28 @@ impl BuildState {
             None
         };
         let Some(goes) = goes else {
-            let holding = self.holding(parts);
+            // Held parts leave only its own limits to keep it from holding.
+            let holding = if held {
+                String::new()
+            } else {
+                self.holding(parts)
+            };
             let why = if let Some(known) = known {
                 known.of_joint(holding)
             } else {
                 self.open.push((self.joint_errors.len(), closing));
                 JointError::Conflict(holding)
             };
-            self.conflict(joint.id, parts, place, why);
+            if held {
+                self.joint_errors.push((joint.id, self.seen_outside(why)));
+            } else {
+                self.conflict(joint.id, parts, place, why);
+            }
             return;
         };
-        let [first, second] = parts.map(|part| self.group_of(part));
+        let [first, second] = groups;
         if first != second {
-            self.joined.insert(first, second);
+            self.link(first, second, true);
         }
         self.moves.push((joint.id, None));
         self.applied.extend(closing.applied.into_iter().next_back());
@@ -1588,7 +1913,7 @@ impl BuildState {
 
     /// Applies `link`, moving the parts of its joints so that it holds with all of them within
     /// their limits. Leaves them where they were when they can't.
-    fn link(&mut self, link: &MotionLink, joints: &[Joint]) {
+    fn link_motion(&mut self, link: &MotionLink, joints: &[Joint]) {
         if link.motion.both().is_none() {
             return;
         }
@@ -1617,7 +1942,10 @@ impl BuildState {
             }
             let applied = self.applied.iter().position(|j| j.id == side.joint);
             let applied = applied.ok_or_else(|| LinkError::FailedJoint(joint.name.clone()))?;
-            if Bodies::of(self.jointed()).between_fixed(applied) {
+            let held = |part: &Uuid| self.part_held(*part);
+            if Bodies::of(self.jointed()).between_fixed(applied)
+                || self.applied[applied].parts().iter().all(held)
+            {
                 return Err(LinkError::Fixed(joint.name.clone()));
             }
             if !(side.per.is_finite() && side.per > 0.0) {
@@ -1678,7 +2006,8 @@ impl BuildState {
         self.positions.iter().copied().filter(stands).collect()
     }
 
-    /// The groups of the parts of `closing` with their joints and it as the last.
+    /// The groups of the parts of `closing` with their joints and it as the last, those that hold
+    /// still for a pattern as grounded.
     fn with(&self, closing: AppliedJoint) -> LoopParts {
         let groups = closing.parts().map(|part| self.group_of(part));
         let mut parts = self.of_groups(groups.to_vec());
@@ -1694,7 +2023,10 @@ impl BuildState {
         let within = |part: Uuid| groups.contains(&self.group_of(part));
         let mut parts = LoopParts {
             stands: (self.stands.iter().filter(|part| within(part.id)))
-                .cloned()
+                .map(|part| Stand {
+                    grounded: self.part_held(part.id),
+                    ..part.clone()
+                })
                 .collect(),
             applied: Vec::new(),
             links: Vec::new(),
@@ -1708,6 +2040,7 @@ impl BuildState {
                 .collect(),
             edited: self.edited.clone(),
             positions: self.positions.clone(),
+            followed: self.followed_in(&groups),
         };
         for (applied, moves) in self.applied.iter().zip(&self.moves) {
             if within(applied.parts()[0]) {
@@ -1721,7 +2054,7 @@ impl BuildState {
                 parts.links.push(link.clone());
             }
         }
-        parts.moves = parts.jointed().hung();
+        parts.moves = parts.jointed().hung_on_grounded();
         parts
     }
 
@@ -1731,7 +2064,8 @@ impl BuildState {
         for (index, parts) in std::mem::take(&mut self.open) {
             if let JointError::Conflict(holding) = &mut self.joint_errors[index].1 {
                 let holding = std::mem::take(holding);
-                self.joint_errors[index].1 = parts.why_open().of_joint(holding);
+                let why = parts.why_open().of_joint(holding);
+                self.joint_errors[index].1 = self.seen_outside(why);
             }
         }
         for (index, parts) in std::mem::take(&mut self.loose) {
@@ -1743,16 +2077,33 @@ impl BuildState {
         (self.jointed().stand(part)).map_or_else(Isometry3::identity, |part| part.placement)
     }
 
-    fn poses(&self) -> BTreeMap<Uuid, Isometry3<f64>> {
+    fn poses(&self) -> Places {
         (self.stands.iter())
             .map(|part| (part.id, part.placement))
             .collect()
     }
 
     /// Solves `added` with every joint already holding the instances of
-    /// `groups`, moving those that are not grounded. Leaves the placements
+    /// `groups`, moving those nothing holds. Leaves the placements
     /// as they were when the joints can't all hold.
     fn solve_joints(&mut self, added: &JointConstraint, groups: [Uuid; 2]) -> bool {
+        let Some(poses) = self.solved(added, groups, |part| self.part_held(part)) else {
+            return false;
+        };
+        for stand in &mut self.stands {
+            stand.placement = poses[&stand.id];
+        }
+        true
+    }
+
+    /// Where all parts are once `added` holds with every joint of `groups`, those `held` staying
+    /// where they are, `None` when the joints can't all hold.
+    fn solved(
+        &self,
+        added: &JointConstraint,
+        groups: [Uuid; 2],
+        held: impl Fn(Uuid) -> bool,
+    ) -> Option<Places> {
         let joints: Vec<&JointConstraint> = self
             .applied
             .iter()
@@ -1762,16 +2113,10 @@ impl BuildState {
             .collect();
         let free: Vec<Uuid> = (self.stands.iter())
             .map(|part| part.id)
-            .filter(|p| groups.contains(&self.group_of(*p)) && !self.jointed().grounded(*p))
+            .filter(|p| groups.contains(&self.group_of(*p)) && !held(*p))
             .collect();
         let mut poses = self.poses();
-        if !joint_solver::solve(&joints, &mut poses, &free) {
-            return false;
-        }
-        for stand in &mut self.stands {
-            stand.placement = poses[&stand.id];
-        }
-        true
+        joint_solver::solve(&joints, &mut poses, &free).then_some(poses)
     }
 
     /// Moves the parts of `explosion` apart, over what the joints hold. Returns where they stood
@@ -1799,6 +2144,7 @@ impl BuildState {
         (together, trails)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn into_built(
         mut self,
         hidden: Option<&BTreeSet<Uuid>>,
@@ -1806,13 +2152,9 @@ impl BuildState {
     ) -> BuiltAssembly {
         self.moves = self.jointed().hung();
         self.stand_occurrences();
-        let around = |part: Uuid| {
-            let path = self.paths.iter().find(|(id, _)| *id == part);
-            path.map_or(part, |(_, path)| path[0])
-        };
         let joint_moves = (self.moves.iter())
-            .filter(|(joint, _)| around(*joint) == *joint)
-            .map(|(joint, moved)| (*joint, moved.map(around)))
+            .filter(|(joint, _)| self.around(*joint) == *joint)
+            .map(|(joint, moved)| (*joint, moved.map(|part| self.around(part))))
             .collect();
         let (together, trails) =
             exploded.map_or_default(|(explosion, shown)| self.explode(explosion, shown.extent));
@@ -1840,6 +2182,7 @@ impl BuildState {
             displacing: self.displacing,
             joint_warnings: self.joint_warnings,
             copies: self.copies,
+            each_place: self.each_place,
             pattern_errors: self.pattern_errors,
             pattern_warnings: self.pattern_warnings,
             input_errors: self.input_errors,
@@ -1907,6 +2250,8 @@ fn placed_model(
         unpreviewed_bodies: None,
         origins: modeling_module::body::Origins::default(),
         preview: None,
+        holes: ModelHoles::default(),
+        bounds: ModelBounds::default(),
         derived: Derived::default(),
         lookups: Lookups::default(),
     };

@@ -12,6 +12,7 @@ use crate::mechanism::{
 };
 use crate::motion_link::LinkedMotion;
 use crate::number::{axis_index, Number};
+use crate::pattern::PlacedCopy;
 use crate::swing::{BallTurn, Swing, MOST_TILT};
 use modeling_module::occurrence::Occurrence;
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
@@ -96,6 +97,8 @@ pub(crate) struct Jointed<'a> {
     pub joined: &'a HashMap<Uuid, Uuid>,
     /// The motion links between the applied joints.
     pub links: &'a [AppliedLink],
+    /// The parts that follow others, empty where all of them hold still.
+    pub copies: &'a [PlacedCopy],
 }
 
 impl<'a> Jointed<'a> {
@@ -138,14 +141,47 @@ impl<'a> Jointed<'a> {
         (self.stands.iter()).any(|stand| stand.grounded && self.group_of(stand.id) == group)
     }
 
+    /// The group of one of `parts` that can go to the other as a whole, `None` when both are in one
+    /// group or each group has a grounded part.
+    pub fn group_free_to_go(&self, parts: [Uuid; 2]) -> Option<Uuid> {
+        let groups = parts.map(|part| self.group_of(part));
+        let mut free = groups
+            .into_iter()
+            .filter(|group| !self.group_grounded(*group));
+        free.next().filter(|_| groups[0] != groups[1])
+    }
+
     /// The joints with the instance each places in the finished groups, which a later joint may
     /// have hung on the other side of an earlier one.
     pub fn hung(&self) -> Vec<(Uuid, Option<Uuid>)> {
-        let mut moves = self.moves.to_vec();
-        let mut held: BTreeSet<Uuid> = (self.stands.iter())
+        let held = (self.stands.iter())
             .filter(|stand| stand.grounded || !self.joined.contains_key(&stand.id))
             .map(|stand| stand.id)
             .collect();
+        self.hung_from(held).0
+    }
+
+    /// [`Self::hung`] on the grounded parts alone where a group has some. A joint that then holds
+    /// two parts already held closes a loop.
+    pub fn hung_on_grounded(&self) -> Vec<(Uuid, Option<Uuid>)> {
+        let held: BTreeSet<Uuid> = (self.stands.iter())
+            .filter(|part| {
+                let root = !self.joined.contains_key(&part.id);
+                part.grounded || root && !self.group_grounded(part.id)
+            })
+            .map(|part| part.id)
+            .collect();
+        let (mut moves, closing) = self.hung_from(held);
+        for index in closing {
+            moves[index].1 = None;
+        }
+        moves
+    }
+
+    /// The joints with the instance each places in groups that hang on the `held` parts, and those
+    /// that place none of theirs, which keep the instance they placed.
+    fn hung_from(&self, mut held: BTreeSet<Uuid>) -> (Vec<(Uuid, Option<Uuid>)>, Vec<usize>) {
+        let mut moves = self.moves.to_vec();
         let mut left: Vec<usize> = (0..moves.len()).filter(|i| moves[*i].1.is_some()).collect();
         let mut before = usize::MAX;
         while left.len() < before {
@@ -162,7 +198,7 @@ impl<'a> Jointed<'a> {
                 false
             });
         }
-        moves
+        (moves, left)
     }
 
     /// The part the group of `instance` hangs on, whose placement the others follow.
@@ -178,6 +214,7 @@ impl<'a> Jointed<'a> {
 pub(crate) struct Bodies<'a> {
     parts: Jointed<'a>,
     poses: HashMap<Uuid, Isometry3<f64>>,
+    copies: HashMap<Uuid, &'a PlacedCopy>,
     /// Per part, the applied joint that places it.
     placed_by: HashMap<Uuid, usize>,
     /// The body of each part.
@@ -449,6 +486,7 @@ impl<'a> Bodies<'a> {
             poses: (parts.stands.iter())
                 .map(|stand| (stand.id, stand.placement))
                 .collect(),
+            copies: parts.copies.iter().map(|copy| (copy.id, copy)).collect(),
             placed_by,
             merged: HashMap::new(),
             loops: Vec::new(),
@@ -456,9 +494,18 @@ impl<'a> Bodies<'a> {
         for stand in parts.stands.iter().filter(|stand| stand.grounded) {
             bodies.merged.insert(stand.id, None);
         }
+        for copy in parts.copies {
+            // Fixed to the part its pattern follows when the part it copies is too.
+            if let Some(on) = copy.on {
+                let body = bodies.merge(on);
+                let body = body.filter(|_| bodies.merge(copy.from) == body);
+                bodies.merged.insert(copy.id, body);
+            }
+        }
         for stand in parts.stands {
             bodies.merge(stand.id);
         }
+        bodies.pin();
         for (index, joint) in parts.applied.iter().enumerate() {
             if parts.moves[index].1.is_none() {
                 bodies.close(index, joint);
@@ -470,8 +517,29 @@ impl<'a> Bodies<'a> {
         bodies
     }
 
+    /// Takes a free part for fixed that a loop over a copy holds to something fixed or to another
+    /// free part, since a drag of it would pull the loop apart.
+    fn pin(&mut self) {
+        let closing = (0..self.parts.applied.len()).filter(|index| self.closes(*index));
+        let closing: Vec<[Uuid; 2]> = closing.map(|i| self.parts.applied[i].parts()).collect();
+        while let Some(pinned) = closing.iter().find_map(|parts| {
+            let [first, second] = parts.map(|part| self.root(self.body(part)));
+            first.or(second).filter(|_| first != second)
+        }) {
+            for body in self.merged.values_mut() {
+                body.take_if(|part| *part == pinned);
+            }
+        }
+    }
+
+    /// The body the joints from `body` end at.
+    fn root(&self, body: Body) -> Body {
+        let last = self.chain(body).last().copied();
+        last.map_or(body, |joint| self.parent(joint))
+    }
+
     /// Finds the body of `part` and of the parts Rigid joints hang it on.
-    fn merge(&mut self, part: Uuid) {
+    fn merge(&mut self, part: Uuid) -> Body {
         let mut chain = Vec::new();
         let mut at = part;
         let body = loop {
@@ -487,6 +555,7 @@ impl<'a> Bodies<'a> {
         for part in chain {
             self.merged.insert(part, body);
         }
+        body
     }
 
     /// The body of `part`, `None` when it is fixed to a grounded part.
@@ -502,6 +571,22 @@ impl<'a> Bodies<'a> {
     /// The applied joint that places the body of `part`.
     pub fn placed_by(&self, part: Uuid) -> Option<usize> {
         self.placed_by.get(&self.body(part)?).copied()
+    }
+
+    /// The copy `part` is, `None` for an instance.
+    pub fn copy(&self, part: Uuid) -> Option<&'a PlacedCopy> {
+        self.copies.get(&part).copied()
+    }
+
+    /// The part a joint hangs `part` on.
+    pub fn hangs_on(&self, part: Uuid) -> Option<Uuid> {
+        let joint = *self.placed_by.get(&part)?;
+        Some(self.parts.applied[joint].other(part))
+    }
+
+    /// Whether an expression gives a number of the applied `joint`.
+    pub fn joint_bound(&self, joint: usize) -> bool {
+        self.parts.applied[joint].bound.contains(&true)
     }
 
     /// The body `joint` hangs the body it places on.
@@ -578,7 +663,7 @@ impl<'a> Bodies<'a> {
         self.loops.push(joined);
     }
 
-    fn pose(&self, part: Uuid) -> Isometry3<f64> {
+    pub fn pose(&self, part: Uuid) -> Isometry3<f64> {
         self.poses[&part]
     }
 
@@ -742,7 +827,9 @@ impl<'a> Bodies<'a> {
         let Some(of) = self.tied(link) else {
             return false;
         };
-        let loops = self.mechanism(of, &|_| false);
+        let Some(loops) = self.mechanism(of, &|_| false) else {
+            return false;
+        };
         let tie = of.ties.iter().position(|tie| *tie == link);
         tie.is_some_and(|tie| loops.build().jams(&loops.values, tie))
     }
@@ -770,7 +857,7 @@ impl<'a> Bodies<'a> {
 
     /// As [`Self::closed`] for all of the loops `of`, each motion link holding too.
     pub fn closed_loops(&self, of: &Loop, before: Before<'_>, tried: usize) -> Option<Closed> {
-        let loops = self.mechanism(of, &|_| false);
+        let loops = self.mechanism(of, &|_| false)?;
         let beside = BESIDE.min(tried / loops.moving.len().max(1));
         let mut given: Vec<f64> = (loops.moving.iter())
             .map(|moving| {
@@ -943,7 +1030,7 @@ impl<'a> Bodies<'a> {
         }
         for (ball, moving) in loops.balls.iter().filter(|(_, moving)| moving.places) {
             let joint = &self.parts.applied[moving.joint];
-            let bound = self.swing_bound(moving.joint);
+            let bound = self.joint_bound(moving.joint);
             let stood = unedited(joint).map(|stood| stood.ball_turn()).or_else(|| {
                 let poses = held(joint).filter(|_| bound)?;
                 Some(turned(joint, poses))
@@ -1007,11 +1094,6 @@ impl<'a> Bodies<'a> {
         self.parts.applied[moving.joint].bound[moving.index()]
     }
 
-    /// Whether an expression gives a number of the turn of the applied Ball `joint`.
-    fn swing_bound(&self, joint: usize) -> bool {
-        self.parts.applied[joint].bound.contains(&true)
-    }
-
     /// Whether a drag of the body the applied joint `own` places leaves another joint's number to its expression.
     fn left(&self, own: usize) -> impl Fn(&Moving) -> bool + '_ {
         move |moving| moving.joint != own && self.bound(moving)
@@ -1045,8 +1127,18 @@ impl<'a> Bodies<'a> {
     }
 
     /// The loops as a mechanism with where its joints stand. A number that `holds` names keeps its
-    /// value, unless the loops already pushed it off or its joint closes a loop.
-    fn mechanism(&self, of: &Loop, holds: &dyn Fn(&Moving) -> bool) -> LoopMechanism {
+    /// value, unless the loops already pushed it off or its joint closes a loop. `None` when a loop
+    /// ends at more than one part, so that nothing says how these move, and when a motion link is of
+    /// a joint between two parts a pattern holds still.
+    #[allow(clippy::too_many_lines)]
+    fn mechanism(&self, of: &Loop, holds: &dyn Fn(&Moving) -> bool) -> Option<LoopMechanism> {
+        let ends_apart = |closing: &usize| {
+            let [first, second] = self.parts.applied[*closing].parts();
+            self.root(self.body(first)) != self.root(self.body(second))
+        };
+        if of.closings.iter().any(ends_apart) {
+            return None;
+        }
         let root = of.links.first().and_then(|j| self.parent(*j));
         let mut index = HashMap::from([(root, 0)]);
         let mut links = Vec::new();
@@ -1131,9 +1223,8 @@ impl<'a> Bodies<'a> {
         let (unknowns, values, moving) = self.unknowns(of, holds, on);
         let ties = (of.ties.iter())
             .map(|tie| self.tie_of(*tie, &moving))
-            .map(|tie| tie.expect("the build applies only links of numbers that move in a loop"))
-            .collect();
-        LoopMechanism {
+            .collect::<Option<_>>()?;
+        Some(LoopMechanism {
             size: self.size(of),
             ties,
             links,
@@ -1143,7 +1234,7 @@ impl<'a> Bodies<'a> {
             moving,
             balls,
             bodies: index,
-        }
+        })
     }
 
     /// The turn the Ball joint `applied` has already, which its unknowns go on from.
@@ -1336,7 +1427,9 @@ impl<'a> Bodies<'a> {
 
     /// The bodies of the loops that can move while a drag pulls the one the applied joint `own` places.
     pub fn moving(&self, of: &Loop, own: usize) -> Vec<Uuid> {
-        let loops = self.mechanism(of, &self.left(own));
+        let Some(loops) = self.mechanism(of, &self.left(own)) else {
+            return Vec::new();
+        };
         let moving = loops.build().moving(&loops.values);
         loops
             .bodies
@@ -1636,7 +1729,7 @@ impl LinkageDrag {
         let bodies = Bodies::of(built.jointed());
         let own = bodies.placed_by(instance)?;
         let of = bodies.drag(own)?;
-        let loops = bodies.mechanism(&of, &bodies.left(own));
+        let loops = bodies.mechanism(&of, &bodies.left(own))?;
         let mechanism = loops.build();
         let body = *loops.bodies.get(&bodies.body(instance))?;
         let grab = Point3::from(grab);

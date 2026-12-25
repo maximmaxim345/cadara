@@ -19,9 +19,9 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
-    ExtentError, FilletError, GearError, HoleError, LidError, MoveError, OffsetFaceError, PatternError,
-    PickedEdge, PlaneError, PointError, ProfileError, ShellError, SketchError, ThickenError,
-    WalkError,
+    ExtentError, FilletError, GearError, HoleError, LidError, MoveError, OffsetFaceError,
+    PatternError, PickedEdge, PlaneError, PointError, ProfileError, ShellError, SketchError,
+    ThickenError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use std::ops::Range;

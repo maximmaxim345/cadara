@@ -1077,8 +1077,11 @@ press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 says for each joint whether it has it (`together=true`), and what the warning
 badge of its row says where it has one (`warning="..."`).
 
-`msg pattern` opens the Pattern dialog on the selected parts, `msg
-ptype:<linear|circular>` sets its type, `msg paxis:<x|y|z>` an origin axis,
+`msg fillholes` puts copies of the selected part into the free holes like
+the one it is joined in, as its tile does. `msg pattern` opens the Pattern
+dialog on the selected parts, `msg ptype:<linear|circular|holes>` sets its
+type, `msg pjoint:<n>` presses the n-th joint of its Joint list, `msg pjoin`
+its `Joint` button, `msg paxis:<x|y|z>` an origin axis,
 `msg pfield:<parts|axis>` and `msg pclear:<parts|axis>` pick into or empty a
 field, `msg value:count=<n>`, `value:spacing=<mm>` and `value:angle=<deg>`
 type the numbers, and `msg flip` toggles Flip. Patterns count from 0 in the
@@ -1088,7 +1091,13 @@ one like a press on its row, `msg patternopen:<n>` clicks its arrow,
 `msg delpattern:<n>` deletes it, `msg patternmenu:<n>` and
 `msg patternrename:<n>` open its menu or rename it. Copies count from 0 over
 all patterns, as `dump` lists them: `msg copy:<n>` selects one,
-`msg copyhide:<n>` clicks its eye and `msg copymenu:<n>` opens its menu.
+`msg copyhide:<n>` clicks its eye, `msg copyout:<n>` leaves it out, `msg
+copytake:<n>` takes it out as a part of its own and `msg copymenu:<n>` opens
+its menu. `msg patternbreak:<n>` breaks a pattern up, and `msg
+restoreplaces` clicks `Restore` in the dialog. While the dialog shows
+handles, `dump` logs each as for a sketch pattern (`debug dump pattern
+handle:`), with whether it is hovered, dragged or typed into, and `msg
+patbox:<count|spacing|angle>` clicks its value box.
 
 `msg motionlink` opens the Motion link dialog on what is selected,
 `msg motionlink:<n>` on the n-th joint. `msg field:<first|second>` and
@@ -1159,12 +1168,14 @@ bottom in the window `debug dump drag label:` gives next to the lock mark's), th
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), each pattern with its parts, kind, expressions,
-error, warning and the note of its row (`debug dump pattern:`), each copy with its pattern and placement
+error, warning and the note of its row (`debug dump pattern:`), each copy with its pattern, freedom and placement
 (`debug dump copy:`), the open draft and pick fields, the Insert picker's
 selected document and filter, the lines of the open dialog's status block
 (`debug dump status: error: ...`) and what blocks its Accept (`debug dump
 accept: blocked=...`, as for a step) and, while the Export dialog is open,
-what the file will lack of failing parts (`debug dump export gap: ...`).
+what the file will lack of failing parts (`debug dump export gap: ...`), and
+the name and tiles of the suggestion bar while it shows (`debug dump
+suggestions:`).
 It also logs each inline part with its data id and how many instances place
 it.
 

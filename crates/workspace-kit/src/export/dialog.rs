@@ -595,12 +595,12 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 ],
             ));
         }
-        let note = match choices.format {
+        let units_note = match choices.format {
             Format::Stl => Some(STL_NOTE),
             Format::Obj => Some(OBJ_NOTE),
             _ => None,
         };
-        if let Some(note) = note {
+        if let Some(note) = units_note {
             body = body.push(
                 iced::widget::text(note)
                     .size(icara::theme::TEXT_SMALL)

@@ -556,7 +556,14 @@ fn a_finger_pulls_an_arrow_of_an_exploded_view_as_far_as_it_travels() {
             ..arrow(Number::Distance, from, Vec3::Z)
         };
         let press = screen(&camera, handle.at(from));
-        let mut drag = ValueDrag::new(handle, &camera, bounds(), press, true);
+        let mut drag = ValueDrag::new(
+            handle,
+            &camera,
+            bounds(),
+            press,
+            true,
+            Rounding::Millimeters,
+        );
         let end = screen(&camera, handle.at(to));
         let dragged = drag.update(&camera, bounds(), end, false, None);
         let value = dragged.expect("the view answers the drag").value;
@@ -626,7 +633,14 @@ fn a_finger_turns_a_small_arc_only_once_clear_of_its_axis() {
         },
     };
     let turned = |touch| {
-        let mut drag = ValueDrag::new(handle, &camera, bounds(), at(5.0, 0.0), touch);
+        let mut drag = ValueDrag::new(
+            handle,
+            &camera,
+            bounds(),
+            at(5.0, 0.0),
+            touch,
+            Rounding::Millimeters,
+        );
         [(-8.0, -1.0), (-20.0, 0.0), (0.0, -20.0)].map(|(right, up)| {
             let _ = drag.update(&camera, bounds(), at(right, up), false, None);
             drag.value

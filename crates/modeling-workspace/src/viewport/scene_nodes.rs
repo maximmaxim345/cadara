@@ -16,7 +16,7 @@ use super::{
     outbox::ViewRequest,
     overlays::OverlayContent,
     part_picks::part_gesture,
-    pattern_handles::pattern_handles,
+    pattern_handles::{part_pattern_handles, pattern_handles},
     pick_list,
     reference_images::ImageDrawData,
     rendering::RenderPrimitive,
@@ -1353,7 +1353,7 @@ fn sync_value_handle(
     }
 }
 
-/// Places the handles of the open sketch pattern dialog, outside a sketch the arrows the
+/// Places the handles of the open pattern dialog, else the arrows the
 /// application asks for, dropping a drag on them once none show.
 fn sync_pattern_handles(
     state: &mut ModelingViewportState,
@@ -1369,18 +1369,24 @@ fn sync_pattern_handles(
         .sketch_pattern
         .as_ref()
         .zip(active_sketch)
-        .map_or_else(
-            || state.inbox.arrows.clone(),
-            |(edit, (_, sketch, frame))| {
-                pattern_handles(
-                    &edit.pattern,
-                    sketch,
-                    frame,
-                    &state.view.camera,
-                    bounds.height,
-                )
-            },
-        );
+        .map(|(edit, (_, sketch, frame))| {
+            pattern_handles(
+                &edit.pattern,
+                sketch,
+                frame,
+                &state.view.camera,
+                bounds.height,
+            )
+        })
+        .or_else(|| {
+            let (pattern, dragging) = state.inbox.part_pattern.as_ref()?;
+            let mut handles = part_pattern_handles(pattern, &state.view.camera, bounds.height);
+            handles.retain(
+                |h| matches!(h.target, HandleTarget::Pattern(value) if dragging.contains(&value)),
+            );
+            Some(handles)
+        })
+        .unwrap_or_else(|| state.inbox.arrows.clone());
     if handles.is_empty() {
         state.tools.pattern_handle_hover = None;
         if state.tools.value_drag.as_ref().is_some_and(|d| {

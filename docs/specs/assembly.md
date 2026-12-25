@@ -526,6 +526,7 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | On a loop that leaves motion, like a linkage or a door on two hinges | moves with every other part of the loop |
 | Moved by a joint with a motion link (section 15) | moves with every part linked to it |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
+| Copy of a pattern | as the part it copies, seen from the copy (section 12) |
 | Grounded, Rigid on a grounded part, held by a loop | nothing, the drag pans |
 | Inside a flexible sub-assembly (section 14), where one of its joints leaves it motion | as in its own assembly, for this instance alone, and with the joints around that hold it |
 | Inside any other placed assembly | the whole assembly, by the row it is in |
@@ -1178,8 +1179,9 @@ Not built: exploded views on drawings.
 
 ## 13. Patterns of placed parts
 
-A pattern copies placed parts in a line or around an axis: one leg becomes
-six, one bracket a row of brackets.
+A pattern copies placed parts in a line, around an axis or into the holes
+of a part: one bracket becomes a row of brackets, one leg six, one bolt a
+bolt in every hole.
 
 - `Pattern` in the Assemble group, among the tiles of a selected part or
   selected parts and in the command search opens it, greyed until a part is
@@ -1195,16 +1197,51 @@ six, one bracket a row of brackets.
 - A pattern copies instances, sub-assemblies with all they place, and
   patterns that come before it in the list, which gives a grid. It copies
   parts, not the joints between them.
-- Copies add nothing to the joints. They hold still like grounded parts:
-  a drag, `Move`, `Ground` and a joint don't take a copy, and the tip of
-  its greyed `Move` and a notice for `M` or `G` say "Placed by Pattern 1".
-  A part dragged by a joint takes its copies along.
+- Copies hold still like grounded parts and add nothing to the joints that
+  place the copied parts. `Move` and `Ground` don't take a copy, and the
+  tip of its greyed `Move` and a notice for `M` or `G` say "Placed by
+  Pattern 1".
+- Pulling a copy pulls the part it copies: the copy follows the hand, the
+  joint of the first leg turns, and all six fold together. Limits, snapping
+  and the one undo step are those of the first leg's own drag (section 7),
+  and a selected copy shows its joint handles where it lies. Copies of a
+  free part move it so that the pulled copy stays under the hand, and a copy
+  of a bar of a loop moves the whole loop. A copy of
+  a part that can't move pans the view, and so does a copy that turns about
+  no axis of its own while its part moves: one whose pattern runs along an
+  edge of a part the drag moves in another way than what the copy was made
+  from.
+- A loop closed by a joint on a copy that would move with it holds still,
+  also when the copy only follows another copy, or a part joined to one. So
+  do two free parts that a loop over a copy holds together.
+- A part can be joined to a copy, by the `Joint` tile or a snap on it. The
+  part moves onto the copy, never the copy, and follows it like any joined
+  part: a cap on "Bolt #4" stays on it when the first bolt moves. Two
+  copies can't be joined, a notice says so at the second pick.
+- Joints on a copy are placed after its pattern, so they can't move a part
+  the pattern was computed from: a copied part, or the one holding its
+  axis or holes. Such a joint fails with "This joint would move Plate,
+  which Pattern 1 follows." when only moving that part would let it hold.
+  Otherwise it names the joints or limits in its way, as without a pattern.
+- A later pattern can copy a part joined to a copy.
+- When a copy goes, by a lower count, a lost hole or `Leave out`, the
+  joints on it stay and fail with "A part this joint uses is gone or could
+  not be placed." until it returns. Deleting the pattern or the copied part
+  deletes them after a question naming them, also those whose copy was gone
+  already, and one Undo brings all back. Only a joint on a copy in a hole
+  that is gone too can stay, while another pattern fills holes.
+- A grounded part joined to a copy it doesn't lie at fails with "Bolt #4
+  holds still and Plate is grounded, so the joint can't move either."
+- A copy moves with the part holding the axis or the holes its pattern
+  follows when the part it copies is fixed to that one. So a bracket joined
+  to a bolt in a hinged lid and to its copy leaves the hinge free, and
+  dragging the bracket turns the lid.
 
 The dialog:
 
 ```
 ┌ Pattern 1 ─────────────────────────┐
-│ Type    [ Linear | Circular ]      │
+│ Type    [ Linear |Circular| Holes ]│
 │ Parts   [ Leg                    x]│
 │ Axis    [ Table top, edge        x]│
 │ Origin axis  [ X ][ Y ][ Z ] [Flip]│
@@ -1240,9 +1277,81 @@ The dialog:
   evenly, less puts the last one on its end.
 - `Count`, `Spacing` and `Angle` take expressions over the Assembly's
   parameters (`assembly-parameters.md`).
+- While no field picks, the view shows drag handles for the numbers: an
+  arrow on the first copy for `Spacing`, a knob on the last place of the
+  turn for `Angle`, and a knob half a step past the last copy for `Count`.
+  They start from the middle of the copied parts, or from their farthest
+  corner when the middle lies on the axis. They drag, snap and place their
+  value boxes as in a sketch pattern (`sketch-patterns.md` section 5), by
+  mouse and touch: the copies follow the hand, one drag is one undo step
+  inside the dialog, and Esc during it puts the number back without an undo
+  step. Nothing under a handle hovers. `Count` stays between 2 and the most
+  the pattern may make, where the places a copied pattern leaves out count
+  too.
+- A number typed as an expression has no handle, so a drag never replaces
+  it. Typed into the box of a handle, the box stays until Enter, Tab, Esc or
+  a press elsewhere. `Holes` has no numbers and no handles.
 - On a phone the sheet ends at `Count`, the rest is behind `All inputs`.
 - Accept, Cancel, Undo inside the dialog and Undo after Cancel work as in
   Insert and Joint. One pattern is one undo step.
+
+`Holes` fills the holes like the one a copied part is joined in:
+
+```
+┌ Pattern 1 ─────────────────────────┐
+│ Type    [ Linear | Circular |Holes]│
+│ Parts   [ Bolt                   x]│
+│ Joint   [ Rigid 1, on Plate ]      │
+│ 8 holes, 7 copies                  │
+│              [ Cancel ] [ Accept ] │
+└────────────────────────────────────┘
+```
+
+- The holes are those the same step made: the copies of a hole in a
+  Pattern step, the centers of one Hole step, the circles one Extrude cuts
+  from a sketch. In an imported part, whose steps are unknown, they are
+  the holes of its body. They have the size of the joined hole, run the
+  same way and open on the same side. Holes of another step stay empty,
+  also of the same size. A rounded corner of a pocket is no hole.
+- A hole through several walls, as through both flanges of a bracket,
+  counts once and gets one copy, in the wall where the copied part sits in
+  its own hole.
+- Each copy sits in its hole as the copied part sits in its own, with the
+  offset, turn and flip of its joint, and at the same height in a hole with
+  a chamfer or fillet of its own. More holes in the part bring more copies,
+  and a hole that goes takes its copy along.
+- A copy belongs to its hole: by the sketch point the hole is drilled at,
+  the circle it is cut from or its place in a Pattern step. So deleting one
+  sketch point, or clicking it off and on again in the Hole dialog, leaves
+  what is left out, hidden or joined in the other holes. Moving the joint
+  within its hole, as from the top of a counterbore to its shoulder, does
+  too. The holes of a body extruded from a drilled face go by the same
+  points. Centers without a sketch point and imported holes count by their
+  order.
+- `Joint` lists the joints holding a copied part in a hole, one button
+  each, the first with free holes chosen. There are no numbers, the part
+  decides how many.
+- A new pattern leaves out a hole another placement of the same part is
+  joined in or a copy of one lies in already, and the line says so
+  ("8 holes, 6 copies, 1 filled already"). So does the hole of a copied
+  part joined into another of the holes, as with two bolts of a plate
+  selected together: that part stays there and does not go along.
+- More holes than a pattern holds copies for are not offered to be filled.
+  The dialog says "There are 600 holes like this one. Filling them takes
+  599 copies, and a pattern holds at most 500."
+- Without such a joint the dialog says "Join Bolt to one of the holes
+  first." with a `Joint` button, which closes it and opens a joint of the
+  part. A lone hole says "No other hole like this one. Use Circular.",
+  also for holes around a pipe, which point different ways.
+- `Pattern` opens on `Holes` when a joint holds a selected part in a hole
+  with free ones like it, else on `Linear`.
+- Accepting a new joint that puts a part in such a hole selects the part,
+  and its third tile reads `Fill 7 holes`. One click makes the pattern
+  without a dialog, as one undo step.
+- Moving the joint to another of the holes fills the one it left. Once
+  the joint is deleted, on no hole or failed, the pattern places no copies
+  and says why. A part with one hole left keeps its pattern without
+  copies.
 
 In the Parts panel a pattern has a row below the first part it copies,
 "Pattern 1" with "6 x Leg", closed after Accept. Its arrow opens the rows
@@ -1254,11 +1363,40 @@ of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
 - The eye of the pattern hides or shows all copies, the one of a copy that
   copy alone. Hidden copies are kept per user like hidden parts, and stay
   hidden when the count changes and in a reopened tab.
-- The menu of the pattern's row has `Rename`, `Edit`, `Hide copies` and
-  `Delete`, the menu of a copy's row `Hide`, `Edit pattern` and `Open`.
+- The menu of the pattern's row has `Rename`, `Edit`, `Hide copies`,
+  `Break up` and `Delete`, the menu of a copy's row `Hide`, `Leave out`,
+  `Take out of pattern`, `Edit pattern` and `Open`.
+- `Leave out`, in the menu, among the copy's tiles, with Delete on selected
+  copies or by a click on a copy while the dialog is open and no field
+  picks, in a new pattern too, leaves its place empty. With several copied parts everything at
+  that place goes. The other copies keep their numbers and ids. The dialog
+  says "2 left out" with `Restore`, which fills these places again.
+- `Take out of pattern` makes the copy, and what the pattern copies with
+  it, parts of their own where they lie. They keep their ids, so a hidden
+  one stays hidden, and take the next free number, or the copy's name when
+  the copied part was named. A joint between two parts copied together comes
+  along, and a part from `Holes` gets its own joint to its hole. What is
+  joined to the copy stays where it is too: its joints store the angle and
+  offset they show, as after a drag. An expression or a limit keeps its
+  number, and where that takes parts away because no loop of joints holds
+  them any more, a notice names the joint, "Revolute 2 holds its parts at
+  another angle or offset now, set by an expression or a limit." A joint
+  that failed as neither side could move works once the copy is a part of
+  its own, and moves what is free to its place. A part no joint holds to
+  the parts there were is free, and a notice says so, or that what is
+  joined to it moves with it. The place stays left out of the pattern, also
+  when the part moves or goes.
+  While the part is there, the dialog says "Leg #3 was taken out and keeps
+  its place.", also after a change of `Type`, and only deleting the part
+  frees that place.
+- `Break up` does the same for all copies and removes the pattern. A
+  pattern copying it goes on with the parts.
+- Each of these is one undo step.
 - Deleting the last part a pattern copies deletes the pattern, after a
   question naming it with its number of copies. One Undo brings both back.
   Deleting one of several copied parts keeps the pattern with the rest.
+  The question before the part holding the axis or the holes goes says
+  "Pattern 1 follows it and will place no copies."
 - A pattern whose axis is gone places no copies. Its row carries the red
   mark, and the row's tip and the dialog say why. Nothing else in the
   Assembly changes.

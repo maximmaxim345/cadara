@@ -348,7 +348,7 @@ pub struct Tools {
     pub value_handle: Option<super::value_handle::ValueHandle>,
     pub value_handle_hover: bool,
     pub value_drag: Option<super::value_handle::ValueDrag>,
-    /// The drag handles of the open sketch pattern dialog or the arrows of the open Explode dialog.
+    /// The drag handles of the open pattern dialog or the arrows of the open Explode dialog.
     pub pattern_handles: Vec<super::value_handle::ValueHandle>,
     pub pattern_handle_hover: Option<super::value_handle::HandleTarget>,
     /// Whether the active sketch's regions built too slowly for a count drag to raise the count further.
@@ -415,6 +415,11 @@ pub struct Inbox {
     pub hovered_body: Option<modeling_module::body::BodyId>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
+    /// The open pattern of placed parts and which of its values drag, set by the application.
+    pub part_pattern: Option<(
+        super::pattern_handles::PartPattern,
+        Vec<modeling_module::operation::sketch_pattern::PatternValue>,
+    )>,
     /// The instance whose faces snap picks pass over, the part of a joint's other snap.
     pub snaps_skip: Option<Uuid>,
     /// An image file picked for a draft, drawn until the project stores it.
@@ -816,6 +821,14 @@ impl ModelingViewportState {
         self.tools.value_handle_hover = false;
         self.tools.pattern_handle_hover = None;
         self.view.view_cube_hover = None;
+    }
+
+    /// Drops the highlight of the model, as below a handle a press would grab.
+    pub(super) fn clear_model_hover(&mut self) {
+        self.view.hovered = None;
+        self.view.hovered_piece = None;
+        self.view.hovered_region = None;
+        self.view.hovered_curve = None;
     }
 
     /// Frames the whole scene. An empty scene keeps the view.

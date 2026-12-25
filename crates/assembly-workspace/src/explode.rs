@@ -289,7 +289,7 @@ impl AssemblyWorkspace {
     fn open_step(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         self.numbers.clear();
         self.typed_number = None;
-        self.offset_box = None;
+        self.typed_box = None;
         self.batch.end();
         self.explode.along_picks = false;
         self.explode.chosen = false;
@@ -489,7 +489,7 @@ impl AssemblyWorkspace {
             let (edits, step) = tool.pull(arrow.along, &built);
             self.batch.end();
             self.numbers.clear();
-            self.offset_box = None;
+            self.typed_box = None;
             self.explode.chosen = true;
             self.edit_draft(cx, Some(Batch::Drag), edits);
             let writes = Self::tool(&cx.read()).show_step(step);

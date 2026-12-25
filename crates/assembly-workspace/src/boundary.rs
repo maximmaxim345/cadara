@@ -59,6 +59,8 @@ pub enum Message {
     AddPattern,
     /// Opens a new motion link of a joint, else of what is selected.
     AddMotionLink(Option<Uuid>),
+    /// Puts copies of the selected part into the other holes like the one it is joined in.
+    FillHoles,
     /// Grounds or ungrounds the selected instance.
     Ground,
     /// Opens the Move dialog of the selected instance.
@@ -116,12 +118,12 @@ pub enum DraftMessage {
     Suggest(Number, workspace_kit::parameters::Suggestion),
     /// Enter in a number field: keeps a typed value, else accepts the dialog.
     Submit,
-    /// A click on the value box of the joint's offset arrow.
-    EditOffsetBox,
-    /// Enter or a press outside the offset box keeps what was typed.
-    CommitOffsetBox,
-    /// Esc in the offset box.
-    CancelOffsetBox,
+    /// A click on the value box of a number beside its handle in the view.
+    EditBox(Number),
+    /// Enter or a press outside the box keeps what was typed.
+    CommitBox,
+    /// Esc in the box.
+    CancelBox,
     /// Esc in the dialog field of a number.
     CancelTyping(Number),
     /// Tab outside widgets that take it, moving the ring that way.
@@ -151,6 +153,12 @@ pub enum DraftMessage {
     SetPatternType(PatternType),
     /// Runs the drafted pattern along or about an axis of the assembly.
     SetPatternAxis(WorldAxis),
+    /// Fills the holes like the one this joint is in.
+    SetPatternJoint(Uuid),
+    /// Fills the places the drafted pattern leaves out again.
+    RestorePlaces,
+    /// Leaves the drafted pattern to join its part to a hole.
+    JoinPatternPart,
     ActivatePattern(PatternField),
     ClearPattern(PatternField),
     /// Text typed into the field of a part parameter, by its id.
@@ -221,6 +229,14 @@ pub enum RowMessage {
     EditExplosion(Uuid),
     DuplicateExplosion(Uuid),
     DeleteExplosion(Uuid),
+    /// Leaves out the place of a copy, with everything its pattern copies there.
+    LeaveOut(Uuid),
+    /// Leaves out the places of the selected copies.
+    LeaveOutSelected,
+    /// Makes a copy, and what its pattern copies with it, parts of their own.
+    TakeOut(Uuid),
+    /// Makes every copy of a pattern a part of its own.
+    BreakUp(Uuid),
     StartRename(RowTarget),
     RenameInput(String),
     CommitRename,
@@ -484,6 +500,7 @@ impl AssemblyWorkspace {
             Message::AddJoint => self.add_joint(cx),
             Message::AddPattern => self.add_pattern(cx),
             Message::AddMotionLink(from) => self.add_link(cx, from),
+            Message::FillHoles => self.fill_holes(cx),
             Message::Ground => self.ground_selected(cx),
             Message::Move => {
                 if let Some(id) = Self::selected_part(&cx.read()) {
@@ -606,13 +623,13 @@ impl AssemblyWorkspace {
                 }
                 self.accept_draft(cx);
             }
-            DraftMessage::EditOffsetBox => return self.edit_offset_box(cx, None),
-            DraftMessage::CommitOffsetBox => {
-                self.offset_box = None;
+            DraftMessage::EditBox(number) => return self.edit_box(cx, number, None),
+            DraftMessage::CommitBox => {
+                self.typed_box = None;
                 self.typed_number = None;
                 self.apply_typed_numbers(cx);
             }
-            DraftMessage::CancelOffsetBox => self.cancel_offset_box(cx),
+            DraftMessage::CancelBox => self.cancel_box(cx),
             DraftMessage::CancelTyping(number) => self.cancel_typing(cx, number),
             DraftMessage::TabKey(direction) => {
                 let forward = direction == icara::focus::Direction::Forward;
@@ -646,6 +663,9 @@ impl AssemblyWorkspace {
             DraftMessage::ToggleFlip => self.toggle_joint_flip(cx),
             DraftMessage::SetPatternType(ty) => self.set_pattern_type(cx, ty),
             DraftMessage::SetPatternAxis(axis) => self.set_pattern_world_axis(cx, axis),
+            DraftMessage::SetPatternJoint(joint) => self.set_pattern_joint(cx, joint),
+            DraftMessage::JoinPatternPart => self.join_pattern_part(cx),
+            DraftMessage::RestorePlaces => self.restore_places(cx),
             DraftMessage::ActivatePattern(field) => self.toggle_pattern_field(&cx.read(), field),
             DraftMessage::ClearPattern(field) => self.clear_pattern_field(cx, field),
             DraftMessage::SetLinked(field, number) => self.set_linked_number(cx, field, number),
@@ -692,6 +712,7 @@ impl AssemblyWorkspace {
     fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if self.stop_animation(cx)
             || Self::cancel_part_drag(cx)
+            || self.cancel_pattern_drag(cx)
             || self.cancel_manipulator_drag(cx)
             || self.cancel_pull(cx)
             || workspace_kit::box_select::cancel_box(cx.viewport)
@@ -807,7 +828,7 @@ impl AssemblyWorkspace {
         self.built(cx)
             .and_then(|built| {
                 let occurrence = built.model.occurrences.iter().find(|o| o.id == id)?;
-                let (min, max) = occurrence.source.shape.bounding_box()?;
+                let (min, max) = occurrence.source.bounding_box()?;
                 Some((Vector3::from(min) + Vector3::from(max)) / 2.0)
             })
             .unwrap_or_else(Vector3::zeros)
@@ -1281,6 +1302,7 @@ impl AssemblyWorkspace {
                 container(self.snap_label(cx)).into(),
                 container(self.lock_mark(cx)).into(),
                 container(self.offset_box_layer(cx)).into(),
+                container(self.pattern_box_layer(cx)).into(),
                 container(workspace_kit::box_select::overlay(cx.viewport)).into(),
                 container(
                     self.analysis
@@ -1350,6 +1372,7 @@ impl AssemblyWorkspace {
         self.sync_animation(cx);
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
+        self.apply_pattern_drag(cx);
         self.drop_stale_part_drag(cx);
         let typing = self.apply_offset_drop(cx);
         self.drop_typed_offset_under_drag(&cx.read());
@@ -1381,6 +1404,8 @@ impl AssemblyWorkspace {
         self.sync_explode(cx);
         self.sync_trails(cx);
         self.sync_pattern_view(&cx.read());
+        self.sync_pattern_handles(&cx.read());
+        self.sync_holes(&cx.read());
         self.drop_gone_selection(&cx.read());
         self.sync_export(&cx.read());
         self.sync_manipulator(&cx.read());
@@ -1390,7 +1415,11 @@ impl AssemblyWorkspace {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .is_some_and(|s| s.tools.part_drag.is_some() || s.tools.manipulator_drag.is_some());
+                .is_some_and(|s| {
+                    s.tools.part_drag.is_some()
+                        || s.tools.manipulator_drag.is_some()
+                        || s.tools.value_drag.is_some()
+                });
         let apart = self.sync_drawn_apart(&cx.read());
         let hold = if Self::draft(&cx.read()).is_some() {
             Some(Hold::Drafting)
@@ -1718,6 +1747,11 @@ impl Workspace for AssemblyWorkspace {
                     }
                 })
                 .or_else(|| Self::deletable_instance(cx).map(RowMessage::Delete))
+                .or_else(|| self.selected_pattern(cx).map(RowMessage::DeletePattern))
+                .or_else(|| {
+                    self.only_copies_selected(cx)
+                        .then_some(RowMessage::LeaveOutSelected)
+                })
                 .map(Message::Row),
             // A part selected in the view came after the parameter, which selects none.
             Key::Named(Named::F2) if plain && Self::selected_instance(cx).is_none() => {
@@ -1759,6 +1793,7 @@ impl Workspace for AssemblyWorkspace {
         self.stop_animation(cx);
         Self::cancel_part_drag(cx);
         self.cancel_pull(cx);
+        self.cancel_pattern_drag(cx);
         if self.confirm_delete.is_some() {
             return None;
         }
@@ -1866,7 +1901,10 @@ impl Workspace for AssemblyWorkspace {
             .ok_or(RestoreError::Gone)?;
         let source = match &kept.draft.draft.item {
             DraftItem::Instance(instance) => Some(instance.source),
-            DraftItem::Joint(_) | DraftItem::Pattern(_) | DraftItem::Explosion(_) => None,
+            DraftItem::Joint(_)
+            | DraftItem::Pattern(_)
+            | DraftItem::MotionLink(_)
+            | DraftItem::Explosion(_) => None,
         };
         let (was, now) = (&kept.parameters, data.persistent.parameters());
         // Before the draft is put on the item as it is now, which reads the new names already.

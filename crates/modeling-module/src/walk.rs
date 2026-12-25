@@ -423,6 +423,7 @@ struct WalkState<'a> {
     datum_reach: HashMap<Uuid, Vec<Point3<f64>>>,
     datum_axes: HashMap<Uuid, WorldLine>,
     datum_points: HashMap<Uuid, Point3<f64>>,
+    hole_points: crate::holes::HolePoints,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
     gears: Vec<crate::operation::gear::BuiltGear>,
     /// Body after each step walked so far, in step order, for patterns.
@@ -470,6 +471,7 @@ impl<'a> WalkState<'a> {
             datum_reach: HashMap::new(),
             datum_axes: HashMap::new(),
             datum_points: HashMap::new(),
+            hole_points: HashMap::new(),
             images: Vec::new(),
             gears: Vec::new(),
             snapshots: Vec::new(),
@@ -582,6 +584,8 @@ impl<'a> WalkState<'a> {
         BuiltModel {
             derived: crate::built_model::Derived::default(),
             lookups: crate::built_model::Lookups::default(),
+            holes: crate::holes::ModelHoles::on(self.hole_points),
+            bounds: crate::built_model::ModelBounds::default(),
             shape: self.body,
             occurrences: Vec::new(),
             names: self.names.into(),

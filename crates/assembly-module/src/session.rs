@@ -228,7 +228,7 @@ impl DraftItem {
             Self::Instance(instance) => (Some(instance), None, None),
             Self::Joint(joint) => (None, Some(joint), None),
             Self::Pattern(pattern) => (None, None, Some(pattern)),
-            Self::Explosion(_) => (None, None, None),
+            Self::MotionLink(_) | Self::Explosion(_) => (None, None, None),
         };
         let placed = instance.into_iter().flat_map(|instance| {
             let numbers = instance.expressions.iter().map(|(_, e)| e);
@@ -418,6 +418,8 @@ pub enum SessionChange {
     UndoDraft,
     /// Reapplies the newest undone batch.
     RedoDraft,
+    /// Reverts the draft to its newest checkpoint and forgets the batch.
+    DropDraftBatch,
     SetDraftPreview(bool),
     /// Shows a notice in the open draft's dialog until the draft closes, `None` removes it.
     NoteDraft(Option<String>),
@@ -468,6 +470,11 @@ impl DataSection for AssemblySession {
                     draft.draft.redo();
                 }
             }
+            SessionChange::DropDraftBatch => {
+                if let Some(draft) = &mut self.draft {
+                    draft.draft.drop_batch();
+                }
+            }
             SessionChange::SetDraftPreview(preview) => {
                 if let Some(draft) = &mut self.draft {
                     draft.draft.preview = preview;
@@ -510,6 +517,7 @@ impl DataSection for AssemblySession {
             SessionChange::CheckpointDraft => "Checkpoint dialog",
             SessionChange::UndoDraft => "Undo in dialog",
             SessionChange::RedoDraft => "Redo in dialog",
+            SessionChange::DropDraftBatch => "Put back in dialog",
             SessionChange::SetDraftPreview(_) => "Toggle preview",
             SessionChange::NoteDraft(_) => "Note in dialog",
             SessionChange::CloseDraft => "Close dialog",

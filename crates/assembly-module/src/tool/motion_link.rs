@@ -193,7 +193,7 @@ impl<'a> ItemTool<'a> {
         Some(MotionLink {
             id: Uuid::new_v4(),
             name: next_link_name(self.assembly),
-            motion: where_joints_stand(with_teeth(motion, built), built),
+            motion: where_joints_stand(with_teeth(motion, built, self.rounding()), built),
         })
     }
 
@@ -223,7 +223,8 @@ impl<'a> ItemTool<'a> {
             return Ok(Vec::new());
         };
         let other = link.motion.sides[1 - side].filter(|other| other.joint == joint.id);
-        let Some(mut picked) = linked(joint, other.map(|other| other.number), self.rounding()) else {
+        let Some(mut picked) = linked(joint, other.map(|other| other.number), self.rounding())
+        else {
             let name = joint.name.clone();
             return Err(if joint.kind.swings() {
                 LinkRefusal::Ball(name)
@@ -242,7 +243,11 @@ impl<'a> ItemTool<'a> {
         }
         let mut motion = link.motion.clone();
         motion.sides[side] = Some(picked);
-        Ok(with_motion(link, with_teeth(motion, built), built))
+        Ok(with_motion(
+            link,
+            with_teeth(motion, built, self.rounding()),
+            built,
+        ))
     }
 
     /// The edits emptying `side` of the drafted link.
@@ -250,7 +255,7 @@ impl<'a> ItemTool<'a> {
     pub fn clear_linked(&self, side: usize) -> Vec<AssemblyTransaction> {
         self.changed(None, |motion| {
             motion.sides[side] = None;
-            *motion = with_teeth(std::mem::take(motion), None);
+            *motion = with_teeth(std::mem::take(motion), None, self.rounding());
         })
     }
 
@@ -271,7 +276,7 @@ impl<'a> ItemTool<'a> {
             } else if let Some(of) = motion.sides[side].as_mut().filter(|of| of.number != number) {
                 of.number = number;
                 of.per = default_per(number, self.rounding());
-                *motion = with_teeth(std::mem::take(motion), built);
+                *motion = with_teeth(std::mem::take(motion), built, self.rounding());
             }
         })
     }
@@ -460,15 +465,20 @@ fn linked(joint: &Joint, taken: Option<Number>, rounding: Rounding) -> Option<Li
 
 /// `motion` with a joint or its number picked anew: the teeth of both gears set its numbers unless
 /// one was typed, and those that came from other teeth go.
-fn with_teeth(mut motion: LinkedMotion, built: Option<&BuiltAssembly>) -> LinkedMotion {
+fn with_teeth(
+    mut motion: LinkedMotion,
+    built: Option<&BuiltAssembly>,
+    rounding: Rounding,
+) -> LinkedMotion {
     if motion.teeth.take().is_some() {
         motion.reversed = false;
         for side in motion.sides.iter_mut().flatten() {
-            side.per = default_per(side.number);
+            side.per = default_per(side.number, rounding);
         }
     }
     #[allow(clippy::float_cmp, reason = "a number nobody typed is the default")]
-    let typed = (motion.sides.iter().flatten()).any(|side| side.per != default_per(side.number));
+    let typed =
+        (motion.sides.iter().flatten()).any(|side| side.per != default_per(side.number, rounding));
     match built.and_then(|built| teeth_used(&motion, built)) {
         Some(geared) if !typed => geared,
         _ => motion,

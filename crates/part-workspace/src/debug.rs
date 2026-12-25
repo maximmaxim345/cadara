@@ -151,7 +151,7 @@ impl PartWorkspace {
                     .camera
                     .world_to_screen(p.to_array().map(f64::from), bounds)
             });
-        let local = crate::value_box::local(bounds);
+        let local = workspace_kit::value_box::local(bounds);
         let step = handle.step_at(
             handle.value,
             handle.floor(&s.view.camera, local, false, s.inbox.rounding),
