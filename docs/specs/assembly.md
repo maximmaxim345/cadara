@@ -1383,7 +1383,9 @@ of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
   picks, in a new pattern too, leaves its place empty. With several copied parts everything at
   that place goes. The other copies keep their numbers and ids. The dialog
   says "2 left out" with `Restore`, which fills these places again, but not
-  a hole another pattern has filled since.
+  a hole another pattern has filled since. It is an info line of the status
+  block (`steps.md`), so it stays in sight above the footer of a phone's
+  sheet.
 - The last copy left, by a count of 2 or with the others left out, has no
   `Leave out` in its menu or among its tiles, since the pattern would place
   nothing. Delete on it deletes the pattern, as on the pattern's row.

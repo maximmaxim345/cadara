@@ -5,7 +5,7 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{Joint, JointAxis, JointKind, Snap};
 use assembly_module::pattern::{copy_id, CopyKey, InstancePatternChange, InstancePatternKind};
 use assembly_module::AssemblyModule;
-use cadara_lib::harness::{Kinds, WorkspaceHarness};
+use cadara_lib::harness::{Kinds, ShellHarness, WorkspaceHarness};
 use cadara_lib::workspaces::{ASSEMBLY, PART};
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use modeling_module::snap::SnapGeometry;
@@ -606,6 +606,39 @@ fn a_click_in_the_dialog_leaves_a_copy_out_and_restore_brings_it_back() {
     harness.msg("restoreplaces");
     assert_eq!(dumped(&harness, "copy").len(), 5);
     assert!(harness.ui_text("1 left out").is_none());
+}
+
+/// On a phone held sideways the inputs of the dialog scroll. The project is the one
+/// `tests/edit_in_place.rs` describes.
+#[test]
+fn restore_stays_in_sight_on_a_phone() {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(844.0, 390.0);
+    shell.density(true);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:1");
+    shell.settle();
+    shell.workspace_msg("part:1");
+    shell.workspace_msg("pattern");
+    shell.workspace_msg("ptype:linear");
+    shell.workspace_msg("paxis:y");
+    shell.workspace_msg("value:count=4");
+    shell.workspace_msg("accept");
+    shell.settle();
+    shell.workspace_msg("copyout:0");
+    shell.workspace_msg("editpattern:0");
+    shell.settle();
+    let bounds = |label: &str| {
+        let found = shell.text_bounds(label);
+        found.unwrap_or_else(|| panic!("no {label} in {:#?}", shell.texts()))
+    };
+    let (line, accept) = (bounds("1 left out"), bounds("Accept"));
+    assert!(line.y + line.height < accept.y, "{line:?} over {accept:?}");
+    shell.click_text("Restore");
+    shell.settle();
+    assert_eq!(shell.text_bounds("1 left out"), None);
 }
 
 #[test]
