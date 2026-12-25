@@ -1,7 +1,7 @@
 //! Edges along ellipses, and the solids made from them.
 
 use occara::geom::{Point, Vector};
-use occara::shape::{AddableToWire, Edge, Shape, Wire};
+use occara::shape::{AddableToWire, Edge, Measures, Shape, Wire};
 use std::f64::consts::{PI, TAU};
 use wasm_bindgen_test::*;
 

@@ -1645,6 +1645,7 @@ fn text_profile(sketch_id: Uuid, text: Uuid, placed: PlacedText) -> TextProfile 
                         PlacedSide::Curve(pieces) => FragmentCurve::Spline { pieces },
                     },
                     collapsed: Vec::new(),
+                    of_circle: false,
                 });
             }
             // The outline of an area runs counterclockwise and that of a hole clockwise, also in a mirrored text.

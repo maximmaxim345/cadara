@@ -296,6 +296,7 @@ impl Closed {
                 fragments,
                 regions,
                 too_large: profile.too_large,
+                texts: profile.texts.clone(),
             },
             regions: at,
         }

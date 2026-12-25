@@ -3,7 +3,7 @@ use crate::expression::{
     parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
 };
 use crate::number::{Input, Number, Unit};
-use crate::operation::sketch::{SketchChange, SketchConstraint};
+use crate::operation::sketch::SketchChange;
 use crate::operation::sketch_solve::solve_sketch;
 use crate::operation::sketch_text::{TextChange, TEXT_HEIGHT_HINT};
 use crate::operation::{ModelingOperation, Operation};

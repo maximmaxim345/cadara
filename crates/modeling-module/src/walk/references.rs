@@ -5,7 +5,7 @@ use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::point::PointRef;
 use crate::operation::sketch::{
-    PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane, SketchRegion,
+    PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion,
 };
 use crate::operation::sketch_pattern::CopyPick;
 use crate::profile::{profile_with_texts, Profile, RegionLookup, RegionRef};
